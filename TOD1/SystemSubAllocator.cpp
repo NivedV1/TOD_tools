@@ -139,6 +139,8 @@ const int SystemSubAllocator::GetAvailableMemory() const
 
 int SystemSubAllocator::GetMemoryReserved()
 {
-    // TODO: original code doesn't put anything to EAX. Is return type correct?
-    return NULL;
+    //  REA evidence: ev_a6b34bcc99c11c50d4566110a2603fa67d067ce1872c9d9aada923debc656b61
+    //  (@47AE00, observed). The native body has no return and leaves EAX untouched, so
+    //  the C++ override keeps its int signature for vtable compatibility and returns 0.
+    return 0;
 }

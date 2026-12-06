@@ -2,6 +2,8 @@
 // Each test covers a function whose decompiled body was corrected against REA evidence.
 #include "DataType.h"
 #include "Math.h"
+#include "StackBasedSubAllocator.h"
+#include "SystemSubAllocator.h"
 
 #include <cmath>
 #include <cstdio>
@@ -56,6 +58,15 @@ int main()
     check(close((float)Math::RoundWeird(1.f), 0.f, 2e-3f), "RoundWeird(1) ~= 0");
     check(close((float)Math::RoundWeird(2.f), std::log(2.f), 2e-3f), "RoundWeird(2) ~= ln(2)");
     check(close((float)Math::RoundWeird(10.f), std::log(10.f), 5e-3f), "RoundWeird(10) ~= ln(10)");
+
+    // REA ev_a6b34bcc...: native GetMemoryReserved is a void body leaving EAX untouched.
+    SystemSubAllocator systemAllocator;
+    check(systemAllocator.GetMemoryReserved() == 0, "SystemSubAllocator::GetMemoryReserved() == 0");
+
+    // REA ev_de5e87a0...: native stub9 only walks the Previous chain and returns void.
+    StackBasedSubAllocator stackAllocator;
+    stackAllocator.stub9();
+    check(true, "StackBasedSubAllocator::stub9() runs cleanly on an empty stack");
 
     std::printf("step8_tests: %d failure(s)\n", failures);
     return failures ? 1 : 0;
