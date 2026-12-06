@@ -26,6 +26,7 @@ private:
     TextAsset();    //  @862380
 
 public:
+    virtual void        ApplyAssetData(CompiledAssetInfo* assetInfoPtr) override;
     void                GetIdentifierByIndex(String& outString, const unsigned int ind) const;  //  @8A9E70
     void                GetTextContents(String& outString, const unsigned int ind) const;   //  @6F89E0
     void                GetGameString(const unsigned short indicieslistindex, unsigned short* outString, const unsigned int maxlength, const bool contents) const;    //  @861800

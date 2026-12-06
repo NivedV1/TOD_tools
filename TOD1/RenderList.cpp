@@ -87,7 +87,7 @@ void RenderList::PushModelMatrix(const DirectX::XMMATRIX& mat)
 
     for (unsigned int r = 0; r < 4; ++r)
         for (unsigned int c = 0; c < 3; ++c)
-            *(float*)&m_ParamsArray[m_CurrentParamIndex++] = mat.r[r].m128_f32[c];
+            *(float*)&m_ParamsArray[m_CurrentParamIndex++] = XMMatrixComp(mat, r, c);
 }
 
 void RenderList::PopMatrix(DirectX::XMMATRIX& mat)
@@ -96,10 +96,10 @@ void RenderList::PopMatrix(DirectX::XMMATRIX& mat)
     m_PrevParamIndex = m_CurrentParamIndex - matargsize;
 
     mat = *(DirectX::XMMATRIX*)&m_ParamsArray[m_PrevParamIndex];
-    mat.r[0].m128_f32[3] = 0;
-    mat.r[1].m128_f32[3] = 0;
-    mat.r[2].m128_f32[3] = 0;
-    mat.r[3].m128_f32[3] = 1;
+    XMMatrixComp(mat, 0, 3) = 0;
+    XMMatrixComp(mat, 1, 3) = 0;
+    XMMatrixComp(mat, 2, 3) = 0;
+    XMMatrixComp(mat, 3, 3) = 1;
 
     m_PrevParamIndex += matargsize;
     m_CurrentParamIndex -= matargsize;

@@ -1,6 +1,57 @@
 #include "ModelAsset.h"
+#include "AssetManager.h"
 #include "SkinnedMeshBuffer.h"
 #include "GfxInternal.h"
+
+#ifdef PLATFORM_LINUX
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+
+namespace
+{
+    size_t ModelRecordEnd(const ModelAsset* asset)
+    {
+        const auto* base = reinterpret_cast<const uint8_t*>(asset);
+        size_t end = sizeof(ModelAsset);
+
+        const auto* path = asset->m_ResourcePath;
+        const uintptr_t pathAddress = reinterpret_cast<uintptr_t>(path);
+        const uintptr_t baseAddress = reinterpret_cast<uintptr_t>(base);
+        if (path && pathAddress >= baseAddress && pathAddress - baseAddress < kMaxAssetRecordOffset)
+            end = std::max(end, static_cast<size_t>(pathAddress - baseAddress) +
+                                     strnlen(path, kMaxAssetRecordOffset) + 1);
+
+        const auto relativeTarget = [base](const size_t fieldOffset) -> size_t
+        {
+            int32_t relative = 0;
+            std::memcpy(&relative, base + fieldOffset, sizeof(relative));
+            if (!relative || relative == INT32_MIN)
+                return 0;
+
+            const int64_t target = static_cast<int64_t>(fieldOffset) + relative;
+            return target > 0 && target < kMaxAssetRecordOffset ? static_cast<size_t>(target) : 0;
+        };
+
+        // Source-derived from AssetBlockReader::CompiledModelAsset::SkipSpecificData.
+        const size_t field54 = relativeTarget(0x54);
+        const size_t field58 = relativeTarget(0x58);
+        if (field58 > field54)
+        {
+            uint32_t tailSize = 0;
+            std::memcpy(&tailSize, base + field58, sizeof(tailSize));
+            if (tailSize <= kMaxAssetRecordOffset && field58 + tailSize <= kMaxAssetRecordOffset)
+                end = std::max(end, field58 + tailSize);
+        }
+        else
+        {
+            end = std::max(end, field54);
+        }
+
+        return end;
+    }
+}
+#endif
 
 AssetInstance* ModelAsset::Instance;
 
@@ -131,6 +182,24 @@ int ModelAsset::LoadTexture(const char* const texname)
 AssetInstance* ModelAsset::GetInstancePtr() const
 {
     return Instance;
+}
+
+void ModelAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)
+{
+#ifdef PLATFORM_LINUX
+    if (assetInfoPtr && assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::ZERO)
+    {
+        const size_t extent = ModelRecordEnd(this);
+        const unsigned int alignment = AssetInstance::AssetAlignment[0]
+                                           ? AssetInstance::AssetAlignment[0]
+                                           : 16;
+        const size_t alignedExtent = (extent + alignment - 1) & ~(alignment - 1);
+        assetInfoPtr->InstanceDataSize = std::max(assetInfoPtr->InstanceDataSize,
+                                                  static_cast<int>(alignedExtent));
+    }
+#else
+    (void)assetInfoPtr;
+#endif
 }
 
 char ModelAsset::SetResourcePlaceholder()

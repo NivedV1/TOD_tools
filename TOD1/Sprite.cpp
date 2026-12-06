@@ -1,4 +1,5 @@
 #include "Sprite.h"
+#include <algorithm>
 #include "GfxInternal.h"
 #include "GfxInternal_Dx9.h"
 #include "InputMouse.h"
@@ -646,7 +647,13 @@ void Sprite::TriggerMouseCallbacks()
     if (OnMouseOverCommand == -1)
         OnMouseOverCommand = GetCommandByName("OnMouseOver");
 
+#ifdef PLATFORM_LINUX
+    // The Linux window is always treated as windowed; the SDL mouse layer
+    // keeps both position fields in sync anyway.
+    tagPOINT mousepos = g_InputMouse->m_WindowedMousePosition;
+#else
     tagPOINT mousepos = g_GfxInternal_Dx9->m_Windowed ? g_InputMouse->m_WindowedMousePosition : g_InputMouse->m_FullscreenMousePosition;
+#endif
     ScreenResolution screenres;
     g_GfxInternal->GetScreenResolution(screenres);
     screenres =

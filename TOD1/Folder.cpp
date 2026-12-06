@@ -35,7 +35,13 @@ void Folder_::DestroyAllChildren()
 void Folder_::ReadAssetBlockFile(AssetInfo::ActualAssetInfo* assinfo, const char* const assfname) const
 {
     FileBuffer assfile(assfname, 161, true);
+#ifdef PLATFORM_LINUX
+    // Match Scene::LoadResourceBlockIntoSceneBuffer: the loader writes the
+    // aligned buffer pointer through this argument, so it needs its address.
+    assinfo->m_ResourceDataBufferPtr = g_AssetManager->LoadResourceBlock(&assfile, (int*)&assinfo->m_ResourceAllocatedAlignedBufferPtr, &assinfo->m_ResourceDataBufferSize, m_BlockId);
+#else
     assinfo->m_ResourceDataBufferPtr = g_AssetManager->LoadResourceBlock(&assfile, (int*)assinfo->m_ResourceAllocatedAlignedBufferPtr, &assinfo->m_ResourceDataBufferSize, m_BlockId);
+#endif
 
     if (assinfo->m_ResourceDataBufferPtr)
         LogDump::LogA("Read asset block file: %s\n", assfname);
@@ -254,11 +260,38 @@ void Folder_::LoadAssetBlock()
     FileBuffer::ExtractFileName(folderFragmentName, m_Fragment->m_Name);
     strcat(fragmentPlatformPath, folderFragmentName.m_Str);
 
+#ifdef PLATFORM_LINUX
+    // The authored folder nodes have no fragment name, so the generic path
+    // builder produces '/data_pcOverdose.scene/shared/.map'. Derive the block
+    // path from the folder's own name (e.g. MAINMAP_Map10_RunawayTrain), which
+    // matches the archive entry names.
+    if (m_Name && *m_Name)
+    {
+        String blockName(m_Name);
+        blockName.ToLowerCase();
+        assetSharedPath = "/data_pc/overdose_the_game/overdose/shared/";
+        assetSharedPath.Append(blockName.m_Str);
+        assetSharedPath.Append(".");
+        assetSharedPath.Append(Asset::BlockTypeExtension[blockType]);
+        assetLocalisedPath = "/data_pc/overdose_the_game/overdose/uk/";
+        assetLocalisedPath.Append(blockName.m_Str);
+        assetLocalisedPath.Append("_uk.");
+        assetLocalisedPath.Append(Asset::BlockTypeExtension[blockType]);
+    }
+#else
     GetResourcePathRelative(assetSharedPath, fragmentPlatformPath, blockType, nullptr);
     GetResourcePathRelative(assetLocalisedPath, fragmentPlatformPath, blockType, Script::GetCurrentCountryCode());
+#endif
 
+#ifndef PLATFORM_LINUX
     if (!g_AssetManager->m_LoadBlocks || Scene::SceneInstance->m_PlayMode == Scene::PlayMode::MODE_STOP)
         return;
+#else
+    // The editor-style Linux bootstrap loads its default working set while the
+    // scene is in MODE_STOP; there is no script tick to switch play mode.
+    if (!g_AssetManager->m_LoadBlocks)
+        return;
+#endif
 
     FileBuffer::FindFileEverywhere(assetSharedPath.m_Str, 0);
 

@@ -5,8 +5,15 @@
 #include "MeshBuffer_Dx9.h"
 #include "Mesh.h"
 
+struct CameraMatrix;
+
 using Matrix = DirectX::XMMATRIX;
 
+#ifdef PLATFORM_LINUX
+// These matrices are created and consumed by DirectXMath's SSE routines.
+#pragma pack(push)
+#pragma pack()
+#endif
 //  TODO: move this somewhere else.
 class RenderLayer
 {
@@ -24,10 +31,10 @@ public:
     {
         struct
         {
-            float_t         Fov;
-            float_t         XYRatio;
-            float_t         NearClip;
-            float_t         FarClip;
+            float         Fov;
+            float         XYRatio;
+            float         NearClip;
+            float         FarClip;
         }                   ProjectionMatrixParams;
 
         Vector4f            ProjectionMatrixParamsVector;
@@ -52,6 +59,10 @@ public:
         ptr = nullptr;
     }
 };
+#ifdef PLATFORM_LINUX
+#pragma pack(pop)
+static_assert(alignof(RenderLayer) >= alignof(Matrix), "Render layer matrices must be aligned");
+#endif
 
 //  NOTE: old class size with old 'D3DMATRIX' structs.
 //ASSERT_CLASS_SIZE(RenderLayer, 276);
@@ -75,7 +86,7 @@ public:
     char                            field_35;
     float                           m_Time_1;
     char                            (* m_SceneCallback)(int);
-    __int64                         m_FrameEndTime;
+    INT64                           m_FrameEndTime;
 
 public:
     GfxInternal(const Vector2<unsigned int>& resolution, unsigned int unused1, unsigned int unused2, unsigned int FSAA, unsigned int buffersCount, unsigned int unk1, const Vector3<float>* buffersDimens); // @421320

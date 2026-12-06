@@ -43,6 +43,9 @@ namespace Utils
 
     static int CalcCRC32(const char* str, const size_t len) // @4657C0
     {
+        if (!str || len == 0)
+            return 0;
+
         int32_t crc = NULL;
         const char* buffer = str;
         uint8_t blockIndex = 0;
@@ -77,7 +80,11 @@ namespace Utils
         FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, 0, (DWORD)hr, 0, errorstr, 0, 0);
     }
 
+#ifdef PLATFORM_LINUX
+    static void(*DeleteAllFilesInFolder)(const char* inPath) = nullptr;
+#else
     static void(__cdecl* DeleteAllFilesInFolder)(const char* inPath) = (void(__cdecl*)(const char*))0x418B50;
+#endif
 
     struct UniqueId
     {
@@ -100,7 +107,11 @@ namespace Utils
         static UniqueId  Instance; // @A3D8A8
     };
 
+#ifdef PLATFORM_LINUX
+    inline Utils::UniqueId UniqueId::Instance;
+#else
     __declspec(selectany) Utils::UniqueId UniqueId::Instance;
+#endif
 
     static void  GetBuildNumberString(char* str) // @401000
     {
@@ -119,6 +130,10 @@ namespace Utils
 
     static bool IsSSESupported()
     {
+#ifdef PLATFORM_LINUX
+        // MSVC inline assembly is unavailable; x86_64/SSE2 is assumed.
+        return true;
+#else
         int sse = 0;
 
         __asm   push eax
@@ -131,5 +146,6 @@ namespace Utils
         __asm   pop eax
 
         return sse;
+#endif
     }
 }

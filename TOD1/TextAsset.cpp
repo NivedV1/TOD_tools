@@ -1,5 +1,73 @@
 #include "TextAsset.h"
 
+#ifdef PLATFORM_LINUX
+#include "AssetManager.h"
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+
+namespace
+{
+    size_t TextRecordEnd(const TextAsset* asset)
+    {
+        const auto* base = reinterpret_cast<const uint8_t*>(asset);
+        size_t end = sizeof(TextAsset);
+
+        const auto* path = asset->m_ResourcePath;
+        const auto pathAddress = reinterpret_cast<uintptr_t>(path);
+        const auto baseAddress = reinterpret_cast<uintptr_t>(base);
+        if (path && pathAddress >= baseAddress && pathAddress - baseAddress < kMaxAssetRecordOffset)
+            end = std::max(end, static_cast<size_t>(pathAddress - baseAddress) +
+                                     strnlen(path, kMaxAssetRecordOffset) + 1);
+
+        // Source-derived serialized arrays from AssetBlockReader: the three
+        // lists can appear in any order, and only the one with the largest
+        // target address determines the end of the record. Taking the max of
+        // all (target + size) values overcounts when an early list has a huge
+        // element count.
+        struct ListRef
+        {
+            int64_t target;
+            uint32_t count;
+            size_t stride;
+        };
+        ListRef lists[3] = {};
+        const size_t pointerOffsets[3] = { 0x20, 0x30, 0x40 };
+        const size_t countOffsets[3] = { 0x24, 0x34, 0x44 };
+        const size_t strides[3] = { sizeof(uint32_t), sizeof(uint16_t), sizeof(uint32_t) };
+
+        int64_t largestTarget = -1;
+        for (size_t i = 0; i < 3; ++i)
+        {
+            int32_t relative = 0;
+            std::memcpy(&relative, base + pointerOffsets[i], sizeof(relative));
+            if (relative == 0 || relative == INT32_MIN)
+            {
+                lists[i].target = -1;
+                continue;
+            }
+            lists[i].target = static_cast<int64_t>(pointerOffsets[i]) + relative;
+            std::memcpy(&lists[i].count, base + countOffsets[i], sizeof(uint32_t));
+            lists[i].stride = strides[i];
+            if (lists[i].target < kMaxAssetRecordOffset && lists[i].target > largestTarget)
+                largestTarget = lists[i].target;
+        }
+
+        for (size_t i = 0; i < 3; ++i)
+        {
+            if (lists[i].target == largestTarget &&
+                lists[i].count <= kMaxAssetRecordOffset / lists[i].stride)
+            {
+                end = std::max(end, static_cast<size_t>(lists[i].target) +
+                                        static_cast<size_t>(lists[i].count) * lists[i].stride);
+                break;
+            }
+        }
+        return end;
+    }
+}
+#endif
+
 char* TextAsset::_A3CE80;
 int TextAsset::_A3CE84;
 AssetInstance* TextAsset::Instance;
@@ -7,6 +75,24 @@ AssetInstance* TextAsset::Instance;
 AssetInstance* TextAsset::GetInstancePtr() const
 {
     return Instance;
+}
+
+void TextAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)
+{
+#ifdef PLATFORM_LINUX
+    if (assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::ZERO)
+    {
+        const size_t extent = TextRecordEnd(this);
+        const unsigned int alignment = AssetInstance::AssetAlignment[0]
+                                           ? AssetInstance::AssetAlignment[0]
+                                           : 16;
+        const size_t alignedExtent = (extent + alignment - 1) & ~(alignment - 1);
+        assetInfoPtr->InstanceDataSize = std::max(assetInfoPtr->InstanceDataSize,
+                                                  static_cast<int>(alignedExtent));
+    }
+#else
+    (void)assetInfoPtr;
+#endif
 }
 
 void TextAsset::CreateInstance()

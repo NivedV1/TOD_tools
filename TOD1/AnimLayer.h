@@ -19,7 +19,7 @@ protected:
         AssetLoader             TargetAsset;
         uint32_t                LoopMode;
         std::vector<uint32_t>   PhysAttachmentsList;    //  NOTE: index - phys. attachment index, value - bone index.
-        float_t                 PlayPos;
+        float                 PlayPos;
         uint16_t                field_20;
         uint16_t                field_22;
         uint32_t                field_24;
@@ -97,7 +97,7 @@ protected:
     float                       CrossBlendFactor;
     float                       CrossBlendSpeed;
     uint32_t                    TargetAnimationNodeIndex; // NOTE: which of 'TargetAnim_Entity' to use.
-    float_t                     Weight;
+    float                     Weight;
     MotionLayer                *MotionLayerNode;
     uint32_t                    Event;
     uint32_t                    BlendFinishedEvent;
@@ -123,10 +123,10 @@ protected:
     TargetData                  CrossTargets[2];
 
     std::vector<GamePivotInfo>  GamePivotList;
-    float_t                     field_134;
-    float_t                     field_138;
-    float_t                     field_13C;
-    float_t                     field_140;
+    float                     field_134;
+    float                     field_138;
+    float                     field_13C;
+    float                     field_140;
 
 protected:
     void                        BlendTo_Impl(AnimSlot* animSlot, const uint32_t event); //  @903C20
@@ -143,22 +143,22 @@ public:
     void                        SetIsFrozen(const bool frozen); //  @5010E0
     const uint32_t              GetTargetAnim() const;  //  @9010A0
     void                        SetTargetAnim(const uint32_t targetAnim);   //  @9010B0
-    const float_t               GetWeight() const;  //  @916DF0
-    void                        SetWeight(const float_t weight);    //  @5AB060
+    const float               GetWeight() const;  //  @916DF0
+    void                        SetWeight(const float weight);    //  @5AB060
     Node*                       GetCrossTarget1() const;  //    @4A0C70
     void                        SetCrossTarget1(AnimSlot* target); //  @903560
     Node*                       GetCrossTarget2() const;  //  @4A66A0
     void                        SetCrossTarget2(AnimSlot* target);  //  @9037F0
-    const float_t               GetPlayPos1() const;    //  @900FB0
-    void                        SetPlayPos1(const float_t playpos); //  @9017A0
-    const float_t               GetPlayPos2() const;    //  @68B210
-    void                        SetPlayPos2(const float_t playpos); //  @9018F0
-    const float_t               GetCrossBlendFactor() const;    //  @5A1D40
-    void                        SetCrossBlendFactor(const float_t crossblendfactor);    //  @901A30
-    const float_t               GetCrossBlendSpeed() const; //  @8D50E0
-    void                        SetCrossBlendSpeed(const float_t crossblendspeed);  //  @501140
-    const float_t               GetTargetCrossBlendFactor() const;  //  @901030
-    void                        SetTargetCrossBlendFactor(const float_t crossblendfactor);  //  @50B460
+    const float               GetPlayPos1() const;    //  @900FB0
+    void                        SetPlayPos1(const float playpos); //  @9017A0
+    const float               GetPlayPos2() const;    //  @68B210
+    void                        SetPlayPos2(const float playpos); //  @9018F0
+    const float               GetCrossBlendFactor() const;    //  @5A1D40
+    void                        SetCrossBlendFactor(const float crossblendfactor);    //  @901A30
+    const float               GetCrossBlendSpeed() const; //  @8D50E0
+    void                        SetCrossBlendSpeed(const float crossblendspeed);  //  @501140
+    const float               GetTargetCrossBlendFactor() const;  //  @901030
+    void                        SetTargetCrossBlendFactor(const float crossblendfactor);  //  @50B460
     const uint32_t              GetEvent() const;   //  @917860
     void                        SetEvent(const uint32_t event); //  @501180
     const uint32_t              GetBlendFinishedEvent() const;  //  @4A66B0
@@ -182,8 +182,8 @@ public:
     void                        SetClearOverrideTarget1OnBlendFinished(const bool clearoverride); //  @9015C0
     const bool                  GetClearOverrideTarget2OnBlendFinished() const; //  @901610
     void                        SetClearOverrideTarget2OnBlendFinished(const bool clearoverride); //  @901620
-    const float_t               GetSpeedMultiplier() const; //  @501090
-    void                        SetSpeedMultiplier(const float_t mult); //  @5010A0
+    const float               GetSpeedMultiplier() const; //  @501090
+    void                        SetSpeedMultiplier(const float mult); //  @5010A0
 
     void                        Play(uint32_t* args);   //  @905780
     void                        BlendTo(uint32_t* args);    //  @9057A0
@@ -191,22 +191,22 @@ public:
     void                        Stop(uint32_t* args);   //  @904A90
     void                        SyncToPrevious(uint32_t* args); //  @904AD0
     void                        SetPlayPos(uint32_t* args); //  @904B10
-    void                        GetPlayPos(float_t* args);  //  @9016D0
+    void                        GetPlayPos(float* args);  //  @9016D0
     void                        GetVelocity(uint32_t* args);    //  @50D240
-    void                        GetGamePivotStartPos(float_t* args) const;    //  @9054B0
-    void                        GetGamePivotEndPos(float_t* args) const;    //  @905520
-    void                        GetGamePivotStartOrient(float_t* args) const;   //  @905550
-    void                        GetGamePivotEndOrient(float_t* args) const; //  @9055B0
+    void                        GetGamePivotStartPos(float* args) const;    //  @9054B0
+    void                        GetGamePivotEndPos(float* args) const;    //  @905520
+    void                        GetGamePivotStartOrient(float* args) const;   //  @905550
+    void                        GetGamePivotEndOrient(float* args) const; //  @9055B0
     void                        GetOverrideBlendOut(uint32_t* args) const;  //  @9011D0
     void                        GetOverrideBlendIn(uint32_t* args) const;   //  @901210
     void                        SetOverrideBlendOut(uint32_t* args);    //  @901250
     void                        SetOverrideBlendIn(uint32_t* args); //  @901280
     void                        ClearBlendOutOverrideOnBlendFinished(uint32_t* args);   //  @901670
     void                        ClearBlendInOverrideOnBlendFinished(uint32_t* args);    //  @9016A0
-    void                        GetOverrideBlendOutPos(float_t* args) const;    //  @9013F0
-    void                        GetOverrideBlendInPos(float_t* args) const; //  @901470
-    void                        SetOverrideBlendOutPos(float_t* args);  //  @9014F0
-    void                        SetOverrideBlendInPos(float_t* args);   //  @901550
+    void                        GetOverrideBlendOutPos(float* args) const;    //  @9013F0
+    void                        GetOverrideBlendInPos(float* args) const; //  @901470
+    void                        SetOverrideBlendOutPos(float* args);  //  @9014F0
+    void                        SetOverrideBlendInPos(float* args);   //  @901550
 
     void                        GetGamePivotPos(Vector4f& outPos) const;    //  @901730 //  TODO: the argument could be a vec3f since disassembly is explicit about it.
     void                        GetGamePivot(Vector4f& outPos) const;   //  @901EC0
@@ -218,7 +218,7 @@ public:
 
 private:
     void                        CalcAndSetGamePivot_Impl(); //  @902A00
-    void                        SetTargetCrossBlendFactor_Impl(const float_t factor);   //  @901A30
+    void                        SetTargetCrossBlendFactor_Impl(const float factor);   //  @901A30
     void                        GetVelocity_Impl(Vector4f& velocity) const; //  @901B30
     void                        GetGamePivotEndPos_Impl(Vector4f& pivotPos) const;    //  @9053D0
     void                        Play_Impl(AnimSlot* animSlot, const uint32_t event);    //  @903A80

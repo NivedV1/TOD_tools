@@ -50,7 +50,11 @@ IndexBuffer::~IndexBuffer()
 {
     MESSAGE_CLASS_DESTROYED(IndexBuffer);
 
+#ifdef PLATFORM_LINUX
+    m_Direct3DIndexBuffer = nullptr;
+#else
     RELEASE_SAFE(m_Direct3DIndexBuffer);
+#endif
 
     for (auto it = IndexBufferMap->begin(); it != IndexBufferMap->end(); it++)
     {
@@ -83,6 +87,10 @@ void IndexBuffer::UnlockBuffer()
 
 void IndexBuffer::CreateDirect3DBuffer()
 {
+#ifdef PLATFORM_LINUX
+    m_Direct3DIndexBuffer = nullptr;
+    return;
+#else
     LPDIRECT3DINDEXBUFFER9 ib = nullptr;
     g_GfxInternal_Dx9->m_Direct3DDevice->CreateIndexBuffer(m_TotalIndicies * sizeof(short), (m_Flags & 1) == 0 ? D3DUSAGE_WRITEONLY : D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY, D3DFMT_INDEX16, D3DPOOL_DEFAULT, &ib, NULL);
 
@@ -92,15 +100,23 @@ void IndexBuffer::CreateDirect3DBuffer()
         m_Direct3DIndexBuffer = ib;
     else
         m_Direct3DIndexBuffer = nullptr;
+#endif
 }
 
 void IndexBuffer::DestroyDirect3DBuffer()
 {
+#ifdef PLATFORM_LINUX
+    m_Direct3DIndexBuffer = nullptr;
+#else
     RELEASE_SAFE(m_Direct3DIndexBuffer);
+#endif
 }
 
 void IndexBuffer::FillFromBufferedData()
 {
+#ifdef PLATFORM_LINUX
+    return;
+#else
     void* data = nullptr;
     if (SUCCEEDED(m_Direct3DIndexBuffer->Lock(0, 0, &data, (m_Flags & 1) != 0 ? D3DLOCK_DISCARD : NULL)) && data)
     {
@@ -109,6 +125,7 @@ void IndexBuffer::FillFromBufferedData()
         memcpy((char*)data + buflen, &m_BufferPtr[buflen], (m_TotalIndicies * 2) & 3);
         m_Direct3DIndexBuffer->Unlock();
     }
+#endif
 }
 
 #pragma message(TODO_IMPLEMENTATION)
@@ -141,6 +158,9 @@ void IndexBuffer::DestroyIndexBufferMap()
 
 void IndexBuffer::FillMapFromBuffer()
 {
+#ifdef PLATFORM_LINUX
+    return;
+#else
     if (IndexBufferMap->begin() == IndexBufferMap->end())
         return;
 
@@ -149,4 +169,5 @@ void IndexBuffer::FillMapFromBuffer()
         it->second->CreateDirect3DBuffer();
         it->second->FillFromBufferedData(); // NOTE: original code has it inlined.
     }
+#endif
 }

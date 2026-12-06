@@ -307,7 +307,12 @@ Light_Properties::Light_Properties()
 
 Light_Properties::~Light_Properties()
 {
+#ifdef PLATFORM_LINUX
+    // GfxInternal_Dx9 (and its scene light registry) is not part of the
+    // Linux renderer bridge yet, so there is nothing to unregister from.
+#else
     g_GfxInternal_Dx9->RemoveLightFromScene(this);
+#endif
 }
 
 void Light_Properties::SetPosition(const Vector3f& position)

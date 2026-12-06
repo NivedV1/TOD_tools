@@ -6,7 +6,7 @@ struct TrackingData
 {
     int32_t             StartIndex;
     class TrackPoint*   TrackPointPtr;
-    float_t             LatestTime;
+    float             LatestTime;
     Vector4f            LatestPos;
     Orientation         LatestOrient;
 };

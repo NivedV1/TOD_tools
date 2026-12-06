@@ -77,8 +77,8 @@
 #include "ProfilerInput.h"
 #include "RealtimeFolder.h"
 #include "BuiltinType.h"
-#include "PlaceHolder.h"
-#include "CharacterPlaceHolder.h"
+#include "Placeholder.h"
+#include "CharacterPlaceholder.h"
 #include "HavocPlaceHolder.h"
 #include "GoodiePlaceHolder.h"
 #include "WeaponPlaceHolder.h"
@@ -632,6 +632,13 @@ void KapowEngineClass::Init(LPSTR, int, const char* configFileName, signed int i
     if (m_ShouldStartGame)
         Scene::SceneInstance->Start();
 
+#ifdef PLATFORM_LINUX
+    // The baked global scripts that normally call MoviePlayer.play are not
+    // compiled yet, so start the scene's first MoviePlayer directly.
+    if (m_ShouldStartGame)
+        MoviePlayer::StartFirstMovieInScene(Scene::SceneInstance);
+#endif
+
     if (m_ConfigurationVariables->IsVariableSet("ps2_play_ctrl") &&
         m_ConfigurationVariables->GetParamValueBool("ps2_play_ctrl"))
         Script::Ps2PlayCtrl = true;
@@ -673,6 +680,13 @@ void KapowEngineClass::Init(LPSTR, int, const char* configFileName, signed int i
 void KapowEngineClass::InitEntitiesDatabase()
 {
     Entity::Register();
+
+    // Pre-allocate the full built-in property id space (711 entries) before the
+    // remaining per-type Register() calls, so that global ids match the reference
+    // binary and the shipped .scene/.main data even when a registration is
+    // missing. Must run after Entity::Register() so the "Entity" DataType exists.
+    RegisterCanonicalBuiltinProperties();
+
     GetProperty("block_id:integer", true);
     Node::Register();
     NodeSpatial::Register();
@@ -738,6 +752,23 @@ void KapowEngineClass::InitEntitiesDatabase()
     WeaponPlaceHolder::Register();
     MemoryCards::Register();
     LoadScreenNode::Register();
+
+    // Fragment/scene assets store global property-table indices, and the
+    // shipped engine registers SCRIPT_PROPERTIES_BUILTIN_TOTAL (711) builtin
+    // properties before appending the 5283 database entries. The decompiled
+    // builtin registrations currently produce 50 fewer entries, which shifts
+    // every database property index and desynchronises fragment parsing.
+    // Pad the table so database indices match the shipped data until the
+    // missing registrations are recovered.
+#if 0
+    // TEMP: disabled to measure real registrations after restoring ParticleSystem
+    while (GlobalPropertiesList.size() < (size_t)SCRIPT_PROPERTIES_BUILTIN_TOTAL)
+    {
+        char padname[64] = {};
+        sprintf(padname, "__missing_builtin_%u:integer", (unsigned)GlobalPropertiesList.size());
+        GetProperty(padname, false);
+    }
+#endif
 
     m_PropertiesBuiltinChecksum = GetGlobalPropertyListChecksum();
     m_CommandsBuiltinChecksum = GetGlobalCommandListChecksum();
@@ -922,7 +953,7 @@ bool KapowEngineClass::UpdateGame()
         Scene::SceneInstance->Start();
     }
 
-    return false;
+    return true;
 }
 
 void KapowEngineClass::_93CDA0(const char* const str)

@@ -3,6 +3,58 @@
 #include "Node.h"
 #include "Scene.h"
 
+#ifdef PLATFORM_LINUX
+#include <cstring>
+
+int EntityType::CopyAndAllocate(const char* from, char* to)
+{
+    if (!from || !to)
+        return 0;
+
+    int reference;
+    std::memcpy(&reference, from, sizeof(reference));
+    Node* entity = nullptr;
+    if (reference >= 0 && g_AssetManager)
+    {
+        const auto* remap = g_AssetManager->m_EntityIdsMap;
+        if (remap && remap->find(reference) != remap->end())
+        {
+            entity = g_AssetManager->FindEntityById(reference);
+        }
+        else
+        {
+            const unsigned int block = (static_cast<unsigned int>(reference) >> 20) & 7;
+            const int activeBlock = g_AssetManager->m_ActiveBlockId;
+            const int listIndex = block ? static_cast<int>(block) - 1
+                                        : (activeBlock == -1 ? 0 : activeBlock);
+            if (listIndex >= 0 && listIndex < 6)
+            {
+                const auto& list = g_AssetManager->m_NodesList[listIndex];
+                const auto index = static_cast<unsigned int>(reference) & 0xFF8FFFFF;
+                if (index != 0 && index < list.size())
+                    entity = static_cast<Node*>(list[index]);
+            }
+        }
+    }
+
+    std::memcpy(to, &entity, sizeof(entity));
+    return 1;
+}
+
+void EntityType::CallSetterFunction(const void* data, Node* callerNode,
+    EntitySetterFunction setter, int thisOffset, int methodOffset,
+    int virtualAdjustment) const
+{
+    // Ordinary entity properties, including parent, use direct member calls.
+    if (!data || !callerNode || !setter || thisOffset || methodOffset || virtualAdjustment)
+        return;
+
+    Node* value;
+    std::memcpy(&value, data, sizeof(value));
+    (callerNode->*setter)(value);
+}
+#endif
+
 EntityType::EntityType(const char* const entityname) : DataType(TYPE_ENTITY, entityname, TYPE_ENTITY_SIZE)
 {
     MESSAGE_CLASS_CREATED(EntityType);
@@ -92,7 +144,12 @@ void EntityType::RegisterProperty(DataType* returntype, const char* const proper
     if (propertyind < 0)
     {
         propinfo.GlobalIndex = globalIndex;
-        propinfo.LocalIndex = (unsigned short)GlobalPropertiesList.size() + TotalGlobalProperties;
+        //  Native @0x86a6c0/@0x86c020 read the mapped index as a SIGNED 16-bit
+        //  value: negative selects GlobalPropertiesList, where the resolved
+        //  index is (|mapped| - owner->TotalGlobalProperties). Encode globals
+        //  negatively; storing the raw list offset made them look like local
+        //  properties and indexed past the end of LocalPropertiesList.
+        propinfo.LocalIndex = (unsigned short)-(int)(GlobalPropertiesList.size() + TotalGlobalProperties);
 
         GlobalPropertiesList.push_back(propinfo);
     }
@@ -114,47 +171,46 @@ void EntityType::GetPropertyValue(const Node* callerNode, uint32_t* nodeParamete
 
     if (!Script || !Script->GetMappedPropertyValue(nodeParameters, propertyIndex, outPropertyValue))
     {
-        const auto it = IsBaseEntity ? Parent->PropertiesMappings.find(propertyIndex) : PropertiesMappings.find(propertyIndex);
+        //  Native @0x86c020: the mapping VALUE is the property index (signed),
+        //  and a failed lookup returns without reading anything.
+        const auto& mappings = IsBaseEntity ? Parent->PropertiesMappings : PropertiesMappings;
+        const auto it = mappings.find((unsigned short)propertyIndex);
+        if (it == mappings.end())
+            return;
 
         EntityType* ent = (EntityType*)this;
-        unsigned short mappedPropertyId = it->first;
+        short mappedPropertyId = (short)it->second;
 
-        if (mappedPropertyId)
+        if (!mappedPropertyId)
+            return;
+
+        int propertiesSize;
+        std::vector<PropertyInfo>* propertiesList;
+
+        if (mappedPropertyId >= 0)
         {
-            int propertiesSize;
-            std::vector<PropertyInfo>* propertiesList;
+            while (mappedPropertyId < ent->TotalLocalProperties)
+                ent = ent->Parent;
 
-            if (mappedPropertyId >= 0)
-            {
-                if (mappedPropertyId < TotalLocalProperties)
-                {
-                    do
-                    {
-                        ent = ent->Parent;
-                    } while (mappedPropertyId < ent->TotalLocalProperties);
-                }
-
-                propertiesSize = ent->TotalLocalProperties;
-                propertiesList = &ent->LocalPropertiesList;
-            }
-            else
-            {
-                mappedPropertyId = -mappedPropertyId;
-                if (mappedPropertyId < TotalGlobalProperties)
-                {
-                    do
-                    {
-                        ent = ent->Parent;
-                    } while (mappedPropertyId < ent->TotalGlobalProperties);
-                }
-
-                propertiesSize = ent->TotalGlobalProperties;
-                propertiesList = &ent->GlobalPropertiesList;
-            }
-
-            PropertyInfo& propertyElement = (*propertiesList)[mappedPropertyId - propertiesSize];
-            propertyElement.ReturnType->CallGetterFunction(callerNode, propertyElement.Getter, propertyElement._fC, propertyElement._f10, propertyElement._f14, outPropertyValue);
+            propertiesSize = ent->TotalLocalProperties;
+            propertiesList = &ent->LocalPropertiesList;
         }
+        else
+        {
+            mappedPropertyId = -mappedPropertyId;
+            while (mappedPropertyId < (int)ent->TotalGlobalProperties)
+                ent = ent->Parent;
+
+            propertiesSize = (int)ent->TotalGlobalProperties;
+            propertiesList = &ent->GlobalPropertiesList;
+        }
+
+        const int propertyOffset = mappedPropertyId - propertiesSize;
+        if (propertyOffset < 0 || propertyOffset >= (int)propertiesList->size())
+            return;
+
+        PropertyInfo& propertyElement = (*propertiesList)[propertyOffset];
+        propertyElement.ReturnType->CallGetterFunction(callerNode, propertyElement.Getter, propertyElement._fC, propertyElement._f10, propertyElement._f14, outPropertyValue);
     }
 }
 

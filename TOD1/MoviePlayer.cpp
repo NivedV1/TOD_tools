@@ -7,6 +7,10 @@
 #include "NumberType.h"
 #include "GfxInternal.h"
 #include "BuiltinType.h"
+#include "File.h"
+
+#include <cstdio>
+#include <cstring>
 
 EntityType* tMoviePlayer;
 String MoviePlayer::MovieName;
@@ -46,6 +50,73 @@ void MoviePlayer::SetMovie(const char* const moviename)
 
     g_AssetManager->GetResourcePath(m_FrameInfo.m_MovieName, fullMovieDataPath);
 }
+
+#ifdef PLATFORM_LINUX
+void MoviePlayer::PlayNativeMovie(const char* dataPath)
+{
+    m_FrameInfo.m_MovieName = dataPath;
+    Instance = this;
+    m_StreamScriptId = -1;
+    m_Flags.MovieClosed = true;
+    m_FrameInfo.m_MovieStopped = true;
+    m_FrameInfo.m_PlayingMovie = false;
+    m_FrameInfo.PlayAllocated();
+}
+
+bool MoviePlayer::StartFirstMovieInScene(Node* root)
+{
+    (void)root;
+
+    // The .main fragment loader does not link the scene tree yet, and
+    // AssetManager::FindNodeById is still a stub, so walk the entity lists
+    // directly to find the instantiated MoviePlayer objects.
+    MoviePlayer* firstMovie = nullptr;
+    MoviePlayer* introMovie = nullptr;
+
+    for (unsigned int listIndex = 0; listIndex < 6; ++listIndex)
+    {
+        auto& entities = g_AssetManager->m_NodesList[listIndex];
+        for (unsigned int i = 1; i < entities.size(); ++i)
+        {
+            Entity* entity = entities[i];
+            if (!entity)
+                continue;
+
+            MoviePlayer* moviePlayer = dynamic_cast<MoviePlayer*>(entity);
+            if (!moviePlayer)
+                continue;
+
+            const char* name = moviePlayer->m_FrameInfo.m_MovieName.m_Str;
+            std::fprintf(stderr, "[MoviePlayer] candidate '%s'\n", name ? name : "");
+
+            if (!firstMovie)
+                firstMovie = moviePlayer;
+            if (name && std::strstr(name, "intro_vignette") && !introMovie)
+                introMovie = moviePlayer;
+        }
+    }
+
+    MoviePlayer* moviePlayer = introMovie ? introMovie : firstMovie;
+    if (!moviePlayer)
+    {
+        std::fprintf(stderr, "[MoviePlayer] no MoviePlayer found\n");
+        return false;
+    }
+
+    const char* movieName = moviePlayer->m_FrameInfo.m_MovieName.m_Str;
+    constexpr const char* defaultIntro =
+        "/data/cutsequences/cutsequence_final/intro_vignette/intro_vignette_pc_lores.bik";
+    if (!movieName || !*movieName || !FileBuffer::FindFileEverywhere(movieName, 0))
+    {
+        std::fprintf(stderr, "[MoviePlayer] candidate unavailable; using default intro path\n");
+        movieName = defaultIntro;
+    }
+
+    std::fprintf(stderr, "[MoviePlayer] starting '%s'\n", movieName);
+    moviePlayer->PlayNativeMovie(movieName);
+    return true;
+}
+#endif
 
 void MoviePlayer::SetRenderSubtitleNode(int* args)
 {
@@ -197,8 +268,14 @@ void MoviePlayer::Update()
         m_Flags.MovieClosed = false;
     }
 
+#ifndef PLATFORM_LINUX
     if (!m_Flags.HasFrameBuffer)
         delete m_FrameBuffer;
+#else
+    // The Linux bridge keeps the FrameBuffer registered on render layer 23
+    // between frames, so it must outlive Update and is released by ~MoviePlayer
+    // instead (deleting it here produced a use-after-free/double free).
+#endif
 
     m_Flags.HasFrameBuffer = false;
 
@@ -330,8 +407,23 @@ void MoviePlayer::FrameInfo::Stop()
         m_PlayingMovie = false;
     }
 
+#ifdef PLATFORM_LINUX
+    if (m_FrameTexture && m_FrameTexture->m_Texture)
+    {
+        BinkWrapper::BinkDestroyTexture(m_FrameTexture->m_Texture);
+        m_FrameTexture->m_Texture = nullptr;
+    }
+    if (BinkHandle)
+    {
+        BinkWrapper::BinkClose(BinkHandle);
+        BinkHandle = nullptr;
+    }
+#endif
+
     delete m_FrameTexture;
     delete m_MovieFile;
+    m_FrameTexture = nullptr;
+    m_MovieFile = nullptr;
 }
 
 #pragma message(TODO_IMPLEMENTATION)
@@ -339,6 +431,72 @@ void MoviePlayer::FrameInfo::ProcessFrame(FrameBuffer* fb)
 {
     if (m_MovieStopped || !m_PlayingMovie)
         return;
+
+#ifdef PLATFORM_LINUX
+    // Native path: decode through FFmpeg and upload into a Texture_OGL stored
+    // in Texture::m_Texture. Mirrors the binary's ProcessFrame @0x442a90:
+    // black background quad, alpha channel off, then the textured quad.
+    BinkWrapper::BinkDoFrame(BinkHandle);
+    if (!BinkWrapper::BinkUpdateTexture(BinkHandle, &m_FrameTexture->m_Texture))
+        return;
+
+    static bool loggedFirstFrame = false;
+    if (!loggedFirstFrame)
+    {
+        loggedFirstFrame = true;
+        std::fprintf(stderr, "[MoviePlayer] first frame uploaded (%dx%d)\n",
+                     BinkHandle->Width, BinkHandle->Height);
+    }
+
+    if (BinkHandle->FrameNum == BinkHandle->Frames)
+    {
+        if (m_PlayingMovie)
+            std::fprintf(stderr, "[MoviePlayer] end of stream at frame %u\n",
+                         BinkHandle->FrameNum);
+        m_PlayingMovie = false;
+    }
+    else
+    {
+        BinkWrapper::BinkNextFrame(BinkHandle);
+        m_PlayingMovie = true;
+    }
+
+    while (BinkWrapper::BinkWait(BinkHandle));
+
+    const ScreenResolution& screenRes = g_GfxInternal->GetViewportResolution();
+    m_AspectRatioX = (float)screenRes.x / (float)BinkHandle->Width;
+    m_AspectRatioY = (float)screenRes.y / (float)BinkHandle->Height;
+    field_30 = (float)screenRes.x;
+    field_34 = (float)screenRes.y;
+    field_38 = m_AspectRatioX * m_ScaleX;
+    field_3C = m_AspectRatioY * m_ScaleY;
+
+    if (!fb)
+        return;
+
+    const float x0 = (float)m_DisplacementX;
+    const float y0 = (float)m_DisplacementY;
+    const float x1 = x0 + (float)BinkHandle->Width * field_38;
+    const float y1 = y0 + (float)BinkHandle->Height * field_3C;
+
+    const Vector2f topLeft(x0, y0);
+    const Vector2f bottomLeft(x0, y1);
+    const Vector2f topRight(x1, y0);
+    const Vector2f bottomRight(x1, y1);
+
+    fb->SubmitRenderQuad2D_Command({ 0.f, 0.f },
+                                   { 0.f, (float)screenRes.y },
+                                   { (float)screenRes.x, 0.f },
+                                   { (float)screenRes.x, (float)screenRes.y },
+                                   ColorRGB(0.f, 0.f, 0.f, 1.f));
+    fb->SubmitEnableAlphaChannelCommand(false);
+    fb->SubmitRenderTexturedQuad2D_3Command(m_FrameTexture,
+                                            topLeft, bottomLeft, topRight, bottomRight,
+                                            Vector2f(0.f, 0.f), Vector2f(0.f, 1.f),
+                                            Vector2f(1.f, 0.f), Vector2f(1.f, 1.f),
+                                            ColorRGB(1.f, 1.f, 1.f, m_Opacity));
+    return;
+#else
 
     BinkWrapper::BinkDoFrame(BinkHandle);
     LPDIRECT3DTEXTURE9 frameTexture = m_FrameTexture->GetDirect3DTexture();
@@ -376,11 +534,33 @@ void MoviePlayer::FrameInfo::ProcessFrame(FrameBuffer* fb)
     //const Vector2f bottomRight((float)BinkHandle->Width, );
 
     //fb->SubmitRenderQuad2D_Command(topLeft, bottomLeft, topRight, bottomRight, BuiltinType::ColorBlack);
+#endif
 }
 
 void MoviePlayer::FrameInfo::OpenMovie()
 {
     m_MovieFile = new FileBuffer(m_MovieName.m_Str, 0x21, true);
+
+#ifdef PLATFORM_LINUX
+    // .naz entries have no OS file handle, so BinkOpen takes the FileBuffer
+    // and reads through it (FFmpeg AVIO). Loose files work the same way.
+    if (!m_MovieFile->IsFileOpen())
+    {
+        debug("OpenMovie: failed to open '%s'!\n", m_MovieName.m_Str);
+        return;
+    }
+
+    BinkHandle = BinkWrapper::BinkOpen(m_MovieFile, 0xA00000);
+    if (!BinkHandle)
+    {
+        std::fprintf(stderr, "[MoviePlayer] BinkOpen('%s') failed\n", m_MovieName.m_Str);
+        BinkWrapper::BinkGetError();
+        return;
+    }
+    std::fprintf(stderr, "[MoviePlayer] opened '%s' (%ux%u @ %u fps)\n",
+                 m_MovieName.m_Str, BinkHandle->Width, BinkHandle->Height,
+                 BinkHandle->FrameRate);
+#else
     HANDLE filehnd = m_MovieFile->GetFileHandle();
 
     if (filehnd)
@@ -396,6 +576,7 @@ void MoviePlayer::FrameInfo::OpenMovie()
         debug("OpenMovie: MovieFile handle is NULL!");
         return;
     }
+#endif
 #endif
 
     m_FrameTexture = new Texture({ *(unsigned int*)BinkHandle, *(unsigned int*)((int)BinkHandle + 4) }, 1, 4);

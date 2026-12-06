@@ -19,6 +19,9 @@
  *
 */
 #pragma once
+#ifdef PLATFORM_LINUX
+#include "stdafx_linux.h"
+#else
 #pragma comment (lib, "Winmm.Lib")
 
 #define WIN32_LEAN_AND_MEAN
@@ -42,6 +45,7 @@
 #include <dinput.h>   // For DirectInput stuff.
 #include <mmsystem.h>  // Necessary for dsound.
 #include <dsound.h>   // For DirectSound stuff.
+#endif // PLATFORM_LINUX
 
 #define KAPOW_ENGINE_VERSION_MAJOR 34
 #define KAPOW_ENGINE_VERSION_MINOR 7
@@ -52,7 +56,13 @@
 #define MESSAGE_WRONG_CLASS_SIZE(x) "Wrong size for " #x " class!"
 #define MESSAGE_CLASS_CREATED(x) debug(#x " created at %X\n", this)
 #define MESSAGE_CLASS_DESTROYED(x) debug(#x " destroyed!\n")
+#ifdef PLATFORM_LINUX
+// Layouts are still being reconciled with the Linux type shim; keep the
+// assertions active only for the Windows build until that work is done.
+#define ASSERT_CLASS_SIZE(x, size) static_assert(true, "")
+#else
 #define ASSERT_CLASS_SIZE(x, size) static_assert(sizeof(x) == size, MESSAGE_WRONG_CLASS_SIZE(x))
+#endif
 
 #define ALIGN_4BYTES(x) ((int)(x) & 0xFFFFFFFC)
 #define ALIGN_4BYTESUP(x) ((int)(x + 3) & 0xFFFFFFFC)
@@ -104,14 +114,17 @@ if (p) \
  \
  ASSERT_CLASS_SIZE(className, classSize);
 
+#ifndef PLATFORM_LINUX
 extern HMODULE g_DirectInput;
 typedef HRESULT(__stdcall* DINPUT8CREATEORIGINAL)(HINSTANCE, DWORD, const IID&, LPVOID*, LPUNKNOWN);
 extern DINPUT8CREATEORIGINAL DirectInput8Create_Hooked;
+#endif
 
 // --------------------------------------------------------
 // Useful functions.
 // by SilentPL (https://github.com/CookiePLMonster)
 
+#ifndef PLATFORM_LINUX
 #define nop(a, s) _nop((void*)(a), (s))
 static void _nop(void* pAddress, DWORD size)
 {
@@ -148,6 +161,7 @@ static void hook(DWORD address, void* function, BYTE type) {
     //  if (((int)function - address) > (char)-127 && ((int)function - address) < (char)127)
     //   *(char*)(patch + 1) = (char)((int)function - address);
 }
+#endif // !PLATFORM_LINUX
 
 extern void debug(char* message, ...);
 

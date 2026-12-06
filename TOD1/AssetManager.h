@@ -4,6 +4,12 @@
 #include "KapowEngineClass.h"
 #include <vector>
 
+// Upper bound for record-relative offsets in the Linux asset record walkers.
+// Intro blocks are small, but main-scene .main info buffers are several MiB.
+#ifdef PLATFORM_LINUX
+constexpr size_t kMaxAssetRecordOffset = 0x08000000;
+#endif
+
 class Node;
 class Entity;
 

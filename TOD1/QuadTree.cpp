@@ -53,8 +53,10 @@ int16_t QuadTree::_89A3E0()
     }
     else
     {
-        Scene::_A120E8 = Scene::MainQuadTreeNodes[Scene::_A120E8].field_0[0];
-        return Scene::_A120E8;
+        const int16_t currentIndex = Scene::_A120E8;
+        const int16_t nextIndex = Scene::MainQuadTreeNodes[currentIndex].field_0[0];
+        Scene::_A120E8 = nextIndex < 0 ? -1 : static_cast<int16_t>(nextIndex + 1);
+        return currentIndex;
     }
 }
 

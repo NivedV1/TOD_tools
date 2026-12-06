@@ -41,6 +41,9 @@ public:
     virtual             ~SoundAsset();  //  @85C450
     virtual AssetInstance* GetInstancePtr() const override;
     virtual void        LoadResource(const char* const resPath) override;    //  @85BE70
+#ifdef PLATFORM_LINUX
+    virtual void        ApplyAssetData(CompiledAssetInfo* assetInfoPtr) override;
+#endif
 
     static void         CreateInstance(); // @85C010
     static SoundAsset*  Create(); // @85C430

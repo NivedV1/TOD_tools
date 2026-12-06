@@ -85,13 +85,13 @@ int QuaternionType::MakeFromString(const char* const input, char* const outdata)
 
 void QuaternionType::CallGetterFunction(const Node* callerNode, EntityGetterFunction getterPtr, int a3, int virtualMethodIndex, int a5, uint8_t* const outResult) const
 {
-    float_t* result = nullptr;
+    float* result = nullptr;
 
     //  TODO: this is ridiculous!
     if (a5)
-        result = (float_t*)((Node*)(callerNode + a3 + virtualMethodIndex + *(int*)(*(int*)callerNode + virtualMethodIndex) + a5)->*(getterPtr))();
+        result = (float*)((Node*)(callerNode + a3 + virtualMethodIndex + *(int*)(*(int*)callerNode + virtualMethodIndex) + a5)->*(getterPtr))();
     else
-        result = (float_t*)((Node*)(callerNode + a3)->*(getterPtr))();
+        result = (float*)((Node*)(callerNode + a3)->*(getterPtr))();
 
     memcpy(outResult, result, sizeof(result) * Size);
 }
@@ -379,7 +379,7 @@ void QuaternionType::PerformOperation(int operationId, void* params) const
         float t = *((float*)params + tQUATERNION->Size * 2);
         DirectX::XMVECTOR outquat = DirectX::XMQuaternionSlerp(*firstvec, *secondvec, t);
 
-        *(Orientation*)params = { outquat.m128_f32[0], outquat.m128_f32[1], outquat.m128_f32[2], outquat.m128_f32[3] };
+        *(Orientation*)params = outquat;
     }
     break;
     case 9:
@@ -412,13 +412,11 @@ void QuaternionType::PerformOperation(int operationId, void* params) const
         Orientation* firstvec = (Orientation*)((float*)params + tQUATERNION->Size);
         Orientation* secondvec = (Orientation*)((float*)params + tQUATERNION->Size + tVECTOR->Size);
         Orientation* thirdvec = (Orientation*)((float*)params + (tVECTOR->Size * 2) + tQUATERNION->Size);
-        DirectX::XMMATRIX mat =
-        {
-         { firstvec->w, firstvec->x, firstvec->y, 0 },
-         { secondvec->w, secondvec->x, secondvec->y, 0 },
-         { thirdvec->w, thirdvec->x, thirdvec->y, 0 },
-         { 0, 0, 0, 1 }
-        };
+        DirectX::XMMATRIX mat;
+        mat.r[0] = DirectX::XMVectorSet(firstvec->w, firstvec->x, firstvec->y, 0.0f);
+        mat.r[1] = DirectX::XMVectorSet(secondvec->w, secondvec->x, secondvec->y, 0.0f);
+        mat.r[2] = DirectX::XMVectorSet(thirdvec->w, thirdvec->x, thirdvec->y, 0.0f);
+        mat.r[3] = DirectX::XMVectorSet(0.0f, 0.0f, 0.0f, 1.0f);
 
         *(DirectX::XMVECTOR*)params = DirectX::XMQuaternionRotationMatrix(mat);
     }

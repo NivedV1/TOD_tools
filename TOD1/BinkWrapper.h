@@ -4,6 +4,8 @@
 struct BinkWrapper;
 typedef BinkWrapper* BINKPTR;
 
+class FileBuffer;
+
 struct BinkWrapper
 {
     uint32_t	Width;
@@ -243,6 +245,7 @@ struct BinkWrapper
     uint32_t	field_394;
     uint32_t	field_398;
 
+#ifndef PLATFORM_LINUX
     #pragma message(TODO_IMPLEMENTATION)
     static BINKPTR BinkOpen(HANDLE binkHandle, const int binkOpenFlags)
     {
@@ -294,6 +297,30 @@ struct BinkWrapper
         MESSAGE_NOT_IMPLEMENTED(__func__);
         return false;
     }
+#else
+    // Native Linux backend: FFmpeg decodes the Bink stream carried by the
+    // FileBuffer (loose file or .naz archive entry) into an OpenGL texture.
+    static BINKPTR BinkOpen(FileBuffer* file, const int binkOpenFlags);
+    static int32_t BinkGetError();
+    static void BinkClose(BINKPTR binkInterfacePtr);
+    static void BinkDoFrame(BINKPTR binkInterfacePtr);
+    static void BinkCopyToBuffer(
+        BINKPTR binkInterfacePtr,
+        void* destinationBuffer,
+        const int32_t destinationPitch,
+        const uint32_t destinationHeight,
+        const uint32_t destinationX,
+        const uint32_t destinationY,
+        const uint32_t flags);
+    static void BinkNextFrame(BINKPTR binkInterfacePtr);
+    static bool BinkWait(BINKPTR binkInterfacePtr);
+
+    // Uploads the frame decoded by the last BinkDoFrame into *textureObject
+    // (a Texture_OGL* stored in Texture::m_Texture), creating it on demand.
+    static bool BinkUpdateTexture(BINKPTR binkInterfacePtr, void** textureObject);
+    // Releases a Texture_OGL created by BinkUpdateTexture.
+    static void BinkDestroyTexture(void* textureObject);
+#endif
 };
 
 ASSERT_CLASS_SIZE(BinkWrapper, 0x39C);

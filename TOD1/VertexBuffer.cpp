@@ -50,7 +50,11 @@ VertexBuffer::~VertexBuffer()
         }
     }
 
+#ifdef PLATFORM_LINUX
+    m_Direct3DVertexBuffer = nullptr;
+#else
     RELEASE_SAFE(m_Direct3DVertexBuffer);
+#endif
     delete[] m_BufferPtr;
 }
 
@@ -58,6 +62,10 @@ char* VertexBuffer::LockAndGetBufferPtr(const unsigned int mode)
 {
     m_LockMode = (LockMode)mode;
 
+#ifdef PLATFORM_LINUX
+    // The CPU copy is the authoritative buffer; there is no D3D device buffer.
+    return m_BufferPtr;
+#else
     if (mode != MODE_READONLY)
         return m_BufferPtr;
 
@@ -65,21 +73,40 @@ char* VertexBuffer::LockAndGetBufferPtr(const unsigned int mode)
     m_Direct3DVertexBuffer->Lock(0, 0, (void**)&buf, m_Flags & 1 ? D3DLOCK_DISCARD : NULL);
 
     return buf;
+#endif
 }
 
 void VertexBuffer::UnlockBuffer()
 {
+#ifdef PLATFORM_LINUX
+    // Nothing to upload: the CPU copy was written directly.
+#else
     if (m_LockMode == 1)
         FillFromBufferedData();
     else
         if (m_LockMode == 3)
             m_Direct3DVertexBuffer->Unlock();
+#endif
 
     m_LockMode = MODE_0;
 }
 
 int VertexBuffer::SetData(const unsigned int verticies, const void* indata, void* outdata)
 {
+#ifdef PLATFORM_LINUX
+    if (m_VerticiesTotal + (int)verticies >= (int)m_InitialVerticiesCapacity)
+    {
+        m_VerticiesTotal = verticies;
+        memcpy(m_BufferPtr, indata, verticies * m_Stride);
+    }
+    else
+    {
+        memcpy(m_BufferPtr + m_VerticiesTotal * m_Stride, indata, verticies * m_Stride);
+        m_VerticiesTotal += verticies;
+    }
+
+    return m_VerticiesTotal - verticies;
+#else
     if (m_VerticiesTotal + verticies >= m_InitialVerticiesCapacity)
     {
         if (outdata)
@@ -99,10 +126,15 @@ int VertexBuffer::SetData(const unsigned int verticies, const void* indata, void
     m_Direct3DVertexBuffer->Unlock();
 
     return m_VerticiesTotal - verticies;
+#endif
 }
 
 void VertexBuffer::CreateDirect3DBuffer()
 {
+#ifdef PLATFORM_LINUX
+    m_Direct3DVertexBuffer = nullptr;
+    return;
+#else
     LPDIRECT3DVERTEXBUFFER9 vertbuff = nullptr;
     g_GfxInternal_Dx9->m_Direct3DDevice->CreateVertexBuffer(m_Length, m_Flags & 1 ? D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY : D3DUSAGE_WRITEONLY, m_FVF, D3DPOOL_DEFAULT, &vertbuff, nullptr);
 
@@ -110,10 +142,14 @@ void VertexBuffer::CreateDirect3DBuffer()
         RELEASE_SAFE(m_Direct3DVertexBuffer);
 
     m_Direct3DVertexBuffer = vertbuff;
+#endif
 }
 
 void VertexBuffer::FillFromBufferedData()
 {
+#ifdef PLATFORM_LINUX
+    return;
+#else
     void* data = nullptr;
     if (SUCCEEDED(m_Direct3DVertexBuffer->Lock(0, 0, &data, (m_Flags & 1) != 0 ? D3DLOCK_DISCARD : NULL)) && data)
     {
@@ -122,6 +158,7 @@ void VertexBuffer::FillFromBufferedData()
         memcpy((char*)data + buflen, &m_BufferPtr[buflen], m_Length & 3);
         m_Direct3DVertexBuffer->Unlock();
     }
+#endif
 }
 
 char* VertexBuffer::GetBufferPtr() const
@@ -142,6 +179,9 @@ void VertexBuffer::DestroyVertexBufferMap()
 
 void VertexBuffer::FillMapFromBuffer()
 {
+#ifdef PLATFORM_LINUX
+    return;
+#else
     if (VertexBufferMap->begin() == VertexBufferMap->end())
         return;
 
@@ -150,4 +190,5 @@ void VertexBuffer::FillMapFromBuffer()
         it->second->CreateDirect3DBuffer();
         it->second->FillFromBufferedData(); // NOTE: original code has it inlined.
     }
+#endif
 }

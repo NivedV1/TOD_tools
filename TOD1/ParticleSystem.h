@@ -122,6 +122,8 @@ struct ParticleSystemInfo
 
 class ParticleSystem : public Node
 {
+    friend class Scene;     //  Scene::AddNodeToRenderLists (@896A60) writes m_IndexInSceneList directly.
+
 protected:
     AssetLoader     m_Texture;
     AssetLoader     m_Model;

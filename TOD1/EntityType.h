@@ -81,6 +81,12 @@ public:
     EntityType(const char* const entityname); // @86CC00
     virtual             ~EntityType(); // @4886C0
     virtual char        IsReferenced(int* a1, int a2) override;  //  @86CF60
+#ifdef PLATFORM_LINUX
+    int                 CopyAndAllocate(const char* from, char* to) override;
+    void                CallSetterFunction(const void* data, Node* callerNode,
+                            EntitySetterFunction setter, int thisOffset,
+                            int methodOffset, int virtualAdjustment) const override;
+#endif
 
     void*               CreateNode(); // @86C770
     void                InheritFrom(EntityType* from); // @86CB40

@@ -81,34 +81,8 @@ int DataType::MakeCopy(char* a1)
 
 int DataType::CopyNoAllocate(const char* const from, char* to) const
 {
-    if (to == from)
-        return Size;
-
-    if (from >= to)
-    {
-        char* lastsym = &to[Size - 1];
-        if (Size - 1 >= 0)
-        {
-            int len = &from[Size] - &to[Size];
-            for (int _size = Size; _size; --_size)
-            {
-                *(lastsym + len) = *lastsym;
-                --lastsym;
-            }
-
-            return Size;
-        }
-    }
-
-    if (Size <= 0)
-        return Size;
-
-    char* firstsym = to;
-    for (int _size = Size; _size; --_size)
-    {
-        *(firstsym + (from - to)) = *to;
-        firstsym++;
-    }
+    if (to != from && Size > 0)
+        memcpy(to, from, static_cast<size_t>(Size) * 4);
 
     return Size;
 }

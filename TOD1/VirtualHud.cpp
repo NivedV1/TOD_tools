@@ -1,5 +1,11 @@
 #include "VirtualHud.h"
 #include "GfxInternal_Dx9.h"
+#ifdef PLATFORM_LINUX
+#include "GfxInternal_OGL.h"
+#define TOD_VIEWPORT_RESOLUTION g_GfxInternal_OGL->m_ViewportResolution
+#else
+#define TOD_VIEWPORT_RESOLUTION g_GfxInternal_Dx9->m_ViewportResolution
+#endif
 
 VirtualHud VirtualHud::VirtualHudInstance = {};
 
@@ -90,15 +96,14 @@ Vector4f& VirtualHud::LimitCoordsToScreen(Vector4f& outvec, const Vector4f& inve
     float py = m_ScreenHeightHalf + (field_30 * (invec.y - m_VirtualHudScreensizeHalfHeight));
     float hsc = (field_8 * m_VirtualHudScreensizeHeight) * 0.0016666667f;
 
-    outvec =
-    {
-     ((((((g_GfxInternal_Dx9->m_ViewportResolution.x / g_GfxInternal_Dx9->m_ViewportResolution.y) / m_ScreenRatio) * sc) * (((px / g_GfxInternal_Dx9->m_ViewportResolution.x) * 2.f) - 1.f))
+    outvec = Vector4f(
+     ((((((TOD_VIEWPORT_RESOLUTION.x / TOD_VIEWPORT_RESOLUTION.y) / m_ScreenRatio) * sc) * (((px / TOD_VIEWPORT_RESOLUTION.x) * 2.f) - 1.f))
      * (field_C / m_ScreenSafeArea))
      * hsc) * invec.z * m_HudSizeRatio,
-     ((((0.f - (((py / g_GfxInternal_Dx9->m_ViewportResolution.y) * 2.f) - 1.f)) * sc) * (field_C / m_ScreenSafeArea)) * hsc) * invec.z * m_HudSizeRatio,
+     ((((0.f - (((py / TOD_VIEWPORT_RESOLUTION.y) * 2.f) - 1.f)) * sc) * (field_C / m_ScreenSafeArea)) * hsc) * invec.z * m_HudSizeRatio,
      ((field_C / m_ScreenSafeArea) * hsc) * invec.z * m_HudSizeRatio,
      0.f
-    };
+    );
     return outvec;
 }
 

@@ -1,0 +1,675 @@
+#include "GfxInternal_OGL.h"
+
+#ifdef PLATFORM_LINUX
+#include <GL/gl.h>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
+#include "Texture_OGL.h"
+
+GfxInternal_OGL* g_GfxInternal_OGL = nullptr;
+static SDL_Window* platformWindow = nullptr;
+static SDL_GLContext platformContext = nullptr;
+
+namespace
+{
+    constexpr unsigned int kFvfXyz     = 0x002u;
+    constexpr unsigned int kFvfXyzRhw  = 0x004u;
+    constexpr unsigned int kFvfNormal  = 0x010u;
+    constexpr unsigned int kFvfDiffuse = 0x040u;
+    constexpr unsigned int kFvfTex1    = 0x100u;
+    constexpr unsigned int kFvfTex2    = 0x200u;
+
+    // D3D9 draws 2D primitives with pre-transformed (XYZRHW) vertices: pixel
+    // coordinates, origin top-left. Swap the engine's perspective projection
+    // for a matching ortho while a 2D primitive is emitted.
+    struct PixelSpaceOrtho
+    {
+        GLint viewport[4] = {};
+
+        PixelSpaceOrtho()
+        {
+            glGetIntegerv(GL_VIEWPORT, viewport);
+            glMatrixMode(GL_PROJECTION);
+            glPushMatrix();
+            glLoadIdentity();
+            glOrtho(0.0, (double)viewport[2], (double)viewport[3], 0.0, -1.0, 1.0);
+            glMatrixMode(GL_MODELVIEW);
+            glPushMatrix();
+            glLoadIdentity();
+        }
+
+        ~PixelSpaceOrtho()
+        {
+            glMatrixMode(GL_PROJECTION);
+            glPopMatrix();
+            glMatrixMode(GL_MODELVIEW);
+            glPopMatrix();
+        }
+    };
+
+    GLenum PrimitiveMode(int primitiveTypeIndex)
+    {
+        // IndexBuffer::PrimitiveTypes order.
+        switch (primitiveTypeIndex)
+        {
+        case 0:  return GL_TRIANGLE_STRIP;
+        case 2:  return GL_TRIANGLE_FAN;
+        case 3:  return GL_POINTS;
+        case 4:  return GL_LINES;
+        case 5:  return GL_LINE_STRIP;
+        default: return GL_TRIANGLES;
+        }
+    }
+
+    struct MeshArrayState
+    {
+        bool normal;
+        bool color;
+        bool tex0;
+        bool tex1;
+    };
+
+    // Binds client-side arrays for the D3D FVF layout emitted by
+    // MeshBuffer::FillFromMesh: position, optional normal, optional diffuse,
+    // optional UV pairs. `stride` is in bytes.
+    MeshArrayState BindMeshArrays(const char* base, unsigned int stride, unsigned int fvf)
+    {
+        MeshArrayState state{false, false, false, false};
+        unsigned int offset = 0;
+
+        const unsigned int positionFloats = (fvf & kFvfXyzRhw) ? 4u : 3u;
+        glEnableClientState(GL_VERTEX_ARRAY);
+        glVertexPointer(static_cast<GLint>(positionFloats), GL_FLOAT,
+                        static_cast<GLsizei>(stride), base + offset);
+        offset += positionFloats * sizeof(float);
+
+        if (fvf & kFvfNormal)
+        {
+            glEnableClientState(GL_NORMAL_ARRAY);
+            glNormalPointer(GL_FLOAT, static_cast<GLsizei>(stride), base + offset);
+            state.normal = true;
+            offset += 3 * sizeof(float);
+        }
+        if (fvf & kFvfDiffuse)
+        {
+            glEnableClientState(GL_COLOR_ARRAY);
+            glColorPointer(4, GL_BGRA, static_cast<GLsizei>(stride), base + offset);
+            state.color = true;
+            offset += sizeof(unsigned int);
+        }
+        if (fvf & kFvfTex1)
+        {
+            glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+            glTexCoordPointer(2, GL_FLOAT, static_cast<GLsizei>(stride), base + offset);
+            state.tex0 = true;
+            offset += 2 * sizeof(float);
+        }
+        if (fvf & kFvfTex2)
+        {
+            glClientActiveTexture(GL_TEXTURE1);
+            glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+            glTexCoordPointer(2, GL_FLOAT, static_cast<GLsizei>(stride), base + offset);
+            glClientActiveTexture(GL_TEXTURE0);
+            state.tex1 = true;
+        }
+
+        return state;
+    }
+
+    void UnbindMeshArrays(const MeshArrayState& state)
+    {
+        glDisableClientState(GL_VERTEX_ARRAY);
+        if (state.normal) glDisableClientState(GL_NORMAL_ARRAY);
+        if (state.color)  glDisableClientState(GL_COLOR_ARRAY);
+        if (state.tex0)   glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+        if (state.tex1)
+        {
+            glClientActiveTexture(GL_TEXTURE1);
+            glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+            glClientActiveTexture(GL_TEXTURE0);
+        }
+    }
+
+    void LoadGlMatrix(GLenum mode, const DirectX::XMMATRIX& matrix)
+    {
+        DirectX::XMMATRIX transposed = DirectX::XMMatrixTranspose(matrix);
+        glMatrixMode(mode);
+        glLoadMatrixf(reinterpret_cast<const GLfloat*>(&transposed));
+    }
+
+    unsigned int ActiveTextureStage()
+    {
+        GLint activeTexture = GL_TEXTURE0;
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
+        if (activeTexture < GL_TEXTURE0 || activeTexture >= GL_TEXTURE0 + 8)
+            return 0;
+        return static_cast<unsigned int>(activeTexture - GL_TEXTURE0);
+    }
+}
+
+void GfxInternal_OGL::SetPlatformWindow(SDL_Window* window, SDL_GLContext context)
+{
+    platformWindow = window;
+    platformContext = context;
+}
+
+GfxInternal_OGL::GfxInternal_OGL(const ScreenResolution& resolution,
+                                 unsigned int, unsigned int,
+                                 unsigned int FSAA, unsigned int)
+    : m_ViewportResolution(resolution), m_Windowed(true),
+      m_Window(nullptr), m_Context(nullptr), m_OwnsWindow(false), m_OwnsContext(false),
+      m_ClearR(0.0f), m_ClearG(0.0f), m_ClearB(0.0f), m_ClearA(1.0f),
+      m_WorldMatrix(DirectX::XMMatrixIdentity()),
+      m_ViewMatrix(DirectX::XMMatrixIdentity()),
+      m_ProjectionMatrix(DirectX::XMMatrixIdentity()),
+      m_ZBias(0)
+{
+    if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0)
+    {
+        std::fprintf(stderr, "[GfxInternal_OGL] SDL video init failed: %s\n", SDL_GetError());
+        return;
+    }
+
+    if (FSAA > 0)
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
+    if (FSAA > 1)
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, static_cast<int>(FSAA));
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+
+    m_Window = platformWindow;
+    m_Context = platformContext;
+    if (!m_Window)
+    {
+        m_Window = SDL_CreateWindow("Total Overdose",
+                                    SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                    static_cast<int>(resolution.x), static_cast<int>(resolution.y),
+                                    SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN);
+        m_OwnsWindow = m_Window != nullptr;
+    }
+    if (!m_Window)
+    {
+        std::fprintf(stderr, "[GfxInternal_OGL] window failed: %s\n", SDL_GetError());
+        return;
+    }
+
+    if (!m_Context)
+    {
+        m_Context = SDL_GL_CreateContext(m_Window);
+        m_OwnsContext = m_Context != nullptr;
+    }
+    if (!m_Context)
+    {
+        std::fprintf(stderr, "[GfxInternal_OGL] GL context failed: %s\n", SDL_GetError());
+        return;
+    }
+
+    SDL_GL_MakeCurrent(m_Window, m_Context);
+    SDL_SetWindowSize(m_Window, static_cast<int>(resolution.x), static_cast<int>(resolution.y));
+    SetViewport(0, 0, static_cast<int>(resolution.x), static_cast<int>(resolution.y));
+    g_GfxInternal_OGL = this;
+}
+
+GfxInternal_OGL::~GfxInternal_OGL()
+{
+    if (m_Context && m_OwnsContext)
+        SDL_GL_DeleteContext(m_Context);
+    if (m_Window && m_OwnsWindow)
+        SDL_DestroyWindow(m_Window);
+    if (g_GfxInternal_OGL == this)
+        g_GfxInternal_OGL = nullptr;
+}
+
+void GfxInternal_OGL::SetClearColor(float r, float g, float b, float a)
+{
+    m_ClearR = r; m_ClearG = g; m_ClearB = b; m_ClearA = a;
+}
+
+void GfxInternal_OGL::Clear(float r, float g, float b, float a)
+{
+    if (!m_Context) return;
+    SetClearColor(r, g, b, a);
+    glClearColor(m_ClearR, m_ClearG, m_ClearB, m_ClearA);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+}
+
+void GfxInternal_OGL::SwapBuffers()
+{
+    if (m_Window && m_Context)
+        SDL_GL_SwapWindow(m_Window);
+}
+
+void GfxInternal_OGL::SetViewport(int x, int y, int width, int height)
+{
+    if (m_Context)
+        glViewport(x, y, width, height);
+    if (width > 0 && height > 0)
+    {
+        m_ViewportResolution.x = static_cast<unsigned int>(width);
+        m_ViewportResolution.y = static_cast<unsigned int>(height);
+    }
+}
+
+bool GfxInternal_OGL::SetScreenResolution(unsigned int width, unsigned int height)
+{
+    if (!m_Window || !width || !height)
+        return false;
+    SDL_SetWindowSize(m_Window, static_cast<int>(width), static_cast<int>(height));
+    m_ViewportResolution.x = width;
+    m_ViewportResolution.y = height;
+    SetViewport(0, 0, static_cast<int>(width), static_cast<int>(height));
+    return true;
+}
+
+void GfxInternal_OGL::EnableZTest(bool enabled)
+{
+    if (enabled) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+}
+
+void GfxInternal_OGL::EnableZWrite(bool enabled)
+{
+    glDepthMask(enabled ? GL_TRUE : GL_FALSE);
+}
+
+void GfxInternal_OGL::EnableAlphaChannel(bool enabled)
+{
+    if (enabled) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+}
+
+void GfxInternal_OGL::SetBlendMode(unsigned int mode)
+{
+    // 0 = opaque, 1 = src-alpha/one-minus-src-alpha, 2 = additive.
+    if (mode == 2)
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    else
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
+void GfxInternal_OGL::EnableLighting(bool enabled)
+{
+    if (enabled) glEnable(GL_LIGHTING); else glDisable(GL_LIGHTING);
+}
+
+void GfxInternal_OGL::SetCullMode(unsigned int mode)
+{
+    // 0 = none, 1 = back-face culling.
+    if (mode == 0) { glDisable(GL_CULL_FACE); return; }
+    glEnable(GL_CULL_FACE);
+    glCullFace(mode == 2 ? GL_FRONT : GL_BACK);
+}
+
+void GfxInternal_OGL::SetRenderStateWireframe(bool enabled)
+{
+    glPolygonMode(GL_FRONT_AND_BACK, enabled ? GL_LINE : GL_FILL);
+}
+
+void GfxInternal_OGL::EndScene()
+{
+    // D3D9 callers present separately after EndScene; swapping here would
+    // consume two back buffers per frame.
+}
+
+bool GfxInternal_OGL::BeginScene()
+{
+    // The D3D9 method only resets error state; the GL backend has no
+    // equivalent operation, so return success unconditionally.
+    return true;
+}
+
+void GfxInternal_OGL::Present()
+{
+    SwapBuffers();
+
+#ifdef PLATFORM_LINUX
+    // Headless verification helper: TOD_SCREENSHOT=<path.ppm> writes one frame
+    // at TOD_SCREENSHOT_FRAME (default 60); TOD_SCREENSHOT_2 does the same at
+    // TOD_SCREENSHOT_FRAME_2 (default 300), so a single run can prove motion.
+    auto writeFrame = [](const char* path)
+    {
+        GLint viewport[4] = {};
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        const int width = viewport[2];
+        const int height = viewport[3];
+        if (width <= 0 || height <= 0)
+            return;
+
+        std::vector<unsigned char> pixels(
+            static_cast<std::size_t>(width) * height * 3);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE,
+                     pixels.data());
+
+        if (FILE* file = std::fopen(path, "wb"))
+        {
+            std::fprintf(file, "P6\n%d %d\n255\n", width, height);
+            for (int y = height - 1; y >= 0; --y)
+                std::fwrite(pixels.data() +
+                                static_cast<std::size_t>(y) * width * 3,
+                            1, static_cast<std::size_t>(width) * 3, file);
+            std::fclose(file);
+            std::fprintf(stderr, "[GfxInternal_OGL] wrote %s (%dx%d)\n",
+                         path, width, height);
+        }
+    };
+
+    static unsigned int frameNumber = 0;
+    ++frameNumber;
+
+    const char* frameEnv = std::getenv("TOD_SCREENSHOT_FRAME");
+    const char* frameEnv2 = std::getenv("TOD_SCREENSHOT_FRAME_2");
+    const unsigned int firstFrame = frameEnv ? (unsigned int)std::atoi(frameEnv) : 60u;
+    const unsigned int secondFrame = frameEnv2 ? (unsigned int)std::atoi(frameEnv2) : 300u;
+
+    if (frameNumber == firstFrame)
+    {
+        const char* path = std::getenv("TOD_SCREENSHOT");
+        if (path && *path)
+            writeFrame(path);
+    }
+    if (frameNumber == secondFrame)
+    {
+        const char* path = std::getenv("TOD_SCREENSHOT_2");
+        if (path && *path)
+            writeFrame(path);
+    }
+#endif
+}
+
+void GfxInternal_OGL::Clear(unsigned char flags, const ColorRGB& color)
+{
+    // REA @0x44f9d0: D3DCLEAR_TARGET (1) maps to the colour buffer and
+    // D3DCLEAR_ZBUFFER (2) additionally enables the depth/stencil buffers.
+    GLbitfield bits = 0;
+    if (flags & 1)
+    {
+        SetClearColor(color.r, color.g, color.b, color.a);
+        glClearColor(color.r, color.g, color.b, color.a);
+        bits |= GL_COLOR_BUFFER_BIT;
+    }
+    if (flags & 2)
+        bits |= GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT;
+    if (bits)
+        glClear(bits);
+}
+
+void GfxInternal_OGL::EnableFog(bool enabled)
+{
+    // REA @0x44da50 sets D3DRS_FOGENABLE (0x1c).
+    if (enabled) glEnable(GL_FOG); else glDisable(GL_FOG);
+}
+
+void GfxInternal_OGL::SetFogProperties(unsigned int mode, const ColorRGB& color,
+                                       float start, float end, float density)
+{
+    GLint fogMode = GL_EXP2;
+    if (mode == 1) fogMode = GL_EXP;
+    else if (mode == 2) fogMode = GL_LINEAR;
+    glFogi(GL_FOG_MODE, fogMode);
+    const GLfloat fogColor[4] = { color.r, color.g, color.b, 1.0f };
+    glFogfv(GL_FOG_COLOR, fogColor);
+    glFogf(GL_FOG_START, start);
+    glFogf(GL_FOG_END, end);
+    glFogf(GL_FOG_DENSITY, density);
+}
+
+void GfxInternal_OGL::EnableAlphaTest(bool enabled)
+{
+    // REA @0x44e1a0 sets D3DRS_ALPHATESTENABLE (0x0f).
+    if (enabled) glEnable(GL_ALPHA_TEST); else glDisable(GL_ALPHA_TEST);
+}
+
+void GfxInternal_OGL::SetAlphaTestThreshold(float threshold)
+{
+    // REA @0x44e1e0 sets D3DRS_ALPHAREF (0x18) from a float input.
+    glAlphaFunc(GL_GREATER, threshold);
+}
+
+void GfxInternal_OGL::SetZBias(unsigned int bias)
+{
+    m_ZBias = bias;
+    if (bias == 0)
+    {
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        return;
+    }
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(-1.0f, -static_cast<float>(bias));
+}
+
+void GfxInternal_OGL::SetMipMapping(bool enabled)
+{
+    const unsigned int stage = ActiveTextureStage();
+    m_TextureStageStates[stage].mipMapping = enabled;
+    ApplyTextureStageState(stage);
+}
+
+void GfxInternal_OGL::SetFilterMode(unsigned int mode)
+{
+    const unsigned int stage = ActiveTextureStage();
+    m_TextureStageStates[stage].filterMode = mode ? 1u : 0u;
+    ApplyTextureStageState(stage);
+}
+
+void GfxInternal_OGL::SetMipMapBias(float bias)
+{
+    const unsigned int stage = ActiveTextureStage();
+    m_TextureStageStates[stage].mipMapBias = bias;
+    ApplyTextureStageState(stage);
+}
+
+void GfxInternal_OGL::ApplyTextureStageState(unsigned int stage)
+{
+    if (stage >= 8)
+        return;
+
+    GLint previousActiveTexture = GL_TEXTURE0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &previousActiveTexture);
+    glActiveTexture(GL_TEXTURE0 + stage);
+
+    const auto& state = m_TextureStageStates[stage];
+    const GLint baseFilter = state.filterMode ? GL_LINEAR : GL_NEAREST;
+    const GLint minFilter = !state.mipMapping ? baseFilter :
+        (state.filterMode ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, baseFilter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
+    glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, state.mipMapBias);
+
+    glActiveTexture(static_cast<GLenum>(previousActiveTexture));
+}
+
+void GfxInternal_OGL::RenderLine2D(const Vector2f& start, const Vector2f& end,
+                                   const ColorRGB& color)
+{
+    PixelSpaceOrtho ortho;
+    glColor4f(color.r, color.g, color.b, color.a);
+    glBegin(GL_LINES);
+    glVertex2f(start.x, start.y);
+    glVertex2f(end.x, end.y);
+    glEnd();
+}
+
+void GfxInternal_OGL::RenderTriangle2D(const Vector2f& top, const Vector2f& bottomLeft,
+                                       const Vector2f& bottomRight, const ColorRGB& color)
+{
+    PixelSpaceOrtho ortho;
+    glColor4f(color.r, color.g, color.b, color.a);
+    glBegin(GL_TRIANGLES);
+    glVertex2f(top.x, top.y);
+    glVertex2f(bottomLeft.x, bottomLeft.y);
+    glVertex2f(bottomRight.x, bottomRight.y);
+    glEnd();
+}
+
+void GfxInternal_OGL::RenderQuad(const Vector3f& tl, const Vector3f& bl,
+                                 const Vector3f& tr, const Vector3f& br,
+                                 const ColorRGB& color)
+{
+    glColor4f(color.r, color.g, color.b, color.a);
+    glBegin(GL_QUADS);
+    glVertex3f(tl.x, tl.y, tl.z);
+    glVertex3f(bl.x, bl.y, bl.z);
+    glVertex3f(br.x, br.y, br.z);
+    glVertex3f(tr.x, tr.y, tr.z);
+    glEnd();
+}
+
+void GfxInternal_OGL::DrawTestTriangle()
+{
+    glBegin(GL_TRIANGLES);
+    glColor3f(1.0f, 0.2f, 0.2f);
+    glVertex3f(-0.5f, -0.5f, 0.0f);
+    glColor3f(0.2f, 1.0f, 0.2f);
+    glVertex3f(0.5f, -0.5f, 0.0f);
+    glColor3f(0.2f, 0.2f, 1.0f);
+    glVertex3f(0.0f, 0.5f, 0.0f);
+    glEnd();
+}
+
+void GfxInternal_OGL::RenderQuad2D(const Vector2f& tl, const Vector2f& bl,
+                                   const Vector2f& tr, const Vector2f& br,
+                                   const ColorRGB& color)
+{
+    PixelSpaceOrtho ortho;
+    glColor4f(color.r, color.g, color.b, color.a);
+    glBegin(GL_QUADS);
+    glVertex2f(tl.x, tl.y);
+    glVertex2f(bl.x, bl.y);
+    glVertex2f(br.x, br.y);
+    glVertex2f(tr.x, tr.y);
+    glEnd();
+}
+
+void GfxInternal_OGL::RenderTexturedQuad2D(void* textureObject,
+                                           const Vector2f& tl, const Vector2f& bl,
+                                           const Vector2f& tr, const Vector2f& br,
+                                           const Vector2f& textl, const Vector2f& texbl,
+                                           const Vector2f& textr, const Vector2f& texbr,
+                                           const ColorRGB& color)
+{
+    if (!m_Context)
+        return;
+
+    auto* texture = static_cast<Texture_OGL*>(textureObject);
+
+    // D3D9's RenderTexturedQuad2D_3 draws pre-transformed vertices in pixel
+    // space with the origin at the top-left.
+    PixelSpaceOrtho ortho;
+
+    const bool depthWasEnabled = glIsEnabled(GL_DEPTH_TEST) == GL_TRUE;
+    glDisable(GL_DEPTH_TEST);
+
+    if (texture)
+    {
+        glEnable(GL_TEXTURE_2D);
+        texture->Bind(0);
+    }
+    else
+        glDisable(GL_TEXTURE_2D);
+
+    glColor4f(color.r, color.g, color.b, color.a);
+    glBegin(GL_QUADS);
+    glTexCoord2f(textl.x, textl.y); glVertex2f(tl.x, tl.y);
+    glTexCoord2f(texbl.x, texbl.y); glVertex2f(bl.x, bl.y);
+    glTexCoord2f(texbr.x, texbr.y); glVertex2f(br.x, br.y);
+    glTexCoord2f(textr.x, textr.y); glVertex2f(tr.x, tr.y);
+    glEnd();
+
+    glDisable(GL_TEXTURE_2D);
+
+    if (depthWasEnabled)
+        glEnable(GL_DEPTH_TEST);
+}
+
+void GfxInternal_OGL::RenderTriangle(const Vector3f& top, const Vector3f& bottomLeft,
+                                     const Vector3f& bottomRight, const ColorRGB& color)
+{
+    glColor4f(color.r, color.g, color.b, color.a);
+    glBegin(GL_TRIANGLES);
+    glVertex3f(top.x, top.y, top.z);
+    glVertex3f(bottomLeft.x, bottomLeft.y, bottomLeft.z);
+    glVertex3f(bottomRight.x, bottomRight.y, bottomRight.z);
+    glEnd();
+}
+
+void GfxInternal_OGL::RenderLine(const Vector3f& start, const Vector3f& end,
+                                 const ColorRGB& color)
+{
+    glColor4f(color.r, color.g, color.b, color.a);
+    glBegin(GL_LINES);
+    glVertex3f(start.x, start.y, start.z);
+    glVertex3f(end.x, end.y, end.z);
+    glEnd();
+}
+
+void GfxInternal_OGL::ApplyModelView()
+{
+    if (!m_Context)
+        return;
+    // D3D row-vector composition: world transform first, then view transform.
+    const DirectX::XMMATRIX modelView = DirectX::XMMatrixMultiply(m_WorldMatrix, m_ViewMatrix);
+    LoadGlMatrix(GL_MODELVIEW, modelView);
+}
+
+void GfxInternal_OGL::SetWorldMatrix(const DirectX::XMMATRIX& matrix)
+{
+    m_WorldMatrix = matrix;
+    ApplyModelView();
+}
+
+void GfxInternal_OGL::SetViewMatrix(const DirectX::XMMATRIX& matrix)
+{
+    m_ViewMatrix = matrix;
+    ApplyModelView();
+}
+
+void GfxInternal_OGL::SetProjection(float fov, float aspectRatio, float nearPlane,
+                                    float farPlane)
+{
+    if (!m_Context)
+        return;
+
+    // Source-derived from GfxInternal_Dx9::SetProjection: the engine applies a
+    // 0.75 scale to the vertical FOV and offsets the near plane by the Z bias.
+    const float fovRadians = static_cast<float>(
+        std::atan2(std::tan(0.017453292f * fov * 0.5f * 0.75f), 1.0f)) * 2.0f;
+    const float adjustedNear = (static_cast<float>(m_ZBias) * 0.001f + 1.0f) * nearPlane;
+    const float viewportAspect = m_ViewportResolution.y != 0
+        ? (static_cast<float>(m_ViewportResolution.x) / static_cast<float>(m_ViewportResolution.y))
+        : 1.0f;
+    const float aspect = aspectRatio != 0.0f ? viewportAspect / aspectRatio : viewportAspect;
+
+    m_ProjectionMatrix = DirectX::XMMatrixPerspectiveFovLH(fovRadians, aspect,
+                                                           adjustedNear, farPlane);
+    LoadGlMatrix(GL_PROJECTION, m_ProjectionMatrix);
+}
+
+void GfxInternal_OGL::DrawIndexedMesh(const void* vertexData, unsigned int stride,
+                                      unsigned int fvf, const unsigned short* indices,
+                                      unsigned int indexCount, int primitiveTypeIndex)
+{
+    if (!m_Context || !vertexData || !indices || indexCount == 0)
+        return;
+
+    const MeshArrayState state =
+        BindMeshArrays(static_cast<const char*>(vertexData), stride, fvf);
+    glDrawElements(PrimitiveMode(primitiveTypeIndex), static_cast<GLsizei>(indexCount),
+                   GL_UNSIGNED_SHORT, indices);
+    UnbindMeshArrays(state);
+}
+
+void GfxInternal_OGL::DrawPrimitiveMesh(const void* vertexData, unsigned int vertexCount,
+                                        unsigned int stride, unsigned int fvf,
+                                        int primitiveTypeIndex)
+{
+    if (!m_Context || !vertexData || vertexCount == 0)
+        return;
+
+    const MeshArrayState state =
+        BindMeshArrays(static_cast<const char*>(vertexData), stride, fvf);
+    glDrawArrays(PrimitiveMode(primitiveTypeIndex), 0, static_cast<GLsizei>(vertexCount));
+    UnbindMeshArrays(state);
+}
+#endif

@@ -21,6 +21,12 @@ public:
     MeshBuffer(Mesh* mutablemesh, const int); // @4617D0
     ~MeshBuffer(); // @4616F0
 
+    // Linux framebuffer dispatcher accessors (kept non-virtual so the object
+    // layout and class-size assertion are unchanged).
+    Mesh*           GetMesh() const { return m_Mesh; }
+    VertexBuffer*   GetVertexBuffer() const { return m_VertexBuffer; }
+    IndexBuffer*    GetIndexBuffer() const { return m_IndexBuffer; }
+
     void* operator new(size_t size)
     {
         return MemoryManager::Released ? nullptr : MemoryManager::AllocatorsList[DEFAULT]->Allocate_A(size, NULL, NULL);

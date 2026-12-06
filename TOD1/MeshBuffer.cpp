@@ -22,7 +22,6 @@ MeshBuffer::~MeshBuffer()
     MESSAGE_CLASS_DESTROYED(MeshBuffer);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void MeshBuffer::FillFromMesh(const Mesh& mutablemesh, const int a2)
 {
     if (!mutablemesh.m_FacesList.size())
@@ -52,11 +51,15 @@ void MeshBuffer::FillFromMesh(const Mesh& mutablemesh, const int a2)
             mutablemesh.GetFacePositionByIndex(facepos, i);
             mutablemesh.GetNormaPositionByIndex(normalpos, i);
 
+            //  Vertex layout is XYZ (3 floats) followed by NORMAL (3 floats), i.e. position at
+            //  +0x00 and normal at +0x0c. The native loop writes the position, advances 12 bytes,
+            //  then writes the normal (objdump @0x461273 and @0x461331); writing both to the same
+            //  address would leave every vertex with the position overwritten by the normal.
             *(Vector3f*)vb = { facepos.x, facepos.y, facepos.z };
-
-            // TODO: check coords sanity.
+            vb += sizeof(Vector3f);
 
             *(Vector3f*)vb = { normalpos.x, normalpos.y, normalpos.z };
+            vb += sizeof(Vector3f);
 
             if (mutablemesh.HasDiffuseFlag())
             {
@@ -64,19 +67,33 @@ void MeshBuffer::FillFromMesh(const Mesh& mutablemesh, const int a2)
                 mutablemesh.GetFaceColor(faceclr, i);
 
                 if (mutablemesh.m_Flags.IsBGRColor)
-                    *(unsigned int*)vb++ = ((unsigned int)((faceclr.b + faceclr.g + faceclr.r) * 0.33333334 * 255.0) << 24) | 0xFFFFFF;
+                {
+                    *(unsigned int*)vb = ((unsigned int)((faceclr.b + faceclr.g + faceclr.r) * 0.33333334 * 255.0) << 24) | 0xFFFFFF;
+                    vb += sizeof(unsigned int);
+                }
                 else
-                    *(unsigned int*)vb++ = D3DCOLOR_DWORD(faceclr.r, faceclr.g, faceclr.b, faceclr.a);
+                {
+                    *(unsigned int*)vb = D3DCOLOR_DWORD(faceclr.r, faceclr.g, faceclr.b, faceclr.a);
+                    vb += sizeof(unsigned int);
+                }
             }
 
             if (mutablemesh.m_Flags.TexCoordsLevel)
             {
-                for (unsigned int j = 0; j < 2; ++j)
+                //  The native loop count is the TexCoordsLevel field itself, capped at 2
+                //  (objdump @0x461408: shr $3 / and $3 / cmp $2 / jge). Writing a fixed two
+                //  coordinates would overrun the stride of a TEX1 vertex layout.
+                unsigned int texCoordsTotal = mutablemesh.m_Flags.TexCoordsLevel;
+                if (texCoordsTotal > 2)
+                    texCoordsTotal = 2;
+
+                for (unsigned int j = 0; j < texCoordsTotal; ++j)
                 {
                     Vector2f texcoords;
                     mutablemesh.GetTexCoordByIndex(texcoords, i, (Mesh::TexCoord)j);
 
                     *(Vector2f*)vb = texcoords;
+                    vb += sizeof(Vector2f);
                 }
             }
 

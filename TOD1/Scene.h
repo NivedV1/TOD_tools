@@ -144,6 +144,7 @@ public:
     Folder_*        GetLoadedBlockByIndex(const unsigned int index) const;   //  @893290
     void            LoadSceneSession(void) const;   //  @8956D0
     void            InstantiateAssetsToLists(); //  @896810
+    void            AddNodeToRenderLists(class Node* node);   //  @896A60
     void            AddCollisionList(CollisionInfo* list); //  @896B40
     void            RemoveCollisionList(CollisionInfo* list);   //  @895AD0
     void            LoadMap(const unsigned int blockind, Node* foldernode); //  @8932A0

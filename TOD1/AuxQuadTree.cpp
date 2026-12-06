@@ -2,6 +2,8 @@
 #include "CollisionList.h"
 #include "Camera.h"
 #include "Node.h"
+#include "Scene.h"
+#include "QuadTree.h"
 
 AuxQuadTree::AuxQuadTree(Node* owner)
 {
@@ -53,7 +55,10 @@ void AuxQuadTree::UpdateLodDistance()
             break;
     }
 
-    if (n == this)
+    // A tree with no collision-owning ancestor is a root for LOD purposes.
+    // The native path takes the root calculation when field_4 is null; do not
+    // recurse through a null ancestor here.
+    if (!n || n == this)
     {
         field_4D = field_4D & 0xF8 | 8;
         m_Lod = false;
@@ -78,9 +83,73 @@ void AuxQuadTree::_8A3810(void* ptr)
 {
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void AuxQuadTree::Refresh()
 {
+    //  @8A2EE0 -- decides scene-list membership. Field map: m_Owner (0), field_4 (4) = parent,
+    //  m_NextSibling (8), m_FirstSibling (0xc), m_UserType (0x1c), m_Bounds (0x40), field_4D (0x50).
+    //  The spatial-culling helpers (insert/update/remove-from-tree) are not ported; an eligible
+    //  node reaches the membership block regardless. The Scene list-REMOVE path is also not
+    //  ported, so a node that becomes ineligible after being added is not removed here.
+    CopyOwnerBounds();
+
+    const float radius = m_Bounds.a;
+
+    //  Walk self -> parents: if any ANCESTOR (not self) owns a collision volume, not eligible.
+    bool ancestorHasCollision = false;
+    for (AuxQuadTree* p = this; p; p = p->field_4)
+    {
+        if (p->m_Owner->m_Collision != nullptr)
+        {
+            if (p != this)
+                ancestorHasCollision = true;
+            break;
+        }
+    }
+
+    bool eligible;
+    if (ancestorHasCollision)
+    {
+        eligible = false;
+    }
+    else
+    {
+        //  Owner flags: bit0 (disable) and bit16 both clear. The native cutscene sub-term reads
+        //  a constant zero in the shipped image, so it is always satisfied.
+        const unsigned f = m_Owner->m_Flags.m_Flags;
+        eligible = (((f >> 0x10) | f) & 1) == 0;
+    }
+
+    const QuadTree* target = (field_4D & 0x40) ? Scene::AuxQuadTree : Scene::MainQuadTree;
+    if (target == nullptr)
+        eligible = false;
+
+    //  LOD classification into m_UserType bits 28-31 (bit31 == radius >= 30).
+    unsigned u = (unsigned)m_UserType & 0x0fffffffu;
+    if (radius >= 1.0f)
+    {
+        if (radius >= 8.0f)
+            u |= (radius >= 30.0f) ? 0x80000000u : 0x40000000u;
+        else
+            u |= 0x20000000u;
+    }
+    else
+    {
+        u |= 0x10000000u;
+    }
+    m_UserType = (int)u;
+
+    //  Add iff eligible, radius >= 30 (bit31 set) and not already in the list (field_4D & 0x20).
+    if (eligible && ((int)m_UserType < 0))
+    {
+        if ((field_4D & 0x20) == 0)
+            Scene::SceneInstance->AddNodeToRenderLists(m_Owner);
+        field_4D |= 0x20;
+    }
+    else
+        field_4D &= (uint8_t)~0x20;
+
+    for (AuxQuadTree* child = m_FirstSibling; child; child = child->m_NextSibling)
+        child->Refresh();
 }
 
 #pragma message(TODO_IMPLEMENTATION)

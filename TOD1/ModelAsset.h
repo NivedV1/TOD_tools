@@ -1,6 +1,6 @@
 #pragma once
 #include "TextureAsset.h"
-#include <directxmath\include\DirectXMath.h>
+#include <directxmath/include/DirectXMath.h>
 
 class SkinnedMeshBuffer;
 
@@ -62,6 +62,7 @@ private:
     int                 LoadTexture(const char* const texname); //  @8575B0
 public:
     virtual AssetInstance* GetInstancePtr() const override;
+    virtual void        ApplyAssetData(CompiledAssetInfo* assetInfoPtr) override;
     virtual char        SetResourcePlaceholder() override;  //  @858380
 
     void                    _856E60();  //  @856E60

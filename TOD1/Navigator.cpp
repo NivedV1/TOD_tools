@@ -50,7 +50,7 @@ void Navigator::Update()
     UpdateTarget(m_MaxLookAhead);
     m_Parent->GetWorldMatrix(mat);
 
-    const Vector3f distanceVec(mat.r[3].m128_f32[2] - m_TargetPoint.z, 0, mat.r[3].m128_f32[0] - m_TargetPoint.x);
+    const Vector3f distanceVec(XMMatrixComp(mat, 3, 2) - m_TargetPoint.z, 0, XMMatrixComp(mat, 3, 0) - m_TargetPoint.x);
     if (!m_Flags.Looping)
     {
         if (m_MaxLookAhead >= distanceVec.Magnitude() && m_PathPoint + 1 >= m_PathList.size())
@@ -90,12 +90,12 @@ bool Navigator::UpdateTarget(const float maxLookAhead)
     DirectX::XMMATRIX mat;
     m_Parent->GetWorldMatrix(mat);
 
-    if (m_TargetPoint.x == mat.r[3].m128_f32[0] &&
-        m_TargetPoint.y == mat.r[3].m128_f32[1] &&
-        m_TargetPoint.z == mat.r[3].m128_f32[2])
+    if (m_TargetPoint.x == XMMatrixComp(mat, 3, 0) &&
+        m_TargetPoint.y == XMMatrixComp(mat, 3, 1) &&
+        m_TargetPoint.z == XMMatrixComp(mat, 3, 2))
         return false;
 
-    const Vector3f targetDistanceVec(m_TargetPoint.x - mat.r[3].m128_f32[0], 0, m_TargetPoint.z - mat.r[3].m128_f32[3]);
+    const Vector3f targetDistanceVec(m_TargetPoint.x - XMMatrixComp(mat, 3, 0), 0, m_TargetPoint.z - XMMatrixComp(mat, 3, 3));
     if (targetDistanceVec.Magnitude() > 3.5f)
         return false;
 
@@ -122,7 +122,7 @@ const Vector4f& Navigator::CheckObstacle(const Vector4f& position)
     DirectX::XMMATRIX mat;
     m_Parent->m_Parent->GetWorldMatrix(mat);
 
-    const Vector4f positionVec(mat.r[3].m128_f32[0], mat.r[3].m128_f32[1], mat.r[3].m128_f32[2], mat.r[3].m128_f32[3]);
+    const Vector4f positionVec(XMMatrixComp(mat, 3, 0), XMMatrixComp(mat, 3, 1), XMMatrixComp(mat, 3, 2), XMMatrixComp(mat, 3, 3));
     const float positionDistanceVecMag = Vector3f(position.x - positionVec.x, position.y - positionVec.y, position.z - positionVec.z).Magnitude();
     if (positionDistanceVecMag < BuiltinType::Epsilon)
         return position;
@@ -211,8 +211,8 @@ bool Navigator::ShouldTurn(const Vector4f& position) const
     m_Parent->GetWorldMatrix(mat);
     m_Parent->GetLocalSpaceDirection(localDir, BuiltinType::InVector);
 
-    const float deltaX = position.x - mat.r[2].m128_f32[0];
-    const float deltaZ = position.z - mat.r[2].m128_f32[2];
+    const float deltaX = position.x - XMMatrixComp(mat, 2, 0);
+    const float deltaZ = position.z - XMMatrixComp(mat, 2, 2);
 
     if ((deltaX * deltaX) + (deltaZ * deltaZ) < 0.009f)
         return true;
@@ -580,7 +580,7 @@ void Navigator::GoToPoint_Impl(const Vector4f& point, const int finishedEvent)
     DirectX::XMMATRIX mat;
     GetWorldMatrix(mat);
 
-    const Vector4f& currentPosition = *(Vector4f*)(&mat.r[3].m128_f32[0]);
+    const Vector4f& currentPosition = *(Vector4f*)(&XMMatrixComp(mat, 3, 0));
     const Vector4f targetPositionRelative(point.x, point.y + (m_ProbeLineThickness + m_f70), point.z, point.a);
     AddPointToPathList(currentPosition);
     AddPointToPathList(targetPositionRelative);
@@ -644,7 +644,7 @@ bool Navigator::PathFind_Impl(const Vector4f& point, const int finishedEvent)
 
     DirectX::XMMATRIX mat;
     GetWorldMatrix(mat);
-    const Vector4f& startPos = *(Vector4f*)(&mat.r[3].m128_f32[0]);
+    const Vector4f& startPos = *(Vector4f*)(&XMMatrixComp(mat, 3, 0));
     const Vector4f endPos(point.x, point.y + (m_ProbeLineThickness + m_f70), point.z, point.a);
 
     SignPost* startSignPost = FindNearestSignPost_Impl(startPos, 50.f);

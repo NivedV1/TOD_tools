@@ -230,14 +230,14 @@ void AnimLayer::SetCrossTarget2(AnimSlot* target)
     CrossTargets[1] = TargetData(target->TargetAnimation, target->LoopMode, physAttachmentsList);
 }
 
-const float_t AnimLayer::GetPlayPos1() const
+const float AnimLayer::GetPlayPos1() const
 {
     return CrossTargets[0].PlayPos;
 }
 
-void AnimLayer::SetPlayPos1(const float_t playpos)
+void AnimLayer::SetPlayPos1(const float playpos)
 {
-    const float_t currentPlayPos = CrossTargets[0].PlayPos;
+    const float currentPlayPos = CrossTargets[0].PlayPos;
     if (playpos != currentPlayPos)
         StoreProperty(17, &currentPlayPos, tNUMBER);
 
@@ -246,15 +246,15 @@ void AnimLayer::SetPlayPos1(const float_t playpos)
         field_134 = playpos;
         CrossTargets[0].PlayPos = playpos;
         if (!CrossTargets[0].LoopMode && playpos >= 1.f)
-            CrossTargets[0].PlayPos = playpos - (float_t)(uint32_t)playpos;
+            CrossTargets[0].PlayPos = playpos - (float)(uint32_t)playpos;
     }
     else
     {
-        float_t playPosCopy = playpos;
+        float playPosCopy = playpos;
         if (playpos > field_134 && TargetAnimNode_1 && !TargetAnimNode_1->LoopMode)
             playPosCopy -= 1.f;
 
-        float_t playPosAdjusted = ((1.f - TransactionBuffer::_A11C90) * field_134) + (TransactionBuffer::_A11C90 * playPosCopy);
+        float playPosAdjusted = ((1.f - TransactionBuffer::_A11C90) * field_134) + (TransactionBuffer::_A11C90 * playPosCopy);
         if (!TargetAnimNode_1 || TargetAnimNode_1->LoopMode)
         {
             if (playPosAdjusted >= 0.f)
@@ -277,18 +277,18 @@ void AnimLayer::SetPlayPos1(const float_t playpos)
 
         CrossTargets[0].PlayPos = playPosAdjusted;
         if (!CrossTargets[0].LoopMode && playPosAdjusted >= 1.f)
-            CrossTargets[0].PlayPos = playPosAdjusted - (float_t)(uint32_t)playPosAdjusted;
+            CrossTargets[0].PlayPos = playPosAdjusted - (float)(uint32_t)playPosAdjusted;
     }
 }
 
-const float_t AnimLayer::GetPlayPos2() const
+const float AnimLayer::GetPlayPos2() const
 {
     return CrossTargets[1].PlayPos;
 }
 
-void AnimLayer::SetPlayPos2(const float_t playpos)
+void AnimLayer::SetPlayPos2(const float playpos)
 {
-    const float_t currentPlayPos = CrossTargets[1].PlayPos;
+    const float currentPlayPos = CrossTargets[1].PlayPos;
     if (playpos != currentPlayPos)
         StoreProperty(18, &currentPlayPos, tNUMBER);
 
@@ -297,15 +297,15 @@ void AnimLayer::SetPlayPos2(const float_t playpos)
         field_138 = playpos;
         CrossTargets[1].PlayPos = playpos;
         if (!CrossTargets[1].LoopMode && playpos >= 1.f)
-            CrossTargets[1].PlayPos = playpos - (float_t)(uint32_t)playpos;
+            CrossTargets[1].PlayPos = playpos - (float)(uint32_t)playpos;
     }
     else
     {
-        float_t playPosCopy = playpos;
+        float playPosCopy = playpos;
         if (playpos > field_138 && TargetAnimNode_2 && !TargetAnimNode_2->LoopMode)
             playPosCopy -= 1.f;
 
-        float_t playPosAdjusted = ((1.f - TransactionBuffer::_A11C90) * field_138) + (TransactionBuffer::_A11C90 * playPosCopy);
+        float playPosAdjusted = ((1.f - TransactionBuffer::_A11C90) * field_138) + (TransactionBuffer::_A11C90 * playPosCopy);
         if (!TargetAnimNode_2 || TargetAnimNode_2->LoopMode)
         {
             if (playPosAdjusted >= 0.f)
@@ -328,16 +328,16 @@ void AnimLayer::SetPlayPos2(const float_t playpos)
 
         CrossTargets[1].PlayPos = playPosAdjusted;
         if (!CrossTargets[1].LoopMode && playPosAdjusted >= 1.f)
-            CrossTargets[1].PlayPos = playPosAdjusted - (float_t)(uint32_t)playPosAdjusted;
+            CrossTargets[1].PlayPos = playPosAdjusted - (float)(uint32_t)playPosAdjusted;
     }
 }
 
-const float_t AnimLayer::GetCrossBlendFactor() const
+const float AnimLayer::GetCrossBlendFactor() const
 {
     return CrossBlendFactor;
 }
 
-void AnimLayer::SetCrossBlendFactor(const float_t crossblendfactor)
+void AnimLayer::SetCrossBlendFactor(const float crossblendfactor)
 {
     if (crossblendfactor != CrossBlendFactor)
         StoreProperty(19, &CrossBlendFactor, tNUMBER);
@@ -370,12 +370,12 @@ void AnimLayer::SetCrossBlendFactor(const float_t crossblendfactor)
     }
 }
 
-const float_t AnimLayer::GetCrossBlendSpeed() const
+const float AnimLayer::GetCrossBlendSpeed() const
 {
     return CrossBlendSpeed;
 }
 
-void AnimLayer::SetCrossBlendSpeed(const float_t crossblendspeed)
+void AnimLayer::SetCrossBlendSpeed(const float crossblendspeed)
 {
     if (crossblendspeed != CrossBlendSpeed)
         StoreProperty(21, &CrossBlendSpeed, tNUMBER);
@@ -383,12 +383,12 @@ void AnimLayer::SetCrossBlendSpeed(const float_t crossblendspeed)
     CrossBlendSpeed = crossblendspeed;
 }
 
-const float_t AnimLayer::GetTargetCrossBlendFactor() const
+const float AnimLayer::GetTargetCrossBlendFactor() const
 {
     return TargetAnimationNodeIndex == 1 ? 1.f - CrossBlendFactor : CrossBlendFactor;
 }
 
-void AnimLayer::SetTargetCrossBlendFactor(const float_t crossblendfactor)
+void AnimLayer::SetTargetCrossBlendFactor(const float crossblendfactor)
 {
     if (TargetAnimationNodeIndex == 1)
         SetCrossBlendFactor(1.f - crossblendfactor);
@@ -537,12 +537,12 @@ void AnimLayer::SetClearOverrideTarget2OnBlendFinished(const bool clearoverride)
     ClearOverrideTargetOnBlendFinished.Target2 = clearoverride;
 }
 
-const float_t AnimLayer::GetSpeedMultiplier() const
+const float AnimLayer::GetSpeedMultiplier() const
 {
     return SpeedMultiplier;
 }
 
-void AnimLayer::SetSpeedMultiplier(const float_t mult)
+void AnimLayer::SetSpeedMultiplier(const float mult)
 {
     if (SpeedMultiplier != mult)
         StoreProperty(31, &SpeedMultiplier, tNUMBER);
@@ -587,12 +587,12 @@ void AnimLayer::SyncToPrevious(uint32_t* args)
 void AnimLayer::SetPlayPos(uint32_t* args)
 {
     if (TargetAnimationNodeIndex == 1)
-        SetPlayPos1((float_t)args[0]);
+        SetPlayPos1((float)args[0]);
     else
-        SetPlayPos2((float_t)args[0]);
+        SetPlayPos2((float)args[0]);
 }
 
-void AnimLayer::GetPlayPos(float_t* args)
+void AnimLayer::GetPlayPos(float* args)
 {
     if (TargetAnimationNodeIndex == 1)
         *args = CrossTargets[0].PlayPos;
@@ -608,7 +608,7 @@ void AnimLayer::GetVelocity(uint32_t* args)
     *(Vector4f*)args = velocity;
 }
 
-void AnimLayer::GetGamePivotStartPos(float_t* args) const
+void AnimLayer::GetGamePivotStartPos(float* args) const
 {
     AnimSlot* targetAnim = TargetAnimationNodeIndex == 1 ? TargetAnimNode_1 : TargetAnimNode_2;
     AnimationAsset* animationAsset = targetAnim->TargetAnimation.GetAsset<AnimationAsset>();
@@ -620,7 +620,7 @@ void AnimLayer::GetGamePivotStartPos(float_t* args) const
     *(Vector4f*)args = pivotPos;
 }
 
-void AnimLayer::GetGamePivotEndPos(float_t* args) const
+void AnimLayer::GetGamePivotEndPos(float* args) const
 {
     Vector4f pivotPos;
     GetGamePivotEndPos_Impl(pivotPos);
@@ -628,7 +628,7 @@ void AnimLayer::GetGamePivotEndPos(float_t* args) const
     *(Vector4f*)args = pivotPos;
 }
 
-void AnimLayer::GetGamePivotStartOrient(float_t* args) const
+void AnimLayer::GetGamePivotStartOrient(float* args) const
 {
     Orientation pivotOrient;
     AnimSlot* animSlot = TargetAnimationNodeIndex == 1 ? TargetAnimNode_1 : TargetAnimNode_2;
@@ -638,7 +638,7 @@ void AnimLayer::GetGamePivotStartOrient(float_t* args) const
     *(Orientation*)args = pivotOrient;
 }
 
-void AnimLayer::GetGamePivotEndOrient(float_t* args) const
+void AnimLayer::GetGamePivotEndOrient(float* args) const
 {
     Orientation pivotOrient;
     AnimSlot* animSlot = TargetAnimationNodeIndex == 1 ? TargetAnimNode_1 : TargetAnimNode_2;
@@ -696,7 +696,7 @@ void AnimLayer::ClearBlendInOverrideOnBlendFinished(uint32_t* args)
         SetClearOverrideTarget2OnBlendFinished(*args != 0);
 }
 
-void AnimLayer::GetOverrideBlendOutPos(float_t* args) const
+void AnimLayer::GetOverrideBlendOutPos(float* args) const
 {
     if (TargetAnimationNodeIndex == 1)
         *(Vector4f*)args = GamePivotPos_2;
@@ -704,7 +704,7 @@ void AnimLayer::GetOverrideBlendOutPos(float_t* args) const
         *(Vector4f*)args = GamePivotPos_1;
 }
 
-void AnimLayer::GetOverrideBlendInPos(float_t* args) const
+void AnimLayer::GetOverrideBlendInPos(float* args) const
 {
     if (TargetAnimationNodeIndex == 1)
         *(Vector4f*)args = GamePivotPos_1;
@@ -712,7 +712,7 @@ void AnimLayer::GetOverrideBlendInPos(float_t* args) const
         *(Vector4f*)args = GamePivotPos_2;
 }
 
-void AnimLayer::SetOverrideBlendOutPos(float_t* args)
+void AnimLayer::SetOverrideBlendOutPos(float* args)
 {
     const Vector4f& pivotPos = *(Vector4f*)args;
     if (TargetAnimationNodeIndex == 1)
@@ -721,7 +721,7 @@ void AnimLayer::SetOverrideBlendOutPos(float_t* args)
         SetOverrideGamePivotPos1(pivotPos);
 }
 
-void AnimLayer::SetOverrideBlendInPos(float_t* args)
+void AnimLayer::SetOverrideBlendInPos(float* args)
 {
     const Vector4f& pivotPos = *(Vector4f*)args;
     if (TargetAnimationNodeIndex == 1)
@@ -730,7 +730,7 @@ void AnimLayer::SetOverrideBlendInPos(float_t* args)
         SetOverrideGamePivotPos2(pivotPos);
 }
 
-void AnimLayer::SetTargetCrossBlendFactor_Impl(const float_t factor)
+void AnimLayer::SetTargetCrossBlendFactor_Impl(const float factor)
 {
     if (CrossBlendFactor != factor)
         StoreProperty(19, &CrossBlendFactor, tNUMBER);
@@ -835,12 +835,12 @@ void AnimLayer::BlendTo_Impl(AnimSlot* animSlot, const uint32_t event)
     }
 }
 
-const float_t AnimLayer::GetWeight() const
+const float AnimLayer::GetWeight() const
 {
     return Weight;
 }
 
-void AnimLayer::SetWeight(const float_t weight)
+void AnimLayer::SetWeight(const float weight)
 {
     if (weight != Weight)
         StoreProperty(14, &Weight, tNUMBER);

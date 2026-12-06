@@ -49,15 +49,37 @@ int IntegerType::MakeFromString(const char* const input, char* const outdata) co
 
 void IntegerType::CallGetterFunction(const Node* callerNode, EntityGetterFunction getterPtr, int a3, int virtualMethodIndex, int a5, uint8_t* const outResult) const
 {
-    int32_t result = 0;
+    //  Getter ABI taken from the native IntegerType::CallGetterFunction @0x489450:
+    //      00489469  LEA ECX,[EDX + EAX*0x1]         ; this = callerNode + a3 (__thiscall)
+    //      0048946c  CALL EDI                        ; call the getter
+    //      0048946e  MOV ECX,dword ptr [ESP + 0x1c]  ; ECX = outResult
+    //      00489472  MOV dword ptr [ECX],EAX         ; store EAX -- int returned BY VALUE
+    //  The getter returns an int in EAX, it is not a pointer. This slot is shared by the
+    //  integer-family vtables, so correcting it here fixes all of them.
+    typedef int32_t (Entity::*IntGetter)(void);
+    const IntGetter g = *(const IntGetter*)&getterPtr;
 
-    //  TODO: this is ridiculous!
+    int32_t result = 0;
     if (a5)
-        result = *(int32_t*)((Node*)(callerNode + a3 + virtualMethodIndex + *(int*)(*(int*)callerNode + virtualMethodIndex) + a5)->*(getterPtr))();
+        result = ((Entity*)((const char*)callerNode + a3 + virtualMethodIndex + *(int*)(*(int*)callerNode + virtualMethodIndex) + a5)->*g)();
     else
-        result = *(int32_t*)((Node*)(callerNode + a3)->*(getterPtr))();
+        result = ((Entity*)((const char*)callerNode + a3)->*g)();
 
     memcpy(outResult, &result, sizeof(result));
+}
+
+void IntegerType::CallSetterFunction(const void* data, Node* callerNode, EntitySetterFunction setterPtr, int a4, int virtualMethodIndex, int a6) const
+{
+    //  This override was missing, so every integer property write fell through to the empty
+    //  base DataType::CallSetterFunction. The native integer-family vtables carry the same
+    //  setter slot @0x4894A0 as NumberType; mirror it and pass the value dword by value.
+    typedef void (Entity::*IntSetter)(int32_t);
+    const IntSetter s = *(const IntSetter*)&setterPtr;
+
+    if (a6)
+        (((Entity*)((char*)callerNode + a4 + virtualMethodIndex + *(int*)(*(int*)((char*)callerNode + virtualMethodIndex) + a6)))->*s)(*(const int32_t*)data);
+    else
+        (((Entity*)((char*)callerNode + a4))->*s)(*(const int32_t*)data);
 }
 
 bool IntegerType::NotEqualTo(const void* const arg1, const void* const arg2) const

@@ -18,6 +18,9 @@ public:
     virtual                 ~MovieAsset();
     virtual AssetInstance*  GetInstancePtr() const override;    //  @85BC10
     virtual void            DestroyResource() override; //  @85BC30
+#ifdef PLATFORM_LINUX
+    virtual void            ApplyAssetData(CompiledAssetInfo* assetInfoPtr) override;
+#endif
 
     static void             CreateInstance(); // @85BC70
     static MovieAsset*      Create(); // @85BC40

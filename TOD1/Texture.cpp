@@ -3,6 +3,7 @@
 #include "GfxInternal_Dx9.h"
 
 std::map<unsigned int, Texture*>* Texture::TexturesMap;
+#ifndef PLATFORM_LINUX
 D3DFORMAT Texture::SupportedTextureFormats[] =
 {
  D3DFMT_R8G8B8,
@@ -18,6 +19,7 @@ D3DFORMAT Texture::SupportedTextureFormats[] =
  D3DFMT_DXT4,
  D3DFMT_DXT5
 };
+#endif
 unsigned int Texture::_A08980[] = { 0x180888, 0x208888, 0x100565, 0x101555, 0x104444, 0x8088888, 0x8048888, 0x40000, 0, 0, 0, 0, 0x208888, 0x100565, 0 };
 int Texture::Formats[] =
 {
@@ -44,6 +46,14 @@ void Texture::CreateDirect3DTexture(const ScreenResolution& res, unsigned int fo
     m_Levels = m_Levels & 0xFE03 | 2;
     m_Texture = nullptr;
 
+#ifdef PLATFORM_LINUX
+    // No D3D texture object: keep the CPU-side description only. The OGL
+    // backend uploads from MutableTextureBuffer when it draws.
+    m_Format = formatindex;
+    m_Resolution = res;
+    field_20 = _A08980[m_Format];
+    return;
+#else
     HRESULT hr = g_GfxInternal_Dx9->m_Direct3DDevice->CreateTexture(
         m_SurfaceSize.x,
         m_SurfaceSize.y,
@@ -92,10 +102,15 @@ void Texture::CreateDirect3DTexture(const ScreenResolution& res, unsigned int fo
     m_Resolution = res;
     field_20 = _A08980[m_Format];
     m_Format = formatindex;
+#endif
 }
 
 unsigned int Texture::GetTextureFormat(D3DFORMAT fmt)
 {
+#ifdef PLATFORM_LINUX
+    (void)fmt;
+    return 0;
+#else
     switch (fmt)
     {
     case D3DFMT_DXT3:
@@ -111,6 +126,7 @@ unsigned int Texture::GetTextureFormat(D3DFORMAT fmt)
     default:
         return Formats[(int)fmt];
     }
+#endif
 }
 
 Texture::Texture(const ScreenResolution& resolution, unsigned int, unsigned int levels)
@@ -122,7 +138,9 @@ Texture::Texture(const ScreenResolution& resolution, unsigned int, unsigned int 
     m_TextureSurfaceBits = nullptr;
     m_Levels = 0xFDFE;
     CreateDirect3DTexture(resolution, 1, levels);
+#ifndef PLATFORM_LINUX
     GfxInternal_Dx9::RenderedTexturesMap.insert({ GfxInternal_Dx9::RenderedTexturesMap.size(), this });
+#endif
 }
 
 Texture::Texture(MutableTextureBuffer* surf)
@@ -145,11 +163,15 @@ Texture::~Texture()
 {
     MESSAGE_CLASS_DESTROYED(Texture);
 
+#ifndef PLATFORM_LINUX
     for (unsigned int i = 0; i < 2; ++i)
         if (g_GfxInternal_Dx9->m_TexturesArray_2[i] == this)
             g_GfxInternal_Dx9->SetTextureIndex(nullptr, i);
 
     RELEASE_SAFE(m_Texture);
+#else
+    m_Texture = nullptr;
+#endif
 
     auto it = TexturesMap->begin();
     for (; it != TexturesMap->end(); it++)
@@ -181,7 +203,11 @@ unsigned int Texture::GetSizeForLevel(const unsigned char lvl) const
 
 void Texture::SetTextureForStage(const unsigned int stage) const
 {
+#ifdef PLATFORM_LINUX
+    (void)stage;
+#else
     g_GfxInternal_Dx9->m_Direct3DDevice->SetTexture(stage, (LPDIRECT3DTEXTURE9)ALIGN_4BYTES(m_Texture));
+#endif
 }
 
 void Texture::AdjustColors()
@@ -191,6 +217,11 @@ void Texture::AdjustColors()
     CreateDirect3DTexture(surfsizenorm, 1, m_Mutable->m_Surfaces.size() > 1);
     m_Resolution = m_Mutable->GetImageResolution(surfsize, 0);
 
+#ifdef PLATFORM_LINUX
+    // The OGL backend converts the mutable surfaces at draw time; there is no
+    // D3D texture to lock and rewrite here.
+    return;
+#else
     if ((unsigned char)(m_Levels >> 1) != m_Mutable->m_Surfaces.size())
     {
         LogDump::LogA("ERROR - mTex has %i levels, texture has %i\n", m_Mutable->m_Surfaces.size(), (unsigned char)(m_Levels >> 1));
@@ -229,6 +260,7 @@ void Texture::AdjustColors()
             m_Texture->UnlockRect(level);
         }
     }
+#endif
 }
 
 const unsigned int Texture::GetTextureSizeBytes() const
@@ -242,10 +274,15 @@ const unsigned int Texture::GetTextureSizeBytes() const
 
 LPDIRECT3DSURFACE9 Texture::GetSurfaceLevel(const unsigned int level) const
 {
+#ifdef PLATFORM_LINUX
+    (void)level;
+    return nullptr;
+#else
     LPDIRECT3DSURFACE9 surf = nullptr;
     m_Texture->GetSurfaceLevel(level, &surf);
 
     return surf;
+#endif
 }
 
 LPDIRECT3DTEXTURE9 Texture::GetDirect3DTexture() const
@@ -255,6 +292,9 @@ LPDIRECT3DTEXTURE9 Texture::GetDirect3DTexture() const
 
 bool Texture::FillTextureInfo()
 {
+#ifdef PLATFORM_LINUX
+    return true;
+#else
     D3DSURFACE_DESC desc;
     HRESULT texlvldesc = m_Texture->GetLevelDesc(0, &desc);
 
@@ -263,11 +303,15 @@ bool Texture::FillTextureInfo()
     field_20 = _A08980[m_Format];
 
     return SUCCEEDED(texlvldesc);
+#endif
 }
 
 // NOTE: disabling it doesn't seem to affect anything.
 void Texture::DrawAllTextures()
 {
+#ifdef PLATFORM_LINUX
+    return;
+#else
     unsigned int memoryusage = 0;
     LogDump::LogA("rendering a frame with all (%i) textures!\n", TexturesMap->size());
 
@@ -285,6 +329,7 @@ void Texture::DrawAllTextures()
     }
 
     LogDump::LogA("Current texture memory usage = %i\n", memoryusage);
+#endif
 }
 
 void Texture::InitTexturesMap()

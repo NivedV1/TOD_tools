@@ -52,7 +52,12 @@ Entity::Entity()
     memset(&m_ScriptSlots, NULL, sizeof(m_ScriptSlots));
     memset(&m_PropertiesSlots, NULL, sizeof(m_PropertiesSlots));
 
-    m_Id.Id = g_AssetManager->AddEntity(this);
+    // AddEntity returns a composite id: entity index plus (blockListInd + 1)
+    // in bits 20-22. Keep the index in the id field and the block separately so
+    // the fragment entity-id map can rebuild the composite.
+    const unsigned int addedId = g_AssetManager->AddEntity(this);
+    m_Id.Id = addedId;
+    m_Id.BlockId = (addedId >> 20) & 7;
 }
 
 int Entity::SaveScriptDataToFile_Impl(MemoryCards * memcard, int memcardindex, int savegameslot, const char* a4)

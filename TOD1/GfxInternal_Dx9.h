@@ -7,7 +7,7 @@
 #include "IndexBuffer.h"
 #include "MeshBuffer_Dx9.h"
 #include "Light.h"
-#include <directxmath\include\DirectXMath.h>
+#include <directxmath/include/DirectXMath.h>
 #include <vector>
 
 #define D3DFVF_3DNUV (D3DFVF_TEX1 | D3DFVF_NORMAL | D3DFVF_XYZ)

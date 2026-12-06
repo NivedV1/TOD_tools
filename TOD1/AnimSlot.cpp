@@ -217,7 +217,7 @@ void AnimSlot::GetGamePivotPos(int* args) const
     *reinterpret_cast<Vector4f*>(args) = pos;
 }
 
-void AnimSlot::GetGamePivotOrient(Orientation& orient, const float_t playPos) const
+void AnimSlot::GetGamePivotOrient(Orientation& orient, const float playPos) const
 {
     orient = BuiltinType::Orient;
     Orientation pivotOrient;

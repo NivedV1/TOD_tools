@@ -20,7 +20,7 @@
     #define SCRIPT_PROPERTIES_DATABASE_CRC  0
 #endif
 
-#ifdef PLATFORM_PC
+#if defined(PLATFORM_PC) || defined(PLATFORM_LINUX)
     #define SCRIPT_PROPERTIES_TOTAL         5994
     #define SCRIPT_PROPERTIES_BUILTIN_TOTAL 711
 
@@ -31,6 +31,7 @@
 class DataType;
 class EntityType;
 class Entity;
+class Node;
 class ScriptThread;
 
 //  NOTE: this is here, because both ScriptThread nad Entity classes are dependant on this header.
@@ -230,6 +231,7 @@ extern int GetPropertyIdByName(const char* const propertyname); // @8732C0
 extern int GetCommandByName_Impl(const char* const commandname); // @872360
 extern int GetCommandByName(const char* const commandname); // @872410
 extern short GetProperty(const char* const propertyname, bool existingProperty); // @8736B0
+extern void RegisterCanonicalBuiltinProperties();
 extern int32_t GetCommand(const char* const commandname, bool existingCommand); // @872590
 
 extern void ReadDatabaseFile(const char* path); // @48C400

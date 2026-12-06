@@ -1,4 +1,5 @@
 #include "AssetManager.h"
+#include <algorithm>
 #include "Globals.h"
 #include "File.h"
 #include "LogDump.h"
@@ -8,6 +9,98 @@
 #include "GfxInternal.h"
 #include "Scene.h"
 #include "Model.h"
+
+#ifdef PLATFORM_LINUX
+#include <cstdint>
+#include <cstring>
+
+namespace
+{
+    // Compute the occupied span of the trailing lighting lists from the
+    // pristine record. All serialized offsets are relative to their field.
+    size_t LightingRecordSpan(const char* record, size_t available)
+    {
+        constexpr size_t header = 0x50;
+        if (available < header)
+            return available;
+        auto word = [record](size_t offset) {
+            uint32_t value;
+            std::memcpy(&value, record + offset, sizeof(value));
+            return value;
+        };
+        const uint64_t table = 0x40ull + word(0x40);
+        if (table < header || table + 16 > available)
+            return header;
+        const uint32_t count = word(table);
+        const uint64_t lists = table + 8 + word(table + 8);
+        uint64_t end = lists + 16ull * count;
+        if (end > available)
+            return header;
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            const size_t entry = lists + 16ull * i;
+            const uint32_t length = word(entry + 4);
+            if (!length)
+                continue;
+            const uint64_t dataEnd = uint64_t(entry) + word(entry) + 8ull * length;
+            if (dataEnd > available)
+                return header;
+            end = std::max(end, dataEnd);
+        }
+        return static_cast<size_t>(end);
+    }
+
+    // Compiled animation records contain serialized lists whose trailing padding
+    // depends on their contents, so the extent computed by ApplyAssetData can
+    // land a few bytes short of the next record. Every record starts with a
+    // small type tag followed by a relative path, which is distinctive enough
+    // to recover the real boundary from the info buffer itself.
+    const char* AlignToNextAssetRecord(const char* start, const char* end)
+    {
+        const auto plausible = [end](const char* p) -> bool
+        {
+            if (end - p < 8)
+                return false;
+            uint32_t kind = 0;
+            int32_t nameRel = 0;
+            std::memcpy(&kind, p, sizeof(kind));
+            std::memcpy(&nameRel, p + 4, sizeof(nameRel));
+            if (kind > 10 || nameRel <= 0 || nameRel >= 0x200)
+                return false;
+            if (end - p < 4 + nameRel + 8)
+                return false;
+            const char* name = p + 4 + nameRel;
+            if (name[0] != '/')
+                return false;
+            size_t len = 0;
+            while (name + len < end && name[len] && len < 0x100)
+                ++len;
+            if (len < 6 || len >= 0x100 || name[len - 1] == '.' || name[len - 1] == '/')
+                return false;
+            for (size_t i = 0; i < len; ++i)
+                if (static_cast<unsigned char>(name[i]) < 0x20 ||
+                    static_cast<unsigned char>(name[i]) > 0x7e)
+                    return false;
+            bool hasExtension = false;
+            for (size_t i = len > 12 ? len - 12 : 0; i < len; ++i)
+                if (name[i] == '.')
+                    hasExtension = true;
+            return hasExtension;
+        };
+
+        if (plausible(start))
+            return start;
+        // Localized text records can be tens of KiB long, so the next header
+        // may be well beyond the computed extent. Never fall back to `end`:
+        // that would skip the rest of the block and crash on the next record.
+        const size_t scanSize = std::min<size_t>(end - start, 0x100000);
+        for (size_t offset = 4; offset + 8 <= scanSize; offset += 4)
+            if (plausible(start + offset))
+                return start + offset;
+        return start;
+    }
+}
+#endif
 
 AssetManager* g_AssetManager;
 bool AssetManager::ChecksumChecked;
@@ -343,13 +436,13 @@ void AssetHeaderStruct_t::FingerprintDecoder::PrepareKey(const char* key)
 void AssetHeaderStruct_t::FingerprintDecoder::DecodeInternal(char* key)
 {
     uint32_t uVar1;
-    byte bVar2;
+    uint8_t bVar2;
     uint32_t uVar3;
-    byte bVar4;
-    byte bVar5;
+    uint8_t bVar4;
+    uint8_t bVar5;
     uint32_t uVar6;
     size_t round;
-    byte local_9;
+    uint8_t local_9;
     uint32_t local_8;
     uint32_t local_4;
 
@@ -360,7 +453,7 @@ void AssetHeaderStruct_t::FingerprintDecoder::DecodeInternal(char* key)
     round = 2;
     do
     {
-        bVar4 = (byte)local_8;
+        bVar4 = (uint8_t)local_8;
         if ((uVar6 & 1) == 0)
         {
             uVar3 = uVar6 >> 1 & _f38;
@@ -392,7 +485,7 @@ void AssetHeaderStruct_t::FingerprintDecoder::DecodeInternal(char* key)
                 local_8 = 1;
             }
         }
-        bVar4 = bVar4 ^ (byte)local_4;
+        bVar4 = bVar4 ^ (uint8_t)local_4;
         if ((uVar3 & 1) == 0)
         {
             uVar3 = uVar3 >> 1 & _f38;
@@ -421,7 +514,7 @@ void AssetHeaderStruct_t::FingerprintDecoder::DecodeInternal(char* key)
                 local_8 = 1;
             }
         }
-        bVar2 = (byte)local_8 ^ (byte)local_4;
+        bVar2 = (uint8_t)local_8 ^ (uint8_t)local_4;
         if ((uVar3 & 1) == 0)
         {
             uVar3 = uVar3 >> 1 & _f38;
@@ -452,7 +545,7 @@ void AssetHeaderStruct_t::FingerprintDecoder::DecodeInternal(char* key)
                 local_8 = 1;
             }
         }
-        bVar5 = (byte)local_8 ^ (byte)local_4;
+        bVar5 = (uint8_t)local_8 ^ (uint8_t)local_4;
         if ((uVar3 & 1) == 0)
         {
             uVar6 = uVar3 >> 1 & _f38;
@@ -484,7 +577,7 @@ void AssetHeaderStruct_t::FingerprintDecoder::DecodeInternal(char* key)
             }
         }
 
-        local_9 = (byte)local_8 ^ (byte)local_4 | (bVar5 | (bVar2 | (bVar4 | local_9 << 1) << 1) << 1) << 1;
+        local_9 = (uint8_t)local_8 ^ (uint8_t)local_4 | (bVar5 | (bVar2 | (bVar4 | local_9 << 1) << 1) << 1) << 1;
     } while (--round > 0);
 
     _f20 = uVar6;
@@ -621,6 +714,14 @@ void* AssetManager::LoadResourceBlock(FileBuffer* file, int* resbufferptr, unsig
 
     file->SetPosAligned(0);
     file->Read(resourcesInfoBuffer, resourcesInfoSize);
+#ifdef PLATFORM_LINUX
+    // Asset::Instantiate converts relative pointers in place, so keep a pristine
+    // copy for locating record boundaries.
+    char* const realBufferBegin = resourcesInfoBuffer;
+    std::vector<char> infoSnapshot(resourcesInfoBuffer, resourcesInfoBuffer + resourcesInfoSize);
+    const char* const infoBufferBegin = infoSnapshot.data();
+    const char* const infoBufferEnd = infoBufferBegin + infoSnapshot.size();
+#endif
 
     std::vector<Asset*> ResList;
 
@@ -657,7 +758,25 @@ void* AssetManager::LoadResourceBlock(FileBuffer* file, int* resbufferptr, unsig
             CompiledAssetInfo readyasset(CompiledAssetInfo::tAssetType::ZERO, nullptr, nullptr, 0, 2, -1);
             currasset->ApplyAssetData(&readyasset);
 
-            resourcesInfoBuffer += readyasset.GetAssetSize() + AssetInstance::AssetAlignment[0] - 1 & (~(AssetInstance::AssetAlignment[0] - 1));
+            size_t advance = readyasset.GetAssetSize() + AssetInstance::AssetAlignment[0] - 1;
+            advance &= ~(static_cast<size_t>(AssetInstance::AssetAlignment[0]) - 1);
+#ifdef PLATFORM_LINUX
+            const size_t currentOffset = static_cast<size_t>(resourcesInfoBuffer - realBufferBegin);
+            const size_t remaining = infoSnapshot.size() - currentOffset;
+            const char* record = infoBufferBegin + currentOffset;
+            uint32_t kind;
+            std::memcpy(&kind, record, sizeof(kind));
+            if (kind == 10 && advance == 0)
+            {
+                const size_t span = LightingRecordSpan(record, remaining);
+                const size_t alignment = AssetInstance::AssetAlignment[0];
+                advance = (span + alignment - 1) & ~(alignment - 1);
+            }
+            const char* const computedNext = record + std::min(advance, remaining);
+            const char* const nextRecord = AlignToNextAssetRecord(computedNext, infoBufferEnd);
+            advance = static_cast<size_t>(nextRecord - infoBufferBegin) - currentOffset;
+#endif
+            resourcesInfoBuffer += advance;
 
             currasset->m_ResourceTimestamp = fileTimestamp;
             currasset->m_Flags.ReferenceCount = -1;
@@ -693,7 +812,12 @@ Entity* AssetManager::FindFirstEntity()
 
 Entity* AssetManager::FindNextEntity(Entity* node)
 {
-    unsigned int nodeid = FindNodeById(node->m_Id.Id >> 8);
+    //  Rebuild the composite id from the entity's split fields; the decompiled
+    //  `m_Id.Id >> 8` truncated the index to block 0 and would loop forever
+    //  now that FindNodeById actually searches (native body is packed).
+    const unsigned int composite =
+        (node->m_Id.Id & 0x7FFF) | ((node->m_Id.BlockId & 7) << 20);
+    unsigned int nodeid = FindNodeById(composite);
     if (nodeid)
         return (m_NodesList[(nodeid >> 20) & 7][nodeid & 0xFF8FFFFF]);
     else
@@ -759,12 +883,11 @@ Asset* AssetManager::GetNextLoadedAsset(const Asset* a) const
     if (i >= m_ResourcesInstancesList.size())
         return m_ResourcesInstancesList[0];
 
-    for (Asset* ass = m_ResourcesInstancesList[i]; !ass; i++);
+    for (; i < m_ResourcesInstancesList.size(); ++i)
+        if (m_ResourcesInstancesList[i])
+            return m_ResourcesInstancesList[i];
 
-    if (i + 1 >= m_ResourcesInstancesList.size())
-        return m_ResourcesInstancesList[0];
-    else
-        return m_ResourcesInstancesList[i];
+    return m_ResourcesInstancesList.empty() ? nullptr : m_ResourcesInstancesList[0];
 }
 
 #pragma message(TODO_IMPLEMENTATION)
@@ -866,28 +989,19 @@ Asset* AssetManager::FindLoadedAsset(const char* const assetname)
         const unsigned int assnamechecksum = Utils::CalcCRC32(assnamelowered, strlen(assnamelowered));
 
         std::vector<AssetInfo>::iterator assresult = std::find(m_DefragmentatorList.begin(), m_DefragmentatorList.end(), AssetInfo{ assnamechecksum, nullptr });
-        if (assresult != m_DefragmentatorList.end() && assnamechecksum == assresult->m_AssetNameCRC && strcmp(assnamelowered, assresult->m_Asset->m_ResourcePath) == NULL)
+        if (assresult != m_DefragmentatorList.end() && assnamechecksum == assresult->m_AssetNameCRC && strcasecmp(assnamelowered, assresult->m_Asset->m_ResourcePath) == 0)
             return assresult->m_Asset;
         else
             return nullptr;
     }
 
-    Asset* freeass = FindFirstLoadedAsset();
-    if (!freeass)
-        return nullptr;
+    for (Asset* ass : m_ResourcesInstancesList)
+    {
+        if (ass && ass->m_ResourcePath && strcasecmp(assnamelowered, ass->m_ResourcePath) == 0)
+            return ass;
+    }
 
-    if (strcmp(assnamelowered, freeass->m_ResourcePath) == NULL)
-        return freeass;
-
-    unsigned int resind = freeass->m_GlobalResourceId + 1;
-    if (resind >= m_ResourcesInstancesList.size())
-        resind = 0;
-    else
-        for (; resind < m_ResourcesInstancesList.size(); ++resind)
-            if (!m_ResourcesInstancesList[resind])
-                break;
-
-    return m_ResourcesInstancesList[resind];
+    return nullptr;
 }
 
 void AssetManager::InstantiateAssetsAndClearAssetsList()
@@ -918,13 +1032,17 @@ Node* AssetManager::FindEntityById(const int id)
     unsigned int foundEntIndex = 0;
     if (m_EntityIdsMap)
     {
-        auto& foundEntityRef = m_EntityIdsMap->find(id);
+        auto foundEntityRef = m_EntityIdsMap->find(id);
         if (foundEntityRef != m_EntityIdsMap->end())
         {
-            //  TODO: rewrite.
-            unsigned int foundEntIndex = foundEntityRef->first & 0xFF8FFFFF;
-            int foundBlockId = ((foundEntityRef->first >> 20) & 7) - 1;
-            auto& entList = m_NodesList[foundBlockId];
+            //  The map stores fragment node id -> engine entity id; resolve the
+            //  mapped id, not the fragment-side key.
+            const int mappedId = foundEntityRef->second;
+            unsigned int foundEntIndex = mappedId & 0xFF8FFFFF;
+            int mappedBlockId = ((mappedId >> 20) & 7) - 1;
+            if (mappedBlockId < 0 || mappedBlockId >= 6)
+                return 0;
+            auto& entList = m_NodesList[mappedBlockId];
 
             if (foundEntIndex <= 0 || foundEntIndex >= entList.size())
                 return 0;
@@ -1050,34 +1168,36 @@ void AssetManager::DestroyDanglingAssets(const char* const resourceBufferDataBeg
 
 void AssetManager::AddTypesListItemAtPos(Asset* element, unsigned int index)
 {
-    m_ResourcesInstancesList.insert(m_ResourcesInstancesList.begin(), index, {});
-    m_ResourcesInstancesList.push_back(element);
+    if (index >= m_ResourcesInstancesList.size())
+        m_ResourcesInstancesList.resize(index + 1, nullptr);
+    m_ResourcesInstancesList[index] = element;
     m_HasDanglingEntities = 1;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 unsigned int AssetManager::FindNodeById(uint32_t id)
 {
-    //uint32_t blockId, nextBlockId;
+    //  Native @0x875570: decode the block as ((id >> 20) & 7) - 1 and start at
+    //  (id & 0xFF8FFFFF) + 1, returning the first occupied slot at or after
+    //  that index. If the block has no occupied slot left, continue with the
+    //  next block from index 1. Blocks are 0..5; a block field of 0 decodes to
+    //  -1 and is skipped. The composite id returned is
+    //  ((block + 1) << 20) | index, matching AddEntity.
+    int block = static_cast<int>((id >> 20) & 7) - 1;
+    unsigned int index = (id & 0xFF8FFFFF) + 1;
 
-    //while (true)
-    //{
-    //    blockId = ((id >> 20) & 7) - 1;
-    //    nextBlockId = (id & 0xFF8FFFFF) + 1;
+    for (; block < 6; ++block, index = 1)
+    {
+        if (block < 0)
+            continue;
 
-    //    if (nextBlockId < m_NodesList[blockId].size())
-    //        break;
+        const std::vector<Entity*>& nodes = m_NodesList[block];
+        for (; index < nodes.size(); ++index)
+        {
+            if (nodes[index])
+                return (static_cast<unsigned int>(block + 1) << 20) | index;
+        }
+    }
 
-    //    if ((blockId + 1) >= 6)
-    //        return 0;
-
-    //    id = (blockId + 2) << 20;
-    //};
-
-    //unsigned int i = (id & 0xFF8FFFFF) + 1;
-    //for (; i < m_NodesList[block_id].size(); ++i);
-
-    //return i | ((block_id + 1) << 20);
     return NULL;
 }
 
@@ -1198,9 +1318,14 @@ unsigned int AssetManager::AddEntity(Entity* ent)
     listcap = listcap & 0xFF8FFFFF;
 
     if (listcap >= m_NodesList[listind].size())
+    {
         LogDump::LogA("Warning: vEntity[%d] is grown to size %d. Please adjust reserve() calls.\n", listind, listcap);
+        m_NodesList[listind].resize(listcap + 1);
+    }
 
-    m_NodesList[listind].push_back(ent);
+    // The id returned to the entity encodes listcap, so the entity must live
+    // at that index (the vector is pre-sized/reserved, not appended to).
+    m_NodesList[listind][listcap] = ent;
     m_NodesInNodeList[listind]++;
 
     return listcap | ((listind + 1) << 20);
@@ -1391,6 +1516,31 @@ void CompiledAssetInfo::OffsetToPtr(const uint8_t** dataptr, tOffsetType flags) 
 #pragma message(TODO_IMPLEMENTATION)
 void CompiledAssetInfo::_85E160(uint8_t** dataptr, uint8_t** a2, uint32_t flags, uint32_t a4)
 {
+    if (AssetType == THREE && dataptr && *dataptr)
+    {
+        OffsetToPtr(const_cast<const uint8_t**>(dataptr), static_cast<tOffsetType>(flags));
+        uint32_t* fi = reinterpret_cast<uint32_t*>(*dataptr);
+        if (fi[0] && fi[0] != 0x80000000u)
+            fi[0] += reinterpret_cast<uint32_t>(&fi[0]);
+        else
+            fi[0] = 0;
+
+        uint32_t* ch = reinterpret_cast<uint32_t*>(fi[0]);
+        while (ch)
+        {
+            const uint32_t nextOff = ch[0];
+            ch[0] = (nextOff && nextOff != 0x80000000u)
+                        ? (nextOff + reinterpret_cast<uint32_t>(&ch[0]))
+                        : 0;
+            if (ch[2] && ch[2] != 0x80000000u)
+                ch[2] += reinterpret_cast<uint32_t>(&ch[2]);
+            else
+                ch[2] = 0;
+            ch = reinterpret_cast<uint32_t*>(ch[0]);
+        }
+    }
+    (void)a2;
+    (void)a4;
 }
 
 const size_t CompiledAssetInfo::GetDataSize() const

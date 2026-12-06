@@ -1,4 +1,5 @@
 #include "CollisionList.h"
+#include <algorithm>
 #include "Entity.h"
 #include "Scene.h"
 #include "BuiltinType.h"
