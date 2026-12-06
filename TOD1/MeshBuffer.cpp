@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cfloat>
 
-#pragma message(TODO_IMPLEMENTATION)
 MeshBuffer::MeshBuffer(Mesh* mutablemesh, const int a2)
 {
     MESSAGE_CLASS_CREATED(MeshBuffer);

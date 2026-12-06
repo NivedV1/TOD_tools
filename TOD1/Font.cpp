@@ -2,6 +2,9 @@
 #include "LogDump.h"
 #include "TextAsset.h"
 
+#include <algorithm>
+#include <cstring>
+
 Font* g_Font;
 
 uint32_t Font::CharactersDrawn = 0;
@@ -111,14 +114,68 @@ const Font::Glyph* Font::GetGlyph(const uint16_t letter) const
         return nullptr;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Font::GetTextDimensions(Vector4f& outDimensions, const char* const text, const float spriteSizeX) const
 {
+    outDimensions = { 0.f, 0.f, 0.f, 0.f };
+
+    if (!text || !GlyphsMap)
+        return;
+
+    unsigned int lines = 0;
+    const char* lineStart = text;
+
+    //  @41E200: the text is split into at most ten lines, the widest line
+    //  determines X and the line height (field_4 + VerticalSpacing) * ScaleY
+    //  multiplied by the line count determines Y.
+    while (*lineStart && lines < 10)
+    {
+        const char* lineEnd = strchr(lineStart, '\n');
+        if (!lineEnd)
+            lineEnd = lineStart + strlen(lineStart);
+
+        char lineBuffer[1024];
+        const size_t length = std::min<size_t>(lineEnd - lineStart, sizeof(lineBuffer) - 1);
+        memcpy(lineBuffer, lineStart, length);
+        lineBuffer[length] = '\0';
+
+        outDimensions.x = std::max(outDimensions.x, GetTextWidth(lineBuffer));
+        lineStart = *lineEnd ? lineEnd + 1 : lineEnd;
+        ++lines;
+    }
+
+    outDimensions.y = _41A9D0() * (float)lines;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Font::GetTextDimensions_A(Vector4f& outDimensions, const uint16_t* text, const float scaleX) const
 {
+    outDimensions = { 0.f, 0.f, 0.f, 0.f };
+
+    if (!text || !GlyphsMap)
+        return;
+
+    unsigned int lines = 0;
+    const uint16_t* lineStart = text;
+
+    //  @41D310: same calculation as GetTextDimensions for 16 bit game strings.
+    while (*lineStart && lines < 10)
+    {
+        uint16_t lineBuffer[1024];
+        size_t length = 0;
+        while (lineStart[length] && lineStart[length] != '\n' && length < 1023)
+        {
+            lineBuffer[length] = lineStart[length];
+            ++length;
+        }
+        lineBuffer[length] = 0;
+
+        outDimensions.x = std::max(outDimensions.x, GetGameTextWidth(lineBuffer));
+        lineStart += length;
+        if (*lineStart == '\n')
+            ++lineStart;
+        ++lines;
+    }
+
+    outDimensions.y = _41A9D0() * (float)lines;
 }
 
 const float Font::_41A9D0() const

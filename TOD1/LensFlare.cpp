@@ -145,7 +145,6 @@ void LensFlare::SetInverseFlareAngle(const bool inverse)
     m_InverseFlareAngle = inverse;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void LensFlare::Render(FrameBuffer* fb, const Vector2f& leftTop, const Vector2f& bottomRight, const LensFlareManager& manager) const
 {
     const auto v21 = leftTop.x - ((bottomRight.x - leftTop.x) * m_Offset);
@@ -178,7 +177,7 @@ void LensFlare::Render(FrameBuffer* fb, const Vector2f& leftTop, const Vector2f&
         const float v17 = manager.field_90 < 0.f ? 0.f : manager.field_90;
 
         const float v18 = 1.0 / (float)(this->m_FadeCameraAngleCos1 - this->m_FadeCameraAngleCos2);
-        auto v16 = ((1.f - m_FadeCameraAngleCos2) * v18) - ((1.f - v17) * v18);
+        v16 = ((1.f - m_FadeCameraAngleCos2) * v18) - ((1.f - v17) * v18);
         v16 = clamp(v16, 0.f, 1.f);
     }
     else

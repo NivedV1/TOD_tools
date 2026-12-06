@@ -62,15 +62,42 @@ void GeometryEffect::AddKeyFrame(GEKeyFrame* keyframe)
     m_KeyFramesList[i] = keyframe;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void GeometryEffect::KillAllEffects_Impl(const Effect* effect)
 {
-    //  TODO: not sure about 'effect' type.
+    //  @8DDC70: unlink every effect whose parent is `effect` (or all of them
+    //  when `effect` is null), delete it and decrement the effect count.
+    Effect* lastKept = nullptr;
     Effect* currentEffect = m_Effect;
     m_Effect = nullptr;
 
+    while (currentEffect)
+    {
+        Effect* nextEffect = currentEffect->m_ParentEffect;
+
+        if (effect && currentEffect->m_Parent != (GeometryEffect*)effect)
+        {
+            currentEffect->m_Sibling = lastKept;
+            if (lastKept)
+                lastKept->m_ParentEffect = currentEffect;
+            else
+                m_Effect = currentEffect;
+
+            lastKept = currentEffect;
+        }
+        else
+        {
+            if (currentEffect == m_ActiveEffect)
+                m_ActiveEffect = nullptr;
+
+            delete currentEffect;
+            --m_TotalEffects;
+        }
+
+        currentEffect = nextEffect;
+    }
+
     if (m_Effect)
-        currentEffect->m_ParentEffect = nullptr;
+        lastKept->m_ParentEffect = nullptr;
 }
 
 void GeometryEffect::MakeNewActiveEffect()

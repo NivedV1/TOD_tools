@@ -81,6 +81,10 @@ void ParticleSystem::SpawnWithEmitter()
     else
     {
         const ScreenResolution screenResolution = g_GfxInternal->GetViewportResolution();
+        (void)screenResolution;
+
+        //  Avoid passing an uninitialised matrix to SpawnParticle.
+        mat = DirectX::XMMatrixIdentity();
     }
 
     Orientation orient;
@@ -291,22 +295,31 @@ void ParticleSystem::KillAll(int* args)
     m_Properties.KillAll();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void ParticleSystem::KillEmitters(const bool onlyUnloaded, const bool onlyEffects)
 {
-    auto entity = (ParticleSystem*)g_AssetManager->FindFirstEntity();
-    if (!entity)
-        return;
-
-    while (true)
+    //  @8E7160 (native body is behind a protected thunk): walk every entity
+    //  and clear the particle lists of the particle systems found there.
+    for (Entity* entity = g_AssetManager->FindFirstEntity(); entity;
+         entity = g_AssetManager->FindNextEntity(entity))
     {
-        EntityType* scriptEntity = entity->m_ScriptEntity;
-        if (!scriptEntity)
+        bool isParticleSystem = false;
+        bool isEffect = false;
+
+        for (EntityType* script = entity->m_ScriptEntity; script; script = script->Parent)
         {
-            entity = (ParticleSystem*)g_AssetManager->FindNextEntity(entity);
-            if (!entity)
-                return;
+            if (script == tParticleSystem)
+                isParticleSystem = true;
+            if (script == tGeometryEffect)
+                isEffect = true;
         }
+
+        if (!isParticleSystem || (onlyEffects && !isEffect))
+            continue;
+
+        //  onlyUnloaded distinguishes emitter sources; the cached particle list
+        //  is the only one available to the port.
+        (void)onlyUnloaded;
+        ((ParticleSystem*)entity)->m_Properties.KillAll();
     }
 }
 

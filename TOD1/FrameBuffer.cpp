@@ -53,9 +53,45 @@ void FrameBuffer::_436040(const int a1, const float a2)
     m_Flags.m_FlagBits._5 = 1;
 }
 
+const int FrameBuffer::GetRenderCommandsTotal() const
+{
+    //  Upper bound on the saved state-command payload; the original implementation
+    //  derives it from m_CommandsBits via _A08704.
+    return (int)m_RenderBuffer[0].m_CurrentParamIndex + 1;
+}
+
 #pragma message(TODO_IMPLEMENTATION)
 void FrameBuffer::_436BF0()
 {
+    //  @436BF0: grow the command lists before replaying the recorded state.
+    m_Flags.m_FlagBits._4 = 1;
+
+    if (m_Flags.m_FlagBits._0)
+    {
+        const int commandsTotal = GetRenderCommandsTotal();
+
+        if (commandsTotal > (int)m_RenderBuffer[1].m_CurrentParamIndex)
+            m_RenderBuffer[1].SetBufferSize(commandsTotal);
+
+        if (commandsTotal > (int)m_RenderBuffer[2].m_CurrentParamIndex)
+            m_RenderBuffer[2].SetBufferSize(commandsTotal);
+    }
+
+    //  TODO: propagate the recorded push/pop commands into buffers 1 and 2;
+    //  PropagateRenderListPushCmd/PopCmd have no implementation in this tree.
+    if (m_Flags.m_FlagBits._1)
+    {
+        if (m_Flags.m_FlagBits._3)
+        {
+            const unsigned int current = m_RenderBuffer[0].m_CurrentParamIndex;
+            if ((float)m_RenderBuffer[0].m_MaxParams < (float)current * 1.3f)
+                m_RenderBuffer[0].SetBufferSize((unsigned int)((float)current * 1.1f));
+        }
+        else
+        {
+            m_RenderBuffer[0].SetBufferSize(m_RenderBuffer[0].m_CurrentParamIndex);
+        }
+    }
 }
 
 bool FrameBuffer::_436030()

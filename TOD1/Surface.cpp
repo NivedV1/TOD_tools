@@ -118,7 +118,6 @@ unsigned int Surface::GetTotalSurfaceColors() const
     return (m_BitsPerPixel * m_TextureWidth * m_TextureHeight + 7) / 8;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Surface::ScaleImage(const unsigned int width, const unsigned int height)
 {
     if (width == m_TextureWidth || height == m_TextureHeight)
@@ -130,11 +129,47 @@ void Surface::ScaleImage(const unsigned int width, const unsigned int height)
         return;
     }
 
-    char* canvasbuffer = new char[width * height * 4];
+    //  @42FFF0: box-filter the 32 bit image down by integral factors.
+    if (!width || !height || m_BitsPerPixel != 32 || !m_SurfacePixels)
+        return;
 
-    // TODO: actually do the conversion here.
+    const unsigned int scaleX = m_TextureWidth / width;
+    const unsigned int scaleY = m_TextureHeight / height;
+    if (!scaleX || !scaleY)
+        return;
 
-    delete[] canvasbuffer;
+    char* scaledpixels = new char[(size_t)width * height * 4];
+
+    for (unsigned int y = 0; y < height; ++y)
+    {
+        for (unsigned int x = 0; x < width; ++x)
+        {
+            unsigned int sums[4] = { 0, 0, 0, 0 };
+
+            for (unsigned int sy = 0; sy < scaleY; ++sy)
+            {
+                const unsigned char* src = (const unsigned char*)m_SurfacePixels +
+                    4 * ((y * scaleY + sy) * m_TextureWidth + x * scaleX);
+
+                for (unsigned int sx = 0; sx < scaleX; ++sx)
+                {
+                    for (unsigned int c = 0; c < 4; ++c)
+                        sums[c] += src[sx * 4 + c];
+                }
+            }
+
+            unsigned char* dst = (unsigned char*)scaledpixels + 4 * (y * width + x);
+            for (unsigned int c = 0; c < 4; ++c)
+                dst[c] = (unsigned char)(sums[c] / (scaleX * scaleY));
+        }
+    }
+
+    delete[] m_SurfacePixels;
+    m_SurfacePixels = scaledpixels;
+    m_ImageWidth = m_ImageWidth / scaleX;
+    m_ImageHeight = m_ImageHeight / scaleY;
+    m_TextureWidth = width;
+    m_TextureHeight = height;
 }
 
 ColorRGB Surface::GetPixelColor(const unsigned int x, const unsigned int y) const
