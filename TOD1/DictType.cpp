@@ -1,4 +1,7 @@
 #include "DictType.h"
+#include "IntegerType.h"
+#include "NothingType.h"
+#include "TruthType.h"
 
 DictType::DictType(DataType* elementsType) : DataType(TYPE_DICT, "dict", TYPE_DICT_SIZE)
 {
@@ -68,9 +71,80 @@ bool DictType::NotEqualTo(void*, void*) const
     return false;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void DictType::ParseOperationString(const char* const operation, int* outopid, DataType** outoprestype, char* a4) const
 {
+    *a4 = 1;
+
+    char operationstr[256] = {};
+    sprintf(operationstr, "+(%s)", TypeName.m_Str);
+    if (strcmp(operation, operationstr) == NULL)
+    {
+        *outopid = 0;
+        *outoprestype = this;
+        return;
+    }
+
+    sprintf(operationstr, "==(%s)", TypeName.m_Str);
+    if (strcmp(operation, operationstr) == NULL)
+    {
+        *outopid = 1;
+        *outoprestype = tTRUTH;
+        return;
+    }
+
+    sprintf(operationstr, "!=(%s)", TypeName.m_Str);
+    if (strcmp(operation, operationstr) == NULL)
+    {
+        *outopid = 2;
+        *outoprestype = tTRUTH;
+        return;
+    }
+
+    if (strcmp(operation, "erase(string)") == NULL)
+    {
+        *outopid = 3;
+        *outoprestype = tNOTHING;
+        return;
+    }
+
+    if (strcmp(operation, "size") == NULL)
+    {
+        *outopid = 4;
+        *outoprestype = tINTEGER;
+        return;
+    }
+
+    sprintf(operationstr, "insert(string,%s)", m_ElementsType->TypeName.m_Str);
+    if (strcmp(operation, operationstr) == NULL)
+    {
+        *outopid = 5;
+        *outoprestype = tNOTHING;
+        return;
+    }
+
+    if (strcmp(operation, "haskey(string)") == NULL)
+    {
+        *outopid = 6;
+        *outoprestype = tTRUTH;
+        return;
+    }
+
+    if (strcmp(operation, "[](string)") == NULL)
+    {
+        *outopid = 7;
+        *outoprestype = m_ElementsType;
+        return;
+    }
+
+    sprintf(operationstr, "[](string,%s)", m_ElementsType->TypeName.m_Str);
+    if (strcmp(operation, operationstr) == NULL)
+    {
+        *outopid = 8;
+        *outoprestype = tNOTHING;
+        return;
+    }
+
+    *outopid = -1;
 }
 
 #pragma message(TODO_IMPLEMENTATION)

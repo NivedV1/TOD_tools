@@ -9,6 +9,8 @@
 #include "VectorType.h"
 #include "StringType.h"
 #include "BuiltinType.h"
+#include <algorithm>
+#include <vector>
 
 EntityType* tTextBox;
 
@@ -59,7 +61,7 @@ TextBox::TextBox() : Sprite()
 
 void TextBox::SetTextresMode(const int mode)
 {
-    delete m_TextSlotIndexList;
+    delete[] m_TextSlotIndexList;
 
     m_Flags.TextResMode = mode;
 
@@ -350,7 +352,7 @@ const bool TextBox::UseSlotIndex() const
 
 void TextBox::SetUseSlotIndex(const bool use)
 {
-    delete m_TextSlotIndexList;
+    delete[] m_TextSlotIndexList;
 
     m_Flags.UseSlotIndex = use;
     if (use && m_Flags.TextSlotIndex == 2048)
@@ -374,7 +376,7 @@ const int TextBox::GetTextSlotIndex() const
 
 void TextBox::SetTextSlotIndex(const int index)
 {
-    delete m_TextSlotIndexList;
+    delete[] m_TextSlotIndexList;
     m_Flags.TextSlotIndex = index;
 
     if (m_TextSlot && m_TextSlot->m_TextAsset)
@@ -654,10 +656,9 @@ void TextBox::SetTextSlot(int* args)
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void TextBox::SetTextSlotIndexList(int* args)
 {
-    delete m_TextSlotIndexList;
+    delete[] m_TextSlotIndexList;
 
     if (!args[0])
         return;
@@ -674,7 +675,34 @@ void TextBox::SetTextSlotIndexList(int* args)
         return;
     }
 
-    //  ...
+    std::vector<unsigned short> indices;
+
+    const std::vector<int>* slotIndices = reinterpret_cast<const std::vector<int>*>(args[0]);
+    TextAsset* textAsset = (TextAsset*)m_TextSlot->m_TextAsset.m_AssetPtr;
+
+    for (size_t i = 0; i < slotIndices->size(); ++i)
+    {
+        int textIndex = (*slotIndices)[i];
+        if (textIndex < 0)
+            textIndex = 0;
+
+        if (!textAsset || textAsset->m_TextIndicies.empty())
+            break;
+
+        if (textIndex >= (int)textAsset->m_TextIndicies.size())
+            textIndex = (int)textAsset->m_TextIndicies.size() - 1;
+
+        unsigned short gamestring[0x400] = {};
+        textAsset->GetGameString((unsigned short)textIndex, gamestring, 0x400, true);
+
+        for (unsigned int j = 0; j < 0x400 && gamestring[j]; ++j)
+            indices.push_back(gamestring[j]);
+    }
+
+    indices.push_back(0);
+    m_TextSlotIndexList = new unsigned short[indices.size()];
+    std::copy(indices.begin(), indices.end(), m_TextSlotIndexList);
+    m_Id._3 |= 8;
 }
 
 void TextBox::SetTextSlotParam_Impl(unsigned int slotindex, unsigned short* slotvalue)
