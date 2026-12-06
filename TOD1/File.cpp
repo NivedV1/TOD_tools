@@ -1537,7 +1537,10 @@ void FileBuffer::OpenZip(const char* const zipName)
     int slotId = ZipArch::SlotId++;
     LogDump::LogA("Opening zip <%s> into slot %i\n", zipName, slotId);
 
-    // ZipArch::SlotInfo[slotId]._f4 = 15; // TODO: reserve space?
+    //  REA evidence: ev_776608419a7f74ebd7514c20d34845c42be098be7df682b0af599becce75a138
+    //  (@419100, observed). The native body stores 0x0F in a per-slot byte at
+    //  &0xA0862C + slot*4. In this port SlotInfo is std::map<unsigned, FileInfo>[],
+    //  so that field has no representation and is intentionally omitted.
     ZipArch::ZipNames[slotId] = zipName;
 
     FileBufferImpl::ZipFilesArray[slotId] = new FileBufferImpl(zipName, 33, true);
