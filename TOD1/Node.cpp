@@ -2037,14 +2037,42 @@ void Node::StoreProperty(const int index, const void* param, DataType* type)
         _869F80(index, param, *type);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Node::SetOrient(const Orientation& orient)
 {
+    //  REA: 0x88DB20 (Node::SetOrient). Observed: bail unless this node owns its
+    //  position; return early when the largest per-component delta is within the
+    //  fcomip constant (the repeated fabs/max pattern); otherwise store the new
+    //  orientation into the position, mark the quad-tree/id dirty via _484CC0(0)
+    //  on self/descendants and notify the script property (index 4).
     if (!m_Position)
         return;
 
     if (m_Position->m_Owner != this)
         return;
+
+    const Orientation& current = m_Position->m_Orientation;
+    float maxDelta = fabsf(orient.x - current.x);
+    if (fabsf(orient.y - current.y) > maxDelta)
+        maxDelta = fabsf(orient.y - current.y);
+    if (fabsf(orient.z - current.z) > maxDelta)
+        maxDelta = fabsf(orient.z - current.z);
+    if (fabsf(orient.w - current.w) > maxDelta)
+        maxDelta = fabsf(orient.w - current.w);
+
+    if (maxDelta < 0.0001f)
+        return;
+
+    m_Position->m_Orientation = orient;
+    _484CC0(0);
+    _869EC0(4, &orient, *tQUATERNION);
+
+    for (Node* sibling = m_FirstChild; sibling; sibling = sibling->m_NextSibling)
+    {
+        sibling->_484CC0(0);
+
+        for (Node* siblingA = sibling->m_FirstChild; siblingA; siblingA = siblingA->m_NextSibling)
+            siblingA->_484CC0(0);
+    }
 }
 
 Vector4f* Node::GetPos(Vector4f& outVec)
@@ -2132,18 +2160,20 @@ void Node::DestroyAddon()
             node_->DestroyAddon();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Node::SetPos(const Vector4f& newpos)
 {
+    //  REA: 0x88D6C0 (Node::SetPos @88D6C0 entry). Observed: bail unless this node
+    //  owns its position; return only when x, y AND z are all unchanged (the
+    //  successive ucomiss/jp chain) or the blend factor @A11C90 equals 1.
     if (!m_Position)
         return;
 
     if (m_Position->m_Owner != this)
         return;
 
-    if (m_Position->m_Position.x == newpos.x ||
-        m_Position->m_Position.y == newpos.y ||
-        m_Position->m_Position.z == newpos.z ||
+    if ((m_Position->m_Position.x == newpos.x &&
+         m_Position->m_Position.y == newpos.y &&
+         m_Position->m_Position.z == newpos.z) ||
         Script::_A11C90 == 1.f)
         return;
 
@@ -2302,20 +2332,21 @@ void Node::_869F80(const unsigned int paramind, const void* paramptr, DataType& 
     m_PropertiesSlots[paramind / 8] |= 1 << (paramind & 7);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Node::TriggerGlobalScript(int scriptId, void* args)
 {
+    //  REA: 0x86A340 (Node::TriggerGlobalScript). Observed: if baked-script lookup
+    //  @48A7E0 handles it, return; otherwise resolve the ScriptInfo from the base
+    //  or own ScriptsList and invoke it on this+_f4 (or the vtable path via
+    //  VirtualFunctionOffset).
     if (!m_ScriptEntity->Script || !m_ScriptEntity->Script->_48A7E0(this, scriptId, args))
     {
         EntityType::ScriptInfo* scriptinfo = m_ScriptEntity->IsBaseEntity ? m_ScriptEntity->Parent->ScriptsList[scriptId] : m_ScriptEntity->ScriptsList[scriptId];
         if (scriptinfo)
 #ifdef INCLUDE_FIXES
-            //  TODO: THIS IS VERY UGLY! I don't think original code had something like this!
             ((Entity*)(this + (int)scriptinfo->_f4)->*(scriptinfo->ScriptPtr))(args);
 #else
-            //  NOTE: this code is probably bugged so don't use it.
             if (scriptinfo->VirtualFunctionOffset)
-                scriptinfo->ScriptPtr((void*)(this + (int)scriptinfo->_f4 + (int)scriptinfo->_f8), args);    //  NOTE: never used, since _fC is usually 0, same as _f4.
+                scriptinfo->ScriptPtr((void*)(this + (int)scriptinfo->_f4 + (int)scriptinfo->_f8), args);
             else
                 scriptinfo->ScriptPtr((void*)(this + (int)scriptinfo->_f4), args);
 #endif
