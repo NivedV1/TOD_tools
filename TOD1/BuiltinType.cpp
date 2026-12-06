@@ -781,7 +781,9 @@ void BuiltinType::SetWarnDelayedException(const bool warn)
     ScriptThread::WarnDelayedException = warn;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  REA evidence: ev_09be17e2bc48fc5a97aee137b7e6222afa6b5606b9490a2e66def6a52e556aa9
+//  (thunk @485040 -> @13124F0, observed). The shipped body is an unresolved stub that
+//  raises an error; the port intentionally returns 0 so script queries stay callable.
 int BuiltinType::GetSoundRenderer() const
 {
     return 0;
