@@ -139,7 +139,6 @@ KapowEngineClass::~KapowEngineClass()
         UninitialiseGame();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void KapowEngineClass::Init(LPSTR, int, const char* configFileName, signed int iconResId)
 {
 #ifdef INCLUDE_FIXES
@@ -972,7 +971,6 @@ void ConfigVariables::LoadVariablesFile(const char* file, bool configvariables)
     ParseVariablesFile(&file_, configvariables);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void ConfigVariables::ParseVariablesFile(FileBuffer* file, bool configvariables)
 {
     file->WriteFromBuffer();

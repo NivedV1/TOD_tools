@@ -363,12 +363,33 @@ void ScriptThread::SetScriptNode(Node* scriptnode)
     m_ThreadFlags.HasScriptNode = true;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void ScriptThread::DumpState(String& outString) const
 {
     char buf[256] = {};
-    sprintf(buf, " callstack size %d\n", m_CallStack.size());
+    sprintf(buf, " callstack size %d\n", (int)m_CallStack.size());
     outString = buf;
+
+    for (std::vector<CallStackElement>::const_iterator it = m_CallStack.begin(); it != m_CallStack.end(); ++it)
+    {
+        const CallStackElement& element = *it;
+        const int self = element.m_NodePtr ? (int)(element.m_NodePtr->m_Flags.m_Flags >> 8) : -1;
+
+        sprintf(buf, " self = %d,", self);
+        outString.Append(buf);
+        sprintf(buf, " iCurrent = %d,", element.m_Current);
+        outString.Append(buf);
+        sprintf(buf, " iLocalOffset = %d,", element.m_LocalOffset);
+        outString.Append(buf);
+        sprintf(buf, " iOnParameterOffset = %d\n", element.m_OnParameterOffset);
+        outString.Append(buf);
+    }
+
+#ifdef INCLUDE_FIXES
+    sprintf(buf, " stack size %d\n", m_StackSize);
+#else
+    sprintf(buf, " stack size %d\n", m_ThreadFlags.StackSize);
+#endif
+    outString.Append(buf);
 }
 
 void ScriptThread::AdjustStackSize(const unsigned int size)

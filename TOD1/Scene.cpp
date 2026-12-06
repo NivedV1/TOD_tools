@@ -598,7 +598,6 @@ void Scene::LoadSceneSession(void) const
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Scene::InstantiateAssetsToLists()
 {
     m_QuadTreesList.clear();
@@ -1136,7 +1135,6 @@ void Scene::Start()
     NewFrameNumber = NULL;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Scene::Load(const char* sceneName)
 {
     m_StartTimeMs = Timer::GetMilliseconds();
@@ -1332,7 +1330,6 @@ void Scene::EnumSceneCamerasAndUpdate()
     StoreGameCamera();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Scene::AllocateRewindBuffer()
 {
     if (IsRewindBufferInUse && !m_RewindBuffer1)
@@ -1390,7 +1387,6 @@ void Scene::ResetRewindBuffer(bool)
 {
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Scene::_896BA0()
 {
     if (MainQuadTree)
