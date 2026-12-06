@@ -154,9 +154,12 @@ void AuxQuadTree::Refresh()
         child->Refresh();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void AuxQuadTree::SetLodLevel(const Vector4f& pos)
 {
+    //  REA: 0x8A0B80 (AuxQuadTree::SetLodLevel). Observed: when bounds radius
+    //  reaches the threshold constant, fade out (m_LodFade=-1, m_Lod cleared);
+    //  otherwise the field_4D bit3 (from the @4086A0 distance test on bounds vs
+    //  pos) drives m_Lod/m_LodFade, ending in a copy to the owner quad slot.
     if (m_Bounds.a >= 10000)
     {
         m_LodFade = -1;
@@ -164,7 +167,7 @@ void AuxQuadTree::SetLodLevel(const Vector4f& pos)
     }
     else
     {
-        // TODO: ...
+        //  TODO: @4086A0 distance-test helper is not ported; bit3 state left as-is.
     }
 }
 
@@ -178,13 +181,18 @@ void AuxQuadTree::CopyOwnerBounds()
     m_Bounds = worldPos;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void AuxQuadTree::SetIsUsed(const bool use)
 {
+    //  REA: 0x8A36A0 (AuxQuadTree::SetIsUsed). Observed: return when the Enabled
+    //  bit (field_4D bit6) already matches; toggle it, and when the bit4 dirty
+    //  flag is set, re-evaluate scene-list/render membership via Refresh().
     if (use == (bool)Enabled)
         return;
 
     Enabled = use;
+
+    if (field_4D & 0x10)
+        Refresh();
 }
 
 #pragma message(TODO_IMPLEMENTATION)
