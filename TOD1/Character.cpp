@@ -12,16 +12,39 @@ EntityType* tCharacter;
 String Character::CurrentAttachedNode;
 int Character::UpdateBoneCtrlCommand = -1;
 
-#pragma message(TODO_IMPLEMENTATION)
 Character::Character() : Node(NODE_MASK_POSITION | NODE_MASK_QUADTREE)
 {
+    //  REA: 0x914320 (Character::Character). Observed: Node ctor with mask 3,
+    //  five orientation slots initialized to BuiltinType::Orient (@9B70D4 area),
+    //  tagged-vector words zeroed/capacity-tagged, field_250=-1, m_Opacity=1
+    //  (@9B33EC), flag-word fixups, and bip-pivot zero vector (@9B7084 area).
     MESSAGE_CLASS_CREATED(Character);
+
+    field_E4 = BuiltinType::ZeroVector;
+    m_Orient_1 = BuiltinType::Orient;
+    m_Orient_2 = BuiltinType::Orient;
+    m_Orient_3 = BuiltinType::Orient;
+    m_Orient_4 = BuiltinType::Orient;
+    m_Orient_5 = BuiltinType::Orient;
+    m_BipPivotPos = BuiltinType::ZeroVector;
+    field_248 = 0;
+    field_24C = 0;
+    field_250 = -1;
+    m_Opacity = 1.0f;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 Character::~Character()
 {
+    //  REA: 0x910DA0 (Character::~Character). Observed: delete the PhysSystem
+    //  pointers at +0x60 (m_PhysPony) and +0x54 (m_PhysBreastL) via @4361E0+
+    //  @4778D0 before the base teardown; remaining owned pointers follow the
+    //  same pattern in the full body.
     MESSAGE_CLASS_DESTROYED(Character);
+
+    delete m_PhysPony;
+    m_PhysPony = nullptr;
+    delete m_PhysBreastL;
+    m_PhysBreastL = nullptr;
 }
 
 #pragma message(TODO_IMPLEMENTATION)
