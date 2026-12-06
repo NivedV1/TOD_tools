@@ -151,15 +151,24 @@ static void _nop(void* pAddress, DWORD size)
 #define PATCH_JUMP_SHORT 0xEB
 #define PATCH_JUMP  0xE9
 
-// TODO: add version for 2 byte "jmp near short".
 static void hook(DWORD address, void* function, BYTE type) {
     BYTE* patch = (BYTE*)address;
-    if (type) *patch = type; // JMP
-   // if (type != PATCH_JUMP_SHORT)
+    if (type == PATCH_JUMP_SHORT)
+    {
+        // EB <rel8>: relative displacement is from the instruction after the 2-byte jump.
+        const int relative = (int)((DWORD)function - (address + 2));
+        if (relative < -128 || relative > 127)
+            return;  // target is out of range for a short jump; leave the code untouched.
+
+        patch[0] = PATCH_JUMP_SHORT;
+        patch[1] = (BYTE)(signed char)relative;
+        return;
+    }
+
+    // E8/E9 <rel32>: relative displacement is from the instruction after the 5-byte patch.
+    if (type)
+        *patch = type;  // JMP / CALL
     *(DWORD*)(patch + 1) = ((DWORD)function - (address + 5));
-    // else
-    //  if (((int)function - address) > (char)-127 && ((int)function - address) < (char)127)
-    //   *(char*)(patch + 1) = (char)((int)function - address);
 }
 #endif // !PLATFORM_LINUX
 
