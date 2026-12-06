@@ -191,7 +191,11 @@ bool MemoryCard::DeleteSavePointFile(const char* const savedir, const char* cons
         return false;
 #endif
 
-    return true; // TODO: even if file was not found - return true. Bug or intent?
+    //  REA evidence: ev_65892f7c95e2e8e2487c2bbe395c616d529d46b85dda5675d82951a05270e265
+    //  (@928D00 thunk -> @1314880, observed). The shipped body resolves to an unresolved
+    //  stub, so keep the recovered return: found/deleted -> true (and, under
+    //  INCLUDE_FIXES, not-found -> false above). Unformatted cards return false above.
+    return true;
 }
 
 bool MemoryCard::IsSavePointFileExists(const char* const savedir, const char* const slotindstr) const

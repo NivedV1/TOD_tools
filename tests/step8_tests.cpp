@@ -3,6 +3,7 @@
 #include "DataType.h"
 #include "KapowEngineClass.h"
 #include "Math.h"
+#include "MemoryCard.h"
 #include "ZipArch.h"
 #include "StackBasedSubAllocator.h"
 #include "SystemSubAllocator.h"
@@ -70,6 +71,11 @@ int main()
     check(Math::PanFromLinearAmplitude(0.5f) == -6, "PanFromLinearAmplitude(0.5) == -6");
     check(Math::PanFromLinearAmplitude(0.f) == std::numeric_limits<int32_t>::min(),
           "PanFromLinearAmplitude(0) == INT32_MIN");
+
+    // REA ev_65892f7c...: DeleteSavePointFile rejects an unformatted card before deletion.
+    MemoryCard unformattedCard(SAVE_SLOT_0);
+    check(!unformattedCard.DeleteSavePointFile("saves", "0"),
+          "MemoryCard::DeleteSavePointFile rejects an unformatted card");
 
     // REA ev_2882d7ef...: generic_crc32 is the MSB-first CRC-32 with poly 0x4C11DB7.
     int crc = 0;
