@@ -139,9 +139,13 @@ void TextureResourceReader::PrintInfo() const
 
 void TextureResourceReader::DumpData() const
 {
-    //	TODO: filename is fucked up, maybe change it sometime so this is not necessary.
     std::string outfilename = m_ResourceName;
-    outfilename = outfilename.substr(0, outfilename.find('.', 0));
+    const size_t lastSeparator = outfilename.find_last_of("/\\");
+    const size_t extension = outfilename.find_last_of('.');
+
+    if (extension != std::string::npos && (lastSeparator == std::string::npos || extension > lastSeparator))
+        outfilename.erase(extension);
+
     outfilename += ".dds";
 
     DDS_HEADER ddsheader;

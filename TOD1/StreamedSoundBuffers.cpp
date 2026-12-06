@@ -104,7 +104,6 @@ SoundBufferStatus& StreamedSoundBuffers::FindSoundBufferInBuffersList(const Stre
     return SoundBufferStatus::EmptyInstance;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 StreamedSoundBuffers::StreamedSoundBuffers(char channels, int sampleRate)
 {
     MESSAGE_CLASS_CREATED(StreamedSoundBuffers);
@@ -203,14 +202,14 @@ StreamedSoundBuffers::StreamedSoundBuffers(char channels, int sampleRate)
         break;
     }
 
-    //if (m_nSoundSystem == SOUND_SYSTEM_DIESELPOWER)
-     //InitDieselPower();
-    //else
-     //InitDirectSound(channels, sampleRate);
+    if (m_SoundSystem == SOUND_SYSTEM_DIESELPOWER)
+        InitDieselPower(channels, sampleRate);
+    else
+        InitDirectSound(channels, sampleRate);
 
-    //PreallocateStreamBuffersPool();
-    //CreateStaticStreamBuffer();
-    //SetListener3DPos(Vector4f());
+    PreallocateStreamBuffersPool();
+    CreateStaticStreamedSoundBuffer();
+    SetListener3DPos(Vector4f());
 
     m_GlobalPauseCalled = false;
     m_GlobalPause = false;
@@ -266,45 +265,52 @@ inline void StreamedSoundBuffers::SetDefaultVolumeLevels()
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void StreamedSoundBuffers::InitDieselPower()
+void StreamedSoundBuffers::InitDieselPower(char channels, int sampleRate)
 {
+    (void)channels;
+    (void)sampleRate;
+
     LogDump::LogA("Initializing Sound System.....\n");
 
     SetDefaultVolumeLevels();
 
-    //m_DieselPower = DieselPower::CallFactory(1, 2, 1, 3.0f, g_Platform->m_WindowHandle, 1, 0, 0);
+    m_DieselPower = DieselPower::CallFactory(1, 2, 1, 3.0f, g_Platform->m_WindowHandle, 1, 0, 0);
 
     if (!m_DieselPower)
         return;
 
-    //m_DieselPower->stub25(1);
-    //m_DieselPower->stub26(1);
+    m_DieselPower->stub25(1);
+    m_DieselPower->stub26(1);
 
-    //field_50 = m_DieselPower->stub24();
+    field_50 = m_DieselPower->stub24();
 
-    switch (m_SpeakerConfig - 1)
+    if (field_50)
     {
-    case SPEAKER_CONFIG_DIRECT_OUT:
-        (*(void(__stdcall*)(int))(field_50 + 8))(0); // FIXME: what is stub24 exactly?
-        break;
-    case SPEAKER_CONFIG_MONO:
-    case SPEAKER_CONFIG_SURROUND:
-    case SPEAKER_CONFIG_51:
-    case SPEAKER_CONFIG_71:
-        (*(void(__stdcall*)(int))(field_50 + 8))(2);
-        break;
-    default:
-        (*(void(__stdcall*)(int))(field_50 + 8))(1);
-        break;
+        void* speakerConfigFn = (char*)field_50 + 8;
+        switch (m_SpeakerConfig - 1)
+        {
+        case SPEAKER_CONFIG_DIRECT_OUT:
+            (*(void(__stdcall*)(int))speakerConfigFn)(0);
+            break;
+        case SPEAKER_CONFIG_MONO:
+        case SPEAKER_CONFIG_SURROUND:
+        case SPEAKER_CONFIG_51:
+        case SPEAKER_CONFIG_71:
+            (*(void(__stdcall*)(int))speakerConfigFn)(2);
+            break;
+        default:
+            (*(void(__stdcall*)(int))speakerConfigFn)(1);
+            break;
+        }
+
+        (*(void(__stdcall*)())((char*)field_50 + 80))();
     }
 
-    (*(void(__stdcall*)())(field_50 + 80))();
-    //field_54 = m_DieselPower->stub23();
-    //m_DirectSound = m_DieselPower->GetDirectSound();
+    m_DieselPower_1 = (DieselPower*)m_DieselPower->stub23();
+    m_DirectSound = m_DieselPower->GetDirectSound();
     m_Muted = false;
 
-    //LogDump::LogA("Sound Rendering System is '%s'\n", m_DieselPower->GetSystemName());
+    LogDump::LogA("Sound Rendering System is '%s'\n", m_DieselPower->GetSystemName());
 
     g_StreamedSoundBuffers = this;
 }
@@ -317,7 +323,6 @@ void StreamedSoundBuffers::GetMaxDistance(Vector4f& outVec) const
         m_DirectSound3DBuffer->GetMaxDistance((D3DVALUE*)&outVec);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 HRESULT StreamedSoundBuffers::CreateSoundBuffer(DSBUFFERDESC* bufferDesc)
 {
     m_DirectSoundBuffer = nullptr;
@@ -327,10 +332,18 @@ HRESULT StreamedSoundBuffers::CreateSoundBuffer(DSBUFFERDESC* bufferDesc)
     if (m_SoundSystem != SOUND_SYSTEM_DIESELPOWER)
         return m_DirectSound->CreateSoundBuffer(bufferDesc, &m_DirectSoundBuffer, NULL);
 
-    //if (bufferDesc->dwFlags & DSBCAPS_CTRL3D)
-     //AssetDataPtr = HeaderDataStartPtr = m_DieselPower->stub21(bufferDesc->dwBufferBytes, bufferDesc->lpwfxFormat);
-    //else
-     //AssetDataPtr = m_DieselPower->stub16(bufferDesc->dwBufferBytes, 11, &bufferDesc->lpwfxFormat);
+    if (!m_DieselPower)
+        return S_OK;
+
+    if (bufferDesc->dwFlags & DSBCAPS_CTRL3D)
+    {
+        DieselPower2DStream = (DieselPower*)m_DieselPower->stub21(bufferDesc->dwBufferBytes, bufferDesc->lpwfxFormat);
+        DieselPower3DStream = DieselPower2DStream;
+    }
+    else
+    {
+        DieselPower2DStream = (DieselPower*)m_DieselPower->stub16(bufferDesc->dwBufferBytes, 11, bufferDesc->lpwfxFormat);
+    }
 
     return S_OK;
 }
@@ -456,7 +469,6 @@ void StreamedSoundBuffers::InitDirectSound(char channels, int sampleRate)
     LogDump::LogA("Sound Rendering System is 'DirectSound'\n");
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void StreamedSoundBuffers::SetListener3DPos(const Vector4f& pos)
 {
     float dist = Scene::TimePassed >= 0.0099999998f ? Scene::TimePassed : 0.0099999998f;
