@@ -1119,11 +1119,15 @@ Vector2<int>& ConfigVariables::GetParamValueVector2i(Vector2<int>& outvec, const
     char* const varval = m_KeyValueMap[variableName].m_Str;
     char* delimpos = nullptr;
     int* vecint = (int*)&outvec;
+    int* const vecend = vecint + 2;
 
-    // TODO: bounds check.
     char* context = nullptr;
     while (delimpos = strtok_s(delimpos ? NULL : varval, (char*)&delimiter, &context))
+    {
+        if (vecint == vecend)
+            break;
         *vecint++ = atoi(delimpos);
+    }
 
     return outvec;
 }
@@ -1136,11 +1140,15 @@ Vector2<unsigned int>& ConfigVariables::GetParamValueVector2i(Vector2<unsigned i
     char* const varval = m_KeyValueMap[variableName].m_Str;
     char* delimpos = nullptr;
     int* vecint = (int*)&outvec;
+    int* const vecend = vecint + 2;
 
-    // TODO: bounds check.
     char* context = nullptr;
     while (delimpos = strtok_s(delimpos ? NULL : varval, (char*)&delimiter, &context))
+    {
+        if (vecint == vecend)
+            break;
         *vecint++ = atoi(delimpos);
+    }
 
     return outvec;
 }
@@ -1153,11 +1161,15 @@ Vector2<float>& ConfigVariables::GetParamValueVector2f(Vector2<float>& outvec, c
     char* const varval = m_KeyValueMap[variableName].m_Str;
     char* delimpos = nullptr;
     float* vecfl = (float*)&outvec;
+    float* const vecend = vecfl + 2;
 
-    // TODO: bounds check.
     char* context = nullptr;
     while (delimpos = strtok_s(delimpos ? NULL : varval, (char*)&delimiter, &context))
+    {
+        if (vecfl == vecend)
+            break;
         *vecfl++ = (float)atof(delimpos);
+    }
 
     return outvec;
 }
@@ -1170,11 +1182,15 @@ Vector3<float>& ConfigVariables::GetParamValueVector3(Vector3<float>& outvec, co
     char* const varval = m_KeyValueMap[variableName].m_Str;
     char* delimpos = nullptr;
     float* vecfl = (float*)&outvec;
+    float* const vecend = vecfl + 3;
 
-    // TODO: bounds check.
     char* context = nullptr;
     while (delimpos = strtok_s(delimpos ? NULL : varval, (char*)&delimiter, &context))
+    {
+        if (vecfl == vecend)
+            break;
         *vecfl++ = (float)atof(delimpos);
+    }
 
     return outvec;
 }
@@ -1187,11 +1203,15 @@ Vector4f& ConfigVariables::GetParamValueVector4(Vector4f& outvec, const char* co
     char* const varval = m_KeyValueMap[variableName].m_Str;
     char* delimpos = nullptr;
     float* vecfl = (float*)&outvec;
+    float* const vecend = vecfl + 4;
 
-    // TODO: bounds check.
     char* context = nullptr;
     while (delimpos = strtok_s(delimpos ? NULL : varval, (char*)&delimiter, &context))
+    {
+        if (vecfl == vecend)
+            break;
         *vecfl++ = (float)atof(delimpos);
+    }
 
     return outvec;
 }
