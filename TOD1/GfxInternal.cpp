@@ -278,7 +278,9 @@ void GfxInternal::ExecuteRenderBuffer(int a1, int a2, int a3)
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  REA evidence: ev_5eb5a3411a1781e737d96d1935feadd483c57f3034a9ba55c5c6696eccc3202e
+//  (@41F8F0, observed). The native body swaps the framebuffer pointer in render layer
+//  `index` and returns the previous value; the implementation below already matches it.
 FrameBuffer* GfxInternal::_41F8F0(FrameBuffer* fb, unsigned int index)
 {
     FrameBuffer* ret = (FrameBuffer*)m_RenderLayers[index]._f10;
