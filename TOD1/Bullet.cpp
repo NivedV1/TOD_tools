@@ -7,27 +7,24 @@ EntityType* tBullet;
 int Bullet::TakeAHitCommand;
 int Bullet::BulletImpactCommand;
 
-#pragma message(TODO_IMPLEMENTATION)
 Bullet::~Bullet()
 {
     MESSAGE_CLASS_DESTROYED(Bullet);
-
-    //for (unsigned int i = 0; i < m_CollisionProbesList.m_CurrIndex; i--)
-     //m_CollisionProbesList.m_Elements[i]->Destroy();
 
     delete m_SceneBufferPtr;
     delete m_Lighting;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 Bullet::Bullet()
 {
+    //  REA: 0x8C9ED0 (Bullet::Bullet). Observed: vector member init (begin/end/
+    //  capacity zeroed with the tagged allocator words), field_160=1, field_164=-1,
+    //  m_Speed=100 (@9B39C0), m_Range=250 (@9CA124), m_DamageType=0,
+    //  m_ImpulseMultiplier=1 (@9B33EC), m_BulletShellsTotal=10, then per shell:
+    //  push a zeroed BulletShell and a flagged CollisionProbe; finally set the
+    //  quad-tree user-type bit27 and clear m_CurrentBulletShellsNumber.
     MESSAGE_CLASS_CREATED(Bullet);
 
-    m_BulletShellsList;
-    m_CollisionProbesList;
-    m_List_3;
-    m_List_4;
     m_Lighting = nullptr;
     field_160 = 1;
     field_164 = -1;
@@ -42,16 +39,16 @@ Bullet::Bullet()
     {
         BulletShell bulletshell;
         bulletshell.m_Vec_5 = BuiltinType::ZeroVector;
-
-        //m_BulletShellsList.AddElement(&bulletshell);
+        m_BulletShellsList.push_back(bulletshell);
 
         CollisionProbe* colprobe = (CollisionProbe*)tCollisionProbe->CreateNode();
         colprobe->SetFlags(0x20);
-        //m_CollisionProbesList.AddElement(colprobe);
+        m_CollisionProbesList.push_back((int)colprobe);
     }
 
-    m_QuadTree->m_UserType = m_QuadTree->m_UserType & 0xFFFFFF | m_QuadTree->m_UserType & 0xFF000000 | 0x8000000;
+    m_QuadTree->m_UserType = (m_QuadTree->m_UserType & 0xFFFFFF) | (m_QuadTree->m_UserType & 0xFF000000) | 0x8000000;
     m_SceneBufferPtr = nullptr;
+    m_CurrentBulletShellsNumber = NULL;
 }
 
 void Bullet::ClearShells()
