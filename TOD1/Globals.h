@@ -1,7 +1,10 @@
 #pragma once
 #include "stdafx.h"
 
-//  TODO: get rid of this stuff!
+//  Legacy global helpers retained for source/binary compatibility with the decompiled
+//  kernel. REA ev_2882d7ef730299d5f87e59061896ce14c28e975ead6f76648a1438b790285261
+//  (@465840) confirms generic_crc32 below is bit-for-bit correct, so the namespace is
+//  kept rather than removed.
 namespace Utils
 {
     static char HashSalt[5] = {}; // @9B6F84
