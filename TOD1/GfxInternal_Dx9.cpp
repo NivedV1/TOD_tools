@@ -1602,11 +1602,16 @@ void GfxInternal_Dx9::EndShadow()
         g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].TextureStageIndex, D3DTSS_ALPHAARG2, D3DTA_TFACTOR);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void GfxInternal_Dx9::SetBoneMatrix(const unsigned int index, const DirectX::XMMATRIX& mat)
 {
-    //  TODO: my best guess
-    m_BoneMatrix[index] = DirectX::XMMatrixTranspose(mat);
+    //  @44F640: the skinned-mesh shader consumes a row-major 4x3 bone matrix;
+    //  the native routine copies the first three columns of each row verbatim.
+    for (unsigned int row = 0; row < 4; ++row)
+    {
+        XMMatrixComp(m_BoneMatrix[index], row, 0) = XMMatrixComp(mat, row, 0);
+        XMMatrixComp(m_BoneMatrix[index], row, 1) = XMMatrixComp(mat, row, 1);
+        XMMatrixComp(m_BoneMatrix[index], row, 2) = XMMatrixComp(mat, row, 2);
+    }
 }
 
 void GfxInternal_Dx9::SetParticleSize(unsigned int size)
@@ -2553,10 +2558,13 @@ GfxInternal_Dx9::RenderProperties::RenderProperties()
     field_28 = 1;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 GfxInternal_Dx9::RenderProperties::RenderProperties(const RenderProperties& rhs)
 {
     MESSAGE_CLASS_CREATED(RenderProperties);
+
+    //  @460150: copy the cached render state; the native helper first flushes
+    //  dirty stage state, which has no effect on the cached values themselves.
+    *this = rhs;
 }
 
 void GfxInternal_Dx9::RenderProperties::SetTextureAmbientColor(const ColorRGB& clr, bool flushdirectly)
