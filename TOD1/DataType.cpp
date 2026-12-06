@@ -155,32 +155,25 @@ bool DataType::IsValidValueForType(const void*) const
     return true;
 }
 
+//  REA evidence: ev_df719c665d492bcc65c092a10765abd15b8788f3c7e059677c1f6391edc91fda
+//  (@4893C0, observed). The native routine copies `size` DWORDs, walking backwards
+//  when the destination is at a higher address. The old decompiled body cast the
+//  pointers to char* but still looped `size` times, copying only a quarter of the data.
 void DataType::CopyValue(int* to, const int* from, const size_t size)
 {
     if (to == from)
         return;
 
-    if (to >= from)
+    if (to > from)
     {
-        char* _a1 = (char*)&to[size - 1];
-        char* _a2 = (char*)&from[size - 1];
-
-        if (size - 1 >= 0)
-        {
-            for (int i = size; i; --i)
-                *_a1-- = *_a2--;
-        }
+        for (size_t i = size; i > 0; --i)
+            to[i - 1] = from[i - 1];
     }
     else
-        if (size > 0)
-        {
-            char* _a1 = (char*)to;
-            char* _a2 = (char*)from;
-
-            for (int i = size; i; --i)
-                *_a1++ = *_a2++;
-        }
-
+    {
+        for (size_t i = 0; i < size; ++i)
+            to[i] = from[i];
+    }
 }
 
 void DataType::RemoveTypeFromList(const char* const name)
