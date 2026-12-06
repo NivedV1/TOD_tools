@@ -88,11 +88,15 @@ void Model::Register()
     tModel->PropagateProperties();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Model::SetModelAsset(Model* model)
 {
-    const char* val = m_ModelRes.m_AssetPtr ? m_ModelRes.m_AssetPtr->GetName() : nullptr;
-    StoreProperty(10, val, tSTRING);
+    const char* val = model && model->m_ModelRes.m_AssetPtr ? model->m_ModelRes.m_AssetPtr->GetName() : nullptr;
+    StoreProperty(10, &val, tSTRING);
+    m_ModelRes = AssetLoader(val);
+    TryInstantiate();
+    if (m_QuadTree)
+        m_QuadTree->Refresh();
+    m_Id._3 = 9;
 }
 
 void Model::_884530()
@@ -249,18 +253,20 @@ const short Model::GetActiveTextureSet() const
     return m_ActiveTextureSet;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 const int Model::GetNumberOfTextureSets() const
 {
     if (!m_ModelRes.m_AssetPtr)
         return 1;
 
-    if (((ModelAsset*)m_ModelRes.m_AssetPtr)->m_PivotsList.size() <= 0)
+    const ModelAsset* asset = (const ModelAsset*)m_ModelRes.m_AssetPtr;
+    if (!asset->m_PivotsList.size())
         return 1;
 
-    //for (unsigned int i = 0; i < m_ModelRes->m_PivotsList.size(); ++i)
-    // if (!m_ModelRes->m_PivotsList[i].m_SkinnedMeshesList)
-    //  return m_ModelRes->m_PivotsList[i].m_SkinnedMeshesList->m_TextureSets;
+    //  Native @8844F0 returns the texture-reference count of the first pivot
+    //  that has any skinned meshes, falling back to one.
+    for (unsigned int i = 0; i < asset->m_PivotsList.size(); ++i)
+        if (asset->m_PivotsList[i].m_SkinnedMeshesList.size())
+            return asset->m_PivotsList[i].m_SkinnedMeshesList[0]->m_TextureReferences.size();
 
     return 1;
 }
@@ -361,18 +367,20 @@ const bool Model::GetBlocksStaticLight() const
     return m_ModelFlags.m_FlagBits.BlocksStaticLight;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Model::SetPivotHideList(int* list)
 {
     m_Id._3 = true;
-    //m_PivotHideList = list; // TODO: this is a struct, copy c-tor invocation here.
+
+    if (list)
+        m_PivotHideList = *reinterpret_cast<std::vector<int>*>(list);
+    else
+        m_PivotHideList.clear();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 const int* Model::GetPivotHideList()
 {
     m_Id._3 = true;
-    return m_PivotHideList;
+    return m_PivotHideList.data();
 }
 
 void Model::SetDepthSorted(const bool enabled)

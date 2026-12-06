@@ -227,20 +227,24 @@ void ModelAsset::_856E60()
 {
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-ModelAsset::Mesh::Mesh()
+ModelAsset::Mesh::Mesh() :
+    m_Position{}, m_Orientation{}, m_Name(nullptr), field_20(nullptr),
+    field_44(nullptr), m_ParentIndex(0), field_5C(0), field_60(0),
+    field_64(0.f), field_68(0.f), field_6C(0.f), field_70(0), field_74(0), field_78(0)
 {
     MESSAGE_CLASS_CREATED(Mesh);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 ModelAsset::Mesh::Mesh(const Mesh& rhs)
 {
     MESSAGE_CLASS_CREATED(Mesh);
+    *this = rhs;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 ModelAsset::Mesh::~Mesh()
 {
     MESSAGE_CLASS_DESTROYED(Mesh);
+    m_SkinnedMeshesList.clear();
+    m_SurfaceProperties.clear();
+    m_FacesToSplit.clear();
 }

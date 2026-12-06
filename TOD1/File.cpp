@@ -3,7 +3,128 @@
 #include "ZipArch.h"
 #include "Platform.h"
 #include "ScriptDatabase.h"
+#include <cctype>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
 #include <map>
+
+namespace
+{
+    int ScanFormatted(IFile* file, const char* format, va_list* args)
+    {
+        int converted = 0;
+        const char* curr = format;
+
+        while (*curr)
+        {
+            if (*curr != '%')
+            {
+                const int ch = (int)(signed char)file->ReadBlock();
+                if (ch != *curr)
+                    return converted;
+
+                ++curr;
+                continue;
+            }
+
+            ++curr;
+            if (*curr == '%')
+            {
+                if ((int)(signed char)file->ReadBlock() != '%')
+                    return converted;
+
+                ++curr;
+                continue;
+            }
+
+            char conversion[16] = {};
+            size_t length = 0;
+            const bool suppressed = *curr == '*';
+            if (suppressed)
+                ++curr;
+
+            while (std::isdigit((unsigned char)*curr) && length < sizeof(conversion) - 2)
+                conversion[length++] = *curr++;
+
+            const bool longArg = *curr == 'l' || *curr == 'L';
+            if ((*curr == 'h' || longArg) && length < sizeof(conversion) - 2)
+                conversion[length++] = *curr++;
+
+            const char type = *curr;
+            if (!type)
+                return -1;
+
+            conversion[length++] = type;
+            conversion[length] = '\0';
+
+            int ch = 0;
+            do
+            {
+                ch = (int)(signed char)file->ReadBlock();
+            } while (ch >= 0 && std::isspace((unsigned char)ch));
+
+            const int tokenStart = file->GetPosition();
+            if (ch >= 0 && tokenStart > 0)
+                file->Seek(tokenStart - 1);
+
+            char token[64] = {};
+            const int bytesRead = file->Read(token, sizeof(token) - 1);
+            if (bytesRead <= 0)
+                return -1;
+            token[bytesRead] = '\0';
+
+            char scanFormat[20] = {};
+            strcpy(scanFormat, conversion);
+            strcat(scanFormat, "%n");
+
+            int consumed = 0;
+            int scanned = 0;
+            if (type == 's' || type == 'c' || type == '[')
+            {
+                char scratchString[64] = {};
+                char* value = suppressed ? scratchString : va_arg(*args, char*);
+                scanned = std::sscanf(token, scanFormat, value, &consumed);
+            }
+            else if (type == 'f' || type == 'e' || type == 'g' || type == 'E' || type == 'G')
+            {
+                float* value = suppressed ? nullptr : va_arg(*args, float*);
+                float scratch = 0.f;
+                scanned = std::sscanf(token, scanFormat, value ? value : &scratch, &consumed);
+            }
+            else if (type == 'u' || type == 'x' || type == 'X' || type == 'o')
+            {
+                unsigned int* value = suppressed ? nullptr : va_arg(*args, unsigned int*);
+                unsigned int scratch = 0;
+                scanned = std::sscanf(token, scanFormat, value ? value : &scratch, &consumed);
+            }
+            else if (type == 'd' || type == 'i' || (longArg && (type == 'l')))
+            {
+                int* value = suppressed ? nullptr : va_arg(*args, int*);
+                int scratch = 0;
+                scanned = std::sscanf(token, scanFormat, value ? value : &scratch, &consumed);
+            }
+            else
+            {
+                return -1;
+            }
+
+            if (scanned <= 0 || consumed <= 0)
+                return -1;
+
+            file->Seek(tokenStart);
+            char skipped[64] = {};
+            file->Read(skipped, consumed);
+
+            if (!suppressed)
+                ++converted;
+
+            ++curr;
+        }
+
+        return converted;
+    }
+}
 
 unsigned int FileBuffer::FilesOpen = NULL;
 HANDLE FileBuffer::FilesSemaphoreArray[FILE_MAX_ZIP_FILES];
@@ -304,16 +425,13 @@ int FileBuffer::_vsnprintf(FileBuffer* _f, const char* _format, ...)
     return written;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 int FileBuffer::_scanf(FileBuffer* _f, const char* _format, ...)
 {
     va_list va;
     va_start(va, _format);
-
-    if (m_ReadFromZip)
-        return (int)_f; // FIXME: wtf?
-    else
-        return _f->_scanf_impl((char*)_format, (int*)&va); // FIXME: wtf?
+    const int result = _f ? _f->_scanf_impl((char*)_format, (int*)&va) : -1;
+    va_end(va);
+    return result;
 }
 
 int FileBuffer::WriteFormattedVarlistDataToBuffer(char* _buf, va_list args)
@@ -328,16 +446,12 @@ int FileBuffer::WriteFormattedVarlistDataToBuffer(char* _buf, va_list args)
     return written;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 int FileBuffer::_scanf_impl(char* format, int* outArgs)
 {
-#ifndef _EXE
-    // NOTE: this checks input string for formatting symbol and does something with it. Why is it here?
-    return (*(int(__thiscall*)(FileBuffer*, const char*, int*))0x42F0A0)(this, format, outArgs);
-#else
-    LogDump::LogA("FileBuffer::_scanf_impl is not implemented!\n");
-    return NULL;
-#endif
+    if (!format || !outArgs)
+        return -1;
+
+    return ScanFormatted(this, format, reinterpret_cast<va_list*>(outArgs));
 }
 
 char FileBuffer::ReadBlock()
@@ -1509,9 +1623,11 @@ bool FileBuffer::CheckGameFileAttributes(const char* const filename, const FileB
     return FileBufferImpl::CheckGameFileAttributes(filename, mode);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void FileBuffer::DeleteAllFilesInFolder(const char* const foldername)
 {
+    if (!foldername || !*foldername)
+        return;
+
     if (FindFileEverywhere(foldername, 0))
     {
         String foldermappedpath;
@@ -1798,10 +1914,12 @@ int IFile::WriteFormattedVarlistDataToBuffer(char* _buf, va_list args)
     return writtensize;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 int IFile::_scanf_impl(char* format, int* outArgs)
 {
-    return ((int(__thiscall*)(IFile*, char*, int*))0x42F0A0)(this, format, outArgs);
+    if (!format || !outArgs)
+        return -1;
+
+    return ScanFormatted(this, format, reinterpret_cast<va_list*>(outArgs));
 }
 
 const char* IFile::GetFileName() const

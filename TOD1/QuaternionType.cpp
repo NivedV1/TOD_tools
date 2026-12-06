@@ -96,9 +96,18 @@ void QuaternionType::CallGetterFunction(const Node* callerNode, EntityGetterFunc
     memcpy(outResult, result, sizeof(result) * Size);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void QuaternionType::CallSetterFunction(const void* data, Node* callerNode, EntitySetterFunction setterPtr, int a4, int virtualMethodIndex, int a6) const
 {
+    typedef void (Entity::*QuaternionSetter)(const Orientation&);
+    const QuaternionSetter s = *(const QuaternionSetter*)&setterPtr;
+
+    Orientation value;
+    memcpy(&value, data, sizeof(value));
+
+    if (a6)
+        (((Entity*)((char*)callerNode + a4 + virtualMethodIndex + *(int*)(*(int*)((char*)callerNode + virtualMethodIndex) + a6)))->*s)(value);
+    else
+        (((Entity*)((char*)callerNode + a4))->*s)(value);
 }
 
 bool QuaternionType::NotEqualTo(const void* const arg1, const void* const arg2) const

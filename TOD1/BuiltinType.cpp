@@ -581,25 +581,27 @@ void BuiltinType::DumptableCreate(int* arg)
     DumpTable.push_back(new DumpTableDescription);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void BuiltinType::DumptableCreateFromFile(int* arg)
 {
-    /*
-    String buff;
-    FileBuffer dtfile((const char*)*arg, 1, true);
+    FileBuffer dtfile((const char*)arg[1], 1, true);
 
+    String buff;
     while (!dtfile.ReadIfNotEOF())
     {
-     char buf[5] = {};
-     dtfile.Read(buf, sizeof(buf) - 1);
-     buff.Append(buf);
+        char buf[5] = {};
+        dtfile.Read(buf, sizeof(buf) - 1);
+        buff.Append(buf);
     }
 
-    DumpTable_Element dtel(buff.m_szString);
-    DumpTable.AddElement(&dtel);
+    size_t tableIndex = 0;
+    while (tableIndex < DumpTable.size() && DumpTable[tableIndex])
+        ++tableIndex;
 
-    *arg = DumpTable.m_CurrIndex;
-    */
+    if (tableIndex == DumpTable.size())
+        DumpTable.push_back(nullptr);
+
+    DumpTable[tableIndex] = new DumpTableDescription(buff.m_Str);
+    *arg = (int)tableIndex;
 }
 
 void BuiltinType::DumptableAddIntegerColumn(int* arg)

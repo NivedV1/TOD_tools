@@ -1,4 +1,8 @@
 #include "ListType.h"
+#include "IntegerType.h"
+#include "NothingType.h"
+#include "StringType.h"
+#include "TruthType.h"
 
 ListType::ListType(DataType* elementsType) : DataType(TYPE_LIST, "list", TYPE_LIST_SIZE)
 {
@@ -83,9 +87,104 @@ bool ListType::NotEqualTo(void*, void*) const
     return false;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void ListType::ParseOperationString(const char* const operation, int* outopid, DataType** outoprestype, char* a4) const
 {
+    *a4 = 0;
+
+    char operationstr[256] = {};
+    sprintf(operationstr, "+(%s)", TypeName.m_Str);
+    if (strcmp(operation, operationstr) == NULL)
+    {
+        *outopid = 0;
+        *outoprestype = tSTRING;
+        return;
+    }
+
+    sprintf(operationstr, "==(%s)", TypeName.m_Str);
+    if (strcmp(operation, operationstr) == NULL)
+    {
+        *outopid = 1;
+        *outoprestype = tTRUTH;
+        return;
+    }
+
+    sprintf(operationstr, "!=(%s)", TypeName.m_Str);
+    if (strcmp(operation, operationstr) == NULL)
+    {
+        *outopid = 2;
+        *outoprestype = tTRUTH;
+        return;
+    }
+
+    if (strcmp(operation, "clear") == NULL)
+    {
+        *outopid = 3;
+        *outoprestype = tNOTHING;
+        return;
+    }
+
+    if (strcmp(operation, "erase(integer)") == NULL)
+    {
+        *outopid = 4;
+        *outoprestype = tNOTHING;
+        return;
+    }
+
+    if (strcmp(operation, "size") == NULL)
+    {
+        *outopid = 5;
+        *outoprestype = tINTEGER;
+        return;
+    }
+
+    sprintf(operationstr, "count(%s)", m_ListElementsType->TypeName.m_Str);
+    if (strcmp(operation, operationstr) == NULL)
+    {
+        *outopid = 6;
+        *outoprestype = tINTEGER;
+        return;
+    }
+
+    sprintf(operationstr, "index(%s)", m_ListElementsType->TypeName.m_Str);
+    if (strcmp(operation, operationstr) == NULL)
+    {
+        *outopid = 7;
+        *outoprestype = tINTEGER;
+        return;
+    }
+
+    sprintf(operationstr, "rindex(%s)", m_ListElementsType->TypeName.m_Str);
+    if (strcmp(operation, operationstr) == NULL)
+    {
+        *outopid = 8;
+        *outoprestype = tINTEGER;
+        return;
+    }
+
+    sprintf(operationstr, "push_back(%s)", m_ListElementsType->TypeName.m_Str);
+    if (strcmp(operation, operationstr) == NULL)
+    {
+        *outopid = 9;
+        *outoprestype = tNOTHING;
+        return;
+    }
+
+    if (strcmp(operation, "[](integer)") == NULL)
+    {
+        *outopid = 10;
+        *outoprestype = m_ListElementsType;
+        return;
+    }
+
+    sprintf(operationstr, "[](integer,%s)", m_ListElementsType->TypeName.m_Str);
+    if (strcmp(operation, operationstr) == NULL)
+    {
+        *outopid = 11;
+        *outoprestype = tNOTHING;
+        return;
+    }
+
+    *outopid = -1;
 }
 
 #pragma message(TODO_IMPLEMENTATION)

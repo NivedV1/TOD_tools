@@ -89,7 +89,8 @@ protected:
     int                 field_E0;
     int                 field_E4;
     int                 field_E8;
-    int                 m_PivotHideList[5];
+    std::vector<int>    m_PivotHideList;
+    int                 field_F8[2];
 
 public:
     Model();    //  @884BA0

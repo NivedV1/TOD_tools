@@ -587,7 +587,6 @@ void AssetHeaderStruct_t::FingerprintDecoder::DecodeInternal(char* key)
         *key = local_9;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 Asset* AssetManager::LoadNativeResource(const char* const respath)
 {
     const size_t respathlen = strlen(respath);
@@ -627,7 +626,6 @@ Asset* AssetManager::LoadNativeResource(const char* const respath)
     return nullptr;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void* AssetManager::LoadResourceBlock(FileBuffer* file, int* resbufferptr, unsigned int* resdatasize, unsigned int resblockid)
 {
     LogDump::LogA("Loading resource block with ID=%i...\n", resblockid);
@@ -1061,7 +1059,6 @@ Node* AssetManager::FindEntityById(const int id)
         return (Node*)entList[foundEntIndex];
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void AssetManager::_8794B0(const char* const respath)
 {
     DestroyDanglingAssets(nullptr, nullptr);
@@ -1513,7 +1510,6 @@ void CompiledAssetInfo::OffsetToPtr(const uint8_t** dataptr, tOffsetType flags) 
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void CompiledAssetInfo::_85E160(uint8_t** dataptr, uint8_t** a2, uint32_t flags, uint32_t a4)
 {
     if (AssetType == THREE && dataptr && *dataptr)

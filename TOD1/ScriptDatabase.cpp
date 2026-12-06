@@ -1015,7 +1015,6 @@ bool FindScript(const char* const scriptname, String& zipname)
     return false;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void LoadScripts()
 {
     // NOTE: register built-in scripts.
@@ -2568,7 +2567,6 @@ void Scriptbaked::CalculateSize()
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 bool Scriptbaked::_48A1B0(Node* a2, const int32_t scriptId, uint8_t* args)
 {
     //m_Elements = this->m_MethodsList.m_Elements;

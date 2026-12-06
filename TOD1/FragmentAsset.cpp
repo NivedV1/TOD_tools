@@ -86,7 +86,6 @@ AssetInstance* FragmentAsset::GetInstancePtr() const
     return Instance;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void FragmentAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)
 {
     const uint8_t* assetPtr = (uint8_t*)this;
@@ -242,7 +241,6 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
     entitiesIdsMap.clear();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 uint32_t* FragmentAsset::FragmentInfo::FindFirstNode()
 {
     if (field_8 >= 0)
