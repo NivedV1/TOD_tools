@@ -2629,6 +2629,29 @@ Every TODO line, grouped by file. Tick `- [x]` as each item is implemented or re
 - [ ] L142: `//	TODO: filename is fucked up, maybe change it sometime so this is not necessary.`
 - [ ] L208: `//	TODO: right now, fopen will try to locate this file in a folder where EXE is. Fix this so the search is where the executable is launched from (i.e. when launched through CMD or LNK).`
 
+## Resolved in Step 8 (2026-12-06)
+
+These TODOs were cleared from this checkout and pushed to `NivedV1/TOD_tools`
+`linux-port`. Each entry is backed by a Ghidra pseudocode / disassembly evidence ID
+produced with REA against the unpacked `TOD.exe` (SHA-256 `d0335df0…`).
+
+| File | Item | Native | REA evidence / outcome |
+|---|---|---|---|
+| `TOD1/DataType.cpp` | `ParseFloatNumberString` return TODO | @0x8628C0 | `ev_ce7d4eea…` — count was overwritten by the integer value; fixed. |
+| `TOD1/DataType.cpp` | `CopyValue` dword copy | @0x4893C0 | `ev_df719c66…` — copied `size` bytes, not DWORDs; fixed. |
+| `TOD1/Math.h` | `RoundWeird` purpose TODO | @0x465DA0 | `ev_c388e9c6…` — natural-log approximation; value-to-int cast fixed. |
+| `TOD1/Math.h` + `StreamedSoundBuffer.cpp` | two `SetPan` pan TODOs | @0x4435C0 | `ev_bb829087…` — `log10(pan) * 20`, now a tested helper. |
+| `TOD1/SystemSubAllocator.cpp` | `GetMemoryReserved` return type | @0x47AE00 | `ev_a6b34bcc…` — native body is void/EAX untouched. |
+| `TOD1/StackBasedSubAllocator.cpp` | `stub9` return type | @0x47AAC0 | `ev_de5e87a0…` — only walks `Previous`; void confirmed. |
+| `TOD1/GfxInternal.cpp` | `_41F8F0` stub marker | @0x41F8F0 | `ev_5eb5a341…` — existing swap body matches native. |
+| `TOD1/BuiltinType.cpp` | `GetSoundRenderer` stub | @0x485040 | `ev_09be17e2…` — native thunk targets an error stub. |
+| `TOD1/ScriptDatabase.cpp` | `AddProperty` signedness TODO | @0x4893C0 | `ev_df719c66…` — byte-wise copy is signedness-agnostic. |
+| `TOD1/File.cpp` | `OpenZip` slot field TODO | @0x419100 | `ev_77660841…` — native slot byte has no `std::map` equivalent. |
+| `TOD1/stdafx.h` | `hook()` short-jump TODO | — | Implemented `EB rel8` patching with a range check. |
+
+Regression tests: `tests/step8_tests.cpp` (`step8_tests` CMake target), 15 assertions,
+all passing.
+
 ## Resolved in this session (2026-12-05)
 
 Nine `TODO_IMPLEMENTATION` stubs were completed from disassembly-verified implementations
