@@ -1,4 +1,8 @@
 #include "MeshBuffer.h"
+#include "Math.h"
+
+#include <algorithm>
+#include <cfloat>
 
 #pragma message(TODO_IMPLEMENTATION)
 MeshBuffer::MeshBuffer(Mesh* mutablemesh, const int a2)
@@ -37,6 +41,9 @@ void MeshBuffer::FillFromMesh(const Mesh& mutablemesh, const int a2)
     m_VertexBuffer->LockAndGetBufferPtr(VertexBuffer::LockMode::MODE_1);
     m_IndexBuffer->LockAndGetBufferPtr(1);
 
+    float minCoords[3] = {FLT_MAX, FLT_MAX, FLT_MAX};
+    float maxCoords[3] = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
+
     if (m_VertexBuffer->m_InitialVerticiesCapacity > 0)
     {
         const unsigned short vbstride = m_VertexBuffer->m_Stride;
@@ -50,6 +57,13 @@ void MeshBuffer::FillFromMesh(const Mesh& mutablemesh, const int a2)
             Vector4f normalpos;
             mutablemesh.GetFacePositionByIndex(facepos, i);
             mutablemesh.GetNormaPositionByIndex(normalpos, i);
+
+            minCoords[0] = std::min(minCoords[0], facepos.x);
+            minCoords[1] = std::min(minCoords[1], facepos.y);
+            minCoords[2] = std::min(minCoords[2], facepos.z);
+            maxCoords[0] = std::max(maxCoords[0], facepos.x);
+            maxCoords[1] = std::max(maxCoords[1], facepos.y);
+            maxCoords[2] = std::max(maxCoords[2], facepos.z);
 
             //  Vertex layout is XYZ (3 floats) followed by NORMAL (3 floats), i.e. position at
             //  +0x00 and normal at +0x0c. The native loop writes the position, advances 12 bytes,
@@ -107,5 +121,15 @@ void MeshBuffer::FillFromMesh(const Mesh& mutablemesh, const int a2)
     m_VertexBuffer->UnlockBuffer();
     m_IndexBuffer->UnlockBuffer();
 
-    // TODO: fill max coords values here.
+    //  REA evidence: ev_afde03014c45d5139c0a7234adb541ffa7808ca5200d17213aaa3452626b56e9
+    //  (@461090, observed). Fill the adjacency/bounds vectors from the vertex extrema.
+    const Math::MeshBounds bounds = Math::FinalizeMeshBounds(minCoords, maxCoords);
+    field_24.x = bounds.center[0];
+    field_24.y = bounds.center[1];
+    field_24.z = bounds.center[2];
+    field_24.a = bounds.radius;
+    field_34.x = bounds.extent[0];
+    field_34.y = bounds.extent[1];
+    field_34.z = bounds.extent[2];
+    field_34.a = 0.f;
 }

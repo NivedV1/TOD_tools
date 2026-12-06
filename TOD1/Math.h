@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -15,6 +17,32 @@ namespace Math
             std::memcpy(&value, &bits, sizeof(value));
             return value;
         }
+    }
+
+    struct MeshBounds
+    {
+        float center[3];
+        float radius;
+        float extent[3];  //  (min - max) * 0.5
+    };
+
+    //  REA evidence: ev_afde03014c45d5139c0a7234adb541ffa7808ca5200d17213aaa3452626b56e9
+    //  (@461090, observed) - the trailing block of MeshBuffer::FillFromMesh writes the
+    //  center, bounding-sphere radius and half-extents derived from the vertex min/max.
+    inline MeshBounds FinalizeMeshBounds(const float minv[3], const float maxv[3])
+    {
+        MeshBounds bounds;
+        for (int i = 0; i < 3; ++i)
+        {
+            bounds.center[i] = (maxv[i] + minv[i]) * 0.5f;
+            bounds.extent[i] = (minv[i] - maxv[i]) * 0.5f;
+        }
+
+        const float dx = maxv[0] - minv[0];
+        const float dy = maxv[1] - minv[1];
+        const float dz = maxv[2] - minv[2];
+        bounds.radius = std::sqrt(dx * dx + dy * dy + dz * dz) * 0.5f;
+        return bounds;
     }
 
     //  Convert a linear amplitude into the integer pan value used by the game.
