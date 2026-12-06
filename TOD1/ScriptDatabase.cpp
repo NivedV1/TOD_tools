@@ -2936,7 +2936,9 @@ void Scriptbaked::AddProperty(Node* scriptNode, const unsigned int propertyIndex
     if (((slot & index) == 0 || ((2 * index) & slot) == 0) && !propertyType->AreEqual(nodePropertyPtr, propertyValue))
         scriptNode->_86B560(propertyIndex, nodePropertyPtr);
 
-    //  TODO: int32_t -> uint32_t!
+    //  REA evidence: ev_df719c665d492bcc65c092a10765abd15b8788f3c7e059677c1f6391edc91fda
+    //  (@4893C0, observed). CopyValue is a dword-wise, overlap-aware byte copy; the
+    //  signedness of the pointer cast is irrelevant, so the uint32_t property slot is fine.
     if (DataType::IsSimpleType(propertyType))
     {
         DataType::CopyValue((int32_t*)nodePropertyPtr, propertyValue, propertyType->Size);

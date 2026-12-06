@@ -68,6 +68,12 @@ int main()
     check(Math::PanFromLinearAmplitude(0.f) == std::numeric_limits<int32_t>::min(),
           "PanFromLinearAmplitude(0) == INT32_MIN");
 
+    // REA ev_df719c66...: CopyValue is dword-wise and overlap-aware, signedness-agnostic.
+    uint32_t copySrc[4] = {0x11223344u, 0x55667788u, 0x99AABBCCu, 0xDDEEFF00u};
+    uint32_t copyDst[4] = {};
+    DataType::CopyValue((int*)copyDst, (const int*)copySrc, 4);
+    check(std::memcmp(copySrc, copyDst, sizeof(copySrc)) == 0, "DataType::CopyValue copies dwords");
+
     // REA ev_a6b34bcc...: native GetMemoryReserved is a void body leaving EAX untouched.
     SystemSubAllocator systemAllocator;
     check(systemAllocator.GetMemoryReserved() == 0, "SystemSubAllocator::GetMemoryReserved() == 0");
