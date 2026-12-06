@@ -5,7 +5,8 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("Gotopath_point", "Node", false, false);
 		
-		//	TODO: add members and methods to Gotopath_point.
+		inst->AddMember(0xf7, (char*)"2.000000", 0);
+		inst->AddMember(0x11bb, (char*)"2", 0);
 		
 		inst->CalculateSize();
 		

@@ -5,7 +5,7 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("Destroyable_Object_Sensor", "Node", false, false);
 		
-		//	TODO: add members and methods to Destroyable_Object_Sensor.
+		inst->AddMember(0x12df, (char*)"true", 0);
 		
 		inst->CalculateSize();
 		

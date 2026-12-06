@@ -5,7 +5,8 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("master_ctrl_on_movable_object_ctrl", "Node", false, false);
 		
-		//	TODO: add members and methods to master_ctrl_on_movable_object_ctrl.
+		inst->AddMember(0xbc1, nullptr, 0);
+		//	TODO: unported 5 method handler(s) and 6 local(s) and field_60 handler (binary-only function addresses).
 		
 		inst->CalculateSize();
 		

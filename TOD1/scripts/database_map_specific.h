@@ -5,7 +5,8 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_map_specific", "Node", false, false);
 		
-		//	TODO: add members and methods to database_map_specific.
+		inst->AddMember(0x1462, nullptr, 0);
+		//	TODO: unported 2 method handler(s) and 8 local(s) and field_60 handler (binary-only function addresses).
 		
 		inst->CalculateSize();
 		

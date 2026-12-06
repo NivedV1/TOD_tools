@@ -5,7 +5,7 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_cutscene", "Node", false, false);
 		
-		//	TODO: add members and methods to database_cutscene.
+		inst->AddMember(0x148a, (char*)"0", 0);
 		
 		inst->CalculateSize();
 		

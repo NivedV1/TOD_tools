@@ -5,7 +5,9 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_Mission_loadscreen", "Node", false, false);
 		
-		//	TODO: add members and methods to database_Mission_loadscreen.
+		inst->AddMember(0xb43, (char*)"-1", 0);
+		inst->AddMember(0x883, (char*)"3", 0);
+		inst->AddMember(0x1348, (char*)"1", 0);
 		
 		inst->CalculateSize();
 		

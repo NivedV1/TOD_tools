@@ -5,7 +5,9 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_damage_modifier", "Node", false, false);
 		
-		//	TODO: add members and methods to database_damage_modifier.
+		inst->AddMember(0xaf5, (char*)"1.000000", 0);
+		inst->AddMember(0x1489, (char*)"1.000000", 0);
+		inst->AddMember(0x649, (char*)"1.000000", 0);
 		
 		inst->CalculateSize();
 		

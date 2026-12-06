@@ -5,7 +5,7 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("common_animslot", "Node", false, false);
 		
-		//	TODO: add members and methods to common_animslot.
+		inst->AddMember(0x5c0, nullptr, 0);
 		
 		inst->CalculateSize();
 		

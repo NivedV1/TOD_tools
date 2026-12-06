@@ -5,7 +5,9 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_combo_award", "Node", false, false);
 		
-		//	TODO: add members and methods to database_combo_award.
+		inst->AddMember(0x10bb, nullptr, 0);
+		inst->AddMember(0x10bc, nullptr, 0);
+		inst->AddMember(0x10bd, nullptr, 0);
 		
 		inst->CalculateSize();
 		

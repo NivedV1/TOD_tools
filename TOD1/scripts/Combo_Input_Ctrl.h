@@ -5,7 +5,9 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("Combo_Input_Ctrl", "Node", false, false);
 		
-		//	TODO: add members and methods to Combo_Input_Ctrl.
+		inst->AddMember(0x14ce, nullptr, 0);
+		inst->AddMember(0xb48, nullptr, 0);
+		//	TODO: unported 14 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).
 		
 		inst->CalculateSize();
 		

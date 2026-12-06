@@ -5,7 +5,7 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_vehicle_sound_folder", "Node", false, false);
 		
-		//	TODO: add members and methods to database_vehicle_sound_folder.
+		inst->AddMember(0x11b9, (char*)"9.000000", 0);
 		
 		inst->CalculateSize();
 		

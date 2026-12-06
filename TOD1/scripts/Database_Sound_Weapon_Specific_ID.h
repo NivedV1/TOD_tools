@@ -5,7 +5,8 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("Database_Sound_Weapon_Specific_ID", "Node", false, false);
 		
-		//	TODO: add members and methods to Database_Sound_Weapon_Specific_ID.
+		inst->AddMember(0xa9f, (char*)"0", 0);
+		inst->AddMember(0x36e, (char*)"0", 0);
 		
 		inst->CalculateSize();
 		

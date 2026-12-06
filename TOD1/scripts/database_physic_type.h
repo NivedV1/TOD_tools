@@ -5,7 +5,7 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_physic_type", "Node", false, false);
 		
-		//	TODO: add members and methods to database_physic_type.
+		inst->AddMember(0x191, (char*)"100.000000", 0);
 		
 		inst->CalculateSize();
 		

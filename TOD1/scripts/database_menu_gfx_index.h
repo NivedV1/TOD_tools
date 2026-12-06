@@ -5,7 +5,8 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_menu_gfx_index", "Node", false, false);
 		
-		//	TODO: add members and methods to database_menu_gfx_index.
+		inst->AddMember(0x1469, (char*)"0", 0);
+		inst->AddMember(0x36e, (char*)"0", 0);
 		
 		inst->CalculateSize();
 		

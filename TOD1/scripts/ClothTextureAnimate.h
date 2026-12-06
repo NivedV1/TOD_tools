@@ -5,8 +5,6 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("ClothTextureAnimate", "Node", false, false);
 		
-		//	TODO: add members and methods to ClothTextureAnimate.
-		
 		inst->CalculateSize();
 		
 		return inst;

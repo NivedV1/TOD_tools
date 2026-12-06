@@ -5,7 +5,9 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("master_delivery_control", "Node", false, false);
 		
-		//	TODO: add members and methods to master_delivery_control.
+		inst->AddMember(0xbb9, (char*)"0", 0);
+		inst->AddMember(0xbba, nullptr, 0);
+		//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).
 		
 		inst->CalculateSize();
 		

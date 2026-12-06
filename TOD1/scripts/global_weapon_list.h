@@ -5,7 +5,7 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("global_weapon_list", "Node", false, false);
 		
-		//	TODO: add members and methods to global_weapon_list.
+		//	TODO: unported 3 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).
 		
 		inst->CalculateSize();
 		

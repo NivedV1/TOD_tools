@@ -5,7 +5,9 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("cutscene_particle", "Node", false, false);
 		
-		//	TODO: add members and methods to cutscene_particle.
+		inst->AddMember(0x8c0, (char*)"11", 0);
+		inst->AddMember(0x8c3, nullptr, 0);
+		//	TODO: unported 4 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).
 		
 		inst->CalculateSize();
 		

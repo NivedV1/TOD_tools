@@ -5,7 +5,7 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_trafficPlaceholderResources", "Node", false, false);
 		
-		//	TODO: add members and methods to database_trafficPlaceholderResources.
+		//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).
 		
 		inst->CalculateSize();
 		

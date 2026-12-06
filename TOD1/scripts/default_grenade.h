@@ -5,8 +5,6 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("default_grenade", "Node", false, false);
 		
-		//	TODO: add members and methods to default_grenade.
-		
 		inst->CalculateSize();
 		
 		return inst;
