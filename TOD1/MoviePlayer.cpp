@@ -426,7 +426,6 @@ void MoviePlayer::FrameInfo::Stop()
     m_MovieFile = nullptr;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void MoviePlayer::FrameInfo::ProcessFrame(FrameBuffer* fb)
 {
     if (m_MovieStopped || !m_PlayingMovie)

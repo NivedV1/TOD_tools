@@ -58,7 +58,6 @@ void LoadScreenInfo::Enable(Node* topNode)
     m_Enabled = true;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void LoadScreenInfo::Show(Node* topNode)
 {
 #ifdef PLATFORM_LINUX

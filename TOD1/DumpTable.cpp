@@ -34,6 +34,14 @@ DumpTableDescription::DumpTableDescription()
     m_NumRows = 0;
 }
 
+DumpTableDescription::DumpTableDescription(const char* const s)
+{
+    MESSAGE_CLASS_CREATED(DumpTableDescription);
+
+    (void)s;
+    m_NumRows = 0;
+}
+
 int DumpTableDescription::AddIntegerColumn(const char* const columnname, const char* const a2, const int a3, const char a4, const int a5)
 {
     IntegerColumn* intclmn = new IntegerColumn;
@@ -117,24 +125,77 @@ void DumpTableDescription::SetStringValue(const int rowindex, const int columnin
     ((StringColumn*)m_Columns[columnindex])->m_Values[rowindex] = str;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void DumpTableDescription::DumpContents(String& outstr, const int a2, const int a3, const int a4, const int a5)
 {
-    if (m_Columns.size())
+    (void)a4;
+    (void)a5;
+
+    String buffer;
+    bool firstColumn = true;
+
+    for (std::vector<Column*>::const_iterator it = m_Columns.begin(); it != m_Columns.end(); ++it)
     {
-        uint32_t columnIndex = 0;
-        bool firstColumn = true;
-        String buffer;
-        do
+        Column* column = *it;
+        if (!column->m_IsVisible)
+            continue;
+
+        if (!firstColumn)
+            buffer.Append(";");
+        firstColumn = false;
+
+        char field[256];
+        const int width = column->field_2C > 0 && column->field_2C < 250 ? column->field_2C : 0;
+        snprintf(field, sizeof(field), "%-*s", width, column->m_ColumnName.m_Str);
+        buffer.Append(field);
+    }
+
+    outstr.Append(buffer.m_Str);
+    outstr.Append("\n");
+
+    const int firstRow = a2 > 0 ? a2 : 0;
+    const int lastRow = a3 >= 0 && (unsigned int)a3 < m_NumRows ? a3 : (int)m_NumRows;
+
+    for (int row = firstRow; row < lastRow; ++row)
+    {
+        buffer.Clear();
+        firstColumn = true;
+
+        for (std::vector<Column*>::const_iterator it = m_Columns.begin(); it != m_Columns.end(); ++it)
         {
-            if (!m_Columns[columnIndex]->m_IsVisible)
+            Column* column = *it;
+            if (!column->m_IsVisible)
                 continue;
 
             if (!firstColumn)
                 buffer.Append(";");
-
-
             firstColumn = false;
-        } while (columnIndex++ < m_Columns.size());
+
+            char value[256];
+            switch (column->m_Type)
+            {
+            case TYPE_STRING:
+            {
+                const std::vector<String>& values = ((StringColumn*)column)->m_Values;
+                snprintf(value, sizeof(value), "%s", row < (int)values.size() ? values[row].m_Str : "n/a");
+                break;
+            }
+            case TYPE_NUMBER:
+            case TYPE_INTEGER:
+            default:
+            {
+                const std::vector<int>& values = ((IntegerColumn*)column)->m_Values;
+                snprintf(value, sizeof(value), "%d", row < (int)values.size() ? values[row] : -1);
+                break;
+            }
+            }
+
+            const int width = column->field_2C > 0 && column->field_2C < 250 ? column->field_2C : 0;
+            char field[256];
+            snprintf(field, sizeof(field), "%-*s", width, value);
+            buffer.Append(field);
+        }
+
+        outstr.Append(buffer.m_Str);
+        outstr.Append("\n");
     }
 }
