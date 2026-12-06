@@ -1,38 +1,55 @@
 #pragma once
 
+#include <cstdint>
+#include <cstring>
+
 namespace Math
 {
-    //  TODO: don't really know what this function does.
+    namespace detail
+    {
+        inline float BitsToFloat(const uint32_t bits)
+        {
+            float value;
+            std::memcpy(&value, &bits, sizeof(value));
+            return value;
+        }
+    }
+
+    //  Fast natural-logarithm approximation (log2 decomposition + rational atanh series).
+    //  Used by QuadTree to turn node counts into logarithmic level indices.
+    //  REA evidence: ev_c388e9c6e643b72d95c2e39b5667f81c04dcefce951bb19e0a52eb21bf74a21d (@465DA0, observed).
     static double RoundWeird(const float num)   //  @465DA0
     {
-        int mantissa;
-        float rounded = 0.f;
+        uint32_t bits;
+        std::memcpy(&bits, &num, sizeof(bits));
 
         if (num <= 0.f)
-            return (float)0xFFD00000;
+            return detail::BitsToFloat(0xFFD00000u);  //  -NaN, as in the native body.
 
-        if (num)
+        int exponent = 0;
+        float rounded = 0.f;
+        if (num != 0.f)
         {
-            mantissa = (unsigned char)((int)num >> 23) - 126;
-            rounded = (float)((int)num & 0x7FFFFF | 0x3F000000); //  NOTE: only leave rounded part of the number closest to 0.5.
+            exponent = (int)((bits >> 23) & 0xFFu) - 126;
+            rounded = detail::BitsToFloat((bits & 0x7FFFFFu) | 0x3F000000u);
         }
-        else
-            mantissa = 0;
 
         float a = rounded - 0.5f;
         if (rounded <= 0.70710677f)
         {
-            mantissa--;
-            rounded = rounded - 0.5f;
+            --exponent;
+            rounded = a;
         }
         else
-            a = a - 0.5f;
+        {
+            a -= 0.5f;
+        }
 
-        const float b = a / ((rounded + 1.0f) * 0.5f);
-        const double c = b - ((((b * b) * b) * 0.55270749) / ((((b * b) + 1.0) * (b * b)) - 6.6327181));
+        const float b = a / ((rounded + 1.f) * 0.5f);
+        const double c = b - ((((b * b) * b) * 0.5527075f) / ((((b * b) + 1.f) * (b * b)) - 6.632718f));
 
-        if (mantissa)
-            return (((mantissa * 0.0000014286068) + c) + (mantissa * 0.69314575));
+        if (exponent)
+            return ((double)exponent * 1.4286068e-06) + c + ((double)exponent * 0.69314575);
 
         return c;
     }
