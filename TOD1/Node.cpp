@@ -1715,9 +1715,28 @@ void Node::GetWorldSpaceDirection(Vector4f& outDir, const Vector4f& inOffset) co
     outDir = { x, y, z, a };
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Node::_88D230(const int a1)
 {
+    //  REA: 0x88D230 (Node::_88D230). Observed: if quad tree exists call
+    //  AuxQuadTree::_8A3320(); then for each child set the dirty/id bits
+    //  (HasQuadTree + _3 bit0, same as _484CC0) and recurse with the same flag.
+    if (m_QuadTree)
+        m_QuadTree->_8A3320();
+
+    for (Node* child = m_FirstChild; child; child = m_NextSibling)
+    {
+        if (a1)
+        {
+            child->m_Id.HasQuadTree = true;
+            child->m_Id._3 |= 1;
+        }
+        else
+        {
+            child->_484CC0(0);
+        }
+
+        child->_88D230(a1);
+    }
 }
 
 #pragma message(TODO_IMPLEMENTATION)
@@ -1819,9 +1838,9 @@ void Node::Update()
     return;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Node::_88C300()
 {
+    //  REA: 0x88C300 (Node::_88C300). Observed: stores 1 to Scene::_A3D890 and returns.
     Scene::_A3D890 = true;
 }
 
