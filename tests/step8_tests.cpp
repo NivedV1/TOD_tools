@@ -6,8 +6,10 @@
 #include "SystemSubAllocator.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 namespace
 {
@@ -58,6 +60,13 @@ int main()
     check(close((float)Math::RoundWeird(1.f), 0.f, 2e-3f), "RoundWeird(1) ~= 0");
     check(close((float)Math::RoundWeird(2.f), std::log(2.f), 2e-3f), "RoundWeird(2) ~= ln(2)");
     check(close((float)Math::RoundWeird(10.f), std::log(10.f), 5e-3f), "RoundWeird(10) ~= ln(10)");
+
+    // REA ev_bb829087...: pan conversion is log10(pan) * 20, rounded to an integer.
+    check(Math::PanFromLinearAmplitude(1.f) == 0, "PanFromLinearAmplitude(1) == 0");
+    check(Math::PanFromLinearAmplitude(0.1f) == -20, "PanFromLinearAmplitude(0.1) == -20");
+    check(Math::PanFromLinearAmplitude(0.5f) == -6, "PanFromLinearAmplitude(0.5) == -6");
+    check(Math::PanFromLinearAmplitude(0.f) == std::numeric_limits<int32_t>::min(),
+          "PanFromLinearAmplitude(0) == INT32_MIN");
 
     // REA ev_a6b34bcc...: native GetMemoryReserved is a void body leaving EAX untouched.
     SystemSubAllocator systemAllocator;

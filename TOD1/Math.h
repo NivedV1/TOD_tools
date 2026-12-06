@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 
 namespace Math
 {
@@ -13,6 +15,18 @@ namespace Math
             std::memcpy(&value, &bits, sizeof(value));
             return value;
         }
+    }
+
+    //  Convert a linear amplitude into the integer pan value used by the game.
+    //  REA evidence: ev_bb829087b8c47f3baeb092a92e78d1a47b0d8184b43700e1f1c460285ddd5d12
+    //  (@4435C0, observed) - the native body executes FYL2X(pan, LG10(2)) * 20.0 and
+    //  converts the result with the x87 round-to-integer helper @951640.
+    inline int32_t PanFromLinearAmplitude(const float pan)
+    {
+        if (pan <= 0.f)
+            return std::numeric_limits<int32_t>::min();  //  x87 FIST of -infinity.
+
+        return (int32_t)std::lround(std::log10(pan) * 20.f);
     }
 
     //  Fast natural-logarithm approximation (log2 decomposition + rational atanh series).

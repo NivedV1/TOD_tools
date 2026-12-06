@@ -19,7 +19,7 @@ When compiling using 'Release EXE' or 'Debug EXE' you get 'TOD1.exe' file that's
 ## Progress
 
 A complete inventory of decompilation TODO markers lives in [PROGRESS.md](PROGRESS.md).
-As of this snapshot there are **757 TODO occurrences in `TOD1/`** (the count drifts as
+As of this snapshot there are **755 TODO occurrences in `TOD1/`** (the count drifts as
 functions are recovered; re-run the script at the end of `PROGRESS.md` to refresh it).
 
 ### Native Linux port
@@ -46,13 +46,16 @@ REA evidence ID in the source:
   corrected float assembly (`ev_ce7d4eea...` @ `0x8628C0`).
 - `Math::RoundWeird` — reinterpreted IEEE-754 bits instead of casting the value;
   it is a fast natural-log approximation (`ev_c388e9c6...` @ `0x465DA0`).
+- `StreamedSoundBuffer::SetPan` — the two pan TODOs were replaced with a testable
+  `Math::PanFromLinearAmplitude` helper implementing the native `log10(pan) * 20`
+  conversion (`ev_bb829087...` @ `0x4435C0`).
 - `SystemSubAllocator::GetMemoryReserved` / `StackBasedSubAllocator::stub9` —
   confirmed void/0-returning native bodies (`ev_a6b34bcc...`, `ev_de5e87a0...`).
 - `GfxInternal::_41F8F0`, `BuiltinType::GetSoundRenderer`, and the `hook()` short-jump
   path — stale markers resolved or implemented.
 
 Regression tests live in `tests/step8_tests.cpp` and build with the `step8_tests`
-CMake target; all assertions currently pass.
+CMake target; all 14 assertions currently pass.
 
 # Q/A
 
