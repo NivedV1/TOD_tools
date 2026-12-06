@@ -95,7 +95,9 @@ void StackBasedSubAllocator::stub9()
     if (!StackBeginPtr)
         return;
 
-    // TODO: maybe this function should have return type?
+    //  REA evidence: ev_de5e87a0215d1cfa60125f81fb067883da96342602690a78a795f7494f5aeabd
+    //  (@47AAC0, observed). The native body only walks the Previous chain and returns
+    //  nothing, so the void signature is correct.
     StackElement* prevelement = StackBeginPtr;
     for (prevelement = prevelement->Previous; prevelement; prevelement = prevelement->Previous);
 }
