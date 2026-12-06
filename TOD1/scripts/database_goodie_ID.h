@@ -5,7 +5,7 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_goodie_ID", "Node", false, false);
 		
-		//	TODO: add members and methods to database_goodie_ID.
+		inst->AddMember(0xa9f, (char*)"-1", 0);
 		
 		inst->CalculateSize();
 		

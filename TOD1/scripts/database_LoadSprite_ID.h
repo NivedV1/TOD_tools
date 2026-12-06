@@ -5,7 +5,10 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_LoadSprite_ID", "Node", false, false);
 		
-		//	TODO: add members and methods to database_LoadSprite_ID.
+		inst->AddMember(0x147c, (char*)"-1", 0);
+		inst->AddMember(0x147d, (char*)"-1", 0);
+		inst->AddMember(0x147e, (char*)"-1", 0);
+		inst->AddMember(0x147f, (char*)"-1", 0);
 		
 		inst->CalculateSize();
 		

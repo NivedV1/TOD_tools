@@ -5,7 +5,10 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_zap_type", "Node", false, false);
 		
-		//	TODO: add members and methods to database_zap_type.
+		inst->AddMember(0xeb3, (char*)"0", 0);
+		inst->AddMember(0x7f7, (char*)"-1", 0);
+		inst->AddMember(0x7fa, (char*)"-1", 0);
+		inst->AddMember(0x7f9, (char*)"-1", 0);
 		
 		inst->CalculateSize();
 		

@@ -5,7 +5,7 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("HUD_text_enlarger", "Node", false, false);
 		
-		//	TODO: add members and methods to HUD_text_enlarger.
+		//	TODO: unported 3 method handler(s) and 9 local(s) and field_60 handler (binary-only function addresses).
 		
 		inst->CalculateSize();
 		

@@ -5,7 +5,12 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("default_global_light", "Node", false, false);
 		
-		//	TODO: add members and methods to default_global_light.
+		inst->AddMember(0x1350, nullptr, 0);
+		inst->AddMember(0x1351, nullptr, 0);
+		inst->AddMember(0x122c, nullptr, 0);
+		inst->AddMember(0x924, nullptr, 0);
+		inst->AddMember(0x925, nullptr, 0);
+		//	TODO: unported 3 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).
 		
 		inst->CalculateSize();
 		

@@ -5,7 +5,7 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("MarcoDist", "Node", false, false);
 		
-		//	TODO: add members and methods to MarcoDist.
+		inst->AddMember(0xaf3, (char*)"10.000000", 0);
 		
 		inst->CalculateSize();
 		

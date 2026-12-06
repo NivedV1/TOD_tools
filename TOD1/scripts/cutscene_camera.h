@@ -5,7 +5,7 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("cutscene_camera", "Node", false, false);
 		
-		//	TODO: add members and methods to cutscene_camera.
+		//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).
 		
 		inst->CalculateSize();
 		

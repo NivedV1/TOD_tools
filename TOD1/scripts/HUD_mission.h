@@ -5,7 +5,10 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("HUD_mission", "Node", false, false);
 		
-		//	TODO: add members and methods to HUD_mission.
+		inst->AddMember(0x91e, nullptr, 0);
+		inst->AddMember(0x920, nullptr, 0);
+		inst->AddMember(0x91f, nullptr, 0);
+		//	TODO: unported 4 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).
 		
 		inst->CalculateSize();
 		

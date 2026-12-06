@@ -5,7 +5,13 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("master_ctrl_rumble_ctrl", "Node", false, false);
 		
-		//	TODO: add members and methods to master_ctrl_rumble_ctrl.
+		inst->AddMember(0xbbb, nullptr, 0);
+		inst->AddMember(0xbbc, nullptr, 0);
+		inst->AddMember(0xbbd, nullptr, 0);
+		inst->AddMember(0xbbe, nullptr, 0);
+		inst->AddMember(0xbbf, (char*)"9", 0);
+		inst->AddMember(0xbc0, (char*)"9", 0);
+		//	TODO: unported 3 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).
 		
 		inst->CalculateSize();
 		

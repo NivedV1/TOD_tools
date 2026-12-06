@@ -5,7 +5,7 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_destroyble_dict_ID", "Node", false, false);
 		
-		//	TODO: add members and methods to database_destroyble_dict_ID.
+		inst->AddMember(0xa9f, (char*)"0", 0);
 		
 		inst->CalculateSize();
 		

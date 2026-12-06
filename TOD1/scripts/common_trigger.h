@@ -5,8 +5,6 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("common_trigger", "Node", false, false);
 		
-		//	TODO: add members and methods to common_trigger.
-		
 		inst->CalculateSize();
 		
 		return inst;

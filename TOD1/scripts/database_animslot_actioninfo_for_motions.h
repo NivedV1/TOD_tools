@@ -5,7 +5,9 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_animslot_actioninfo_for_motions", "Node", false, false);
 		
-		//	TODO: add members and methods to database_animslot_actioninfo_for_motions.
+		inst->AddMember(0xa9f, (char*)"0", 0);
+		inst->AddMember(0x36e, (char*)"0", 0);
+		//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).
 		
 		inst->CalculateSize();
 		

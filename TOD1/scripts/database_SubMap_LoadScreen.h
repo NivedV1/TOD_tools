@@ -5,7 +5,9 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_SubMap_LoadScreen", "Node", false, false);
 		
-		//	TODO: add members and methods to database_SubMap_LoadScreen.
+		inst->AddMember(0xd0b, nullptr, 0);
+		inst->AddMember(0x883, (char*)"3", 0);
+		inst->AddMember(0x1348, (char*)"2", 0);
 		
 		inst->CalculateSize();
 		

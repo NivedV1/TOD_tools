@@ -5,7 +5,10 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("master_control_time_ctrl", "Node", false, false);
 		
-		//	TODO: add members and methods to master_control_time_ctrl.
+		inst->AddMember(0xbca, (char*)"0.150000", 0);
+		inst->AddMember(0xbcb, (char*)"1.000000", 0);
+		inst->AddMember(0xbcc, nullptr, 0);
+		//	TODO: unported 14 method handler(s) and 13 local(s) and field_60 handler (binary-only function addresses).
 		
 		inst->CalculateSize();
 		

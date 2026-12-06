@@ -5,7 +5,10 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_combo_enemy_state", "Node", false, false);
 		
-		//	TODO: add members and methods to database_combo_enemy_state.
+		inst->AddMember(0xa9f, nullptr, 0);
+		inst->AddMember(0x1349, (char*)"0", 0);
+		inst->AddMember(0x1242, (char*)"0", 0);
+		inst->AddMember(0x883, (char*)"5", 0);
 		
 		inst->CalculateSize();
 		

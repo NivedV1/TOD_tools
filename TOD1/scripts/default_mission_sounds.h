@@ -5,7 +5,8 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("default_mission_sounds", "Node", false, false);
 		
-		//	TODO: add members and methods to default_mission_sounds.
+		inst->AddMember(0x134e, (char*)"false", 0);
+		inst->AddMember(0x134f, nullptr, 0);
 		
 		inst->CalculateSize();
 		

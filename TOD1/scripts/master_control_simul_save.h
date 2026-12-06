@@ -5,8 +5,6 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("master_control_simul_save", "Node", false, false);
 		
-		//	TODO: add members and methods to master_control_simul_save.
-		
 		inst->CalculateSize();
 		
 		return inst;

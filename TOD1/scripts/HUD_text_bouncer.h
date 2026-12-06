@@ -5,7 +5,9 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("HUD_text_bouncer", "Node", false, false);
 		
-		//	TODO: add members and methods to HUD_text_bouncer.
+		inst->AddMember(0xcb5, nullptr, 0);
+		inst->AddMember(0xe48, nullptr, 0);
+		//	TODO: unported 5 method handler(s) and 8 local(s) and field_60 handler (binary-only function addresses).
 		
 		inst->CalculateSize();
 		

@@ -5,7 +5,7 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_weapon_ammo_ID", "Node", false, false);
 		
-		//	TODO: add members and methods to database_weapon_ammo_ID.
+		inst->AddMember(0xa9f, (char*)"0", 0);
 		
 		inst->CalculateSize();
 		

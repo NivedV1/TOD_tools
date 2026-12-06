@@ -5,7 +5,8 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_dual_skill_index", "Node", false, false);
 		
-		//	TODO: add members and methods to database_dual_skill_index.
+		inst->AddMember(0x1410, nullptr, 0);
+		inst->AddMember(0x13b6, nullptr, 0);
 		
 		inst->CalculateSize();
 		

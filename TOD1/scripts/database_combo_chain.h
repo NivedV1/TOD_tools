@@ -5,7 +5,7 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_combo_chain", "Node", false, false);
 		
-		//	TODO: add members and methods to database_combo_chain.
+		inst->AddMember(0x1492, (char*)"0", 0);
 		
 		inst->CalculateSize();
 		

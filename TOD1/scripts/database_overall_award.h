@@ -5,7 +5,10 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("database_overall_award", "Node", false, false);
 		
-		//	TODO: add members and methods to database_overall_award.
+		inst->AddMember(0x85f, nullptr, 0);
+		inst->AddMember(0x1411, nullptr, 0);
+		inst->AddMember(0x1412, nullptr, 0);
+		inst->AddMember(0x1413, nullptr, 0);
 		
 		inst->CalculateSize();
 		

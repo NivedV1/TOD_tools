@@ -5,8 +5,6 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("barrel_catapult", "Node", false, false);
 		
-		//	TODO: add members and methods to barrel_catapult.
-		
 		inst->CalculateSize();
 		
 		return inst;

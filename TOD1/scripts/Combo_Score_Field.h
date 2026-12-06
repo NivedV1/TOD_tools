@@ -5,8 +5,6 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("Combo_Score_Field", "Node", false, false);
 		
-		//	TODO: add members and methods to Combo_Score_Field.
-		
 		inst->CalculateSize();
 		
 		return inst;
