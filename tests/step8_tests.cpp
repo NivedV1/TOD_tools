@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <string>
 
 namespace
 {
@@ -69,6 +70,21 @@ int main()
     check(Math::PanFromLinearAmplitude(0.5f) == -6, "PanFromLinearAmplitude(0.5) == -6");
     check(Math::PanFromLinearAmplitude(0.f) == std::numeric_limits<int32_t>::min(),
           "PanFromLinearAmplitude(0) == INT32_MIN");
+
+    // REA ev_2882d7ef...: generic_crc32 is the MSB-first CRC-32 with poly 0x4C11DB7.
+    int crc = 0;
+    Utils::generic_crc32(&crc, "TOD", 3);
+    uint32_t crcRef = 0;
+    for (const char c : std::string("TOD"))
+    {
+        for (int bit = 0; bit < 8; ++bit)
+        {
+            crcRef = (crcRef << 1) | ((uint32_t)(uint8_t)c >> bit & 1u);
+            if (crcRef & 0x80000000u)
+                crcRef ^= 0x4C11DB7u;
+        }
+    }
+    check((uint32_t)crc == crcRef, "Utils::generic_crc32 matches reference CRC");
 
     // REA ev_77660841...: typed EOCD parsing preserves the little-endian fields.
     unsigned char eocdBytes[20] = {};
