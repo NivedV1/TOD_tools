@@ -5,8 +5,6 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("node_collision_damage", "Node", false, false);
 		
-		//	TODO: add members and methods to node_collision_damage.
-		
 		inst->CalculateSize();
 		
 		return inst;

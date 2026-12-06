@@ -5,7 +5,8 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("vehicle_sub_part_descriptor", "Node", false, false);
 		
-		//	TODO: add members and methods to vehicle_sub_part_descriptor.
+		inst->AddMember(0x373, nullptr, 0); // Base_Type:integer
+		inst->AddMember(0x36e, nullptr, 0); // Sub_Type:integer
 		
 		inst->CalculateSize();
 		

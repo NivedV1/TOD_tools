@@ -5,8 +5,6 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("TraficLight_ctrl", "Node", false, false);
 		
-		//	TODO: add members and methods to TraficLight_ctrl.
-		
 		inst->CalculateSize();
 		
 		return inst;

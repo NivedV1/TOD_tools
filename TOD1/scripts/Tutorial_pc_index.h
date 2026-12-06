@@ -5,7 +5,8 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("Tutorial_pc_index", "Node", false, false);
 		
-		//	TODO: add members and methods to Tutorial_pc_index.
+		inst->AddMember(0x886, const_cast<char*>("-1"), 0); // SignIndex:integer
+		inst->AddMember(0x887, const_cast<char*>("false"), 0); // is_alt_text:truth
 		
 		inst->CalculateSize();
 		
