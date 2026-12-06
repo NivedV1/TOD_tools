@@ -78,9 +78,11 @@ void AuxQuadTree::UpdateLodDistance()
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void AuxQuadTree::_8A3810(void* ptr)
 {
+    //  @8A3810: native stores the passed collision/contact list in field_38, then refreshes.
+    field_38 = (int*)ptr;
+    Refresh();
 }
 
 void AuxQuadTree::Refresh()
