@@ -61,6 +61,12 @@ void LoadScreenInfo::Enable(Node* topNode)
 #pragma message(TODO_IMPLEMENTATION)
 void LoadScreenInfo::Show(Node* topNode)
 {
+#ifdef PLATFORM_LINUX
+    // The Dx9 framebuffer presentation path is not ported; keep the load
+    // screen inert instead of submitting commands to a null device.
+    (void)topNode;
+    LogDump::LogA("LoadScreen::Show (%s) skipped on Linux\n", m_TexturePath.m_Str);
+#else
     DWORD timestart = Timer::GetMilliseconds();
     float f9758 = g_GfxInternal_Dx9->field_9758;
 
@@ -104,6 +110,7 @@ void LoadScreenInfo::Show(Node* topNode)
     Asset::Destroy(m_TextureResource);
 
     LogDump::LogA("LoadScreen::Show (%s) took %ims\n", m_TexturePath.m_Str, Timer::GetMilliseconds() - timestart);
+#endif
 }
 
 void LoadScreenInfo::Deactivate()

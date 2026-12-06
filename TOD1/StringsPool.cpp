@@ -2,6 +2,15 @@
 
 String::String(const char* const str)
 {
+    if (!str)
+    {
+        m_Length = 0;
+        m_Flags = STRING_BITMASK_SHORT;
+        m_Str = &m_ShortStr;
+        m_ShortStr = NULL;
+        return;
+    }
+
     m_Length = strlen(str);
     m_Flags = (STRING_BITMASK_DEFAULT ^ (m_Length + (m_Length >> 2))) & STRING_BITMASK_ONLY_SIZE ^ STRING_BITMASK_DEFAULT;
     m_Str = &m_ShortStr;

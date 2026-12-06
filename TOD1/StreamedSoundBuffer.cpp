@@ -152,20 +152,20 @@ uint8_t* StreamedSoundBuffer::GetBufferDataPtr()
     return SoundBufferBlockStartPtr;
 }
 
-void StreamedSoundBuffer::SetVolume(const uint32_t streamIndex, const float_t volume)
+void StreamedSoundBuffer::SetVolume(const uint32_t streamIndex, const float volume)
 {
     if (!g_StreamedSoundBuffers->m_Sound || volume <= 0.f)
         Volume = 0.0000099999997;
     else
-        Volume = clamp<float_t>(volume, 0.0000099999997, 1.f);
+        Volume = clamp<float>(volume, 0.0000099999997, 1.f);
 }
 
-float_t StreamedSoundBuffer::GetVolume(const uint32_t streamIndex) const
+float StreamedSoundBuffer::GetVolume(const uint32_t streamIndex) const
 {
     return Volume;
 }
 
-void StreamedSoundBuffer::SetFrequency(const uint32_t streamIndex, const float_t frequency)
+void StreamedSoundBuffer::SetFrequency(const uint32_t streamIndex, const float frequency)
 {
     Frequency = SamplesPerSec * frequency < 100 ? 100 : SamplesPerSec * frequency;
 
@@ -184,7 +184,7 @@ void StreamedSoundBuffer::SetFrequency(const uint32_t streamIndex, const float_t
     }
 }
 
-float_t StreamedSoundBuffer::GetFrequency(const uint32_t streamIndex) const
+float StreamedSoundBuffer::GetFrequency(const uint32_t streamIndex) const
 {
     double_t frequency = Frequency;
 
@@ -203,10 +203,10 @@ float_t StreamedSoundBuffer::GetFrequency(const uint32_t streamIndex) const
     if (frequency < 0)
         frequency += 4294967300.0;
 
-    return (float_t)frequency / SamplesPerSec;
+    return (float)frequency / SamplesPerSec;
 }
 
-void StreamedSoundBuffer::SetPan(const uint32_t streamIndex, const float_t pan)
+void StreamedSoundBuffer::SetPan(const uint32_t streamIndex, const float pan)
 {
     if (g_StreamedSoundBuffers->m_SoundSystem == SOUND_SYSTEM_DIESELPOWER)
     {
@@ -245,8 +245,8 @@ float StreamedSoundBuffer::GetPan(const uint32_t streamIndex)
 
 void StreamedSoundBuffer::SetSoundPosition(const uint32_t streamIndex, const Vector4f& position)
 {
-    const float_t frameDelta = Scene::TimePassed > 0.0000099999997f ? 0.0000099999997f : Scene::TimePassed;
-    const float_t invFrameDelta = 1.f / frameDelta;
+    const float frameDelta = Scene::TimePassed > 0.0000099999997f ? 0.0000099999997f : Scene::TimePassed;
+    const float invFrameDelta = 1.f / frameDelta;
     Vector4f currentPosition;
     GetPosition(currentPosition, 0);
 
@@ -312,7 +312,7 @@ Vector4f* StreamedSoundBuffer::_4439E0(Vector4f*, int)
     return nullptr;
 }
 
-void StreamedSoundBuffer::SetMaxDistance(const uint32_t streamIndex, const float_t maxdistance)
+void StreamedSoundBuffer::SetMaxDistance(const uint32_t streamIndex, const float maxdistance)
 {
     if (g_StreamedSoundBuffers->m_SoundSystem == SOUND_SYSTEM_DIESELPOWER)
     {
@@ -333,7 +333,7 @@ void StreamedSoundBuffer::SetMaxDistance(const uint32_t streamIndex, const float
     }
 }
 
-float_t StreamedSoundBuffer::GetMaxDistance(const uint32_t streamIndex) const
+float StreamedSoundBuffer::GetMaxDistance(const uint32_t streamIndex) const
 {
     if (g_StreamedSoundBuffers->m_SoundSystem == SOUND_SYSTEM_DIESELPOWER)
         if (DieselPowerSoundBuffer)
@@ -348,7 +348,7 @@ float_t StreamedSoundBuffer::GetMaxDistance(const uint32_t streamIndex) const
     return MaxDistance;
 }
 
-void StreamedSoundBuffer::SetMinDistance(const uint32_t streamIndex, const float_t minDistance)
+void StreamedSoundBuffer::SetMinDistance(const uint32_t streamIndex, const float minDistance)
 {
     if (g_StreamedSoundBuffers->m_SoundSystem == SOUND_SYSTEM_DIESELPOWER)
     {
@@ -369,7 +369,7 @@ void StreamedSoundBuffer::SetMinDistance(const uint32_t streamIndex, const float
     }
 }
 
-float_t StreamedSoundBuffer::GetMinDistance(const uint32_t streamIndex) const
+float StreamedSoundBuffer::GetMinDistance(const uint32_t streamIndex) const
 {
     if (g_StreamedSoundBuffers->m_SoundSystem == SOUND_SYSTEM_DIESELPOWER)
         if (DieselPower3DStream)
@@ -386,7 +386,7 @@ float_t StreamedSoundBuffer::GetMinDistance(const uint32_t streamIndex) const
     return minDistance;
 }
 
-void StreamedSoundBuffer::SetRollOff(const uint32_t streamIndex, const float_t rollOff)
+void StreamedSoundBuffer::SetRollOff(const uint32_t streamIndex, const float rollOff)
 {
     if (g_StreamedSoundBuffers->m_SoundSystem == SOUND_SYSTEM_DIESELPOWER)
     {
@@ -402,7 +402,7 @@ void StreamedSoundBuffer::SetRollOff(const uint32_t streamIndex, const float_t r
             RollOff = rollOff;
 }
 
-float_t StreamedSoundBuffer::GetRollOff(const uint32_t streamIndex) const
+float StreamedSoundBuffer::GetRollOff(const uint32_t streamIndex) const
 {
     if (g_StreamedSoundBuffers->m_SoundSystem == SOUND_SYSTEM_DIESELPOWER)
         if (DieselPower3DStream)
@@ -416,7 +416,7 @@ float_t StreamedSoundBuffer::GetRollOff(const uint32_t streamIndex) const
         return RollOff;
 }
 
-void StreamedSoundBuffer::SetDopplerFactor(const uint32_t streamIndex, const float_t factor)
+void StreamedSoundBuffer::SetDopplerFactor(const uint32_t streamIndex, const float factor)
 {
     if (g_StreamedSoundBuffers->m_SoundSystem == SOUND_SYSTEM_DIESELPOWER)
     {
@@ -432,12 +432,12 @@ void StreamedSoundBuffer::SetDopplerFactor(const uint32_t streamIndex, const flo
             DopplerFactor = factor;
 }
 
-float_t StreamedSoundBuffer::GetDopplerFactor(const uint32_t streamIndex) const
+float StreamedSoundBuffer::GetDopplerFactor(const uint32_t streamIndex) const
 {
     return DopplerFactor;
 }
 
-void StreamedSoundBuffer::SetSoundProperties(const uint32_t streamIndex, const float_t minDistance, const float_t maxDistance, const float_t rollOff)
+void StreamedSoundBuffer::SetSoundProperties(const uint32_t streamIndex, const float minDistance, const float maxDistance, const float rollOff)
 {
     if (g_StreamedSoundBuffers->m_SoundSystem == SOUND_SYSTEM_DIESELPOWER)
     {

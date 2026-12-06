@@ -2,7 +2,7 @@
 #include "Fragment.h"
 #include "Entity.h"
 #include "AuxQuadTree.h"
-#include <directxmath\include\DirectXMath.h>
+#include <directxmath/include/DirectXMath.h>
 
 #define NODE_MASK_EMPTY     0
 #define NODE_MASK_POSITION  1
@@ -95,6 +95,7 @@ public:
             unsigned DisabledOnCutscene : 1;    //  28
             unsigned _29 : 1;                   //  29
             unsigned HasFragment : 1;           //  30
+            unsigned _31 : 1;                   //  31
         };
         unsigned int    m_Flags;
     }                   m_Flags;

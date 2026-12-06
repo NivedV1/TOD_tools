@@ -112,18 +112,18 @@ const Font::Glyph* Font::GetGlyph(const uint16_t letter) const
 }
 
 #pragma message(TODO_IMPLEMENTATION)
-void Font::GetTextDimensions(Vector4f& outDimensions, const char* const text, const float_t spriteSizeX) const
+void Font::GetTextDimensions(Vector4f& outDimensions, const char* const text, const float spriteSizeX) const
 {
 }
 
 #pragma message(TODO_IMPLEMENTATION)
-void Font::GetTextDimensions_A(Vector4f& outDimensions, const uint16_t* text, const float_t scaleX) const
+void Font::GetTextDimensions_A(Vector4f& outDimensions, const uint16_t* text, const float scaleX) const
 {
 }
 
 const float Font::_41A9D0() const
 {
-    return ((float_t)field_4 + VerticalSpacing) * ScaleY;
+    return ((float)field_4 + VerticalSpacing) * ScaleY;
 }
 
 void Font::SetColor(const uint32_t color)
@@ -132,7 +132,7 @@ void Font::SetColor(const uint32_t color)
 }
 
 #pragma message(TODO_IMPLEMENTATION)
-void Font::DrawText(FrameBuffer* fb, const uint16_t* text, const Vector2f& a3, const Vector2f& pos, const float_t a5, const float_t a6, const uint8_t a7)
+void Font::DrawText(FrameBuffer* fb, const uint16_t* text, const Vector2f& a3, const Vector2f& pos, const float a5, const float a6, const uint8_t a7)
 {
 }
 

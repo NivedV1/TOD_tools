@@ -1,31 +1,124 @@
 #pragma once
-#ifdef OPENGL
-#include "MemoryManager.h"
-#include <glfw>
 
+#include "Types.h"
+
+#ifdef PLATFORM_LINUX
+#include <SDL2/SDL.h>
+
+// Native OpenGL replacement for the D3D9 GfxInternal backend. This first
+// step owns an SDL2 window + GL context and exposes clear/swap/viewport;
+// the full GfxInternal interface will be mapped onto it in later steps.
+// Engine headers can leave four-byte packing active. Keep the backend's
+// layout and DirectXMath member alignment independent of include order.
+#pragma pack(push)
+#pragma pack()
 class GfxInternal_OGL
 {
-private:
-    GLFWwindow* m_Window;
-
 public:
-    GfxInternal_OGL(const ScreenResolution& resolution, unsigned int a2, unsigned int a3, unsigned int FSAA, unsigned int a5);
+    GfxInternal_OGL(const ScreenResolution& resolution,
+                    unsigned int unused1, unsigned int unused2,
+                    unsigned int FSAA, unsigned int unused3);
     ~GfxInternal_OGL();
+    static void SetPlatformWindow(SDL_Window* window, SDL_GLContext context);
 
-    void* operator new(size_t size)
-    {
-        return MemoryManager::AllocatorsList[DEFAULT]->Allocate(size, NULL, NULL);
-    }
+    void Clear(float r, float g, float b, float a);
+    void SwapBuffers();
+    void SetViewport(int x, int y, int width, int height);
+    bool SetScreenResolution(unsigned int width, unsigned int height);
 
-    void operator delete(void* ptr)
+    // Engine-facing viewport resolution, mirroring GfxInternal_Dx9's field.
+    ScreenResolution m_ViewportResolution;
+    bool             m_Windowed;
+    void SetClearColor(float r, float g, float b, float a);
+
+    // First render-state methods mirroring GfxInternal_Dx9.
+    void EnableZTest(bool enabled);
+    void EnableZWrite(bool enabled);
+    void EnableAlphaChannel(bool enabled);
+    void SetBlendMode(unsigned int mode);
+    void EnableLighting(bool enabled);
+    void SetCullMode(unsigned int mode);
+    void SetRenderStateWireframe(bool enabled);
+    void EndScene();
+
+    // Additional engine-facing methods mapped from GfxInternal_Dx9.
+    bool BeginScene();
+    void Present();
+    void Clear(unsigned char flags, const ColorRGB& color);
+    void EnableFog(bool enabled);
+    void SetFogProperties(unsigned int mode, const ColorRGB& color,
+                          float start, float end, float density);
+    void EnableAlphaTest(bool enabled);
+    void SetAlphaTestThreshold(float threshold);
+    void SetZBias(unsigned int bias);
+    void SetMipMapping(bool enabled);
+    void SetFilterMode(unsigned int mode);
+    void SetMipMapBias(float bias);
+    void ApplyTextureStageState(unsigned int stage);
+    void RenderLine2D(const Vector2f& start, const Vector2f& end, const ColorRGB& color);
+    void RenderTriangle2D(const Vector2f& top, const Vector2f& bottomLeft,
+                          const Vector2f& bottomRight, const ColorRGB& color);
+    void RenderQuad(const Vector3f& tl, const Vector3f& bl,
+                    const Vector3f& tr, const Vector3f& br, const ColorRGB& color);
+    void RenderQuad2D(const Vector2f& tl, const Vector2f& bl,
+                      const Vector2f& tr, const Vector2f& br, const ColorRGB& color);
+    // Pixel-space textured quad (D3D9 RenderTexturedQuad2D_3 equivalent). The
+    // texture object is a Texture_OGL* stored in Texture::m_Texture; a null
+    // object draws an untinted solid quad.
+    void RenderTexturedQuad2D(void* textureObject,
+                              const Vector2f& tl, const Vector2f& bl,
+                              const Vector2f& tr, const Vector2f& br,
+                              const Vector2f& textl, const Vector2f& texbl,
+                              const Vector2f& textr, const Vector2f& texbr,
+                              const ColorRGB& color);
+    void RenderTriangle(const Vector3f& top, const Vector3f& bottomLeft,
+                        const Vector3f& bottomRight, const ColorRGB& color);
+    void RenderLine(const Vector3f& start, const Vector3f& end, const ColorRGB& color);
+
+    // Camera matrices, source-derived from GfxInternal_Dx9. D3D9 stores
+    // row-vector matrices; GL is fed the transposed equivalents.
+    void SetWorldMatrix(const DirectX::XMMATRIX& matrix);
+    void SetViewMatrix(const DirectX::XMMATRIX& matrix);
+    void SetProjection(float fov, float aspectRatio, float nearPlane, float farPlane);
+
+    // Fixed-function mesh draws used by the framebuffer command dispatcher.
+    // `fvf` uses the D3DFVF bit values (XYZ=0x2, NORMAL=0x10, DIFFUSE=0x40,
+    // TEX1=0x100, TEX2=0x200); `stride` is in bytes.
+    void DrawIndexedMesh(const void* vertexData, unsigned int stride, unsigned int fvf,
+                         const unsigned short* indices, unsigned int indexCount,
+                         int primitiveTypeIndex);
+    void DrawPrimitiveMesh(const void* vertexData, unsigned int vertexCount,
+                           unsigned int stride, unsigned int fvf, int primitiveTypeIndex);
+
+    // Convenience primitive for the smoke test; real meshes use MeshBuffer_OGL.
+    void DrawTestTriangle();
+
+    SDL_Window* Window() const { return m_Window; }
+    SDL_GLContext Context() const { return m_Context; }
+
+private:
+    SDL_Window*   m_Window;
+    SDL_GLContext m_Context;
+    bool          m_OwnsWindow;
+    bool          m_OwnsContext;
+    float         m_ClearR, m_ClearG, m_ClearB, m_ClearA;
+
+    DirectX::XMMATRIX m_WorldMatrix;
+    DirectX::XMMATRIX m_ViewMatrix;
+    DirectX::XMMATRIX m_ProjectionMatrix;
+    unsigned int      m_ZBias;
+
+    struct TextureStageState
     {
-        if (ptr)
-            MemoryManager::ReleaseMemory(ptr, false);
-        ptr = nullptr;
-    }
+        bool mipMapping = false;
+        unsigned int filterMode = 1;
+        float mipMapBias = 0.0f;
+    };
+    TextureStageState m_TextureStageStates[8]{};
+
+    void ApplyModelView();
 };
+#pragma pack(pop)
 
 extern GfxInternal_OGL* g_GfxInternal_OGL;
-
-ASSERT_CLASS_SIZE(GfxInternal_OGL, 0);
 #endif

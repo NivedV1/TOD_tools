@@ -79,7 +79,7 @@ public:
     void                GetGamePivotStartPos(int *args) const;    //  @905990
     void                GetGamePivotEndPos(int *args) const;  //  @9059E0
     void                GetGamePivotPos(int *args) const; //  @905A40
-    void                GetGamePivotOrient(Orientation& orient, const float_t playPos) const;   //  @9052B0
+    void                GetGamePivotOrient(Orientation& orient, const float playPos) const;   //  @9052B0
 
     static void         Register(); //  @905EA0
     static AnimSlot*    Create(AllocatorIndex); //  @905E60

@@ -743,7 +743,7 @@ void GfxInternal_Dx9::RenderTriangle_2(const Vector3<float>& top, const Vector3<
     color[2] = color[0];
 
     for (size_t i = 0; i < 3; ++i)
-        color[i] |= (uint32_t)((float_t)color[i] * m_EnvironmentMapOpacity) << 24;
+        color[i] |= (uint32_t)((float)color[i] * m_EnvironmentMapOpacity) << 24;
 
     triangleVertexData.m_Top = top;
     triangleVertexData.m_TopColor = color[0];

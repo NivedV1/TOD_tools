@@ -34,14 +34,14 @@ void* SequentialSubAllocator::AllocateAligned(size_t size, size_t alignment, con
     const size_t alignedObjectSize = ALIGN_4BYTESUP(size);
 
     //  NOTE: no more free space, return nothing.
-    if (freeAlignedAddress + size + ObjectSize > (uint32_t)ValidRegionEnd)
+    if (freeAlignedAddress + ObjectSize + alignedObjectSize > (uint32_t)ValidRegionEnd)
         return nullptr;
 
     if (RegionBegin == RegionBegin_1)
         RegionBegin_1 = (uint8_t*)freeAlignedAddress;
 
     field_38 = freeAlignedAddress;
-    RegionBegin = (uint8_t*)freeAlignedAddress;
+    RegionBegin = (uint8_t*)(freeAlignedAddress + ObjectSize + alignedObjectSize);
 
     ++AllocationsTotal;
 

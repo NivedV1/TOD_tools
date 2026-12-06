@@ -3,6 +3,56 @@
 #include "LogDump.h"
 #include "StreamedSoundBuffer.h"
 
+#ifdef PLATFORM_LINUX
+#include "AssetManager.h"
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+
+namespace
+{
+    size_t SoundRecordEnd(const SoundAsset* asset)
+    {
+        const auto* base = reinterpret_cast<const uint8_t*>(asset);
+        size_t end = sizeof(SoundAsset);
+
+        const auto* path = asset->m_ResourcePath;
+        const uintptr_t pathAddress = reinterpret_cast<uintptr_t>(path);
+        const uintptr_t baseAddress = reinterpret_cast<uintptr_t>(base);
+        if (path && pathAddress >= baseAddress && pathAddress - baseAddress < kMaxAssetRecordOffset)
+            end = std::max(end, static_cast<size_t>(pathAddress - baseAddress) +
+                                     strnlen(path, kMaxAssetRecordOffset) + 1);
+
+        // Source-derived from restools CompiledSoundAsset::SkipSpecificData:
+        // the record ends at SoundName + sizeof(String) + m_Length, where
+        // SoundName lives inside the StreamBuffer pointed to from +0x20.
+        int32_t streamRelative = 0;
+        std::memcpy(&streamRelative, base + 0x20, sizeof(streamRelative));
+        if (streamRelative > 0 && streamRelative < kMaxAssetRecordOffset)
+        {
+            const int64_t streamBuffer = 0x20ll + streamRelative;
+            if (streamBuffer + 0x2c < kMaxAssetRecordOffset)
+            {
+                int32_t nameRelative = 0;
+                std::memcpy(&nameRelative, base + streamBuffer + 0x28, sizeof(nameRelative));
+                if (nameRelative > 0 && nameRelative < kMaxAssetRecordOffset)
+                {
+                    const int64_t soundName = streamBuffer + 0x28 + nameRelative;
+                    if (soundName + 0x10 < kMaxAssetRecordOffset)
+                    {
+                        uint32_t nameLength = 0;
+                        std::memcpy(&nameLength, base + soundName, sizeof(nameLength));
+                        if (nameLength < kMaxAssetRecordOffset - 0x10)
+                            end = std::max(end, static_cast<size_t>(soundName) + 0x10 + nameLength);
+                    }
+                }
+            }
+        }
+        return end;
+    }
+}
+#endif
+
 AssetInstance* SoundAsset::Instance;
 
 SoundAsset::SoundFileInfo::SoundFileInfo(const char* const filepath)
@@ -122,6 +172,22 @@ AssetInstance* SoundAsset::GetInstancePtr() const
 {
     return Instance;
 }
+
+#ifdef PLATFORM_LINUX
+void SoundAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)
+{
+    if (assetInfoPtr && assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::ZERO)
+    {
+        const size_t extent = SoundRecordEnd(this);
+        const unsigned int alignment = AssetInstance::AssetAlignment[0]
+                                           ? AssetInstance::AssetAlignment[0]
+                                           : 16;
+        const size_t alignedExtent = (extent + alignment - 1) & ~(alignment - 1);
+        assetInfoPtr->InstanceDataSize = std::max(assetInfoPtr->InstanceDataSize,
+                                                  static_cast<int>(alignedExtent));
+    }
+}
+#endif
 
 void SoundAsset::LoadResource(const char* const resPath)
 {

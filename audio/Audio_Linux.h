@@ -1,0 +1,60 @@
+#pragma once
+
+#include <SDL2/SDL.h>
+
+#include <cstddef>
+#include <map>
+#include <vector>
+
+// Native replacement for the device level of DSound. Voices are 16-bit stereo
+// PCM buffers mixed by the SDL callback; game-facing stream classes map onto
+// them through AudioStream_Linux.
+class Audio_Linux
+{
+public:
+    struct Voice
+    {
+        std::vector<Uint8> data;
+        std::size_t position;
+        float       volume;
+        float       pan;     // -1 = left, 0 = centre, 1 = right
+        bool        loop;
+        bool        active;
+    };
+
+    Audio_Linux();
+    ~Audio_Linux();
+
+    bool Init(int frequency = 44100, int channels = 2);
+    void Close();
+    bool IsReady() const { return m_Device != 0; }
+    const SDL_AudioSpec& Spec() const { return m_Spec; }
+
+    void SetVolume(float volume);
+    void SetTone(float hertz);
+
+    // Simple single-buffer playback (kept for compatibility with pcm_smoke).
+    bool LoadPCM(const void* data, std::size_t bytes, bool loop = false);
+    void ClearPCM();
+
+    // Multi-voice streaming API. Returns a stable voice id or -1.
+    int  AddVoice(const void* data, std::size_t bytes,
+                  float volume = 1.0f, float pan = 0.0f, bool loop = false);
+    bool RemoveVoice(int id);
+    bool SetVoiceVolume(int id, float volume);
+    bool SetVoicePan(int id, float pan);
+    bool StartVoice(int id);
+    bool StopVoice(int id);
+
+private:
+    SDL_AudioDeviceID m_Device;
+    SDL_AudioSpec     m_Spec;
+    float             m_Volume;
+    float             m_Hertz;
+    double            m_Phase;
+    std::map<int, Voice> m_Voices;
+    int               m_NextVoiceId;
+    int               m_PCMVoice;
+
+    static void Callback(void* userdata, Uint8* stream, int length);
+};

@@ -9,11 +9,16 @@ Vector4f Camera::ActiveCameraPosition;
 
 void Camera::StoreActiveCameraPosition()
 {
+    const auto* scene = Scene::SceneInstance;
+    const auto* camera = scene ? scene->m_ActiveCamera : nullptr;
+    if (!camera)
+        return;
+
     DirectX::XMMATRIX cameraMatrix;
-    Scene::SceneInstance->m_ActiveCamera->GetMatrix(cameraMatrix);
+    camera->GetMatrix(cameraMatrix);
 
     ActiveCameraPosition = *(Vector4f*)&cameraMatrix.r[3];
-    ActiveCameraPosition.a = (float)tan((0.017453292 * Scene::SceneInstance->m_ActiveCamera->m_Fov) * 0.5f);
+    ActiveCameraPosition.a = (float)tan((0.017453292 * camera->m_Fov) * 0.5f);
 }
 
 Camera::Camera() : Node(NODE_MASK_POSITION)
@@ -54,37 +59,29 @@ void Camera::GetMatrix(DirectX::XMMATRIX& outmat) const
     DirectX::XMMATRIX nodeMatrix;
     GetWorldMatrix(nodeMatrix);
 
-    outmat.r[0] =
-    {
-     (((nodeMatrix.r[3].m128_f32[0] * 0) + (nodeMatrix.r[2].m128_f32[0] * 0)) + (nodeMatrix.r[1].m128_f32[0] * 0)) + (nodeMatrix.r[0].m128_f32[0] * 0),
-     (((nodeMatrix.r[3].m128_f32[1] * 0) + (nodeMatrix.r[2].m128_f32[1] * 0)) + (nodeMatrix.r[1].m128_f32[1] * 0)) + (nodeMatrix.r[0].m128_f32[1] * 0),
-     (((nodeMatrix.r[1].m128_f32[2] * 0) + (nodeMatrix.r[3].m128_f32[2] * 0)) + (nodeMatrix.r[0].m128_f32[2] * 1)) + (nodeMatrix.r[2].m128_f32[2] * 0),
-     (((nodeMatrix.r[1].m128_f32[3] * 0) + (nodeMatrix.r[0].m128_f32[3] * 1)) + (nodeMatrix.r[3].m128_f32[3] * 0)) + (nodeMatrix.r[2].m128_f32[3] * 0)
-    };
+    outmat.r[0] = DirectX::XMVectorSet(
+        (((XMMatrixComp(nodeMatrix, 3, 0) * 0) + (XMMatrixComp(nodeMatrix, 2, 0) * 0)) + (XMMatrixComp(nodeMatrix, 1, 0) * 0)) + (XMMatrixComp(nodeMatrix, 0, 0) * 0),
+        (((XMMatrixComp(nodeMatrix, 3, 1) * 0) + (XMMatrixComp(nodeMatrix, 2, 1) * 0)) + (XMMatrixComp(nodeMatrix, 1, 1) * 0)) + (XMMatrixComp(nodeMatrix, 0, 1) * 0),
+        (((XMMatrixComp(nodeMatrix, 1, 2) * 0) + (XMMatrixComp(nodeMatrix, 3, 2) * 0)) + (XMMatrixComp(nodeMatrix, 0, 2) * 1)) + (XMMatrixComp(nodeMatrix, 2, 2) * 0),
+        (((XMMatrixComp(nodeMatrix, 1, 3) * 0) + (XMMatrixComp(nodeMatrix, 0, 3) * 1)) + (XMMatrixComp(nodeMatrix, 3, 3) * 0)) + (XMMatrixComp(nodeMatrix, 2, 3) * 0));
 
-    outmat.r[1] =
-    {
-     (((0 * nodeMatrix.r[0].m128_f32[0]) + (0 * nodeMatrix.r[3].m128_f32[0])) + (0 * nodeMatrix.r[2].m128_f32[0])) + (1 * nodeMatrix.r[1].m128_f32[0]),
-     (((0 * nodeMatrix.r[2].m128_f32[1]) + (1 * nodeMatrix.r[1].m128_f32[1])) + (0 * nodeMatrix.r[3].m128_f32[1])) + (0 * nodeMatrix.r[0].m128_f32[1]),
-     (((0 * nodeMatrix.r[2].m128_f32[2]) + (1 * nodeMatrix.r[1].m128_f32[2])) + (0 * nodeMatrix.r[3].m128_f32[2])) + (0 * nodeMatrix.r[0].m128_f32[2]),
-     (((0 * nodeMatrix.r[2].m128_f32[3]) + (1 * nodeMatrix.r[1].m128_f32[3])) + (0 * nodeMatrix.r[3].m128_f32[3])) + (0 * nodeMatrix.r[0].m128_f32[3])
-    };
+    outmat.r[1] = DirectX::XMVectorSet(
+        (((0 * XMMatrixComp(nodeMatrix, 0, 0)) + (0 * XMMatrixComp(nodeMatrix, 3, 0))) + (0 * XMMatrixComp(nodeMatrix, 2, 0))) + (1 * XMMatrixComp(nodeMatrix, 1, 0)),
+        (((0 * XMMatrixComp(nodeMatrix, 2, 1)) + (1 * XMMatrixComp(nodeMatrix, 1, 1))) + (0 * XMMatrixComp(nodeMatrix, 3, 1))) + (0 * XMMatrixComp(nodeMatrix, 0, 1)),
+        (((0 * XMMatrixComp(nodeMatrix, 2, 2)) + (1 * XMMatrixComp(nodeMatrix, 1, 2))) + (0 * XMMatrixComp(nodeMatrix, 3, 2))) + (0 * XMMatrixComp(nodeMatrix, 0, 2)),
+        (((0 * XMMatrixComp(nodeMatrix, 2, 3)) + (1 * XMMatrixComp(nodeMatrix, 1, 3))) + (0 * XMMatrixComp(nodeMatrix, 3, 3))) + (0 * XMMatrixComp(nodeMatrix, 0, 3)));
 
-    outmat.r[2] =
-    {
-     (((0 * nodeMatrix.r[0].m128_f32[0]) + (0 * nodeMatrix.r[3].m128_f32[0])) + (1 * nodeMatrix.r[2].m128_f32[0])) + (0 * nodeMatrix.r[1].m128_f32[0]),
-     (((0 * nodeMatrix.r[1].m128_f32[1]) + (1 * nodeMatrix.r[2].m128_f32[1])) + (0 * nodeMatrix.r[3].m128_f32[1])) + (0 * nodeMatrix.r[0].m128_f32[1]),
-     (((0 * nodeMatrix.r[1].m128_f32[2]) + (1 * nodeMatrix.r[2].m128_f32[2])) + (0 * nodeMatrix.r[3].m128_f32[2])) + (0 * nodeMatrix.r[0].m128_f32[2]),
-     (((0 * nodeMatrix.r[1].m128_f32[3]) + (1 * nodeMatrix.r[2].m128_f32[3])) + (0 * nodeMatrix.r[3].m128_f32[3])) + (0 * nodeMatrix.r[0].m128_f32[3])
-    };
+    outmat.r[2] = DirectX::XMVectorSet(
+        (((0 * XMMatrixComp(nodeMatrix, 0, 0)) + (0 * XMMatrixComp(nodeMatrix, 3, 0))) + (1 * XMMatrixComp(nodeMatrix, 2, 0))) + (0 * XMMatrixComp(nodeMatrix, 1, 0)),
+        (((0 * XMMatrixComp(nodeMatrix, 1, 1)) + (1 * XMMatrixComp(nodeMatrix, 2, 1))) + (0 * XMMatrixComp(nodeMatrix, 3, 1))) + (0 * XMMatrixComp(nodeMatrix, 0, 1)),
+        (((0 * XMMatrixComp(nodeMatrix, 1, 2)) + (1 * XMMatrixComp(nodeMatrix, 2, 2))) + (0 * XMMatrixComp(nodeMatrix, 3, 2))) + (0 * XMMatrixComp(nodeMatrix, 0, 2)),
+        (((0 * XMMatrixComp(nodeMatrix, 1, 3)) + (1 * XMMatrixComp(nodeMatrix, 2, 3))) + (0 * XMMatrixComp(nodeMatrix, 3, 3))) + (0 * XMMatrixComp(nodeMatrix, 0, 3)));
 
-    outmat.r[3] =
-    {
-     (((0 * nodeMatrix.r[0].m128_f32[0]) + (1 * nodeMatrix.r[3].m128_f32[0])) + ((0 - m_Offset) * nodeMatrix.r[2].m128_f32[0])) + (0 * nodeMatrix.r[1].m128_f32[0]),
-     (((0 * nodeMatrix.r[1].m128_f32[1]) + ((0 - m_Offset) * nodeMatrix.r[2].m128_f32[1])) + (1 * nodeMatrix.r[3].m128_f32[1])) + (0 * nodeMatrix.r[0].m128_f32[1]),
-     (((0 * nodeMatrix.r[1].m128_f32[2]) + ((0 - m_Offset) * nodeMatrix.r[2].m128_f32[2])) + (1 * nodeMatrix.r[3].m128_f32[2])) + (0 * nodeMatrix.r[0].m128_f32[2]),
-     (((0 * nodeMatrix.r[1].m128_f32[3]) + ((0 - m_Offset) * nodeMatrix.r[2].m128_f32[3])) + (1 * nodeMatrix.r[3].m128_f32[3])) + (0 * nodeMatrix.r[0].m128_f32[3])
-    };
+    outmat.r[3] = DirectX::XMVectorSet(
+        (((0 * XMMatrixComp(nodeMatrix, 0, 0)) + (1 * XMMatrixComp(nodeMatrix, 3, 0))) + ((0 - m_Offset) * XMMatrixComp(nodeMatrix, 2, 0))) + (0 * XMMatrixComp(nodeMatrix, 1, 0)),
+        (((0 * XMMatrixComp(nodeMatrix, 1, 1)) + ((0 - m_Offset) * XMMatrixComp(nodeMatrix, 2, 1))) + (1 * XMMatrixComp(nodeMatrix, 3, 1))) + (0 * XMMatrixComp(nodeMatrix, 0, 1)),
+        (((0 * XMMatrixComp(nodeMatrix, 1, 2)) + ((0 - m_Offset) * XMMatrixComp(nodeMatrix, 2, 2))) + (1 * XMMatrixComp(nodeMatrix, 3, 2))) + (0 * XMMatrixComp(nodeMatrix, 0, 2)),
+        (((0 * XMMatrixComp(nodeMatrix, 1, 3)) + ((0 - m_Offset) * XMMatrixComp(nodeMatrix, 2, 3))) + (1 * XMMatrixComp(nodeMatrix, 3, 3))) + (0 * XMMatrixComp(nodeMatrix, 0, 3)));
 }
 
 float Camera::GetOffset() const
@@ -146,7 +143,7 @@ void Camera::GetCameraPos(Vector3f* pos)
     DirectX::XMMATRIX mat;
     GetMatrix(mat);
 
-    *pos = { mat.r[3].m128_f32[0], mat.r[3].m128_f32[1], mat.r[3].m128_f32[2] };
+    *pos = { XMMatrixComp(mat, 3, 0), XMMatrixComp(mat, 3, 1), XMMatrixComp(mat, 3, 2) };
 }
 
 void Camera::Project(float* params)
@@ -181,12 +178,12 @@ void Camera::UpdateCameraMatrix()
 
     g_GfxInternal->SetBufferViewMatrixByIndex(sceneMatrix, -1);
 
-    sceneMatrix.r[0].m128_f32[3] = 0;
-    sceneMatrix.r[1].m128_f32[3] = 0;
-    sceneMatrix.r[2].m128_f32[3] = 0;
-    sceneMatrix.r[3].m128_f32[3] = 0;
+    XMMatrixComp(sceneMatrix, 0, 3) = 0;
+    XMMatrixComp(sceneMatrix, 1, 3) = 0;
+    XMMatrixComp(sceneMatrix, 2, 3) = 0;
+    XMMatrixComp(sceneMatrix, 3, 3) = 0;
 
-    g_GfxInternal->SetBufferViewMatrixByIndex(GfxInternal_Dx9::IdentityMatrix, 27);
+    g_GfxInternal->SetBufferViewMatrixByIndex(DirectX::XMMatrixIdentity(), 27);
     g_GfxInternal->SetBufferViewMatrixByIndex(sceneMatrix, 21);
     g_GfxInternal->SetBufferViewMatrixByIndex(sceneMatrix, 22);
 
@@ -196,7 +193,7 @@ void Camera::UpdateCameraMatrix()
     g_GfxInternal->GetScreenResolution(screenRes);
 
 #ifdef INCLUDE_FIXES
-    const auto aspectRatio = (float_t)screenRes.x / (float_t)screenRes.y;    //  Properly set aspect ratio based on viewport width and height. This should properly scale any resolution.
+    const auto aspectRatio = (float)screenRes.x / (float)screenRes.y;    //  Properly set aspect ratio based on viewport width and height. This should properly scale any resolution.
 #else
     const float aspectRatio = GfxInternal::IsWideScreen() ? 1.7777778f : 1.3333334f;
 #endif
@@ -209,14 +206,14 @@ void Camera::UpdateCameraMatrix()
 
     GetMatrix(sceneMatrix);
     const DirectX::XMVECTOR rotationLengthVector = DirectX::XMVector4Length(rotationVector);
-    const float rotInvNormalised = 1.f / rotationLengthVector.m128_f32[0];
+    const float rotInvNormalised = 1.f / XMVectorComp(rotationLengthVector, 0);
 
-    rotationVector.m128_f32[0] *= rotInvNormalised;
-    rotationVector.m128_f32[1] *= rotInvNormalised;
-    rotationVector.m128_f32[2] *= rotInvNormalised;
-    rotationVector.m128_f32[3] *= rotInvNormalised;
+    XMVectorComp(rotationVector, 0) *= rotInvNormalised;
+    XMVectorComp(rotationVector, 1) *= rotInvNormalised;
+    XMVectorComp(rotationVector, 2) *= rotInvNormalised;
+    XMVectorComp(rotationVector, 3) *= rotInvNormalised;
 
-    const Vector4f cameraPos(sceneMatrix.r[3].m128_f32[0], sceneMatrix.r[3].m128_f32[1], sceneMatrix.r[3].m128_f32[2], sceneMatrix.r[3].m128_f32[3]);
+    const Vector4f cameraPos(XMMatrixComp(sceneMatrix, 3, 0), XMMatrixComp(sceneMatrix, 3, 1), XMMatrixComp(sceneMatrix, 3, 2), XMMatrixComp(sceneMatrix, 3, 3));
 
     m_CameraMatrix.SetupMatrix(cameraPos, *(Orientation*)&rotationVector, fov, nearClip, m_FarClip);
 }

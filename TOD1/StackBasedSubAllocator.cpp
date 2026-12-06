@@ -16,36 +16,29 @@ void* StackBasedSubAllocator::Allocate_A(size_t size, const char* const fileName
     return AllocateAligned(size, 8, fileName, fileLineNumber);
 }
 
-#define ALIGN_TYPED(ptr, alignment, type) (type*)((~(alignment - 1) & (type)(ptr + alignment - 1)))
-#define ALIGN_TYPED8(ptr) (uint8_t*)((~(8 - 1) & (uint8_t)(ptr + 8 - 1)))
-
 void* StackBasedSubAllocator::AllocateAligned(size_t size, size_t alignment, const char* const fileName, const unsigned int fileLineNumber)
 {
-    //uint8_t* alignedspace = (uint8_t*)((~(alignment - 1) & (uint32_t)(StackCurrentPtr->DataPtr + alignment - 1)));
-    uint8_t* alignedspace = ALIGN_TYPED(StackCurrentPtr->DataPtr, alignment, uint8_t);
-    if ((size_t)(StackDataEndPtr - alignedspace) < size)
+    if (!StackCurrentPtr || alignment == 0 || (alignment & (alignment - 1)) != 0)
         return nullptr;
 
-    StackElement* newelement = (StackElement*)(alignedspace + (uint32_t)StackCurrentPtr - StackCurrentPtr->DataPtr);
-    newelement->Previous = StackCurrentPtr->Previous;
-    newelement->Next = StackCurrentPtr->Next;
-    newelement->DataPtr = StackCurrentPtr->DataPtr;
-    StackCurrentPtr = newelement;
+    const size_t alignedSize = ALIGN_4BYTESUP(size);
+    const uintptr_t cursor = reinterpret_cast<uintptr_t>(StackCurrentPtr->Next);
+    const uintptr_t payloadAddress = (cursor + sizeof(StackElement) + alignment - 1) &
+                                    ~(static_cast<uintptr_t>(alignment) - 1);
+    const uintptr_t headerAddress = payloadAddress - sizeof(StackElement);
+    if (payloadAddress > reinterpret_cast<uintptr_t>(StackDataEndPtr) ||
+        alignedSize > reinterpret_cast<uintptr_t>(StackDataEndPtr) - payloadAddress)
+        return nullptr;
 
-    if (StackCurrentPtr->Previous)
-        StackCurrentPtr->Previous->Next = StackCurrentPtr;
-    else
-        StackBeginPtr = StackCurrentPtr;
-
-    newelement = (StackElement*)(StackCurrentPtr->DataPtr + ALIGN_4BYTESUP(size));
-    newelement->Next = nullptr;
-    newelement->Previous = StackCurrentPtr;
-    StackCurrentPtr->Next = newelement;
-    StackCurrentPtr = newelement;
+    auto* allocation = reinterpret_cast<StackElement*>(headerAddress);
+    allocation->Previous = StackCurrentPtr;
+    allocation->DataPtr = reinterpret_cast<uint8_t*>(payloadAddress);
+    allocation->Next = reinterpret_cast<StackElement*>(payloadAddress + alignedSize);
+    StackCurrentPtr->Next = allocation;
+    StackCurrentPtr = allocation;
 
     ElementsInStack++;
-
-    return newelement->Previous->DataPtr;
+    return allocation->DataPtr;
 }
 
 void StackBasedSubAllocator::Free(void* ptr)
@@ -53,9 +46,14 @@ void StackBasedSubAllocator::Free(void* ptr)
     if (!ptr)
         return;
 
-    --ElementsInStack;
-    StackCurrentPtr->Next = nullptr;
-    StackCurrentPtr = StackCurrentPtr->Previous;
+    if (!StackCurrentPtr || StackCurrentPtr == StackBeginPtr || StackCurrentPtr->DataPtr != ptr)
+        return;
+
+    StackElement* released = StackCurrentPtr;
+    StackCurrentPtr = released->Previous;
+    StackCurrentPtr->Next = released;
+    if (ElementsInStack)
+        --ElementsInStack;
 }
 
 void StackBasedSubAllocator::FreeAligned(void* ptr)
@@ -74,18 +72,17 @@ void* StackBasedSubAllocator::Realloc(void* oldptr, size_t newsize, const char* 
         return nullptr;
     }
 
-    --ElementsInStack;
-    StackCurrentPtr->Previous->Next = nullptr;
-    StackCurrentPtr = StackCurrentPtr->Previous;
+    if (!StackCurrentPtr || StackCurrentPtr == StackBeginPtr || StackCurrentPtr->DataPtr != oldptr)
+        return nullptr;
 
-    StackElement* newelementptr = (StackElement*)(StackCurrentPtr->DataPtr + ALIGN_4BYTESUP(newsize));
-    newelementptr->Next = nullptr;
-    newelementptr->Previous = StackCurrentPtr;
-    StackCurrentPtr->Next = newelementptr;
-    StackCurrentPtr = newelementptr;
-    ElementsInStack++;
+    const size_t alignedSize = ALIGN_4BYTESUP(newsize);
+    const uintptr_t payloadAddress = reinterpret_cast<uintptr_t>(oldptr);
+    if (payloadAddress > reinterpret_cast<uintptr_t>(StackDataEndPtr) ||
+        alignedSize > reinterpret_cast<uintptr_t>(StackDataEndPtr) - payloadAddress)
+        return nullptr;
 
-    return newelementptr->Previous->DataPtr;
+    StackCurrentPtr->Next = reinterpret_cast<StackElement*>(payloadAddress + alignedSize);
+    return oldptr;
 }
 
 uint32_t StackBasedSubAllocator::GetDataSize(uint32_t* ptr)
@@ -108,15 +105,16 @@ void StackBasedSubAllocator::SetNameAndAllocatedSpaceParams(void* bufferptr, con
     Allocator::SetNameAndAllocatedSpaceParams(bufferptr, name, size);
 
     StackCurrentPtr = (StackElement*)AllocatedSpacePtr;
-    StackBeginPtr = (StackElement*)AllocatedSpacePtr;
+    StackBeginPtr = StackCurrentPtr;
     StackDataEndPtr = (uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize;
-    *((uint32_t*)AllocatedSpacePtr) = NULL;
-    StackCurrentPtr->Next = nullptr;
+    StackCurrentPtr->Previous = nullptr;
+    StackCurrentPtr->DataPtr = (uint8_t*)AllocatedSpacePtr + sizeof(StackElement);
+    StackCurrentPtr->Next = reinterpret_cast<StackElement*>(StackCurrentPtr->DataPtr);
 }
 
 const int StackBasedSubAllocator::GetFreeMemory() const
 {
-    return (uint32_t)StackCurrentPtr - (uint32_t)StackBeginPtr + DataSize;
+    return static_cast<int>(StackDataEndPtr - reinterpret_cast<uint8_t*>(StackCurrentPtr->Next));
 }
 
 const char* const StackBasedSubAllocator::GetAllocatorName() const
@@ -141,5 +139,5 @@ const int StackBasedSubAllocator::GetBiggestUsedMemoryBlock() const
 
 const int StackBasedSubAllocator::GetAvailableMemory() const
 {
-    return (uint32_t)StackDataEndPtr - ALIGN_16BYTESUP((uint32_t)StackCurrentPtr);
+    return static_cast<int>(StackDataEndPtr - reinterpret_cast<uint8_t*>(StackCurrentPtr->Next));
 }

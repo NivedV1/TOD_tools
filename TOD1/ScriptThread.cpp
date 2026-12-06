@@ -334,17 +334,17 @@ void ScriptThread::ResetCallStack()
             Defragmentator* defrag = ScriptDataCache[LatestScriptDataCacheIndex].m_Defragmentator;
             LatestScriptDataCacheIndex--;
 
-            unsigned int chunkind = ((unsigned __int64)(0x2AAAAAAB * ((char*)ScriptDataCache[LatestScriptDataCacheIndex].m_ScriptData - (char*)defrag->m_AllocatedSpace)) >> 32) >> 1;
+            unsigned int chunkind = ((uint64_t)(0x2AAAAAAB * ((char*)ScriptDataCache[LatestScriptDataCacheIndex].m_ScriptData - (char*)defrag->m_AllocatedSpace)) >> 32) >> 1;
             defrag->Deallocate(chunkind + (chunkind >> 31));
 
             ScriptDataCache[LatestScriptDataCacheIndex].m_ScriptData = nullptr;
         } while (LatestScriptDataCacheIndex);
     }
 
-    do
+    while (CallStackIndex)
     {
         delete CallStack[CallStackIndex--];
-    } while (CallStackIndex);
+    }
 }
 
 const int ScriptThread::GetSceneTime() const

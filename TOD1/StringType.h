@@ -11,6 +11,12 @@ public:
     virtual void* ReturnNew(void*) const; // @87AA10
     virtual void Delete(char*); // @87AA20
     virtual void Clone(int*, int*); // @5145F0
+    virtual int  CopyAndAllocate(const char* const from, char* to) override;
+#ifdef PLATFORM_LINUX
+    void CallSetterFunction(const void* data, Node* callerNode,
+        EntitySetterFunction setter, int thisOffset, int methodOffset,
+        int virtualAdjustment) const override;
+#endif
 
     void* operator new (size_t size)
     {

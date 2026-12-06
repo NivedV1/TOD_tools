@@ -33,6 +33,13 @@ protected:
     char* m_Buffer;
     char* m_BufferBegin;
     char* m_BufferEnd;
+#ifdef PLATFORM_LINUX
+    bool m_OwnsFile;
+    int m_ReadOffset;
+    int m_ReadSize;
+    bool SetReadRange(int offset, int size);
+    int BytesReadable() const;
+#endif
 
 protected:
     FileBufferImpl(const char* _filename, int _desiredaccess, bool _createifnotfound); // @438180
@@ -159,6 +166,10 @@ protected:
 
 private:
     static time_t GetFileTimestamp_Impl(const char* path); // @437C90
+#ifdef PLATFORM_LINUX
+    bool m_CountedOpen = false;
+    void CountOpenFile();
+#endif
 
 public:
     virtual ~FileBuffer(); // @417E20

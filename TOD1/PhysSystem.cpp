@@ -46,7 +46,7 @@ void PhysSystem::SetNormalPos(const unsigned int vertexindex, const Vector4f& no
     m_VerticesList[vertexindex].m_Normal = norm;
 }
 
-bool PhysSystem::Update(const float_t timePassed)
+bool PhysSystem::Update(const float timePassed)
 {
     if (field_60 < 0.0299f)
     {
@@ -73,7 +73,7 @@ void PhysSystem::AccountWindAndGravity()
 }
 
 #pragma message(TODO_IMPLEMENTATION)
-void PhysSystem::AccountForDamping(const float_t timePassed)
+void PhysSystem::AccountForDamping(const float timePassed)
 {
 }
 

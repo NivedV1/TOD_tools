@@ -19,6 +19,8 @@ public:
     virtual ~StreamedSoundInfoAsset();  //  @85CD60
     virtual AssetInstance* GetInstancePtr() const override;
 
+    virtual void ApplyAssetData(CompiledAssetInfo* assetInfoPtr) override;
+
     static void             CreateInstance(); // @85C8D0
     static StreamedSoundInfoAsset* Create(); // @85CDA0
 };

@@ -1,4 +1,5 @@
 #include "Node.h"
+#include <algorithm>
 #include "Fragment.h"
 #include "AssetManager.h"
 #include "LogDump.h"
@@ -327,9 +328,9 @@ void Node::ConvertFromWorldSpace(Vector4f& outPos, const Vector4f& inPos)
 
     outPos =
     {
-        (inPos.x * matTransposed.r[0].m128_f32[0]) + (inPos.y * matTransposed.r[1].m128_f32[0]) + (inPos.z * matTransposed.r[2].m128_f32[0]) + matTransposed.r[3].m128_f32[0],
-        (inPos.y * matTransposed.r[1].m128_f32[1]) + (inPos.x * matTransposed.r[0].m128_f32[1]) + (inPos.z * matTransposed.r[2].m128_f32[1]) + matTransposed.r[3].m128_f32[1],
-        (inPos.y * matTransposed.r[1].m128_f32[2]) + (inPos.x * matTransposed.r[0].m128_f32[2]) + (inPos.z * matTransposed.r[2].m128_f32[2]) + matTransposed.r[3].m128_f32[2],
+        (inPos.x * XMMatrixComp(matTransposed, 0, 0)) + (inPos.y * XMMatrixComp(matTransposed, 1, 0)) + (inPos.z * XMMatrixComp(matTransposed, 2, 0)) + XMMatrixComp(matTransposed, 3, 0),
+        (inPos.y * XMMatrixComp(matTransposed, 1, 1)) + (inPos.x * XMMatrixComp(matTransposed, 0, 1)) + (inPos.z * XMMatrixComp(matTransposed, 2, 1)) + XMMatrixComp(matTransposed, 3, 1),
+        (inPos.y * XMMatrixComp(matTransposed, 1, 2)) + (inPos.x * XMMatrixComp(matTransposed, 0, 2)) + (inPos.z * XMMatrixComp(matTransposed, 2, 2)) + XMMatrixComp(matTransposed, 3, 2),
         (inPos.a)
     };
 }
@@ -340,16 +341,16 @@ void Node::SetWorldOrient(const Orientation& orientation)
     m_Parent->GetWorldMatrix(mat);
 
     DirectX::XMVECTOR rotVector = DirectX::XMQuaternionRotationMatrix(mat);
-    rotVector.m128_f32[0] = 0.f - rotVector.m128_f32[0];
-    rotVector.m128_f32[1] = 0.f - rotVector.m128_f32[1];
-    rotVector.m128_f32[2] = 0.f - rotVector.m128_f32[2];
+    XMVectorComp(rotVector, 0) = 0.f - XMVectorComp(rotVector, 0);
+    XMVectorComp(rotVector, 1) = 0.f - XMVectorComp(rotVector, 1);
+    XMVectorComp(rotVector, 2) = 0.f - XMVectorComp(rotVector, 2);
 
     const DirectX::XMVECTOR finalRotationVector =
     {
-        (orientation.z * rotVector.m128_f32[0]) + (rotVector.m128_f32[3] * orientation.w) + (orientation.x * rotVector.m128_f32[2]) - (orientation.y * rotVector.m128_f32[1]),
-        (orientation.z * rotVector.m128_f32[1]) + (rotVector.m128_f32[3] * orientation.x) + (orientation.y * rotVector.m128_f32[2]) - (orientation.w * rotVector.m128_f32[2]),
-        (orientation.z * rotVector.m128_f32[2]) + (rotVector.m128_f32[3] * orientation.y) + (orientation.w * rotVector.m128_f32[1]) - (orientation.x * rotVector.m128_f32[0]),
-        (orientation.z * rotVector.m128_f32[3]) - (rotVector.m128_f32[2] * orientation.y) + (orientation.x * rotVector.m128_f32[1]) - (orientation.w * rotVector.m128_f32[0])
+        (orientation.z * XMVectorComp(rotVector, 0)) + (XMVectorComp(rotVector, 3) * orientation.w) + (orientation.x * XMVectorComp(rotVector, 2)) - (orientation.y * XMVectorComp(rotVector, 1)),
+        (orientation.z * XMVectorComp(rotVector, 1)) + (XMVectorComp(rotVector, 3) * orientation.x) + (orientation.y * XMVectorComp(rotVector, 2)) - (orientation.w * XMVectorComp(rotVector, 2)),
+        (orientation.z * XMVectorComp(rotVector, 2)) + (XMVectorComp(rotVector, 3) * orientation.y) + (orientation.w * XMVectorComp(rotVector, 1)) - (orientation.x * XMVectorComp(rotVector, 0)),
+        (orientation.z * XMVectorComp(rotVector, 3)) - (XMVectorComp(rotVector, 2) * orientation.y) + (orientation.x * XMVectorComp(rotVector, 1)) - (orientation.w * XMVectorComp(rotVector, 0))
     };
 
     SetOrient(finalRotationVector);
@@ -470,9 +471,9 @@ void Node::ConvertToWorldSpace(Vector4f& outPos, const Vector4f& inPos)
 
         outPos =
         {
-            (((inPos.x * mat.r[0].m128_f32[0]) + (inPos.y * mat.r[1].m128_f32[0])) + (mat.r[2].m128_f32[0])) + mat.r[3].m128_f32[0],
-            (((inPos.y * mat.r[1].m128_f32[1]) + (inPos.x * mat.r[0].m128_f32[1])) + (mat.r[2].m128_f32[1])) + mat.r[3].m128_f32[1],
-            (((inPos.y * mat.r[1].m128_f32[2]) + (inPos.x * mat.r[0].m128_f32[2])) + (mat.r[2].m128_f32[2])) + mat.r[3].m128_f32[2],
+            (((inPos.x * XMMatrixComp(mat, 0, 0)) + (inPos.y * XMMatrixComp(mat, 1, 0))) + (XMMatrixComp(mat, 2, 0))) + XMMatrixComp(mat, 3, 0),
+            (((inPos.y * XMMatrixComp(mat, 1, 1)) + (inPos.x * XMMatrixComp(mat, 0, 1))) + (XMMatrixComp(mat, 2, 1))) + XMMatrixComp(mat, 3, 1),
+            (((inPos.y * XMMatrixComp(mat, 1, 2)) + (inPos.x * XMMatrixComp(mat, 0, 2))) + (XMMatrixComp(mat, 2, 2))) + XMMatrixComp(mat, 3, 2),
             inPos.a
         };
     }
@@ -1421,56 +1422,57 @@ void Node::ConvertDirectionToWorldSpace(int* args) const
 
 void Node::CallPropertySetter(const unsigned short propertyId, const void* data)
 {
-    std::map<unsigned short, unsigned short>::const_iterator propertyIndex = m_ScriptEntity->IsBaseEntity
-        ? m_ScriptEntity->Parent->PropertiesMappings.find(propertyId)
-        : m_ScriptEntity->PropertiesMappings.find(propertyId);
+    // Matches the native setter dispatch @0x86A6C0: the mapping value (not the
+    // key) is the local/global property index, it is signed, and a lookup miss
+    // falls through to the attached script.
+    EntityType* entityType = m_ScriptEntity->IsBaseEntity ? m_ScriptEntity->Parent : m_ScriptEntity;
+    const auto propertyIndex = entityType->PropertiesMappings.find(propertyId);
 
-    if (propertyIndex->first)
-    {
-        EntityType* script = m_ScriptEntity;
-        unsigned short propargind = propertyIndex->first;
-        EntityType::PropertyInfo* scriptpropertyinfo = nullptr;
-
-        if (propargind >= 0)
-        {
-            if (propargind < m_ScriptEntity->TotalLocalProperties)
-            {
-                do
-                {
-                    script = script->Parent;
-                } while (propargind < script->TotalLocalProperties);
-            }
-
-            scriptpropertyinfo = &script->LocalPropertiesList[propargind - script->TotalLocalProperties];
-        }
-        else
-        {
-            propargind = -propargind;
-            if (propargind < m_ScriptEntity->TotalGlobalProperties)
-            {
-                do
-                {
-                    script = script->Parent;
-                } while (propargind < script->TotalGlobalProperties);
-            }
-
-            scriptpropertyinfo = &script->GlobalPropertiesList[propargind - script->TotalGlobalProperties];
-        }
-
-        if (scriptpropertyinfo && scriptpropertyinfo->Setter)
-            scriptpropertyinfo->ReturnType->CallSetterFunction(
-                data,
-                this,
-                scriptpropertyinfo->Setter,
-                scriptpropertyinfo->_f1C,
-                scriptpropertyinfo->_f20,
-                scriptpropertyinfo->_f24);
-    }
-    else
+    if (propertyIndex == entityType->PropertiesMappings.end())
     {
         if (m_ScriptEntity->Script)
             m_ScriptEntity->Script->AddPropertyByReference(this, propertyId, data);
+        return;
     }
+
+    EntityType* script = m_ScriptEntity;
+    int mapped = static_cast<int>(static_cast<short>(propertyIndex->second));
+    EntityType::PropertyInfo* scriptpropertyinfo = nullptr;
+
+    if (mapped >= 0)
+    {
+        while (script && mapped < script->TotalLocalProperties)
+            script = script->Parent;
+
+        if (!script)
+            return;
+        const int offset = mapped - script->TotalLocalProperties;
+        if (offset < 0 || offset >= (int)script->LocalPropertiesList.size())
+            return;
+        scriptpropertyinfo = &script->LocalPropertiesList[offset];
+    }
+    else
+    {
+        mapped = -mapped;
+        while (script && mapped < static_cast<int>(script->TotalGlobalProperties))
+            script = script->Parent;
+
+        if (!script)
+            return;
+        const int offset = mapped - static_cast<int>(script->TotalGlobalProperties);
+        if (offset < 0 || offset >= (int)script->GlobalPropertiesList.size())
+            return;
+        scriptpropertyinfo = &script->GlobalPropertiesList[offset];
+    }
+
+    if (scriptpropertyinfo && scriptpropertyinfo->Setter)
+        scriptpropertyinfo->ReturnType->CallSetterFunction(
+            data,
+            this,
+            scriptpropertyinfo->Setter,
+            scriptpropertyinfo->_f1C,
+            scriptpropertyinfo->_f20,
+            scriptpropertyinfo->_f24);
 }
 
 void Node::_86B560(const uint32_t propertyIndex, const uint32_t* param) const
@@ -1571,13 +1573,13 @@ void Node::SetOrientation(const Orientation& orient)
     Orientation currentOrientation = BuiltinType::Orient;
 
     if (m_Position)
-        memcpy(finalMatrix.r[0].m128_f32, &m_Position->m_Orientation, sizeof(Orientation));
+        memcpy(&XMMatrixComp(finalMatrix, 0, 0), &m_Position->m_Orientation, sizeof(Orientation));
     else
-        memcpy(finalMatrix.r[0].m128_f32, &BuiltinType::Orient, sizeof(Orientation));
+        memcpy(&XMMatrixComp(finalMatrix, 0, 0), &BuiltinType::Orient, sizeof(Orientation));
 
-    finalMatrix.r[1].m128_f32[0] = -finalMatrix.r[0].m128_f32[0];
-    finalMatrix.r[1].m128_f32[1] = -finalMatrix.r[0].m128_f32[1];
-    finalMatrix.r[1].m128_f32[2] = -finalMatrix.r[0].m128_f32[2];
+    XMMatrixComp(finalMatrix, 1, 0) = -XMMatrixComp(finalMatrix, 0, 0);
+    XMMatrixComp(finalMatrix, 1, 1) = -XMMatrixComp(finalMatrix, 0, 1);
+    XMMatrixComp(finalMatrix, 1, 2) = -XMMatrixComp(finalMatrix, 0, 2);
 
     if (m_Position)
         currentOrientation = m_Position->m_Orientation;
@@ -1686,9 +1688,9 @@ void Node::GetLocalSpaceDirection(Vector4f& outDir, const Vector4f& inOffset) co
     DirectX::XMMATRIX mat;
     m_Position->GetMatrix(mat);
 
-    const float x = (inOffset.z * mat.r[2].m128_f32[0]) + (inOffset.y * mat.r[1].m128_f32[0]) + (inOffset.x * mat.r[0].m128_f32[0]);
-    const float y = (inOffset.z * mat.r[2].m128_f32[1]) + (inOffset.y * mat.r[1].m128_f32[1]) + (inOffset.x * mat.r[0].m128_f32[1]);
-    const float z = (inOffset.z * mat.r[2].m128_f32[2]) + (inOffset.y * mat.r[1].m128_f32[2]) + (inOffset.x * mat.r[0].m128_f32[2]);
+    const float x = (inOffset.z * XMMatrixComp(mat, 2, 0)) + (inOffset.y * XMMatrixComp(mat, 1, 0)) + (inOffset.x * XMMatrixComp(mat, 0, 0));
+    const float y = (inOffset.z * XMMatrixComp(mat, 2, 1)) + (inOffset.y * XMMatrixComp(mat, 1, 1)) + (inOffset.x * XMMatrixComp(mat, 0, 1));
+    const float z = (inOffset.z * XMMatrixComp(mat, 2, 2)) + (inOffset.y * XMMatrixComp(mat, 1, 2)) + (inOffset.x * XMMatrixComp(mat, 0, 2));
     const float a = 0.f;
 
     outDir = { x, y, z, a };
@@ -1706,9 +1708,9 @@ void Node::GetWorldSpaceDirection(Vector4f& outDir, const Vector4f& inOffset) co
     m_Position->GetMatrix(matOriginal);
     DirectX::XMMATRIX mat = DirectX::XMMatrixTranspose(matOriginal);
 
-    const float x = (inOffset.y * mat.r[1].m128_f32[0]) + (inOffset.z * mat.r[2].m128_f32[0]) + (inOffset.x * mat.r[0].m128_f32[0]);
-    const float y = (inOffset.y * mat.r[1].m128_f32[1]) + (inOffset.z * mat.r[2].m128_f32[1]) + (inOffset.x * mat.r[0].m128_f32[1]);
-    const float z = (inOffset.y * mat.r[1].m128_f32[2]) + (inOffset.z * mat.r[2].m128_f32[2]) + (inOffset.x * mat.r[0].m128_f32[2]);
+    const float x = (inOffset.y * XMMatrixComp(mat, 1, 0)) + (inOffset.z * XMMatrixComp(mat, 2, 0)) + (inOffset.x * XMMatrixComp(mat, 0, 0));
+    const float y = (inOffset.y * XMMatrixComp(mat, 1, 1)) + (inOffset.z * XMMatrixComp(mat, 2, 1)) + (inOffset.x * XMMatrixComp(mat, 0, 1));
+    const float z = (inOffset.y * XMMatrixComp(mat, 1, 2)) + (inOffset.z * XMMatrixComp(mat, 2, 2)) + (inOffset.x * XMMatrixComp(mat, 0, 2));
     const float a = inOffset.a;
     outDir = { x, y, z, a };
 }
@@ -1904,7 +1906,8 @@ Node::Node(unsigned char allocationBitmask)
     if (allocationBitmask & NODE_MASK_FRAGMENT)
         m_Fragment = new Fragment(this);
 
-    m_Flags.HasFragment = m_Fragment != nullptr;
+    if (m_Fragment)
+        m_Flags._31 = 1;
 
     m_GlobalIdInSceneList = -1;
 }
@@ -2000,7 +2003,7 @@ void Node::GetWorldPos(Vector4f& pos) const
     DirectX::XMMATRIX mat;
     GetWorldMatrix(mat);
 
-    pos = *(Vector4f*)&mat.r[3].m128_f32;
+    pos = *(Vector4f*)&XMMatrixComp(mat, 3, 0);
 }
 
 void Node::StoreProperty(const int index, const void* param, DataType* type)
@@ -2069,6 +2072,29 @@ void Node::SetParent(const Node* parent)
         if (_pa)
             _pa->SetParent(nullptr);
     }
+
+#ifdef PLATFORM_LINUX
+    Node* oldParent = m_Parent;
+    if (oldParent)
+    {
+        Node** siblingLink = &oldParent->m_FirstChild;
+        while (*siblingLink && *siblingLink != this)
+            siblingLink = &(*siblingLink)->m_NextSibling;
+
+        if (*siblingLink == this)
+            *siblingLink = m_NextSibling;
+    }
+
+    m_Parent = nullptr;
+    m_NextSibling = nullptr;
+    if (parent && parent != this)
+    {
+        Node* mutableParent = const_cast<Node*>(parent);
+        m_Parent = mutableParent;
+        m_NextSibling = mutableParent->m_FirstChild;
+        mutableParent->m_FirstChild = this;
+    }
+#endif
 
     //if (!m_QuadTree && m_Parent)
         //SetChildrenPositionToSame(); // @88D1E0
@@ -2345,7 +2371,7 @@ void Node::SetFragment(const char* const fragmentpath)
     _891E70(respath, fullfragmpath);
 
     const size_t tstscrpathlen = strlen("/data/scripts/testing/fragments");
-    if (strncmp(respath.m_Str, "/data/scripts/testing/fragments", tstscrpathlen))
+    if (strncmp(respath.m_Str, "/data/scripts/testing/fragments", tstscrpathlen) == 0)
     {
         fullfragmpath = "/data/scripts/fragments";
         fullfragmpath.Append(&respath.m_Str[tstscrpathlen]);

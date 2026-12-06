@@ -84,6 +84,14 @@ public:
 
     const char*             GetMovie() const;   //  @88B020
     void                    SetMovie(const char* const moviename);  //  @88B150
+#ifdef PLATFORM_LINUX
+    // Native bootstrap: play a movie straight from a path that FileBuffer can
+    // resolve (the script compiler that normally drives this is not ported yet).
+    void                    PlayNativeMovie(const char* dataPath);
+    // Native bootstrap: find the first MoviePlayer in the scene graph and start
+    // its already-resolved movie resource. Returns true when one was started.
+    static bool             StartFirstMovieInScene(Node* root);
+#endif
     void                    SetRenderSubtitleNode(int* args);   //  @88ABC0
     void                    DeallocateStream(int* args);    //  @88B830
     void                    AllocateStream(int* args);  //  @88B7E0

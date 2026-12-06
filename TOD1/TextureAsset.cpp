@@ -1,6 +1,46 @@
 #include "TextureAsset.h"
 #include "GfxInternal.h"
 
+#ifdef PLATFORM_LINUX
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+
+namespace
+{
+    size_t TextureRecordEnd(const TextureAsset* asset)
+    {
+        const auto* base = reinterpret_cast<const uint8_t*>(asset);
+        size_t end = sizeof(TextureAsset);
+
+        const auto* path = asset->m_ResourcePath;
+        const auto pathAddress = reinterpret_cast<uintptr_t>(path);
+        const auto baseAddress = reinterpret_cast<uintptr_t>(base);
+        if (path && pathAddress >= baseAddress && pathAddress - baseAddress < kMaxAssetRecordOffset)
+            end = std::max(end, static_cast<size_t>(pathAddress - baseAddress) +
+                                     strnlen(path, kMaxAssetRecordOffset) + 1);
+
+        const auto includeRelative = [&](size_t fieldOffset, size_t structureSize)
+        {
+            int32_t relative = 0;
+            std::memcpy(&relative, base + fieldOffset, sizeof(relative));
+            if (relative == 0 || relative == INT32_MIN)
+                return;
+            const int64_t target = static_cast<int64_t>(fieldOffset) + relative;
+            if (target >= 0 && target < kMaxAssetRecordOffset)
+                end = std::max(end, static_cast<size_t>(target) + structureSize);
+        };
+
+        // Source-derived compiled layouts: TextureInfo is 0x54 bytes and
+        // GfxTexture is 0x2c bytes (AssetBlockReader.h). Their record-relative
+        // offsets are embedded at TextureAsset +0x20 and +0x28.
+        includeRelative(0x20, 0x54);
+        includeRelative(0x28, 0x2c);
+        return end;
+    }
+}
+#endif
+
 AssetInstance* TextureAsset::Instance;
 
 TextureAsset::TextureAsset() : Asset(false)
@@ -50,6 +90,24 @@ void TextureAsset::GetResourcesDir(String& outDir, PlatformId platformId) const
 #pragma message(TODO_IMPLEMENTATION)
 void TextureAsset::ApplyAssetData(CompiledAssetInfo* assetdata)
 {
+#ifdef PLATFORM_LINUX
+    // This adapter computes the extent needed to walk the serialized header.
+    // Full D3D texture creation remains unsupported on Linux. Asset::Instantiate
+    // has already resolved m_ResourcePath, while these two embedded pointers
+    // remain record-relative until a renderer-side texture loader is added.
+    if (assetdata->AssetType == CompiledAssetInfo::tAssetType::ZERO)
+    {
+        const size_t extent = TextureRecordEnd(this);
+        const unsigned int alignment = AssetInstance::AssetAlignment[0]
+                                           ? AssetInstance::AssetAlignment[0]
+                                           : 16;
+        const size_t alignedExtent = (extent + alignment - 1) & ~(alignment - 1);
+        assetdata->InstanceDataSize = std::max(assetdata->InstanceDataSize,
+                                               static_cast<int>(alignedExtent));
+    }
+#else
+    (void)assetdata;
+#endif
 }
 
 char TextureAsset::SetResourcePlaceholder()

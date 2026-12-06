@@ -11,11 +11,13 @@ MeshBuffer_Dx9::~MeshBuffer_Dx9()
 
 void MeshBuffer_Dx9::SetMeshDataAsCurrent() const
 {
+#ifndef PLATFORM_LINUX
     g_GfxInternal_Dx9->m_Direct3DDevice->SetStreamSource(0, m_VertexBuffer->m_Direct3DVertexBuffer, 0, m_VertexBuffer->m_Stride);
     g_GfxInternal_Dx9->SetVertexBuffer(m_VertexBuffer);
 
     g_GfxInternal_Dx9->m_Direct3DDevice->SetIndices(m_IndexBuffer->m_Direct3DIndexBuffer);
     g_GfxInternal_Dx9->SetIndexBuffer(m_IndexBuffer);
+#endif
 }
 
 #pragma message(TODO_IMPLEMENTATION)
@@ -30,11 +32,13 @@ char* MeshBuffer_Dx9::LockAndGetVertexBufferPtr(const int mode)
 
 void MeshBuffer_Dx9::ResetStreamSources()
 {
+#ifndef PLATFORM_LINUX
     g_GfxInternal_Dx9->m_Direct3DDevice->SetStreamSource(NULL, m_VertexBuffer->m_Direct3DVertexBuffer, NULL, m_VertexBuffer->m_Stride);
     g_GfxInternal_Dx9->SetVertexBuffer(m_VertexBuffer);
 
     g_GfxInternal_Dx9->m_Direct3DDevice->SetIndices(m_IndexBuffer->m_Direct3DIndexBuffer);
     g_GfxInternal_Dx9->SetIndexBuffer(m_IndexBuffer);
+#endif
 }
 
 void MeshBuffer_Dx9::UnlockBuffers()
@@ -81,6 +85,7 @@ void MeshBuffer_Dx9::LockDataBuffers(const int lockmode)
 
 void MeshBuffer_Dx9::CreateStaticVertexDeclaration()
 {
+#ifndef PLATFORM_LINUX
     D3DVERTEXELEMENT9 Vert1[] =
     {
      { NULL, NULL, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, NULL },
@@ -128,4 +133,5 @@ void MeshBuffer_Dx9::CreateStaticVertexDeclaration()
     };
 
     g_GfxInternal_Dx9->m_Direct3DDevice->CreateVertexDeclaration(Vert4, &StaticVertexDeclaration[3]);
+#endif
 }

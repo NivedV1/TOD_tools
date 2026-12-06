@@ -1,0 +1,183 @@
+// Native entry point for the Linux port.
+//
+// Mirrors the REA-observed Windows startup sequence at 0x9536c0 (CRT entry ->
+// WinMain) and TOD1/Platform.cpp::WinMain:
+//   Timer::Init(); Sleep(10); Timer::Calculate();
+//   set the instance handle and command line;
+//   resolve the executable path and its directory;
+//   discover the game directory and mount the default archives;
+//   InitialiseGame(cmdline).
+//
+// --intro plays the opening Bink/Ogg directly from the mounted game archives.
+// --engine enables the linked initializer while startup is being validated.
+#include "Timer.h"
+#include "File.h"
+#include "Intro_Linux.h"
+#include "KapowEngineClass.h"
+#include "Platform.h"
+#include "Platform_Linux.h"
+
+#include <SDL2/SDL.h>
+
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <unistd.h>
+
+namespace
+{
+    // The original engine's default Script::Filesystem list.
+    constexpr char BaseArchives[] = "blocks.naz, sounds.naz, videos00.naz, videos01.naz";
+
+    int CheckAsset(const char* path)
+    {
+        constexpr int BinaryRead = FILE_READ_DATA | 0x20;
+        FileBuffer asset(path, BinaryRead, true);
+        if (!asset.IsFileOpen())
+        {
+            std::fprintf(stderr, "[native] could not open asset: %s\n", path);
+            return 1;
+        }
+
+        const unsigned int size = asset.GetSize();
+        unsigned char firstByte;
+        if (size > 0 && asset.Read(&firstByte, 1) != 1)
+        {
+            std::fprintf(stderr, "[native] could not read asset: %s\n", path);
+            return 1;
+        }
+        std::printf("[native] opened %s from %s (%u bytes)\n",
+                    path, asset.GetFileHandle() ? "loose file" : "archive", size);
+        return 0;
+    }
+
+    std::string CommandLineFromArgv(int argc, char** argv)
+    {
+        std::string result;
+        for (int i = 1; i < argc; ++i)
+        {
+            if (!result.empty())
+                result += ' ';
+            result += argv[i];
+        }
+        return result;
+    }
+
+    std::string ExecutablePath(const char* fallback)
+    {
+        char buffer[4096] = {};
+        const ssize_t length = ::readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
+        if (length > 0)
+        {
+            buffer[length] = '\0';
+            return buffer;
+        }
+        return fallback ? fallback : "";
+    }
+}
+
+int main(int argc, char** argv)
+{
+    const char* gameDirectory = nullptr;
+    const char* assetToCheck = nullptr;
+    bool runEngine = false;
+    bool playIntro = false;
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "--engine") == 0)
+        {
+            runEngine = true;
+            continue;
+        }
+        if (std::strcmp(argv[i], "--intro") == 0)
+        {
+            playIntro = true;
+            continue;
+        }
+        const bool gameDirectoryOption = std::strcmp(argv[i], "--game-dir") == 0;
+        if (!gameDirectoryOption && std::strcmp(argv[i], "--check-asset") != 0)
+            continue;
+        if (i + 1 >= argc || !*argv[i + 1])
+        {
+            std::fprintf(stderr, "[native] %s requires a path\n", argv[i]);
+            return 2;
+        }
+        (gameDirectoryOption ? gameDirectory : assetToCheck) = argv[++i];
+    }
+
+    Timer::Init();
+    SDL_Delay(10);
+    Timer::Calculate();
+
+    std::string commandLine = CommandLineFromArgv(argc, argv);
+    std::fprintf(stderr, "[native] command line: %s\n", commandLine.c_str());
+
+    const std::string exePath = ExecutablePath(argc > 0 ? argv[0] : nullptr);
+    const auto exeDirectory = std::filesystem::path(exePath).parent_path();
+    std::fprintf(stderr, "[native] executable: %s (dir: %s)\n", exePath.c_str(), exeDirectory.c_str());
+
+    if (gameDirectory)
+    {
+        std::error_code error;
+        const auto directory = std::filesystem::canonical(gameDirectory, error);
+        if (error || !std::filesystem::is_directory(directory, error))
+        {
+            std::fprintf(stderr, "[native] invalid game directory: %s\n", gameDirectory);
+            return 2;
+        }
+        FileBufferImpl::SetWorkingDir(directory.c_str());
+        FileBufferImpl::SetGameWorkingDir(directory.c_str());
+    }
+    else
+        FileBufferImpl::FindGameDir();
+
+    FileBuffer::ReadZipDirectories(BaseArchives);
+
+    if (assetToCheck)
+        return CheckAsset(assetToCheck);
+
+    if (playIntro)
+    {
+        const int result = PlayIntro();
+        SDL_Quit();
+        return result;
+    }
+
+    if (runEngine)
+    {
+        // Script database registration keeps thousands of String allocations
+        // alive. Let new strings use the native heap instead of exhausting
+        // the fixed TEMP arena. Its existing allocations keep their owner.
+        auto*& tempAllocator = MemoryManager::AllocatorsList[TEMP];
+        auto* previousTempAllocator = tempAllocator;
+        tempAllocator = MemoryManager::AllocatorsList[DEFAULT];
+        SetGlobalCmdLinePtr(commandLine.data());
+        InitialiseGame(commandLine.data());
+        SetGlobalCmdLinePtr(nullptr);
+        tempAllocator = previousTempAllocator;
+        SDL_Quit();
+        return 0;
+    }
+
+    Platform_Linux platform("Total Overdose - native port", 800, 600);
+    if (!platform.CreateWindow())
+    {
+        std::fprintf(stderr, "[native] failed to create a window: %s\n", SDL_GetError());
+        SDL_Quit();
+        return 1;
+    }
+
+    std::fprintf(stderr, "[native] config path: %s\n", platform.ConfigPath().c_str());
+
+    while (platform.ProcessEvents())
+    {
+        if (platform.IsKeyPressed(SDL_SCANCODE_Q))
+            break;
+        platform.SwapBuffers();
+        SDL_Delay(16);
+    }
+
+    SDL_Quit();
+    return 0;
+}

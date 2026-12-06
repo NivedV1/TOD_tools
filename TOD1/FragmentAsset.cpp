@@ -12,15 +12,34 @@ FragmentAsset::FragmentInfo::FragmentInfo(FragmentInfo** rhs, AllocatorIndex(*Fi
     field_10 = FindSuitableAllocatorProc;
     field_0 = NULL;
     field_4 = nullptr;
-    field_8 = NULL;
-    field_14 = owner;
-    field_C = (*rhs)->field_C;
-
-    /*if (_f4)
-        _f4->_406350(DataSize & 0x7FFFFFFF);*/
-
-    field_4 = nullptr;
     field_8 = 0x80000000;
+    field_14 = owner;
+    field_C = (rhs && *rhs) ? (*rhs)->field_C : 10240;
+
+    if (rhs && *rhs)
+    {
+        uint32_t* prevChunk = nullptr;
+        uint32_t* srcChunk = reinterpret_cast<uint32_t*>((*rhs)->field_0);
+        while (srcChunk)
+        {
+            const uint32_t dataBytes = srcChunk[1];
+            const uint32_t* srcData = reinterpret_cast<const uint32_t*>(srcChunk[2]);
+            auto* dstChunk = static_cast<uint32_t*>(
+                MemoryManager::AllocatorsList[DEFAULT]->Allocate_A(12 + dataBytes, __FILE__, __LINE__));
+            dstChunk[0] = 0;
+            dstChunk[1] = dataBytes;
+            dstChunk[2] = reinterpret_cast<uint32_t>(dstChunk + 3);
+            if (srcData && dataBytes)
+                memcpy(dstChunk + 3, srcData, dataBytes);
+
+            if (!prevChunk)
+                field_0 = reinterpret_cast<uint32_t>(dstChunk);
+            else
+                prevChunk[0] = reinterpret_cast<uint32_t>(dstChunk);
+            prevChunk = dstChunk;
+            srcChunk = reinterpret_cast<uint32_t*>(srcChunk[0]);
+        }
+    }
 }
 
 FragmentAsset::FragmentInfo::~FragmentInfo()
@@ -71,20 +90,22 @@ AssetInstance* FragmentAsset::GetInstancePtr() const
 void FragmentAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)
 {
     const uint8_t* assetPtr = (uint8_t*)this;
-    assetInfoPtr->ParseInfo(&assetPtr, &assetInfoPtr, sizeof(FragmentAsset), 1, -1);
+    CompiledAssetInfo* assetInfoDataPtr = nullptr;
+    assetInfoPtr->ParseInfo(&assetPtr, &assetInfoDataPtr, sizeof(FragmentAsset), 1, -1);
 
     if (assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::ZERO ||
         assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::ONE ||
         assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::TWO)
-        _851430(assetInfoPtr, &assetInfoPtr);
+        _851430(assetInfoPtr, &assetInfoDataPtr);
 
-    assetInfoPtr->_85E160((uint8_t**)&FragmentData, (uint8_t**)&assetInfoPtr, 2, -1);
+    assetInfoPtr->_85E160((uint8_t**)&FragmentData,
+                          (uint8_t**)&assetInfoPtr->AssetDataPtr, 2, -1);
 
     if (assetInfoPtr->AssetType != CompiledAssetInfo::tAssetType::THREE)
         return;
 
     AllocatorIndexForSize GetAllocatorIndex = nullptr;
-    AllocatorIndex suitableAllocatorIndex;
+    AllocatorIndex suitableAllocatorIndex = DEFAULT;
 
     if ((field_24 & 1) != 0)
         GetAllocatorIndex = GetAllocatorForAsset;
@@ -92,8 +113,9 @@ void FragmentAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)
     if (GetAllocatorIndex)
         suitableAllocatorIndex = GetAllocatorIndex(sizeof(FragmentInfo), this);
 
+    FragmentInfo* srcInfo = FragmentData;
     FragmentData = (FragmentInfo*)MemoryManager::AllocatorsList[suitableAllocatorIndex]->Allocate_A(sizeof(FragmentInfo), nullptr, NULL);
-    *FragmentData = FragmentInfo(&FragmentData, GetAllocatorIndex, this);
+    *FragmentData = FragmentInfo(&srcInfo, GetAllocatorIndex, this);
 }
 
 void FragmentAsset::CreateInstance()
@@ -115,7 +137,7 @@ FragmentAsset* FragmentAsset::Create()
 
 void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
 {
-    if ((field_24 & 2) == 0)
+    if ((field_24 & 2) != 0)
         return;
 
     FragmentInfo* fragmentData = (FragmentInfo*)ALIGN_4BYTES(FragmentData);
@@ -133,7 +155,9 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
 
     auto currentEntitiesIdsMap = g_AssetManager->m_EntityIdsMap;
     std::map<int, int> entitiesIdsMap;
-    entitiesIdsMap[0] = entityId;
+    entitiesIdsMap[0] = entityId > 0
+        ? ((entityId & 0xFF8FFFFF) | (1 << 20))
+        : entityId;
 
     bool recordUnused;
     if (entityId <= 0)
@@ -143,7 +167,7 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
     }
     else
     {
-        g_AssetManager->m_EntityIdsMap = new std::map<int, int>(entitiesIdsMap);
+        g_AssetManager->m_EntityIdsMap = &entitiesIdsMap;
         recordUnused = true;
     }
 
@@ -163,26 +187,41 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
             if (nodeType == 1)
             {
                 nextFragmentNodePtr += tSTRING->CopyAndAllocate((char*)nextFragmentNodePtr, nodePropertyData);
-                auto script = (EntityType*)DataType::LoadScript(nodePropertyData);
+                const char* scriptName = *reinterpret_cast<const char* const*>(nodePropertyData);
+                auto script = (EntityType*)DataType::LoadScript(scriptName);
                 tSTRING->Delete(nodePropertyData);
 
                 if (!recordUnused)
                     g_AssetManager->m_FragmentMainNodeId = nodeId;
 
-                auto scriptEntity = (Entity*)script->CreateNode();
-                if (recordUnused)
-                    entitiesIdsMap[nodeId] = scriptEntity->m_Id.Id;
+                auto scriptEntity = script ? (Entity*)script->CreateNode() : nullptr;
+                if (recordUnused && scriptEntity)
+                {
+                    // Store a composite (index | (block+1)<<20) so
+                    // AssetManager::FindEntityById can resolve it.
+                    const int composite = (scriptEntity->m_Id.Id & 0xFF8FFFFF) |
+                        (((int)scriptEntity->m_Id.BlockId & 7) << 20);
+                    entitiesIdsMap[nodeId] = composite;
+                }
             }
             else
             {
                 const auto existingNode = g_AssetManager->FindEntityById(nodeId);
-                auto nodeProperty = GlobalProperty::GetById(propertyIndex)->m_PropertyType;
-                nextFragmentNodePtr += nodeProperty->CopyAndAllocate((char*)nextFragmentNodePtr, nodePropertyData);
+                if (propertyIndex >= GlobalPropertiesList.size())
+                {
+                    LogDump::LogA("Fragment property index %u out of range (max %zu) - stopping apply\n",
+                                  propertyIndex, GlobalPropertiesList.size());
+                    break;
+                }
+                auto* gp = GlobalProperty::GetById(propertyIndex);
+                auto nodeProperty = gp->m_PropertyType;
+                const int consumed = nodeProperty->CopyAndAllocate((char*)nextFragmentNodePtr, nodePropertyData);
+                nextFragmentNodePtr += consumed;
 
                 if (existingNode && !(*(Entity::EntityId*)&nodeId).BlockId)
-                    existingNode->CallPropertySetter(propertyIndex, nodePropertyData + 4);
+                    existingNode->CallPropertySetter(propertyIndex, nodePropertyData);
 
-                nodeProperty->Delete(nodePropertyData + 4);
+                nodeProperty->Delete(nodePropertyData);
             }
         }
         else
@@ -192,7 +231,9 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
             {
                 existingNode->Destroy();
                 if (recordUnused)
+                {
                     entitiesIdsMap[nodeId] = 0;
+                }
             }
         }
     }

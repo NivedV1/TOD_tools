@@ -191,7 +191,7 @@ void MemoryCards::IsPresent(int* args) const
     else
     {
         LogDump::LogA("Warning: Emulation dir not set. All operations will be ignored.\n");
-        args = false;
+        *args = false;
     }
 }
 

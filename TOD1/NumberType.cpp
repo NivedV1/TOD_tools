@@ -49,24 +49,35 @@ int NumberType::MakeFromString(const char* const input, char* const outdata) con
 
 void NumberType::CallGetterFunction(const Node* callerNode, EntityGetterFunction getterPtr, int a3, int virtualMethodIndex, int a5, uint8_t* const outResult) const
 {
-    float_t result = 0.f;
+    //  Native NumberType::CallGetterFunction @0x8638C0:
+    //      008638da  MOV ECX,dword ptr [ESP + 0x14]   ; ECX = callerNode
+    //      008638de  ADD ECX,EDX                      ; this = callerNode + a3 (__thiscall)
+    //      008638e0  CALL dword ptr [ESP]             ; call the getter
+    //      008638e3  MOV EDX,dword ptr [ESP + 0x28]   ; EDX = outResult
+    //      008638e7  FSTP float ptr [EDX]             ; pop ST(0) and store as float
+    //  FSTP proves the getter returns a float by value in ST(0); the old code dereferenced that
+    //  return as a float*, reading EAX garbage.
+    typedef float (Entity::*NumberGetter)(void);
+    const NumberGetter g = *(const NumberGetter*)&getterPtr;
 
-    //  TODO: this is ridiculous!
+    float result = 0.f;
     if (a5)
-        result = *(float_t*)((Node*)(callerNode + a3 + virtualMethodIndex + *(int*)(*(int*)callerNode + virtualMethodIndex) + a5)->*(getterPtr))();
+        result = ((Entity*)((const char*)callerNode + a3 + virtualMethodIndex + *(int*)(*(int*)callerNode + virtualMethodIndex) + a5)->*g)();
     else
-        result = *(float_t*)((Node*)(callerNode + a3)->*(getterPtr))();
+        result = ((Entity*)((const char*)callerNode + a3)->*g)();
 
     memcpy(outResult, &result, sizeof(result));
 }
 
 void NumberType::CallSetterFunction(const void* data, Node* callerNode, EntitySetterFunction setterPtr, int a4, int virtualMethodIndex, int a6) const
 {
-    //  TODO: this is ridiculous!
+    typedef void (Entity::*NumberSetter)(float);
+    const NumberSetter s = *(const NumberSetter*)&setterPtr;
+
     if (a6)
-        ((Node*)(callerNode + a4 + virtualMethodIndex + *(int*)(*(int*)(virtualMethodIndex + callerNode) + a6))->*(setterPtr))(*(const void**)data);
+        (((Entity*)((char*)callerNode + a4 + virtualMethodIndex + *(int*)(*(int*)((char*)callerNode + virtualMethodIndex) + a6)))->*s)(*(const float*)data);
     else
-        ((Node*)(callerNode + a4)->*(setterPtr))(*(const void**)data);
+        (((Entity*)((char*)callerNode + a4))->*s)(*(const float*)data);
 }
 
 bool NumberType::NotEqualTo(const void* const arg1, const void* const arg2) const

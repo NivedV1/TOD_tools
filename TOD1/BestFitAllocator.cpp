@@ -125,15 +125,90 @@ void BestFitAllocator::_478E80(uint32_t* ptr)
     _478910(blockId);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void BestFitAllocator::_478F70(uint32_t* ptr)
 {
-    uint32_t* nextDataPtr = (uint32_t*)*ptr;
+    //  Insert a free block into the ascending-sorted free-list bucket it belongs to
+    //  (native FUN_00478f70).
+    uint32_t* nextPhys = (uint32_t*)*ptr;
     if (*ptr <= (uint32_t)ptr)
-        nextDataPtr = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+        nextPhys = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+    const int32_t dataSize = (int32_t)((uint8_t*)nextPhys - (uint8_t*)ptr) - 8;
 
-    uint32_t dataSize = nextDataPtr - ptr - 8;
-    const uint32_t blockIndex = FindSuitableBlock(dataSize);
+    const uint32_t blockIndex = FindSuitableBlock((uint32_t)dataSize);
+    uint32_t** headPtr = reinterpret_cast<uint32_t**>(&field_24[blockIndex].DataPtr);
+    uint32_t* cur = *headPtr;
+
+    if (!cur) {
+        // Empty bucket
+        *headPtr = ptr;
+        ptr[3] = 0;
+    } else {
+        // Walk the ascending-sorted bucket list to find the insertion point
+        while (true) {
+            uint32_t* curNext = (uint32_t*)*cur;
+            if (*cur <= (uint32_t)cur)
+                curNext = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+            const int32_t curSize = (int32_t)((uint8_t*)curNext - (uint8_t*)cur) - 8;
+
+            if (dataSize < curSize) {
+                // ptr is smaller than cur: insert BEFORE cur (ascending sorted)
+                field_24[blockIndex].field_8++;
+                if (cur[3] != 0) {
+                    // cur has a predecessor: splice ptr between prev and cur
+                    reinterpret_cast<uint32_t*>(cur[3])[2] = (uint32_t)ptr;
+                    ptr[3] = cur[3];
+                    cur[3] = (uint32_t)ptr;
+                    ptr[2] = (uint32_t)cur;
+                } else {
+                    // cur is the bucket head: ptr becomes new head
+                    *headPtr = ptr;
+                    ptr[3] = 0;
+                    cur[3] = (uint32_t)ptr;
+                    ptr[2] = (uint32_t)cur;
+                }
+                ptr[4] = 0;
+                ptr[5] = 0;
+                _478910(blockIndex);
+                return;
+            }
+
+            uint32_t* bucketNext = (uint32_t*)cur[2];
+
+            if (dataSize == curSize) {
+                // Same size: ptr becomes the new anchor, cur demoted to same-size sub-list
+                if (bucketNext)
+                    bucketNext[3] = (uint32_t)ptr;
+                if (cur[3] != 0)
+                    reinterpret_cast<uint32_t*>(cur[3])[2] = (uint32_t)ptr;
+                if ((uint32_t*)*headPtr == cur)
+                    *headPtr = ptr;
+                ptr[2] = cur[2];
+                ptr[3] = cur[3];
+                cur[2] = 0;
+                cur[3] = 0;
+                ptr[4] = (uint32_t)cur;
+                ptr[5] = 0;
+                cur[5] = (uint32_t)ptr;
+                _478910(blockIndex);
+                return;
+            }
+
+            // ptr is larger than cur: keep walking
+            if (!bucketNext) break;
+            cur = bucketNext;
+        }
+
+        // Reached the tail: append ptr as the largest entry in the bucket
+        cur[2] = (uint32_t)ptr;
+        ptr[3] = (uint32_t)cur;
+    }
+
+    // Common tail: new size group appended (or first in an empty bucket)
+    ptr[5] = 0;
+    ptr[4] = 0;
+    ptr[2] = 0;
+    field_24[blockIndex].field_8++;
+    _478910(blockIndex);
 }
 
 #pragma message(TODO_IMPLEMENTATION)
@@ -327,42 +402,81 @@ void BestFitAllocator::FreeAligned(void* ptr)
     Free(ptr);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void* BestFitAllocator::Realloc(void* oldptr, size_t newsize, const char* const fileName, const unsigned int fileLineNumber)
 {
-    uint32_t sizeAligned = newsize;
-    if (newsize < MinimumSize)
-        if (newsize)
-            sizeAligned = MinimumSize;
+    stub9();
 
+    uint32_t sizeAligned = newsize;
+    if (newsize < MinimumSize && newsize != 0)
+        sizeAligned = MinimumSize;
     sizeAligned = ALIGN_4BYTESUP(sizeAligned);
 
     if (!oldptr)
         return Allocate_A(sizeAligned, fileName, fileLineNumber);
 
-    if (!sizeAligned)
+    if ((int)sizeAligned < 1)
     {
         Free(oldptr);
-
         return nullptr;
     }
 
-    uint32_t* nextDataPtr = (uint32_t*)((uint32_t*)oldptr - 2);
-    uint32_t* nextDataPtrCopy = (uint32_t*)((uint32_t*)oldptr - 2);
-    if (nextDataPtr <= (uint32_t*)((uint32_t*)oldptr - 2))
-        nextDataPtr = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+    uint32_t* blockPtr = (uint32_t*)oldptr - 2;
+    uint32_t* nextPhys = (uint32_t*)*blockPtr;
+    if (nextPhys <= blockPtr)
+        nextPhys = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+    const uint32_t dataSize = (uint8_t*)nextPhys - (uint8_t*)blockPtr - 8;
 
-    const uint32_t dataSize = (uint8_t*)nextDataPtr - (uint8_t*)oldptr;
-    if (sizeAligned > dataSize)
+    //  Case 1: shrink or keep in place.
+    if (sizeAligned <= dataSize)
     {
-        _4790C0(nextDataPtrCopy, nullptr);   //  NOTE: this WILL modify the pointer data!
-
-        nextDataPtr = (uint32_t*)*nextDataPtr;
-        if (*nextDataPtrCopy <= (uint32_t)nextDataPtrCopy)
-            nextDataPtr = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+        _479290(blockPtr, dataSize, sizeAligned);
+        uint32_t* remainder = (uint32_t*)*blockPtr;
+        if ((remainder[1] & 0x40000000) == 0)
+            _4790C0(remainder, nullptr);
+        nextPhys = (uint32_t*)*blockPtr;
+        if (nextPhys <= blockPtr)
+            nextPhys = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+        const uint32_t newSize = (uint8_t*)nextPhys - (uint8_t*)blockPtr - 8;
+        BytesAvailable = BytesAvailable + newSize - dataSize;
+        stub9();
+        return oldptr;
     }
 
-    return nullptr;
+    //  Case 2: merge the adjacent free block and try to expand in place.
+    _4790C0(blockPtr, nullptr);
+    nextPhys = (uint32_t*)*blockPtr;
+    if (nextPhys <= blockPtr)
+        nextPhys = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+    const uint32_t expandedSize = (uint8_t*)nextPhys - (uint8_t*)blockPtr - 8;
+    BytesAvailable = BytesAvailable + expandedSize - dataSize;
+
+    if (sizeAligned <= expandedSize)
+    {
+        _479290(blockPtr, expandedSize, sizeAligned);
+        uint32_t* remainder = (uint32_t*)*blockPtr;
+        if ((remainder[1] & 0x40000000) == 0)
+            _4790C0(remainder, nullptr);
+        nextPhys = (uint32_t*)*blockPtr;
+        if (nextPhys <= blockPtr)
+            nextPhys = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+        const uint32_t newSize = (uint8_t*)nextPhys - (uint8_t*)blockPtr - 8;
+        BytesAvailable = BytesAvailable + newSize - expandedSize;
+        stub9();
+        return oldptr;
+    }
+
+    //  Case 3: allocate, copy, free the old block.
+    void* newptr = Allocate_A(sizeAligned, fileName, fileLineNumber);
+    if (!newptr)
+    {
+        Free(oldptr);
+        return nullptr;
+    }
+    const uint32_t oldDataSize = (uint8_t*)nextPhys - (uint8_t*)oldptr;
+    memcpy(newptr, oldptr, oldDataSize);
+    Free(oldptr);
+    stub9();
+    return newptr;
 }
 
 uint32_t BestFitAllocator::GetDataSize(uint32_t* ptr)
@@ -440,10 +554,25 @@ const int BestFitAllocator::GetFreeBlocksTotal() const
     return BlocksFree;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 const int BestFitAllocator::GetBiggestUsedMemoryBlock() const
 {
-    return NULL;
+    //  Despite the name, this walks the free-list buckets and returns the size of the largest
+    //  FREE block (native FUN_00478AE0). field_24[0..19] are the 20 free-list buckets.
+    uint32_t biggestFreeBlock = 0;
+    for (int i = 19; i >= 0; --i)
+    {
+        for (uint32_t* dataPtr = field_24[i].DataPtr; dataPtr; dataPtr = (uint32_t*)dataPtr[2])
+        {
+            uint32_t* nextDataPtr = (uint32_t*)*dataPtr;
+            if (nextDataPtr <= dataPtr)
+                nextDataPtr = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+
+            const uint32_t currentBlockSize = (uint32_t)((uint8_t*)nextDataPtr - (uint8_t*)dataPtr - 8);
+            if (currentBlockSize > biggestFreeBlock)
+                biggestFreeBlock = currentBlockSize;
+        }
+    }
+    return biggestFreeBlock;
 }
 
 const int BestFitAllocator::GetAvailableMemory() const
@@ -505,10 +634,56 @@ int BestFitAllocator::PlacementNew(uint32_t* ptr, const uint32_t size, const cha
     return PlacementNewAligned(ptr, size, fileName, fileLineNumber, 8);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 int BestFitAllocator::PlacementNewAligned(uint32_t* ptr, const uint32_t size, const char* const fileName, const unsigned int fileLineNumber, int alignment)
 {
-    return NULL;
+    //  Native FUN_00479350.
+    CallMethodAtOffset20();
+
+    if (!ptr) {
+        CallMethodAtOffset20();
+        return NULL;
+    }
+
+    //  If the data area (ptr + 8 bytes) is not aligned, split off a pad block first.
+    const uint32_t dataAddr = (uint32_t)((uint8_t*)ptr + 8);
+    const uint32_t modulo = dataAddr % (uint32_t)alignment;
+    if (modulo != 0) {
+        int padData = (int)(alignment - modulo) - 8;
+        while (padData < (int)MinimumSize)
+            padData += alignment;
+
+        uint32_t* nextPhysPad = (uint32_t*)*ptr;
+        if (*ptr <= (uint32_t)ptr)
+            nextPhysPad = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+        const uint32_t padBlockData = (uint32_t)((uint8_t*)nextPhysPad - (uint8_t*)ptr) - 8;
+
+        //  ptr keeps the pad portion; the returned block is the aligned remainder.
+        ptr = _479290(ptr, padBlockData, padData);
+        if (!ptr) {
+            CallMethodAtOffset20();
+            return NULL;
+        }
+    }
+
+    //  Available data size of the (now aligned) block.
+    uint32_t* nextPhys = (uint32_t*)*ptr;
+    if (*ptr <= (uint32_t)ptr)
+        nextPhys = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+    const uint32_t availData = (uint32_t)((uint8_t*)nextPhys - (uint8_t*)ptr) - 8;
+
+    //  Split off the tail remainder when the block is larger than needed.
+    _479290(ptr, availData, size);
+
+    //  Remove from the free list and mark in-use (bit 30).
+    _478E80(ptr);
+    ptr[1] |= 0x40000000;
+
+    --BlocksFree;
+    ++BlocksUsed;
+    BytesAvailable = BytesAvailable + availData + 8;
+
+    CallMethodAtOffset20();
+    return (int)((uint8_t*)ptr + 8);
 }
 
 int* BestFitAllocator::GetMemoryContents() const
@@ -569,40 +744,57 @@ uint32_t* BestFitAllocator::GetHeaderDataPtr(void* ptr) const
     return (uint32_t*)((uint8_t*)ptr - 8);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 char BestFitAllocator::TryExpandBy(uint8_t* ptr, uint32_t size)
 {
-    if (!size)
+    if ((int)size < 1)
         return true;
 
     if (size < MinimumSize)
         size = MinimumSize;
-
     const uint32_t sizeAligned = ALIGN_4BYTESUP(size);
-    if (!ptr)
-    {
-        void* newPtr = Allocate_A(sizeAligned, __FILE__, __LINE__);
-        if (!newPtr)
-            return false;
 
-        Free(newPtr);
-        return true;
+    if (ptr)
+    {
+        uint32_t* blockPtr = (uint32_t*)ptr - 2;
+        uint32_t* nextPhys = (uint32_t*)*blockPtr;
+        while (true)
+        {
+            if (nextPhys <= blockPtr)
+                nextPhys = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+            const uint32_t dataSize = (uint8_t*)nextPhys - (uint8_t*)blockPtr - 8;
+
+            if (sizeAligned <= dataSize)
+            {
+                _479290(blockPtr, dataSize, sizeAligned);
+                uint32_t* remainder = (uint32_t*)*blockPtr;
+                if ((remainder[1] & 0x40000000) == 0)
+                    _4790C0(remainder, nullptr);
+                nextPhys = (uint32_t*)*blockPtr;
+                if (nextPhys <= blockPtr)
+                    nextPhys = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+                const uint32_t newSize = (uint8_t*)nextPhys - (uint8_t*)blockPtr - 8;
+                BytesAvailable = BytesAvailable + newSize - dataSize;
+                return true;
+            }
+
+            _4790C0(blockPtr, nullptr);
+            uint32_t* newNextPhys = (uint32_t*)*blockPtr;
+            if (newNextPhys <= blockPtr)
+                newNextPhys = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+            const uint32_t expandedSize = (uint8_t*)newNextPhys - (uint8_t*)blockPtr - 8;
+            BytesAvailable = BytesAvailable + expandedSize - dataSize;
+
+            if (dataSize == expandedSize)
+                break;
+            nextPhys = newNextPhys;
+        }
     }
 
-    const uint32_t* nextDataPtr = (uint32_t*)(ptr - 8);
-    uint32_t* nextData = (uint32_t*)*(ptr - 8);
-
-    while (true)
-    {
-        if (nextData <= nextDataPtr)
-            nextData = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
-        const uint32_t dataSize = nextData - (uint32_t*)ptr;
-        const uint32_t dataSizeCopy = dataSize;
-        if (sizeAligned <= dataSize)
-            break;
-    }
-
-    return false;
+    void* testAlloc = Allocate_A(sizeAligned, nullptr, 0);
+    if (!testAlloc)
+        return false;
+    Free(testAlloc);
+    return true;
 }
 
 int BestFitAllocator::GetMemoryReserved()

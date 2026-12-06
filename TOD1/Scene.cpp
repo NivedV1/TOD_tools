@@ -27,6 +27,7 @@
 #include "Model.h"
 #include "Character.h"
 #include "SoundEmitter.h"
+#include "ParticleSystem.h"
 
 EntityType* tScene = nullptr;
 Scene* Scene::SceneInstance = nullptr;
@@ -244,6 +245,35 @@ void Scene::Destroy()
 #pragma message(TODO_IMPLEMENTATION)
 void Scene::Update()
 {
+#ifdef PLATFORM_LINUX
+    // Native per-frame tick. The full Scene::Update @0x897450 (script threads,
+    // quadtree LOD, rewind buffer) is not reconstructed yet; this walks the
+    // scene graph and dispatches each node's virtual Update(). That is enough
+    // for the native MoviePlayer bootstrap to open and advance the intro video.
+    struct NodeTick
+    {
+        static void Run(Node* node, int depth)
+        {
+            if (depth > 64)
+                return;
+
+            for (; node; node = node->m_NextSibling)
+            {
+                NodeTick::Run(node->m_FirstChild, depth + 1);
+                node->Update();
+            }
+        }
+    };
+
+    if (SceneInstance)
+        NodeTick::Run(SceneInstance->m_FirstChild, 0);
+
+    // The .main fragment loader does not link the scene tree yet, so the
+    // bootstrap movie is ticked directly. Scene::Render already dispatches
+    // MoviePlayer::Instance->Render().
+    if (MoviePlayer::Instance)
+        MoviePlayer::Instance->Update();
+#endif
 }
 
 void Scene::Render()
@@ -280,11 +310,14 @@ void Scene::Render()
 
     g_GfxInternal->SetClearFlagsForBufferIndex(2, 27);
 
-    m_ActiveCamera->UpdateCameraMatrix();
-    Camera::StoreActiveCameraPosition();
+    if (m_ActiveCamera)
+    {
+        m_ActiveCamera->UpdateCameraMatrix();
+        Camera::StoreActiveCameraPosition();
 
-    DirectX::XMMATRIX cameraMatrix;
-    m_ActiveCamera->GetMatrix(cameraMatrix);
+        DirectX::XMMATRIX cameraMatrix;
+        m_ActiveCamera->GetMatrix(cameraMatrix);
+    }
 
     if (!g_LoadScreenInfo->m_Enabled)
     {
@@ -292,10 +325,12 @@ void Scene::Render()
         {
             if (DynamicSurroundGeometry::_A3E0DC)
                 DynamicSurroundGeometry::_8FA270(DynamicSurroundGeometry::_A3E0DC); //  TODO: convert to object method once complete.
-            g_GfxInternal->SetGameCameraMatrix(&Scene::SceneInstance->m_ActiveCamera->m_CameraMatrix);
+            if (Scene::SceneInstance->m_ActiveCamera)
+                g_GfxInternal->SetGameCameraMatrix(&Scene::SceneInstance->m_ActiveCamera->m_CameraMatrix);
         }
 
-        MoviePlayer::Instance->Render();
+        if (MoviePlayer::Instance)
+            MoviePlayer::Instance->Render();
     }
 
     for (uint32_t i = 30; i; i--)
@@ -660,6 +695,29 @@ void Scene::InstantiateAssetsToLists()
         m_ParticleSystemsList[i] |= 1;
 }
 
+void Scene::AddNodeToRenderLists(Node* node)
+{
+    if (!node)
+        return;
+
+    //  Particle systems are tagged with bit0 (used) and their own index in the scene list;
+    //  everything else contributes its aux quad-tree to the quad-tree list.
+    if (EntityType::IsParentOf(tParticleSystem, node))
+    {
+        int entry = (int)(intptr_t)node | 1;
+
+        if (node->m_Flags.m_Flags & 2)
+            entry |= 2;
+
+        m_ParticleSystemsList.push_back(entry);
+        ((ParticleSystem*)node)->m_IndexInSceneList = (int)m_ParticleSystemsList.size() - 1;
+        return;
+    }
+
+    if (node->m_QuadTree)
+        m_QuadTreesList.push_back(node->m_QuadTree);
+}
+
 void Scene::AddCollisionList(CollisionInfo* list)
 {
     m_CollisionListList.push_back(list);
@@ -819,10 +877,92 @@ void Scene::UpdateLoadedBlocks(int* args)
     UpdateLoadedBlocks_Impl(1, (Node*)args[0]);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Scene::UpdateLoadedBlocks_Impl(const int dummy, Node* callbackEntity)
 {
     g_StreamedSoundBuffers->WaitForSoftPause();
+
+#ifdef PLATFORM_LINUX
+    // Experimental: map-block records are not fully sized yet and Instantiate
+    // faults on them. Keep the default engine path unchanged until that is
+    // resolved; opt in with TOD_LOAD_BLOCKS=1 for debugging.
+    const char* loadBlocksOpt = std::getenv("TOD_LOAD_BLOCKS");
+    if (!loadBlocksOpt || loadBlocksOpt[0] != '1')
+        return;
+
+    // Without a script tick the desired state never changes; load the default
+    // working set once only. A second call would attempt a duplicate block
+    // allocation before the first block has been registered.
+    static bool workingSetLoaded = false;
+    if (workingSetLoaded)
+        return;
+    workingSetLoaded = true;
+
+    // No baked script tick exists yet to call LoadMap, so nothing is marked as
+    // desired. Pick a default working set from the authored folder entities:
+    // one Map (block 1) and one Submap (block 2), matching the editor default.
+    const auto hasBlockData = [](const Folder_* folder)
+    {
+        return folder->m_AssetBlockInfo &&
+               folder->m_AssetBlockInfo->m_AssetInfo_Shared.m_ResourceDataBufferSize != 0;
+    };
+
+    Folder_* mapFolder = nullptr;
+    Folder_* submapFolder = nullptr;
+    const auto collectFolders = [&](const auto& self, Node* node) -> void
+    {
+        for (; node; node = node->m_NextSibling)
+        {
+            Folder_* folder = dynamic_cast<Folder_*>(node);
+            if (folder)
+            {
+                const int blockId = folder->GetBlockId();
+                const char* name = node->m_Name ? node->m_Name : "";
+                if ((blockId == 1 || strncmp(name, "MAINMAP_", 8) == 0) && !mapFolder)
+                    mapFolder = folder;
+                else if ((blockId == 2 || strncmp(name, "SUBMAP01_", 9) == 0) && !submapFolder)
+                    submapFolder = folder;
+            }
+            self(self, node->m_FirstChild);
+        }
+    };
+    collectFolders(collectFolders, m_FirstChild);
+
+    auto select = [&](Folder_* folder, int index, int blockId)
+    {
+        if (!folder || m_LoadedBlocks[index])
+            return;
+        // The fragment does not carry block_id values in this build; assign
+        // the editor's default so LoadAssetBlock resolves the .main paths.
+        if (folder->GetBlockId() != blockId)
+            folder->SetBlockId(blockId);
+        m_LoadedBlocks[index] = folder;
+        field_1D0[index] = 1;
+    };
+    select(mapFolder, 0, 1);
+    select(submapFolder, 1, 2);
+
+    for (int index = 0; index < 2; ++index)
+    {
+        Folder_* folder = static_cast<Folder_*>(m_LoadedBlocks[index]);
+        if (!folder || hasBlockData(folder))
+            continue;
+
+        LogDump::LogA("BLOCK LOAD: (%d) %s\n", folder->GetBlockId(),
+                      folder->m_Name ? folder->m_Name : "<unnamed>");
+        folder->LoadAssetBlock();
+        g_AssetManager->_878030();
+        folder->LoadFragment();
+        g_AssetManager->MakeSpaceForAssetsList();
+    }
+
+    g_AssetManager->_878030();
+    g_AssetManager->InstantiateAssetsAndClearAssetsList();
+    g_AssetManager->MakeSpaceForAssetsList();
+    _896BA0();
+    InstantiateAssetsToLists();
+#endif
+    (void)dummy;
+    (void)callbackEntity;
 }
 
 void Scene::BuildFastFindNodeVector(int* args)
@@ -1101,7 +1241,9 @@ void Scene::Load(const char* sceneName)
                     continue;
                 }
 
-                delete frgm->FragmentData;
+                frgm->FragmentData->~FragmentInfo();
+                MemoryManager::ReleaseMemory(frgm->FragmentData, false);
+                frgm->FragmentData = nullptr;
             }
         }
     }
@@ -1172,20 +1314,18 @@ void Scene::EnumSceneCamerasAndUpdate()
     for (Node* n = m_FirstChild; n; n = n->m_NextSibling)
     {
         EntityType* scent = n->m_ScriptEntity;
-        if (!scent)
+        while (scent && scent != tCamera)
+            scent = scent->Parent;
+
+        // The reference only considers camera types and uses an empty name
+        // for nodes without a name property.
+        if (!scent || !n->m_Name)
             continue;
 
-        while (tCamera != scent)
-        {
-            scent = scent->Parent;
-            if (!scent)
-                break;
-        }
-
-        if (!m_EditorCamera && strcmp(n->m_Name, "editorcamera") == NULL)
+        if (!m_EditorCamera && strcmp(n->m_Name, "editorcamera") == 0)
             m_EditorCamera = (EditorCamera*)n;
 
-        if (!m_GameCamera && strcmp(n->m_Name, "gamecamera") == NULL)
+        if (!m_GameCamera && strcmp(n->m_Name, "gamecamera") == 0)
             m_GameCamera = (Camera*)n;
     }
 
@@ -1240,6 +1380,8 @@ void Scene::FreeRewindBuffer()
 
         delete m_RewindBuffer1;
         delete m_RewindBuffer2;
+        m_RewindBuffer1 = nullptr;
+        m_RewindBuffer2 = nullptr;
     }
 }
 

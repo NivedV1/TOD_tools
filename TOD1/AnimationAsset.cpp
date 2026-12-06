@@ -1,5 +1,65 @@
 #include "AnimationAsset.h"
+#include "AssetManager.h"
 #include "BuiltinType.h"
+
+#ifdef PLATFORM_LINUX
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+
+namespace
+{
+    size_t AnimationRecordEnd(const AnimationAsset* asset)
+    {
+        const auto* base = reinterpret_cast<const uint8_t*>(asset);
+        size_t end = sizeof(AnimationAsset);
+
+        const auto* path = asset->m_ResourcePath;
+        const uintptr_t pathAddress = reinterpret_cast<uintptr_t>(path);
+        const uintptr_t baseAddress = reinterpret_cast<uintptr_t>(base);
+        if (path && pathAddress >= baseAddress && pathAddress - baseAddress < kMaxAssetRecordOffset)
+            end = std::max(end, static_cast<size_t>(pathAddress - baseAddress) +
+                                     strnlen(path, kMaxAssetRecordOffset) + 1);
+
+        int32_t relative = 0;
+        uint32_t dataWords = 0;
+        std::memcpy(&relative, base + 0x5C, sizeof(relative));
+        std::memcpy(&dataWords, base + 0x60, sizeof(dataWords));
+        if (relative && relative != INT32_MIN && dataWords <= kMaxAssetRecordOffset / sizeof(uint32_t))
+        {
+            const int64_t target = 0x5Cll + relative;
+            const size_t dataBytes = static_cast<size_t>(dataWords) * sizeof(uint32_t);
+            if (target > 0 && target + dataBytes <= kMaxAssetRecordOffset)
+                end = std::max(end, static_cast<size_t>(target) + dataBytes);
+        }
+
+        // The compiled record also carries three lists ahead of the pivot data.
+        // Normally the pivot array ends at or past them, but some animations put
+        // List_1 data after the pivot array, so include every region in the extent.
+        const auto listExtent = [base](size_t ptrField, size_t sizeField, size_t elementSize) -> size_t
+        {
+            int32_t listRelative = 0;
+            uint32_t listCount = 0;
+            std::memcpy(&listRelative, base + ptrField, sizeof(listRelative));
+            std::memcpy(&listCount, base + sizeField, sizeof(listCount));
+            if (!listRelative || listRelative == INT32_MIN || !listCount ||
+                listCount > kMaxAssetRecordOffset / elementSize)
+                return 0;
+            const int64_t target = static_cast<int64_t>(ptrField) + listRelative;
+            const uint64_t listEnd = static_cast<uint64_t>(target) +
+                                     static_cast<uint64_t>(listCount) * elementSize;
+            if (target <= 0 || listEnd > kMaxAssetRecordOffset)
+                return 0;
+            return static_cast<size_t>(listEnd);
+        };
+        end = std::max(end, listExtent(0x2C, 0x30, 0x18)); // List_1: List1Data (6 dwords)
+        end = std::max(end, listExtent(0x3C, 0x40, 0x38)); // List_2: List2Data (14 dwords)
+        end = std::max(end, listExtent(0x4C, 0x50, 0x01)); // List_3: byte buffer
+
+        return end;
+    }
+}
+#endif
 
 AssetInstance* AnimationAsset::Instance;
 const char* const AnimationAsset::Bones[] =
@@ -23,7 +83,7 @@ AnimationAsset::AnimationAsset() : Asset(false)
 }
 
 #pragma message(TODO_IMPLEMENTATION)
-void AnimationAsset::GetPivotInformation_Impl(const uint32_t pivotIndex, const uint32_t startFrame, const uint32_t startNextFrame, const float_t frameDelta, Orientation& orientation) const
+void AnimationAsset::GetPivotInformation_Impl(const uint32_t pivotIndex, const uint32_t startFrame, const uint32_t startNextFrame, const float frameDelta, Orientation& orientation) const
 {
 }
 
@@ -35,6 +95,24 @@ AnimationAsset::~AnimationAsset()
 AssetInstance* AnimationAsset::GetInstancePtr() const
 {
     return Instance;
+}
+
+void AnimationAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)
+{
+#ifdef PLATFORM_LINUX
+    if (assetInfoPtr && assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::ZERO)
+    {
+        const size_t extent = AnimationRecordEnd(this);
+        const unsigned int alignment = AssetInstance::AssetAlignment[0]
+                                           ? AssetInstance::AssetAlignment[0]
+                                           : 16;
+        const size_t alignedExtent = (extent + alignment - 1) & ~(alignment - 1);
+        assetInfoPtr->InstanceDataSize = std::max(assetInfoPtr->InstanceDataSize,
+                                                  static_cast<int>(alignedExtent));
+    }
+#else
+    (void)assetInfoPtr;
+#endif
 }
 
 void AnimationAsset::DestroyResource()
@@ -102,12 +180,12 @@ void AnimationAsset::GetPivotPos(Vector4f& pos, const uint32_t pivotIndex, const
     pos.a = 0.f;
 }
 
-const float_t AnimationAsset::GetFOVForFrame(const float_t frame) const
+const float AnimationAsset::GetFOVForFrame(const float frame) const
 {
     if (!FOVList.size())
         return 0.f;
 
-    const uint32_t frameNumber = (int32_t)(((float_t)FramesTotal - 1.f) * frame);
+    const uint32_t frameNumber = (int32_t)(((float)FramesTotal - 1.f) * frame);
     if (frameNumber < FOVList.size())
         return FOVList[frameNumber];
 
@@ -117,7 +195,7 @@ const float_t AnimationAsset::GetFOVForFrame(const float_t frame) const
     return 0.f;
 }
 
-void AnimationAsset::GetPivotInformation(const uint32_t pivotIndex, const float_t playPos, Orientation& pivotOrientation, const bool looped, const uint32_t a5, const uint32_t a6) const
+void AnimationAsset::GetPivotInformation(const uint32_t pivotIndex, const float playPos, Orientation& pivotOrientation, const bool looped, const uint32_t a5, const uint32_t a6) const
 {
     uint32_t endFrame, endFrame_1;
     if ((field_5C[pivotIndex].field_4 & 0xFFFFFF) != 0)
@@ -133,9 +211,9 @@ void AnimationAsset::GetPivotInformation(const uint32_t pivotIndex, const float_
     if (endFrame <= endFrame_1)
         endFrame = endFrame_1;
 
-    const float_t startFramePos = ((float_t)endFrame - 1.f) * playPos;
+    const float startFramePos = ((float)endFrame - 1.f) * playPos;
     const uint32_t startFramePosInt = (uint32_t)startFramePos;
-    float_t frameDelta = 0.f;
+    float frameDelta = 0.f;
 
     if ((a6 & (a5 != startFramePosInt)) != 0)
         frameDelta = startFramePos - startFramePosInt;

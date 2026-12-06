@@ -1,4 +1,5 @@
 #include "CollisionProbe.h"
+#include <algorithm>
 #include "EntityType.h"
 #include "BuiltinType.h"
 #include "NumberType.h"

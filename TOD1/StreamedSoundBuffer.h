@@ -25,9 +25,9 @@ public:
     uint32_t            TotalChunks;
     uint32_t            SampledDataSize;
     float               DopplerFactor;
-    float_t             BytesPerSec;
+    float             BytesPerSec;
     int                 field_1C;   //  NOTE: flags for soundbuffer?
-    float_t             field_20;
+    float             field_20;
     uint8_t            *SampledData;
     std::map<int, int>  field_28;
     int                 field_34;
@@ -111,14 +111,14 @@ protected:
     HANDLE      field_B0;
     HANDLE      m_StreamThread;
     uint32_t    CurrentAudioPosition;
-    float_t     field_BC;
-    float_t     Frequency;
+    float     field_BC;
+    float     Frequency;
     uint32_t    Pan;
     Vector4f    Position;
-    float_t     MaxDistance;
-    float_t     MinDistance;
-    float_t     RollOff;
-    float_t     Volume;
+    float     MaxDistance;
+    float     MinDistance;
+    float     RollOff;
+    float     Volume;
     uint32_t    field_E8;
     uint32_t    field_EC;
 
@@ -154,25 +154,25 @@ public:
     virtual bool        IsPaused(const uint32_t streamIndex) const; //  @443470
     virtual bool        IsCreated() const;  //  @443150
     virtual uint8_t*    GetBufferDataPtr(); //  @443480
-    virtual void        SetVolume(const uint32_t streamIndex, const float_t volume);    //  @443490
-    virtual float_t     GetVolume(const uint32_t streamIndex) const; //  @4434E0
-    virtual void        SetFrequency(const uint32_t streamIndex, const float_t frequency); //  @4434F0
-    virtual float_t     GetFrequency(const uint32_t streamIndex) const;    //  @443560
-    virtual void        SetPan(const uint32_t streamIndex, const float_t pan);   //  @4435C0
+    virtual void        SetVolume(const uint32_t streamIndex, const float volume);    //  @443490
+    virtual float     GetVolume(const uint32_t streamIndex) const; //  @4434E0
+    virtual void        SetFrequency(const uint32_t streamIndex, const float frequency); //  @4434F0
+    virtual float     GetFrequency(const uint32_t streamIndex) const;    //  @443560
+    virtual void        SetPan(const uint32_t streamIndex, const float pan);   //  @4435C0
     virtual float       GetPan(const uint32_t streamIndex);    //  @443650
     virtual void        SetSoundPosition(const uint32_t streamIndex, const Vector4f& position); //  @4436C0
     virtual void        GetPosition(Vector4f& outPos, const uint32_t streamIndex) const;   //  @4438B0
     virtual void        _443990(int, int*);
     virtual Vector4f*   _4439E0(Vector4f*, int);
-    virtual void        SetMaxDistance(const uint32_t streamIndex, const float_t maxdistance); //  @443A80
-    virtual float_t     GetMaxDistance(const uint32_t streamIndex) const;    //  @443B00
-    virtual void        SetMinDistance(const uint32_t streamIndex, const float_t frequency);   //  @443B50
-    virtual float_t     GetMinDistance(const uint32_t streamIndex) const; //  @443BD0
-    virtual void        SetRollOff(const uint32_t streamIndex, const float_t rollOff);  //  @443C20
-    virtual float_t     GetRollOff(const uint32_t streamIndex) const;   //  @443C90
-    virtual void        SetDopplerFactor(const uint32_t streamIndex, const float_t factor);    //  @443CD0
-    virtual float_t     GetDopplerFactor(const uint32_t streamIndex) const; //  @443D30
-    virtual void        SetSoundProperties(const uint32_t streamIndex, const float_t minDistance, const float_t maxDistance, const float_t rollOff);   //  @443D40
+    virtual void        SetMaxDistance(const uint32_t streamIndex, const float maxdistance); //  @443A80
+    virtual float     GetMaxDistance(const uint32_t streamIndex) const;    //  @443B00
+    virtual void        SetMinDistance(const uint32_t streamIndex, const float frequency);   //  @443B50
+    virtual float     GetMinDistance(const uint32_t streamIndex) const; //  @443BD0
+    virtual void        SetRollOff(const uint32_t streamIndex, const float rollOff);  //  @443C20
+    virtual float     GetRollOff(const uint32_t streamIndex) const;   //  @443C90
+    virtual void        SetDopplerFactor(const uint32_t streamIndex, const float factor);    //  @443CD0
+    virtual float     GetDopplerFactor(const uint32_t streamIndex) const; //  @443D30
+    virtual void        SetSoundProperties(const uint32_t streamIndex, const float minDistance, const float maxDistance, const float rollOff);   //  @443D40
     virtual int         GetChannelsNumber() const;   //  @442810
     virtual void        DumpInfo();  //  @444C00
     virtual void        StopFirstChannelSound(); //  @443E00

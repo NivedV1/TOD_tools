@@ -17,6 +17,12 @@
 #include "IntegerType.h"
 #include "NumberType.h"
 #include "VectorType.h"
+#ifdef PLATFORM_LINUX
+#include "GfxInternal_OGL.h"
+#define TOD_GFX g_GfxInternal_OGL
+#else
+#define TOD_GFX g_GfxInternal_Dx9
+#endif
 #include "Scene.h"
 #include "TruthType.h"
 #include "ScriptThread.h"
@@ -345,9 +351,17 @@ void BuiltinType::GetDefaultSpeaksVolumeVar(float* arg)
     *arg = 1.0f;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void BuiltinType::SetVolModifierOnGroup(int* arg)
 {
+    //  arg[0] = group index, arg[1] = new target volume (float bits). Preserve the current group
+    //  target in VolumeModifiersList, set the new target, and reset GroupVolume to fade in.
+    const int group = arg[0];
+    if ((unsigned int)group < SoundSlot::VolumeGroupsList.size())
+    {
+        SoundSlot::VolumeModifiersList[group] = SoundSlot::VolumeGroupsList[group];
+        SoundSlot::VolumeGroupsList[group] = reinterpret_cast<float&>(arg[1]);
+        SoundSlot::GroupVolume[group] = 0.0f;
+    }
 }
 
 void BuiltinType::CutsceneDisableAware(int* arg)
@@ -490,7 +504,7 @@ void BuiltinType::StartCleanupDashboard(int* arg)
 
 void BuiltinType::SetScreenResolution(int* arg)
 {
-    g_GfxInternal_Dx9->SetScreenResolution(*arg, arg[1]);
+    TOD_GFX->SetScreenResolution(*arg, arg[1]);
     g_AssetManager->DestroySceneNodesFrameBuffers(0);
 }
 

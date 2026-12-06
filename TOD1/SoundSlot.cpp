@@ -1,4 +1,5 @@
 #include "SoundSlot.h"
+#include <algorithm>
 #include "StringType.h"
 #include "NumberType.h"
 #include "TruthType.h"

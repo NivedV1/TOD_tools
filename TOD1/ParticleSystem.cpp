@@ -73,10 +73,10 @@ void ParticleSystem::SpawnWithEmitter()
         DirectX::XMMATRIX nodeMat;
 
         GetWorldMatrix(nodeMat);
-        VirtualHud::VirtualHudInstance.LimitCoordsToScreen(screenCoords, *(Vector4f*)&nodeMat.r[3].m128_f32);
+        VirtualHud::VirtualHudInstance.LimitCoordsToScreen(screenCoords, *(Vector4f*)&XMMatrixComp(nodeMat, 3, 0));
 
-        *(Vector4f*)&mat.r[3].m128_f32 = screenCoords;
-        *(Vector4f*)&mat.r[2].m128_f32 = *(Vector4f*)&nodeMat.r[3].m128_f32;
+        *(Vector4f*)&XMMatrixComp(mat, 3, 0) = screenCoords;
+        *(Vector4f*)&XMMatrixComp(mat, 2, 0) = *(Vector4f*)&XMMatrixComp(nodeMat, 3, 0);
     }
     else
     {
@@ -85,7 +85,7 @@ void ParticleSystem::SpawnWithEmitter()
 
     Orientation orient;
     GetOrient(orient);
-    m_Properties.SpawnParticle(camera->m_NodePosition, *(Vector4f*)&mat.r[3].m128_f32[0], orient);
+    m_Properties.SpawnParticle(camera->m_NodePosition, *(Vector4f*)&XMMatrixComp(mat, 3, 0), orient);
 }
 
 const float ParticleSystem::GetEmitterFadeThreshold() const
@@ -205,15 +205,52 @@ void ParticleSystem::SetSep3(const bool)
 {
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-const float ParticleSystem::GetParticleGravity() const
+namespace
 {
-    return 0.f;
+    //  12-bit signed MINI-FLOAT decoder. The original inlines this identical sequence into every
+    //  accessor that uses it; one shared helper is semantically identical. Sign bit 0x10, 7-bit
+    //  mantissa 0xfe0 with an implicit 0x1000, shifted left by (exp - 1). Inverse of the packer
+    //  below (native FUN_008e5760).
+    float Pfx_MiniFloat(unsigned packed, const float scale)
+    {
+        const unsigned e = packed & 0xf;
+        const unsigned sh = (e == 0) ? 0 : (e - 1);
+        int v = (int)(((0u - (unsigned)(e != 0)) & 0x1000u) | (packed & 0xfe0u)) << (sh & 0x1f);
+        if (packed & 0x10)
+            v = -v;
+        return (float)v * scale;
+    }
+
+    //  12-bit signed compander. Encodes the MAGNITUDE into mantissa+exponent and carries the sign
+    //  separately in bit 0x10, so it round-trips with Pfx_MiniFloat (which negates after shifting).
+    unsigned Pfx_Pack12s(const float scaled)
+    {
+        const int i = (int)fabsf(scaled);
+        unsigned e = 0;
+        for (int t = i; 0x1fff < t; t >>= 1)
+            e++;
+        const unsigned m = (unsigned)((1 << (e + 4)) + i) >> e;
+        if (0xfff < m)
+            e++;
+        return (scaled < 0.f) ? ((m & 0xfe0) | 0x10 | e) : ((m & 0xfe0) | e);
+    }
+
+    //  ParticleGravity mini-float scale (DAT_009d26e4).
+    const float kPfx_MF_Gravity = 7.47980e-07f;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+const float ParticleSystem::GetParticleGravity() const
+{
+    return Pfx_MiniFloat(*(const unsigned*)((const unsigned char*)&m_Properties + 0x04) >> 0x14, kPfx_MF_Gravity);
+}
+
 void ParticleSystem::SetParticleGravity(const float gravity)
 {
+    //  Bits 20..31 of the dword at m_Properties+0x04, clamped to [-100, 100].
+    const float clamped = gravity < -100.f ? -100.f : (gravity > 100.f ? 100.f : gravity);
+    const unsigned packed = Pfx_Pack12s(clamped * 1336934.4f);
+    unsigned* d = (unsigned*)((unsigned char*)&m_Properties + 0x04);
+    *d = (*d & ~(0xfffu << 20)) | ((packed & 0xfffu) << 20);
 }
 
 void ParticleSystem::TriggerWithPosition(int* args)

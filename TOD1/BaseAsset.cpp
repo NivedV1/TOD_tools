@@ -17,7 +17,8 @@ AssetLoader::~AssetLoader()
     if (m_AssetPtr)
         g_AssetManager->DecreaseResourceReferenceCount(m_AssetPtr);
 
-    delete m_Empty;
+    if (m_Empty && m_Empty != (int*)1)
+        delete m_Empty;
 }
 
 AssetLoader& AssetLoader::operator=(const AssetLoader& rhs)
@@ -61,7 +62,9 @@ Asset::~Asset()
 {
     MESSAGE_CLASS_DESTROYED(Asset);
 
-    if (m_GlobalResourceId > 0)
+    if (g_AssetManager && m_GlobalResourceId >= 0 &&
+        static_cast<size_t>(m_GlobalResourceId) < g_AssetManager->m_ResourcesInstancesList.size() &&
+        g_AssetManager->m_ResourcesInstancesList[m_GlobalResourceId] == this)
         g_AssetManager->m_ResourcesInstancesList[m_GlobalResourceId] = nullptr;
 
     --TotalResourcesCreated;
@@ -197,7 +200,12 @@ void Asset::Instantiate(CompiledAssetInfo* assetBuffer, Asset* assetPtr)
     if (assetBuffer->AssetType == CompiledAssetInfo::tAssetType::THREE)
         *(uint32_t*)assetPtr = (uint32_t)AssetInstance::Assets[*(uint32_t*)assetPtr]->m_ResourceTypeMethods;
 
-    assetBuffer->ParseAssetData((const uint8_t**)((uint32_t*)assetPtr + 4), 0, 0, -1);
+    // The compiled asset's resource-name relative offset is the second DWORD
+    // in its record (record + 4). Pass the in-record pointer field itself:
+    // OffsetToPtr uses the address of that field as the relative-offset base.
+    auto* resourcePathField = reinterpret_cast<const uint8_t**>(
+        reinterpret_cast<uint8_t*>(assetPtr) + sizeof(uint32_t));
+    assetBuffer->ParseAssetData(resourcePathField, 0, 0, -1);
 
     if (assetBuffer->AssetType == CompiledAssetInfo::tAssetType::THREE)
         assetPtr->m_GlobalResourceId = g_AssetManager->AddAssetReference(assetPtr);
@@ -344,5 +352,6 @@ void AssetLoader::LoadAssetByName(const char* const name)
     if (!m_AssetPtr)
         m_AssetPtr = g_AssetManager->LoadNativeResource(respath.m_Str);
 
-    g_AssetManager->IncreaseResourceReferenceCount(m_AssetPtr);
+    if (m_AssetPtr)
+        g_AssetManager->IncreaseResourceReferenceCount(m_AssetPtr);
 }

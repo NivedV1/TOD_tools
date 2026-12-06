@@ -1,6 +1,30 @@
 #pragma once
 #include "directxmath/include/DirectXMath.h"
 
+// GCC/Clang represent DirectX::XMVECTOR as a plain __m128, which has no
+// m128_f32 member. The decompiled sources index vectors and matrices through
+// that MSVC-only member, so these helpers provide equivalent element access
+// (they also compile with MSVC).
+inline float& XMVectorComp(DirectX::XMVECTOR& vector, int index)
+{
+    return reinterpret_cast<float*>(&vector)[index];
+}
+
+inline const float& XMVectorComp(const DirectX::XMVECTOR& vector, int index)
+{
+    return reinterpret_cast<const float*>(&vector)[index];
+}
+
+inline float& XMMatrixComp(DirectX::XMMATRIX& matrix, int row, int column)
+{
+    return reinterpret_cast<float*>(&matrix)[row * 4 + column];
+}
+
+inline const float& XMMatrixComp(const DirectX::XMMATRIX& matrix, int row, int column)
+{
+    return reinterpret_cast<const float*>(&matrix)[row * 4 + column];
+}
+
 template <typename T>
 struct Vector2 {
     T x;
@@ -154,7 +178,7 @@ struct Vector4 {
         return Vector4<T>(rhs.x - x, rhs.y - y, rhs.z - z, rhs.a - a);
     }
 
-    Vector4<T> operator*(const float_t scalar) const
+    Vector4<T> operator*(const float scalar) const
     {
         return Vector4<T>(x * scalar, y * scalar, z * scalar, a * scalar);
     }
@@ -242,10 +266,16 @@ struct Quaternion {
 
     Quaternion(const DirectX::XMVECTOR& rhs)
     {
+#ifdef PLATFORM_LINUX
+        // GCC's XMVECTOR is __m128 (no MSVC m128_f32 union member).
+        const float* v = reinterpret_cast<const float*>(&rhs);
+        w = v[0]; x = v[1]; y = v[2]; z = v[3];
+#else
         w = rhs.m128_f32[0];
         x = rhs.m128_f32[1];
         y = rhs.m128_f32[2];
         z = rhs.m128_f32[3];
+#endif
     }
 
     inline Quaternion<T>& Inverse()
@@ -253,8 +283,8 @@ struct Quaternion {
         x = (T)0 - x;
         y = (T)0 - y;
         z = (T)0 - z;
-        a = (T)0 - a;
-        return Quaternion<T>(x, y, z, a);
+        w = (T)0 - w;
+        return Quaternion<T>(x, y, z, w);
     }
 
     static inline Quaternion<T> Inverse(const Quaternion<T>& vec)

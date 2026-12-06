@@ -242,7 +242,7 @@ void TextBox::ParseFormatting(char* key, float* linescale, int* colorindex, eHor
                 return;
             }
 
-            const float_t scaleActual = (float_t)scaling * 0.01f;
+            const float scaleActual = (float)scaling * 0.01f;
             *linescale = scaleActual;
 
             if (scaleActual > 4.f)
