@@ -1121,8 +1121,11 @@ Vector2<int>& ConfigVariables::GetParamValueVector2i(Vector2<int>& outvec, const
     int* vecint = (int*)&outvec;
     int* const vecend = vecint + 2;
 
+    //  strtok_s expects a NUL-terminated delimiter string; passing the address of the
+    //  single char made tokenization depend on the adjacent stack byte.
+    const char delimiters[2] = { delimiter, '\0' };
     char* context = nullptr;
-    while (delimpos = strtok_s(delimpos ? NULL : varval, (char*)&delimiter, &context))
+    while (delimpos = strtok_s(delimpos ? NULL : varval, (char*)delimiters, &context))
     {
         if (vecint == vecend)
             break;
@@ -1142,8 +1145,11 @@ Vector2<unsigned int>& ConfigVariables::GetParamValueVector2i(Vector2<unsigned i
     int* vecint = (int*)&outvec;
     int* const vecend = vecint + 2;
 
+    //  strtok_s expects a NUL-terminated delimiter string; passing the address of the
+    //  single char made tokenization depend on the adjacent stack byte.
+    const char delimiters[2] = { delimiter, '\0' };
     char* context = nullptr;
-    while (delimpos = strtok_s(delimpos ? NULL : varval, (char*)&delimiter, &context))
+    while (delimpos = strtok_s(delimpos ? NULL : varval, (char*)delimiters, &context))
     {
         if (vecint == vecend)
             break;
@@ -1163,8 +1169,11 @@ Vector2<float>& ConfigVariables::GetParamValueVector2f(Vector2<float>& outvec, c
     float* vecfl = (float*)&outvec;
     float* const vecend = vecfl + 2;
 
+    //  strtok_s expects a NUL-terminated delimiter string; passing the address of the
+    //  single char made tokenization depend on the adjacent stack byte.
+    const char delimiters[2] = { delimiter, '\0' };
     char* context = nullptr;
-    while (delimpos = strtok_s(delimpos ? NULL : varval, (char*)&delimiter, &context))
+    while (delimpos = strtok_s(delimpos ? NULL : varval, (char*)delimiters, &context))
     {
         if (vecfl == vecend)
             break;
@@ -1184,8 +1193,11 @@ Vector3<float>& ConfigVariables::GetParamValueVector3(Vector3<float>& outvec, co
     float* vecfl = (float*)&outvec;
     float* const vecend = vecfl + 3;
 
+    //  strtok_s expects a NUL-terminated delimiter string; passing the address of the
+    //  single char made tokenization depend on the adjacent stack byte.
+    const char delimiters[2] = { delimiter, '\0' };
     char* context = nullptr;
-    while (delimpos = strtok_s(delimpos ? NULL : varval, (char*)&delimiter, &context))
+    while (delimpos = strtok_s(delimpos ? NULL : varval, (char*)delimiters, &context))
     {
         if (vecfl == vecend)
             break;
@@ -1205,8 +1217,11 @@ Vector4f& ConfigVariables::GetParamValueVector4(Vector4f& outvec, const char* co
     float* vecfl = (float*)&outvec;
     float* const vecend = vecfl + 4;
 
+    //  strtok_s expects a NUL-terminated delimiter string; passing the address of the
+    //  single char made tokenization depend on the adjacent stack byte.
+    const char delimiters[2] = { delimiter, '\0' };
     char* context = nullptr;
-    while (delimpos = strtok_s(delimpos ? NULL : varval, (char*)&delimiter, &context))
+    while (delimpos = strtok_s(delimpos ? NULL : varval, (char*)delimiters, &context))
     {
         if (vecfl == vecend)
             break;

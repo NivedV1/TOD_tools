@@ -3,6 +3,7 @@
 #include "DataType.h"
 #include "KapowEngineClass.h"
 #include "Math.h"
+#include "ZipArch.h"
 #include "StackBasedSubAllocator.h"
 #include "SystemSubAllocator.h"
 
@@ -68,6 +69,17 @@ int main()
     check(Math::PanFromLinearAmplitude(0.5f) == -6, "PanFromLinearAmplitude(0.5) == -6");
     check(Math::PanFromLinearAmplitude(0.f) == std::numeric_limits<int32_t>::min(),
           "PanFromLinearAmplitude(0) == INT32_MIN");
+
+    // REA ev_77660841...: typed EOCD parsing preserves the little-endian fields.
+    unsigned char eocdBytes[20] = {};
+    eocdBytes[0] = 0x50; eocdBytes[1] = 0x4B; eocdBytes[2] = 0x05; eocdBytes[3] = 0x06;
+    eocdBytes[10] = 0x07; eocdBytes[11] = 0x00;
+    eocdBytes[12] = 0x34; eocdBytes[13] = 0x12;
+    eocdBytes[16] = 0x78; eocdBytes[17] = 0x56; eocdBytes[18] = 0x34; eocdBytes[19] = 0x12;
+    const ZipEndOfCentralDirectory eocd = ZipEndOfCentralDirectory::Parse(eocdBytes);
+    check(eocd.Signature == 0x06054B50u && eocd.FilesInArchive == 7 &&
+          eocd.CentralDirectorySize == 0x1234u && eocd.CentralDirectoryStartOffset == 0x12345678u,
+          "ZipEndOfCentralDirectory::Parse");
 
     // Config vector getters used to write one component per token with no limit;
     // six tokens into a Vector4f overflowed the destination. Verify the cap with a canary.
