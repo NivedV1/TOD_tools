@@ -5,7 +5,7 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("Pathtype", "Node", false, false);
 		
-		//	TODO: add members and methods to Pathtype.
+		inst->AddMember(0x11a5, const_cast<char*>("0"), 0); // PathType:integer
 		
 		inst->CalculateSize();
 		

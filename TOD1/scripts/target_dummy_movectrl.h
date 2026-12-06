@@ -5,7 +5,7 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("target_dummy_movectrl", "Node", false, false);
 		
-		//	TODO: add members and methods to target_dummy_movectrl.
+		inst->AddMember(0x696, const_cast<char*>("0"), 0); // MoveState:integer
 		
 		inst->CalculateSize();
 		

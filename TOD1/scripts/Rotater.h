@@ -5,8 +5,6 @@ public:
 	{
 		static Scriptbaked* inst = new Scriptbaked("Rotater", "Node", false, false);
 		
-		//	TODO: add members and methods to Rotater.
-		
 		inst->CalculateSize();
 		
 		return inst;
