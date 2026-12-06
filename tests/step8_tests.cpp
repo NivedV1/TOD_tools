@@ -68,6 +68,16 @@ int main()
     check(Math::PanFromLinearAmplitude(0.f) == std::numeric_limits<int32_t>::min(),
           "PanFromLinearAmplitude(0) == INT32_MIN");
 
+    // REA ev_afde0301...: mesh bounds center/radius/half-extents from min/max.
+    const float meshMin[3] = {0.f, 0.f, 0.f};
+    const float meshMax[3] = {2.f, 4.f, 4.f};
+    const Math::MeshBounds meshBounds = Math::FinalizeMeshBounds(meshMin, meshMax);
+    check(close(meshBounds.center[0], 1.f) && close(meshBounds.center[1], 2.f) &&
+          close(meshBounds.center[2], 2.f), "FinalizeMeshBounds center");
+    check(close(meshBounds.radius, 3.f), "FinalizeMeshBounds radius");
+    check(close(meshBounds.extent[0], -1.f) && close(meshBounds.extent[1], -2.f) &&
+          close(meshBounds.extent[2], -2.f), "FinalizeMeshBounds extents");
+
     // REA ev_df719c66...: CopyValue is dword-wise and overlap-aware, signedness-agnostic.
     uint32_t copySrc[4] = {0x11223344u, 0x55667788u, 0x99AABBCCu, 0xDDEEFF00u};
     uint32_t copyDst[4] = {};

@@ -2646,10 +2646,11 @@ produced with REA against the unpacked `TOD.exe` (SHA-256 `d0335df0…`).
 | `TOD1/GfxInternal.cpp` | `_41F8F0` stub marker | @0x41F8F0 | `ev_5eb5a341…` — existing swap body matches native. |
 | `TOD1/BuiltinType.cpp` | `GetSoundRenderer` stub | @0x485040 | `ev_09be17e2…` — native thunk targets an error stub. |
 | `TOD1/ScriptDatabase.cpp` | `AddProperty` signedness TODO | @0x4893C0 | `ev_df719c66…` — byte-wise copy is signedness-agnostic. |
+| `TOD1/MeshBuffer.cpp` | `FillFromMesh` max-coords TODO | @0x461090 | `ev_afde0301…` — center/radius/half-extents from vertex min/max, via tested `Math::FinalizeMeshBounds`. |
 | `TOD1/File.cpp` | `OpenZip` slot field TODO | @0x419100 | `ev_77660841…` — native slot byte has no `std::map` equivalent. |
 | `TOD1/stdafx.h` | `hook()` short-jump TODO | — | Implemented `EB rel8` patching with a range check. |
 
-Regression tests: `tests/step8_tests.cpp` (`step8_tests` CMake target), 15 assertions,
+Regression tests: `tests/step8_tests.cpp` (`step8_tests` CMake target), 18 assertions,
 all passing.
 
 ## Resolved in this session (2026-12-05)

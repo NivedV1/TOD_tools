@@ -19,7 +19,7 @@ When compiling using 'Release EXE' or 'Debug EXE' you get 'TOD1.exe' file that's
 ## Progress
 
 A complete inventory of decompilation TODO markers lives in [PROGRESS.md](PROGRESS.md).
-As of this snapshot there are **753 TODO occurrences in `TOD1/`** (the count drifts as
+As of this snapshot there are **752 TODO occurrences in `TOD1/`** (the count drifts as
 functions are recovered; re-run the script at the end of `PROGRESS.md` to refresh it).
 
 ### Native Linux port
@@ -46,6 +46,8 @@ REA evidence ID in the source:
   corrected float assembly (`ev_ce7d4eea...` @ `0x8628C0`).
 - `Math::RoundWeird` — reinterpreted IEEE-754 bits instead of casting the value;
   it is a fast natural-log approximation (`ev_c388e9c6...` @ `0x465DA0`).
+- `MeshBuffer::FillFromMesh` — the "fill max coords" TODO is now implemented via a
+  testable `Math::FinalizeMeshBounds` helper (`ev_afde0301...` @ `0x461090`).
 - `DataType::CopyValue` — fixed a byte/dword mismatch that copied only a quarter of
   the requested data; now copies `size` DWORDs with overlap-safe direction
   (`ev_df719c66...` @ `0x4893C0`).
@@ -59,7 +61,7 @@ REA evidence ID in the source:
   the `hook()` short-jump path — stale markers resolved or implemented.
 
 Regression tests live in `tests/step8_tests.cpp` and build with the `step8_tests`
-CMake target; all 15 assertions currently pass.
+CMake target; all 18 assertions currently pass.
 
 # Q/A
 
