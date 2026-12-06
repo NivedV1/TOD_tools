@@ -1,6 +1,26 @@
 #include "AssetBlockReader.h"
 #include <stdlib.h>
 #include <cassert>
+#include <cstring>
+
+static void CreateOutputDirectories(const char* path)
+{
+    char dir[512] = {};
+
+    for (const char* p = path; *p; ++p)
+    {
+        if (*p != '/' && *p != '\\')
+            continue;
+
+        const size_t len = p - path;
+        if (!len || len >= sizeof(dir))
+            continue;
+
+        std::memcpy(dir, path, len);
+        dir[len] = '\0';
+        _mkdir(dir);
+    }
+}
 
 const unsigned int AssetBlockReader::CompiledTextureAsset::DDS_HEADER::magick = 0x20534444;
 int AssetBlockReader::CompiledTextAsset::Dictionary::Offset;
@@ -339,8 +359,8 @@ void AssetBlockReader::CompiledTextureAsset::DumpData(const AssetBlockReader* re
     char* assetname = strrchr(Name, '.');
     strcat(assetname, ".dds");
     char* assetfilename = strrchr(Name, '/') + 1;
+    CreateOutputDirectories(Name);
     errno_t err = fopen_s(&f, assetfilename, "wb");
-    //  TODO: generate missing folders or give choice to user.
     if (!f)
     {
         printf("Failed to create texture file '%s'! fopen returned error %d\n", assetfilename, err);
@@ -534,8 +554,8 @@ void AssetBlockReader::CompiledFontAsset::DumpData(const AssetBlockReader* reade
     char* assetname = strrchr(Name, '.');
     strcat(assetname, ".dds");
     char* assetfilename = strrchr(Name, '/') + 1;
+    CreateOutputDirectories(Name);
     errno_t err = fopen_s(&f, assetfilename, "wb");
-    //  TODO: generate missing folders or give choice to user.
     if (!f)
     {
         printf("Failed to create font texture file '%s'! fopen returned error %d\n", assetfilename, err);
@@ -705,8 +725,8 @@ void AssetBlockReader::CompiledSoundAsset::DumpData(const AssetBlockReader* read
     FILE* f = nullptr;
 
     std::string assetFileName(strrchr(m_StreamBuffer->SoundName->m_String, '/') + 1);
+    CreateOutputDirectories(m_StreamBuffer->SoundName->m_String);
     errno_t err = fopen_s(&f, assetFileName.c_str(), "wb");
-    //  TODO: generate missing folders or give choice to user.
     if (!f)
     {
         printf("Failed to create sound file '%s'! fopen returned error %d\n", assetFileName.c_str(), err);

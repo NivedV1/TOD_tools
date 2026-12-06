@@ -116,7 +116,7 @@ public:
     static float    GetDefaultSpeaksVolume(); // @43CE10
 
     inline void     SetDefaultVolumeLevels(); // @43CE20
-    void      InitDieselPower(); // @43CE90
+    void      InitDieselPower(char channels, int sampleRate); // @43CE90
     void      GetMaxDistance(Vector4f& outVec) const; // @43CFD0
     HRESULT      CreateSoundBuffer(DSBUFFERDESC* bufferDesc); // @43D060
     void      SetPrimarySoundFormat(int channels, int sampleRate, int bits); // @43D0D0

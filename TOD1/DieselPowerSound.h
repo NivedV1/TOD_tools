@@ -72,12 +72,12 @@ public:
     virtual void stub13() {};
     virtual void stub14() {};
     virtual void SetFrequency(const float frequency) {};
-    virtual int* stub16(DWORD, signed int, LPWAVEFORMATEX*) { return nullptr; };
+    virtual int* stub16(DWORD, signed int, LPWAVEFORMATEX) { return nullptr; };
     virtual void SetPan(const float pan) {};
     virtual void stub18() {};
     virtual void stub19() {};
     virtual const float GetFrequency() const { return 0.f; };
-    virtual const float GetVolume() { return 0.f; };
+    virtual const int* stub21(DWORD, LPWAVEFORMATEX) { return nullptr; };
     virtual const float GetPan() { return 0.f; };
     virtual int* stub23() { return nullptr; };
     virtual int* stub24() { return nullptr; };
