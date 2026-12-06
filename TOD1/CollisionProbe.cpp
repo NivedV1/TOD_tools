@@ -352,9 +352,30 @@ void CollisionProbe::Reset(int* args)
     Reset_Impl();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void CollisionProbe::Reset_Impl()
 {
+    //  @8B61D0: reset cached results and the probe's line/sphere query parameters.
+    m_UserMask = -1;
+    m_CollisionMask = -1;
+    m_DynamicMask = 0;
+    m_Radius = 0.f;
+    m_Angle = -1.f;
+    m_LineMode = 0;
+    m_LineThickness = 0.f;
+    m_LineWidth = 0.f;
+    m_LineHeight = 0.f;
+    m_SurfaceID = -1;
+    m_MaterialID = -1;
+    field_AC = 0;
+    m_ClosestNode = nullptr;
+    m_ClosestCollisionVolume = NULL;
+    m_RealNode = nullptr;
+    m_HintNode = nullptr;
+    m_OptimisticMode = false;
+    m_IgnoredNodes.clear();
+
+    //  @8B61D0 also invalidates native-only scene collision caches; the port has no equivalent.
+    ClearCache_Impl();
 }
 
 void CollisionProbe::ClearCache(int* args)
