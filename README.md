@@ -16,6 +16,44 @@ There are 3 'subprojects' you can see:
 After compilation using 'Release DLL' or 'Debug DLL' you get 'dinput8.dll' file that can be put against game EXE without touching original game code - this makes possible to call original game functions inside your plugin or inside this DLL.
 When compiling using 'Release EXE' or 'Debug EXE' you get 'TOD1.exe' file that's intent is to replace actual game EXE and be used instead.
 
+## Progress
+
+A complete inventory of decompilation TODO markers lives in [PROGRESS.md](PROGRESS.md).
+As of this snapshot there are **757 TODO occurrences in `TOD1/`** (the count drifts as
+functions are recovered; re-run the script at the end of `PROGRESS.md` to refresh it).
+
+### Native Linux port
+
+The `linux-port` branch on the `NivedV1/TOD_tools` fork adds a native Linux platform
+layer (SDL2, OpenGL, POSIX filesystem, FFmpeg video/audio) and a CMake build:
+
+- M0 (tooling + source↔binary map) complete.
+- M1–M5 in progress: platform-neutral sources compile, `tod_native` initializes the
+  engine and plays the intro Bink FMV, assets parse natively, and scene geometry
+  submission works for `MockupBox` nodes.
+- M6 (full game loop playable) not started.
+
+Step-by-step status is tracked in the sibling `tod-recomp` dashboard's
+`LINUX_PORT_STEPS.md` (read-only from this repository).
+
+### Step 8 — REA-verified TODO fixes
+
+Small, testable TODOs are being worked through first. Each corrected function is
+validated against Ghidra pseudocode from the unpacked reference EXE and carries an
+REA evidence ID in the source:
+
+- `DataType::ParseFloatNumberString` — restored the consumed-character count and
+  corrected float assembly (`ev_ce7d4eea...` @ `0x8628C0`).
+- `Math::RoundWeird` — reinterpreted IEEE-754 bits instead of casting the value;
+  it is a fast natural-log approximation (`ev_c388e9c6...` @ `0x465DA0`).
+- `SystemSubAllocator::GetMemoryReserved` / `StackBasedSubAllocator::stub9` —
+  confirmed void/0-returning native bodies (`ev_a6b34bcc...`, `ev_de5e87a0...`).
+- `GfxInternal::_41F8F0`, `BuiltinType::GetSoundRenderer`, and the `hook()` short-jump
+  path — stale markers resolved or implemented.
+
+Regression tests live in `tests/step8_tests.cpp` and build with the `step8_tests`
+CMake target; all assertions currently pass.
+
 # Q/A
 
 * Is this project a cheat for the game of some sort?
