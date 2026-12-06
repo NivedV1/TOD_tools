@@ -1551,17 +1551,17 @@ void FileBuffer::OpenZip(const char* const zipName)
         FilesSemaphoreArray[slotId] = CreateSemaphore(NULL, 1, 1, nullptr);
         FileBufferImpl::ZipFilesArray[slotId]->Seek(FileBufferImpl::ZipFilesArray[slotId]->GetPosition() - 22);
 
-        unsigned char EndOfCentralDirectoryRecord[20] = {}; // TODO: maybe this can become actual struct from ZIP library.
+        unsigned char EndOfCentralDirectoryRecord[20] = {};
         bool   ValidZipFile = false;
 
         FileBufferImpl::ZipFilesArray[slotId]->Read(EndOfCentralDirectoryRecord, sizeof(EndOfCentralDirectoryRecord));
-        if (EndOfCentralDirectoryRecord[0] +
-            ((EndOfCentralDirectoryRecord[1] + ((EndOfCentralDirectoryRecord[2] + (EndOfCentralDirectoryRecord[3] << 8)) << 8)) << 8) == FILE_ZIP_MAGIC_HEADER)
+        const ZipEndOfCentralDirectory eocd = ZipEndOfCentralDirectory::Parse(EndOfCentralDirectoryRecord);
+        if (eocd.Signature == FILE_ZIP_MAGIC_HEADER)
             ValidZipFile = true;
 
-        unsigned int FilesInArchive = EndOfCentralDirectoryRecord[10] + (EndOfCentralDirectoryRecord[11] << 8);
-        unsigned int CentralDirectorySize = EndOfCentralDirectoryRecord[12] + ((EndOfCentralDirectoryRecord[13] + ((EndOfCentralDirectoryRecord[14] + (EndOfCentralDirectoryRecord[15] << 8)) << 8)) << 8);
-        unsigned int CentralDirectoryStartOffset = EndOfCentralDirectoryRecord[16] + ((EndOfCentralDirectoryRecord[17] + ((EndOfCentralDirectoryRecord[18] + (EndOfCentralDirectoryRecord[19] << 8)) << 8)) << 8);
+        const unsigned int FilesInArchive = eocd.FilesInArchive;
+        const unsigned int CentralDirectorySize = eocd.CentralDirectorySize;
+        const unsigned int CentralDirectoryStartOffset = eocd.CentralDirectoryStartOffset;
 
         FileBufferImpl::ZipFilesArray[slotId]->Seek(CentralDirectoryStartOffset);
 

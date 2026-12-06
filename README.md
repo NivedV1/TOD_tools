@@ -19,7 +19,7 @@ When compiling using 'Release EXE' or 'Debug EXE' you get 'TOD1.exe' file that's
 ## Progress
 
 A complete inventory of decompilation TODO markers lives in [PROGRESS.md](PROGRESS.md).
-As of this snapshot there are **747 TODO occurrences in `TOD1/`** (the count drifts as
+As of this snapshot there are **746 TODO occurrences in `TOD1/`** (the count drifts as
 functions are recovered; re-run the script at the end of `PROGRESS.md` to refresh it).
 
 ### Native Linux port
@@ -47,7 +47,10 @@ REA evidence ID in the source:
 - `Math::RoundWeird` — reinterpreted IEEE-754 bits instead of casting the value;
   it is a fast natural-log approximation (`ev_c388e9c6...` @ `0x465DA0`).
 - `ConfigVariables::GetParamValueVector*` — five bounds-check TODOs fixed: token
-  parsing now stops at the destination's component count (with a canary regression test).
+  parsing now stops at the destination's component count and uses a NUL-terminated
+  delimiter string (with a canary regression test).
+- `FileBuffer::OpenZip` — the EOCD byte-array TODO is now a typed, tested
+  `ZipEndOfCentralDirectory::Parse` helper (`ev_77660841...` @ `0x419100`).
 - `MeshBuffer::FillFromMesh` — the "fill max coords" TODO is now implemented via a
   testable `Math::FinalizeMeshBounds` helper (`ev_afde0301...` @ `0x461090`).
 - `DataType::CopyValue` — fixed a byte/dword mismatch that copied only a quarter of
@@ -63,7 +66,7 @@ REA evidence ID in the source:
   the `hook()` short-jump path — stale markers resolved or implemented.
 
 Regression tests live in `tests/step8_tests.cpp` and build with the `step8_tests`
-CMake target; all 20 assertions currently pass.
+CMake target; all 21 assertions currently pass.
 
 # Q/A
 
