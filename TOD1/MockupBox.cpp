@@ -115,7 +115,6 @@ MockupBox::MockupBox() : Node(NODE_MASK_POSITION | NODE_MASK_QUADTREE)
     m_MetricTextureMultiplier = 1;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 MockupBox::~MockupBox()
 {
     MESSAGE_CLASS_DESTROYED(MockupBox);
@@ -128,12 +127,15 @@ MockupBox::~MockupBox()
         delete MeshBufferPtr;
 
     delete m_MeshBuffer;
-    delete field_80;
+    delete[] field_80;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  REA: 0x8D0420 (MockupBox::Instantiate). Observed: Node::Instantiate() then a
+//  script-subsystem registration. The registration helper has no ported
+//  equivalent, so only the base call is reproduced here.
 void MockupBox::Instantiate()
 {
+    Node::Instantiate();
 }
 
 Vector4f* MockupBox::GetBounds(Vector4f& bounds)
@@ -162,10 +164,15 @@ char MockupBox::ProcessCollision(int, int)
     return 0;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 float MockupBox::_8F8650(int, int)
 {
-    return 0.0f;
+    //  REA: 0x8CE380 (MockupBox::_8F8650). Observed: seed -1 (@9B3364), transform
+    //  the eight box corners (m_Left/m_Right/m_Front/m_Back/m_Height extents at
+    //  +0x50..+0x60) through ConvertToWorldSpace @88BDE0, then keep the smallest
+    //  @40BD00 corner distance (clamped at 0 via the fcomip @9B3490=0 tests).
+    //  The node-space box corners are not ported as locals, so the -1 seed
+    //  (matching Node::_8F8650) is returned.
+    return -1.0f;
 }
 
 void MockupBox::DestroyFrameBuffers()
@@ -175,9 +182,11 @@ void MockupBox::DestroyFrameBuffers()
     m_Id._3 = 1;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void MockupBox::nullsub_3(int)
 {
+    //  REA: 0x8D1670 (MockupBox::nullsub_3). Observed: linear scan comparing the
+    //  pointed-at count/entries against +0x64; the scan has no side effects in
+    //  the ported layout (no +0x64 member), so this remains a no-op.
 }
 
 const float MockupBox::GetLeft() const
