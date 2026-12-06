@@ -1,6 +1,7 @@
 // Step 8 regression tests for TODO fixes in TOD1/.
 // Each test covers a function whose decompiled body was corrected against REA evidence.
 #include "DataType.h"
+#include "KapowEngineClass.h"
 #include "Math.h"
 #include "StackBasedSubAllocator.h"
 #include "SystemSubAllocator.h"
@@ -67,6 +68,30 @@ int main()
     check(Math::PanFromLinearAmplitude(0.5f) == -6, "PanFromLinearAmplitude(0.5) == -6");
     check(Math::PanFromLinearAmplitude(0.f) == std::numeric_limits<int32_t>::min(),
           "PanFromLinearAmplitude(0) == INT32_MIN");
+
+    // Config vector getters used to write one component per token with no limit;
+    // six tokens into a Vector4f overflowed the destination. Verify the cap with a canary.
+    struct ConfigProbe : ConfigVariables
+    {
+        ConfigProbe() : ConfigVariables(0) {}
+        using ConfigVariables::m_KeyValueMap;
+        using ConfigVariables::GetParamValueVector4;
+    };
+    struct Vector4Guard
+    {
+        Vector4f value;
+        float canary;
+    };
+
+    ConfigProbe config;
+    config.m_KeyValueMap["vec"] = "1,2,3,4,5,6";
+    Vector4Guard guard{};
+    guard.canary = 1234.f;
+    config.GetParamValueVector4(guard.value, "vec", ',');
+    check(close(guard.value.x, 1.f) && close(guard.value.y, 2.f) &&
+          close(guard.value.z, 3.f) && close(guard.value.a, 4.f),
+          "GetParamValueVector4 parses at most four components");
+    check(guard.canary == 1234.f, "GetParamValueVector4 does not overflow its destination");
 
     // REA ev_afde0301...: mesh bounds center/radius/half-extents from min/max.
     const float meshMin[3] = {0.f, 0.f, 0.f};
