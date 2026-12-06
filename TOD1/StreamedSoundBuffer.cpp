@@ -3,6 +3,7 @@
 #include "StreamedSoundBuffers.h"
 #include "StreamedWAV.h"
 #include "BuiltinType.h"
+#include "Math.h"
 #include "Timer.h"
 #include "Scene.h"
 
@@ -212,7 +213,8 @@ void StreamedSoundBuffer::SetPan(const uint32_t streamIndex, const float pan)
     {
         if (!DieselPower3DStream)
         {
-            Pan = (uint32_t)(pan * 20.f);   //  TODO: __FYL2X__(pan, lg10(2)) * 20
+            //  REA ev_bb829087... (@4435C0): log10(pan) * 20 converted to an integer.
+            Pan = (uint32_t)Math::PanFromLinearAmplitude(pan);
             if (DieselPowerSoundBuffer)
                 DieselPowerSoundBuffer->SetPan(pan);
         }
@@ -221,7 +223,8 @@ void StreamedSoundBuffer::SetPan(const uint32_t streamIndex, const float pan)
     {
         if (!DirectSound3DBuffer)
         {
-            Pan = (uint32_t)(pan * 20.f);   //  TODO: __FYL2X__(pan, lg10(2)) * 20
+            //  REA ev_bb829087... (@4435C0): log10(pan) * 20 converted to an integer.
+            Pan = (uint32_t)Math::PanFromLinearAmplitude(pan);
             DirectSoundBuffer->SetPan(Pan);
         }
     }
