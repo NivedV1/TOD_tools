@@ -1,0 +1,62 @@
+// Step 8 regression tests for TODO fixes in TOD1/.
+// Each test covers a function whose decompiled body was corrected against REA evidence.
+#include "DataType.h"
+#include "Math.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+namespace
+{
+    int failures = 0;
+
+    void check(bool ok, const char* name)
+    {
+        std::printf("%s: %s\n", ok ? "PASS" : "FAIL", name);
+        if (!ok)
+            ++failures;
+    }
+
+    bool close(float a, float b, float eps = 1e-4f)
+    {
+        return std::fabs(a - b) <= eps;
+    }
+
+    // ParseFloatNumberString is protected in DataType; expose it for testing.
+    struct DataTypeProbe : DataType
+    {
+        DataTypeProbe() : DataType(TYPE_NOTHING, "step8_probe", 0) {}
+        using DataType::ParseFloatNumberString;
+        using DataType::ParseNumberString;
+    };
+}
+
+int main()
+{
+    DataTypeProbe probe;
+
+    float value = -99.f;
+    int consumed = probe.ParseFloatNumberString("12.34", &value);
+    check(consumed == 5 && close(value, 12.34f), "ParseFloatNumberString(\"12.34\")");
+
+    consumed = probe.ParseFloatNumberString("-0.5", &value);
+    check(consumed == 4 && close(value, -0.5f), "ParseFloatNumberString(\"-0.5\")");
+
+    consumed = probe.ParseFloatNumberString(".5", &value);
+    check(consumed == 2 && close(value, 0.5f), "ParseFloatNumberString(\".5\")");
+
+    consumed = probe.ParseFloatNumberString("42", &value);
+    check(consumed == 2 && close(value, 42.f), "ParseFloatNumberString(\"42\")");
+
+    consumed = probe.ParseFloatNumberString("+7.25", &value);
+    check(consumed == 5 && close(value, 7.25f), "ParseFloatNumberString(\"+7.25\")");
+
+    // Math::RoundWeird is a fast natural-log approximation (REA ev_c388e9c6...).
+    check(close((float)Math::RoundWeird(1.f), 0.f, 2e-3f), "RoundWeird(1) ~= 0");
+    check(close((float)Math::RoundWeird(2.f), std::log(2.f), 2e-3f), "RoundWeird(2) ~= ln(2)");
+    check(close((float)Math::RoundWeird(10.f), std::log(10.f), 5e-3f), "RoundWeird(10) ~= ln(10)");
+
+    std::printf("step8_tests: %d failure(s)\n", failures);
+    return failures ? 1 : 0;
+}

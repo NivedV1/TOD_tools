@@ -223,48 +223,47 @@ DataType* DataType::GetByIndex(const size_t index)
     return TypesList[index];
 }
 
+//  REA evidence: ev_ce7d4eea928e1f08795c2610167d8cc3bdda4a5c2dd85bc8f67878d1299608cd
+//  (@8628C0, observed). The native body returns the number of consumed characters and
+//  writes the parsed float through the second argument. The old decompiled body
+//  overwrote the character count with the parsed integer value, so callers received a
+//  bogus count for every input with a non-zero integer part.
 int DataType::ParseFloatNumberString(const char* const numberstr, float* const outval)
 {
+    const char* currchar = numberstr;
     bool negativenum = false;
-    int intpart = 0, fractpart = 0;
-    char* currchar = (char*)numberstr;
 
-    if (*numberstr == '-')
+    if (*currchar == '-')
     {
         negativenum = true;
-        currchar++;
+        ++currchar;
     }
-    else
-        if (*numberstr != '+')
-            negativenum = false;
-        else
-            currchar++;
-
-    int digitsread = ParseNumberString(currchar, &intpart);
-    if (digitsread)
+    else if (*currchar == '+')
     {
-        char* lastcharpos = &currchar[digitsread];
-        if (digitsread)
-            digitsread = intpart;
-        else
-            intpart = 0;
-
-        if (*lastcharpos == '.')
-        {
-            digitsread = ParseNumberString(lastcharpos + 1, &fractpart);
-            if (digitsread >= 0)
-                if (negativenum)
-                    *outval = 0.f - ((float)fractpart / powf(10.f, (float)digitsread) + intpart);
-                else
-                    *outval = (float)fractpart / powf(10.f, (float)digitsread) + intpart;
-        }
-        else
-            *outval = negativenum ? (float)-digitsread : (float)digitsread;
-
-        return digitsread; // TODO: check this.
+        ++currchar;
     }
-    else
+
+    int intpart = 0;
+    const int intdigits = ParseNumberString(currchar, &intpart);
+    if (intdigits < 0)
         return -1;
+
+    const char* lastcharpos = currchar + intdigits;
+    if (*lastcharpos != '.')
+    {
+        *outval = negativenum ? (float)-intpart : (float)intpart;
+        return (int)(lastcharpos - numberstr);
+    }
+
+    ++lastcharpos;
+    int fractpart = 0;
+    const int fractdigits = ParseNumberString(lastcharpos, &fractpart);
+    if (fractdigits < 0)
+        return -1;
+
+    const float value = (float)fractpart / powf(10.f, (float)fractdigits) + (float)intpart;
+    *outval = negativenum ? -value : value;
+    return (int)(lastcharpos + fractdigits - numberstr);
 }
 
 int DataType::ParseNumberString(const char* const numberstr, int* const outnumber)
