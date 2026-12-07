@@ -10,18 +10,18 @@ public:
     DictType(DataType* elementsType); // @867B50
     virtual ~DictType();
 
-    virtual int  GetSize(int*, int*); // @867C00
+    virtual int  GetSize(int*, int*) const; // @867C00
     virtual void* ReturnNew(void*) const; // @869800
     virtual void Delete(char*); // @868630
-    virtual void Clone(int*, int*); // @868A20
+    virtual void Clone(const int*, int*); // @868A20
     virtual String& PrintFormattedValue(String&, void*, int) const; // @867D50
-    virtual int  MakeFromString(char*, void*) const; // @868700
-    virtual int  CopyNoAllocate(char*, char*); // @868100
-    virtual int  CopyAndAllocate(char*, char*); // @868830
-    virtual bool NotEqualTo(void*, void*) const; // @868240
+    virtual int  MakeFromString(const char* const, char* const) const; // @868700
+    virtual int  CopyNoAllocate(const char* const, char*) const; // @868100
+    virtual int  CopyAndAllocate(const char* const, char*); // @868830
+    virtual bool NotEqualTo(const void* const, const void* const) const; // @868240
     virtual void ParseOperationString(const char* const operation, int* outopid, DataType** outoprestype, char* a4) const; // @8682D0
     virtual void PerformOperation(int operationId, void* params) const; // @868C30
-    virtual char IsReferenced(int, int); // @8685A0
+    virtual char IsReferenced(int*, int); // @8685A0
 
     void* operator new (size_t size)
     {
