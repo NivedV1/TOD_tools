@@ -4,6 +4,50 @@
 #include "StringType.h"
 #include "TruthType.h"
 
+#include <cstring>
+
+//  NOTE: list values are stored as a single pointer to a std::vector<char>.
+//  Every element occupies m_ListElementSize dwords, mirroring the native
+//  inline element storage.
+
+namespace
+{
+    typedef std::vector<char> ListStorage;
+
+    inline unsigned int ElementCount(const ListStorage* list, const unsigned int stride)
+    {
+        return stride ? static_cast<unsigned int>(list->size() / stride) : 0;
+    }
+
+    inline char* ElementAt(ListStorage* list, const unsigned int index, const unsigned int stride)
+    {
+        return list->data() + static_cast<size_t>(index) * stride;
+    }
+
+    //  Appends one element to the list, deep-copying it through the element type.
+    void AppendElement(DataType* elemType, const unsigned int stride, const char* element, ListStorage* list)
+    {
+        const size_t offset = list->size();
+        list->resize(offset + stride);
+        elemType->CopyAndAllocate(element, list->data() + offset);
+    }
+
+    //  Appends a clone of every element of 'from' to 'to'.
+    void AppendClones(DataType* elemType, const unsigned int stride, const ListStorage* from, ListStorage* to)
+    {
+        if (!stride)
+            return;
+
+        std::vector<char> tmp(stride);
+        for (size_t i = 0; i < from->size(); i += stride)
+        {
+            elemType->Clone((const int*)(from->data() + i), (int*)tmp.data());
+            AppendElement(elemType, stride, tmp.data(), to);
+            elemType->Delete(tmp.data());
+        }
+    }
+}
+
 ListType::ListType(DataType* elementsType) : DataType(TYPE_LIST, "list", TYPE_LIST_SIZE)
 {
     MESSAGE_CLASS_CREATED(ListType);
@@ -23,67 +67,247 @@ ListType::~ListType()
     MESSAGE_CLASS_DESTROYED(ListType);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-int ListType::GetSize(int*, int*)
+int ListType::GetSize(int* a1, int* a2) const
 {
-    return 0;
+    int retsize = Size * 4;
+
+    if (a2)
+        a2[TypeId] += retsize;
+
+    if (!*a1)
+        return retsize;
+
+    //  List header: pointer, begin, count, capacity and flags.
+    retsize += 0x14;
+
+    if (a2)
+        a2[TypeId] += 0x14;
+
+    const ListStorage* list = *(const ListStorage* const*)a1;
+    const unsigned int stride = m_ListElementSize * 4;
+
+    if (stride)
+        for (size_t i = 0; i < list->size(); i += stride)
+            retsize += m_ListElementsType->GetSize((int*)(list->data() + i), a2);
+
+    return retsize;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void* ListType::ReturnNew(void*) const
+void* ListType::ReturnNew(void* outdataptr) const
 {
-    return nullptr;
+    *(ListStorage**)outdataptr = new ListStorage();
+    return outdataptr;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void ListType::Delete(char*)
+void ListType::Delete(char* data)
 {
+    ListStorage* list = *(ListStorage**)data;
+    if (!list)
+        return;
+
+    const unsigned int stride = m_ListElementSize * 4;
+    if (stride)
+        for (size_t i = 0; i < list->size(); i += stride)
+            m_ListElementsType->Delete(list->data() + i);
+
+    delete list;
+    *(ListStorage**)data = nullptr;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void ListType::Clone(int*, int*)
+void ListType::Clone(const int* from, int* to)
 {
+    const ListStorage* src = *(const ListStorage* const*)from;
+    ListStorage* dst = new ListStorage();
+    *(ListStorage**)to = dst;
+
+    if (!src)
+        return;
+
+    dst->reserve(src->size());
+    AppendClones(m_ListElementsType, m_ListElementSize * 4, src, dst);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-String& ListType::PrintFormattedValue(String& outstr, void*, int) const
+String& ListType::PrintFormattedValue(String& outstr, void* data, int format) const
 {
+    outstr = "[";
+
+    const ListStorage* list = *(const ListStorage* const*)data;
+    const unsigned int stride = m_ListElementSize * 4;
+    const int elemformat = (m_ListElementsType == (DataType*)tSTRING) ? 1 : format;
+
+    if (list && stride)
+    {
+        bool first = true;
+        for (size_t i = 0; i < list->size(); i += stride, first = false)
+        {
+            if (!first)
+                outstr.Append(", ");
+
+            String tmp;
+            m_ListElementsType->PrintFormattedValue(tmp, (void*)(list->data() + i), elemformat);
+            outstr.Append(tmp.m_Str);
+        }
+    }
+
+    outstr.Append("]");
     return outstr;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-int ListType::MakeFromString(char*, void*) const
+int ListType::MakeFromString(const char* const input, char* const outdata) const
 {
-    return 0;
+    if (input[0] != '[')
+        return -1;
+
+    ReturnNew(outdata);
+
+    if (input[1] == ']')
+        return 2;
+
+    ListStorage* list = *(ListStorage**)outdata;
+    const unsigned int stride = m_ListElementSize * 4;
+    if (!stride)
+        return -1;
+
+    std::vector<char> tmp(stride);
+    int pos = 1;
+
+    while (true)
+    {
+        const int consumed = m_ListElementsType->MakeFromString(input + pos, tmp.data());
+        if (consumed < 0)
+            return -1;
+
+        pos += consumed;
+        AppendElement(m_ListElementsType, stride, tmp.data(), list);
+        m_ListElementsType->Delete(tmp.data());
+
+        if (input[pos] == ']')
+            return pos + 1;
+
+        if (input[pos] != ',' || input[pos + 1] != ' ')
+            return -1;
+
+        pos += 2;
+    }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-int ListType::CopyNoAllocate(char*, char*)
+int ListType::CopyNoAllocate(const char* const from, char* to) const
 {
-    return 0;
+    const ListStorage* list = *(const ListStorage* const*)from;
+    const unsigned int stride = m_ListElementSize * 4;
+    const unsigned int count = ElementCount(list, stride);
+
+    *(int*)to = static_cast<int>(count);
+
+    int words = 1;
+    for (unsigned int i = 0; i < count; ++i)
+        words += m_ListElementsType->CopyNoAllocate(list->data() + i * stride, to + words * 4);
+
+    return words;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-int ListType::CopyAndAllocate(char*, char*)
+int ListType::CopyAndAllocate(const char* const from, char* to)
 {
-    return 0;
+    const uint32_t* words = (const uint32_t*)from;
+    const unsigned int count = words[0];
+    const unsigned int stride = m_ListElementSize * 4;
+
+    ListStorage* list = new ListStorage();
+    *(ListStorage**)to = list;
+
+    if (!count || !stride)
+        return 1;
+
+    list->resize(static_cast<size_t>(count) * stride);
+
+    int srcwords = 1;
+    for (unsigned int i = 0; i < count; ++i)
+        srcwords += m_ListElementsType->CopyAndAllocate((const char*)(words + srcwords), ElementAt(list, i, stride));
+
+    return srcwords;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-int ListType::AsString(char*, String&, int)
+int ListType::AsString(const char* const from, String& outString, int format)
 {
-    return 0;
+    outString = "[";
+
+    const ListStorage* list = *(const ListStorage* const*)from;
+    const unsigned int stride = m_ListElementSize * 4;
+    const unsigned int count = ElementCount(list, stride);
+    const int elemformat = (m_ListElementsType == (DataType*)tSTRING) ? 1 : format;
+
+    for (unsigned int i = 0; i < count; ++i)
+    {
+        if (i)
+            outString.Append(", ");
+
+        String tmp;
+        m_ListElementsType->AsString(list->data() + i * stride, tmp, elemformat);
+        outString.Append(tmp.m_Str);
+    }
+
+    outString.Append("]");
+    return static_cast<int>(count);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-int ListType::stub12(char*, char*, int*)
+int ListType::MakeFromString_A(const char* const inputstr, char* outtype, int* const outsize)
 {
-    return 0;
+    if (inputstr[0] != '[')
+        return -1;
+
+    *(int*)outtype = 0;
+    char* elemptr = outtype + 4;
+
+    if (inputstr[1] == ']')
+    {
+        *outsize = 1;
+        return 2;
+    }
+
+    int pos = 1;
+    int count = 0;
+
+    while (true)
+    {
+        int elemsize = 0;
+        const int consumed = m_ListElementsType->MakeFromString_A(inputstr + pos, elemptr, &elemsize);
+        if (consumed < 0)
+            return -1;
+
+        pos += consumed;
+        elemptr += elemsize * 4;
+        ++count;
+
+        if (inputstr[pos] == ']')
+        {
+            *(int*)outtype = count;
+            *outsize = static_cast<int>((elemptr - outtype) / 4);
+            return pos + 1;
+        }
+
+        if (inputstr[pos] != ',' || inputstr[pos + 1] != ' ')
+            return -1;
+
+        pos += 2;
+    }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-bool ListType::NotEqualTo(void*, void*) const
+bool ListType::NotEqualTo(const void* const a1, const void* const a2) const
 {
+    const ListStorage* list1 = *(const ListStorage* const*)a1;
+    const ListStorage* list2 = *(const ListStorage* const*)a2;
+
+    if (list1->size() != list2->size())
+        return true;
+
+    const unsigned int stride = m_ListElementSize * 4;
+    if (!stride)
+        return false;
+
+    for (size_t i = 0; i < list1->size(); i += stride)
+        if (m_ListElementsType->NotEqualTo(list1->data() + i, list2->data() + i))
+            return true;
+
     return false;
 }
 
@@ -187,13 +411,175 @@ void ListType::ParseOperationString(const char* const operation, int* outopid, D
     *outopid = -1;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void ListType::PerformOperation(int operationId, void* params) const
 {
+    int** p = (int**)params;
+    const unsigned int stride = m_ListElementSize * 4;
+
+    switch (operationId)
+    {
+    case 0: //  +(list)
+    {
+        ListStorage* list1 = *(ListStorage**)p[1];
+        ListStorage* list2 = *(ListStorage**)p[2];
+        ListStorage* result = new ListStorage();
+
+        result->reserve(list1->size() + list2->size());
+        AppendClones(m_ListElementsType, stride, list1, result);
+        AppendClones(m_ListElementsType, stride, list2, result);
+
+        *(ListStorage**)p[0] = result;
+        break;
+    }
+    case 1: //  ==(list)
+        *(int*)p[0] = AreEqual(p[1], p[2]) ? 1 : 0;
+        break;
+    case 2: //  !=(list)
+        *(int*)p[0] = NotEqualTo(p[1], p[2]) ? 1 : 0;
+        break;
+    case 3: //  clear
+    {
+        ListStorage* list = *(ListStorage**)p[0];
+        if (m_ComplexType && stride)
+            for (size_t i = 0; i < list->size(); i += stride)
+                m_ListElementsType->Delete(list->data() + i);
+
+        list->clear();
+        break;
+    }
+    case 4: //  erase(integer)
+    {
+        const int index = *(int*)p[0];
+        ListStorage* list = *(ListStorage**)p[1];
+        const int count = static_cast<int>(ElementCount(list, stride));
+
+        if (index >= 0 && index < count)
+        {
+            char* element = ElementAt(list, index, stride);
+            if (m_ComplexType)
+                m_ListElementsType->Delete(element);
+
+            memmove(element, element + stride, (count - index - 1) * stride);
+            list->resize(list->size() - stride);
+        }
+        break;
+    }
+    case 5: //  size
+        *(int*)p[0] = static_cast<int>(ElementCount(*(ListStorage**)p[1], stride));
+        break;
+    case 6: //  count(x)
+    {
+        ListStorage* list = *(ListStorage**)p[2];
+        const int count = static_cast<int>(ElementCount(list, stride));
+        int found = 0;
+
+        for (int i = 0; i < count; ++i)
+            if (m_ListElementsType->AreEqual(ElementAt(list, i, stride), p[1]))
+                ++found;
+
+        *(int*)p[0] = found;
+        break;
+    }
+    case 7: //  index(x)
+    {
+        ListStorage* list = *(ListStorage**)p[2];
+        const int count = static_cast<int>(ElementCount(list, stride));
+        int index = -1;
+
+        for (int i = 0; i < count; ++i)
+            if (m_ListElementsType->AreEqual(ElementAt(list, i, stride), p[1]))
+            {
+                index = i;
+                break;
+            }
+
+        *(int*)p[0] = index;
+        break;
+    }
+    case 8: //  rindex(x)
+    {
+        ListStorage* list = *(ListStorage**)p[2];
+        const int count = static_cast<int>(ElementCount(list, stride));
+        int index = -1;
+
+        for (int i = count - 1; i >= 0; --i)
+            if (m_ListElementsType->AreEqual(ElementAt(list, i, stride), p[1]))
+            {
+                index = i;
+                break;
+            }
+
+        *(int*)p[0] = index;
+        break;
+    }
+    case 9: //  push_back(x)
+    {
+        ListStorage* list = *(ListStorage**)p[1];
+        const size_t offset = list->size();
+        list->resize(offset + stride);
+
+        if (m_ComplexType)
+            m_ListElementsType->Clone(p[0], (int*)(list->data() + offset));
+        else
+            m_ListElementsType->CopyAndAllocate((const char*)p[0], list->data() + offset);
+        break;
+    }
+    case 10: //  [](integer)
+    {
+        ListStorage* list = *(ListStorage**)p[2];
+        const unsigned int index = *(unsigned int*)p[1];
+
+        if (index < ElementCount(list, stride))
+        {
+            char* element = ElementAt(list, index, stride);
+            if (m_ComplexType)
+                m_ListElementsType->Clone((const int*)element, p[0]);
+            else
+                m_ListElementsType->CopyAndAllocate(element, (char*)p[0]);
+        }
+        break;
+    }
+    case 11: //  [](integer,x)
+    {
+        ListStorage* list = *(ListStorage**)p[2];
+        const unsigned int index = *(unsigned int*)p[0];
+
+        if (index < ElementCount(list, stride))
+        {
+            char* element = ElementAt(list, index, stride);
+            if (m_ComplexType)
+            {
+                m_ListElementsType->Delete(element);
+                m_ListElementsType->Clone(p[1], (int*)element);
+            }
+            else
+                m_ListElementsType->CopyAndAllocate((const char*)p[1], element);
+        }
+        break;
+    }
+    default:
+        break;
+    }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-char ListType::IsReferenced(int, int)
+char ListType::IsReferenced(int* a1, int a2)
 {
-    return 0;
+    const ListStorage* list = *(const ListStorage* const*)a1;
+    const unsigned int stride = m_ListElementSize * 4;
+    const unsigned int count = ElementCount(list, stride);
+    char result = 1;
+
+    for (unsigned int i = 0; i < count; ++i)
+    {
+        char* element = const_cast<char*>(list->data()) + i * stride;
+        if (!m_ListElementsType->IsReferenced((int*)element, a2))
+        {
+            if (m_ListElementsType == (DataType*)tSTRING && a2)
+                *(int*)element = 0;
+
+            result = 0;
+        }
+    }
+
+    return result;
 }
