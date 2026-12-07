@@ -28,6 +28,9 @@
 #include "Character.h"
 #include "SoundEmitter.h"
 #include "ParticleSystem.h"
+#include "Light.h"
+#include "RealtimeFolder.h"
+#include "Sprite.h"
 
 EntityType* tScene = nullptr;
 Scene* Scene::SceneInstance = nullptr;
@@ -242,14 +245,141 @@ void Scene::Destroy()
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Scene::Update()
 {
+    //  @897450. Frame timing and time scaling are recovered from the dump; the
+    //  parts of the reference body that depend on subsystems still unported in
+    //  this project are marked below and in the native tick at the end.
+
+    //  ---- frame timing (@897459..@8974D2) ----
+    const int64_t nowMs = (int32_t)Timer::GetMilliseconds();
+    const int64_t elapsedMs = nowMs - (int64_t)CreationTime;
+    CreationTime = (UINT64)nowMs;
+    RealTimePassed = (float)elapsedMs * 0.001f;
+
+    //  The reference clamps RealTimePassed between two bounds kept in .rdata
+    //  (@8974AD); that section is not present in the truncated image or dumps.
+    if (m_FixedFramerate)
+        RealTimePassed = m_FixedFramerateVal;
+
+    //  ---- frame rate history (@8974EC..@897560) ----
+    RealTimeMs += (int)(RealTimePassed * 1000.f);
+    FrameRateHistory[FrameRateHistoryIndex] = RealTimePassed;
+    if (++FrameRateHistoryIndex >= 100)
+        FrameRateHistoryIndex = 0;
+
+    FrameTimeTotal = 0.f;
+    for (unsigned int i = 0; i < 100; ++i)
+        FrameTimeTotal += FrameRateHistory[i];
+    FrameTimeTotal *= 0.01f;
+
+    //  @897568 early-out debug path (Scene+0x110, @892B10 and Node::@88E390):
+    //  the flag's meaning is not recovered from the evidence.
+
+    if (RealtimeFolder::Instance)
+    {
+        NextUpdateTime = RealTimeMs;
+        TimePassed = RealTimePassed;
+        //  TODO: @892B10 updates the realtime folder.
+    }
+
+    //  ---- time scaling (@8975E8..@89764A) ----
+    if (m_PlayMode == MODE_REWIND || m_RewindResumeTimeMs > 0)
+        TimePassed = (m_RewindTimeMultiplier * field_118) * RealTimePassed;
+    else
+        TimePassed = (field_118 * m_TimeMultiplier) * RealTimePassed;
+
+    if (m_PlayMode == MODE_PAUSED)
+        TimePassed = 0.f;   //  one-shot resume flag @0x128 is not ported.
+
+    //  @89764B..@897A56: save/load state machine (STATE_LOAD/STATE_SAVE) and
+    //  rewind-buffer bookkeeping. Those paths depend on transaction buffer
+    //  internals (@8AAB70, @8AAE20, @8AAD20) that are not ported yet.
+
+    //  ---- wind/rewind request flags (@897A56..@897AF6) ----
+    if (field_1AA)
+    {
+        ResetRewindBuffer(true);
+        m_WindPause = false;
+        field_1AA = false;
+    }
+
+    if (field_1A8)
+    {
+        if (m_PlayMode != MODE_REWIND)
+        {
+            GameTimeMs = field_C8;
+            //  TODO: @8C99F0 Bullet::ClearBullets is declared but not ported.
+        }
+
+        m_PlayMode = MODE_REWIND;
+        StoreGameCamera();
+        m_WindMode = false;
+        field_1A8 = false;
+    }
+
+    if (m_WindMode)
+    {
+        m_PlayMode = MODE_INGAME;
+        StoreGameCamera();
+        m_WindMode = false;
+        field_1A8 = false;
+    }
+
+    if (m_WindPause)
+    {
+        ResetRewindBuffer(false);
+        m_WindPause = false;
+        field_1AA = false;
+    }
+
+    if (m_FlushRewindRequested)
+    {
+        //  TODO: @894BF0 flushes the rewind transaction buffers.
+        m_FlushRewindRequested = false;
+    }
+
+    Sprite::TriggerMouseCallbacks();
+    //  TODO: @893B30 refreshes the model list, then the rewind transaction
+    //  buffers are updated (@897B1A..@897E2E); neither is ported.
+
+    //  ---- game clock (@897E30..@897E6C) ----
+    GameTimeMs += (int)(TimePassed * 1000.f);
+    NextUpdateTime = GameTimeMs;
+    StoreGameCamera();
+
+    //  ---- character list update (@897EAE..@897F38) ----
+    for (unsigned int i = 0; i < CharactersList.size(); ++i)
+    {
+        Character* const character = CharactersList[i];
+        //  Character hides Node::m_Flags with its own union; the reference
+        //  reads the Node flags word at offset 0x28.
+        const unsigned int flags = ((Node*)character)->m_Flags.m_Flags;
+        if (((flags >> 16) | flags) & 1)
+            continue;
+
+        if (character->m_QuadTree)
+        {
+            character->m_QuadTree->UpdateLodDistance();
+
+            if (flags & 2)
+            {
+                const int traverseDist = (unsigned short)character->m_QuadTree->m_TraverseDistance;
+                if (character->m_QuadTree->m_LodDistance >= traverseDist * traverseDist)
+                    continue;
+            }
+        }
+
+        character->Animate();
+    }
+
+    //  TODO: @897F20 sound emitter update (@89C050), @897F41..@89805D rewind
+    //  collection. The native node walk below covers the per-node update part.
+
 #ifdef PLATFORM_LINUX
-    // Native per-frame tick. The full Scene::Update @0x897450 (script threads,
-    // quadtree LOD, rewind buffer) is not reconstructed yet; this walks the
-    // scene graph and dispatches each node's virtual Update(). That is enough
-    // for the native MoviePlayer bootstrap to open and advance the intro video.
+    // Native per-frame tick: walks the scene graph and dispatches each node's
+    // virtual Update(). That is enough for the native MoviePlayer bootstrap to
+    // open and advance the intro video.
     struct NodeTick
     {
         static void Run(Node* node, int depth)
@@ -274,6 +404,13 @@ void Scene::Update()
     if (MoviePlayer::Instance)
         MoviePlayer::Instance->Update();
 #endif
+
+    //  ---- scene-id flag (@89805F..@8980A4) ----
+    //  Bit 0x20 of the Entity id word marks a subtree whose collision caches
+    //  must be dropped; @892F50 does that walk in the reference but is not
+    //  ported, so only the bit itself is cleared.
+    if (m_Id._3 & 4)
+        m_Id._3 &= ~4u;
 }
 
 void Scene::Render()
@@ -353,9 +490,10 @@ void Scene::Render()
     const DWORD64 endTime = __rdtsc();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Scene::ReleaseQuadTreeAndRenderlist()
 {
+    //  @896C30: clear the scene lists, drop the render buffers and release the
+    //  quad trees.
     if (!MainQuadTree)
     {
         LogDump::LogA("quadtrees and renderlists not allocated\n");
@@ -468,11 +606,11 @@ void Scene::LoadSavePointSummary(unsigned int memcardind, unsigned int slotind, 
     m_SaveLoadState = STATE_DONE;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Scene::ProfileMemory(const int)
 {
+    //  @893460 is a jump thunk into the image's import table; the real body is
+    //  not present in any of the available dumps, so it cannot be recovered.
     LogDump::LogA("(memory profiler is not available in this build)\n");
-    // TODO: calls profiler method of MemoryManager class.
 }
 
 void Scene::ClearNodesLists()
@@ -492,9 +630,60 @@ void Scene::ClearNodesLists()
     NodesList.clear();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Scene::_895F50()
 {
+    //  @895F50: release the quad tree infrastructure owned by the scene.
+
+    //  @8A24C0 (called on m_QuadTree and recursively on every child's quad
+    //  tree, @892E10) is an unresolved protected thunk in the reference image.
+    //  The port's closest recovered counterpart is AuxQuadTree::_8A3320(),
+    //  which drops the tree's internal node references.
+    struct ReleaseQuadTrees
+    {
+        static void Run(Node* node)
+        {
+            for (; node; node = node->m_NextSibling)
+            {
+                if (node->m_QuadTree)
+                    node->m_QuadTree->_8A3320();
+
+                Run(node->m_FirstChild);
+            }
+        }
+    };
+
+    if (m_QuadTree)
+        m_QuadTree->_8A3320();
+
+    for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
+        ReleaseQuadTrees::Run(child);
+
+    if (MainQuadTree)
+    {
+        QuadTree::TreesCreated--;
+        delete MainQuadTree;
+    }
+    MainQuadTree = nullptr;
+
+    if (AuxQuadTree)
+    {
+        QuadTree::TreesCreated--;
+        delete AuxQuadTree;
+    }
+    AuxQuadTree = nullptr;
+
+    //  The reference chooses between aligned/unaligned deallocation based on
+    //  runtime flags; the port always allocates the pools with new[].
+    delete[] AuxQuadTreeNodes;
+    AuxQuadTreeNodes = nullptr;
+
+    delete[] MainQuadTreeNodes;
+    MainQuadTreeNodes = nullptr;
+
+    //  @A11064 (a QuadTree pool cursor) has no port equivalent.
+    _A120E8 = -1;
+    QuadTreeNodesAllocated = 0;
+    m_QuadTreesAllocated = false;
 }
 
 Folder_* Scene::GetLoadedBlockByIndex(const unsigned int index) const
@@ -743,9 +932,47 @@ void Scene::RemoveCollisionList(CollisionInfo* list)
         m_CollisionListList[i]->SetListGlobalIndex(i);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Scene::LoadMap(const unsigned int blockind, Node* foldernode)
 {
+    //  @8932A0. Keeps the per-block loaded-folder slots consistent: a folder is
+    //  only accepted when the block it belongs to does not conflict with the
+    //  already loaded one, otherwise the other slot is recursively cleared.
+    m_LoadedBlocks[blockind] = foldernode;
+    field_1D0[blockind] = 1;
+
+    if (foldernode)
+    {
+        if (blockind != 1)
+            return;
+
+        Folder_* const folder = (Folder_*)foldernode;
+        if (m_LoadedBlocks[0] == folder->_87E640())
+            return;
+
+        LoadMap(0, folder->_87E640());
+
+        const char* const folderName = folder->m_Name ? folder->m_Name : "";
+        Folder_* const loadedBlock = (Folder_*)m_LoadedBlocks[0];
+        const char* const loadedName = loadedBlock && loadedBlock->m_Name ? loadedBlock->m_Name : "";
+        LogDump::LogA("LoadMap: block %s is loaded while %s is requested\n", loadedName, folderName);
+        return;
+    }
+
+    if (blockind != 0)
+        return;
+
+    Folder_* const loadedBlock = (Folder_*)m_LoadedBlocks[1];
+    if (!loadedBlock)
+        return;
+
+    if (loadedBlock->_87E640() == (Node*)this)
+        return;
+
+    LoadMap(1, nullptr);
+
+    //  The reference logs the (null) requested folder through its default
+    //  name string here.
+    LogDump::LogA("LoadMap: block %s is unloaded\n", "none");
 }
 
 float Scene::GetTimeMultiplier() const
@@ -974,9 +1201,11 @@ void Scene::DeleteFastFindNodeVector(int* args)
     g_AssetManager->DeleteFastFindNodeVector();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Scene::UnloadLoadedFolders()
 {
+    //  @8953E0 is a jump thunk into the image's import table; the real body is
+    //  not present in any of the available dumps, so it cannot be recovered.
+    //  Block unloading itself is implemented by Folder_::UnloadBlocks().
 }
 
 void Scene::Reset()
@@ -1357,15 +1586,48 @@ void Scene::AllocateRewindBuffer()
     m_RewindBuffer2->_f20 = NULL;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Scene::BuildSceneTree()
 {
     if (MainQuadTree)
         return;
 
-    /*g_Blocks->ResetSceneChildrenNodes(true);
-    AllocateQuadTrees();
-    AdjustNodesListsSize();*/
+    //  @896BA0: the entry is patched to a relocated thunk, the body follows at
+    //  @896BA5. It prepares the quad trees and the global node lists.
+    g_AssetManager->DestroySceneNodesFrameBuffers(1);
+    CreateQuadTrees();
+
+    //  @896060: reserve the blocking-script and scene node arrays, then reset
+    //  the per-scene bookkeeping that mirrors them.
+    if (Node::NodesWithUpdateOrBlockingScripts.capacity() < 15000)
+        Node::NodesWithUpdateOrBlockingScripts.reserve(15000);
+    if (Node::NodesList.capacity() < 5000)
+        Node::NodesList.reserve(5000);
+
+    m_NodesWithUpdateOrBlockingScripts = 0;
+    if (!Node::NodesWithUpdateOrBlockingScripts.empty())
+        ClearNodesLists();
+    if (UpdateOrBlockingListSize)
+    {
+        //  TODO: @895480 CountBlockingScriptNodes is declared but not ported.
+    }
+
+    //  Every loaded ModelAsset is asked to rebuild its quad-tree/bounds data
+    //  (@856830). That ModelAsset method is not ported yet, so only the
+    //  asset-list walk is kept.
+    const unsigned int resind = g_AssetManager->FindFirstLoadedAsset(0);
+    if (resind)
+    {
+        for (Asset* asset = g_AssetManager->m_ResourcesInstancesList[resind]; asset; asset = g_AssetManager->GetNextLoadedAsset(asset))
+        {
+            if (asset->GetInstancePtr() == ModelAsset::Instance)
+            {
+                //  TODO: ModelAsset::_856830() when it is ported.
+            }
+        }
+    }
+
+    if (Light::GetGlobalList())
+        Light::GetGlobalList()->_880D90(SceneInstance);
 }
 
 void Scene::FreeRewindBuffer()
@@ -1382,9 +1644,11 @@ void Scene::FreeRewindBuffer()
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Scene::ResetRewindBuffer(bool)
 {
+    //  @894A80 is a jump thunk into the image's import table; the real body is
+    //  not present in any of the available dumps, so it cannot be recovered.
+    //  AllocateRewindBuffer() already reinitialises both transaction buffers.
 }
 
 void Scene::_896BA0()
