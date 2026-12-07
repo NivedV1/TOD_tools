@@ -42,7 +42,7 @@ public:
 private:
     bool                UpdateTarget(const float maxLookAhead);    //  @91D9A0
     void                GetNextTarget(Vector4f& position); //  @91D610
-    const Vector4f&     CheckObstacle(const Vector4f& position);    //  @91DD40
+    Vector4f            CheckObstacle(const Vector4f& position);    //  @91DD40 //  NOTE: returns by value (hidden return pointer in the original).
     bool                ShouldTurn(const Vector4f& position) const; //  @91D3C0
     bool                IsPointOccluded(const Vector4f& pos1, const Vector4f& pos2) const;  //  @91D020
 
