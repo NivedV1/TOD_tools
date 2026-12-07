@@ -9,7 +9,58 @@ EntityType* tRigidBody;
 int RigidBody::CommandDoCollisionGameLogic;
 int RigidBody::CommandGetContactAction;
 
-#pragma message(TODO_IMPLEMENTATION)
+namespace
+{
+    //  @931720: inverts the inertia tensor in 'matrix' into the 16 floats at
+    //  'outInverse' (field_94..field_D0). The native helper first resets the
+    //  translation column and the bottom row to the identity, inverts and then
+    //  restores the same (0, 0, 0, 1) row/column on the result.
+    void InvertInertialMatrix(D3DMATRIX& matrix, float* const outInverse)
+    {
+        DirectX::XMFLOAT4X4 input;
+        memcpy(&input, &matrix, sizeof(input));
+
+        input.m[0][3] = input.m[1][3] = input.m[2][3] = 0.f;
+        input.m[3][0] = input.m[3][1] = input.m[3][2] = 0.f;
+        input.m[3][3] = 1.f;
+        memcpy(&matrix, &input, sizeof(input));
+
+        DirectX::XMVECTOR determinant;
+        const DirectX::XMMATRIX inverse = DirectX::XMMatrixInverse(&determinant, DirectX::XMLoadFloat4x4(&input));
+
+        DirectX::XMFLOAT4X4 output;
+        DirectX::XMStoreFloat4x4(&output, inverse);
+
+        output.m[0][3] = output.m[1][3] = output.m[2][3] = 0.f;
+        output.m[3][0] = output.m[3][1] = output.m[3][2] = 0.f;
+        output.m[3][3] = 1.f;
+
+        memcpy(outInverse, &output, sizeof(output));
+    }
+
+    //  Common part of @9332C0 and @9335D0: builds the (mass-normalised) inertia
+    //  tensor for the given extents and stores its inverse.
+    void SetInertialMatrix(D3DMATRIX& matrix, float* const outInverse, const Vector4f& extents, const float factor)
+    {
+        const float x2 = extents.x * extents.x;
+        const float y2 = extents.y * extents.y;
+        const float z2 = extents.z * extents.z;
+
+        DirectX::XMFLOAT4X4 inertia = {};
+        inertia.m[0][0] = y2 + z2;
+        inertia.m[1][1] = x2 + z2;
+        inertia.m[2][2] = x2 + y2;
+        inertia.m[3][3] = 1.f;
+
+        float* const inertiaFloats = &inertia.m[0][0];
+        for (int i = 0; i < 16; ++i)
+            inertiaFloats[i] *= factor;
+
+        memcpy(&matrix, &inertia, sizeof(inertia));
+        InvertInertialMatrix(matrix, outInverse);
+    }
+}
+
 RigidBody::RigidBody() : Node(NODE_MASK_EMPTY)
 {
     MESSAGE_CLASS_CREATED(RigidBody);
@@ -17,7 +68,12 @@ RigidBody::RigidBody() : Node(NODE_MASK_EMPTY)
     m_Orientation_t = Orientation(0.0f, 0.0f, 0.0f, 1.0f);
     m_UnkVec_6 = Orientation(0.0f, 0.0f, 0.0f, 1.0f);
 
-    //m_Unknown_1 = List<int>(0x25300);
+    //  @9376E0: empty container; the last word is the flag word 0x25300
+    //  (the native code masks the previous value and ORs it in).
+    m_Unknown_1[0] = 0;
+    m_Unknown_1[1] = 0;
+    m_Unknown_1[2] = 0;
+    m_Unknown_1[3] = 0x25300;
 
     m_CollMass = 10.0f;
 
@@ -127,9 +183,42 @@ void RigidBody::GetAngularVelocity(Vector4f& speed) const
     speed = m_CollAngularSpeed;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void RigidBody::SetAngularVelocity(const Vector4f& pseed)
 {
+    //  @932560: the entry is a hot-patch thunk into .securom; the original body
+    //  follows at 0x932566 (its first instruction, 'sub esp, 0x100', was
+    //  overwritten by the 6 byte thunk). It converts the angular speed to world
+    //  space with the orientation, applies the inertia tensor and stores the
+    //  resulting angular momentum.
+    StoreProperty(10, &m_AngularMomentum, tVECTOR);
+    StoreProperty(11, &m_CollAngularSpeed, tVECTOR);
+
+    m_CollAngularSpeed = pseed;
+
+    //  Normalise the orientation quaternion (memory layout is x, y, z, w).
+    Orientation& orient = m_Orientation_t;
+    const float orientLen = sqrtf(
+        (orient.w * orient.w) + (orient.x * orient.x) +
+        (orient.y * orient.y) + (orient.z * orient.z));
+    if (orientLen != 0.f)
+    {
+        const float invLen = 1.f / orientLen;
+        orient.w *= invLen;
+        orient.x *= invLen;
+        orient.y *= invLen;
+        orient.z *= invLen;
+    }
+
+    const DirectX::XMVECTOR quat = DirectX::XMVectorSet(orient.w, orient.x, orient.y, orient.z);
+    const DirectX::XMMATRIX rotation = DirectX::XMMatrixRotationQuaternion(quat);
+    const DirectX::XMMATRIX rotationT = DirectX::XMMatrixTranspose(rotation);
+
+    const DirectX::XMMATRIX localInertia = DirectX::XMLoadFloat4x4((const DirectX::XMFLOAT4X4*)&m_Matrix);
+    const DirectX::XMMATRIX worldInertia = ((rotationT * localInertia) * m_CollMass) * rotation;
+
+    const DirectX::XMVECTOR speed = DirectX::XMLoadFloat4((const DirectX::XMFLOAT4*)&m_CollAngularSpeed);
+    const DirectX::XMVECTOR momentum = DirectX::XMVector3Transform(speed, worldInertia);
+    DirectX::XMStoreFloat4((DirectX::XMFLOAT4*)&m_AngularMomentum, DirectX::XMVectorSetW(momentum, DirectX::XMVectorGetW(speed)));
 }
 
 void RigidBody::GetOrientationT(Orientation& orient) const
@@ -155,9 +244,12 @@ void RigidBody::SetPositionT(const Vector4f& pos)
 }
 
 
-#pragma message(TODO_IMPLEMENTATION)
 void RigidBody::TestAndResolveCollision(int* args)
 {
+    //  @938DF0: thin wrapper that stores the result of the imported engine
+    //  routine at 0x938850 into args[0] (args[0] = _938850(args[1])). The target
+    //  is a jump thunk into the SecuROM section, so its real body is not
+    //  recoverable from the available disassembly - left unimplemented.
 }
 
 void RigidBody::GetVelocityAtLocalPos(int* args)
@@ -176,6 +268,7 @@ void RigidBody::GetVelocityAtGlobalPos(int* args)
 
 void RigidBody::Reset(int* args)
 {
+    //  @883EC0: the native body is a single 'ret 4' - nothing to reset.
 }
 
 void RigidBody::SetBoxInertialMatrix(int* args)
@@ -216,14 +309,22 @@ void RigidBody::Register()
     tRigidBody->PropagateProperties();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void RigidBody::SetEllipsoidInertialMatrix_Impl(const Vector4f& pos)
 {
+    //  @9335D0: solid ellipsoid, I = m/5 * (b^2 + c^2) ...
+    m_UnkVec_1 = pos;
+    field_D8 = 2;
+
+    SetInertialMatrix(m_Matrix, &field_94, pos, 0.2f);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void RigidBody::SetBoxInertialMatrix_Impl(const Vector4f& pos)
 {
+    //  @9332C0: solid box, I = m/3 * (b^2 + c^2) ...
+    m_UnkVec_1 = pos;
+    field_D8 = 1;
+
+    SetInertialMatrix(m_Matrix, &field_94, pos, 1.f / 3.f);
 }
 
 RigidBody* RigidBody::Create(AllocatorIndex)
