@@ -125,11 +125,18 @@ const int CollisionProbe::GetMaterialID() const
     return m_MaterialID;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 const int CollisionProbe::GetCollisionFlags() const
 {
-    //  TODO: type of 'ClosestCollisionVolume' is unknown for now.
-    return -1;
+    //  Native @8B5A80: the collision volume's packed flags word at +0x24.
+    //  Bits 10-13 hold the surface property fields, bits 23-26 the material id.
+    if (!m_ClosestCollisionVolume)
+        return 0;
+
+    const uint32_t flags = *(const uint32_t*)(m_ClosestCollisionVolume + 0x24);
+    const int material = (flags >> 0x17) & 0xf;
+    const int surface = (flags >> 0xa) & 0xf;
+
+    return (material << 4) | surface;
 }
 
 Node* CollisionProbe::GetHintNode()
