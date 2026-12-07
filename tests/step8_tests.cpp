@@ -1,7 +1,10 @@
 // Step 8 regression tests for TODO fixes in TOD1/.
 // Each test covers a function whose decompiled body was corrected against REA evidence.
 #include "DataType.h"
+#include "DictType.h"
+#include "IntegerType.h"
 #include "KapowEngineClass.h"
+#include "ListType.h"
 #include "Math.h"
 #include "MemoryCard.h"
 #include "ZipArch.h"
@@ -151,6 +154,96 @@ int main()
     StackBasedSubAllocator stackAllocator;
     stackAllocator.stub9();
     check(true, "StackBasedSubAllocator::stub9() runs cleanly on an empty stack");
+
+    //  ListType / DictType: script container operations.
+    DataType::InitScriptTypes();
+
+    {
+        ListType listInt(tINTEGER);
+        void* listValue = nullptr;
+        listInt.ReturnNew(&listValue);
+
+        int dummy = 0;
+        int emptySizes[12] = {};
+        check(listInt.GetSize((int*)&listValue, emptySizes) == 24 && emptySizes[DataType::TYPE_LIST] == 24,
+            "ListType::GetSize of an empty list");
+
+        listInt.Delete((char*)&listValue);
+        check(listInt.MakeFromString("[1, 2, 3]", (char*)&listValue) == 9,
+            "ListType::MakeFromString consumes the whole list");
+
+        int listSizes[12] = {};
+        check(listInt.GetSize((int*)&listValue, listSizes) == 36 &&
+              listSizes[DataType::TYPE_LIST] == 24 && listSizes[DataType::TYPE_INTEGER] == 12,
+            "ListType::GetSize counts elements");
+
+        String listText;
+        listInt.PrintFormattedValue(listText, &listValue, 0);
+        check(std::strcmp(listText.m_Str, "[1, 2, 3]") == 0, "ListType::PrintFormattedValue");
+
+        int one = 42;
+        int* pushParams[2] = { &one, (int*)&listValue };
+        listInt.PerformOperation(9, pushParams);
+
+        int sizeOut = 0;
+        int* sizeParams[2] = { &sizeOut, (int*)&listValue };
+        listInt.PerformOperation(5, sizeParams);
+        check(sizeOut == 4, "ListType::PerformOperation push_back/size");
+
+        char serialized[64] = {};
+        const int words = listInt.CopyNoAllocate((char*)&listValue, serialized);
+        check(words == 5 && *(int*)serialized == 4, "ListType::CopyNoAllocate");
+
+        void* listCopy = nullptr;
+        check(listInt.CopyAndAllocate(serialized, (char*)&listCopy) == words,
+            "ListType::CopyAndAllocate round-trips");
+        check(!listInt.NotEqualTo(&listValue, &listCopy), "ListType::NotEqualTo equal lists");
+
+        listInt.PrintFormattedValue(listText, &listCopy, 0);
+        check(std::strcmp(listText.m_Str, "[1, 2, 3, 42]") == 0,
+            "ListType copy preserves values");
+
+        listInt.Delete((char*)&listValue);
+        listInt.Delete((char*)&listCopy);
+    }
+
+    {
+        DictType dictInt(tINTEGER);
+        void* dictValue = nullptr;
+        dictInt.ReturnNew(&dictValue);
+
+        int dummy = 0;
+        int emptySizes[12] = {};
+        check(dictInt.GetSize((int*)&dictValue, emptySizes) == 20 && emptySizes[DataType::TYPE_DICT] == 20,
+            "DictType::GetSize of an empty dict");
+
+        String dictText;
+        dictInt.PrintFormattedValue(dictText, &dictValue, 0);
+        check(std::strcmp(dictText.m_Str, "{}") == 0, "DictType::PrintFormattedValue empty");
+
+        void* dictOther = nullptr;
+        dictInt.ReturnNew(&dictOther);
+        check(!dictInt.NotEqualTo(&dictValue, &dictOther), "DictType::NotEqualTo empty dicts");
+
+        const char* key = "a";
+        int intval = 7;
+        int* insertParams[3] = { (int*)&key, &intval, (int*)&dictValue };
+        dictInt.PerformOperation(5, insertParams);
+        check(dictInt.NotEqualTo(&dictValue, &dictOther), "DictType::NotEqualTo different dicts");
+
+        int haskeyOut = 0;
+        int* haskeyParams[3] = { &haskeyOut, (int*)&key, (int*)&dictValue };
+        dictInt.PerformOperation(6, haskeyParams);
+        check(haskeyOut == 1, "DictType::PerformOperation haskey");
+
+        int valueOut = 0;
+        int* getParams[3] = { &valueOut, (int*)&key, (int*)&dictValue };
+        dictInt.PerformOperation(7, getParams);
+        check(valueOut == 7, "DictType::PerformOperation lookup");
+
+        dictInt.Delete((char*)&dictValue);
+        dictInt.Delete((char*)&dictOther);
+    }
 
     std::printf("step8_tests: %d failure(s)\n", failures);
     return failures ? 1 : 0;
