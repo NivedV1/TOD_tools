@@ -106,7 +106,6 @@ Light::Light() : Node(NODE_MASK_POSITION)
     GetGlobalList()->AddLightToList(this);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Light::LightsList::AddLightToList(Light* light)
 {
     if (!AmbientLight)
@@ -121,8 +120,8 @@ void Light::LightsList::AddLightToList(Light* light)
     if (!StaticLights)
     {
         m_StaticLightsTotal += 1;
-        m_StaticLights.clear(); //  TODO: not sure if this will just set 'size' to zero.
-        //  TODO: for all Scene children set some bit value. Don't know what that bit does right now, but seen it being set many times. Could be 'HasLighting' or something.
+        m_StaticLights.clear(); //  NOTE: std::vector::clear() drops all elements, matching the native 'end = begin'.
+        _880D90(Scene::SceneInstance);
     }
 
     StaticLights++;
@@ -134,8 +133,7 @@ void Light::LightsList::AddLightToList(Light* light)
     {
         AddStaticLight(light);
         m_StaticLightsTotal++;
-
-        //  TODO: once again, for all Scene children set some bit value.
+        _880D90(Scene::SceneInstance);
     }
     else
     {
@@ -143,7 +141,8 @@ void Light::LightsList::AddLightToList(Light* light)
         Vector4f lightPos;
         light->GetWorldPos(lightPos);
 
-        //m_QuadTreeRef->AddLightNode(light, { lightPos.x, lightPos.y, lightPos.z, light->m_LightProperties.m_Range });
+        //  @882500 (the light-specific quad tree insertion) is not ported, so the
+        //  light is only registered for range-based scene marking here.
         SetRange(lightPos, light->m_LightProperties.m_Range);
     }
 }
@@ -333,20 +332,28 @@ void Light_Properties::SetDirection(const Vector3f& direction)
     m_Flags.Enabled = true;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 Light::LightsList::LightsList()
 {
     MESSAGE_CLASS_CREATED(LightsList);
 
     m_StaticLights.clear();
-    //  TODO: allocate space for something.
-    m_QuadTreeRef = new int[6];  //  TODO: ctor at 0x882370.
+    m_LightsOverride = false;
+
+    //  @882AB0 allocates the light-specific quad tree (ctor @882370) into
+    //  m_QuadTreeRef. The port only has the scene QuadTree, and its node pool
+    //  is allocated later by Scene::CreateQuadTrees (this list is created
+    //  during engine init), so the light tree cannot be constructed here yet.
+    m_QuadTreeRef = nullptr;
     m_StaticLightsTotal = 0;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Light::LightsList::RemoveLight(Light* light)
 {
+    //  @8813C0 is a thin jump thunk into an import (`jmp *0x12AF890`), so the
+    //  native body is not present in the dump. The slot points into the SecuROM
+    //  stub section and is only resolved at runtime, so the actual removal
+    //  (static list and light quad tree) cannot be reconstructed here.
+    //  Ambient and directional lights are permanent list members.
     if (light == AmbientLight || light == DirectionalLight)
         return;
 }
@@ -366,11 +373,24 @@ void Light::LightsList::_880D90(Node* node)
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Light::LightsList::SetRange(const Vector4f& lightPos, const float range) const
 {
     if (!Scene::MainQuadTree)
         return;
+
+    //  @882720 seeds the quad tree traversal with the light's bounding box
+    //  (lightPos +/- range); that QuadTree helper is not part of the port yet.
+    //
+    //  @488880/@488360 then walk every node inside the box and set the owner's
+    //  lighting bit (m_Id._3 = 8) unless the quad tree node's UserType has bit
+    //  27 (0x8000000) set. The ported traversal API hands back the owner Node*,
+    //  so the UserType filter cannot be expressed here.
+    Node* node = Scene::MainQuadTree->GetFirstNode();
+    while (node)
+    {
+        node->m_Id._3 = 8;
+        node = Scene::MainQuadTree->GetNextNode(node);
+    }
 }
 
 void Light::LightsList::AddStaticLight(Light* light)
