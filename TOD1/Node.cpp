@@ -47,11 +47,38 @@ void NodeMatrix::GetMatrixForNode(DirectX::XMMATRIX& outMat)
     GetMatrix(outMat);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void NodeMatrix::ApplyMatrixFromQuadTree()
 {
+    //  @8923A0: rebuilds this matrix from the owner's orientation/position, then
+    //  re-applies the nearest ancestor matrix (recursively, from the quad tree)
+    //  and stores the composed world matrix back through SetTransformationFromMatrix.
     if (!m_Owner->m_Id.HasQuadTree)
         return;
+
+    m_Owner->m_Id.HasQuadTree = false;
+
+    //  Rotation is stored transposed, matching the row-vector matrix convention
+    //  used by GetMatrix/ConvertToWorldSpace; translation goes in the last row.
+    DirectX::XMMATRIX localMatrix = DirectX::XMMatrixTranspose(
+        DirectX::XMMatrixRotationQuaternion(
+            DirectX::XMVectorSet(m_Orientation.x, m_Orientation.y, m_Orientation.z, m_Orientation.w)));
+    localMatrix.r[3] = DirectX::XMVectorSet(m_Position.x, m_Position.y, m_Position.z, m_Position.a);
+
+    Node* parentNode = m_Owner->m_Parent;
+    while (parentNode && (!parentNode->m_Position || parentNode->m_Position == this))
+        parentNode = parentNode->m_Parent;
+
+    if (parentNode)
+    {
+        parentNode->m_Position->ApplyMatrixFromQuadTree();
+
+        DirectX::XMMATRIX parentMatrix;
+        parentNode->m_Position->GetMatrix(parentMatrix);
+
+        localMatrix = DirectX::XMMatrixMultiply(localMatrix, parentMatrix);
+    }
+
+    SetTransformationFromMatrix(localMatrix);
 }
 
 void NodeMatrix::GetMatrix(DirectX::XMMATRIX& outMat) const
@@ -109,7 +136,6 @@ void Node::_484CC0(int)
     m_Id._3 = 1;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 Node* Node::FindNode(const char* nodeName)
 {
     if (!nodeName || !nodeName[0])
@@ -117,7 +143,60 @@ Node* Node::FindNode(const char* nodeName)
 
     if (g_AssetManager->m_FastFindNodeVector.size())
     {
+        //  @88EED0 fast path: the asset manager keeps a CRC-sorted list of every
+        //  node name (and model file name) in the scene. The requested name is
+        //  lower-cased and hashed, then every entry with that CRC is checked to
+        //  make sure the node belongs to this subtree before comparing names.
+        String nodeNameStr(nodeName);
+        nodeNameStr.ToLowerCase();
+        const unsigned int nodeNameCrc = (unsigned int)Utils::CalcCRC32(nodeNameStr.m_Str, nodeNameStr.m_Length);
 
+        Node* foundNode = nullptr;
+        for (std::vector<AssetManager::FastFindInfo>::const_iterator ffindNode = g_AssetManager->m_FastFindNodeVector.begin();
+            ffindNode != g_AssetManager->m_FastFindNodeVector.end(); ++ffindNode)
+        {
+            if (ffindNode->m_NodeNameCRC != nodeNameCrc)
+                continue;
+
+            Node* const node = ffindNode->m_Node;
+            if (!node)
+                continue;
+
+            //  Only nodes below (or equal to) this node are considered.
+            Node* ancestor = node;
+            while (ancestor && ancestor != this)
+                ancestor = ancestor->m_Parent;
+
+            if (!ancestor)
+                continue;
+
+            bool matches = false;
+            if (node->m_Name)
+            {
+                matches = String::EqualIgnoreCase(node->m_Name, nodeName, strlen(node->m_Name));
+            }
+            else
+            {
+                Model* modelEntity = (Model*)EntityType::IsParentOf(tModel, node);
+                if (modelEntity && modelEntity->m_ModelRes.m_AssetPtr)
+                {
+                    String fileName;
+                    FileBuffer::ExtractFileName(fileName, modelEntity->m_ModelRes.m_AssetPtr->GetName());
+                    matches = String::EqualIgnoreCase(fileName.m_Str, nodeName, fileName.m_Length);
+                }
+            }
+
+            if (matches)
+            {
+                if (!foundNode)
+                    foundNode = node;
+                else
+                    //  NOTE: the native exact message string is not recoverable.
+                    LogDump::LogA("FindNode: duplicate node name '%s' under '%s'\n", nodeName, m_Name ? m_Name : "");
+            }
+        }
+
+        return foundNode;
     }
     else
     {
@@ -140,48 +219,41 @@ Node* Node::FindNode(const char* nodeName)
 
         return FindNodeSlowRecursive(nodeName);
     }
-
-    return nullptr;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 Node* Node::FindNodeSlowRecursive(const char* const nodeName)
 {
-    if (!m_FirstChild)
-        return nullptr;
-
-    while (true)
+    //  @88DFF0: walks the child list depth-first: compares each child's name
+    //  (or, for unnamed model nodes, its model resource file name) against
+    //  nodeName, then recurses into the child before moving to its sibling.
+    for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
     {
-        if (m_FirstChild->m_Name)
-            if (!_stricmp(m_FirstChild->m_Name, nodeName))
-                return m_FirstChild;
-
-        String nodeNameStr(nodeName);
-        nodeNameStr.ToLowerCase();
-        const unsigned int nodeNameCrc = (unsigned int)Utils::CalcCRC32(nodeNameStr.m_Str, nodeNameStr.m_Length);
-
-        AssetManager::FastFindInfo ffiTemp { 0, nodeNameCrc, nullptr };
-        std::vector<AssetManager::FastFindInfo>::iterator ffindNode = std::find(g_AssetManager->m_FastFindNodeVector.begin(), g_AssetManager->m_FastFindNodeVector.end(), ffiTemp);
-
-        Node* result = nullptr;
-        if (ffindNode != g_AssetManager->m_FastFindNodeVector.end())
+        if (child->m_Name)
         {
-            do
+            if (String::EqualIgnoreCase(child->m_Name, nodeName, strlen(child->m_Name)))
+                return child;
+        }
+        else
+        {
+            Model* modelEntity = (Model*)EntityType::IsParentOf(tModel, child);
+            if (modelEntity && modelEntity->m_ModelRes.m_AssetPtr)
             {
-                if (ffindNode->m_NodeNameCRC != nodeNameCrc)
-                    break;
-
-                if (ffindNode->m_Node)
-                {
-                    //  ...
-                }
-
-                ffindNode++;
-            }while(ffindNode != g_AssetManager->m_FastFindNodeVector.end());
+                String fileName;
+                FileBuffer::ExtractFileName(fileName, modelEntity->m_ModelRes.m_AssetPtr->GetName());
+                if (String::EqualIgnoreCase(fileName.m_Str, nodeName, fileName.m_Length))
+                    return child;
+            }
         }
 
-        return result;
+        if (child->m_FirstChild)
+        {
+            Node* const result = child->FindNodeSlowRecursive(nodeName);
+            if (result)
+                return result;
+        }
     }
+
+    return nullptr;
 }
 
 void Node::StorePropertyData(const uint32_t propertyIndex, const uint32_t* const propertyValue, const DataType* propertyType)
@@ -598,12 +670,26 @@ void Node::SetChildrenPositionToSame()
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  @8A3680: AuxQuadTree::RefreshAllChildren - refreshes a tree and then every tree in its
+//  first-sibling/next-sibling chain. Kept local because AuxQuadTree.h is outside this port's
+//  reimplementation set.
+static void RefreshAuxQuadTreeAndChildren(AuxQuadTree* qdtree)
+{
+    qdtree->_8A3320();
+
+    for (AuxQuadTree* child = qdtree->m_FirstSibling; child; child = child->m_NextSibling)
+        RefreshAuxQuadTreeAndChildren(child);
+}
+
 void Node::SetAndUpdateChildrenAuxQuadTree(AuxQuadTree* qdtree)
 {
+    //  @88D1E0: if this node owns an aux quad tree, update it against 'qdtree'
+    //  (@8A6000 - not ported, it lives past the truncated image) and refresh the
+    //  tree plus all of its siblings (@8A3680). Otherwise recurse into children.
     if (m_QuadTree)
     {
-        //  TODO: methods implementation for QuadTree.
+        //  TODO: AuxQuadTree update against 'qdtree' (@8A6000) is not available.
+        RefreshAuxQuadTreeAndChildren(m_QuadTree);
     }
     else
     {
@@ -994,9 +1080,44 @@ void Node::MoveLocal(const Vector4f& pos)
     MoveLocal_Impl(pos);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Node::MoveLocal_Impl(const Vector4f& pos)
 {
+    //  @4836D0: normalises this node's orientation, rotates the local offset 'pos'
+    //  by it and adds the rotated offset to the current position.
+    const Orientation orient = m_Position ? m_Position->m_Orientation : BuiltinType::Orient;
+
+    const float orientLen = sqrtf(
+        (orient.w * orient.w) + (orient.x * orient.x) +
+        (orient.y * orient.y) + (orient.z * orient.z));
+    const float invLen = orientLen != 0.f ? 1.f / orientLen : 0.f;
+
+    //  Rotate v by the unit quaternion q: v' = v + w*t + q.xyz x t, t = 2*(q.xyz x v).
+    const float qw = orient.w * invLen;
+    const float qx = orient.x * invLen;
+    const float qy = orient.y * invLen;
+    const float qz = orient.z * invLen;
+
+    const float tx = 2.f * ((qy * pos.z) - (qz * pos.y));
+    const float ty = 2.f * ((qz * pos.x) - (qx * pos.z));
+    const float tz = 2.f * ((qx * pos.y) - (qy * pos.x));
+
+    const Vector4f offset =
+    {
+        pos.x + (qw * tx) + ((qy * tz) - (qz * ty)),
+        pos.y + (qw * ty) + ((qz * tx) - (qx * tz)),
+        pos.z + (qw * tz) + ((qx * ty) - (qy * tx)),
+        0.f
+    };
+
+    Vector4f currentPos;
+    GetPos(currentPos);
+
+    SetPos({
+        currentPos.x + offset.x,
+        currentPos.y + offset.y,
+        currentPos.z + offset.z,
+        currentPos.a
+    });
 }
 
 void Node::GetBlockIdBelow(int* outBlockId) const
@@ -1300,9 +1421,17 @@ void Node::ResolveObject(int* args) const
     ResolveObject_Impl(this, args[0]);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Node::GetContactRegion(int* args) const
 {
+    //  @88FB40: queries the aux quad tree for a contact region (@8A63C0, taking
+    //  args[0] as the contact index and args[2] as an additional filter) and
+    //  appends the x/y/z of each returned point to the list(vector) in args[1],
+    //  growing it through @921A90.
+    //  Neither the quad-tree contact-region query nor the native script list
+    //  container is ported yet (see AuxQuadTree.cpp), so there is no source of
+    //  points to append. The entry condition below is all that can be kept.
+    if (!m_QuadTree)
+        return;
 }
 
 void Node::GetContactMaterialID(int* args) const
@@ -1566,23 +1695,27 @@ void Node::RotateZ_Impl(const float orientZ)
     SetOrient(newOrientation);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  Standard Hamilton product for the engine's (w, x, y, z) orientation layout.
+static Orientation MultiplyOrientation(const Orientation& a, const Orientation& b)
+{
+    return
+    {
+        (a.w * b.w) - (a.x * b.x) - (a.y * b.y) - (a.z * b.z),
+        (a.w * b.x) + (a.x * b.w) + (a.y * b.z) - (a.z * b.y),
+        (a.w * b.y) - (a.x * b.z) + (a.y * b.w) + (a.z * b.x),
+        (a.w * b.z) + (a.x * b.y) - (a.y * b.x) + (a.z * b.w)
+    };
+}
+
 void Node::SetOrientation(const Orientation& orient)
 {
-    DirectX::XMMATRIX finalMatrix;
-    Orientation currentOrientation = BuiltinType::Orient;
+    //  @8806C0: composes this node's current orientation with the given one and
+    //  passes the result to SetOrient (@88DB20). The native code expands the
+    //  product through two rotation matrices; the quaternion product below is
+    //  the equivalent operation.
+    const Orientation currentOrient = m_Position ? m_Position->m_Orientation : BuiltinType::Orient;
 
-    if (m_Position)
-        memcpy(&XMMatrixComp(finalMatrix, 0, 0), &m_Position->m_Orientation, sizeof(Orientation));
-    else
-        memcpy(&XMMatrixComp(finalMatrix, 0, 0), &BuiltinType::Orient, sizeof(Orientation));
-
-    XMMatrixComp(finalMatrix, 1, 0) = -XMMatrixComp(finalMatrix, 0, 0);
-    XMMatrixComp(finalMatrix, 1, 1) = -XMMatrixComp(finalMatrix, 0, 1);
-    XMMatrixComp(finalMatrix, 1, 2) = -XMMatrixComp(finalMatrix, 0, 2);
-
-    if (m_Position)
-        currentOrientation = m_Position->m_Orientation;
+    SetOrient(MultiplyOrientation(currentOrient, orient));
 }
 
 void Node::GetBlockIDBelow(int* args) const
@@ -1657,24 +1790,36 @@ void Node::GetContactFlags(int* args) const
         args[0] = m_QuadTree->GetContactFlags(args[2]);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Node::ResolveObjectUsingProbe_Impl(const Node* node, int* a1, CollisionProbe* probe)
 {
-    if (!node)
+    //  @8C73C0: resolves 'node' against the collision world using 'probe'.
+    if (!node || !node->m_Collision)
     {
         LogDump::LogA("ResolveObject() can only be used on dynamic nodes");
         return;
     }
+
+    //  NOTE: the native code only refreshes the probe when its m_Updated flag is
+    //  clear; m_Updated is protected in CollisionProbe and not exposed, so the
+    //  refresh is left to the probe's own update path.
+
+    //  TODO: the remaining native body builds a collision query descriptor and runs
+    //  it through the QuadTree helpers (@8C5F70, @8C60C0, @8C8AD0, @8C67A0). Those
+    //  helpers are part of the QuadTree subsystem, which is not ported.
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Node::ResolveObject_Impl(const Node* node, const int a2)
 {
+    //  @8C7C30: same collision query as ResolveObjectUsingProbe_Impl, but using
+    //  the node's own quad tree and an extra query parameter.
     if (!node->m_Collision)
     {
         LogDump::LogA("ResolveObject() can only be used on dynamic nodes");
         return;
     }
+
+    //  TODO: the native body runs the query through the QuadTree helpers
+    //  (@8C8AD0, @8C67A0, @8C5F70, @8C60C0, @488D30, @488880). Those are not ported.
 }
 
 void Node::GetLocalSpaceDirection(Vector4f& outDir, const Vector4f& inOffset) const
@@ -1739,57 +1884,13 @@ void Node::_88D230(const int a1)
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Node::GetAllUniqueIds(std::vector<Utils::UniqueId>& outList) const
 {
-    /*outList.clear();
-
-    if (!m_Parent)
-        return;
-
-    outList.push_back(m_Fragment ? m_Fragment->m_UniqueId : Utils::UniqueId::Instance);
-
-    Node* parent = m_Parent;
-    Folder_* folderParent = (Folder_*)parent;
-    while (true)
-    {
-        EntityType* script = parent->m_ScriptEntity;
-        if (script)
-        {
-            while (tFolder != script)
-            {
-                script = script->m_Parent;
-                if (!script)
-                {
-                    folderParent = nullptr;
-                    break;
-                }
-            }
-        }
-
-        if (!parent->m_Fragment)
-            break;
-
-        const char* fragmentName;
-        if (parent->m_Flags.HasFragment)
-            if (!parent->m_Fragment->m_FragmentRes)
-                break;
-            else
-                fragmentName = parent->m_Fragment->m_FragmentRes->GetName();
-        else
-            fragmentName = parent->m_Fragment->m_Name;
-
-        if (!fragmentName || !parent->m_Parent)
-            break;
-
-        outList.push_back(parent->m_Fragment ? parent->m_Fragment->m_UniqueId : Utils::UniqueId::Instance);
-
-        parent = parent->m_Parent;
-        if (!parent)
-            return;
-    }
-
-    if (!folderParent || !folderParent->GetBlockId())*/
+    //  @88F510 is a thunk to 0x1311C20 (source_binary_map: thunk_FUN_01311c20).
+    //  The target lies in the copy-protection section past the truncated image
+    //  (file ends at 0x7FF000), so the real body is not recoverable from the
+    //  available disassembly. Left as a stub rather than guessed.
+    (void)outList;
 }
 
 void Node::SetFlags(int flags)
@@ -1897,22 +1998,24 @@ Vector4f* Node::GetBounds(Vector4f& outBounds)
     return &outBounds;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 Node::Node(unsigned char allocationBitmask)
 {
     MESSAGE_CLASS_CREATED(Node);
 
-    m_Flags.HasFragment = true;
+    //  @88D4B0: m_Flags = (m_Flags & 0xC000F000) | 0x4000F000. The native ctor keeps
+    //  bits 12-15 and 30-31 and sets HasFragment (bit 30) plus 0xF000. The memory handed
+    //  out by the allocator is not guaranteed to be zeroed, so assign the whole dword.
+    m_Flags.m_Flags = 0x4000F000;
 
-    m_GlobalIdInSceneList = NULL;
-    m_QuadTree = nullptr;
-    m_NextSibling = nullptr;
-    m_Collision = nullptr;
-    m_Position = nullptr;
+    m_Order = 0;
+    m_Name = nullptr;
     m_Parent = nullptr;
+    m_NextSibling = nullptr;
     m_FirstChild = nullptr;
     m_Fragment = nullptr;
-    m_Name = nullptr;
+    m_Collision = nullptr;
+    m_Position = nullptr;
+    m_QuadTree = nullptr;
 
     m_NodePosition = new NodePosition();
 
@@ -1923,11 +2026,12 @@ Node::Node(unsigned char allocationBitmask)
         m_QuadTree = new AuxQuadTree(this);
 
     if (allocationBitmask & NODE_MASK_FRAGMENT)
-        m_Fragment = new Fragment(this);
-
-    if (m_Fragment)
+    {
         m_Flags._31 = 1;
+        m_Fragment = new Fragment(this);
+    }
 
+    m_GlobalIdInBlockigList = -1;
     m_GlobalIdInSceneList = -1;
 }
 
@@ -2096,9 +2200,10 @@ Node* Node::GetParent() const
     return m_Parent;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Node::SetParent(const Node* parent)
 {
+    //  @88E9A0: re-parents the node, breaks parent cycles, keeps the collision
+    //  and aux quad-tree bookkeeping in sync and marks the subtree dirty.
     if (m_Parent == parent)
         return;
 
@@ -2120,7 +2225,18 @@ void Node::SetParent(const Node* parent)
             _pa->SetParent(nullptr);
     }
 
+    Node* qdtOwner = nullptr;
+    if (m_QuadTree && m_Parent)
+        qdtOwner = AuxQuadTree::GetForNode(this)->m_Owner;
+
+    if (m_Parent)
+        SetChildrenPositionToSame();
+
+    if (qdtOwner && qdtOwner != this && qdtOwner->m_Collision)
+        qdtOwner->m_Collision->field_78 |= 0x80000000;
+
 #ifdef PLATFORM_LINUX
+    //  Native attaches through @88E8A0; the port keeps the child list manually.
     Node* oldParent = m_Parent;
     if (oldParent)
     {
@@ -2143,8 +2259,36 @@ void Node::SetParent(const Node* parent)
     }
 #endif
 
-    //if (!m_QuadTree && m_Parent)
-        //SetChildrenPositionToSame(); // @88D1E0
+    if (m_QuadTree && m_Parent)
+    {
+        AuxQuadTree* const qdtree = AuxQuadTree::GetForNode(this);
+        if (qdtree->m_Owner != this && qdtree->m_Owner->m_Collision)
+            qdtree->m_Owner->m_Collision->field_78 |= 0x80000000;
+    }
+
+    //  TODO: @88D280 propagates the render-order flag (m_Flags bit 29) from the
+    //  parent's script type; that helper is not ported.
+
+    _484CC0(1);
+    if (m_QuadTree)
+        m_QuadTree->_8A3320();
+
+    for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
+    {
+        child->_484CC0(1);
+
+        if (child->m_QuadTree)
+            child->m_QuadTree->_8A3320();
+
+        child->m_Id.HasQuadTree = true;
+        child->m_Id._3 |= 1;
+        child->_88D230(1);
+    }
+
+    AuxQuadTree* const nodeQdtree = m_QuadTree ? m_QuadTree
+        : (m_Parent ? m_Parent->GetEntityQuadTreeOrParentQuadTree() : nullptr);
+    if (nodeQdtree)
+        nodeQdtree->m_Owner->m_Id._3 |= 1;
 }
 
 void Node::DestroyAddon()
@@ -2280,9 +2424,65 @@ void Node::CalculateLod(unsigned int a1)
             chld->CalculateLod(a1);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Node::_88E6A0(Node* node)
 {
+    //  @88E6A0: re-evaluates one node's block-id bits (m_Flags bits 16-27),
+    //  creates/destroys its collision info according to the Dynamic flag,
+    //  updates the scene/blocking lists and refreshes its aux quad tree.
+    uint32_t nodeFlags = node->m_Flags.m_Flags;
+    nodeFlags ^= ((nodeFlags << 16) ^ nodeFlags) & 0x0FFF0000;
+
+    if (node->m_Parent)
+    {
+        const uint32_t parentFlags = node->m_Parent->m_Flags.m_Flags;
+        nodeFlags ^= ((parentFlags | nodeFlags) ^ nodeFlags) & 0x0FFF0000;
+    }
+
+    node->m_Flags.m_Flags = nodeFlags;
+
+    if ((nodeFlags & 2) != 0)
+    {
+        if (!node->m_Collision)
+        {
+            AuxQuadTree* const qdtree = m_QuadTree ? AuxQuadTree::GetForNode(this) : nullptr;
+            node->m_Collision = new CollisionInfo(node);
+
+            if (qdtree && qdtree->m_Owner != this)
+                qdtree->m_Owner->m_Collision->field_78 |= 0x80000000;
+        }
+    }
+    else if (node->m_Collision)
+    {
+        delete node->m_Collision;
+        node->m_Collision = nullptr;
+
+        AuxQuadTree* const qdtree = m_QuadTree ? AuxQuadTree::GetForNode(this) : nullptr;
+        if (qdtree && qdtree->m_Owner != this)
+            qdtree->m_Owner->m_Collision->field_78 |= 0x80000000;
+    }
+
+    AuxQuadTree* qdtree = node->m_QuadTree;
+    if (!qdtree && node->m_Parent)
+        qdtree = node->m_Parent->GetEntityQuadTreeOrParentQuadTree();
+
+    if (qdtree && node->m_GlobalIdInSceneList >= 0)
+    {
+        AuxQuadTree* const nodeQdtree = AuxQuadTree::GetForNode(node);
+        if (nodeQdtree && nodeQdtree != qdtree)
+            NodesList[node->m_GlobalIdInSceneList].BoundA |= 1;
+        else
+            NodesList[node->m_GlobalIdInSceneList].BoundA &= ~1;
+    }
+
+    if (node->m_GlobalIdInBlockigList >= 0)
+        NodesWithUpdateOrBlockingScripts[node->m_GlobalIdInBlockigList].m_Flags.m_Id =
+            (short)((node->m_Flags.m_Flags & 0xFFF) | ((node->m_Flags.m_Flags >> 16) & 1));
+
+    if (node->m_QuadTree)
+        node->m_QuadTree->Refresh();
+
+    for (Node* child = node->m_FirstChild; child; child = child->m_NextSibling)
+        _88E6A0(child);
 }
 
 AuxQuadTree* Node::GetEntityQuadTreeOrParentQuadTree() const
@@ -2353,9 +2553,41 @@ void Node::TriggerGlobalScript(int scriptId, void* args)
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Node::_88C310(CameraMatrix* cammat)
 {
+    //  @88C310: per-node render/LOD update. Nodes whose flags mark them disabled
+    //  or invisible (and cutscene-disabled nodes) are skipped; the rest get
+    //  instantiated, LOD distance updated from the camera matrix and rendered.
+    //  Children are always visited.
+    if ((m_Flags.m_Flags & 0x10001) == 0 && !m_Flags.Invisible)
+    {
+        //  NOTE: the native code also skips DisabledOnCutscene nodes while the
+        //  cutscene-active global @A3D892 is set; that global is not declared in
+        //  the port's Scene (only the neighbouring @A3D890 is).
+
+        if (m_Id.HasPosition)
+        {
+            Instantiate();
+            m_Id.HasPosition = false;
+        }
+
+        if (m_QuadTree)
+        {
+            const float dx = m_QuadTree->m_Bounds.x - cammat->m_Vec[0].x;
+            const float dy = m_QuadTree->m_Bounds.y - cammat->m_Vec[0].y;
+            const float dz = m_QuadTree->m_Bounds.z - cammat->m_Vec[0].z;
+
+            m_QuadTree->m_LodDistance = (int)sqrtf((dx * dx) + (dy * dy) + (dz * dz));
+
+            //  TODO: @8A1310(cammat, (int)(m_Bounds.w * <scale> + 1.0f)) updates the
+            //  tree's LOD level; AuxQuadTree's LOD helpers are not ported.
+        }
+
+        Render();
+    }
+
+    for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
+        child->_88C310(cammat);
 }
 
 void Node::InstantiateAllChildren()
@@ -2597,13 +2829,16 @@ void NodePosition::CopyPositionToMatrix(DirectX::XMMATRIX* outMat)
     outMat->r[0] = tempMat.r[3];
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 Orientation* NodePosition::GetWorldRotation(Orientation* rot)
 {
     DirectX::XMMATRIX mat;
 
     ((Node*)(this - 9))->GetWorldMatrix(mat);   //  NOTE: this f'd up pointer math is here to get the pointer to the owner Node.
-    //  TODO: convert rotation vector from world matrix to quaternion.
 
-    return nullptr;
+    //  @484D80: the native body calls the matrix-to-quaternion helper (@4691A0,
+    //  the same one used by Node::GetWorldOrient) on the world matrix and
+    //  returns the caller's buffer.
+    *(DirectX::XMVECTOR*)rot = DirectX::XMQuaternionRotationMatrix(mat);
+
+    return rot;
 }
