@@ -136,8 +136,8 @@ class GfxInternal_Dx9
 
     struct LightStatus
     {
+        Light_Properties           *m_LightProperties;
         bool                        m_Enabled;
-        Light                      *m_Light;
     };
 
     struct Sampler

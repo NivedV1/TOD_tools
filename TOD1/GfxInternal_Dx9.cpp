@@ -9,6 +9,7 @@
 #include "VirtualHud.h"
 #include "Surface.h"
 #include "BuiltinType.h"
+#include "Camera.h"
 #include <directxtex\include\DDSTextureLoader9.h>
 //#include <DxErr.h>
 
@@ -865,14 +866,174 @@ void GfxInternal_Dx9::RenderQuad2D(const Vector2<float>& tl, const Vector2<float
     RenderTriangle2D(tl, tr, br, clr);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void GfxInternal_Dx9::RenderTexturedQuad2D_4(const Texture& texure, const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const ColorRGB&, const ColorRGB&, const ColorRGB&, const ColorRGB&)
+void GfxInternal_Dx9::RenderTexturedQuad2D_4(const Texture& texure, const Vector2<float>& topleft, const Vector2<float>& bottomleft, const Vector2<float>& topright, const Vector2<float>& bottomright, const Vector2<float>& textopleft, const Vector2<float>& texbottomleft, const Vector2<float>& textopright, const Vector2<float>& texbottomright, const ColorRGB& clrtopleft, const ColorRGB& clrbottomleft, const ColorRGB& clrtopright, const ColorRGB& clrbottomright)
 {
+    //  @452260: pre-transformed (XYZRHW) textured vertex: position, z/w, color, uv.
+    struct QuadTexturedVertex
+    {
+        Vector2f                    m_Position;
+        float                       m_Z;
+        float                       m_W;
+        unsigned int                m_Color;
+        Vector2f                    m_UV;
+    };
+
+    QuadTexturedVertex quad[4];
+
+    const ColorRGB* colors[4] = { &clrtopleft, &clrbottomleft, &clrtopright, &clrbottomright };
+    for (unsigned int i = 0; i < 4; ++i)
+    {
+        const unsigned int color = D3DCOLOR_DWORD(colors[i]->r, colors[i]->g, colors[i]->b, colors[i]->a);
+        quad[i].m_Color = (color & 0xFFFFFF) | ((unsigned int)((float)(color >> 24) * m_EnvironmentMapOpacity) << 24);
+    }
+
+    quad[0].m_Position = { topleft.x - 0.5f, topleft.y - 0.5f };
+    quad[0].m_UV = textopleft;
+    quad[1].m_Position = { bottomleft.x - 0.5f, bottomleft.y - 0.5f };
+    quad[1].m_UV = texbottomleft;
+    quad[2].m_Position = { topright.x - 0.5f, topright.y - 0.5f };
+    quad[2].m_UV = textopright;
+    quad[3].m_Position = { bottomright.x - 0.5f, bottomright.y - 0.5f };
+    quad[3].m_UV = texbottomright;
+
+    for (unsigned int i = 0; i < 4; ++i)
+    {
+        quad[i].m_Z = 0;
+        quad[i].m_W = 1.0f;
+    }
+
+    const int vertstart = m_VertexBuffer[3]->SetData(4, quad, nullptr);
+
+    if (m_TexturesArray_2[0] != &texure)
+    {
+        m_TextureStageActive[0] = true;
+        m_TexturesArray_2[0] = (Texture*)&texure;
+    }
+
+    g_GfxInternal_Dx9->m_Direct3DDevice->SetStreamSource(0, m_VertexBuffer[3]->m_Direct3DVertexBuffer, 0, m_VertexBuffer[3]->m_Stride);
+
+    if (g_GfxInternal_Dx9->m_FVF != m_VertexBuffer[3]->m_FVF)
+    {
+        g_GfxInternal_Dx9->m_Direct3DDevice->SetFVF(m_VertexBuffer[3]->m_FVF);
+        g_GfxInternal_Dx9->m_FVF = m_VertexBuffer[3]->m_FVF;
+        g_GfxInternal_Dx9->m_Direct3DVertexDeclaration = nullptr;
+    }
+
+    g_GfxInternal_Dx9->m_CurrentVertexBuffer = m_VertexBuffer[3];
+
+    const bool ztest = m_TexProperties[0].m_ZTest;
+    m_TexProperties[0].AlphaArg2 = 0;
+    m_TexProperties[0].field_24 = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].TextureStageIndex, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE);
+
+    m_TexProperties[0].m_ZTest = false;
+    m_TexProperties[0].field_8A = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetRenderState(D3DRS_ZENABLE, FALSE);
+
+    ResetTextures();
+    m_Direct3DDevice->DrawPrimitive(D3DPT_TRIANGLEFAN, vertstart, 2);
+
+    m_TexProperties[0].AlphaArg2 = 3;
+    m_TexProperties[0].field_24 = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].TextureStageIndex, D3DTSS_ALPHAARG2, D3DTA_TFACTOR);
+
+    m_TexProperties[0].m_ZTest = ztest;
+    m_TexProperties[0].field_8A = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetRenderState(D3DRS_ZENABLE, ztest);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void GfxInternal_Dx9::RenderTexturedQuad_3(const Texture*, const Vector3<float>&, const Vector3<float>&, const Vector3<float>&, const Vector3<float>&, const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const ColorRGB&, const ColorRGB&, const ColorRGB&, const ColorRGB&)
+void GfxInternal_Dx9::RenderTexturedQuad_3(const Texture* tex, const Vector3<float>& tl, const Vector3<float>& bl, const Vector3<float>& tr, const Vector3<float>& br, const Vector2<float>& textl, const Vector2<float>& texbl, const Vector2<float>& textr, const Vector2<float>& texbr, const ColorRGB& clrtl, const ColorRGB& clrbl, const ColorRGB& clrtr, const ColorRGB& clrbr)
 {
+    //  @452750: draws a local-space textured quad after replacing the world
+    //  matrix orientation with a billboard basis chosen by m_AxisAlign.
+    DirectX::XMMATRIX world;
+    GetWorldMatrix(world);
+
+    DirectX::XMMATRIX basis = world;
+    if (m_AxisAlign != 4)   // 4 == XY plane: keep the object orientation.
+    {
+        DirectX::XMMATRIX view;
+        g_GfxInternal->GetRenderLayerViewMatrix(view, 0);
+
+        // The camera-facing orientation is the inverse of the view rotation.
+        basis = DirectX::XMMatrixTranspose(view);
+
+        if (m_AxisAlign >= 1 && m_AxisAlign <= 3)
+        {
+            // Constrained billboard: keep the requested world axis fixed and
+            // re-orthonormalize the two remaining axes.
+            const unsigned int axisIndex = m_AxisAlign - 1;
+            DirectX::XMVECTOR axis = DirectX::XMVectorSet(0, 0, 0, 0);
+            XMVectorComp(axis, axisIndex) = 1.0f;
+
+            const unsigned int index0 = (axisIndex + 1) % 3;
+            const unsigned int index1 = (axisIndex + 2) % 3;
+
+            basis.r[axisIndex] = axis;
+            basis.r[index0] = DirectX::XMVector3Normalize(DirectX::XMVectorSubtract(basis.r[index0], DirectX::XMVectorScale(axis, XMVectorComp(DirectX::XMVector3Dot(basis.r[index0], axis), 0))));
+            basis.r[index1] = DirectX::XMVector3Normalize(DirectX::XMVector3Cross(axis, basis.r[index0]));
+        }
+
+        basis.r[3] = world.r[3];
+    }
+
+    SetWorldMatrix(&basis);
+
+    unsigned int colors[4];
+    const ColorRGB* clrs[4] = { &clrtl, &clrbl, &clrtr, &clrbr };
+    for (unsigned int i = 0; i < 4; ++i)
+    {
+        const unsigned int color = D3DCOLOR_DWORD(clrs[i]->r, clrs[i]->g, clrs[i]->b, clrs[i]->a);
+        colors[i] = (color & 0xFFFFFF) | ((unsigned int)((float)(color >> 24) * m_EnvironmentMapOpacity) << 24);
+    }
+
+    TriangleTextured3D verts[4];
+    verts[0] = { tl, (int)colors[0], textl };
+    verts[1] = { bl, (int)colors[1], texbl };
+    verts[2] = { tr, (int)colors[2], textr };
+    verts[3] = { br, (int)colors[3], texbr };
+
+    const int vertstart = m_VertexBuffer[2]->SetData(4, verts, nullptr);
+
+    if (m_TexturesArray_2[0] != tex)
+    {
+        m_TextureStageActive[0] = true;
+        m_TexturesArray_2[0] = (Texture*)tex;
+    }
+
+    g_GfxInternal_Dx9->m_Direct3DDevice->SetStreamSource(0, m_VertexBuffer[2]->m_Direct3DVertexBuffer, 0, m_VertexBuffer[2]->m_Stride);
+
+    if (g_GfxInternal_Dx9->m_FVF != m_VertexBuffer[2]->m_FVF)
+    {
+        g_GfxInternal_Dx9->m_Direct3DDevice->SetFVF(m_VertexBuffer[2]->m_FVF);
+        g_GfxInternal_Dx9->m_FVF = m_VertexBuffer[2]->m_FVF;
+        g_GfxInternal_Dx9->m_Direct3DVertexDeclaration = nullptr;
+    }
+
+    g_GfxInternal_Dx9->m_CurrentVertexBuffer = m_VertexBuffer[2];
+
+    m_TexProperties[0].AlphaArg2 = 0;
+    m_TexProperties[0].field_24 = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].TextureStageIndex, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE);
+
+    ResetTextures();
+    m_Direct3DDevice->DrawPrimitive(D3DPT_TRIANGLEFAN, vertstart, 2);
+
+    m_TexProperties[0].AlphaArg2 = 3;
+    m_TexProperties[0].field_24 = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].TextureStageIndex, D3DTSS_ALPHAARG2, D3DTA_TFACTOR);
 }
 
 void GfxInternal_Dx9::EndText()
@@ -956,16 +1117,325 @@ void GfxInternal_Dx9::RenderShadow(const Vector3<float>& top, const Vector3<floa
     m_Direct3DDevice->DrawPrimitive(D3DPT_TRIANGLEFAN, vertstart, 1);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void GfxInternal_Dx9::RenderMeshBuffer(const MeshBuffer_Dx9* meshbuffer)
+//  NOTE: sphere-vs-frustum test used by RenderMeshBuffer (@4086A0). The port's
+//  CameraMatrix only exposes its planes, so the test lives here.
+static bool TestFrustumSphere(const Vector4f* planes, const Vector4f& sphere, int& planeIndex, const bool checkAllPlanes)
 {
-    if (!meshbuffer->m_VertexBuffer)
-        return;
+    {
+        const Vector4f& plane = planes[planeIndex];
+        const float distance = plane.x * sphere.x + plane.y * sphere.y + plane.z * sphere.z + plane.w;
+        if (distance > sphere.w)
+            return false;
+    }
+
+    if (checkAllPlanes)
+    {
+        planeIndex = (planeIndex < 4) ? planeIndex + 1 : 0;
+        return true;
+    }
+
+    planeIndex = 0;
+    for (int i = 0; i < 5; ++i)
+    {
+        const Vector4f& plane = planes[planeIndex];
+        const float distance = plane.x * sphere.x + plane.y * sphere.y + plane.z * sphere.z + plane.w;
+        if (distance > sphere.w)
+            return false;
+        ++planeIndex;
+    }
+
+    planeIndex = 0;
+    return true;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+void GfxInternal_Dx9::RenderMeshBuffer(const MeshBuffer_Dx9* meshbuffer)
+{
+    //  NOTE: @4540E0. The reference prologue jumps through an import thunk
+    //  before the body; the body (@4540F8) is what is reconstructed here.
+    MeshBuffer_Dx9* mb = const_cast<MeshBuffer_Dx9*>(meshbuffer);
+
+    if (field_A && !(mb->field_4 & 8))
+    {
+        const float boundX =
+            XMMatrixComp(m_WorldMatrix, 0, 0) * mb->field_34.x +
+            XMMatrixComp(m_WorldMatrix, 1, 0) * mb->field_34.y +
+            XMMatrixComp(m_WorldMatrix, 2, 0) * mb->field_34.z;
+        const float boundY =
+            XMMatrixComp(m_WorldMatrix, 0, 1) * mb->field_34.x +
+            XMMatrixComp(m_WorldMatrix, 1, 1) * mb->field_34.y +
+            XMMatrixComp(m_WorldMatrix, 2, 1) * mb->field_34.z;
+        const float boundZ =
+            XMMatrixComp(m_WorldMatrix, 0, 2) * mb->field_34.x +
+            XMMatrixComp(m_WorldMatrix, 1, 2) * mb->field_34.y +
+            XMMatrixComp(m_WorldMatrix, 2, 2) * mb->field_34.z;
+
+        Vector4f sphere;
+        sphere.x =
+            XMMatrixComp(m_WorldMatrix, 0, 0) * mb->field_24.x +
+            XMMatrixComp(m_WorldMatrix, 1, 0) * mb->field_24.y +
+            XMMatrixComp(m_WorldMatrix, 2, 0) * mb->field_24.z +
+            XMMatrixComp(m_WorldMatrix, 3, 0);
+        sphere.y =
+            XMMatrixComp(m_WorldMatrix, 0, 1) * mb->field_24.x +
+            XMMatrixComp(m_WorldMatrix, 1, 1) * mb->field_24.y +
+            XMMatrixComp(m_WorldMatrix, 2, 1) * mb->field_24.z +
+            XMMatrixComp(m_WorldMatrix, 3, 1);
+        sphere.z =
+            XMMatrixComp(m_WorldMatrix, 0, 2) * mb->field_24.x +
+            XMMatrixComp(m_WorldMatrix, 1, 2) * mb->field_24.y +
+            XMMatrixComp(m_WorldMatrix, 2, 2) * mb->field_24.z +
+            XMMatrixComp(m_WorldMatrix, 3, 2);
+        sphere.w = sqrtf(boundX * boundX + boundY * boundY + boundZ * boundZ);
+
+        int planeIndex = (mb->field_4 >> 5) & 0xFF;
+        const bool inside = TestFrustumSphere(m_GameCameraMatrix->m_Vec, sphere, planeIndex, (mb->field_4 >> 4) & 1);
+
+        mb->field_4 = (mb->field_4 & 0xFFFFE00F) | ((planeIndex & 0xFF) << 5) | ((inside ? 1 : 0) << 4);
+
+        if (!(mb->field_4 & 0x10))
+            return;
+    }
+
+    m_Direct3DDevice->SetStreamSource(0, mb->m_VertexBuffer->m_Direct3DVertexBuffer, 0, mb->m_VertexBuffer->m_Stride);
+
+    if (m_FVF != mb->m_VertexBuffer->m_FVF)
+    {
+        m_Direct3DDevice->SetFVF(mb->m_VertexBuffer->m_FVF);
+        m_FVF = mb->m_VertexBuffer->m_FVF;
+        m_Direct3DVertexDeclaration = nullptr;
+    }
+
+    m_CurrentVertexBuffer = mb->m_VertexBuffer;
+    m_Direct3DDevice->SetIndices(mb->m_IndexBuffer->m_Direct3DIndexBuffer);
+    m_IndexBuffer = mb->m_IndexBuffer;
+
+    if (mb->field_4 & 1)
+    {
+        m_TexProperties[0].field_2C = 2;
+        m_TexProperties[0].field_4C = 1;
+
+        if (m_FlushDirectly)
+            g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].field_28, D3DTSS_COLOROP, D3DTOP_SELECTARG2);
+
+        m_TexProperties[0].field_38 = 1;
+        m_TexProperties[0].field_4C = 1;
+
+        if (m_FlushDirectly)
+            g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].field_28, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+
+        m_TexProperties[0].field_30 = 4;
+        m_TexProperties[0].field_4C = 1;
+
+        if (m_FlushDirectly)
+            g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].field_28, D3DTSS_ALPHAOP, D3DTOP_MODULATE);
+
+        m_TexProperties[0].field_44 = 1;
+        m_TexProperties[0].field_4C = 1;
+
+        if (m_FlushDirectly)
+            g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].field_28, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+
+        m_TexProperties[0].field_48 = 0;
+        m_TexProperties[0].field_4C = 1;
+
+        if (m_FlushDirectly)
+            g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].field_28, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE);
+    }
+
+    ResetTextures();
+
+    int primitiveCount;
+    if (mb->m_IndexBuffer->m_PrimitiveTypeIndex == 1)
+        primitiveCount = mb->m_IndexBuffer->m_TotalIndicies / 3;
+    else
+        primitiveCount = mb->m_IndexBuffer->m_TotalIndicies - 2;
+
+    if (FAILED(m_Direct3DDevice->DrawIndexedPrimitive(
+        mb->m_IndexBuffer->m_PrimitiveType,
+        0,
+        0,
+        mb->m_VertexBuffer->m_InitialVerticiesCapacity,
+        0,
+        primitiveCount)))
+    {
+        LogDump::LogA("RenderMeshBuffer::DrawIndexedPrimitive FAILED\n");
+    }
+
+    ++m_TotalMeshesDrawn;
+    m_TotalVerticiesDrawn += mb->m_IndexBuffer->m_TotalIndicies;
+    m_TotalPrimitivesDrawn += primitiveCount;
+
+    if (mb->field_4 & 1)
+    {
+        m_TexProperties[0].field_2C = 1;
+        m_TexProperties[0].field_4C = 1;
+
+        if (m_FlushDirectly)
+            g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].field_28, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+
+        m_TexProperties[0].field_30 = 1;
+        m_TexProperties[0].field_4C = 1;
+
+        if (m_FlushDirectly)
+            g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].field_28, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    }
+}
+
 void GfxInternal_Dx9::RenderMeshColorBuffer(const void* meshcolorbuffer)
 {
+    //  NOTE: @454660. The reference binary receives a wrapper around a MeshBuffer;
+    //  the port passes the MeshBuffer_Dx9 itself, so its members are used directly.
+    MeshBuffer_Dx9* mb = const_cast<MeshBuffer_Dx9*>((const MeshBuffer_Dx9*)meshcolorbuffer);
+
+    if (field_A)
+    {
+        const float boundX =
+            XMMatrixComp(m_WorldMatrix, 0, 0) * mb->field_34.x +
+            XMMatrixComp(m_WorldMatrix, 1, 0) * mb->field_34.y +
+            XMMatrixComp(m_WorldMatrix, 2, 0) * mb->field_34.z;
+        const float boundY =
+            XMMatrixComp(m_WorldMatrix, 0, 1) * mb->field_34.x +
+            XMMatrixComp(m_WorldMatrix, 1, 1) * mb->field_34.y +
+            XMMatrixComp(m_WorldMatrix, 2, 1) * mb->field_34.z;
+        const float boundZ =
+            XMMatrixComp(m_WorldMatrix, 0, 2) * mb->field_34.x +
+            XMMatrixComp(m_WorldMatrix, 1, 2) * mb->field_34.y +
+            XMMatrixComp(m_WorldMatrix, 2, 2) * mb->field_34.z;
+
+        Vector4f sphere;
+        sphere.x =
+            XMMatrixComp(m_WorldMatrix, 0, 0) * mb->field_24.x +
+            XMMatrixComp(m_WorldMatrix, 1, 0) * mb->field_24.y +
+            XMMatrixComp(m_WorldMatrix, 2, 0) * mb->field_24.z +
+            XMMatrixComp(m_WorldMatrix, 3, 0);
+        sphere.y =
+            XMMatrixComp(m_WorldMatrix, 0, 1) * mb->field_24.x +
+            XMMatrixComp(m_WorldMatrix, 1, 1) * mb->field_24.y +
+            XMMatrixComp(m_WorldMatrix, 2, 1) * mb->field_24.z +
+            XMMatrixComp(m_WorldMatrix, 3, 1);
+        sphere.z =
+            XMMatrixComp(m_WorldMatrix, 0, 2) * mb->field_24.x +
+            XMMatrixComp(m_WorldMatrix, 1, 2) * mb->field_24.y +
+            XMMatrixComp(m_WorldMatrix, 2, 2) * mb->field_24.z +
+            XMMatrixComp(m_WorldMatrix, 3, 2);
+        sphere.w = sqrtf(boundX * boundX + boundY * boundY + boundZ * boundZ);
+
+        int planeIndex = (mb->field_4 >> 5) & 0xFF;
+        const bool inside = TestFrustumSphere(m_GameCameraMatrix->m_Vec, sphere, planeIndex, (mb->field_4 >> 4) & 1);
+
+        mb->field_4 = (mb->field_4 & 0xFFFFE00F) | ((planeIndex & 0xFF) << 5) | ((inside ? 1 : 0) << 4);
+
+        if (!(mb->field_4 & 0x10))
+            return;
+    }
+
+    m_TexProperties[0].m_LightingEnabled = false;
+    m_TexProperties[0].field_8A = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetRenderState(D3DRS_LIGHTING, FALSE);
+
+    m_TexProperties[0].AlphaArg2 = 0;
+    m_TexProperties[0].field_24 = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].TextureStageIndex, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE);
+
+    m_TexProperties[0].field_30 = 4;
+    m_TexProperties[0].field_4C = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].field_28, D3DTSS_ALPHAOP, D3DTOP_MODULATE);
+
+    m_TexProperties[0].field_44 = 1;
+    m_TexProperties[0].field_4C = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].field_28, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+
+    m_TexProperties[0].field_48 = 3;
+    m_TexProperties[0].field_4C = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].field_28, D3DTSS_ALPHAARG2, D3DTA_TFACTOR);
+
+    if (!m_EnvironmentMapEnabled)
+    {
+        m_TexProperties[0].field_2C = 2;
+        m_TexProperties[0].field_4C = 1;
+
+        if (m_FlushDirectly)
+            g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].field_28, D3DTSS_COLOROP, D3DTOP_SELECTARG2);
+
+        m_TexProperties[0].field_38 = 1;
+        m_TexProperties[0].field_4C = 1;
+
+        if (m_FlushDirectly)
+            g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].field_28, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+    }
+
+    m_Direct3DDevice->SetStreamSource(0, mb->m_VertexBuffer->m_Direct3DVertexBuffer, 0, mb->m_VertexBuffer->m_Stride);
+    m_CurrentVertexBuffer = mb->m_VertexBuffer;
+    m_Direct3DDevice->SetIndices(mb->m_IndexBuffer->m_Direct3DIndexBuffer);
+    m_IndexBuffer = mb->m_IndexBuffer;
+    m_Direct3DDevice->SetStreamSource(1, mb->m_VertexBuffer->m_Direct3DVertexBuffer, 0, 4);
+
+    if (m_Direct3DVertexDeclaration != (IDirect3DVertexDeclaration9*)mb->field_8)
+    {
+        m_Direct3DDevice->SetVertexDeclaration((IDirect3DVertexDeclaration9*)mb->field_8);
+        m_Direct3DVertexDeclaration = (IDirect3DVertexDeclaration9*)mb->field_8;
+        m_FVF = -1;
+    }
+
+    ResetTextures();
+
+    int primitiveCount;
+    if (mb->m_IndexBuffer->m_PrimitiveTypeIndex == 1)
+        primitiveCount = mb->m_IndexBuffer->m_TotalIndicies / 3;
+    else
+        primitiveCount = mb->m_IndexBuffer->m_TotalIndicies - 2;
+
+    if (FAILED(m_Direct3DDevice->DrawIndexedPrimitive(
+        mb->m_IndexBuffer->m_PrimitiveType,
+        0,
+        0,
+        mb->m_VertexBuffer->m_InitialVerticiesCapacity,
+        0,
+        primitiveCount)))
+    {
+        LogDump::LogA("RenderMeshColorBuffer::DrawIndexedPrimitive FAILED\n");
+    }
+
+    m_TexProperties[0].m_LightingEnabled = m_LightingEnabled;
+    m_TexProperties[0].field_8A = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetRenderState(D3DRS_LIGHTING, m_LightingEnabled);
+
+    m_TexProperties[0].AlphaArg2 = 3;
+    m_TexProperties[0].field_24 = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].TextureStageIndex, D3DTSS_ALPHAARG2, D3DTA_TFACTOR);
+
+    m_TexProperties[0].field_30 = 1;
+    m_TexProperties[0].field_4C = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].field_28, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+
+    if (!m_EnvironmentMapEnabled)
+    {
+        m_TexProperties[0].field_2C = 1;
+        m_TexProperties[0].field_4C = 1;
+
+        if (m_FlushDirectly)
+            g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].field_28, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    }
+
+    ++m_TotalMeshesDrawn;
+    m_TotalVerticiesDrawn += mb->m_VertexBuffer->m_InitialVerticiesCapacity;
+    m_TotalPrimitivesDrawn += primitiveCount;
 }
 
 void GfxInternal_Dx9::RenderVertexBuffer(const VertexBuffer* vb, unsigned int startvertex, unsigned int primitivecount)
@@ -1006,6 +1476,9 @@ void GfxInternal_Dx9::EndParticleSystem(bool a1)
 }
 
 #pragma message(TODO_IMPLEMENTATION)
+//  NOTE: @454D70. The available disassembly dump is truncated mid-function and
+//  the complete body spans ~23 KB (particle orientation, projection, colour and
+//  mesh state, heavily inlined). It was not reconstructed.
 void GfxInternal_Dx9::RenderParticle(const Vector3f& pos)
 {
     //  NOTE: First there goes a shitton of code to transform particle coords into active layer view matrix.
@@ -1097,6 +1570,9 @@ void GfxInternal_Dx9::DrawSaturation(const float sat)
 }
 
 #pragma message(TODO_IMPLEMENTATION)
+//  NOTE: @45AE60. 32-segment elliptical vignette ring: each segment computes
+//  sin/cos of the angle, a per-angle radial falloff (atan2-based) and emits a
+//  quad through _4516A0. The exact per-segment geometry was not reconstructed.
 void GfxInternal_Dx9::DrawVignette(const Texture*, const Vector3<float>&, float, float, float)
 {
 }
@@ -1568,14 +2044,96 @@ void GfxInternal_Dx9::BeginText(const unsigned int, Texture* tex, const ColorRGB
     m_VerticiesToDrawTotal = NULL;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void GfxInternal_Dx9::RenderText(const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, bool usingcolor)
+void GfxInternal_Dx9::RenderText(const Vector2<float>& topleft, const Vector2<float>& bottomright, const Vector2<float>& textopleft, const Vector2<float>& texbottomright, bool usingcolor)
 {
+    if (!m_DrawingText)
+        return;
+
+    const unsigned int color = usingcolor
+        ? ((((int)(m_EnvironmentMapOpacity * 255.0f)) << 24) | 0xFFFFFF)
+        : (unsigned int)m_ActiveTextureColor;
+
+    //  @44F050: six pre-transformed vertices (two triangles) share the same color.
+    VerticesBuffer* vertex = &m_VerticesBuffer[m_VerticiesToDrawTotal];
+
+    vertex->m_X = topleft.x - 0.5f;
+    vertex->m_Y = topleft.y - 0.5f;
+    vertex->m_Width = 0;
+    vertex->m_Height = 1.0f;
+    vertex->m_Color = color;
+    vertex->m_Padding = { textopleft.x, textopleft.y };
+    ++m_VerticiesToDrawTotal;
+
+    vertex = &m_VerticesBuffer[m_VerticiesToDrawTotal];
+    vertex->m_X = topleft.x - 0.5f;
+    vertex->m_Y = bottomright.y - 0.5f;
+    vertex->m_Width = 0;
+    vertex->m_Height = 1.0f;
+    vertex->m_Color = color;
+    vertex->m_Padding = { textopleft.x, texbottomright.y };
+    ++m_VerticiesToDrawTotal;
+
+    vertex = &m_VerticesBuffer[m_VerticiesToDrawTotal];
+    vertex->m_X = bottomright.x - 0.5f;
+    vertex->m_Y = bottomright.y - 0.5f;
+    vertex->m_Width = 0;
+    vertex->m_Height = 1.0f;
+    vertex->m_Color = color;
+    vertex->m_Padding = { texbottomright.x, texbottomright.y };
+    ++m_VerticiesToDrawTotal;
+
+    vertex = &m_VerticesBuffer[m_VerticiesToDrawTotal];
+    vertex->m_X = topleft.x - 0.5f;
+    vertex->m_Y = topleft.y - 0.5f;
+    vertex->m_Width = 0;
+    vertex->m_Height = 1.0f;
+    vertex->m_Color = color;
+    vertex->m_Padding = { textopleft.x, textopleft.y };
+    ++m_VerticiesToDrawTotal;
+
+    vertex = &m_VerticesBuffer[m_VerticiesToDrawTotal];
+    vertex->m_X = bottomright.x - 0.5f;
+    vertex->m_Y = bottomright.y - 0.5f;
+    vertex->m_Width = 0;
+    vertex->m_Height = 1.0f;
+    vertex->m_Color = color;
+    vertex->m_Padding = { texbottomright.x, texbottomright.y };
+    ++m_VerticiesToDrawTotal;
+
+    vertex = &m_VerticesBuffer[m_VerticiesToDrawTotal];
+    vertex->m_X = bottomright.x - 0.5f;
+    vertex->m_Y = topleft.y - 0.5f;
+    vertex->m_Width = 0;
+    vertex->m_Height = 1.0f;
+    vertex->m_Color = color;
+    vertex->m_Padding = { texbottomright.x, textopleft.y };
+    ++m_VerticiesToDrawTotal;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void GfxInternal_Dx9::RenderText2(const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, bool)
+void GfxInternal_Dx9::RenderText2(const Vector2<float>& pos0, const Vector2<float>& pos1, const Vector2<float>& pos2, const Vector2<float>& pos3, const Vector2<float>& uv0, const Vector2<float>& uv1, const Vector2<float>& uv2, const Vector2<float>& uv3, bool usingcolor)
 {
+    if (!m_DrawingText)
+        return;
+
+    const unsigned int color = usingcolor
+        ? D3DCOLOR_DWORD(BuiltinType::ColorWhite.r, BuiltinType::ColorWhite.g, BuiltinType::ColorWhite.b, BuiltinType::ColorWhite.a)
+        : (unsigned int)m_ActiveTextureColor;
+
+    //  @44F310: six pre-transformed vertices (two triangles); every corner has its own uv.
+    const Vector2<float>* positions[6] = { &pos0, &pos1, &pos2, &pos0, &pos2, &pos3 };
+    const Vector2<float>* uvs[6] = { &uv0, &uv1, &uv2, &uv0, &uv2, &uv3 };
+
+    for (unsigned int i = 0; i < 6; ++i)
+    {
+        VerticesBuffer* vertex = &m_VerticesBuffer[m_VerticiesToDrawTotal++];
+
+        vertex->m_X = positions[i]->x - 0.5f;
+        vertex->m_Y = positions[i]->y - 0.5f;
+        vertex->m_Width = 0;
+        vertex->m_Height = 1.0f;
+        vertex->m_Color = color;
+        vertex->m_Padding = *uvs[i];
+    }
 }
 
 void GfxInternal_Dx9::BeginShadow(Texture* tex)
@@ -1881,9 +2439,82 @@ void GfxInternal_Dx9::RenderTexturedQuad_2(const Texture& tex, const Vector3<flo
     RenderTexturedQuad_3(&tex, tl, bl, tr, br, textl, texbl, textr, texbr, clr, clr, clr, clr);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void GfxInternal_Dx9::DrawNoise(const Texture*, const float opacity, const unsigned int blend)
+void GfxInternal_Dx9::DrawNoise(const Texture* noiseTexture, const float opacity, const unsigned int blend)
 {
+    //  @45C330: full-screen tiled noise quad.
+    const float viewportWidth = (float)m_ViewportResolution.x;
+    const float viewportHeight = (float)m_ViewportResolution.y;
+    const float surfaceWidth = (float)noiseTexture->m_SurfaceSize.x;
+    const float surfaceHeight = (float)noiseTexture->m_SurfaceSize.y;
+    const float aspectX = viewportWidth / surfaceWidth;
+    const float aspectY = viewportHeight / surfaceHeight;
+
+    const float uA = (NoiseState & 1) ? 0.0f : aspectX;
+    const float uB = (NoiseState & 1) ? aspectX : 0.0f;
+    const float vA = (NoiseState & 2) ? 0.0f : aspectY;
+    const float vB = (NoiseState & 2) ? aspectY : 0.0f;
+
+    if (NoiseTime >= 0.1f)
+    {
+        NoiseState = (NoiseState + 1) & 3;
+        NoiseTime = 0.0f;
+    }
+
+    NoiseTime += g_GfxInternal->m_TimeDelta;
+
+    if (blend == 0)
+    {
+        m_Direct3DDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+        m_Direct3DDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    }
+    else if (blend == 1)
+    {
+        m_Direct3DDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+        m_Direct3DDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
+    }
+
+    ColorRGB noiseColor = BuiltinType::ColorWhite;
+    noiseColor.a = opacity;
+
+    RenderTexturedQuad2D_4(
+        *noiseTexture,
+        { 0, 0 },
+        { 0, viewportHeight },
+        { viewportWidth, viewportHeight },
+        { viewportWidth, 0 },
+        { uA, vA },
+        { uA, uA },
+        { vA, uA },
+        { uB, vA },
+        noiseColor,
+        noiseColor,
+        noiseColor,
+        noiseColor);
+
+    if (m_BlendMode == 0)
+    {
+        m_Direct3DDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+        m_Direct3DDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    }
+    else if (m_BlendMode == 1)
+    {
+        m_Direct3DDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+        m_Direct3DDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
+    }
+
+    m_TexProperties[0].AlphaArg2 = 3;
+    m_TexProperties[0].field_24 = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].TextureStageIndex, D3DTSS_ALPHAARG2, D3DTA_TFACTOR);
+
+    m_TexProperties[0].m_LightingEnabled = m_LightingEnabled;
+    m_TexProperties[0].field_8A = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetRenderState(D3DRS_LIGHTING, m_LightingEnabled);
+
+    EnableAlphaChannel(m_AlphaChannelEnabled);
 }
 
 void GfxInternal_Dx9::RenderTexturedQuad2D_2(const Texture& tex, const Vector2<float>& topleft, const Vector2<float>& topright, const Vector2<float>& bottomleft, const Vector2<float>& bottomright, const ColorRGB& clr)
@@ -1960,6 +2591,10 @@ void GfxInternal_Dx9::_45C790(float a1)
 }
 
 #pragma message(TODO_IMPLEMENTATION)
+//  NOTE: @45C9A0. Multi-pass light-bleeding screen effect (render targets,
+//  several textured quads and 2D triangles with per-pass blend states).
+//  Each pass's geometry is computed inline over hundreds of instructions;
+//  not reconstructed.
 void GfxInternal_Dx9::DrawLightBleeding(const float clr)
 {
 }
@@ -2104,9 +2739,136 @@ void GfxInternal_Dx9::RenderFullscreenTexture(const Texture& tex)
     RenderTexturedQuad2D_1(tex, top, bottom, clr);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void GfxInternal_Dx9::ToggleLight(Light_Properties* l, const bool enabled)
 {
+    //  @45DBA0. Light type 3 contributes to the accumulated ambient color;
+    //  other types are registered and handed to the device.
+    //  NOTE: native tests the raw type bits against 3 (POINT in the port enum),
+    //  yet this branch accumulates the light color into the ambient color.
+    if ((unsigned int)l->m_Flags.LightType == (unsigned int)eLightType::POINT)
+    {
+        const ColorRGB lightColor =
+        {
+            (float)(l->m_Color & 0xFF) / 255.f,
+            (float)((l->m_Color >> 8) & 0xFF) / 255.f,
+            (float)((l->m_Color >> 16) & 0xFF) / 255.f,
+            (float)((l->m_Color >> 24) & 0xFF) / 255.f
+        };
+
+        ColorRGB ambient = m_TexProperties[0].m_AmbientColor;
+        if (enabled)
+        {
+            ambient.r += lightColor.r;
+            ambient.g += lightColor.g;
+            ambient.b += lightColor.b;
+            ambient.a += lightColor.a;
+        }
+        else
+        {
+            ambient.r -= lightColor.r;
+            ambient.g -= lightColor.g;
+            ambient.b -= lightColor.b;
+            ambient.a -= lightColor.a;
+        }
+
+        ambient.r = (ambient.r > 1.f) ? 1.f : ambient.r;
+        ambient.g = (ambient.g > 1.f) ? 1.f : ambient.g;
+        ambient.b = (ambient.b > 1.f) ? 1.f : ambient.b;
+        ambient.a = (ambient.a > 1.f) ? 1.f : ambient.a;
+
+        m_TexProperties[0].m_AmbientColor = ambient;
+        SetTextureAmbientColor(ambient, m_FlushDirectly != 0);
+
+        l->m_Flags.Enabled = 0;
+
+        //  NOTE: the native code additionally tracks the light in field_9770 and
+        //  clears the ambient color when that map is empty; the port's map layout
+        //  differs, so that bookkeeping is not reproduced.
+        return;
+    }
+
+    int lightIndex = -1;
+    for (unsigned int i = 0; i < m_SceneLights.size(); ++i)
+    {
+        if (m_SceneLights[i].m_LightProperties == l)
+        {
+            lightIndex = i;
+            break;
+        }
+    }
+
+    if (!enabled)
+    {
+        if (lightIndex >= 0)
+        {
+            if (m_Direct3DDevice)
+                m_Direct3DDevice->LightEnable(lightIndex, FALSE);
+            m_SceneLights[lightIndex].m_Enabled = false;
+        }
+        return;
+    }
+
+    if (lightIndex < 0)
+    {
+        LightStatus status;
+        status.m_LightProperties = l;
+        status.m_Enabled = true;
+        m_SceneLights.push_back(status);
+        lightIndex = (int)m_SceneLights.size() - 1;
+    }
+    else
+        m_SceneLights[lightIndex].m_Enabled = true;
+
+    if (!m_Direct3DDevice)
+        return;
+
+    D3DLIGHT9 d3dlight = {};
+    const float brightness = (l->m_Brightness != 0.f) ? l->m_Brightness : 1.f;
+    D3DCOLORVALUE diffuse =
+    {
+        ((float)(l->m_Color & 0xFF) / 255.f) * brightness,
+        ((float)((l->m_Color >> 8) & 0xFF) / 255.f) * brightness,
+        ((float)((l->m_Color >> 16) & 0xFF) / 255.f) * brightness,
+        1.f
+    };
+    diffuse.r = (diffuse.r > 1.f) ? 1.f : diffuse.r;
+    diffuse.g = (diffuse.g > 1.f) ? 1.f : diffuse.g;
+    diffuse.b = (diffuse.b > 1.f) ? 1.f : diffuse.b;
+
+    d3dlight.Diffuse = diffuse;
+    d3dlight.Position = { l->m_Position.x, l->m_Position.y, l->m_Position.z };
+    d3dlight.Direction =
+    {
+        l->m_Direction.x,
+        l->m_Direction.y,
+        l->m_Direction.z
+    };
+    d3dlight.Range = l->m_Range;
+    d3dlight.Falloff = 1.f;
+    d3dlight.Attenuation0 = 1.f / brightness;
+    d3dlight.Attenuation1 = 0.f;
+    d3dlight.Attenuation2 = (l->m_Range != 0.f) ? (1.f / (l->m_Range * l->m_Range)) : 0.f;
+
+    switch ((eLightType)(unsigned int)l->m_Flags.LightType)
+    {
+    case eLightType::AMBIENT:
+        d3dlight.Type = D3DLIGHT_DIRECTIONAL;
+        break;
+    case eLightType::DIRECTIONAL:
+        d3dlight.Type = D3DLIGHT_DIRECTIONAL;
+        break;
+    case eLightType::POINT:
+        d3dlight.Type = D3DLIGHT_POINT;
+        break;
+    default:
+        d3dlight.Type = D3DLIGHT_DIRECTIONAL;
+        break;
+    }
+
+    m_Direct3DDevice->SetLight(lightIndex, &d3dlight);
+    m_Direct3DDevice->LightEnable(lightIndex, TRUE);
+
+    l->m_Flags.Enabled = 0;
 }
 
 void GfxInternal_Dx9::RemoveLightFromScene(Light_Properties* l)
@@ -2116,7 +2878,7 @@ void GfxInternal_Dx9::RemoveLightFromScene(Light_Properties* l)
 
     for (unsigned int i = 0; i < m_SceneLights.size(); ++i)
     {
-        if (&m_SceneLights[i].m_Light->m_LightProperties == l)
+        if (m_SceneLights[i].m_LightProperties == l)
         {
             ToggleLight(l, false);
             m_SceneLights[i].m_Enabled = false;
@@ -2148,9 +2910,44 @@ void GfxInternal_Dx9::SetProjection(float fov, float aspectratio, float nearplan
     m_Direct3DDevice->SetTransform(D3DTRANSFORMSTATETYPE::D3DTS_PROJECTION, (const D3DMATRIX*)&m_ProjectionMatrix);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void GfxInternal_Dx9::_44E680(const DirectX::XMMATRIX*, Vector2<float>*, unsigned int*)
+void GfxInternal_Dx9::_44E680(const DirectX::XMMATRIX* in, Vector2<float>* outPos, unsigned int* outDepth)
 {
+    //  @44E680: projects a point (four floats read from `in`) through the active
+    //  render layer's view matrix and the projection matrix, then divides by w.
+    //  NOTE: the reference obtains the combined matrix through a trampoline
+    //  (0x4687D0) whose target is SecuROM-encrypted, so the product is built
+    //  directly here instead.
+    DirectX::XMMATRIX view;
+    g_GfxInternal->GetRenderLayerViewMatrix(view, 0);
+
+    const DirectX::XMMATRIX matrix = DirectX::XMMatrixMultiply(view, m_ProjectionMatrix);
+    const Vector4f& point = *(const Vector4f*)in;
+
+    const float x =
+        point.x * XMMatrixComp(matrix, 0, 0) +
+        point.y * XMMatrixComp(matrix, 1, 0) +
+        point.z * XMMatrixComp(matrix, 2, 0) +
+        XMMatrixComp(matrix, 3, 0);
+    const float y =
+        point.x * XMMatrixComp(matrix, 0, 1) +
+        point.y * XMMatrixComp(matrix, 1, 1) +
+        point.z * XMMatrixComp(matrix, 2, 1) +
+        XMMatrixComp(matrix, 3, 1);
+    const float z =
+        point.x * XMMatrixComp(matrix, 0, 2) +
+        point.y * XMMatrixComp(matrix, 1, 2) +
+        point.z * XMMatrixComp(matrix, 2, 2) +
+        XMMatrixComp(matrix, 3, 2);
+    const float w =
+        point.x * XMMatrixComp(matrix, 0, 3) +
+        point.y * XMMatrixComp(matrix, 1, 3) +
+        point.z * XMMatrixComp(matrix, 2, 3) +
+        XMMatrixComp(matrix, 3, 3);
+
+    const float invW = 1.0f / w;
+
+    *outPos = { x * invW, y * invW };
+    *outDepth = (unsigned int)(z * invW * 65535.0f);
 }
 
 void GfxInternal_Dx9::LoadDDSTexture(unsigned int index, const char* texturePath)
