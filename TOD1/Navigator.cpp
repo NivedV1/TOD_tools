@@ -7,6 +7,9 @@
 #include "BuiltinType.h"
 #include "Scene.h"
 #include "CollisionProbe.h"
+#include "WayPoint.h"
+#include "TrackPoint.h"
+#include <cmath>
 
 EntityType* tNavigator;
 DataType* Navigator::VectorList;
@@ -107,17 +110,52 @@ bool Navigator::UpdateTarget(const float maxLookAhead)
     return true;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Navigator::GetNextTarget(Vector4f& position)
 {
     position = m_TargetPoint;
 
-    if (!m_Flags.Looping || m_PathPoint + 1 >= m_PathList.size())
+    if (!m_Flags.Looping && (int)m_PathPoint + 1 >= (int)m_PathList.size())
         return;
+
+    const Vector4f& currentPoint = m_PathList[m_PathPoint];
+    const Vector4f& nextPoint = ((int)m_PathPoint + 1 < (int)m_PathList.size()) ? m_PathList[m_PathPoint + 1] : m_PathList[0];
+
+    const Vector3f direction(nextPoint.x - currentPoint.x, nextPoint.y - currentPoint.y, nextPoint.z - currentPoint.z);
+    const float limit = (Scene::TimePassed * 10.f < 0.1f) ? Scene::TimePassed * 10.f : 0.1f;
+    const float newFraction = ((limit / direction.Magnitude()) * 6.f) + m_PathFraction;
+
+    StoreProperty(20, &newFraction, tNUMBER);
+    m_PathFraction = newFraction;
+
+    if (m_PathFraction >= 1.f)
+    {
+        const float zero = 0.f;
+        StoreProperty(20, &zero, tNUMBER);
+        m_PathFraction = 0.f;
+
+        StoreProperty(19, &m_PathPoint, tINTEGER);
+        ++m_PathPoint;
+
+        if (m_Flags.Looping && (int)m_PathPoint >= (int)m_PathList.size())
+        {
+            StoreProperty(19, &m_PathPoint, tINTEGER);
+            m_PathPoint = 0;
+        }
+    }
+
+    const Vector4f& point = m_PathList[m_PathPoint];
+    const Vector4f& next = ((int)m_PathPoint + 1 < (int)m_PathList.size()) ? m_PathList[m_PathPoint + 1] : m_PathList[0];
+    const float fraction = m_PathFraction;
+    const float inverseFraction = 1.f - fraction;
+
+    position = Vector4f(
+        next.x * fraction + point.x * inverseFraction,
+        next.y * fraction + point.y * inverseFraction,
+        next.z * fraction + point.z * inverseFraction,
+        next.a);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-const Vector4f& Navigator::CheckObstacle(const Vector4f& position)
+Vector4f Navigator::CheckObstacle(const Vector4f& position)
 {
     DirectX::XMMATRIX mat;
     m_Parent->m_Parent->GetWorldMatrix(mat);
@@ -180,29 +218,49 @@ const Vector4f& Navigator::CheckObstacle(const Vector4f& position)
         m_NextObstacleCheckTime = Scene::NextUpdateTime + m_ObstacleCheckInterval;
     }
 
+    Vector4f result = position;
+
     if (m_ObstacleFound)
     {
-        if (m_ObstacleDist <= (m_ProbeLineThickness + positionDistanceVecMag))
+        const float obstacleRange = m_f70 + positionDistanceVecMag;
+        const float directionX = (position.x - positionVec.x) / positionDistanceVecMag;
+        const float directionY = (position.y - positionVec.y) / positionDistanceVecMag;
+        const float directionZ = (position.z - positionVec.z) / positionDistanceVecMag;
+        const float tangentX = m_ObstacleNormal.z;
+        const float tangentZ = -m_ObstacleNormal.x;
+
+        if (m_ObstacleDist > obstacleRange)
         {
-            if (m_ObstacleDist >= 0.f)
-            {
-
-            }
-            else
-            {
-
-            }
+            result = Vector4f(
+                positionVec.x + directionX,
+                positionVec.y + directionY,
+                positionVec.z + directionZ,
+                positionVec.a);
+        }
+        else if (m_ObstacleDist < 0.f)
+        {
+            result = Vector4f(
+                positionVec.x + tangentX,
+                positionVec.y,
+                positionVec.z + tangentZ,
+                positionVec.a);
         }
         else
         {
+            const float blend = (m_ObstacleDist + m_f70) / obstacleRange;
+            const float inverseBlend = 1.f - blend;
 
+            result = Vector4f(
+                positionVec.x + directionX * blend + tangentX * inverseBlend,
+                positionVec.y + directionY * blend,
+                positionVec.z + directionZ * blend + tangentZ * inverseBlend,
+                positionVec.a);
         }
     }
 
-    return position;
+    return result;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 bool Navigator::ShouldTurn(const Vector4f& position) const
 {
     DirectX::XMMATRIX mat;
@@ -211,11 +269,45 @@ bool Navigator::ShouldTurn(const Vector4f& position) const
     m_Parent->GetWorldMatrix(mat);
     m_Parent->GetLocalSpaceDirection(localDir, BuiltinType::InVector);
 
-    const float deltaX = position.x - XMMatrixComp(mat, 2, 0);
-    const float deltaZ = position.z - XMMatrixComp(mat, 2, 2);
+    const float deltaX = position.x - XMMatrixComp(mat, 3, 0);
+    const float deltaZ = position.z - XMMatrixComp(mat, 3, 2);
 
-    if ((deltaX * deltaX) + (deltaZ * deltaZ) < 0.009f)
+    if ((deltaX * deltaX) + (deltaZ * deltaZ) < 0.01f)
         return true;
+
+    const float localDirMagnitude = sqrtf((localDir.x * localDir.x) + (localDir.z * localDir.z));
+    const float localDirX = localDir.x / localDirMagnitude;
+    const float localDirZ = localDir.z / localDirMagnitude;
+
+    const float deltaMagnitude = sqrtf((deltaX * deltaX) + (deltaZ * deltaZ));
+    const float deltaDirX = deltaX / deltaMagnitude;
+    const float deltaDirZ = deltaZ / deltaMagnitude;
+
+    float dot = (deltaDirX * localDirX) + (deltaDirZ * localDirZ);
+    if (dot > 1.f)
+        dot = 1.f;
+    else if (dot < -1.f)
+        dot = -1.f;
+
+    float angle = acosf(dot);
+    if (((deltaX * localDirZ) - (deltaZ * deltaDirZ)) < 0.f)
+        angle = -angle;
+
+    const float radiansToDegrees = 57.295776f;
+    angle *= radiansToDegrees;
+
+    if (angle < -0.5f || angle > 0.5f)
+    {
+        if (m_MoveCtrl)
+        {
+            angle *= -2.5f;
+            m_MoveCtrl->TriggerGlobalScript(TurnCommand, &angle);
+        }
+    }
+    else if (m_MoveCtrl)
+    {
+        m_MoveCtrl->TriggerGlobalScript(StopTurningCommand, nullptr);
+    }
 
     return true;
 }
@@ -609,34 +701,86 @@ void Navigator::AddPointToPathList(const Vector4f& point)
     m_PathList.push_back(point);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Navigator::SetWayPointPath_Impl(Node* waypoint, const bool looping, const bool a3, const int finishedEvent)
 {
     StoreProperty(22, &m_NextObstacleCheckTime, tINTEGER);
     m_NextObstacleCheckTime = 0;
-    Node* child = waypoint->m_FirstChild;
-    std::vector<Vector4f> childrenPosition(100);
 
-    if (child)
+    std::vector<Vector4f> childrenPosition;
+    childrenPosition.reserve(100);
+
+    for (Node* child = waypoint->m_FirstChild; child; child = child->m_NextSibling)
     {
+        if (!child->m_ScriptEntity)
+            continue;
+
+        //  @91EB40: collect world positions of all WayPoint children.
+        EntityType* scriptEntity = child->m_ScriptEntity;
         do
         {
-            if (child->m_ScriptEntity)
+            if (scriptEntity == tWayPoint)
             {
-                ;
+                Vector4f childPosition;
+                child->GetWorldPos(childPosition);
+                childrenPosition.push_back(childPosition);
+                break;
             }
-            child = child->m_NextSibling;
-        } while (child);
+            scriptEntity = scriptEntity->Parent;
+        } while (scriptEntity);
+
+        //  @91EBE0: ... and of all TrackPoint children.
+        scriptEntity = child->m_ScriptEntity;
+        do
+        {
+            if (scriptEntity == tTrackPoint)
+            {
+                Vector4f childPosition;
+                child->GetWorldPos(childPosition);
+                childrenPosition.push_back(childPosition);
+                break;
+            }
+            scriptEntity = scriptEntity->Parent;
+        } while (scriptEntity);
     }
 
-    if (a3)
+    //  @91EC89: when requested, append the reversed list (path there and back).
+    if (a3 && childrenPosition.size() > 1)
     {
-        ;
+        const std::vector<Vector4f> originalPositions = childrenPosition;
+        for (int i = (int)originalPositions.size() - 1; i >= 0; --i)
+            childrenPosition.push_back(originalPositions[i]);
     }
+
+    StoreAndClearProperties();
+
+    for (size_t i = 0; i < childrenPosition.size(); ++i)
+    {
+        const Vector4f& childPosition = childrenPosition[i];
+        AddPointToPathList(Vector4f(
+            childPosition.x,
+            childPosition.y + (m_ProbeLineThickness + m_f70),
+            childPosition.z,
+            childPosition.a));
+    }
+
+    const bool currentLoopingStatus = m_Flags.Looping;
+    StoreProperty(17, &currentLoopingStatus, tTRUTH);
+    m_Flags.Looping = looping;
+
+    StoreProperty(21, &m_PathFinishedEvent, tINTEGER);
+    m_PathFinishedEvent = finishedEvent;
+
+    const float lastMaxLookAhead = m_LastMaxLookAhead;
+    StoreProperty(12, &m_MaxLookAhead, tNUMBER);
+    m_MaxLookAhead = lastMaxLookAhead;
+    m_LastMaxLookAhead = lastMaxLookAhead;
 }
 
 #pragma message(TODO_IMPLEMENTATION)
-//  NOTE: this code pretty much doesn't work, since 'FindNearestSignPost' method has no code.
+//  NOTE: not implemented. @91F780 runs an A* search over the SignPost graph; its core helper
+//  (@91F130) is not part of this port, and it works with SignPost internals (field_54/field_64
+//  neighbour lists and the field_78/field_7C/field_80/field_84 search state) that are not exposed
+//  here. FindNearestSignPost_Impl below is still a stub as well, so the search is unreachable.
 bool Navigator::PathFind_Impl(const Vector4f& point, const int finishedEvent)
 {
     StoreProperty(22, &m_NextObstacleCheckTime, tINTEGER);
