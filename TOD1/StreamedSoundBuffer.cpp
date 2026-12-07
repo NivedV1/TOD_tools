@@ -7,6 +7,33 @@
 #include "Timer.h"
 #include "Scene.h"
 
+namespace
+{
+    //  Layout of one backend channel object stored in StreamBuffer::m_List,
+    //  reconstructed from @440850 and the StreamBuffer destructor @441AC0.
+    //  +0x00/+0x04 are COM-like backend objects, +0x08/+0x0C auxiliary
+    //  streams, +0x18 channel flags and +0x1C a channel state value. The port
+    //  keeps m_List as an opaque integer list until the channel class is
+    //  ported, so this view is only dereferenced for entries a future backend
+    //  puts in that list.
+    struct StreamChannel
+    {
+        void*           field_0;
+        void*           field_4;
+        void*           field_8;
+        void*           field_C;
+        int             field_10;
+        int             field_14;
+        unsigned int    flags;      //  +0x18
+        int             field_1C;   //  +0x1C
+    };
+
+    inline void** GetVTable(void* object)
+    {
+        return *reinterpret_cast<void***>(object);
+    }
+}
+
 StreamedSoundBuffer::~StreamedSoundBuffer()
 {
     MESSAGE_CLASS_DESTROYED(StreamedSoundBuffer);
@@ -17,13 +44,17 @@ StreamedSoundBuffer::~StreamedSoundBuffer()
     LogDump::LogA("Streamed sound buffer deleted\n");
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  NOTE: @445770 is SecuROM-wrapped: the entry jumps through the protection
+//  layer and the recoverable fragments depend on the original object and
+//  SoundFile layouts. The stub keeps the base StreamBuffer initialisation until
+//  the streaming backend is ported.
 StreamedSoundBuffer::StreamedSoundBuffer(SoundFile* sndfile, int, int, int, char, char)
 {
     MESSAGE_CLASS_CREATED(StreamedSoundBuffer);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  NOTE: @441A10 is a SecuROM/import thunk (jmp *0x12af174); no constructor
+//  body is recoverable from the disassembly.
 StreamedSoundBuffer::StreamedSoundBuffer(bool a2, unsigned int totalchunks, int channels, unsigned int isstereo, float bytespersec, unsigned int frequency, bool ismonosound, unsigned int a9, char a10, const char* filepath)
 {
     MESSAGE_CLASS_CREATED(StreamedSoundBuffer);
@@ -97,9 +128,48 @@ bool StreamedSoundBuffer::IsFirstChannelPlaying() const
     return IsPlaying(0);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void StreamedSoundBuffer::_440850(int)
+void StreamedSoundBuffer::_440850(int startIndex)
 {
+    //  @440850: walk m_List from startIndex and release channels that are no
+    //  longer playing. A channel is released when it is flagged as started, or
+    //  when it is neither started nor stopped, has no pending state (-1) and
+    //  the backend reports it as not playing.
+    for (int index = startIndex; index < (int)m_List.size(); ++index)
+    {
+        StreamChannel* channel = reinterpret_cast<StreamChannel*>(m_List[index]);
+        if (!channel)
+            continue;
+
+        bool release = false;
+
+        if (channel->flags & 1)
+            release = true;
+        else if (!(channel->flags & 2))
+        {
+            if (channel->field_1C != -1)
+                release = true;
+            else if (g_StreamedSoundBuffers->m_SoundSystem == SOUND_SYSTEM_DIESELPOWER)
+            {
+                void** vtable = GetVTable(channel->field_C);
+                release = ((bool (__stdcall*)(void*))vtable[4])(channel->field_C);
+            }
+            else
+            {
+                int mode = 0;
+                void** vtable = GetVTable(channel->field_0);
+                if (((int (__stdcall*)(void*, int*))vtable[9])(channel->field_0, &mode) >= 0)
+                    release = ((mode & 1) != 0) || ((mode & 4) != 0);
+            }
+        }
+
+        if (!release)
+            continue;
+
+        channel->flags = (channel->flags & 0xFFFFFFFE) | 2;
+
+        //  NOTE: the original now calls the channel's @440260 method to free
+        //  its backend objects; that method belongs to the unported channel class.
+    }
 }
 
 void StreamedSoundBuffer::Stop(const uint32_t streamIndex)
@@ -304,15 +374,38 @@ void StreamedSoundBuffer::GetPosition(Vector4f& outPos, const uint32_t streamInd
     outPos = Position;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void StreamedSoundBuffer::_443990(int, int*)
+void StreamedSoundBuffer::_443990(int, int* params)
 {
+    if (g_StreamedSoundBuffers->m_SoundSystem != SOUND_SYSTEM_DIESELPOWER || !DieselPower3DStream)
+        return;
+
+    //  @443990: the 3D stream's vtable slot 0xCC takes the three components
+    //  from params (the original passes them as integers, followed by three
+    //  zeroes), then slot 0x68 flushes the stream. The port's DieselPower
+    //  interface exposes both slots as untyped stubs.
+    (void)params;
+    DieselPower3DStream->stub52();
+    DieselPower3DStream->stub27();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-Vector4f* StreamedSoundBuffer::_4439E0(Vector4f*, int)
+Vector4f* StreamedSoundBuffer::_4439E0(Vector4f* outPos, int streamIndex)
 {
-    return nullptr;
+    if (g_StreamedSoundBuffers->m_SoundSystem == SOUND_SYSTEM_DIESELPOWER && DieselPower3DStream)
+    {
+        //  @4439E0: the 3D stream's vtable slot 0xE4 reads three floats (the
+        //  original passes three float pointers, followed by three zeroes).
+        //  The port's DieselPower interface exposes the slot as an untyped
+        //  stub, so the components stay zero until the audio backend is ported.
+        float x = 0.f, y = 0.f, z = 0.f;
+        DieselPower3DStream->stub58();
+        *outPos = Vector4f(x, y, z, 0.f);
+    }
+    else
+    {
+        *outPos = BuiltinType::ZeroVector;
+    }
+
+    return outPos;
 }
 
 void StreamedSoundBuffer::SetMaxDistance(const uint32_t streamIndex, const float maxdistance)
@@ -653,10 +746,54 @@ IStreamBuffer::~IStreamBuffer()
     MESSAGE_CLASS_DESTROYED(IStreamBuffer);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 StreamBuffer::~StreamBuffer()
 {
     MESSAGE_CLASS_DESTROYED(StreamBuffer);
+
+    //  @441AC0: release the backend channels owned by this stream. Each entry
+    //  of m_List keeps two COM-like objects (+0x00/+0x04) and an auxiliary
+    //  stream pair (+0x08/+0x0C).
+    for (unsigned int index = 0; index < m_List.size(); ++index)
+    {
+        StreamChannel* channel = reinterpret_cast<StreamChannel*>(m_List[index]);
+        if (!channel)
+            continue;
+
+        if (channel->field_0)
+        {
+            void** vtable = GetVTable(channel->field_0);
+            ((void (__stdcall*)(void*))vtable[18])(channel->field_0);   //  stop
+            ((void (__stdcall*)(void*))vtable[2])(channel->field_0);    //  destroy
+            channel->field_0 = nullptr;
+        }
+
+        if (channel->field_4)
+        {
+            void** vtable = GetVTable(channel->field_4);
+            ((void (__stdcall*)(void*))vtable[2])(channel->field_4);
+            channel->field_4 = nullptr;
+        }
+
+        if (channel->field_C)
+        {
+            void** vtable = GetVTable(channel->field_C);
+            ((void (__stdcall*)(void*))vtable[27])(channel->field_C);
+            channel->field_C = nullptr;
+            channel->field_8 = nullptr;
+        }
+    }
+
+    if (SampledData)
+    {
+        MemoryManager::ReleaseMemory(SampledData, 0);
+        SampledData = nullptr;
+    }
+
+    AuxMonoStream_1 = nullptr;
+
+    //  NOTE: the original also unregisters this buffer from the global
+    //  StreamedSoundBuffers list here; that bookkeeping is not repeated in the
+    //  port, where StreamedSoundBuffer::ShutdownThread handles the live buffers.
 }
 
 StreamBuffer::StreamBuffer()
