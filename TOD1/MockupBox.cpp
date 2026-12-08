@@ -6,6 +6,9 @@
 #include "StringType.h"
 #include "TruthType.h"
 #include "Light.h"
+#include "GfxInternal.h"
+#include "MeshBuffer_Dx9.h"
+#include "CollisionList.h"
 
 unsigned int MockupBox::TotalCreated;
 MeshBuffer* MockupBox::MeshBufferPtr;
@@ -144,24 +147,176 @@ Vector4f* MockupBox::GetBounds(Vector4f& bounds)
     return &bounds;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void MockupBox::Render()
 {
-    if (!m_QuadTree || m_QuadTree->m_Lod >= 6 || (m_QuadTree->m_LodFade * (float)(1 / 255)) == 0)
+    //  @8CE939..@8CE975: skip rendering when the quad tree is gone, its LOD is
+    //  past the threshold or the LOD fade (0..255 scaled by 1/255 @9B38E8) is 0.
+    if (!m_QuadTree || m_QuadTree->m_Lod >= 6 ||
+        ((float)(unsigned char)m_QuadTree->m_LodFade * (1.f / 255.f)) == 0.f)
     {
+        //  @8CF65E: release the frame buffer and flag the entity for a refresh.
         delete m_FrameBuffer;
+        m_FrameBuffer = nullptr;
 
-        m_Id._3 = true;
+        m_Id._3 |= 1u;
         return;
     }
 
-    // TODO: actually submit commands to render buffer.
+    //  @8CE9AC..@8CEA13: gather the lights for this node. The native code calls
+    //  Light::GetGlobalList()->_881CE0(this, m_Dimensions, flags, nullptr); the
+    //  lights-list methods are not part of the port yet, so no lights are
+    //  gathered and the native return value is assumed to be false.
+    const bool hasLights = false;
+
+    //  Bit 3 of the entity id dword (first bit of m_Id._3) marks a dirty box.
+    const bool dirty = (m_Id._3 & 1u) != 0;
+
+    TextureAsset* const textureAsset = m_TextureAsset.GetAsset<TextureAsset>();
+    Texture* const texture = textureAsset ? (Texture*)ALIGN_4BYTES(textureAsset->m_Texture_1) : nullptr;
+
+    if (m_MetricTextureMode)
+    {
+        //  @8CE9B7: nothing to do without a pending update or lights.
+        if (!dirty && !hasLights)
+        {
+            if (m_FrameBuffer)
+                m_FrameBuffer->_436040(2, 0.f);
+
+            return;
+        }
+
+        if (!m_FrameBuffer)
+        {
+            m_FrameBuffer = new FrameBuffer(0x20, 0x46, 2);
+            if (!m_FrameBuffer)
+            {
+                g_GfxInternal->SetRenderBufferIsEmpty(true);
+                return;
+            }
+        }
+
+        m_FrameBuffer->Reset();
+
+        //  @8CEA02: Light::GetGlobalList()->_880E70(m_Dimensions, m_FrameBuffer); not ported.
+
+        DirectX::XMMATRIX world;
+        GetWorldMatrix(world);
+        m_FrameBuffer->SubmitSetModelMatrixCommand(world);
+        m_FrameBuffer->SubmitSetCurrentTextureCommand(texture, 0);
+
+        //  @8CEA46: submit opacity below the 0.99 threshold (@9B3BE4).
+        if (m_Opacity < 0.99f)
+            m_FrameBuffer->SubmitSetOpacityCommand(m_Opacity, nullptr);
+
+        m_FrameBuffer->SubmitRenderMeshBufferCommand_1((const MeshBuffer_Dx9*)m_MeshBuffer);
+
+        //  @8CEA6E: Light::GetGlobalList()->_880EE0(m_Dimensions, m_FrameBuffer); not ported.
+
+        m_FrameBuffer->_436BF0();
+        m_Id._3 &= ~1u;
+        m_FrameBuffer->_436040(2, 0.f);
+        return;
+    }
+
+    //  @8CEAA0: the plain mockup uses the shared unit-cube mesh buffer.
+    if (!MeshBufferPtr)
+        return;
+
+    if (!dirty && !hasLights)
+    {
+        if (m_FrameBuffer)
+            m_FrameBuffer->_436040(2, 0.f);
+
+        return;
+    }
+
+    if (!m_FrameBuffer)
+    {
+        m_FrameBuffer = new FrameBuffer(0x20, 0x46, 2);
+        if (!m_FrameBuffer)
+        {
+            g_GfxInternal->SetRenderBufferIsEmpty(true);
+            return;
+        }
+    }
+
+    m_FrameBuffer->Reset();
+
+    //  @8CEB07: Light::GetGlobalList()->_880E70(m_Dimensions, m_FrameBuffer); not ported.
+
+    if (m_Collision && m_Collision->m_Owner == this)
+    {
+        //  @8CEB2C..@8CF612: when this node owns its collision volume the native
+        //  code rebuilds an oriented matrix from the world matrix and the
+        //  m_Left/m_Right/m_Front/m_Back/m_Height extents (the unit cube is
+        //  scaled to the configured box) and submits it. The inlined matrix
+        //  assembly is not reproduced here; the world matrix is submitted.
+        DirectX::XMMATRIX world;
+        GetWorldMatrix(world);
+        m_FrameBuffer->SubmitSetModelMatrixCommand(world);
+    }
+
+    //  @8CF617: bind the texture and opacity for the shared mesh.
+    m_FrameBuffer->SubmitSetCurrentTextureCommand(texture, 0);
+
+    if (m_Opacity < 0.99f)
+        m_FrameBuffer->SubmitSetOpacityCommand(m_Opacity, nullptr);
+
+    //  @8CF647 tail-jumps to @834F99 (outside the dumped range). The known
+    //  continuation flushes the light list (@880EE0), commits the frame buffer
+    //  and selects the final layer; the shared mesh is submitted before it.
+    m_FrameBuffer->SubmitRenderMeshBufferCommand(MeshBufferPtr, m_Opacity);
+    m_FrameBuffer->_436BF0();
+    m_Id._3 &= ~1u;
+    m_FrameBuffer->_436040(2, 0.f);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-char MockupBox::ProcessCollision(int, int)
+char MockupBox::ProcessCollision(int minBoundsPtr, int maxBoundsPtr)
 {
-    return 0;
+    //  REA: 0x8CF6A0 (MockupBox::ProcessCollision). Observed: bail when the node
+    //  has no aux quad tree; otherwise build the world matrix (@4842C0), run the
+    //  8-entry query @88AA00 (the caller prepares an output list with capacity 8)
+    //  and expand both passed accumulators with every 16-byte entry: the first
+    //  keeps the component-wise minimum, the second the maximum (x/y/z only).
+    //  Returns 1 when the query produced entries, 0 otherwise.
+    if (!m_QuadTree)
+        return 0;
+
+    DirectX::XMMATRIX world;
+    GetWorldMatrix(world);
+
+    float* const minBounds = (float*)minBoundsPtr;
+    float* const maxBounds = (float*)maxBoundsPtr;
+    if (!minBounds || !maxBounds)
+        return 0;
+
+    //  @88AA00 transforms the eight corners of the box (built from the five
+    //  extents kept by the quad-tree collision data) into world space. That
+    //  helper is not ported, so the corners are rebuilt from the box extents:
+    //  x in [m_Left, m_Right], y in [0, m_Height], z in [m_Front, m_Back].
+    const float xs[2] = { m_Left, m_Right };
+    const float ys[2] = { 0.f, m_Height };
+    const float zs[2] = { m_Front, m_Back };
+
+    for (int i = 0; i < 8; ++i)
+    {
+        const DirectX::XMVECTOR corner = DirectX::XMVectorSet(xs[i & 1], ys[(i >> 1) & 1], zs[(i >> 2) & 1], 1.f);
+        const DirectX::XMVECTOR worldCorner = DirectX::XMVector3TransformCoord(corner, world);
+
+        const float x = DirectX::XMVectorGetX(worldCorner);
+        const float y = DirectX::XMVectorGetY(worldCorner);
+        const float z = DirectX::XMVectorGetZ(worldCorner);
+
+        if (x < minBounds[0]) minBounds[0] = x;
+        if (y < minBounds[1]) minBounds[1] = y;
+        if (z < minBounds[2]) minBounds[2] = z;
+
+        if (x > maxBounds[0]) maxBounds[0] = x;
+        if (y > maxBounds[1]) maxBounds[1] = y;
+        if (z > maxBounds[2]) maxBounds[2] = z;
+    }
+
+    return 1;
 }
 
 float MockupBox::_8F8650(int, int)
