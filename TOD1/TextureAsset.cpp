@@ -1,4 +1,5 @@
 #include "TextureAsset.h"
+#include "AssetManager.h"
 #include "GfxInternal.h"
 
 #ifdef PLATFORM_LINUX
@@ -66,9 +67,19 @@ AssetInstance* TextureAsset::GetInstancePtr() const
     return Instance;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void TextureAsset::stub5(int)
 {
+    // @853720: if this asset still holds a placeholder, release the loaded
+    // resource and ask the asset manager to reload the original version from
+    // disc. The predicate at @8513D0 is a small bool-returning Asset accessor
+    // whose body is not covered by any of the available dumps; the surrounding
+    // path-resolution code treats its result as "an original version exists",
+    // which is the placeholder state maintained by SetResourcePlaceholder.
+    if (m_Flags.HasPlaceHolder)
+    {
+        DestroyResource();
+        g_AssetManager->LoadOriginalVersion(this);
+    }
 }
 
 void TextureAsset::GetResourcesDir(String& outDir, PlatformId platformId) const
@@ -87,14 +98,17 @@ void TextureAsset::GetResourcesDir(String& outDir, PlatformId platformId) const
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void TextureAsset::ApplyAssetData(CompiledAssetInfo* assetdata)
 {
 #ifdef PLATFORM_LINUX
-    // This adapter computes the extent needed to walk the serialized header.
-    // Full D3D texture creation remains unsupported on Linux. Asset::Instantiate
-    // has already resolved m_ResourcePath, while these two embedded pointers
-    // remain record-relative until a renderer-side texture loader is added.
+    // @853930 parses the embedded TextureInfo/GfxTexture records and creates
+    // the Direct3D texture. Its nested helpers @853C40/@853DB0 are SecuROM-
+    // wrapped imports, so the exact creation sequence is not recoverable from
+    // the static dump, and there is no D3D texture to create on Linux anyway.
+    // This adapter therefore only computes the extent needed to walk the
+    // serialized header. Asset::Instantiate has already resolved
+    // m_ResourcePath, while the two embedded pointers remain record-relative
+    // until a renderer-side texture loader is added.
     if (assetdata->AssetType == CompiledAssetInfo::tAssetType::ZERO)
     {
         const size_t extent = TextureRecordEnd(this);
