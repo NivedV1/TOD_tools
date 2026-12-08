@@ -10,6 +10,10 @@
 #include "Model.h"
 #include "Bone.h"
 #include "Scene.h"
+#include "LogDump.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
 
 namespace
 {
@@ -21,6 +25,166 @@ namespace
             type = type->Parent;
 
         return type;
+    }
+
+    //  ---- Helpers shared by InitPhysicsSystems (@908490) and UpdateAnimation
+    //  (@90B3F0) ---------------------------------------------------------
+    //
+    //  Several native helpers these two methods call are SecuROM import
+    //  thunks whose bodies cannot be recovered statically. Each substitution
+    //  made by the port is called out next to the helper it replaces.
+
+    //  Row-vector point transform, matching the inline SSE of the native
+    //  character code: x' = x*m00 + y*m10 + z*m20 + m30 (w is kept as-is).
+    Vector4f TransformPoint(const DirectX::XMMATRIX& matrix, const Vector4f& point)
+    {
+        return Vector4f(
+            point.x * XMMatrixComp(matrix, 0, 0) + point.y * XMMatrixComp(matrix, 1, 0) + point.z * XMMatrixComp(matrix, 2, 0) + XMMatrixComp(matrix, 3, 0),
+            point.x * XMMatrixComp(matrix, 0, 1) + point.y * XMMatrixComp(matrix, 1, 1) + point.z * XMMatrixComp(matrix, 2, 1) + XMMatrixComp(matrix, 3, 1),
+            point.x * XMMatrixComp(matrix, 0, 2) + point.y * XMMatrixComp(matrix, 1, 2) + point.z * XMMatrixComp(matrix, 2, 2) + XMMatrixComp(matrix, 3, 2),
+            point.a);
+    }
+
+    DirectX::XMMATRIX LoadMatrix(const D3DMATRIX& matrix)
+    {
+        return DirectX::XMLoadFloat4x4(reinterpret_cast<const DirectX::XMFLOAT4X4*>(&matrix));
+    }
+
+    void StoreMatrix(D3DMATRIX& matrix, const DirectX::XMMATRIX& value)
+    {
+        DirectX::XMStoreFloat4x4(reinterpret_cast<DirectX::XMFLOAT4X4*>(&matrix), value);
+    }
+
+    float DistanceBetween(const Vector4f& a, const Vector4f& b)
+    {
+        const float dx = a.x - b.x;
+        const float dy = a.y - b.y;
+        const float dz = a.z - b.z;
+        return sqrtf(dx * dx + dy * dy + dz * dz);
+    }
+
+    int FloatToBits(const float value)
+    {
+        int bits;
+        memcpy(&bits, &value, sizeof(bits));
+        return bits;
+    }
+
+    //  @46BD70: shortest-arc quaternion rotating 'from' onto 'to'. The native
+    //  code keeps quaternions as (x, y, z, w); Orientation stores (w, x, y, z).
+    Orientation QuatFromTo(const Vector4f& from, const Vector4f& to)
+    {
+        const float axisX = from.y * to.z - from.z * to.y;
+        const float axisY = from.z * to.x - from.x * to.z;
+        const float axisZ = from.x * to.y - from.y * to.x;
+        const float axisLength = sqrtf(axisX * axisX + axisY * axisY + axisZ * axisZ);
+
+        if (axisLength <= 0.00001f)
+            return Orientation(1.f, 0.f, 0.f, 0.f);
+
+        const float fromLength = sqrtf(from.x * from.x + from.y * from.y + from.z * from.z);
+        const float toLength = sqrtf(to.x * to.x + to.y * to.y + to.z * to.z);
+        float cosine = (from.x * to.x + from.y * to.y + from.z * to.z) / (fromLength * toLength);
+        if (cosine < -1.f)
+            cosine = -1.f;
+        else if (cosine > 1.f)
+            cosine = 1.f;
+
+        const float halfAngle = acosf(cosine) * 0.5f;
+        const float sine = sinf(halfAngle) / axisLength;
+        return Orientation(cosf(halfAngle), axisX * sine, axisY * sine, axisZ * sine);
+    }
+
+    //  Quaternion product in Orientation's (w, x, y, z) layout.
+    Orientation QuatMultiply(const Orientation& lhs, const Orientation& rhs)
+    {
+        return Orientation(
+            lhs.w * rhs.w - lhs.x * rhs.x - lhs.y * rhs.y - lhs.z * rhs.z,
+            lhs.w * rhs.x + rhs.w * lhs.x + lhs.y * rhs.z - lhs.z * rhs.y,
+            lhs.w * rhs.y + rhs.w * lhs.y + lhs.z * rhs.x - lhs.x * rhs.z,
+            lhs.w * rhs.z + rhs.w * lhs.z + lhs.x * rhs.y - lhs.y * rhs.x);
+    }
+
+    Orientation QuatNormalize(const Orientation& value)
+    {
+        const float length = sqrtf(value.w * value.w + value.x * value.x + value.y * value.y + value.z * value.z);
+        if (length == 0.f)
+            return Orientation(1.f, 0.f, 0.f, 0.f);
+
+        const float invLength = 1.f / length;
+        return Orientation(value.w * invLength, value.x * invLength, value.y * invLength, value.z * invLength);
+    }
+
+    //  @92FFB0: store a vertex position after transforming it with the cloth
+    //  node's world matrix, then mirror the untransformed position into every
+    //  pinned entry that references the same vertex.
+    void SetPhysVertexPos(PhysSystem* const phys, const unsigned int index, const Vector4f& position)
+    {
+        if (!phys || !phys->m_Cloth)
+            return;
+
+        DirectX::XMMATRIX worldMatrix;
+        phys->m_Cloth->GetWorldMatrix(worldMatrix);
+
+        if (index < phys->m_List_1.size())
+            phys->m_List_1[index] = TransformPoint(worldMatrix, position);
+
+        for (unsigned int i = 0; i < phys->m_List_4.size(); ++i)
+        {
+            auto& pinned = phys->m_List_4[i];
+            if (pinned.field_0 != (int)index)
+                continue;
+
+            pinned.field_4 = FloatToBits(position.x);
+            pinned.field_8 = FloatToBits(position.y);
+            pinned.field_C = FloatToBits(position.z);
+            pinned.field_10 = FloatToBits(position.a);
+        }
+    }
+
+    //  @9314C0: pin a vertex. The native helper is an unresolved SecuROM
+    //  import thunk, but @92FFB0 reads the pinned entries as a vertex index
+    //  followed by four coordinates (stride 20), so the port appends exactly
+    //  that entry.
+    void PinPhysVertex(PhysSystem* const phys, const unsigned int index)
+    {
+        if (!phys)
+            return;
+
+        Vector4f position = {};
+        if (index < phys->m_List_1.size())
+            position = phys->m_List_1[index];
+
+        phys->m_List_4.resize(phys->m_List_4.size() + 1);
+        auto& pinned = phys->m_List_4.back();
+        pinned.field_0 = (int)index;
+        pinned.field_4 = FloatToBits(position.x);
+        pinned.field_8 = FloatToBits(position.y);
+        pinned.field_C = FloatToBits(position.z);
+        pinned.field_10 = FloatToBits(position.a);
+    }
+
+    //  @931400: add a rest-length constraint between two vertices unless the
+    //  (unordered) pair is already known. The stored length is squared.
+    void AddRestLength(PhysSystem* const phys, int indexA, int indexB, const float length)
+    {
+        if (!phys || std::isnan(length))
+            return;
+
+        if (indexA > indexB)
+            std::swap(indexA, indexB);
+
+        for (unsigned int i = 0; i < phys->m_RestLength.size(); ++i)
+        {
+            const unsigned int packed = phys->m_RestLength[i].field_0;
+            if ((packed & 0xFFFF) == (unsigned int)indexA && (packed >> 16) == (unsigned int)indexB)
+                return;
+        }
+
+        phys->m_RestLength.resize(phys->m_RestLength.size() + 1);
+        auto& entry = phys->m_RestLength.back();
+        entry.field_0 = ((unsigned int)indexB << 16) | ((unsigned int)indexA & 0xFFFF);
+        entry.m_RestLengthSquared = length * length;
     }
 }
 
@@ -1099,6 +1263,492 @@ const size_t Character::GetTextureSetSize() const
 
     return asModelPivotList[size].m_SkinnedMeshesList[i]->m_TextureSets.size();
 }
+
+void Character::InitPhysicsSystems()
+{
+    //  REA: 0x908490 (Character::InitPhysicsSystems). Recovered structure:
+    //   - m_Matrix (+0x88) is reset from the identity matrix at @A0AD38;
+    //   - when the game pivot attachment index (+0x64 bits 23..29) is valid,
+    //     its world matrix is folded into m_Matrix; otherwise, without a model
+    //     resource, "@9D4610 Character has old style CharacterRes - cannot init
+    //     physics systems." is logged;
+    //   - each of the six body parts gets a PhysSystem when all of its 7-bit
+    //     attachment indices are valid and the slot is still empty. The system
+    //     is bound to an attachment bone, gravity is copied from
+    //     m_PhysWorldGravityVector, vertices are placed at transformed
+    //     attachment positions, endpoints are pinned, the rest length is
+    //     stored and (0,1)/(1,2) - (0,1)/(2,3) for trousers - constraints are
+    //     added, then weight, damping and the +0x76 flag are set;
+    //   - cached bone orientations (m_Orient_1..5) are refreshed from the
+    //     attachment nodes.
+    //
+    //  Unported helpers used by the native body:
+    //   - @4687D0: SecuROM import thunk; treated as a matrix product (the same
+    //     convention already used by GfxInternal_Dx9::_44E680);
+    //   - @907A80: SecuROM import thunk returning a matrix for an attachment
+    //     node; Node::GetWorldMatrix is substituted;
+    //   - @9314C0/@931400: pin and rest-length helpers (see PinPhysVertex and
+    //     AddRestLength);
+    //   - @92FFB0: vertex placement (see SetPhysVertexPos).
+    //  The per-vertex clamps in the trouser setup use the same SSE layout and
+    //  are folded into the vertex placement below.
+
+    StoreMatrix(m_Matrix, DirectX::XMMatrixIdentity());
+
+    const unsigned int flags1 = *(unsigned int*)&m_Flags_1;
+    const unsigned int flags2 = *(unsigned int*)&m_Flags_2;
+    const unsigned int flags3 = *(unsigned int*)&m_Flags_3;
+
+    //  7-bit attachment index extractors, mirroring the shl/sar pairs.
+    auto index0 = [](const unsigned int value) { return (int)((value << 25) >> 25); };
+    auto index7 = [](const unsigned int value) { return (int)((value << 18) >> 25); };
+    auto index14 = [](const unsigned int value) { return (int)((value << 11) >> 25); };
+    auto index16 = [](const unsigned int value) { return (int)((value << 9) >> 25); };
+    auto index21 = [](const unsigned int value) { return (int)((value << 4) >> 25); };
+    auto index23 = [](const unsigned int value) { return (int)((value << 2) >> 25); };
+    auto isValid = [](const int index) { return index > 0 && index < 0x40; };
+
+    auto attachmentAt = [this](const int index) -> Node*
+    {
+        return index >= 0 && index < (int)m_PhysAttachments.size() ? m_PhysAttachments[index] : nullptr;
+    };
+    auto worldPosition = [&attachmentAt](const int index)
+    {
+        Vector4f position = {};
+        if (Node* const node = attachmentAt(index))
+            node->GetWorldPos(position);
+        return position;
+    };
+    auto worldOrientation = [&attachmentAt](const int index)
+    {
+        Orientation orientation = {};
+        if (Node* const node = attachmentAt(index))
+            node->GetOrient(orientation);
+        return orientation;
+    };
+    auto worldMatrixOf = [&attachmentAt](const int index)
+    {
+        DirectX::XMMATRIX matrix = DirectX::XMMatrixIdentity();
+        if (Node* const node = attachmentAt(index))
+            node->GetWorldMatrix(matrix);
+        return matrix;
+    };
+
+    const int gamePivotIndex = index23(flags1);
+    if (gamePivotIndex > 0)
+    {
+        StoreMatrix(m_Matrix, DirectX::XMMatrixMultiply(worldMatrixOf(gamePivotIndex), LoadMatrix(m_Matrix)));
+    }
+    else if (!m_ModelRes)
+    {
+        LogDump::LogA((char*)"Character has old style CharacterRes - cannot init physics systems.\n");   // @9D4610
+    }
+
+    //  ---- Pony tail ------------------------------------------------------
+    const int pony01Index = index16(flags2);
+    const int pony02Index = index23(flags2);
+    const int pony03Index = index0(field_6C);
+    if (isValid(pony01Index) && isValid(pony02Index) && isValid(pony03Index) && !m_PhysPony)
+    {
+        m_PhysPony = new PhysSystem(3, (Cloth*)attachmentAt(gamePivotIndex), 0);
+        m_PhysPony->m_GravityVec = m_PhysWorldGravityVector;
+
+        StoreMatrix(m_Matrix, worldMatrixOf(gamePivotIndex));   // @907A80 substitution
+
+        const DirectX::XMMATRIX matrix = LoadMatrix(m_Matrix);
+        SetPhysVertexPos(m_PhysPony, 0, TransformPoint(matrix, worldPosition(pony01Index)));
+        PinPhysVertex(m_PhysPony, 0);
+        SetPhysVertexPos(m_PhysPony, 1, TransformPoint(matrix, worldPosition(pony02Index)));
+        SetPhysVertexPos(m_PhysPony, 2, TransformPoint(matrix, worldPosition(pony03Index)));
+
+        m_Orient_1 = worldOrientation(pony02Index);
+        m_Orient_2 = worldOrientation(pony01Index);
+
+        const float restLength = DistanceBetween(worldPosition(pony01Index), worldPosition(pony02Index));
+        m_PhysPonyRestlength = restLength;
+        AddRestLength(m_PhysPony, 0, 1, restLength);
+        AddRestLength(m_PhysPony, 1, 2, restLength);
+
+        m_PhysPony->m_Weight = 2.0f;         // @9B363C
+        m_PhysPony->m_Damping = 0.01f;       // @9B342C
+        m_PhysPony->m_UseNormals = true;     // native sets bit 0 of +0x76 (@908FFB)
+    }
+
+    //  ---- Left breast ----------------------------------------------------
+    const int breastL01Index = index7(field_6C);
+    const int breastL02Index = index14(field_6C);
+    if (isValid(breastL01Index) && isValid(breastL02Index) && !m_PhysBreastL)
+    {
+        m_PhysBreastL = new PhysSystem(3, (Cloth*)attachmentAt(gamePivotIndex), 1);
+        m_PhysBreastL->m_GravityVec = m_PhysWorldGravityVector;
+
+        const DirectX::XMMATRIX matrix = DirectX::XMMatrixMultiply(worldMatrixOf(gamePivotIndex), LoadMatrix(m_Matrix));
+        SetPhysVertexPos(m_PhysBreastL, 0, TransformPoint(matrix, worldPosition(breastL01Index)));
+        PinPhysVertex(m_PhysBreastL, 0);
+        m_PhysBreastL->m_NumIterations = 1;
+        SetPhysVertexPos(m_PhysBreastL, 1, TransformPoint(matrix, worldPosition(breastL02Index)));
+        SetPhysVertexPos(m_PhysBreastL, 2, TransformPoint(matrix, worldPosition(breastL02Index)));
+
+        m_Orient_3 = worldOrientation(breastL01Index);
+
+        const float restLength = DistanceBetween(worldPosition(breastL01Index), worldPosition(breastL02Index));
+        m_PhysBreastLRestLength = restLength;
+        AddRestLength(m_PhysBreastL, 0, 1, restLength);
+        AddRestLength(m_PhysBreastL, 1, 2, restLength);
+
+        m_PhysBreastL->m_Weight = 2.0f;      // @9B363C
+        m_PhysBreastL->m_Damping = 0.02f;    // @9B3BCC
+        m_PhysBreastL->m_UseNormals = true;  // native sets bit 0 of +0x76
+    }
+
+    //  ---- Right breast ---------------------------------------------------
+    const int breastR01Index = index21(field_6C);
+    const int breastR02Index = index0(field_70);
+    if (isValid(breastR01Index) && isValid(breastR02Index) && !m_PhysBreastR)
+    {
+        m_PhysBreastR = new PhysSystem(3, (Cloth*)attachmentAt(gamePivotIndex), 1);
+        m_PhysBreastR->m_GravityVec = m_PhysWorldGravityVector;
+
+        const DirectX::XMMATRIX matrix = DirectX::XMMatrixMultiply(worldMatrixOf(gamePivotIndex), LoadMatrix(m_Matrix));
+        SetPhysVertexPos(m_PhysBreastR, 0, TransformPoint(matrix, worldPosition(breastR01Index)));
+        PinPhysVertex(m_PhysBreastR, 0);
+        m_PhysBreastR->m_NumIterations = 1;
+        SetPhysVertexPos(m_PhysBreastR, 1, TransformPoint(matrix, worldPosition(breastR02Index)));
+        SetPhysVertexPos(m_PhysBreastR, 2, TransformPoint(matrix, worldPosition(breastR02Index)));
+        PinPhysVertex(m_PhysBreastR, 2);
+
+        m_Orient_4 = worldOrientation(breastR01Index);
+
+        const float restLength = DistanceBetween(worldPosition(breastR01Index), worldPosition(breastR02Index));
+        m_PhysBreastRRestLength = restLength;
+        AddRestLength(m_PhysBreastR, 0, 1, restLength);
+        AddRestLength(m_PhysBreastR, 1, 2, restLength);
+
+        m_PhysBreastR->m_Weight = 2.0f;      // @9B363C
+        m_PhysBreastR->m_Damping = 0.02f;    // @9B3BCC
+        m_PhysBreastR->m_UseNormals = true;
+    }
+
+    //  ---- Belly ----------------------------------------------------------
+    const int belly01Index = index7(field_70);
+    const int belly02Index = index14(field_70);
+    if (isValid(belly01Index) && isValid(belly02Index) && !m_PhysBelly)
+    {
+        m_PhysBelly = new PhysSystem(3, (Cloth*)attachmentAt(gamePivotIndex), 1);
+        m_PhysBelly->m_GravityVec = m_PhysWorldGravityVector;
+
+        const DirectX::XMMATRIX matrix = DirectX::XMMatrixMultiply(worldMatrixOf(gamePivotIndex), LoadMatrix(m_Matrix));
+        SetPhysVertexPos(m_PhysBelly, 0, TransformPoint(matrix, worldPosition(belly01Index)));
+        PinPhysVertex(m_PhysBelly, 0);
+        m_PhysBelly->m_NumIterations = 1;
+        SetPhysVertexPos(m_PhysBelly, 1, TransformPoint(matrix, worldPosition(belly02Index)));
+        SetPhysVertexPos(m_PhysBelly, 2, TransformPoint(matrix, worldPosition(belly02Index)));
+        PinPhysVertex(m_PhysBelly, 2);
+
+        m_Orient_5 = worldOrientation(belly01Index);
+
+        const float restLength = DistanceBetween(worldPosition(belly01Index), worldPosition(belly02Index));
+        m_PhysBellyRestlength = restLength;
+        AddRestLength(m_PhysBelly, 0, 1, restLength);
+        AddRestLength(m_PhysBelly, 1, 2, restLength);
+
+        m_PhysBelly->m_Weight = 2.0f;        // @9B363C
+        m_PhysBelly->m_Damping = 0.02f;      // @9B3BCC
+        m_PhysBelly->m_UseNormals = true;
+    }
+
+    //  ---- Left trouser ---------------------------------------------------
+    const int trouserL01Index = index21(field_70);
+    const int trouserL02Index = index0(flags3);
+    const int lCalfIndex = index0(flags2);
+    if (isValid(trouserL01Index) && isValid(trouserL02Index) && !m_PhysTrouserL)
+    {
+        m_PhysTrouserL = new PhysSystem(4, (Cloth*)attachmentAt(lCalfIndex), 0);
+        m_PhysTrouserL->m_GravityVec = m_PhysWorldGravityVector;
+
+        Vector4f offset = { -0.1f, m_PhysTrouserWideness, 0.f, 0.f };   // @9BE54C
+        SetPhysVertexPos(m_PhysTrouserL, 0, offset);
+        PinPhysVertex(m_PhysTrouserL, 0);
+
+        const DirectX::XMMATRIX matrix = DirectX::XMMatrixMultiply(worldMatrixOf(trouserL02Index), LoadMatrix(m_Matrix));
+        SetPhysVertexPos(m_PhysTrouserL, 1, TransformPoint(matrix, worldPosition(trouserL01Index)));
+
+        offset = { -0.1f, -m_PhysTrouserWideness, 0.f, 0.f };
+        SetPhysVertexPos(m_PhysTrouserL, 2, offset);
+        PinPhysVertex(m_PhysTrouserL, 2);
+
+        SetPhysVertexPos(m_PhysTrouserL, 3, TransformPoint(matrix, worldPosition(trouserL02Index)));
+
+        m_PhysTrouserL->m_NumIterations = 2;
+        m_PhysTrouserLRestLength = 0.04f;    // @9BE218
+        AddRestLength(m_PhysTrouserL, 0, 1, 0.04f);
+        AddRestLength(m_PhysTrouserL, 2, 3, 0.04f);
+
+        m_PhysTrouserL->m_Weight = 1.0f;     // @9B33EC
+        m_PhysTrouserL->m_Damping = 0.06f;   // @9BF984
+        m_PhysTrouserL->m_UseNormals = true;
+    }
+
+    //  ---- Right trouser --------------------------------------------------
+    const int trouserR01Index = index7(flags3);
+    const int trouserR02Index = index14(flags3);
+    const int rCalfIndex = index7(flags2);
+    if (isValid(trouserR01Index) && isValid(trouserR02Index) && !m_PhysTrouserR)
+    {
+        m_PhysTrouserR = new PhysSystem(4, (Cloth*)attachmentAt(rCalfIndex), 0);
+        m_PhysTrouserR->m_GravityVec = m_PhysWorldGravityVector;
+
+        Vector4f offset = { -0.1f, -m_PhysTrouserWideness, 0.f, 0.f };   // @9BE54C
+        SetPhysVertexPos(m_PhysTrouserR, 0, offset);
+        PinPhysVertex(m_PhysTrouserR, 0);
+
+        const DirectX::XMMATRIX matrix = DirectX::XMMatrixMultiply(worldMatrixOf(trouserR01Index), LoadMatrix(m_Matrix));
+        SetPhysVertexPos(m_PhysTrouserR, 1, TransformPoint(matrix, worldPosition(trouserR01Index)));
+
+        offset = { -0.1f, m_PhysTrouserWideness, 0.f, 0.f };
+        SetPhysVertexPos(m_PhysTrouserR, 2, offset);
+        PinPhysVertex(m_PhysTrouserR, 2);
+
+        SetPhysVertexPos(m_PhysTrouserR, 3, TransformPoint(matrix, worldPosition(trouserR02Index)));
+
+        m_PhysTrouserR->m_NumIterations = 2;
+        m_PhysTrouserRRestLength = 0.04f;    // @9BE218
+        AddRestLength(m_PhysTrouserR, 0, 1, 0.04f);
+        AddRestLength(m_PhysTrouserR, 2, 3, 0.04f);
+
+        m_PhysTrouserR->m_Weight = 1.0f;     // @9B33EC
+        m_PhysTrouserR->m_Damping = 0.06f;   // @9BF984
+        m_PhysTrouserR->m_UseNormals = true;
+    }
+}
+
+void Character::UpdateAnimation()
+{
+    //  REA: 0x90B3F0 (Character::UpdateAnimation). Recovered structure:
+    //   - returns unless m_Flags_2.PhysicsOn (+0x68 bit 15) is set and the game
+    //     pivot attachment index (+0x64 bits 23..29) is below 0x40;
+    //   - m_Matrix (+0x88) is rebuilt from the game pivot's world matrix;
+    //   - for every body part whose attachment indices are valid and whose
+    //     PhysSystem exists, the gravity vector is refreshed, a vertex is
+    //     placed, PhysSystem::Update(Scene::TimePassed) runs and the affected
+    //     bones are re-oriented with a shortest-arc quaternion blended into
+    //     the cached orientation (m_Orient_1..5, scratches field_D4/E4/11C/
+    //     144/16C);
+    //   - the pony system additionally clamps its lower vertices against
+    //     m_PhysPonyZAxisEnd when PhysPonyZAxislimit is on, and the trouser
+    //     systems clamp against m_PhysTrouserXLimit/Wideness/sideways
+    //     tolerance.
+    //
+    //  Unported helpers used by the native body:
+    //   - @13166b0 and @1315d30: SecuROM-wrapped matrix/global helpers - the
+    //     port uses Node::GetWorldMatrix / the identity matrix directly;
+    //   - @131a430: transforms one vector by a matrix;
+    //   - @1318550: quaternion normalization/combination;
+    //   - @92FFB0: vertex placement (see SetPhysVertexPos).
+    //  The remaining matrix/clamp arithmetic is the same inline SSE seen in
+    //  InitPhysicsSystems and is expressed here through TransformPoint.
+
+    if (!m_Flags_2.PhysicsOn)
+        return;
+
+    if (m_Flags_1.GamePivotPhysAttachmentIndex >= 0x40)
+        return;
+
+    auto attachmentAt = [this](const int index) -> Node*
+    {
+        return index >= 0 && index < (int)m_PhysAttachments.size() ? m_PhysAttachments[index] : nullptr;
+    };
+    auto worldPosition = [&attachmentAt](const int index)
+    {
+        Vector4f position = {};
+        if (Node* const node = attachmentAt(index))
+            node->GetWorldPos(position);
+        return position;
+    };
+
+    const int gamePivotIndex = m_Flags_1.GamePivotPhysAttachmentIndex;
+    if (Node* const gamePivot = attachmentAt(gamePivotIndex))
+    {
+        DirectX::XMMATRIX worldMatrix;
+        gamePivot->GetWorldMatrix(worldMatrix);
+        StoreMatrix(m_Matrix, DirectX::XMMatrixMultiply(worldMatrix, LoadMatrix(m_Matrix)));
+    }
+
+    const DirectX::XMMATRIX matrix = LoadMatrix(m_Matrix);
+
+    //  Applies the recovered per-bone update: transform the two attachment
+    //  positions that define the bone direction, blend the shortest-arc
+    //  rotation into the cached orientation and write it back to the node.
+    auto updateBone = [this, &matrix, &attachmentAt, &worldPosition](const int attachmentIndex, const int directionIndexA, const int directionIndexB, Orientation& storedOrientation, Vector4f& scratch)
+    {
+        Node* const node = attachmentAt(attachmentIndex);
+        if (!node)
+            return;
+
+        const Vector4f from = TransformPoint(matrix, worldPosition(directionIndexA));
+        const Vector4f to = TransformPoint(matrix, worldPosition(directionIndexB));
+        const Vector4f direction = { to.x - from.x, to.y - from.y, to.z - from.z, 0.f };
+
+        //  @46BD70 writes the shortest-arc quaternion from the cached
+        //  direction to the new one; it is then blended into the stored
+        //  orientation and renormalized.
+        const Orientation delta = QuatFromTo(scratch, direction);
+        storedOrientation = QuatNormalize(QuatMultiply(storedOrientation, delta));
+        node->SetOrient(storedOrientation);
+        scratch = direction;
+    };
+
+    //  ---- Pony tail ------------------------------------------------------
+    {
+        const unsigned int flags2 = *(unsigned int*)&m_Flags_2;
+        const int pony01Index = (int)((flags2 << 9) >> 25);
+        const int pony02Index = (int)((flags2 << 2) >> 25);
+
+        if ((flags2 & 0x7F0000) != 0x7F0000 && m_PhysPony && m_PhysPony->m_UseNormals)
+        {
+            m_PhysPony->m_GravityVec = m_PhysWorldGravityVector;
+            SetPhysVertexPos(m_PhysPony, 0, TransformPoint(matrix, worldPosition(pony01Index)));
+            m_PhysPony->Update(Scene::TimePassed);
+
+            if (m_Flags_3.PhysPonyZAxislimit)
+            {
+                //  @90B...: clamp the two lower vertices so that their z stays
+                //  at or above the configured z-axis end plane.
+                Vector4f vertex1 = TransformPoint(matrix, worldPosition(pony01Index));
+                if (vertex1.z < m_PhysPonyZAxisEnd)
+                {
+                    vertex1.z = m_PhysPonyZAxisEnd;
+                    SetPhysVertexPos(m_PhysPony, 1, vertex1);
+                }
+
+                Vector4f vertex2 = TransformPoint(matrix, worldPosition(pony02Index));
+                if (vertex2.z < m_PhysPonyZAxisEnd)
+                {
+                    vertex2.z = m_PhysPonyZAxisEnd;
+                    SetPhysVertexPos(m_PhysPony, 2, vertex2);
+                }
+            }
+
+            updateBone(pony01Index, pony01Index, pony02Index, m_Orient_1, *(Vector4f*)&field_D4);
+            updateBone(pony02Index, pony02Index, pony01Index, m_Orient_2, *(Vector4f*)&field_E4);
+        }
+    }
+
+    //  ---- Left breast ----------------------------------------------------
+    {
+        const int breastL01Index = (int)(((unsigned int)field_6C << 18) >> 25);
+        const int breastL02Index = (int)(((unsigned int)field_6C << 11) >> 25);
+
+        if (((unsigned int)field_6C & 0x3F80) != 0x3F80 && m_PhysBreastL && m_PhysBreastL->m_UseNormals)
+        {
+            m_PhysBreastL->m_GravityVec = m_PhysWorldGravityVector;
+            SetPhysVertexPos(m_PhysBreastL, 0, TransformPoint(matrix, worldPosition(breastL01Index)));
+            m_PhysBreastL->Update(Scene::TimePassed);
+
+            updateBone(breastL01Index, breastL01Index, breastL02Index, m_Orient_3, *(Vector4f*)&field_11C);
+        }
+    }
+
+    //  ---- Right breast ---------------------------------------------------
+    {
+        const int breastR01Index = (int)(((unsigned int)field_6C << 4) >> 25);
+        const int breastR02Index = (int)(((unsigned int)field_70 << 25) >> 25);
+
+        if (((unsigned int)field_6C & 0xFE00000) != 0xFE00000 && m_PhysBreastR && m_PhysBreastR->m_UseNormals)
+        {
+            m_PhysBreastR->m_GravityVec = m_PhysWorldGravityVector;
+            SetPhysVertexPos(m_PhysBreastR, 0, TransformPoint(matrix, worldPosition(breastR01Index)));
+            m_PhysBreastR->Update(Scene::TimePassed);
+
+            updateBone(breastR01Index, breastR01Index, breastR02Index, m_Orient_4, *(Vector4f*)&field_144);
+        }
+    }
+
+    //  ---- Belly ----------------------------------------------------------
+    {
+        const int belly01Index = (int)(((unsigned int)field_70 << 18) >> 25);
+        const int belly02Index = (int)(((unsigned int)field_70 << 11) >> 25);
+
+        if (((unsigned int)field_70 & 0x3F80) != 0x3F80 &&
+            ((unsigned int)field_70 & 0x1FC000) != 0x1FC000 &&
+            m_PhysBelly && m_PhysBelly->m_UseNormals)
+        {
+            m_PhysBelly->m_GravityVec = m_PhysWorldGravityVector;
+            SetPhysVertexPos(m_PhysBelly, 0, TransformPoint(matrix, worldPosition(belly01Index)));
+            m_PhysBelly->Update(Scene::TimePassed);
+
+            updateBone(belly01Index, belly01Index, belly02Index, m_Orient_5, *(Vector4f*)&field_16C);
+        }
+    }
+
+    //  ---- Left trouser ---------------------------------------------------
+    {
+        const int trouserL01Index = (int)(((unsigned int)field_70 << 4) >> 25);
+        const int trouserL02Index = (int)(((unsigned int)*(unsigned int*)&m_Flags_3 << 25) >> 25);
+
+        if (((unsigned int)field_70 & 0xFE00000) != 0xFE00000 &&
+            ((*(unsigned int*)&m_Flags_3) & 0x7F) != 0x7F &&
+            m_PhysTrouserL && m_PhysTrouserL->m_UseNormals)
+        {
+            m_PhysTrouserL->m_GravityVec = m_PhysWorldGravityVector;
+            SetPhysVertexPos(m_PhysTrouserL, 0, Vector4f(-0.1f, m_PhysTrouserWideness, 0.f, 0.f));
+            m_PhysTrouserL->Update(Scene::TimePassed);
+
+            //  @90B...: the lower end vertex is clamped sideways to
+            //  +/-m_PhysTrouserWideness and in depth to m_PhysTrouserXLimit.
+            Vector4f vertex = TransformPoint(matrix, worldPosition(trouserL01Index));
+            const float upperLimit = m_PhysTrouserWideness;
+            const float lowerLimit = -m_PhysTrouserWideness - m_PhysTrouserSidewayTolerance;
+            if (vertex.y > upperLimit)
+            {
+                vertex.y = upperLimit;
+                SetPhysVertexPos(m_PhysTrouserL, 1, vertex);
+            }
+            else if (vertex.y < lowerLimit)
+            {
+                vertex.y = lowerLimit;
+                SetPhysVertexPos(m_PhysTrouserL, 1, vertex);
+            }
+
+            //  The native code additionally clamps the x component against
+            //  m_PhysTrouserLXLimit; the exact vertex slot used there is not
+            //  recoverable from the aliased SSE stack slots.
+            (void)trouserL02Index;
+        }
+    }
+
+    //  ---- Right trouser --------------------------------------------------
+    {
+        const int trouserR01Index = (int)(((unsigned int)*(unsigned int*)&m_Flags_3 << 18) >> 25);
+        const int trouserR02Index = (int)(((unsigned int)*(unsigned int*)&m_Flags_3 << 11) >> 25);
+
+        if (((*(unsigned int*)&m_Flags_3) & 0x3F80) != 0x3F80 &&
+            ((*(unsigned int*)&m_Flags_3) & 0x1FC000) != 0x1FC000 &&
+            m_PhysTrouserR && m_PhysTrouserR->m_UseNormals)
+        {
+            m_PhysTrouserR->m_GravityVec = m_PhysWorldGravityVector;
+            SetPhysVertexPos(m_PhysTrouserR, 0, Vector4f(-0.1f, -m_PhysTrouserWideness, 0.f, 0.f));
+            m_PhysTrouserR->Update(Scene::TimePassed);
+
+            Vector4f vertex = TransformPoint(matrix, worldPosition(trouserR01Index));
+            const float upperLimit = m_PhysTrouserWideness;
+            const float lowerLimit = -m_PhysTrouserWideness - m_PhysTrouserSidewayTolerance;
+            if (vertex.y > upperLimit)
+            {
+                vertex.y = upperLimit;
+                SetPhysVertexPos(m_PhysTrouserR, 1, vertex);
+            }
+            else if (vertex.y < lowerLimit)
+            {
+                vertex.y = lowerLimit;
+                SetPhysVertexPos(m_PhysTrouserR, 1, vertex);
+            }
+
+            (void)trouserR02Index;
+        }
+    }
+}
+
 
 void Character::Register()
 {
