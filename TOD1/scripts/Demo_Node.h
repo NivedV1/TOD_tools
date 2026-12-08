@@ -3,7 +3,7 @@ class Demo_Node : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("Demo_Node", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Demo_Node", "Node", false, false);
 		
 		inst->AddMember(0x1331, nullptr, 0);
 		inst->AddMember(0x1332, nullptr, 0);

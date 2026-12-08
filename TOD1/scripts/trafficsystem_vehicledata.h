@@ -3,7 +3,7 @@ class trafficsystem_vehicledata : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("trafficsystem_vehicledata", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("trafficsystem_vehicledata", "NodeLogical", false, false);
 		
 		//	TODO: add members and methods to trafficsystem_vehicledata.
 		

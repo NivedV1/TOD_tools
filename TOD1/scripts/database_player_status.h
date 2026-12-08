@@ -3,7 +3,7 @@ class database_player_status : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_player_status", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_player_status", "Node", false, false);
 		
 		inst->AddMember(0x8b, nullptr, 0);
 		inst->AddMember(0xc0f, nullptr, 0);

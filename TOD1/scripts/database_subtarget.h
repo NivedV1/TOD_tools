@@ -3,7 +3,7 @@ class database_subtarget : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_subtarget", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_subtarget", "Node", false, false);
 		
 		inst->AddMember(0xa3f, (char*)"0", 0);
 		inst->AddMember(0x16f, (char*)"1.000000", 0);

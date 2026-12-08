@@ -3,7 +3,7 @@ class default_lightEmitters : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("default_lightEmitters", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("default_lightEmitters", "Folder", false, false);
 		
 		inst->AddMember(0x1277, nullptr, 0);
 		inst->AddMember(0x1278, nullptr, 0);

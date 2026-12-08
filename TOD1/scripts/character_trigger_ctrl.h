@@ -3,7 +3,7 @@ class character_trigger_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("character_trigger_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("character_trigger_ctrl", "CollisionProbe", false, false);
 		
 		inst->AddMember(0x12b9, nullptr, 0);
 		inst->AddMember(0x1522, nullptr, 0);

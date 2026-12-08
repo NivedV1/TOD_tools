@@ -3,7 +3,7 @@ class HUD_Pause_Statistics : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("HUD_Pause_Statistics", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_Pause_Statistics", "Node", false, false);
 		
 		inst->AddMember(0xf20, nullptr, 0);
 		inst->AddMember(0xf21, nullptr, 0);

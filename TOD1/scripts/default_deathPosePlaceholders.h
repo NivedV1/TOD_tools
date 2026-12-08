@@ -3,7 +3,7 @@ class default_deathPosePlaceholders : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("default_deathPosePlaceholders", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("default_deathPosePlaceholders", "Folder", false, false);
 		
 		inst->AddMember(0x1286, nullptr, 0);
 		inst->AddMember(0x1287, nullptr, 0);

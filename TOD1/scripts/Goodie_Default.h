@@ -3,7 +3,7 @@ class Goodie_Default : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("Goodie_Default", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Goodie_Default", "Model", false, false);
 		
 		inst->AddMember(0x68a, nullptr, 0);
 		inst->AddMember(0x36e, nullptr, 0);

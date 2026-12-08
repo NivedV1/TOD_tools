@@ -3,7 +3,7 @@ class master_control_cheat_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("master_control_cheat_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_control_cheat_ctrl", "Node", false, false);
 		
 		inst->AddMember(0xd67, nullptr, 0);
 		inst->AddMember(0xd68, nullptr, 0);

@@ -3,7 +3,7 @@ class HUD_tutorial : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("HUD_tutorial", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_tutorial", "Node", false, false);
 		
 		inst->AddMember(0xca8, nullptr, 0);
 		inst->AddMember(0xe38, nullptr, 0);

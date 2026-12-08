@@ -3,7 +3,7 @@ class Combo_Ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("Combo_Ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Combo_Ctrl", "Node", false, false);
 		
 		inst->AddMember(0x862, nullptr, 0);
 		inst->AddMember(0x10a6, nullptr, 0);

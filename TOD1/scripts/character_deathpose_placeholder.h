@@ -3,7 +3,7 @@ class character_deathpose_placeholder : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("character_deathpose_placeholder", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("character_deathpose_placeholder", "PlaceHolder", false, false);
 		
 		inst->AddMember(0x373, (char*)"9", 0);
 		inst->AddMember(0x36e, (char*)"7", 0);

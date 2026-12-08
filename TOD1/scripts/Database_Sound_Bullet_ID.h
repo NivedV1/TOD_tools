@@ -3,7 +3,7 @@ class Database_Sound_Bullet_ID : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("Database_Sound_Bullet_ID", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Database_Sound_Bullet_ID", "Node", false, false);
 		
 		inst->AddMember(0xa9f, (char*)"23", 0);
 		

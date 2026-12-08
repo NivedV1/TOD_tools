@@ -3,7 +3,7 @@ class IntroStringDB : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("IntroStringDB", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("IntroStringDB", "Node", false, false);
 		
 		inst->AddMember(0xdf4, nullptr, 0);
 		inst->AddMember(0xdf5, nullptr, 0);

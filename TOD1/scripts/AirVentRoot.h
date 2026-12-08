@@ -3,7 +3,7 @@ class AirVentRoot : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("AirVentRoot", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("AirVentRoot", "Node", false, false);
 		
 		inst->AddMember(0x9c3, nullptr, 0);
 		inst->AddMember(0x9d6, (char*)"5.000000", 0);

@@ -3,7 +3,7 @@ class HUD_reward_message : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("HUD_reward_message", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_reward_message", "Node", false, false);
 		
 		inst->AddMember(0xec5, nullptr, 0);
 		inst->AddMember(0xec6, nullptr, 0);

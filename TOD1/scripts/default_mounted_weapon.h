@@ -3,7 +3,7 @@ class default_mounted_weapon : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("default_mounted_weapon", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("default_mounted_weapon", "Model", false, false);
 		
 		inst->AddMember(0x373, (char*)"4", 0);
 		inst->AddMember(0x36e, nullptr, 0);

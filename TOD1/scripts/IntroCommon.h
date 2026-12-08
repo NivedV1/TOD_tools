@@ -3,7 +3,7 @@ class IntroCommon : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("IntroCommon", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("IntroCommon", "Node", false, false);
 		
 		inst->AddMember(0x3a8, nullptr, 0);
 		inst->AddMember(0x3a9, nullptr, 0);

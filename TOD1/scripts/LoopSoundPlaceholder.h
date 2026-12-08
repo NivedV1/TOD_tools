@@ -3,7 +3,7 @@ class LoopSoundPlaceholder : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("LoopSoundPlaceholder", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("LoopSoundPlaceholder", "NodeSpatial", false, false);
 		
 		inst->AddMember(0xaa5, (char*)"false", 0);
 		inst->AddMember(0xaa6, nullptr, 0);

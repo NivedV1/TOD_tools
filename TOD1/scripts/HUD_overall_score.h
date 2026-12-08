@@ -3,7 +3,7 @@ class HUD_overall_score : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("HUD_overall_score", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_overall_score", "Node", false, false);
 		
 		inst->AddMember(0xf3f, nullptr, 0);
 		inst->AddMember(0xf40, nullptr, 0);

@@ -476,12 +476,25 @@ void DataType::ClearScriptLists()
     GlobalCommand::ClearGlobalCommands();
     GlobalProperty::ClearGlobalProperties();
 
-    TypesList.clear();
+    //  Native @863380 tail-jumps to @863320, which deletes TypesList entries
+    //  from the back while size > 8, keeping the first 8 fundamental types
+    //  (their statics in InitScriptTypes are not re-pushed by the DataType
+    //  ctor on a second call). ~DataType removes itself from the list, so
+    //  deletion alone shrinks it; no explicit erase.
+    while (TypesList.size() > 8)
+        delete TypesList.back();
+
     TypesListCRCCalculated = false;
 }
 
 void DataType::ClearGlobalScriptList()
 {
+    //  Native @48CAA0 deletes each Scriptbaked (dtor thunk @48CAF0, freed
+    //  via @4778D0) before zeroing the count. Pairs with fresh allocation
+    //  in every Create() (no static instance).
+    for (Scriptbaked* script : Scriptbaked::ScriptsList)
+        delete script;
+
     Scriptbaked::ScriptsList.clear();
 }
 

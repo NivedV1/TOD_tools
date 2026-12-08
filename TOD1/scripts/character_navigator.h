@@ -3,7 +3,7 @@ class character_navigator : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("character_navigator", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("character_navigator", "Navigator", false, false);
 		
 		inst->AddMember(0x165c, nullptr, 0);
 		inst->AddMember(0xf3, nullptr, 0);

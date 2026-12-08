@@ -3,7 +3,7 @@ class common_trigger : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("common_trigger", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("common_trigger", "Node", false, false);
 		
 		inst->CalculateSize();
 		

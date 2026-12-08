@@ -3,7 +3,7 @@ class database_faction_relation : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_faction_relation", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_faction_relation", "Node", false, false);
 		
 		inst->AddMember(0x2a8, nullptr, 0);
 		inst->AddMember(0x9e9, nullptr, 0);

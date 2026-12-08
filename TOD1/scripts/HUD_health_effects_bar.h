@@ -3,7 +3,7 @@ class HUD_health_effects_bar : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("HUD_health_effects_bar", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_health_effects_bar", "Node", false, false);
 		
 		inst->AddMember(0x7ea, (char*)"true", 0);
 		inst->AddMember(0x1069, nullptr, 0);

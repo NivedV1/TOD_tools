@@ -3,7 +3,7 @@ class database_animslot_crossblend : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_animslot_crossblend", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_animslot_crossblend", "MotionAnimSlot", false, false);
 		
 		inst->AddMember(0xa13, (char*)"false", 0);
 		inst->AddMember(0x1493, (char*)"1.000000", 0);

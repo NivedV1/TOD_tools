@@ -3,7 +3,7 @@ class bird_movectrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("bird_movectrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("bird_movectrl", "Node", false, false);
 		
 		inst->AddMember(0xd4d, (char*)"0.000000 0.000000 0.000000", 0);
 		inst->AddMember(0x174f, (char*)"0.000000 0.000000 0.000000", 0);

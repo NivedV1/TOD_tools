@@ -3,7 +3,7 @@ class tutorial_root : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("tutorial_root", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("tutorial_root", "Node", false, false);
 		
 		inst->AddMember(0x7c6, const_cast<char*>("0"), 0); // TutorialEntryNum:integer
 		inst->AddMember(0x7c7, nullptr, 0); // CaptionIndex:integer

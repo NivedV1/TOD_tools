@@ -3,7 +3,7 @@ class wear_placeholder : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("wear_placeholder", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("wear_placeholder", "PlaceHolder", false, false);
 		
 		//	TODO: add members and methods to wear_placeholder.
 		

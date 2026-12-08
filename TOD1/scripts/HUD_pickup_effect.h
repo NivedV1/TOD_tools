@@ -3,7 +3,7 @@ class HUD_pickup_effect : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("HUD_pickup_effect", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_pickup_effect", "Node", false, false);
 		
 		inst->AddMember(0xf12, nullptr, 0);
 		inst->AddMember(0xf13, nullptr, 0);

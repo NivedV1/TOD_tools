@@ -3,7 +3,7 @@ class car_move_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("car_move_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("car_move_ctrl", "OverdoseVehicle", false, false);
 		
 		inst->AddMember(0x6fa, (char*)"2", 0);
 		inst->AddMember(0x78, (char*)"3.000000", 0);

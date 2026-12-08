@@ -3,7 +3,7 @@ class default_loopSoundEmitters : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("default_loopSoundEmitters", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("default_loopSoundEmitters", "Folder", false, false);
 		
 		inst->AddMember(0x1270, nullptr, 0);
 		inst->AddMember(0x1271, nullptr, 0);

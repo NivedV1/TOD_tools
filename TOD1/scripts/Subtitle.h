@@ -3,7 +3,7 @@ class Subtitle : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("Subtitle", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Subtitle", "SoundSlot", false, false);
 		
 		//	TODO: add members and methods to Subtitle.
 		

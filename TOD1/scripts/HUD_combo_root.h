@@ -3,7 +3,7 @@ class HUD_combo_root : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("HUD_combo_root", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_combo_root", "Node", false, false);
 		
 		inst->AddMember(0xb3d, nullptr, 0);
 		inst->AddMember(0x8ae, nullptr, 0);

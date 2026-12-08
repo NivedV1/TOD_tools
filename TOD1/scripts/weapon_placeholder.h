@@ -3,7 +3,7 @@ class weapon_placeholder : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("weapon_placeholder", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("weapon_placeholder", "WeaponPlaceHolder", false, false);
 		
 		//	TODO: add members and methods to weapon_placeholder.
 		

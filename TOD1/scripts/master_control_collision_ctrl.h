@@ -3,7 +3,7 @@ class master_control_collision_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("master_control_collision_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_control_collision_ctrl", "Node", false, false);
 		
 		inst->AddMember(0x83, nullptr, 0);
 		inst->AddMember(0x8b, nullptr, 0);

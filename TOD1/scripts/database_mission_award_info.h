@@ -3,7 +3,7 @@ class database_mission_award_info : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_mission_award_info", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_mission_award_info", "Node", false, false);
 		
 		inst->AddMember(0x11b8, nullptr, 0);
 		inst->AddMember(0x1058, nullptr, 0);

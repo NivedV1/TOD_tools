@@ -3,7 +3,7 @@ class DoorRoot : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("DoorRoot", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("DoorRoot", "Node", false, false);
 		
 		inst->AddMember(0x373, (char*)"13", 0);
 		inst->AddMember(0x36e, nullptr, 0);

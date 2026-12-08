@@ -3,7 +3,7 @@ class database_loadscreen : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_loadscreen", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_loadscreen", "Node", false, false);
 		
 		inst->AddMember(0xd06, (char*)"-1", 0);
 		inst->AddMember(0xd07, (char*)"-1", 0);

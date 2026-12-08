@@ -3,7 +3,7 @@ class Destroyable_Object : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("Destroyable_Object", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Destroyable_Object", "Node", false, false);
 		
 		inst->AddMember(0x373, (char*)"6", 0);
 		inst->AddMember(0x36e, nullptr, 0);

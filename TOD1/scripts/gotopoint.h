@@ -3,7 +3,7 @@ class gotopoint : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("gotopoint", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("gotopoint", "Node", false, false);
 		
 		inst->AddMember(0x12c0, (char*)"2.000000", 0);
 		inst->AddMember(0x11bb, (char*)"1", 0);

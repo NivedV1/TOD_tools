@@ -3,7 +3,7 @@ class database_decal : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_decal", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_decal", "Node", false, false);
 		
 		inst->AddMember(0xa9f, (char*)"0", 0);
 		inst->AddMember(0x1486, (char*)"0.500000", 0);

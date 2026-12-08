@@ -3,7 +3,7 @@ class default_Lever : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("default_Lever", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("default_Lever", "Model", false, false);
 		
 		inst->AddMember(0x127c, (char*)"1.000000", 0);
 		inst->AddMember(0x127d, (char*)"150.000000", 0);

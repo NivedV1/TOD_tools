@@ -3,7 +3,7 @@ class database_ram_taunts : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_ram_taunts", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_ram_taunts", "Folder", false, false);
 		
 		inst->AddMember(0x883, (char*)"6", 0);
 		inst->AddMember(0x134a, (char*)"2", 0);

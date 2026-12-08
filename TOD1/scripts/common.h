@@ -3,7 +3,7 @@ class common : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("common", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("common", "Node", false, false);
 		
 		inst->AddMember(0x2c7, (char*)"1.000000 0.000000 0.000000 0.000000", 0);
 		inst->AddMember(0x2c8, (char*)"0.000000 -10.000000 0.000000", 0);

@@ -3,7 +3,7 @@ class master_control_simul_save : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("master_control_simul_save", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_control_simul_save", "Node", false, false);
 		
 		inst->CalculateSize();
 		

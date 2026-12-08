@@ -3,7 +3,7 @@ class master_control_object_fade_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("master_control_object_fade_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_control_object_fade_ctrl", "Node", false, false);
 		
 		inst->AddMember(0xf6, (char*)"false", 0);
 		inst->AddMember(0xcdc, nullptr, 0);

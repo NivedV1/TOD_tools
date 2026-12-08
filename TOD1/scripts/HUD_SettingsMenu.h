@@ -3,7 +3,7 @@ class HUD_SettingsMenu : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("HUD_SettingsMenu", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_SettingsMenu", "Node", false, false);
 		
 		inst->AddMember(0xe59, nullptr, 0);
 		inst->AddMember(0xe5a, nullptr, 0);

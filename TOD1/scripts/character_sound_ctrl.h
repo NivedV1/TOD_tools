@@ -3,7 +3,7 @@ class character_sound_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("character_sound_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("character_sound_ctrl", "Node", false, false);
 		
 		inst->AddMember(0x156e, (char*)"0", 0);
 		inst->AddMember(0x156f, nullptr, 0);

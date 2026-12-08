@@ -3,7 +3,7 @@ class database_model_stats : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_model_stats", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_model_stats", "Node", false, false);
 		
 		inst->AddMember(0x11b6, nullptr, 0);
 		inst->AddMember(0x619, (char*)"0.000000", 0);

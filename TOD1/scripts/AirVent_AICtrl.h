@@ -3,7 +3,7 @@ class AirVent_AICtrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("AirVent_AICtrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("AirVent_AICtrl", "Node", false, false);
 		
 		inst->AddMember(0x9cd, (char*)"1", 0);
 		inst->AddMember(0x9ce, nullptr, 0);

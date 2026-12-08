@@ -3,7 +3,7 @@ class character_goodie_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("character_goodie_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("character_goodie_ctrl", "Node", false, false);
 		
 		inst->AddMember(0x5be, (char*)"false", 0);
 		inst->AddMember(0x6ad, nullptr, 0);

@@ -3,7 +3,7 @@ class master_game_time_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("master_game_time_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_game_time_ctrl", "Node", false, false);
 		
 		inst->AddMember(0xb67, nullptr, 0);
 		inst->AddMember(0xb6b, nullptr, 0);

@@ -3,7 +3,7 @@ class SpriteFader : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("SpriteFader", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("SpriteFader", "Sprite", false, false);
 		
 		//	TODO: add members and methods to SpriteFader.
 		

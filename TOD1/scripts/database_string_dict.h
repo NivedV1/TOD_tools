@@ -3,7 +3,7 @@ class database_string_dict : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_string_dict", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_string_dict", "Node", false, false);
 		
 		inst->AddMember(0x1399, (char*)"0", 0);
 		inst->AddMember(0x139a, (char*)"0", 0);

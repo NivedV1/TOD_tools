@@ -3,7 +3,7 @@ class master_control_user_properties : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("master_control_user_properties", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_control_user_properties", "Node", false, false);
 		
 		inst->AddMember(0xbc2, (char*)"true", 0);
 		inst->AddMember(0xbc3, (char*)"0.400000", 0);

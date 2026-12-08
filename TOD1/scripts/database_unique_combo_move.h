@@ -3,7 +3,7 @@ class database_unique_combo_move : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_unique_combo_move", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_unique_combo_move", "Node", false, false);
 		
 		inst->AddMember(0x134c, (char*)"0", 0);
 		inst->AddMember(0x134d, nullptr, 0);

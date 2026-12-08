@@ -3,7 +3,7 @@ class damage_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("damage_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("damage_ctrl", "Node", false, false);
 		
 		inst->AddMember(0x6f2, nullptr, 0);
 		inst->AddMember(0x6f3, nullptr, 0);

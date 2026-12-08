@@ -3,7 +3,7 @@ class master_control_save_ctrl_PS2 : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("master_control_save_ctrl_PS2", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_control_save_ctrl_PS2", "Node", false, false);
 		
 		inst->AddMember(0xb62, nullptr, 0);
 		inst->AddMember(0xc15, nullptr, 0);

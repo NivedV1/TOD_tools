@@ -3,7 +3,7 @@ class Trigger_Activate_Reset_Character : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("Trigger_Activate_Reset_Character", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Trigger_Activate_Reset_Character", "Node", false, false);
 		
 		//	TODO: add members and methods to Trigger_Activate_Reset_Character.
 		

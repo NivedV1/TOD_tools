@@ -3,7 +3,7 @@ class database_master_bullet_drop : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_master_bullet_drop", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_master_bullet_drop", "Node", false, false);
 		
 		inst->AddMember(0x8b, nullptr, 0);
 		inst->AddMember(0x1248, (char*)"0.000000", 0);

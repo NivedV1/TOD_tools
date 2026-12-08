@@ -3,7 +3,7 @@ class database_mission_specific : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_mission_specific", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_mission_specific", "Folder", false, false);
 		
 		inst->AddMember(0x1462, nullptr, 0);
 		inst->AddMember(0x1463, nullptr, 0);

@@ -3,7 +3,7 @@ class HUD_text_bouncer : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("HUD_text_bouncer", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_text_bouncer", "Node", false, false);
 		
 		inst->AddMember(0xcb5, nullptr, 0);
 		inst->AddMember(0xe48, nullptr, 0);

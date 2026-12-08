@@ -3,7 +3,7 @@ class database_pedestrian_group : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_pedestrian_group", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_pedestrian_group", "Node", false, false);
 		
 		inst->AddMember(0xa9f, nullptr, 0);
 		inst->AddMember(0x2ab, (char*)"3", 0);
