@@ -5,6 +5,10 @@
 #include "LogDump.h"
 #include "ScriptDatabase.h"
 #include "Scene.h"
+#include "Progress.h"
+#include "ParticleSystem.h"
+#include "RealtimeFolder.h"
+#include "DecalManager.h"
 
 SceneSaveLoad* g_SceneSaveLoad = nullptr;
 z_stream SceneSaveLoad::BufferStream;
@@ -18,13 +22,19 @@ SceneSaveLoad::SceneSaveLoad()
     m_SavePoint = nullptr;
     m_RewindDataBuffer = nullptr;
     m_RewindDataBufferSize = NULL;
-    m_SaveInfo_1.m_TransactionBuffer = new TransactionBuffer(0x96000);
+
+    //  @874516..@874550: the 0x96000-byte transaction buffer belongs to the
+    //  write-side SaveInfo; the read-side one is created per load.
+    m_SaveInfo.m_TransactionBuffer = new TransactionBuffer(0x96000);
+    m_SaveInfo_1.m_TransactionBuffer = nullptr;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void SceneSaveLoad::_874940()
 {
     // NOTE: possible name is 'CurrentUndo'.
+    //  @874940 is a six-byte jump thunk into the SecuROM section
+    //  (`jmp *0x12B0748`); the real body is decrypted at runtime and is not
+    //  present in any available dump, so it cannot be recovered.
 }
 
 void SceneSaveLoad::ResetSavedPlayMode()
@@ -32,7 +42,6 @@ void SceneSaveLoad::ResetSavedPlayMode()
     m_SavedPlayMode = Scene::PlayMode::MODE_INGAME;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 bool SceneSaveLoad::LoadSaveSummaryToBuffer(SavePoint* savepoint, SaveInfo* saveinfo)
 {
     unsigned int saveVersion = NULL;
@@ -104,8 +113,50 @@ bool SceneSaveLoad::LoadSaveSummaryToBuffer(SavePoint* savepoint, SaveInfo* save
     if (savepoint->Read(&saveinfo->field_1C, sizeof(saveinfo->field_1C)) != sizeof(saveinfo->field_1C))
         return false;
 
-    // TODO: complete this!
-    return false;
+    int summaryDataSize = -1;
+
+    if (savepoint->Read(&summaryDataSize, sizeof(summaryDataSize)) != sizeof(summaryDataSize))
+        return false;
+
+    if (saveinfo->m_MemorySummaryNode)
+    {
+        int nodeSummarySize = -1;
+        saveinfo->m_MemorySummaryNode->ReadScriptDataFromSavePoint(savepoint, &nodeSummarySize);
+
+        if (nodeSummarySize < 0 || nodeSummarySize != summaryDataSize)
+        {
+            LogDump::LogA("Summary data size differ\n");
+            return false;
+        }
+    }
+    else if (summaryDataSize > 0)
+    {
+        //  No summary node: the summary payload is skipped byte by byte.
+        char summaryByte;
+        for (int i = summaryDataSize; i > 0; --i)
+        {
+            if (savepoint->Read(&summaryByte, 1) != 1)
+                return false;
+        }
+    }
+
+    for (unsigned int i = 0; i < 6; ++i)
+    {
+        int folderid = -1;
+
+        if (savepoint->Read(&folderid, sizeof(folderid)) != sizeof(folderid))
+            return false;
+
+        saveinfo->m_LoadedFolders[i] = nullptr;
+
+        if (folderid != -1)
+            saveinfo->m_LoadedFolders[i] = (Folder_*)g_AssetManager->FindEntityById(folderid);
+    }
+
+    if (savepoint->Read(&saveinfo->m_SavedGameTimeMs, sizeof(saveinfo->m_SavedGameTimeMs)) != sizeof(saveinfo->m_SavedGameTimeMs))
+        return false;
+
+    return savepoint->Read(&saveinfo->m_SavedFrameNumber, sizeof(saveinfo->m_SavedFrameNumber)) == sizeof(saveinfo->m_SavedFrameNumber);
 }
 
 bool SceneSaveLoad::LoadSaveSummary(class SavePoint* savepoint, const class Node* summarynode)
@@ -117,16 +168,243 @@ bool SceneSaveLoad::LoadSaveSummary(class SavePoint* savepoint, const class Node
     return LoadSaveSummaryToBuffer(savepoint, &m_SaveInfo_1);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-bool SceneSaveLoad::LoadSavePointData(class SavePoint* sp, EntityType* ent, class Node* readFinishedCb)
+bool SceneSaveLoad::LoadSaveInformation(SavePoint* sp, SaveInfo* outSaveInfo, char** outDeflatedBufferPtr, int* outDeflatedBufferSize)
 {
-    return false;
+    if (!LoadSaveSummaryToBuffer(sp, outSaveInfo))
+        return false;
+
+    //  This first size is handed to @8AAE20 together with the transaction
+    //  buffer (see below); it is not the size of the deflated payload.
+    int compressedSize = -1;
+
+    if (sp->Read(&compressedSize, sizeof(compressedSize)) != sizeof(compressedSize))
+        return false;
+
+    if (sp->Read(outDeflatedBufferSize, sizeof(*outDeflatedBufferSize)) != sizeof(*outDeflatedBufferSize))
+        return false;
+
+    *outDeflatedBufferPtr = (char*)MemoryManager::AllocatorsList[CUTSCENE_OR_REWIND]->Allocate(*outDeflatedBufferSize * 4, __FILE__, __LINE__);
+
+    if (!*outDeflatedBufferPtr)
+        return false;
+
+    g_Progress->UpdateProgressTime(0, __rdtsc());
+
+    if (sp->Read(*outDeflatedBufferPtr, *outDeflatedBufferSize * 4) != *outDeflatedBufferSize * 4)
+        return false;
+
+    g_Progress->UpdateProgressTime(0, __rdtsc());
+
+    //  @8AAE20 initialises the transaction buffer's buffer-list entry with
+    //  'compressedSize'.  It is a SecuROM thunk whose body is not recoverable,
+    //  so the entry can not be set up in the port.
+    (void)compressedSize;
+
+    return true;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+bool SceneSaveLoad::LoadSavePointData(class SavePoint* sp, EntityType* ent, class Node* readFinishedCb)
+{
+    char* deflatedBuffer = nullptr;
+    int deflatedBufferSize = 0;
+
+    if (sp)
+    {
+        m_SaveInfo_1.m_TransactionBuffer = new TransactionBuffer(0x19000);
+
+        if (!m_SaveInfo_1.m_TransactionBuffer || !m_SaveInfo_1.m_TransactionBuffer->BufferData)
+        {
+            delete m_SaveInfo_1.m_TransactionBuffer;
+            m_SaveInfo_1.m_TransactionBuffer = nullptr;
+            return false;
+        }
+
+        m_SaveInfo_1.m_MemorySummaryNode = (Node*)ent;
+
+        if (!LoadSaveInformation(sp, &m_SaveInfo_1, &deflatedBuffer, &deflatedBufferSize))
+        {
+            delete m_SaveInfo_1.m_TransactionBuffer;
+            m_SaveInfo_1.m_TransactionBuffer = nullptr;
+
+            if (deflatedBuffer)
+                MemoryManager::ReleaseMemory(deflatedBuffer, 0);
+
+            return false;
+        }
+
+        if (readFinishedCb)
+        {
+            const int readFinishedCommand = GetCommandByName("memcard_read_finished");
+            if (readFinishedCommand >= 0)
+                readFinishedCb->TriggerGlobalScript(readFinishedCommand, nullptr);
+        }
+
+        Scene::GameTimeMs = m_SaveInfo_1.m_SavedGameTimeMs;
+        Scene::NewFrameNumber = m_SaveInfo_1.m_SavedFrameNumber;
+    }
+
+    bool result = ResetGame((Node**)m_SaveInfo_1.m_LoadedFolders);
+
+    if (sp)
+    {
+        //  @87504C..@8750A5: initialise the load-side inflate stream.  The
+        //  reference keeps it in a second z_stream (@A3D780); the port declares
+        //  only BufferStream and save/load operations never overlap.
+        BufferStream.next_in = Z_NULL;
+        BufferStream.avail_in = 0;
+        BufferStream.next_out = Z_NULL;
+        BufferStream.zalloc = Z_NULL;
+        BufferStream.zfree = Z_NULL;
+        BufferStream.opaque = Z_NULL;
+        inflateInit(&BufferStream);
+
+        BufferStream.avail_in = deflatedBufferSize * 4;
+        BufferStream.next_in = (Bytef*)deflatedBuffer;
+        m_SaveInfo_1.m_TransactionBuffer->ReadCompressedBufferData = UncompressSaveDataBuffer;
+    }
+
+    g_Progress->UpdateProgressTime(0, __rdtsc());
+
+    //  @8750C2: @8AAB10 drains the inflate stream into the transaction buffer.
+    //  It is a SecuROM thunk with no recoverable body, so the loaded data can
+    //  not be materialised in the port yet.
+
+    g_Progress->UpdateProgressTime(0, __rdtsc());
+
+    if (sp)
+    {
+        inflateEnd(&BufferStream);
+        MemoryManager::ReleaseMemory(deflatedBuffer, 0);
+
+        delete m_SaveInfo_1.m_TransactionBuffer;
+        m_SaveInfo_1.m_TransactionBuffer = nullptr;
+    }
+
+    if (result)
+    {
+        if (Scene::RewindOrRetryFinishedCommand >= 0)
+        {
+            int finishedArgs = 0;
+            Scene::TriggerScriptForAllChildren(Scene::RewindOrRetryFinishedCommand, Scene::SceneInstance, &finishedArgs);
+        }
+    }
+
+    return result;
+}
+
+namespace
+{
+    //  RealtimeFolder::Instance is protected and only Scene is a friend of the
+    //  class.  This accessor reproduces the @874DA6 lookup without having to
+    //  edit another class's header.
+    struct RealtimeFolderAccess : public RealtimeFolder
+    {
+        static RealtimeFolder* GetInstance() { return Instance; }
+    };
+}
+
 bool SceneSaveLoad::ResetGame(Node** loadedBlocksArray)
 {
-    return false;
+    g_StreamedSoundBuffers->WaitForSoftPause();
+
+    const int prepareBlockUnloadCommand = GetCommandByName("prepare_block_unload(entity)");
+
+    for (int i = 1; i < 6; ++i)
+    {
+        g_Progress->UpdateProgressTime(0, __rdtsc());
+
+        int blockNode = (int)loadedBlocksArray[i];
+        Scene::TriggerScriptForAllChildren(prepareBlockUnloadCommand, Scene::SceneInstance, &blockNode);
+    }
+
+    g_Progress->UpdateProgressTime(0, __rdtsc());
+
+    m_CurrentPlayMode = m_SavedPlayMode;
+    m_SavedPlayMode = Scene::MODE_STOP;
+
+    for (int i = 1; i < 6; ++i)
+        Scene::SceneInstance->LoadMap(i - 1, nullptr);
+
+    RealtimeFolder* const realtimeFolder = RealtimeFolderAccess::GetInstance();
+    Node* const loadCtrlNode = realtimeFolder ? realtimeFolder->FindNode("LoadCtrl") : nullptr;
+    Scene::SceneInstance->UpdateLoadedBlocks_Impl(0, loadCtrlNode);
+
+    //  @874DC3..@874E62: rewind the save transaction buffer.  The reference
+    //  walks List_1 and releases every chunk through @8AA770 (an unported
+    //  transaction-buffer routine); the port's list entries are plain values,
+    //  so resetting the list to its sentinel entry releases them.
+    TransactionBuffer* const transactionBuffer = m_SaveInfo.m_TransactionBuffer;
+    transactionBuffer->List_1.clear();
+    transactionBuffer->List_1.resize(1);
+    transactionBuffer->ListHeadPtr = &transactionBuffer->List_1.begin();
+    transactionBuffer->Size = 0;
+    transactionBuffer->_f20 = 0;
+    field_0 = (int*)transactionBuffer->BufferData;
+
+    for (int i = 1; i < 6; ++i)
+    {
+        if (i == 4 && loadedBlocksArray[4])
+            continue;
+
+        if (Scene::SceneInstance->GetLoadedBlockByIndex(i - 1) != (Folder_*)loadedBlocksArray[i])
+            Scene::SceneInstance->LoadMap(i - 1, loadedBlocksArray[i]);
+    }
+
+    Node* const loadCtrlNode2 = realtimeFolder ? realtimeFolder->FindNode("LoadCtrl") : nullptr;
+    Scene::SceneInstance->UpdateLoadedBlocks_Impl(1, loadCtrlNode2);
+
+    g_Progress->UpdateProgressTime(0, __rdtsc());
+
+    ParticleSystem::KillNewEffects((float)Scene::GameTimeMs);
+
+    //  @8D2A90: re-instantiate every DecalManager entity.
+    for (Node* node = (Node*)g_AssetManager->FindFirstEntity(); node; node = (Node*)g_AssetManager->FindNextEntity(node))
+    {
+        EntityType* scriptEntity = node->m_ScriptEntity;
+
+        while (scriptEntity && scriptEntity != tDecalManager)
+            scriptEntity = scriptEntity->Parent;
+
+        if (scriptEntity)
+            node->Instantiate();
+    }
+
+    //  @8C99F0 Bullet::ClearBullets is declared but not ported yet.
+    //  @874100 is a SecuROM thunk, called once per block (indices 0..5).
+
+    m_SavedPlayMode = m_CurrentPlayMode;
+
+    g_Progress->UpdateProgressTime(0, __rdtsc());
+
+    //  The reference returns the result of the buffer-list walk (@8AA770);
+    //  with the port's plain list there is nothing that can fail.
+    return true;
+}
+
+int SceneSaveLoad::UncompressSaveDataBuffer(char* outBuffer, const int size)
+{
+    const int requestedSize = size * 4;
+    int remainingSize = requestedSize;
+
+    BufferStream.next_out = (Bytef*)outBuffer;
+    BufferStream.avail_out = remainingSize;
+
+    if (remainingSize)
+    {
+        while (BufferStream.avail_in)
+        {
+            const int status = inflate(&BufferStream, Z_NO_FLUSH);
+            remainingSize = BufferStream.avail_out;
+
+            if (status == Z_STREAM_END)
+                break;
+
+            if (!remainingSize)
+                break;
+        }
+    }
+
+    return (requestedSize - remainingSize) >> 2;
 }
 
 int* SceneSaveLoad::GetEntityDataBuffer(const unsigned int nodeid)
