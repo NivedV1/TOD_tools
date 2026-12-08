@@ -704,15 +704,14 @@ void* AssetManager::LoadResourceBlock(FileBuffer* file, int* resbufferptr, unsig
 
     *resdatasize = resourcesInfoSize;
     Asset::AllocateResourceForBlockLoad(resourcesInfoSize, (int**)&resourcesInfoBuffer, resbufferptr, resblockid);
-    //  BLOCKED (verified 2026-12-09): the native RENDERLIST (BestFit) arena
-    //  cannot be used yet. Allocating from it appears to succeed, but
-    //  ReleaseMemory below then crashes in BestFitAllocator::Free ->
-    //  _478F70 (tod_native --engine, gdb backtrace). The split helper
-    //  _479290 (@479290) is a SecuROM VM thunk in the unpacked EXE with no
-    //  recoverable body, and _478E80/_479180 free-list maintenance in this
-    //  tree is garbled decompilation. Until those are ported, stage block
-    //  data from DEFAULT as before. _478910 (@478910) itself is implemented.
-    resourceDataBuffer = (char*)MemoryManager::AllocateByType(DEFAULT, maximumAssetSize);
+    //  The native hierarchy stages block data from the RENDERLIST (BestFit)
+    //  arena. BestFitAllocator now has clean best-fit semantics (derived
+    //  rewrite, churn-tested in step8_tests; the native split helper
+    //  @479290 is a SecuROM VM thunk), so re-enable that path with a
+    //  DEFAULT fallback when the 10 MiB arena cannot satisfy the request.
+    resourceDataBuffer = (char*)MemoryManager::AllocateByType(RENDERLIST, maximumAssetSize);
+    if (!resourceDataBuffer)
+        resourceDataBuffer = (char*)MemoryManager::AllocateByType(DEFAULT, maximumAssetSize);
     g_Progress->UpdateProgressTime(NULL, __rdtsc());
 
     file->SetPosAligned(0);

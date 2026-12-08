@@ -71,9 +71,18 @@ target_include_directories(tod_engine_scene PRIVATE
 # Step 3: SDL2 platform layer + POSIX file helpers.
 find_package(PkgConfig REQUIRED)
 # The whole tree is built with -m32, so query the 32-bit SDL2 installation.
+# The whole tree is -m32: stop find_library from rewriting /usr/lib hints
+# into /usr/lib64 (Fedora multilib default), which picks 64-bit archives.
+set(FIND_LIBRARY_USE_LIB64_PATHS OFF)
 find_program(SDL2_I686_PKG_CONFIG i686-linux-gnu-pkg-config)
 if(SDL2_I686_PKG_CONFIG)
     set(PKG_CONFIG_EXECUTABLE ${SDL2_I686_PKG_CONFIG})
+elseif(EXISTS "/usr/lib/pkgconfig/zlib.pc")
+    # Fedora-style multilib: no i686 pkg-config shim, but the 32-bit modules
+    # live in /usr/lib/pkgconfig. Without this the default (64-bit)
+    # pkg-config search resolves -lz/-lvorbisfile to /usr/lib64 and the
+    # -m32 link fails with "file in wrong format".
+    set(ENV{PKG_CONFIG_LIBDIR} "/usr/lib/pkgconfig")
 endif()
 pkg_check_modules(SDL2 REQUIRED sdl2)
 pkg_check_modules(GL REQUIRED gl)
@@ -82,8 +91,17 @@ pkg_check_modules(AVFORMAT REQUIRED libavformat)
 pkg_check_modules(AVUTIL REQUIRED libavutil)
 pkg_check_modules(SWSCALE REQUIRED libswscale)
 pkg_check_modules(SWR REQUIRED libswresample)
-pkg_check_modules(ZLIB REQUIRED IMPORTED_TARGET zlib)
+pkg_check_modules(ZLIB REQUIRED zlib)
 pkg_get_variable(LINUX_LIBRARY_DIR zlib libdir)
+# Resolve zlib explicitly inside the 32-bit libdir: the PkgConfig imported
+# target's find_library call ignores PKG_CONFIG_LIBDIR and can pick the
+# 64-bit /usr/lib64/libz.so on multilib systems.
+if(EXISTS "${LINUX_LIBRARY_DIR}/libz.so")
+    set(ZLIB_LIBRARY "${LINUX_LIBRARY_DIR}/libz.so")
+else()
+    find_library(ZLIB_LIB_PATH NAMES z HINTS "${LINUX_LIBRARY_DIR}" NO_DEFAULT_PATH REQUIRED)
+    set(ZLIB_LIBRARY ${ZLIB_LIB_PATH})
+endif()
 find_library(VORBISFILE_LIBRARY NAMES vorbisfile libvorbisfile.so.3
     HINTS "${LINUX_LIBRARY_DIR}" NO_DEFAULT_PATH REQUIRED)
 
@@ -148,7 +166,7 @@ target_link_libraries(tod_native PRIVATE
     $<TARGET_OBJECTS:tod_video>
     $<TARGET_OBJECTS:tod_audio>
     tod_timer
-    PkgConfig::ZLIB
+    ${ZLIB_LIBRARY}
     ${VORBISFILE_LIBRARY}
     ${SDL2_LIBRARIES}
     ${GL_LIBRARIES}
@@ -360,7 +378,7 @@ target_link_libraries(step8_tests PRIVATE
     $<TARGET_OBJECTS:tod_video>
     $<TARGET_OBJECTS:tod_audio>
     tod_timer
-    PkgConfig::ZLIB
+    ${ZLIB_LIBRARY}
     ${VORBISFILE_LIBRARY}
     ${SDL2_LIBRARIES}
     ${GL_LIBRARIES}
