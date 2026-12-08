@@ -17,7 +17,8 @@ public:
     {
         struct
         {
-            unsigned    RollOff : 22;
+            //  NOTE: RollOff is 23 bits - the play code reads it as (m_Flags & 0x7FFFFF).
+            unsigned    RollOff : 23;
             unsigned    NextPlayAs2D : 1;
             unsigned    FollowCamera : 1;
             unsigned    Looped : 1;
