@@ -128,6 +128,28 @@ public:
     int                         WriteScriptInformation(int* outInformation) const;  //  @48CF00
     int                         PopFromStackAndSetCurrent(const int stackIndex);  //  @48E8F0
     void                        RunRestAndReset();  //  @48EDA0
+
+    //  Port-side accessors for compiled script handlers (e.g. IntroMain
+    //  @723BB0), which in the binary read/write these fields directly at
+    //  their native offsets (+0x3C method ref, +0x40 current element,
+    //  +0x34 flags word low half = stack size, +0x2C sleep deadline).
+    //  Not present in the original binary.
+    CallStackElement*           GetCurrentStackElement() { return m_CurrentStackElement; }
+    const bool                  HasCallStackRef() const { return m_CallStackRef != nullptr; }
+    void                        DecrementStackSize()
+    {
+#ifdef INCLUDE_FIXES
+        --m_StackSize;
+#else
+        --m_ThreadFlags.StackSize;
+#endif
+    }
+    void                        SetSleepFlags(const bool sleeping, const bool sleepRealTime)
+    {
+        m_ThreadFlags.Sleeping = sleeping;
+        m_ThreadFlags.SleepRealTime = sleepRealTime;
+    }
+    void                        SetSleepUntil(const int deadlineMs) { m_SleepUntil = deadlineMs; }
     const bool                  IsReferenced(const bool fixDangling) const; //  @48DFF0
 
 private:
