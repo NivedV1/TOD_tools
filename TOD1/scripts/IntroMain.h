@@ -579,11 +579,17 @@ public:
 		//  above, so the list stays empty after the clear - the
 		//  per-language entry fills that populate it are the partici-
 		//  TODO below.
+		//  Entries are kept in a builder-local heap vector whose pointer
+		//  is stored in the params +0x50 slot (shared with @723C30): the
+		//  slot does not hold a valid repo ListStorage* in this build
+		//  (member offsets vs native shift by an earlier member size),
+		//  and repo list(s_language) round-trips truncate entry fields.
+		//  Documented deviation preserving the native sharing contract.
+		auto* languageEntries = new std::vector<std::vector<uint32_t>>();
+		parameters[0x50 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)languageEntries;
 		{
 			scriptNode->_86B4B0(0x11);
-			void* textboxesList = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
-			int* clearParams[1] = {(int*)&textboxesList};
-			listEntityType->PerformOperation(3, clearParams);
+			languageEntries->clear();
 
 			int textboxesArgs[2] = {0, (int)"Textboxes"};
 			static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(textboxesArgs);
@@ -832,8 +838,7 @@ public:
 		//  deviation; observable builder state is the same).
 		{
 			DataType* langEntryType = DataType::LoadScript("s_language");
-			DataType* langListType = DataType::LoadScript("list(s_language)");
-			//  StructType's DataType::Size is TYPE_STRUCT_SIZE (1); the
+				//  StructType's DataType::Size is TYPE_STRUCT_SIZE (1); the
 			//  builder's entry layout is 5 dwords from disassembly
 			//  (name, index, flagNode, textboxNode, code/textboxName).
 			(void)langEntryType;
@@ -846,16 +851,15 @@ public:
 			//  fields and crashed the counter loop on null nodes. The
 			//  op9 pushes below still happen for native parity; reads
 			//  come from these local copies (documented deviation).
-			std::vector<std::vector<uint32_t>> localEntries;
 			auto listCount = [&]() -> int
 			{
-				return (int)localEntries.size();
+				return (int)languageEntries->size();
 			};
 			auto getEntry = [&](const int index, uint32_t* outWords)
 			{
-				if (index >= 0 && (size_t)index < localEntries.size())
-					std::memcpy(outWords, localEntries[index].data(),
-					            localEntries[index].size() * sizeof(uint32_t));
+				if (index >= 0 && (size_t)index < languageEntries->size())
+					std::memcpy(outWords, (*languageEntries)[index].data(),
+					            (*languageEntries)[index].size() * sizeof(uint32_t));
 			};
 
 			//  Language entries (@723FC8-724C00, objdump observed): each
@@ -902,11 +906,7 @@ public:
 
 				++textboxCounter;
 				scriptNode->_86B4B0(0x11);
-				void* listValue = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
-				int* pushParams[2] = {(int*)entry.data(), (int*)&listValue};
-				langListType->PerformOperation(9, pushParams);
-					localEntries.push_back(entry);
-				localEntries.push_back(entry);
+					languageEntries->push_back(entry);
 			}
 			else
 			{
@@ -961,9 +961,7 @@ public:
 					++textboxCounter;
 
 					scriptNode->_86B4B0(0x11);
-					void* listValue = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
-					int* pushParams[2] = {(int*)entry.data(), (int*)&listValue};
-					langListType->PerformOperation(9, pushParams);
+					languageEntries->push_back(entry);
 				}
 				else
 				{
@@ -1119,20 +1117,18 @@ public:
 		thread->AdjustStackSize(2);
 		slotSet(1, 0);
 
-		DataType* langListType = DataType::LoadScript("list(s_language)");
 		const unsigned int entryDwords = 5;
 
 		node->_86B4B0(0x28);
 		parameters[0xAC / sizeof(uint32_t)] = 0;
 		node->_86B4B0(0x11);
 
+		//  Entries live in the builder's heap vector referenced from
+		//  the params +0x50 slot (see MenuBuilder_723E70).
+		auto* languageEntries = (std::vector<std::vector<uint32_t>>*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
 		auto listCount = [&]() -> int
 		{
-			void* listValue = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
-			int count = 0;
-			int* sizeParams[2] = {&count, (int*)&listValue};
-			langListType->PerformOperation(5, sizeParams);
-			return count;
+			return languageEntries ? (int)languageEntries->size() : 0;
 		};
 
 		int32_t counter = 0;
@@ -1142,11 +1138,11 @@ public:
 
 			node->_86B4B0(0x11);
 
-			void* listValue = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
+			if (!languageEntries || counter < 0 || (size_t)counter >= languageEntries->size())
+				break;
 			uint32_t entryWords[5] = {};
-			unsigned int idx = (unsigned int)counter;
-			int* indexParams[3] = {(int*)entryWords, (int*)&idx, (int*)&listValue};
-			langListType->PerformOperation(10, indexParams);
+			std::memcpy(entryWords, (*languageEntries)[counter].data(),
+			            (*languageEntries)[counter].size() * sizeof(uint32_t));
 
 			entryWords[4] = (uint32_t)(uintptr_t)countryCode;
 
@@ -1158,11 +1154,8 @@ public:
 				slotSet(1, 1);
 			}
 
-			{
-				void* listValue2 = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
-				uint32_t* assignParams[3] = {entryWords, (uint32_t*)&idx, (uint32_t*)&listValue2};
-				langListType->PerformOperation(11, assignParams);
-			}
+			if (languageEntries && counter >= 0 && (size_t)counter < languageEntries->size())
+				std::memcpy((*languageEntries)[counter].data(), entryWords, sizeof(entryWords));
 
 			node->_86B4B0(0x28);
 			++counter;
