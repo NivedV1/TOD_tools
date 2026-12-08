@@ -8,6 +8,7 @@
 #include "StreamedSoundBuffers.h"
 #include "Scene.h"
 #include "SoundEmitter.h"
+#include "Random.h"
 
 int SoundSlot::StreamAllocateFailedCommand;
 int SoundSlot::StreamAllocateFinishedCommand;
@@ -566,9 +567,126 @@ void SoundSlot::LoadSoundResource(const char* const sound)
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+namespace
+{
+    //  @89C9AA: volume of a sound group. While a group fades in, its target
+    //  volume is interpolated between the previous volume modifier and the
+    //  group volume.
+    float GetSoundGroupVolume(const int group)
+    {
+        const float groupVolume = SoundSlot::GroupVolume[group];
+        if (groupVolume < 1.f)
+            return ((1.f - groupVolume) * SoundSlot::VolumeModifiersList[group]) + (SoundSlot::VolumeGroupsList[group] * groupVolume);
+
+        return SoundSlot::VolumeGroupsList[group];
+    }
+}
+
 void SoundSlot::Play_Impl(const Vector4f& pos)
 {
+    if (!m_SoundResource)
+    {
+        //  NOTE: the reference calls a SecuROM-wrapped guard function here whose
+        //  target is not recoverable from the binary; the allocation below is
+        //  performed unconditionally in this port.
+        if (m_StreamingSoundResource)
+            AllocateStream_Impl(nullptr, false);
+    }
+
+    if (m_StreamBuffer && !m_StreamBuffer->IsCreated())
+        return;
+
+    float pitch = m_Pitch * (1.f / 10000.f);
+    float volume = m_Volume * (1.f / 10000.f);
+    float randomPitch = m_RandomPitchLength * (1.f / 10000.f);
+    float randomVolume = m_RandomVolumeLength * (1.f / 10000.f);
+
+    if (!m_SoundResource && !m_StreamBuffer)
+        return;
+
+    if (!g_StreamedSoundBuffers)
+        return;
+
+    if (randomPitch <= 0.f)
+    {
+        randomPitch = 1.f / 10000.f;
+        m_RandomPitchLength = 0;
+    }
+
+    if (randomVolume <= 0.f)
+    {
+        randomVolume = 1.f / 10000.f;
+        m_RandomVolumeLength = 0;
+    }
+
+    if (m_Flags.RandomPitchMode)
+        pitch = clamp(pitch + Random::Float() * randomPitch, 0.001f, 2.1f);
+
+    if (m_Flags.RandomVolumeMode)
+        volume = clamp(volume + Random::Float() * randomVolume, 0.01f, 1.f);
+
+    StreamedSoundBuffer* sndBuffer = m_StreamBuffer;
+    if (!sndBuffer)
+    {
+        sndBuffer = (StreamedSoundBuffer*)((StreamedSoundInfoAsset*)m_SoundResource.m_AssetPtr)->m_StreamBuffer;
+        if (!sndBuffer)
+            return;
+    }
+
+    sndBuffer->Get3DMode((unsigned char)m_Flags.Is3D);
+
+    sndBuffer->field_B = sndBuffer->field_A;
+    sndBuffer->field_A = (unsigned char)m_Flags.Priority;
+
+    //  Stream flags mirrored from the SoundSlot: solo, cut-at-max-range,
+    //  center-channel-only and back-channels.
+    sndBuffer->field_1C = (sndBuffer->field_1C & ~0x10000000) | (m_Flags.SoloMode ? 0x10000000 : 0);
+    sndBuffer->field_1C = (sndBuffer->field_1C & ~0x04000000) | (m_Flags.CutAtMaxRange ? 0x04000000 : 0);
+    sndBuffer->field_1C = (sndBuffer->field_1C & ~0x60000000)
+        | (m_Flags.CenterChannelOnly ? 0x20000000 : 0)
+        | (m_Flags.BackChannels ? 0x40000000 : 0);
+
+    sndBuffer->field_20 = (unsigned char)m_LfeLevel * (1.f / 255.f);
+
+    //  Bit 25 of the stream flags marks an already playing instance; in that
+    //  case only the instance parameters are refreshed, it is not restarted.
+    if (!(sndBuffer->field_1C & 0x02000000))
+        m_StreamBufferIndex = sndBuffer->Play(0, m_Flags.Looped, 0);
+    else
+        m_StreamBufferIndex = 0;
+
+    if (m_Flags.FollowCamera && m_Flags._16)
+    {
+        //  NOTE: @43CFD0 is the listener position accessor in this port
+        //  (exposed as StreamedSoundBuffers::GetMaxDistance).
+        Vector4f listenerPosition;
+        g_StreamedSoundBuffers->GetMaxDistance(listenerPosition);
+        listenerPosition.y += 0.8f;
+
+        sndBuffer->SetSoundPosition(m_StreamBufferIndex, listenerPosition);
+    }
+    else
+    {
+        sndBuffer->SetSoundPosition(m_StreamBufferIndex, pos);
+    }
+
+    sndBuffer->SetDopplerFactor(m_StreamBufferIndex,
+        m_Flags.DopplerEffectOn ? (unsigned char)m_DopplerFactor * (1.f / 255.f) : 0.f);
+
+    sndBuffer->SetMinDistance(m_StreamBufferIndex, m_MinRange);
+    sndBuffer->SetMaxDistance(m_StreamBufferIndex, m_MaxRange);
+    sndBuffer->SetRollOff(m_StreamBufferIndex, m_RollOff);
+
+    const int group = m_Flags.Group;
+    sndBuffer->SetVolume(m_StreamBufferIndex,
+        g_StreamedSoundBuffers->GetDefaultVolumeForType(group) * GetSoundGroupVolume(group) * volume);
+
+    sndBuffer->SetFrequency(m_StreamBufferIndex, pitch);
+
+    sndBuffer->field_4C = nullptr;
+
+    if (sndBuffer->field_1C & 0x02000000)
+        m_StreamBufferIndex = sndBuffer->Play(0, m_Flags.Looped, 0);
 }
 
 void SoundSlot::StopSound()
