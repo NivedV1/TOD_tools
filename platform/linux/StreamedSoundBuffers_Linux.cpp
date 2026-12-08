@@ -182,6 +182,16 @@ void StreamedSoundBuffers::GetListener3DOrientation(Orientation& outOrient)
     outOrient = Orientation(0.0f, 0.0f, 0.0f, 0.0f);
 }
 
+void StreamedSoundBuffers::GetMaxDistance(Vector4f& outVec) const
+{
+    // Upstream queries the DieselPower 3D stream or the DirectSound 3D buffer
+    // (StreamedSoundBuffers.cpp @43CFD0). Neither device exists on Linux --
+    // m_DieselPower_1 and m_DirectSound3DBuffer stay nullptr -- so there is
+    // nothing to query; return the neutral vector. Callers only use it to
+    // position sounds in the (silent) mixer.
+    outVec = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
+}
+
 void StreamedSoundBuffers::UpdateSoundBuffers()
 {
     // No streaming backend yet; nothing to advance.
