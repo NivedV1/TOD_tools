@@ -258,3 +258,202 @@ void FrameBuffer::SubmitEnableFogCommand(const bool enabled)
 
     m_CommandsBits.Fog = _A08704[22] == 1;
 }
+
+//  Command emitters used by the ported SkyBox/MockupBox render paths. Bodies
+//  mirror the Direct3D implementations in TOD1/FrameBuffer.cpp (not compiled
+//  on this platform), which is why they live here on Linux.
+
+unsigned int FrameBuffer::SubmitSetModelMatrixCommand(const DirectX::XMMATRIX& mat)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_SETMODELMATRIX);
+    unsigned int ret = m_RenderBuffer[0].m_CurrentParamIndex;
+    m_RenderBuffer[0].PushModelMatrix(mat);
+
+    m_CommandsBits.ModelMatrix = _A08704[0] == 1;
+
+    return ret;
+}
+
+void FrameBuffer::SubmitSetCurrentTextureCommand(const Texture* tex, const int stage)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_SETCURRENTTEXTURE);
+    m_RenderBuffer[0].push_back(tex);
+    m_RenderBuffer[0].push_back(stage);
+
+    *(unsigned char*)&m_CommandsBits ^= (*(unsigned char*)&m_CommandsBits ^ (unsigned char)(2 * (_A08704[1] == 1))) & 2;
+}
+
+void FrameBuffer::SubmitEnableZWriteCommand(const bool zwrite)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_ENABLEZWRITE);
+    m_RenderBuffer[0].push_back(zwrite);
+
+    m_CommandsBits.ZWrite = _A08704[18] == 1;
+}
+
+void FrameBuffer::SubmitSetCullModeCommand(const int cullmode)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_SETCULLMODE);
+    m_RenderBuffer[0].push_back(cullmode);
+
+    m_CommandsBits.CullMode = _A08704[28] == 1;
+}
+
+//  Remaining command emitters referenced by the ported TOD1 render code.
+//  Copied from the Direct3D implementation in TOD1/FrameBuffer.cpp, which is
+//  not compiled on this platform.
+
+bool FrameBuffer::_436030()
+{
+    m_Flags.m_FlagBits._4 = 0;
+    return true;
+}
+
+void FrameBuffer::_431510()
+{
+    m_Flags.m_FlagBits._4 = 1;
+}
+
+void FrameBuffer::UpdateMatrixAtIndex(const DirectX::XMMATRIX& mat, const unsigned int index)
+{
+    m_RenderBuffer[0].PushMatrix(mat, index);
+}
+
+void FrameBuffer::SubmitSetEnvironmentMapCoefCommand(const float coeff)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_SETENVIRONMENTMAPCOEF);
+    m_RenderBuffer[0].push_back(coeff);
+
+    m_CommandsBits.EnvironmentMapCoef = _A08704[6] == 1;
+}
+
+void FrameBuffer::SubmitRenderMeshBufferCommand(void* meshbuffer, const float opacity)
+{
+    SubmitSetOpacityCommand(opacity, nullptr);
+
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_RENDERMESHBUFFER);
+    m_RenderBuffer[0].push_back((int)meshbuffer);
+}
+
+void FrameBuffer::SubmitRenderMeshBufferCommand_1(const MeshBuffer_Dx9* mesh)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_RENDERMESHBUFFER);
+    m_RenderBuffer[0].push_back(mesh);
+}
+
+void FrameBuffer::SubmitBeginTextCommand(const int textlen, const void* textprop, const Vector4f& textdimens)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_BEGINTEXT);
+
+    m_RenderBuffer[0].push_back(textlen);
+    m_RenderBuffer[0].push_back(textprop);
+
+    m_RenderBuffer[0].push_back(textdimens.x);
+    m_RenderBuffer[0].push_back(textdimens.y);
+    m_RenderBuffer[0].push_back(textdimens.z);
+    m_RenderBuffer[0].push_back(textdimens.a);
+}
+
+void FrameBuffer::SubmitRenderTextCommand(const Vector2f& topleft, const Vector2f& bottomleft, const Vector2f& topright, const Vector2f& bottomright, const bool a5)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_RENDERTEXT);
+
+    m_RenderBuffer[0].push_back(topleft.x);
+    m_RenderBuffer[0].push_back(topleft.y);
+
+    m_RenderBuffer[0].push_back(bottomleft.x);
+    m_RenderBuffer[0].push_back(bottomleft.y);
+
+    m_RenderBuffer[0].push_back(topright.x);
+    m_RenderBuffer[0].push_back(topright.y);
+
+    m_RenderBuffer[0].push_back(bottomright.x);
+    m_RenderBuffer[0].push_back(bottomright.y);
+
+    m_RenderBuffer[0].push_back(a5 != false);
+}
+
+void FrameBuffer::SubmitRenderText2Command(const Vector2f& p1, const Vector2f& p2, const Vector2f& p3, const Vector2f& p4, const Vector2f& p5, const Vector2f& p6, const Vector2f& p7, const Vector2f& p8, const bool a9)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_RENDERTEXT2);
+
+    m_RenderBuffer[0].push_back(p1.x);
+    m_RenderBuffer[0].push_back(p1.y);
+
+    m_RenderBuffer[0].push_back(p2.x);
+    m_RenderBuffer[0].push_back(p2.y);
+
+    m_RenderBuffer[0].push_back(p3.x);
+    m_RenderBuffer[0].push_back(p3.y);
+
+    m_RenderBuffer[0].push_back(p4.x);
+    m_RenderBuffer[0].push_back(p4.y);
+
+    m_RenderBuffer[0].push_back(p5.x);
+    m_RenderBuffer[0].push_back(p5.y);
+
+    m_RenderBuffer[0].push_back(p6.x);
+    m_RenderBuffer[0].push_back(p6.y);
+
+    m_RenderBuffer[0].push_back(p7.x);
+    m_RenderBuffer[0].push_back(p7.y);
+
+    m_RenderBuffer[0].push_back(p8.x);
+    m_RenderBuffer[0].push_back(p8.y);
+
+    m_RenderBuffer[0].push_back(a9 != false);
+}
+
+void FrameBuffer::SubmitEnableEnvironmentMapCommand(const bool enabled)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_ENABLEENVIRONMENTMAP);
+    m_RenderBuffer[0].push_back(enabled != false);
+
+    m_CommandsBits.EnvironmentMap = _A08704[4] = 1;
+}
+
+void FrameBuffer::SubmitBeginShadowCommand(Texture* tex)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_BEGINSHADOW);
+    m_RenderBuffer[0].push_back(tex);
+}
+
+void FrameBuffer::SubmitRenderShadowCommand(const Vector4f& pos1, const Vector4f& pos2, const Vector4f& pos3, const Vector2f& uv1, const Vector2f& uv2, const Vector2f& uv3, const float rot1, const float rot2, const float rot3)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_RENDERSHADOW);
+
+    m_RenderBuffer[0].push_back(pos1.x);
+    m_RenderBuffer[0].push_back(pos1.y);
+    m_RenderBuffer[0].push_back(pos1.z);
+
+    m_RenderBuffer[0].push_back(pos2.x);
+    m_RenderBuffer[0].push_back(pos2.y);
+    m_RenderBuffer[0].push_back(pos2.z);
+
+    m_RenderBuffer[0].push_back(pos3.x);
+    m_RenderBuffer[0].push_back(pos3.y);
+    m_RenderBuffer[0].push_back(pos3.z);
+
+    m_RenderBuffer[0].push_back(uv1.x);
+    m_RenderBuffer[0].push_back(uv1.y);
+
+    m_RenderBuffer[0].push_back(uv2.x);
+    m_RenderBuffer[0].push_back(uv2.y);
+
+    m_RenderBuffer[0].push_back(uv3.x);
+    m_RenderBuffer[0].push_back(uv3.y);
+
+    m_RenderBuffer[0].push_back(rot1);
+    m_RenderBuffer[0].push_back(rot2);
+    m_RenderBuffer[0].push_back(rot3);
+}
+
+void FrameBuffer::SubmitEndShadowCommand()
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_ENDSHADOW);
+}
+
+void FrameBuffer::SubmitEndTextCommand()
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_ENDTEXT);
+}
