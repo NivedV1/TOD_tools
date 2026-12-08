@@ -113,7 +113,15 @@ bool MoviePlayer::StartFirstMovieInScene(Node* root)
     }
 
     std::fprintf(stderr, "[MoviePlayer] starting '%s'\n", movieName);
-    moviePlayer->PlayNativeMovie(movieName);
+
+    //  Go through the script entry point (as the native Introcutscene
+    //  flow does via playwithstopevent_allocated(1112)) so end-of-stream
+    //  dispatches the stop-event script trigger (MoviePlayer::Update)
+    //  instead of the bootstrap's direct PlayNativeMovie bypass, which
+    //  never set m_StopEventScriptId and stranded the intro flow.
+    moviePlayer->m_FrameInfo.m_MovieName = movieName;
+    int stopEventId = 1112;
+    moviePlayer->PlayWithStopEvent(&stopEventId);
     return true;
 }
 #endif
