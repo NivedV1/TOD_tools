@@ -213,17 +213,15 @@ AssetManager::RegionCode AssetManager::RegionIdByName(const String& region)
                 return REGION_NOT_SET;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  NOTE: @875770 is a SecuROM hook thunk (jmp through the IAT slot at 0x12AF460,
+//  which resolves at runtime to encrypted code in the .securom section). The real
+//  body is not recoverable from the static dump, so keep the conservative
+//  pass-through behaviour instead of guessing the original path logic.
 void AssetManager::GetResourcePath(String& outStr, const char* path) const
 {
     if (!path || !*path)
         return;
 
-    String path_;
-    if (m_LoadedAssetsNames.size())
-        path_ = m_LoadedAssetsNames[m_LoadedAssetsNames.size() - 1];
-
-    // TODO: what this does exactly?
     outStr = path;
 }
 
@@ -888,11 +886,12 @@ Asset* AssetManager::GetNextLoadedAsset(const Asset* a) const
     return m_ResourcesInstancesList.empty() ? nullptr : m_ResourcesInstancesList[0];
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void AssetManager::_878030()
 {
     if (!m_LoadBlocks)
         return;
+
+    m_DefragmentatorList.clear();
 
     Asset* loadedAsset = FindFirstLoadedAsset();
     if (loadedAsset)
@@ -935,7 +934,12 @@ void AssetManager::_878030()
         } while (loadedAsset);
     }
 
-    //  TODO: another call here, with unknown purpose for now.
+    //  Sort the defragmentator list by asset-name checksum (helper @879B50).
+    std::sort(m_DefragmentatorList.begin(), m_DefragmentatorList.end(),
+        [](const AssetInfo& lhs, const AssetInfo& rhs)
+        {
+            return static_cast<int32_t>(lhs.m_AssetNameCRC) < static_cast<int32_t>(rhs.m_AssetNameCRC);
+        });
 }
 
 void AssetManager::MakeSpaceForAssetsList()
@@ -946,34 +950,13 @@ void AssetManager::MakeSpaceForAssetsList()
     m_AssetsList.reserve(1);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  NOTE: @878220 is a SecuROM hook thunk (jmp through the IAT slot at 0x12AE8CC,
+//  which resolves at runtime to encrypted code in the .securom section). The real
+//  body is not recoverable from the static dump: the code following the thunk is an
+//  orphaned fragment with an overwritten prologue that itself calls further
+//  SecuROM-wrapped helpers. Keep returning false rather than inventing a loader.
 bool AssetManager::LoadOriginalVersion(Asset * asset)
-{    
-    char assetdir[1024] = {};
-    char assetfilename[256] = {};
-    char assetext[16] = {};
-
-    FileBuffer::ExtractFilePath(asset->m_ResourcePath, assetdir, assetfilename, assetext);
-
-    if (assetext && strcmp(assetext, "stream") == NULL)
-        strcpy(strstr(asset->m_ResourcePath, "stream"), "wav");
-
-    if (!asset->m_ResourcePath || !*asset->m_ResourcePath)
-        return false;
-
-    if (asset->m_ResourceTimestamp > NULL)
-    {
-        String resdir;
-        asset->GetResourcesDir(resdir, Asset::PlatformId::PC);
-
-        if (!resdir.Empty())
-            return false;
-
-        if (FileBuffer::FindFileEverywhere(asset->m_ResourcePath, 0))
-            if (asset->GetResourceCountryCode() != Script::GetCurrentCountryCode())
-                return false;
-    }
-
+{
     return false;
 }
 
