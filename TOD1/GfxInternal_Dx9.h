@@ -418,7 +418,7 @@ public:
     void                            CreateRenderDevice(); // @451110
     void                            RenderLine2D(const Vector2<float>& start, const Vector2<float>& end, const ColorRGB& clr); // @451270
     void                            RenderLine(const Vector3<float>& start, const Vector3<float>& end, const ColorRGB& clr); // @4514B0
-    void                            _4516A0(const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const Vector3<float>&, unsigned int, unsigned int); // @4516A0
+    void                            _4516A0(const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const Vector2<float>&, const ColorRGB&, float, float); // @4516A0
     void                            RenderTriangle2D(const Vector2<float>& top, const Vector2<float>& bottomleft, const Vector2<float>& bottomright, const ColorRGB& clr); // @451920
     void                            RenderTriangle_2(const Vector3<float>&, const Vector3<float>&, const Vector3<float>&, const ColorRGB&, const ColorRGB&, const ColorRGB&); // @451BC0
     void                            RenderTexturedTriangle(const Texture* tex, const Vector3<float>& top, const Vector3<float>& bottomleft, const Vector3<float>& bottomright, const Vector2<float>& textop, const Vector2<float>& texbottomleft, const Vector2<float>& texbottomright, const ColorRGB& clrtop, const ColorRGB& clrbottomleft, const ColorRGB& clrbottomright); // @451E90
