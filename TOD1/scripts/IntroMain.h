@@ -359,14 +359,7 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
-//  Thread handler @0x725980: body unported (calls VM thunk @7227F0 at
-	//  five sites; see blockers below). Defined as an empty stub solely so
-	//  State_726410 can reference the exact proc installed by the native
-	//  transition; registering methods that dispatch to it will stall
-	//  until the thunk recovery lands.
-	static void Handler_725980(ScriptThread*)
-	{
-	}
+	//  Thread handler @0x725980: defined below (StartScreen handler).
 
 	//  Thread handler @0x7239B0, ported from objdump disassembly (jump
 	//  table at 0x723AF8 = [7239D5, 723A08, 723A60, 723A90, 723AB1,
@@ -1454,6 +1447,430 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
+//  Thread handler @0x725980 (method 0x451 third registration), ported
+	//  from observed pseudocode (FUN_00725980, 14230 chars). Start-screen
+	//  setup: resolves StartScreen/StartScreenSound/StartScreenTB_BG/
+	//  StartLicenseTB(_BG) into local slots 1-3, triggers 0x48/0xD3 on
+	//  IntroTextSlot, sets text slot indexes, VM setups (@722810 family
+	//  via VmCall7227F0 stub), then a fade timer in params +0x74 stepping
+	//  by Scene::TimePassed (@A3DCC4) controlling property 0x28 opacity
+	//  ramps (0.06/frame toward 1.0 or 0.2, flipping params +0xA4).
+	//  The @7227F0 thunk calls and the two register-only VM calls in
+	//  case 2 (thunk_1319a40/thunk_1312880) are documented no-op stubs;
+	//  _869E80 reads are direct parameter reads (derived, same as
+	//  @7273E0). Slot access via GetStackSlotContents (repo model).
+	static void Handler_725980(ScriptThread* thread)
+	{
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* parameters = node->m_Parameters;
+		float* parametersF = (float*)parameters;
+
+		auto slotGet = [&](const int i) -> int
+		{
+			int* slot = thread->GetStackSlotContents((unsigned int)thread->GetCurrentStackElement()->m_LocalOffset + (unsigned int)i);
+			return slot ? *slot : 0;
+		};
+		auto slotSet = [&](const int i, const int value)
+		{
+			int* slot = thread->GetStackSlotContents((unsigned int)thread->GetCurrentStackElement()->m_LocalOffset + (unsigned int)i);
+			if (slot)
+				*slot = value;
+		};
+		auto slotGetF = [&](const int i) -> float
+		{
+			return *(float*)(uintptr_t)(uint32_t)slotGet(i);
+		};
+		auto slotSetF = [&](const int i, const float value)
+		{
+			slotSet(i, (int)*(const int*)&value);
+		};
+		auto findNodeByName = [&](const char* nodeName) -> Node*
+		{
+			int findArgs[2] = {0, (int)nodeName};
+			static_cast<Node*>(node->GetScene())->FindNode_Impl(findArgs);
+			return (Node*)(uintptr_t)findArgs[0];
+		};
+		auto popWait = [&](const int state) -> int
+		{
+			if (!thread->HasCallStackRef())
+				return 0;
+			return thread->PopFromStackAndSetCurrent(state);
+		};
+		auto popDefault = [&]()
+		{
+			for (int k = 0; k < 7; ++k)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: break;
+		case 1: goto Case1;
+		case 2: goto Case2;
+		case 3: goto Case3;
+		case 4: goto Case4;
+		case 5: goto Case5;
+		case 6: goto Case6;
+		case 7: goto Case7;
+		case 8: goto Case8;
+		case 9: goto Case9;
+		case 10: goto Case10;
+		case 0xB: goto CaseB;
+		case 0xC: goto CaseC;
+		case 0xD: goto CaseD;
+		case 0xE: goto CaseE;
+		case 0xF: goto CaseF;
+		case 0x10:
+		case 0x11:
+		{
+			const int r = popWait(0x11);
+			if (r == -1) { popDefault(); return; }
+			if (r == 1) return;
+			slotSetF(6, slotGetF(6) - Scene::TimePassed);
+			goto FadeCheck;
+		}
+		case 0x12: goto Case12;
+		case 0x13:
+		case 0x14:
+		{
+			const int r = popWait(0x14);
+			if (r == -1) { popDefault(); return; }
+			if (r == 1) return;
+		}
+			goto FadeLogic;
+		default:
+			for (int k = 0; k < 7; ++k)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+			return;
+		}
+
+		//  Case 0 body.
+		thread->AdjustStackSize(7);
+		slotSet(5, 0);
+
+		parameters[0x6C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)findNodeByName("StartScreen");
+
+	Case1:
+		{
+			const int r1 = popWait(1);
+			if (r1 == -1) { popDefault(); return; }
+			if (r1 == 1) return;
+
+			Node* soundNode = findNodeByName("StartScreenSound");
+			parameters[0x70 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)soundNode;
+		}
+		//  fallthrough to case 2
+
+	Case2:
+		{
+			const int r2 = popWait(2);
+			if (r2 == -1) { popDefault(); return; }
+			if (r2 == 1) return;
+
+			//  VM calls thunk_1319a40/thunk_1312880 (String ops on the
+			//  sound node name) are no-op stubs here.
+			slotSet(5, (int)(uintptr_t)(Node*)(uintptr_t)parameters[0x70 / sizeof(uint32_t)]);
+			return;
+		}
+
+	Case3:
+		{
+			const int r3 = popWait(3);
+			if (r3 == -1) { popDefault(); return; }
+			if (r3 == 1) return;
+
+			slotSet(1, (int)(uintptr_t)findNodeByName("StartScreenTB_BG"));
+		}
+		//  fallthrough to case 4
+
+	Case4:
+		{
+			const int r4 = popWait(4);
+			if (r4 == -1) { popDefault(); return; }
+			if (r4 == 1) return;
+
+			slotSet(2, (int)(uintptr_t)findNodeByName("StartLicenseTB"));
+		}
+		//  fallthrough to case 5
+
+	Case5:
+		{
+			const int r5 = popWait(5);
+			if (r5 == -1) { popDefault(); return; }
+			if (r5 == 1) return;
+
+			slotSet(3, (int)(uintptr_t)findNodeByName("StartLicenseTB_BG"));
+		}
+		//  fallthrough to case 6
+
+	Case6:
+		{
+			const int r6 = popWait(6);
+			if (r6 == -1) { popDefault(); return; }
+			if (r6 == 1) return;
+
+			uint32_t localValue = parameters[0x9C / sizeof(uint32_t)];
+			node->TriggerScript(0x48, 0xD3, (const uint8_t*)&localValue);
+		}
+		//  fallthrough to case 7
+
+	Case7:
+		{
+			const int r7 = popWait(7);
+			if (r7 == -1) { popDefault(); return; }
+			if (r7 == 1) return;
+
+			uint32_t localValue = parameters[0x9C / sizeof(uint32_t)];
+			node->TriggerScript(0x48, 0xD3, (const uint8_t*)&localValue);
+		}
+		//  fallthrough to case 8
+
+	Case8:
+		{
+			const int r8 = popWait(8);
+			if (r8 == -1) { popDefault(); return; }
+			if (r8 == 1) return;
+
+			uint32_t localValue = parameters[0x9C / sizeof(uint32_t)];
+			node->TriggerScript(0x48, 0xD3, (const uint8_t*)&localValue);
+		}
+		//  fallthrough to case 9
+
+	Case9:
+		{
+			const int r9 = popWait(9);
+			if (r9 == -1) { popDefault(); return; }
+			if (r9 == 1) return;
+
+			uint32_t localValue = parameters[0x9C / sizeof(uint32_t)];
+			node->TriggerScript(0x48, 0xD3, (const uint8_t*)&localValue);
+		}
+		//  fallthrough to case 10
+
+	Case10:
+		{
+			const int r10 = popWait(10);
+			if (r10 == -1) { popDefault(); return; }
+			if (r10 == 1) return;
+
+			Node* introTextSlot = (Node*)(uintptr_t)parameters[0x9C / sizeof(uint32_t)];
+			node->_86B4B0(0x12);
+			static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[8]);
+			node->_86B4B0(0x12);
+			static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[8]);
+			node->_86B4B0(0x12);
+			static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[0x14]);
+			node->_86B4B0(0x12);
+			static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[0x14]);
+
+			uint32_t slot2Value = (uint32_t)slotGet(2);
+			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+			VmCall7227F0(thread, &slot2Value);
+		}
+		//  fallthrough to case B
+
+	CaseB:
+		{
+			const int rB = popWait(0xB);
+			if (rB == -1) { popDefault(); return; }
+			if (rB == 1) return;
+
+			uint32_t slot3Value = (uint32_t)slotGet(3);
+			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+			VmCall7227F0(thread, &slot3Value);
+		}
+		//  fallthrough to case C
+
+	CaseC:
+		{
+			const int rC = popWait(0xC);
+			if (rC == -1) { popDefault(); return; }
+			if (rC == 1) return;
+
+			uint32_t slot0Value = (uint32_t)slotGet(0);
+			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+			VmCall7227F0(thread, &slot0Value);
+		}
+		//  fallthrough to case D
+
+	CaseD:
+		{
+			const int rD = popWait(0xD);
+			if (rD == -1) { popDefault(); return; }
+			if (rD == 1) return;
+
+			uint32_t slot1Value = (uint32_t)slotGet(1);
+			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+			VmCall7227F0(thread, &slot1Value);
+		}
+		//  fallthrough to case E
+
+	CaseE:
+		{
+			const int rE = popWait(0xE);
+			if (rE == -1) { popDefault(); return; }
+			if (rE == 1) return;
+
+			float one = 1.0f;
+			node->CallPropertySetter(0x28, &one);
+			node->CallPropertySetter(0x28, &one);
+
+			uint32_t startScreen = parameters[0x6C / sizeof(uint32_t)];
+			parameters[0xA4 / sizeof(uint32_t)] = 0;
+			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+			VmCall7227F0(thread, &startScreen);
+		}
+		//  fallthrough to case F
+
+	CaseF:
+		{
+			const int rF = popWait(0xF);
+			if (rF == -1) { popDefault(); return; }
+			if (rF == 1) return;
+
+			parametersF[0x74 / sizeof(uint32_t)] = 90.0f;
+		}
+
+	FadeTick:
+		node->_86B4B0(0x1A);
+		parametersF[0x74 / sizeof(uint32_t)] -= Scene::TimePassed;
+		if (parametersF[0x74 / sizeof(uint32_t)] > 0.0f)
+			goto SetState13;
+
+		slotSetF(6, 1.0f);
+		slotSetF(6, 1.0f - Scene::TimePassed);
+
+	FadeCheck:
+		if (slotGetF(6) > 0.0f)
+		{
+			//  VM call thunk_13167e0 (fade-in tick) is a no-op stub here.
+			thread->GetCurrentStackElement()->m_Current = 0x10;
+			goto FrameWait;
+		}
+
+		//  VM calls thunk_13124d0 + BuiltinType::DeallocateGlobalStreamedSound
+		//  (@4850E0, tBuiltin) are no-op stubs here (documented).
+		thread->StoreMethodInformation(&Handler_725980, -1, nullptr, node,
+		                               Scriptbaked::GetGlobalScriptByName("IntroMain"));
+
+	Case12:
+		{
+			const int r12 = popWait(0x12);
+			if (r12 == -1) { popDefault(); return; }
+			if (r12 == 1) return;
+		}
+
+	SetState13:
+		thread->GetCurrentStackElement()->m_Current = 0x13;
+
+	FrameWait:
+		thread->SetFrameWait((thread->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+		return;
+
+	FadeLogic:
+		if (parameters[0xA4 / sizeof(uint32_t)] == 1)
+		{
+			float value = 0.0f;
+			node->CallPropertySetter(0x28, &value);
+			if (value > 0.94f)
+			{
+				value = 1.0f;
+				node->CallPropertySetter(0x28, &value);
+			}
+			else
+			{
+				float current = 0.0f;
+				node->CallPropertySetter(0x28, &current);
+				value = current + 0.06f;
+				node->CallPropertySetter(0x28, &value);
+				node->CallPropertySetter(0x28, &current);
+				value = current + 0.06f;
+			}
+			node->CallPropertySetter(0x28, &value);
+			node->CallPropertySetter(0x28, &value);
+			if (value == 1.0f)
+			{
+				node->_86B4B0(0x26);
+				parameters[0xA4 / sizeof(uint32_t)] = 0;
+			}
+		}
+		else
+		{
+			float value = 0.0f;
+			node->CallPropertySetter(0x28, &value);
+			if (value < 0.26f)
+			{
+				value = 0.2f;
+				node->CallPropertySetter(0x28, &value);
+			}
+			else
+			{
+				float current = 0.0f;
+				node->CallPropertySetter(0x28, &current);
+				value = current - 0.06f;
+				node->CallPropertySetter(0x28, &value);
+				node->CallPropertySetter(0x28, &current);
+				value = current - 0.06f;
+			}
+			node->CallPropertySetter(0x28, &value);
+			node->CallPropertySetter(0x28, &value);
+			if (value <= 0.21f)
+			{
+				node->_86B4B0(0x26);
+				parameters[0xA4 / sizeof(uint32_t)] = 1;
+			}
+		}
+		goto FadeTick;
+	}
+
+//  Paired state handler for method 0x451 (@0x727290, objdump): stores
+	//  the StartScreenClick node into the current parameter slot,
+	//  triggers 0x45/0x7C on it, then VM setups (@722810) on slot values
+	//  0..3 (StartScreenTB_BG/StartLicenseTB/StartLicenseTB_BG locals),
+	//  each guarded by a callstack-ref early-exit to the epilogue.
+	static void State_727290(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		int* slot0 = thread->GetStackSlotContents((unsigned int)ScriptThread::CurrentParameterOffset);
+
+		int findArgs[2] = {0, (int)"StartScreenClick"};
+		static_cast<Node*>(node->GetScene())->FindNode_Impl(findArgs);
+		if (slot0)
+			*slot0 = findArgs[0];
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		{
+			uint32_t triggerArg = (uint32_t)findArgs[0];
+			((Node*)(uintptr_t)findArgs[0])->TriggerScript(0x45, 0x7C, (const uint8_t*)&triggerArg);
+		}
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		for (int i = 0; i < 4; ++i)
+		{
+			int* slot = thread->GetStackSlotContents((unsigned int)ScriptThread::CurrentParameterOffset + (unsigned int)i);
+			uint32_t localValue = slot ? (uint32_t)*slot : 0;
+			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+			VmCall722810(thread, (Node**)&localValue);
+			if (thread->HasCallStackRef())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+		}
+
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("IntroMain", "Node", false, true);
@@ -1655,6 +2072,7 @@ public:
 		inst->AddMethod(0x451, &Handler_723770, &State_723870);
 		inst->AddMethod(0x451, &Handler_7239B0, &State_723B10);
 		inst->AddMethod(0x451, &Handler_723890, &State_723990);
+		inst->AddMethod(0x451, &Handler_725980, &State_727290);
 		inst->AddMethod(0x452, &Handler_7273E0, &State_727930);
 		inst->AddMethod(0x453, &Handler_7273E0, &State_723E40);
 
