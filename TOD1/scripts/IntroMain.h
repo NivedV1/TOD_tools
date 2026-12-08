@@ -564,10 +564,44 @@ public:
 		scriptNode->_86B4B0(0x27);
 		parameters[0xA8 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
 
-		//  Language-list processing and the following lookup/SetPos block
-		//  (params +0x2C target, float position from IntroCommon params)
-		//  are not ported yet - see the TODO below. The four lookups after
-		//  them are ported from objdump (@725089-725140, observed): each
+		//  Language-list processing (params +0x50 list walk, per-language
+		//  textbox setups) is not ported yet - see the TODO below. The
+		//  FlagSelectionSprite lookup/SetPos block after it is ported
+		//  from objdump (@724FA9-725084, observed; float constants
+		//  0.3/0.35/1.0/10.0/5.0 read from .rdata): resolve
+		//  "FlagSelectionSprite" into params +0x2C, size it via
+		//  Sprite::SetSpriteSize {IntroCommon[1]*0.3, 1, params[0x40]+10, 0}
+		//  and position it via SetPos {IntroCommon[1]*0.35-5,
+		//  IntroCommon[2]*0.3-5, 0, 0}, with the native early-exit when
+		//  the thread gains a callstack ref. Running it ahead of the
+		//  unported language loop means params +0x40 is still at its
+		//  default here (native order: loop first) - documented deviation.
+		{
+			int flagArgs[2] = {0, (int)"FlagSelectionSprite"};
+			static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(flagArgs);
+
+			scriptNode->_86B4B0(8);
+			parameters[0x2C / sizeof(uint32_t)] = (uint32_t)flagArgs[0];
+
+			if (!thread->HasCallStackRef())
+			{
+				const float* introCommonParams = (const float*)IntroCommonScriptNode->m_Parameters;
+				Node* flagSprite = (Node*)flagArgs[0];
+
+				const Vector4f spriteSize(introCommonParams[1] * 0.3f, 1.0f,
+				                          ((const float*)parameters)[0x40 / sizeof(uint32_t)] + 10.0f, 0.0f);
+				static_cast<Sprite*>(flagSprite)->SetSpriteSize(spriteSize);
+
+				const Vector4f spritePos(introCommonParams[1] * 0.35f - 5.0f,
+				                         introCommonParams[2] * 0.3f - 5.0f, 0.0f, 0.0f);
+				flagSprite->SetPos(spritePos);
+			}
+			else
+				return;
+		}
+
+		//  The four lookups after it are ported from objdump
+		//  (@725089-725140, observed): each
 		//  resolves a scene node into a parameter slot (with its
 		//  _86B4B0(slot) notification first) and returns from the builder
 		//  early when the thread has gained a callstack ref.
