@@ -2,6 +2,8 @@
 #include "Timer.h"
 #include "LogDump.h"
 #include "BuiltinType.h"
+#include <algorithm>
+#include <vector>
 
 GfxInternal        *g_GfxInternal = nullptr;
 bool                GfxInternal::WideScreen; // @A39F12
@@ -145,16 +147,46 @@ void GfxInternal::Render(Surface* screenshotDumpSurface, const bool shouldRender
     g_GfxInternal_Dx9->ResetStream();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  @420BA0: paces the 60Hz frame deadline. The deadline is derived from the
+//  previous frame's end timestamp (m_FrameEndTime); the scene callback receives
+//  phase 0 (wait begins), repeated phase 1 (pump, non-zero result stops it) and
+//  phase 2 (wait ends).
 void GfxInternal::CallSceneCallback()
 {
     if (!m_SceneCallback)
         return;
 
-    INT64 clockCycles = Timer::ClockGetCyclesMilliseconds();
-    const double frameTime = (double)clockCycles * 16.6;
-    const INT64 clockStart = __rdtsc();
-    const double frameDiff = frameTime - (clockStart - m_FrameEndTime);
+    constexpr float FRAME_TIME_MS = 16.666666f; //  NOTE: constant @9B396C, 1000 / 60.
+
+    const INT64 frameInterval = (INT64)((double)Timer::ClockGetCyclesMilliseconds() * FRAME_TIME_MS);
+    const INT64 callbackMargin = (INT64)((double)Timer::ClockGetCyclesMilliseconds() * m_Time_1);
+
+    const INT64 startTime = (INT64)__rdtsc();
+    INT64 nextFrameTime = frameInterval - (startTime - m_FrameEndTime);
+    //  NOTE: normalize to the next frame boundary after the previous frame's end.
+    //  The interval guard avoids spinning while the timer is not calibrated yet.
+    while (frameInterval > 0 && nextFrameTime < 0)
+        nextFrameTime += frameInterval;
+    nextFrameTime += startTime;
+
+    INT64 currentTime = (INT64)__rdtsc();
+    if (nextFrameTime - currentTime < callbackMargin)
+        return;
+
+    m_SceneCallback(0);
+
+    currentTime = (INT64)__rdtsc();
+    if (nextFrameTime - currentTime >= callbackMargin)
+    {
+        while (!m_SceneCallback(1))
+        {
+            currentTime = (INT64)__rdtsc();
+            if (nextFrameTime - currentTime < callbackMargin)
+                break;
+        }
+    }
+
+    m_SceneCallback(2);
 }
 
 /// <summary>
@@ -251,30 +283,82 @@ void GfxInternal::_41F950()
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  @421530: replays render layers [a1, a2] (inclusive). a3 is unused.
+//  Each layer updates viewport/clear/projection/view-matrix state, executes the
+//  command lists attached to its FrameBufferPtr and then draws its framebuffer
+//  chain (sorted by priority when field_35 is set and the layer is a type-2 one).
 void GfxInternal::ExecuteRenderBuffer(int a1, int a2, int a3)
 {
     if (a1 > a2)
         return;
 
     DirectX::XMMATRIX mat = _A3A268;
-    for (int i = 0; i < a1; ++i)
+
+    for (int i = a1; i <= a2; ++i)
     {
         RenderLayer* layer = &m_RenderLayers[i];
-        if (layer->_f10 || layer->ClearFlags)
+        if (!layer->_f10 && !layer->ClearFlags)
+            continue;
+
+        //  NOTE: update renderer resolution if it's changed. The first layer always applies it.
+        if (i == 0 ||
+            layer->ViewportResolution_1.x != g_GfxInternal_Dx9->m_ViewportResolution_1.x ||
+            layer->ViewportResolution_1.y != g_GfxInternal_Dx9->m_ViewportResolution_1.y ||
+            layer->ViewportResolution_2.x != g_GfxInternal_Dx9->m_ViewportResolution.x ||
+            layer->ViewportResolution_2.y != g_GfxInternal_Dx9->m_ViewportResolution.y)
+            g_GfxInternal_Dx9->SetViewport(layer->ViewportResolution_1, layer->ViewportResolution_2);
+
+        if (layer->ClearFlags)
+            g_GfxInternal_Dx9->Clear((unsigned char)layer->ClearFlags, layer->ClearColor);
+
+        g_GfxInternal_Dx9->SetProjection(layer->ProjectionMatrixParams.Fov, layer->ProjectionMatrixParams.XYRatio, layer->ProjectionMatrixParams.NearClip, layer->ProjectionMatrixParams.FarClip);
+
+        //  NOTE: apply the layer's view matrix only if it differs from the last applied one.
+        float maxDiff = 0.f;
+        for (int row = 0; row < 4; ++row)
         {
-            //  NOTE: update renderer resolution if it's changed.
-            if (layer->ViewportResolution_1.x != g_GfxInternal_Dx9->m_ViewportResolution_1.x ||
-                layer->ViewportResolution_1.y != g_GfxInternal_Dx9->m_ViewportResolution_1.y ||
-                layer->ViewportResolution_2.x != g_GfxInternal_Dx9->m_ViewportResolution.x ||
-                layer->ViewportResolution_2.y != g_GfxInternal_Dx9->m_ViewportResolution.y)
-                g_GfxInternal_Dx9->SetViewport(layer->ViewportResolution_1, layer->ViewportResolution_2);
-
-            if (layer->ClearFlags)
-                g_GfxInternal_Dx9->Clear(layer->ClearFlags, layer->ClearColor);
-
-            g_GfxInternal_Dx9->SetProjection(layer->ProjectionMatrixParams.Fov, layer->ProjectionMatrixParams.XYRatio, layer->ProjectionMatrixParams.NearClip, layer->ProjectionMatrixParams.FarClip);
+            for (int col = 0; col < 4; ++col)
+            {
+                const float diff = fabsf(XMMatrixComp(layer->ViewMatrix, row, col) - XMMatrixComp(mat, row, col));
+                if (diff > maxDiff)
+                    maxDiff = diff;
+            }
         }
+
+        if (maxDiff > _A3A064)
+        {
+            g_GfxInternal_Dx9->TransformStateView(&layer->ViewMatrix);
+            g_GfxInternal_Dx9->field_A = (char)layer->_f14;
+            mat = layer->ViewMatrix;
+        }
+
+        if (layer->FrameBufferPtr)
+        {
+            layer->FrameBufferPtr->ExecuteRenderCommand(layer->FrameBufferPtr->m_RenderBuffer[1]);
+            layer->FrameBufferPtr->ExecuteRenderCommand(layer->FrameBufferPtr->m_RenderBuffer[0]);
+        }
+
+        if (field_35 && layer->FrameResolution.x == 2)
+        {
+            //  NOTE: sort the framebuffer chain by descending priority (field_54) before drawing.
+            std::vector<FrameBuffer*> renderBuffers;
+            for (FrameBuffer* fb = layer->_f10; fb; fb = fb->field_58)
+                renderBuffers.push_back(fb);
+
+            std::sort(renderBuffers.begin(), renderBuffers.end(),
+                [](FrameBuffer* lhs, FrameBuffer* rhs) { return lhs->field_54 > rhs->field_54; });
+
+            for (FrameBuffer* fb : renderBuffers)
+                fb->CmdCall();
+        }
+        else
+        {
+            for (FrameBuffer* fb = layer->_f10; fb; fb = fb->field_58)
+                fb->CmdCall();
+        }
+
+        if (layer->FrameBufferPtr)
+            layer->FrameBufferPtr->ExecuteRenderCommand(layer->FrameBufferPtr->m_RenderBuffer[2]);
     }
 }
 
