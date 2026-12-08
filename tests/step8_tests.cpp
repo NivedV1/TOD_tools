@@ -328,6 +328,27 @@ int main()
               "VectorType::MakeFromString parses 3 floats (multi-space)");
     }
 
+    //  Property-list checksum format (@873445, observed): each entry is
+    //  prefixed with its little-endian index before its name+type string.
+    {
+        GetProperty("step8_aaa:integer", false);
+        GetProperty("step8_bbb:string", false);
+
+        std::string expected;
+        for (size_t i = 0; i < GlobalPropertiesList.size(); ++i)
+        {
+            String tempstr;
+            GlobalPropertiesList[i].GetNameAndType(tempstr);
+            const uint32_t index = (uint32_t)i;
+            expected.append((const char*)&index, sizeof(index));
+            expected.append(tempstr.m_Str, tempstr.m_Length);
+        }
+        const unsigned int expectedCrc =
+            (unsigned int)Utils::CalcCRC32(expected.data(), expected.size());
+        check(GetGlobalPropertyListChecksum() == expectedCrc,
+              "GetGlobalPropertyListChecksum uses index-prefixed entries (@873445)");
+    }
+
     //  Script re-registration (@48CAA0/@863320, observed): clearing must
     //  delete each Scriptbaked and keep the first 8 fundamental types, so a
     //  second registration round registers cleanly instead of returning a
