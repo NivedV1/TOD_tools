@@ -38,6 +38,393 @@ public:
 		thread->SetSleepUntil(-1);
 	}
 
+//  Thread handler @0x722970, ported from observed pseudocode
+	//  (FUN_00722970, unpacked EXE; states 0..14, case 1's VM-yield tail
+	//  at LAB_00722A44 collapses to a plain return - the VM call
+	//  @CB86D0(0x45, 0x4A) there is unported). Drives the intro
+	//  cutscene: resolves "<name>_Sound" into params +0x10, tracks the
+	//  allocate/finished flags (+0x18/+0x1C) with TriggerScript calls
+	//  0x4D/0x4A(/0xF2) and the "video_allocate_finished" /
+	//  "cutscene_finished" session strings on CacheScriptNode, then
+	//  triggers global 0xDF (twice, gated on +0x10) and 0x285 on the
+	//  way out. The "%s_Sound" formatter @485E20 is a VM thunk with no
+	//  static body; snprintf with the observed format is the derived
+	//  replacement (same assumption as Textbox%i in IntroMain).
+	static void Handler_722970(ScriptThread* thread)
+	{
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* parameters = node->m_Parameters;
+		auto localSlot = [&]() -> int*
+		{
+			return thread->GetStackSlotContents((unsigned int)thread->GetCurrentStackElement()->m_LocalOffset);
+		};
+		auto popWait = [&](const int state) -> int
+		{
+			if (!thread->HasCallStackRef())
+				return 0;
+			return thread->PopFromStackAndSetCurrent(state);
+		};
+		auto popDefault = [&]()
+		{
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			break;
+
+		case 1:
+			goto Case1;
+
+		case 2:
+		{
+			const int r2 = popWait(2);
+			if (r2 == -1) { popDefault(); return; }
+			if (r2 == 1) return;
+
+			node->_86B4B0(5);
+			parameters[0x18 / sizeof(uint32_t)] = 0;
+			node->_86B4B0(6);
+			parameters[0x1C / sizeof(uint32_t)] = 0;
+
+			if (parameters[0x10 / sizeof(uint32_t)] != 0)
+			{
+				node->TriggerScript(0x4D, 0xDE, (const uint8_t*)localSlot());
+				goto Case3;
+			}
+
+			node->_86B4B0(5);
+			parameters[0x18 / sizeof(uint32_t)] = 1;
+			goto VideoFinished;
+		}
+
+		case 3:
+		Case3:
+		{
+			const int r3 = popWait(3);
+			if (r3 == -1) { popDefault(); return; }
+			if (r3 == 1) return;
+		}
+	VideoFinished:
+			node->_86B4B0(0x74);
+			CacheScriptNode->m_Parameters[0x250 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)"video_allocate_finished";
+			node->TriggerScript(0x4A, 0xF2, (const uint8_t*)localSlot());
+			//  fallthrough to case 4
+			[[fallthrough]];
+
+		case 4:
+			if (!thread->HasCallStackRef())
+			{
+				if (parameters[0x18 / sizeof(uint32_t)] == 0 || parameters[0x1C / sizeof(uint32_t)] == 0)
+				{
+					node->_86B4B0(8);
+					parameters[0x24 / sizeof(uint32_t)] = 1;
+					thread->GetCurrentStackElement()->m_Current = 5;
+					thread->SetSleepTime(-1.0f, false);
+					return;
+				}
+			}
+			else
+			{
+				const int r4 = popWait(4);
+				if (r4 == -1) { popDefault(); return; }
+				if (r4 == 1) return;
+				if (parameters[0x18 / sizeof(uint32_t)] == 0 || parameters[0x1C / sizeof(uint32_t)] == 0)
+				{
+					node->_86B4B0(8);
+					parameters[0x24 / sizeof(uint32_t)] = 1;
+					thread->GetCurrentStackElement()->m_Current = 5;
+					thread->SetSleepTime(-1.0f, false);
+					return;
+				}
+			}
+			goto CutsceneFinished;
+
+		case 5:
+		case 6:
+		{
+			const int r6 = popWait(6);
+			if (r6 == -1) { popDefault(); return; }
+			if (r6 == 1) return;
+
+			node->_86B4B0(8);
+			parameters[0x24 / sizeof(uint32_t)] = 0;
+		}
+	CutsceneFinished:
+			node->_86B4B0(4);
+			parameters[0x14 / sizeof(uint32_t)] = 1;
+			CacheScriptNode->m_Parameters[0x24C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)"cutscene_finished";
+			node->TriggerScript(0x49, 0xF1, (const uint8_t*)&parameters[0x24C / sizeof(uint32_t)]);
+			//  fallthrough to case 7
+			[[fallthrough]];
+
+		case 7:
+		{
+			const int r7 = popWait(7);
+			if (r7 == -1) { popDefault(); return; }
+			if (r7 == 1) return;
+
+			if (parameters[0x10 / sizeof(uint32_t)] != 0)
+			{
+				node->TriggerScript(0x45, 0x7C, nullptr);
+				//  fallthrough to case 8 check below
+				const int r8 = popWait(8);
+				if (r8 == -1) { popDefault(); return; }
+				if (r8 == 1) return;
+			}
+		}
+			if (localSlot() && *localSlot() == 0)
+			{
+				thread->GetCurrentStackElement()->m_Current = 9;
+				thread->SetSleepTime(-1.0f, false);
+				return;
+			}
+			goto AfterSound;
+
+		case 8:
+		{
+			const int r8 = popWait(8);
+			if (r8 == -1) { popDefault(); return; }
+			if (r8 == 1) return;
+		}
+			if (localSlot() && *localSlot() == 0)
+			{
+				thread->GetCurrentStackElement()->m_Current = 9;
+				thread->SetSleepTime(-1.0f, false);
+				return;
+			}
+			goto AfterSound;
+
+		case 9:
+		case 10:
+		{
+			const int r10 = popWait(10);
+			if (r10 == -1) { popDefault(); return; }
+			if (r10 == 1) return;
+		}
+	AfterSound:
+			node->_86B4B0(4);
+			parameters[0x14 / sizeof(uint32_t)] = 0;
+			node->TriggerGlobalScript(0xDF, nullptr);
+			//  fallthrough to case B
+			[[fallthrough]];
+
+		case 0xB:
+		{
+			const int rB = popWait(0xB);
+			if (rB == -1) { popDefault(); return; }
+			if (rB == 1) return;
+
+			if (parameters[0x10 / sizeof(uint32_t)] != 0)
+			{
+				node->TriggerGlobalScript(0xDF, nullptr);
+				const int rC = popWait(0xC);
+				if (rC == -1) { popDefault(); return; }
+				if (rC == 1) return;
+			}
+		}
+			goto Trigger285;
+
+		case 0xC:
+		{
+			const int rC = popWait(0xC);
+			if (rC == -1) { popDefault(); return; }
+			if (rC == 1) return;
+		}
+	Trigger285:
+			node->TriggerGlobalScript(0x285, nullptr);
+			//  fallthrough to case D
+			[[fallthrough]];
+
+		case 0xD:
+		{
+			const int rD = popWait(0xD);
+			if (rD == -1) { popDefault(); return; }
+			if (rD == 1) return;
+
+			node->_86B4B0(2);
+			parameters[0x0C / sizeof(uint32_t)] = 0;
+			node->GetScene();
+			node->TriggerScript(0x45, 0x4A, (const uint8_t*)localSlot());
+		}
+			[[fallthrough]];
+
+		case 0xE:
+		{
+			const int rE = popWait(0xE);
+			if (rE == -1) { popDefault(); return; }
+			if (rE == 1) return;
+		}
+			return;
+
+		default:
+			popDefault();
+			return;
+		}
+
+		//  Case 0 body (switch fallthrough target in the binary).
+		thread->AdjustStackSize(1);
+		if (int* slot = localSlot())
+			*slot = 0;
+
+		node->_86B4B0(8);
+		parameters[0x24 / sizeof(uint32_t)] = 0;
+
+		{
+			char soundName[128] = {};
+			std::snprintf(soundName, sizeof(soundName), "%s_Sound", node->GetName());
+
+			int findArgs[2] = {0, (int)soundName};
+			static_cast<Node*>(node->GetScene())->FindNode_Impl(findArgs);
+
+			node->_86B4B0(3);
+			parameters[0x10 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+		}
+
+	Case1:
+		if (!thread->HasCallStackRef())
+		{
+			//  VM yield point LAB_00722A44 (@CB86D0(0x45, 0x4A) on the
+			//  scene) is unported; returning here reschedules the same
+			//  way the native suspend does.
+			return;
+		}
+		{
+			const int r1 = thread->PopFromStackAndSetCurrent(1);
+			if (r1 == -1)
+				popDefault();
+			//  r1 == 1 (wait again) and r1 == 0 (VM yield path) both
+			//  simply return from this tick.
+		}
+	}
+
+	//  Paired state handlers (objdump @722E30-72302E, observed).
+	static void State_722E30(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+
+	static void State_722E40(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+
+		node->_86B4B0(5);
+		const bool wasZero = parameters[0x14 / sizeof(uint32_t)] == 0;
+		parameters[0x18 / sizeof(uint32_t)] = 1;
+		if (wasZero && parameters[0x1C / sizeof(uint32_t)] != 0)
+		{
+			thread->SetSleepFlags(false, thread->IsSleepRealTime());
+			thread->SetFrameWait(-1);
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	static void State_722E90(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+
+		node->_86B4B0(6);
+		const bool wasZero = parameters[0x14 / sizeof(uint32_t)] == 0;
+		parameters[0x1C / sizeof(uint32_t)] = 1;
+		if (wasZero && parameters[0x18 / sizeof(uint32_t)] != 0)
+		{
+			thread->SetSleepFlags(false, thread->IsSleepRealTime());
+			thread->SetFrameWait(-1);
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	static void State_722EE0(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+
+		if (parameters[0x14 / sizeof(uint32_t)] == 1)
+		{
+			if (ScriptThread::CurrentParameterOffset >= 0)
+			{
+				if (int* slot = thread->GetStackSlotContents((unsigned int)ScriptThread::CurrentParameterOffset))
+					*slot = 1;
+			}
+			thread->SetSleepFlags(false, thread->IsSleepRealTime());
+			thread->SetFrameWait(-1);
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	static void State_722F20(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+
+		if (parameters[0x24 / sizeof(uint32_t)] != 0)
+		{
+			thread->SetSleepFlags(false, thread->IsSleepRealTime());
+			thread->SetFrameWait(-1);
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		node->TriggerGlobalScript(0x67, nullptr);
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		node->_86B4B0(4);
+		parameters[0x14 / sizeof(uint32_t)] = 0;
+		node->TriggerGlobalScript(0xDF, nullptr);
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		if (parameters[0x10 / sizeof(uint32_t)] != 0)
+		{
+			node->TriggerGlobalScript(0x67, nullptr);
+			if (thread->HasCallStackRef())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+			node->TriggerGlobalScript(0xDF, nullptr);
+			if (thread->HasCallStackRef())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+		}
+
+		((Node*)(uintptr_t)parameters[0x0C / sizeof(uint32_t)])->TriggerGlobalScript(0x285, nullptr);
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		thread->StoreMethodInformation(&Handler_722970, -1, nullptr, node, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
+	static void State_722FF0(ScriptThread* thread, void* args)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+
+		node->_86B4B0(2);
+		parameters[0x0C / sizeof(uint32_t)] = args ? *(uint32_t*)args : 0;
+
+		thread->StoreMethodInformation(&Handler_722900, 0, &Handler_722970, node,
+		                               Scriptbaked::GetGlobalScriptByName("Introcutscene_ctrl"));
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("Introcutscene_ctrl", "Node", false, true);
@@ -62,19 +449,22 @@ public:
 		//  0x455:722970->722EE0. Locals (observed; AddLocal @48A700):
 		//  722900:null, 722970:tTRUTH (DAT_A3CEC4, DataType.h:122). Handlers unported:
 		//  same protected-ScriptThread-field blocker as IntroMain.h @0x723BB0.
-		//  (Update: field_60 @722900 is now ported above via the port-side
-		//  ScriptThread accessors shared with IntroMain. The thread handler
-		//  @722970 is a 15-state switch over this script's parameter slots
-		//  (member writes via @86B4B0, triggers via @86A2B0/@86A340) whose
-		//  case 0 builds "%s_Sound" through formatter @485E20 - a SecuROM
-		//  VM thunk with no recoverable body - so method registration
-		//  waits on that recovery plus the paired state handlers
-		//  @722E30/@722E40/@722FF0/@722F20/@722E90/@722EE0.)
-		//	TODO: unported 6 method handler(s) and 1 local(s) (722970:tTRUTH).
+		//  (Update: field_60 @722900, thread handler @722970 and all six
+		//  paired states are now ported above and registered below. The
+		//  "%s_Sound" formatter @485E20 remains a VM thunk - snprintf is
+		//  the documented derived replacement.)
 		
 		//  AddLocal(@722900, nullptr) from @0x723040; the @722970 local
 		//  (tTRUTH) belongs to the unported thread handler.
 		inst->AddLocal(&Handler_722900, nullptr);
+		inst->AddLocal(&Handler_722970, tTRUTH);
+
+		inst->AddMethod(0xE4, &Handler_722970, &State_722E30);
+		inst->AddMethod(0xE5, &Handler_722970, &State_722E40);
+		inst->AddMethod(0x282, &Handler_722900, &State_722FF0);
+		inst->AddMethod(0x3D9, &Handler_722970, &State_722F20);
+		inst->AddMethod(0x454, &Handler_722970, &State_722E90);
+		inst->AddMethod(0x455, &Handler_722970, &State_722EE0);
 
 		inst->CalculateSize();
 		

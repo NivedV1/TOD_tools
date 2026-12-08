@@ -156,6 +156,7 @@ public:
         return index < m_Stack.size() ? m_Stack[index].m_Contents : nullptr;
     }
     const bool                  IsSceneTimeSynced() const { return m_ThreadFlags.SceneTimeSynced != 0; }
+    const bool                  IsSleepRealTime() const { return m_ThreadFlags.SleepRealTime != 0; }
     const bool                  IsReferenced(const bool fixDangling) const; //  @48DFF0
 
 private:
