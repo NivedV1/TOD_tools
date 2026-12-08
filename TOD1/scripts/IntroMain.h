@@ -657,9 +657,135 @@ public:
 			                            introCommonParams[2] * 0.2f, 0.0f, 0.0f));
 		}
 
+		//  Children-list fills and remaining lookups (objdump
+		//  @72534F-725830, observed): LangArt children into the
+		//  params +0x58 list, ControllerTB/TwoStickSetup lookups, the
+		//  LoadScreen children into params +0x4C, MemoryCardNode and
+		//  StringDB children into params +0x54, then IntroTextSlot /
+		//  NoMemoryTB1-3 / Xbox_A/B/Continue/FreeBlocks lookups and five
+		//  TriggerScript(0x48, 0xD3) calls on the NoMemory/Xbox nodes
+		//  with IntroTextSlot as the argument. The list operations go
+		//  through DataType::LoadScript("list(entity)") (the native
+		//  [A3B8A8] global) with the repo PerformOperation params
+		//  convention (pointers to values). The language-list loop
+		//  before FlagSelectionSprite remains unported (see TODO at
+		//  the end); @722810 VM-thunk setups in the language blocks are
+		//  likewise still outstanding.
+		{
+			DataType* listEntityType = DataType::LoadScript("list(entity)");
+
+			auto clearList = [&](const unsigned int listByteOffset)
+			{
+				void* listValue = (void*)(uintptr_t)parameters[listByteOffset / sizeof(uint32_t)];
+				int* params3[1] = {(int*)&listValue};
+				listEntityType->PerformOperation(3, params3);
+			};
+			auto pushBackChild = [&](Node* child, const unsigned int listByteOffset)
+			{
+				void* listValue = (void*)(uintptr_t)parameters[listByteOffset / sizeof(uint32_t)];
+				int* params9[2] = {(int*)(intptr_t)child, (int*)&listValue};
+				listEntityType->PerformOperation(9, params9);
+			};
+			auto fillChildren = [&](Node* parentNode, const unsigned int listByteOffset,
+			                        const uint32_t notifySlot)
+			{
+				scriptNode->_86B4B0(notifySlot);
+				clearList(listByteOffset);
+				for (Node* child = parentNode->m_FirstChild; child; child = child->m_NextSibling)
+				{
+					scriptNode->_86B4B0(notifySlot);
+					pushBackChild(child, listByteOffset);
+				}
+			};
+
+			Node* langArt = (Node*)parameters[0x30 / sizeof(uint32_t)];
+			fillChildren(langArt, 0x58, 0x13);
+
+			if (findNodeStore("ControllerTB", 0x16, 0x64))
+				return;
+			if (findNodeStore("TwoStickSetup", 0x17, 0x68))
+				return;
+
+			{
+				scriptNode->_86B4B0(0x10);
+				clearList(0x4C);
+
+				int loadArgs[2] = {0, (int)"LoadScreen"};
+				static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(loadArgs);
+				if (thread->HasCallStackRef())
+					return;
+				Node* loadScreenNode = (Node*)loadArgs[0];
+				if (loadScreenNode && loadScreenNode->m_FirstChild)
+				{
+					for (Node* child = loadScreenNode->m_FirstChild; child; child = child->m_NextSibling)
+					{
+						scriptNode->_86B4B0(0x10);
+						pushBackChild(child, 0x4C);
+					}
+				}
+			}
+
+			if (findNodeStore("MemoryCardNode", 0x1B, 0x78))
+				return;
+
+			{
+				scriptNode->_86B4B0(0x12);
+				clearList(0x54);
+
+				int stringDbArgs[2] = {0, (int)"StringDB"};
+				static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(stringDbArgs);
+				if (thread->HasCallStackRef())
+					return;
+				Node* stringDbNode = (Node*)stringDbArgs[0];
+				if (stringDbNode)
+				{
+					for (Node* child = stringDbNode->m_FirstChild; child; child = child->m_NextSibling)
+					{
+						scriptNode->_86B4B0(0x12);
+						pushBackChild(child, 0x54);
+					}
+				}
+			}
+
+			if (findNodeStore("IntroTextSlot", 0x24, 0x9C))
+				return;
+			if (findNodeStore("NoMemoryTB1", 0x1D, 0x80))
+				return;
+			if (findNodeStore("NoMemoryTB2", 0x1E, 0x84))
+				return;
+			if (findNodeStore("NoMemoryTB3", 0x1F, 0x88))
+				return;
+			if (findNodeStore("Xbox_A", 0x20, 0x8C))
+				return;
+			if (findNodeStore("Xbox_B", 0x21, 0x90))
+				return;
+			if (findNodeStore("Xbox_Continue", 0x22, 0x94))
+				return;
+			if (findNodeStore("Xbox_FreeBlocks", 0x23, 0x98))
+				return;
+
+			{
+				Node* introTextSlot = (Node*)parameters[0x9C / sizeof(uint32_t)];
+				Node* targets[5] = {
+					(Node*)parameters[0x80 / sizeof(uint32_t)],
+					(Node*)parameters[0x84 / sizeof(uint32_t)],
+					(Node*)parameters[0x88 / sizeof(uint32_t)],
+					(Node*)parameters[0x94 / sizeof(uint32_t)],
+					(Node*)parameters[0x98 / sizeof(uint32_t)],
+				};
+				for (Node* target : targets)
+				{
+					uint32_t triggerArg = (uint32_t)introTextSlot;
+					target->TriggerScript(0x48, 0xD3, (const uint8_t*)&triggerArg);
+					if (thread->HasCallStackRef())
+						return;
+				}
+			}
+		}
+
 		*outResult = 0;
-		//  TODO: remaining menu-builder slices (language-list loop,
-		//  LangArt children list fill after the centring block, and the
+		//  TODO: remaining menu-builder slices (language-list loop before
+		//  FlagSelectionSprite, post-trigger blocks after @725830, and the
 		//  @722810 VM-thunk node setups throughout).
 	}
 
