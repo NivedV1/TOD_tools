@@ -19,13 +19,11 @@ When compiling using 'Release EXE' or 'Debug EXE' you get 'TOD1.exe' file that's
 ## Progress
 
 A complete inventory of decompilation TODO markers lives in [PROGRESS.md](PROGRESS.md).
-As of the 2026-12-08 update there are **390 TODO occurrences** across 350 `.cpp`/`.h`
-files (excluding build directories and `ThirdParty/`), and **every
-`#pragma message(TODO_IMPLEMENTATION)` in a `.cpp` file is resolved**. Nine such
-pragmas remain in headers: 7 in `TOD1/BinkWrapper.h` (Windows-only Bink SDK stubs
-inside `#ifndef PLATFORM_LINUX`), 1 in `TOD1/CollisionBox.h` and 1 in
-`TOD1/CharacterPlaceholder.h`. The core regression suite (`step8_tests`) builds,
-links and passes with 0 failures.
+As of the 2026-12-09 update there are **372 TODO lines** across 346 `.cpp`/`.h`
+files (excluding build directories and `ThirdParty/`), 307 of them in the
+generated script-class headers under `TOD1/scripts/`, and **zero
+`#pragma message(TODO_IMPLEMENTATION)` sites remain**. The core regression
+suite (`step8_tests`, 49 checks) builds, links and passes with 0 failures.
 
 ### Native Linux port
 
@@ -73,7 +71,7 @@ REA evidence ID in the source:
   the `hook()` short-jump path — stale markers resolved or implemented.
 
 Regression tests live in `tests/step8_tests.cpp` and build with the `step8_tests`
-CMake target; all 22 assertions currently pass.
+CMake target; all 49 checks currently pass.
 
 # Q/A
 
