@@ -148,6 +148,111 @@ public:
 		thread->SetSleepTime(-1.0f, false);
 	}
 
+	//  Thread handler @0x723770, ported from objdump disassembly (no
+	//  Ghidra procedure exists; jump table at 0x723858 =
+	//  [723795, 7237C0, 7237F0, 723811, 723811]). Mirrors @7235F0's shape:
+	//  state 0 resolves "DeadlineIntro" into parameter byte +0x60, state 1
+	//  waits via PopFromStackAndSetCurrent(1) then triggers 0x282 on it,
+	//  states 2/3/4 wait via Pop(2)/Pop(4); epilogue sets state 3 and
+	//  SetSleepTime(-1, false).
+	static void Handler_723770(ScriptThread* thread)
+	{
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* parameters = node->m_Parameters;
+
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			{
+				int findArgs[2] = {0, (int)"DeadlineIntro"};
+				static_cast<Node*>(node->GetScene())->FindNode_Impl(findArgs);
+
+				node->_86B4B0(0x15);
+				parameters[0x60 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+			}
+			//  fallthrough to case 1
+
+		case 1:
+			if (thread->HasCallStackRef())
+			{
+				const int result1 = thread->PopFromStackAndSetCurrent(1);
+				if (result1 == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result1 == 1)
+					return;
+			}
+
+			{
+				Node* deadlineIntro = (Node*)parameters[0x60 / sizeof(uint32_t)];
+				Node* thisNode = node;
+				deadlineIntro->TriggerGlobalScript(0x282, &thisNode);
+			}
+			//  fallthrough to case 2
+
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result2 = thread->PopFromStackAndSetCurrent(2);
+				if (result2 == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result2 == 1)
+					return;
+			}
+			break;
+
+		case 3:
+		case 4:
+			if (thread->HasCallStackRef())
+			{
+				const int result4 = thread->PopFromStackAndSetCurrent(4);
+				if (result4 == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result4 == 1)
+					return;
+			}
+			break;
+
+		default:
+			thread->PopFromCallstack();
+			return;
+		}
+
+		thread->GetCurrentStackElement()->m_Current = 3;
+		thread->SetSleepTime(-1.0f, false);
+	}
+
+	//  Paired state handler for method 0x285 (@0x723B50, objdump): installs
+	//  thread handler @7235F0 with state handler @723770 via
+	//  StoreMethodInformation (@48CDF0 thunk passes -1 as field_4), on the
+	//  current script node with this script (DAT_A3BD88, resolved here by
+	//  name), then DecreaseStateMessageCount.
+	static void State_723B50(ScriptThread* thread, void*)
+	{
+		thread->StoreMethodInformation(&Handler_7235F0, -1, &Handler_723770,
+		                               ScriptThread::CurrentScriptNode,
+		                               Scriptbaked::GetGlobalScriptByName("IntroMain"));
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Paired state handler for method 0x451 (@0x723750, objdump): triggers
+	//  global script 0x3D9 on the node stored at current-node parameter
+	//  byte +0x60, then DecreaseStateMessageCount.
+	static void State_723750(ScriptThread* thread, void*)
+	{
+		Node* storedNode = (Node*)ScriptThread::CurrentScriptNode->m_Parameters[0x60 / sizeof(uint32_t)];
+		storedNode->TriggerGlobalScript(0x3D9, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("IntroMain", "Node", false, true);
@@ -315,6 +420,14 @@ public:
 		//  are not registered yet.
 		inst->AddLocal(&Handler_723BB0, tTRUTH);
 		inst->AddLocal(&Handler_7235F0, nullptr);
+		inst->AddLocal(&Handler_723770, nullptr);
+
+		//  Method registrations whose thread+state handlers are both
+		//  ported (@727AD0): 0x285 via @7235F0/@723B50, 0x451 via
+		//  @7235F0/@723750. The other 13 registrations wait on their
+		//  unported handlers (see blockers below).
+		inst->AddMethod(0x285, &Handler_7235F0, &State_723B50);
+		inst->AddMethod(0x451, &Handler_7235F0, &State_723750);
 
 		inst->CalculateSize();
 
