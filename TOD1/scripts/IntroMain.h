@@ -1,9 +1,55 @@
 class IntroMain : public Scriptbaked
 {
 public:
+	//  Entry handler @0x723BB0 (field_60), ported from observed pseudocode
+	//  (FUN_00723bb0, unpacked EXE). State is m_CurrentStackElement->m_Current
+	//  (native *(thread+0x40)+8); +0x3C is m_CallStackRef, the flags word at
+	//  +0x34 low half is m_StackSize, +0x2C is the sleep deadline.
+	static void Handler_723BB0(ScriptThread* thread)
+	{
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(1);
+			break;
+
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					thread->DecrementStackSize();
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+
+		default:
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+			return;
+		}
+
+		//  Epilogue (re-reads the current element: PopFromStackAndSetCurrent
+		//  may have moved it): state = 1, Sleeping set / SleepRealTime
+		//  cleared (flags & ~0x2000000 | 0x1000000), scene-time sync, park.
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("IntroMain", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("IntroMain", "Node", false, false);
+
+		//  *(inst+0x60) = FUN_00723BB0, first registration in @0x727AD0.
+		inst->SetField60(&Handler_723BB0);
 		
 		inst->AddMember(0xe0a, nullptr, 0);
 		inst->AddMember(0xe0b, nullptr, 0);
@@ -46,10 +92,107 @@ public:
 		inst->AddMember(0xe2d, nullptr, 0);
 		inst->AddMember(0x6c2, nullptr, 0);
 		inst->AddMember(0x84d, nullptr, 0);
-		//	TODO: unported 15 method handler(s) and 21 local(s) and field_60 handler (binary-only function addresses).
+		//  REA evidence @0x727AD0 (observed): Scriptbaked("IntroMain", "Node", 0, 1) via
+		//  @48A530, then *(inst+0x60) = FUN_00723BB0 (field_60 entry handler), then the 41
+		//  AddMember calls above in this exact order (only 0xBF2 has a default value:
+		//  DAT_009C61F0 = "720"). Member types are not passed to AddMember: @48AF10 resolves
+		//  the type from the GlobalProperty by id (ScriptDatabase.cpp:2518). The member list
+		//  above matches @0x727AD0 exactly (observed, REA ctor pseudocode).
+		//
+		//  Method registrations in @0x727AD0 (observed; AddMethod @48A690 =
+		//  (id, threadHandler, stateHandler), ScriptDatabase.h:171). NOT registered below:
+		//  apart from field_60 above, no handler body is ported yet (see blockers), and a stub would dispatch to the
+		//  wrong code via _48A1B0/_48A7E0. Addresses are VAs in the unpacked image (base
+		//  0x400000):
+		//    id 0x161: thread 0x723BB0 -> state 0x727210
+		//    id 0x1E7: thread 0x723BB0 -> state 0x7258A0
+		//    id 0x285: thread 0x7235F0 -> state 0x723B50
+		//    id 0x285: thread 0x7239B0 -> state 0x726410
+		//    id 0x285: thread 0x723770 -> state 0x723B80
+		//    id 0x285: thread 0x723890 -> state 0x727260
+		//    id 0x451: thread 0x7235F0 -> state 0x723750
+		//    id 0x451: thread 0x7239B0 -> state 0x723B10
+		//    id 0x451: thread 0x723770 -> state 0x723870
+		//    id 0x451: thread 0x723890 -> state 0x723990
+		//    id 0x451: thread 0x725980 -> state 0x727290
+		//    id 0x452: thread 0x7273E0 -> state 0x727930
+		//    id 0x452: thread 0x7239B0 -> state 0x723B30
+		//    id 0x452: thread 0x726440 -> state 0x726DA0
+		//    id 0x453: thread 0x7273E0 -> state 0x723E40
+		//
+		//  Local registrations in @0x727AD0 (observed; AddLocal @48A700(proc, type),
+		//  ScriptDatabase.h:172). Type-global mapping derived from DataType.h:120-126 and
+		//  Entity.h:74: A3CEC4=tTRUTH, A3CEB8=tINTEGER, A3CEC0=tNUMBER, A3CEB0=tSTRING,
+		//  A3CEE0=tEntity, 0=nullptr:
+		//    0x723BB0:tTRUTH  0x725920:null  0x723C30:tTRUTH,tTRUTH  0x7235F0:null
+		//    0x723770:null  0x723890:null  0x725980:tEntity x5,tSTRING,tNUMBER
+		//    0x7239B0:null  0x7273E0:tINTEGER,tTRUTH,tINTEGER,tINTEGER
+		//    0x726440:tTRUTH  0x726E80:tEntity
+		//
+		//  TODO: 15 method handler(s) and the remaining 20 local(s) unported.
+		//  field_60 (@0x723BB0) and its local (tTRUTH) are now ported above.
+		//  Blockers (exact):
+		//  - Entry/field_60 handler @0x723BB0 (REA observed): switch on
+		//    *(thread+0x40)+8; 0 -> AdjustStackSize(1) @48E6A0; 1/2 -> if
+		//    *(thread+0x3C)!=0 { r=PopFromStackAndSetCurrent(2) @48E8F0; r==-1 ->
+		//    word(thread+0x34)-- then PopFromCallstack @48E470; r==1 -> return; };
+		//    default -> word(thread+0x34)--, PopFromCallstack, return. Epilogue:
+		//    *(thread+0x40)+8 = 1, flags dword(thread+0x34) = (flags & ~0x2000000)
+		//    | 0x1000000, call @48CD00 (GetSceneTime; REA thunk_FUN_012F85D0),
+		//    *(thread+0x2C) = -1. Ported above as Handler_723BB0 via the
+		//    port-side ScriptThread accessors (GetCurrentStackElement,
+		//    HasCallStackRef, DecrementStackSize, SetSleepFlags,
+		//    SetSleepUntil) and Scriptbaked::SetField60; word at +0x34 is
+		//    the StackSize half of the flags union (mapping derived from
+		//    the ported helpers @48E470/@48E6A0/@48E8F0/@48F2E0).
+		//  - @0x7273E0 (thread handler for ids 0x452/0x453; REA observed switch
+		//    dispatcher): calls formatter @0x485E20 (call site 0x7277F4; format
+		//    "%i" at DAT_009C10AC; call observed in REA, result freed via
+		//    @4778D0 after a TriggerScript @86A2B0(0x46, 0xD1, ...) call) and VM
+		//    @0x7227F0 (call site 0x7278A4). REA resolves @0x485E20 to a thunk
+		//    via LAB_012F9260 (.securom) and @0x7227F0 to thunk_FUN_01317290
+		//    (.securom 0x1317290): no recoverable bodies in this image.
+		//  - @0x726440 (thread handler for id 0x452; REA observed): calls
+		//    @0x7227F0 (6 sites) and @0x722810 (3 sites; REA thunk_FUN_01319BF0,
+		//    jumptable unrecovered) and Builtin @0x485620 (GetRegion,
+		//    BuiltinType.h:177) in its state-0 case.
+		//  - @0x726E80 (AddLocal-only proc): REA has no standalone procedure
+		//    there (label LAB_00726E80 inside FUN_00726DA0; batch decompile
+		//    returned empty for 0x726E80); it calls @0x7227F0 at 0x72704E.
+		//  - @0x725980 (thread handler for id 0x451; REA observed): calls
+		//    @0x7227F0 five times (REA cases B-F; call sites 0x725EC2, 0x725F05,
+		//    0x725F47, 0x725F8A, 0x726017 in disassembly).
+		//  - Paired states @0x727930/@0x726DA0/@0x727290 (REA observed): while
+		//    *(thread+0x3C)==0, sequences of @0x722810 calls (thread, &value)
+		//    after setting CurrentScriptNode (@A3B75C) =
+		//    IntroCommonScriptNode (@A3B59C), reading node fields at +0x80,
+		//    +0x84, ... from *(CurrentScriptNode+0x18); @0x727930/@0x726DA0 then
+		//    SetSessionVariableTruth("session_no_autosave") @4853B0 (REA name
+		//    thunk_FUN_01318DA0) and finish with an @48CDF0 transition +
+		//    DecreaseStateMessageCount @48CD50. Blocked by @0x722810, the
+		//    protected *(thread+0x3C) test and DAT_A3BD88 (below).
+		//  - Label-merged paired states (e.g. @0x723B50 for id 0x285): the
+		//    @0x723B50 body (observed in disassembly) is a StoreMethodInformation
+		//    transition via @0x48CDF0 (@48CD70 with field_4=-1, REA observed)
+		//    plus DecreaseStateMessageCount. The public API exists
+		//    (ScriptThread.h:117,122) but the paired thread bodies
+		//    (@0x7235F0/@0x723770/@0x723890/@0x7239B0) are unported, so these
+		//    methods cannot be registered yet.
+		//  - DAT_A3BD88 is passed as the a5 argument of every @48CDF0
+		//    transition (REA observed) but has no symbol in this repo
+		//    (derived from grep): inferred to be this script's Scriptbaked*
+		//    instance (inferred, unverified).
+		//  - All of the above handlers also read/write protected ScriptThread
+		//    offsets +0x3C/+0x40/+8/+0x34 directly (REA observed; e.g.
+		//    *(param_1+0x3C) in @0x7273E0/@0x726440): same access blocker as
+		//    the entry handler.
 		
+		//  AddLocal(@723BB0, tTRUTH) from @0x727AD0; the other 20 locals
+		//  belong to unported handlers and are not registered yet.
+		inst->AddLocal(&Handler_723BB0, tTRUTH);
+
 		inst->CalculateSize();
-		
+
 		return inst;
 	};
 };

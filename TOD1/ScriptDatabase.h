@@ -167,6 +167,11 @@ protected:
 public:
     Scriptbaked(const char* const scriptName, const char* const parentName, bool a3, bool a4); // @48A530
 
+    //  Port-side accessor: compiled script constructors write field_60
+    //  directly (*(inst+0x60) = handler, e.g. IntroMain @727AD0). Not in
+    //  the original binary.
+    void                        SetField60(void (*handler)(ScriptThread*)) { field_60 = handler; }
+
     void                        AddMember(const int fieldId, char* defaultValue, const int); // @48AF10
     void                        AddMethod(short id, void (*methodHandler)(ScriptThread*), void (*stateHandler)(ScriptThread*, void*)); // @48A690
     void                        AddLocal(void (*procPtr)(ScriptThread*), DataType* localType);  //  @48A700 //  NOTE: upon entering the 'procPtr' the stack must be adjusted accordingly to the number of 'localtype' variables 'added'.
