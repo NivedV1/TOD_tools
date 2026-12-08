@@ -174,7 +174,36 @@ void CollisionProbe::Update(int* args)
     Update_Impl(false, BuiltinType::ZeroVector, BuiltinType::ZeroVector);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  @8B62B0 (body 0x8B62B0-0x8B6FF6): rebuilds the probe's collision cache for
+//  a sphere query (Update) or a swept-line query (UpdateForLine, with vec1/vec2
+//  as the segment).
+//   - bails out when Scene::MainQuadTree (@A3DCE8) is null;
+//   - accumulates rdtsc timing in @A3DE20/@A3DE24 and bumps @A3DE3C/@A3DE40
+//     (native-only counters, not ported);
+//   - when m_Updated is false, frees the cached probes (@8B6130);
+//   - when m_Angle >= 0, recomputes m_LocalDirection through
+//     GetLocalSpaceDirection (@88BF10) with (0,0,1,0);
+//   - clears m_Nodes and relinks every CachedProbe into its collision
+//     sphere's AuxQuadTree (+0x30);
+//   - reads the world matrix (@4842C0) and seeds the shared query descriptor
+//     QuadTreeInfo::Instance (@A3B57C, +0x20 = m_UserMask);
+//   - sphere mode seeds a box query (@488D30) of radius m_Radius +
+//     m_LineThickness; line mode normalizes vec2-vec1 and seeds a capsule
+//     query (@8BC6C0, radius m_Radius, thickness m_LineThickness);
+//   - walks the main QuadTree (@488880 GetFirstNode / @488360 GetNextNode).
+//     Each node is filtered against the ignore list and node flags
+//     (@8B6050), culled by distance/angle (@8B5E40), and mapped to a
+//     CachedProbe (@8B5FB0) that collects the node's contact probes and
+//     hulls; nodes owning collision volumes run the AuxQuadTree contact
+//     queries (@8BD890 sphere, @8BD9C0 line);
+//   - finally drops the stale CachedProbes, installs the new list and sets
+//     m_Updated.
+//
+//  Only the prologue above is ported. The query loop cannot be reconstructed
+//  faithfully yet: QuadTree::GetNextNode (@488360) is still a stub in
+//  QuadTree.cpp, and the query helpers (@8B5E40, @8B5FB0, @8B6050, @8BC6C0,
+//  @8BD890, @8BD9C0), the CachedProbe allocator and the native query globals
+//  (@A3DE18, @A3BE40) have no port equivalent.
 void CollisionProbe::Update_Impl(const bool updateForLine, const Vector4f& vec1, const Vector4f& vec2)
 {
     if (!Scene::MainQuadTree)
@@ -230,7 +259,27 @@ void CollisionProbe::IsLineColliding(int* args)
     args[0] = IsLineColliding_Impl(dummy, vec1, vec2);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  @8B7000 is the thunk; the body is 0x8B7006-0x8B7FC3. Script/Navigator line
+//  collision query:
+//   - refreshes the probe with Update_Impl(false, zero, zero) when m_Updated
+//     is false;
+//   - clears the closest-node state, computes vec2-vec1, stores its length in
+//     m_MinDistance and keeps the normalized direction;
+//   - builds an IProbe (@8C4CD0) and the quad tree query descriptor: with
+//     m_LineMode == 0 it seeds a box around vec1 using m_LineThickness,
+//     otherwise it sweeps the segment using GetLocalSpaceDirection (@88BF10),
+//     m_LineWidth and m_LineHeight; the main QuadTree query (@8B3300) is
+//     issued four times for the two endpoints/shapes;
+//   - walks the returned nodes, filters them by m_CollisionMask against the
+//     volume surface/material bits, resolves the node's AuxQuadTree contact
+//     (@8A0810), runs the probe/hull test (@8BEDC0) and honours
+//     m_HintNode/m_HintCollisionVolume and m_OptimisticMode;
+//   - on a hit records the hint node/volume as the closest hit and returns
+//     true, otherwise returns false.
+//
+//  Not reconstructed: the body needs the same unported collision subsystem
+//  as Update_Impl (QuadTree query/traversal, IProbe, collision hulls, the
+//  native query globals @A3DE18/@A0AD64), none of which the port models yet.
 bool CollisionProbe::IsLineColliding_Impl(const int, const Vector4f& vec1, const Vector4f& vec2)
 {
     return false;
@@ -245,7 +294,30 @@ void CollisionProbe::sGetClosestNode(int* args)
     args[0] = GetClosestNode_Impl(dummy, vec1, vec2);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  @8B8720 is the thunk; the body is 0x8B8726-0x8B92D3. Navigator closest-node
+//  query along a segment:
+//   - refreshes the probe with Update_Impl(false, zero, zero) when m_Updated
+//     is false, then clears the closest-node state;
+//   - computes vec2-vec1; a zero-length segment returns false immediately,
+//     otherwise m_MinDistance = its length and the direction is normalized;
+//   - seeds the quad tree query (@8B3300) like IsLineColliding_Impl, from
+//     m_LineMode/m_LineThickness/m_LineWidth/m_LineHeight and
+//     GetLocalSpaceDirection (@88BF10);
+//   - walks the candidates: resolves AuxQuadTree::GetForNode (@8A0810),
+//     applies the node matrix (@8923A0, @88B910), reads the probe world
+//     matrix (@4842C0) and tests the segment against the node geometry
+//     (@854130, @4684E0) and collision volume (@8C0A80, @8BC5C0), filtered by
+//     m_CollisionMask and the hint node/volume; m_OptimisticMode is consulted
+//     before more candidates are processed;
+//   - keeps the nearest hit, writing m_ClosestNode, m_ClosestCollisionVolume,
+//     m_MinDistance, m_ResolvedPos, m_ContactPos and m_ClosestNormal, and
+//     returns true; returns false when nothing was hit.
+//
+//  Not reconstructed: same unported collision subsystem as Update_Impl and
+//  IsLineColliding_Impl (QuadTree query/traversal, IProbe, collision hulls,
+//  native query globals). The function also has no Ghidra function body - it
+//  is only reachable through the vtable/script dispatch - so the disassembly
+//  above is the sole evidence.
 bool CollisionProbe::GetClosestNode_Impl(const int, const Vector4f& vec1, const Vector4f& vec2)
 {
     return false;
