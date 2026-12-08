@@ -52,10 +52,37 @@ public:
 	//  script node. Bodies are NOT ported yet - documented no-op stubs
 	//  preserving the call flow; the surrounding state machines below
 	//  are ported faithfully from disassembly.
-	static void IntroCommonStep721DE0(ScriptThread*, int*) {}
-	static void IntroCommonStep721E40(ScriptThread*, int*) {}
-	static void IntroCommonStep721EA0(ScriptThread*, int*) {}
-	static void IntroCommonStep721F00(ScriptThread*, int*) {}
+	//  Recursive descendant walks (@721DE0/@721E40/@721EA0/@721F00,
+	//  objdump observed): trigger a global script id on every descendant
+	//  of the scene node in *sceneSlot, depth-first, bailing out when
+	//  the thread gains a callstack ref. @721EA0's id 0x161 is the
+	//  IntroMain method-161 dispatch that creates its thread.
+	static void IntroCommonWalk(ScriptThread* thread, int* sceneSlot, const int scriptId)
+	{
+		Node* scene = (Node*)(uintptr_t)*sceneSlot;
+		Node* savedCurrent = ScriptThread::CurrentScriptNode;
+
+		for (Node* child = scene ? scene->m_FirstChild : nullptr; child;)
+		{
+			child->TriggerGlobalScript(scriptId, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+
+			Node* nextSibling = child->m_NextSibling;
+			int32_t childSlot = (int32_t)(uintptr_t)child;
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			IntroCommonWalk(thread, &childSlot, scriptId);
+			if (thread->HasCallStackRef())
+				return;
+
+			child = nextSibling;
+		}
+	}
+
+	static void IntroCommonStep721DE0(ScriptThread* thread, int* sceneSlot) { IntroCommonWalk(thread, sceneSlot, 0x13A); }
+	static void IntroCommonStep721E40(ScriptThread* thread, int* sceneSlot) { IntroCommonWalk(thread, sceneSlot, 0x13B); }
+	static void IntroCommonStep721EA0(ScriptThread* thread, int* sceneSlot) { IntroCommonWalk(thread, sceneSlot, 0x161); }
+	static void IntroCommonStep721F00(ScriptThread* thread, int* sceneSlot) { IntroCommonWalk(thread, sceneSlot, 0x1DA); }
 	static void IntroCommonParamInit721F60(ScriptThread*, int*) {}
 
 	//  Local proc @0x722320 (objdump @722320-7223F4, jump table
