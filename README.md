@@ -19,8 +19,13 @@ When compiling using 'Release EXE' or 'Debug EXE' you get 'TOD1.exe' file that's
 ## Progress
 
 A complete inventory of decompilation TODO markers lives in [PROGRESS.md](PROGRESS.md).
-As of this snapshot there are **745 TODO occurrences in `TOD1/`** (the count drifts as
-functions are recovered; re-run the script at the end of `PROGRESS.md` to refresh it).
+As of the 2026-12-08 update there are **390 TODO occurrences** across 350 `.cpp`/`.h`
+files (excluding build directories and `ThirdParty/`), and **every
+`#pragma message(TODO_IMPLEMENTATION)` in a `.cpp` file is resolved**. Nine such
+pragmas remain in headers: 7 in `TOD1/BinkWrapper.h` (Windows-only Bink SDK stubs
+inside `#ifndef PLATFORM_LINUX`), 1 in `TOD1/CollisionBox.h` and 1 in
+`TOD1/CharacterPlaceholder.h`. The core regression suite (`step8_tests`) builds,
+links and passes with 0 failures.
 
 ### Native Linux port
 

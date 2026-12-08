@@ -1,5 +1,15 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-08** (branch `linux-port`, fork `NivedV1/TOD_tools`): every
+> `#pragma message(TODO_IMPLEMENTATION)` in a `.cpp` source is now resolved.
+> Current tree: **390 `TODO` occurrences in 350 files** (`.cpp` + `.h`, excluding
+> build directories and `ThirdParty/`), of which only 9 are
+> `#pragma message(TODO_IMPLEMENTATION)` in headers: 7 in `TOD1/BinkWrapper.h`
+> (Windows-only Bink SDK stubs inside `#ifndef PLATFORM_LINUX`), 1 in
+> `TOD1/CollisionBox.h`, 1 in `TOD1/CharacterPlaceholder.h`. The core regression
+> suite (`step8_tests`) builds, links and passes with 0 failures. The snapshot
+> below is kept unchanged as the 2026-12-05 baseline.
+
 Snapshot: 2026-12-05 · clone at `/mnt/usb_hdd/TOD_tools` (upstream `Michael0ne/TOD_tools` @ `47d5832` + local Linux-port edits)
 
 This file inventories every `TODO` marker in the C++ sources so the remaining decompilation/port work can be tracked. It is a snapshot: line numbers drift as files are edited, so re-run the count in [How to update](#how-to-update) before relying on a specific line.
