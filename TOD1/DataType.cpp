@@ -341,7 +341,11 @@ DataType* DataType::GetTypeByName(const char* name)
                 break;
         }
 
-        if (j == nameLen)
+        //  NOTE: the reference requires a full, exact (case-insensitive) name
+        //  match. Accepting a prefix made e.g. "s_ComboAward" resolve to the
+        //  earlier "s_ComboAwardString", so "list(s_ComboAward)" was never
+        //  registered under the name the property lookup asked for.
+        if (j == nameLen && j == TypesList[i]->TypeName.m_Length)
             return TypesList[i];
     }
 
