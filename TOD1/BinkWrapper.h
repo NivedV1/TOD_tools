@@ -246,33 +246,31 @@ struct BinkWrapper
     uint32_t	field_398;
 
 #ifndef PLATFORM_LINUX
-    #pragma message(TODO_IMPLEMENTATION)
+    //  NOTE: The proprietary Bink SDK is not part of this repository, so these
+    //  Windows-only wrappers cannot be implemented here. The Linux build uses
+    //  the FFmpeg-backed backend in video/BinkWrapper_Linux.cpp instead.
     static BINKPTR BinkOpen(HANDLE binkHandle, const int binkOpenFlags)
     {
         MESSAGE_NOT_IMPLEMENTED(__func__);
         return NULL;
     }
 
-    #pragma message(TODO_IMPLEMENTATION)
     static int32_t BinkGetError()
     {
         MESSAGE_NOT_IMPLEMENTED(__func__);
         return NULL;
     }
 
-    #pragma message(TODO_IMPLEMENTATION)
     static void BinkClose(BINKPTR binkInterfacePtr)
     {
         MESSAGE_NOT_IMPLEMENTED(__func__);
     }
 
-    #pragma message(TODO_IMPLEMENTATION)
     static void BinkDoFrame(BINKPTR binkInterfacePtr)
     {
         MESSAGE_NOT_IMPLEMENTED(__func__);
     }
 
-    #pragma message(TODO_IMPLEMENTATION)
     static void BinkCopyToBuffer(
         BINKPTR binkInterfacePtr,
         void* destinationBuffer,
@@ -285,13 +283,11 @@ struct BinkWrapper
         MESSAGE_NOT_IMPLEMENTED(__func__);
     }
 
-    #pragma message(TODO_IMPLEMENTATION)
     static void BinkNextFrame(BINKPTR binkInterfacePtr)
     {
         MESSAGE_NOT_IMPLEMENTED(__func__);
     }
 
-    #pragma message(TODO_IMPLEMENTATION)
     static bool BinkWait(BINKPTR binkInterfacePtr)
     {
         MESSAGE_NOT_IMPLEMENTED(__func__);

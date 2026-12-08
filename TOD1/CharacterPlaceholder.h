@@ -184,20 +184,90 @@ protected:
     }               m_Flags_9;
 
 public:
-    #pragma message(TODO_IMPLEMENTATION)
+    //  Member defaults recovered from the native constructor @8CB530. Node
+    //  occupies 0x50 bytes in both layouts, so native offsets map 1:1 onto the
+    //  port's members (0x50..0x9C, ending at the native 0xA0 allocation size).
     inline CharacterPlaceHolder() : Node(NODE_MASK_POSITION | NODE_MASK_QUADTREE)
     {
         MESSAGE_CLASS_CREATED(CharacterPlaceHolder);
 
-        m_CustomDesiredRange = 25.0f;
-        m_GotopointDamage_mod = 100.0f;
-        m_VIPTimer = 0.0f;
-        m_StoredDamage = 0.0f;
-        m_OrgHealth = 0.0f;
-        m_WaitUntilAggressiveTime = 0.0f;
-        m_Health_mod = 1.0f;
-        m_Damage_mod = 1.0f;
-        m_Marco_sqr_dist = 0.0f;
+        //  Native @8CB54A clears the LOD bits of the quad-tree user type.
+        m_QuadTree->m_UserType &= 0x00FFFFFF;
+
+        m_Flags_1.ResourceType = 1;     //  @0x50
+        m_Flags_1.Status = 0;
+        m_Flags_1.PopSensitiveType = 0;
+        m_Flags_1.Locked = 0;
+        m_Flags_1.VIP = 0;
+
+        m_VIPTimer = 0.0f;               //  @0x54
+
+        m_Flags_2.Priority = 0;          //  @0x58
+        m_Flags_2.Model = 23;
+        m_Flags_2.RealActiveTextureSet = 0;
+
+        m_StoredDamage = 0.0f;           //  @0x5C
+        m_OrgHealth = 0.0f;              //  @0x60
+
+        m_Flags_3.CallBackNode = 0;      //  @0x64
+        m_Flags_3.PhysicModel = 0;
+
+        //  Native @0x68 points at the shared empty string. The port's
+        //  destructor calls delete[] unconditionally, so use nullptr.
+        m_DynamicNodeName = nullptr;
+
+        m_Flags_4.MissionObjectiveKill = 0;  //  @0x6C
+        m_Flags_4.UseAISubTypeData = 1;
+        m_Flags_4.AISubType = 9;
+        m_Flags_4.Morale = 1;
+
+        m_WaitUntilAggressiveTime = 0.0f;    //  @0x70
+        m_DesiredRange = eDesiredRange::USE_WEAPON;  //  @0x74
+
+        m_CustomDesiredRange = 25.0f;        //  @0x78
+
+        m_Flags_5.DontHunt = 0;              //  @0x7C
+        m_Flags_5.WhenShot = 0;
+        m_Flags_5.IgnoreActionBreaks = 0;
+        m_Flags_5.IgnoreWeaponDrop = 0;
+        m_Flags_5.IgnoreMagnet = 0;
+        m_Flags_5.IgnoreHitAnim = 0;
+        m_Flags_5.GotoMovement = 0;
+        m_Flags_5.AlwaysCompleteGoto = 0;
+        m_Flags_5.Ignore5MRule = 0;
+        m_Flags_5.BackUpWeapon = 30;         //  eBackupWeapon::DEFAULT (-2) in 5 bits
+        m_Flags_5.IsConeHead = 0;
+        m_Flags_5.IsBuddy = 0;
+
+        m_GotopointDamage_mod = 100.0f;      //  @0x80
+
+        m_Flags_6.HealthModify = 1;          //  @0x84, eHealthModify::NORMAL
+        m_Flags_6.DamageModify = 1;          //  eDamageModify::NORMAL
+        m_Flags_6.HeadShotDamage = 0;        //  eHeadShotDamage::NORMAL
+
+        m_Health_mod = 1.0f;                 //  @0x88
+        m_Damage_mod = 1.0f;                 //  @0x8C
+        m_Marco_sqr_dist = 0.0f;             //  @0x90
+
+        m_Flags_7.PointValueMod = 0;         //  @0x94
+        m_Flags_7.InflictorValueMod = 0;
+        m_Flags_7.FactionID = 1;
+        m_Flags_7.UsingModifiedFaction = 0;
+        m_Flags_7.UsingSecretFaction = 0;
+        m_Flags_7.SecretFaction = 3;
+
+        m_Flags_8.PedestrianGroup = 0;       //  @0x98
+        m_Flags_8.LockedType = 0;
+        m_Flags_8.FallbackModel = 23;
+        m_Flags_8.CurrentModel = 23;
+        m_Flags_8.PreviousModel = 63;        //  -1 in 6 bits
+        m_Flags_8.StoreTrig = 0;
+        m_Flags_8.StoreAlarm = 0;
+        m_Flags_8.StorePriority = 0;
+        m_Flags_8.StoreTrigType = 0;
+
+        m_Flags_9.PassengerSeat = 0;         //  @0x9C
+        m_Flags_9.WasPassenger = 0;
     }
 
     virtual ~CharacterPlaceHolder(); // @8CC860
