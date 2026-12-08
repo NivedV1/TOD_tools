@@ -1,10 +1,32 @@
 #include "MeshBuffer_Dx9.h"
 #include "GfxInternal_Dx9.h"
+#include "SkinnedMeshBuffer.h"
 
 #include <cstring>
 
 LPDIRECT3DVERTEXDECLARATION9 MeshBuffer_Dx9::StaticVertexDeclaration[4];
 bool MeshBuffer_Dx9::StaticVertexDeclarationCreated;
+
+MeshBuffer_Dx9::MeshBuffer_Dx9(void* a1, int a2) :
+    MeshBuffer(static_cast<SkinnedMeshBuffer*>(a1)->m_Mesh, a2)
+{
+    MESSAGE_CLASS_CREATED(MeshBuffer_Dx9);
+
+    //  @44BE80. The native constructor first chains into the
+    //  MeshBuffer_Dx9(const void*, int) constructor (@4618D0) with the same
+    //  source object, then initialises the two per-vertex skinning arrays and
+    //  copies them out of the source:
+    //      this+0x44 (short[]) <- source+0x44, count source+0x48
+    //      this+0x54 (int[])   <- source+0x54, count source+0x58
+    //  (@44BEBF-@44BF7E). @4618D0 is not ported in this tree, so the base
+    //  mesh/vertex/index buffer setup is done through MeshBuffer::MeshBuffer
+    //  above instead. The object the port's Cloth passes is a
+    //  SkinnedMeshBuffer, which does not model the native skinning containers,
+    //  so there is nothing to copy and the fields are left empty. Known gap.
+    field_44 = nullptr;
+    field_48 = nullptr;
+    field_50 = 0x5300;  //  Native: (flags & 0xFFF853FF) | 0x5300.
+}
 
 MeshBuffer_Dx9::~MeshBuffer_Dx9()
 {
