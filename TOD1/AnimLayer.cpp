@@ -11,6 +11,31 @@
 
 EntityType* tAnimLayer;
 
+namespace
+{
+    //  The game pivot attachment index and the attachment node list are
+    //  protected Character members. This derived accessor exposes them without
+    //  touching Character.h.
+    class CharacterAccessor : public Character
+    {
+    public:
+        static int GetGamePivotPhysAttachmentIndex(const Character* character)
+        {
+            const int index = ((const CharacterAccessor*)character)->m_Flags_1.GamePivotPhysAttachmentIndex;
+            return index == 0x7F ? -1 : index;
+        }
+
+        static Node* GetPhysAttachment(const Character* character, const int index)
+        {
+            const std::vector<Node*>& attachments = ((const CharacterAccessor*)character)->m_PhysAttachments;
+            if (index < 0 || index >= (int)attachments.size())
+                return nullptr;
+
+            return attachments[index];
+        }
+    };
+}
+
 AnimLayer::AnimLayer() : Node(NODE_MASK_EMPTY)
 {
     MESSAGE_CLASS_CREATED(AnimLayer);
@@ -152,7 +177,9 @@ void AnimLayer::SetCrossTarget1(AnimSlot* target)
         targetCharacter = (Character*)m_Parent;
     }
 
-    std::vector<uint32_t> physAttachmentsList(64);
+    //  The native code fills the list with -1 (0xFFFFFFFF) first; unmapped
+    //  attachment entries must stay invalid.
+    std::vector<uint32_t> physAttachmentsList(64, (uint32_t)-1);
     const AnimationAsset* targetAnimationAsset = target->TargetAnimation.GetAsset<AnimationAsset>();
     const uint32_t framesTotal = targetAnimationAsset->field_5C->Data.FramesTotal;
 
@@ -213,7 +240,9 @@ void AnimLayer::SetCrossTarget2(AnimSlot* target)
     }
 #endif
 
-    std::vector<uint32_t> physAttachmentsList(64);
+    //  The native code fills the list with -1 (0xFFFFFFFF) first; unmapped
+    //  attachment entries must stay invalid.
+    std::vector<uint32_t> physAttachmentsList(64, (uint32_t)-1);
     const AnimationAsset* targetAnimationAsset = target->TargetAnimation.GetAsset<AnimationAsset>();
     const uint32_t framesTotal = targetAnimationAsset->field_5C->Data.FramesTotal;
 
@@ -754,13 +783,83 @@ void AnimLayer::SetTargetCrossBlendFactor_Impl(const float factor)
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void AnimLayer::GetVelocity_Impl(Vector4f& velocity) const
 {
     velocity = BuiltinType::ZeroVector;
 
+    //  REA: 0x901B30. The function entry is SecuROM-wrapped: the prologue was
+    //  replaced with a jump through the IAT and the protector stub restores it.
+    //  The body from 0x901B3A on is intact; it tests the layer flags that the
+    //  wrapped prologue loaded ('bl' bit 0 - playing, bit 1 - looping).
     if (!Flags.Playing)
         return;
+
+    Vector4f target1 = Pos_1;
+    Vector4f target2 = Pos_1;
+
+    if (TargetAnimNode_1)
+    {
+        const uint32_t animFlags = TargetAnimNode_1->AnimFlags;
+
+        if (animFlags & AnimSlot::OVERRIDE_ALL)
+            target1 = TargetAnimNode_1->OverrideAverage;
+        if (animFlags & AnimSlot::OVERRIDE_AVERAGE_X)
+            target1.x = TargetAnimNode_1->OverrideAverage.x;
+        if (animFlags & AnimSlot::OVERRIDE_AVERAGE_Z)
+            target1.z = TargetAnimNode_1->OverrideAverage.z;
+
+        if (Flags.Looping)
+        {
+            if (animFlags & AnimSlot::OVERRIDE_ESCAPE_Z)
+                target1.z = TargetAnimNode_1->OverrideEscape.z;
+            if (animFlags & AnimSlot::OVERRIDE_ESCAPE_Y)
+                target1.y = TargetAnimNode_1->OverrideEscape.y;
+            if (animFlags & AnimSlot::OVERRIDE_ESCAPE_X)
+                target1.x = TargetAnimNode_1->OverrideEscape.x;
+        }
+    }
+
+    if (TargetAnimNode_2)
+    {
+        const uint32_t animFlags = TargetAnimNode_2->AnimFlags;
+
+        if (animFlags & AnimSlot::OVERRIDE_ALL)
+            target2 = TargetAnimNode_2->OverrideAverage;
+        if (animFlags & AnimSlot::OVERRIDE_AVERAGE_X)
+            target2.x = TargetAnimNode_2->OverrideAverage.x;
+        if (animFlags & AnimSlot::OVERRIDE_AVERAGE_Z)
+            target2.z = TargetAnimNode_2->OverrideAverage.z;
+
+        if (Flags.Looping)
+        {
+            if (animFlags & AnimSlot::OVERRIDE_ESCAPE_Z)
+                target2.z = TargetAnimNode_2->OverrideEscape.z;
+            if (animFlags & AnimSlot::OVERRIDE_ESCAPE_Y)
+                target2.y = TargetAnimNode_2->OverrideEscape.y;
+            if (animFlags & AnimSlot::OVERRIDE_ESCAPE_X)
+                target2.x = TargetAnimNode_2->OverrideEscape.x;
+        }
+    }
+
+    if (CrossBlendFactor < 0.5f)
+    {
+        velocity = target1;
+        return;
+    }
+
+    if (CrossBlendFactor > 1.f)
+    {
+        velocity = target2;
+        return;
+    }
+
+    const float secondWeight = CrossBlendFactor;
+    const float firstWeight = 1.f - secondWeight;
+
+    velocity.x = (target2.x * secondWeight) + (target1.x * firstWeight);
+    velocity.y = (target2.y * secondWeight) + (target1.y * firstWeight);
+    velocity.z = (target2.z * secondWeight) + (target1.z * firstWeight);
+    velocity.a = (target2.a * secondWeight) + (target1.a * firstWeight);
 }
 
 void AnimLayer::GetGamePivotEndPos_Impl(Vector4f& pivotPos) const
@@ -819,7 +918,6 @@ void AnimLayer::Play_Impl(AnimSlot* animSlot, const uint32_t event)
     TargetAnimNode_1->GetGamePivotOrient(GamePivotOrientation, CrossTargets[0].PlayPos);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void AnimLayer::BlendTo_Impl(AnimSlot* animSlot, const uint32_t event)
 {
     if (!animSlot)
@@ -828,11 +926,57 @@ void AnimLayer::BlendTo_Impl(AnimSlot* animSlot, const uint32_t event)
         return;
     }
 
-    if (!Flags.Playing || CrossBlendSpeed >= 100.f)
+    //  REA: 0x903C20.
+    if (!Flags.Playing || animSlot->CrossBlendSpeed >= 100.f)
     {
         Play_Impl(animSlot, event);
         return;
     }
+
+    SetEvent(event);
+    SetIsLooping(false);
+
+    //  Take over the 'stall first frame' flag from the slot.
+    Flags.StallFirstFrame = animSlot->Flags.StallFirstFrame;
+
+    uint32_t targetIndex;
+    if (TargetAnimNode_1 == animSlot)
+        targetIndex = 1;
+    else if (TargetAnimNode_2 == animSlot)
+        targetIndex = 2;
+    else if (CrossBlendFactor < 0.5f)
+        targetIndex = 2;
+    else
+        targetIndex = 1;
+
+    SetCrossBlendSpeed(animSlot->CrossBlendSpeed);
+
+    if (targetIndex == 1)
+    {
+        if (TargetAnimNode_1 != animSlot)
+            SetCrossTarget1(animSlot);
+
+        SetPlayPos1(0.f);
+
+        TargetAnimNode_1->GetGamePivotPos_Impl(GamePivotPosition, CrossTargets[0].PlayPos);
+        TargetAnimNode_1->GetGamePivotOrient(GamePivotOrientation, CrossTargets[0].PlayPos);
+    }
+    else if (targetIndex == 2)
+    {
+        if (TargetAnimNode_2 != animSlot)
+            SetCrossTarget2(animSlot);
+
+        SetPlayPos2(0.f);
+
+        TargetAnimNode_2->GetGamePivotPos_Impl(GamePivotPosition, CrossTargets[1].PlayPos);
+        TargetAnimNode_2->GetGamePivotOrient(GamePivotOrientation, CrossTargets[1].PlayPos);
+    }
+
+    SetTargetAnim(targetIndex);
+
+    //  NOTE: the native code finishes with a call to an unported
+    //  AnimationAsset method (@900B60) on the newly selected slot's asset; its
+    //  behaviour is not recoverable from the available dumps, so it is omitted.
 }
 
 const float AnimLayer::GetWeight() const
@@ -866,9 +1010,117 @@ void AnimLayer::CalcAndSetGamePivot(int* args)
     CalcAndSetGamePivot_Impl();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void AnimLayer::CalcAndSetGamePivot_Impl()
 {
+    //  REA: 0x902A00.
+    Character* parentCharacter = nullptr;
+    if (m_Parent)
+    {
+        EntityType* scriptEntity = m_Parent->m_ScriptEntity;
+        if (scriptEntity)
+        {
+            while (tCharacter != scriptEntity)
+            {
+                scriptEntity = scriptEntity->Parent;
+                if (!scriptEntity)
+                    break;
+            }
+        }
+
+        if (scriptEntity == tCharacter)
+            parentCharacter = (Character*)m_Parent;
+    }
+
+    const int gamePivotIndex = parentCharacter ? CharacterAccessor::GetGamePivotPhysAttachmentIndex(parentCharacter) : -1;
+
+    //  The native code sizes the pivot list to the larger of the two cross
+    //  target attachment lists, but never below 0x40 entries.
+    if (GamePivotList.empty())
+    {
+        size_t pivotCount = CrossTargets[0].PhysAttachmentsList.size();
+        if (CrossTargets[1].PhysAttachmentsList.size() > pivotCount)
+            pivotCount = CrossTargets[1].PhysAttachmentsList.size();
+        if (pivotCount < 0x40)
+            pivotCount = 0x40;
+
+        GamePivotList.resize(pivotCount);
+    }
+
+    CalcGamePivotData(gamePivotIndex);
+
+    if (parentCharacter && gamePivotIndex >= 0 && gamePivotIndex < (int)GamePivotList.size() && GamePivotList[gamePivotIndex].m_Used)
+    {
+        Node* const attachment = CharacterAccessor::GetPhysAttachment(parentCharacter, gamePivotIndex);
+        if (attachment && !attachment->m_Flags.Invisible)
+        {
+            attachment->SetPos(GamePivotList[gamePivotIndex].m_Position);
+            attachment->SetOrient(GamePivotList[gamePivotIndex].m_Orientation);
+        }
+    }
+}
+
+void AnimLayer::CalcGamePivotData(const int gamePivotIndex)
+{
+    //  REA: 0x902440. Samples the pivot data of the cross target that currently
+    //  dominates the blend into GamePivotList, then applies the override
+    //  pivots. The native helper finally merges both pivot lists through the
+    //  animation command buffer (@9067E0); that part depends on the unported
+    //  command machinery and is omitted.
+    const bool useSecondTarget = CrossBlendFactor >= 0.5f;
+    TargetData& target = CrossTargets[useSecondTarget ? 1 : 0];
+    AnimSlot* const slot = useSecondTarget ? TargetAnimNode_2 : TargetAnimNode_1;
+    AnimationAsset* const animationAsset = target.TargetAsset.GetAsset<AnimationAsset>();
+
+    if (slot && animationAsset)
+    {
+        for (uint32_t boneIndex = 0; boneIndex < target.PhysAttachmentsList.size(); ++boneIndex)
+        {
+            const int32_t pivotIndex = (int32_t)target.PhysAttachmentsList[boneIndex];
+            if (pivotIndex < 0 || pivotIndex >= (int32_t)GamePivotList.size())
+                continue;
+
+            const uint32_t endFrame = animationAsset->GetPivotEndFrame(pivotIndex);
+            if (!endFrame)
+                continue;
+
+            uint32_t frame = (uint32_t)((endFrame - 1) * target.PlayPos);
+            if (frame >= endFrame)
+                frame = endFrame - 1;
+
+            GamePivotInfo& pivotInfo = GamePivotList[pivotIndex];
+            animationAsset->GetPivotPos(pivotInfo.m_Position, pivotIndex, frame);
+            animationAsset->GetPivotOrient(pivotInfo.m_Orientation, pivotIndex, frame);
+            pivotInfo.m_Used = true;
+        }
+    }
+
+    if (gamePivotIndex < 0 || gamePivotIndex >= (int)GamePivotList.size())
+        return;
+
+    GamePivotInfo& pivotInfo = GamePivotList[gamePivotIndex];
+
+    if (useSecondTarget)
+    {
+        if (OverrideTarget.Target2)
+            pivotInfo.m_Position = GamePivotPos_2;
+
+        if (TargetAnimationNodeIndex == 2)
+        {
+            GamePivotPosition = pivotInfo.m_Position;
+            GamePivotOrientation = pivotInfo.m_Orientation;
+        }
+    }
+    else
+    {
+        if (OverrideTarget.Target1)
+            pivotInfo.m_Position = GamePivotPos_1;
+
+        if (TargetAnimationNodeIndex == 1)
+        {
+            GamePivotPosition = pivotInfo.m_Position;
+            GamePivotOrientation = pivotInfo.m_Orientation;
+        }
+    }
 }
 
 void AnimLayer::Register()
