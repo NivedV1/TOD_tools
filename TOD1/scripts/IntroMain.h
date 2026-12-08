@@ -531,6 +531,101 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
+//  Menu builder FUN_00723E70 - PARTIAL port (prologue slice only).
+	//  The full body is ~47k characters of decompiled pseudocode: after
+	//  the prologue it resolves InputCtrl children, builds the language
+	//  list (German/Danish/... entries), Xbox button lookups, textbox
+	//  loops ("Textbox%i" via formatter @485E20, a SecuROM VM thunk),
+	//  LoadScreen/flag-sprite/vignette setup, with repeated
+	//  @722810 VM-thunk calls (thunk_FUN_01319BF0). Those slices are not
+	//  ported yet; this prologue (objdump @723E70-723F30, observed) stores
+	//  the system language into parameter byte +0x48, sets +0x28=-1, and
+	//  resolves "InputCtrl" into +0xA8, then leaves *outResult = 0 so
+	//  callers do not install the follow-up transition. The leading
+	//  _87AE70 call on the [A3BB80] global (String-shaped local) has no
+	//  observable effect in this slice and is omitted.
+	static void MenuBuilder_723E70(ScriptThread*, int* outResult)
+	{
+		Node* scriptNode = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = scriptNode->m_Parameters;
+
+		int languageId = 0;
+		tBuiltin->GetSystemLanguage(&languageId); // @4855D0 via [A3B578]
+
+		scriptNode->_86B4B0(0x15);
+		parameters[0x48 / sizeof(uint32_t)] = (uint32_t)languageId;
+
+		scriptNode->_86B4B0(7);
+		parameters[0x28 / sizeof(uint32_t)] = (uint32_t)-1;
+
+		int findArgs[2] = {0, (int)"InputCtrl"};
+		static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(findArgs);
+
+		scriptNode->_86B4B0(0x27);
+		parameters[0xA8 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+
+		*outResult = 0;
+		//  TODO: remaining menu-builder slices (see comment above).
+	}
+
+	//  Proc @0x723C30: body unported (states 0..3+, medium handler).
+	//  Referenced by Handler_725920's PushToCallStack; defined as a
+	//  documented stub so the transition installs the exact pointer.
+	static void Handler_723C30(ScriptThread*)
+	{
+	}
+
+	//  State handler @0x725920 (objdump), paired with field_60 @723BB0:
+	//  state 0 sets state=1 and PushToCallStack(@723C30 stub); states
+	//  1/2 wait via PopFromStackAndSetCurrent(2) then PopFromCallstack;
+	//  default pops the callstack.
+	static void Handler_725920(ScriptThread* thread, void*)
+	{
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->GetCurrentStackElement()->m_Current = 1;
+			thread->PushToCallStack(&Handler_723C30, 0, node,
+			                        (void*)Scriptbaked::GetGlobalScriptByName("IntroMain"));
+			return;
+
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == 1)
+					return;
+			}
+			//  fallthrough to PopFromCallstack below
+
+		default:
+			thread->PopFromCallstack();
+			return;
+		}
+	}
+
+	//  Paired state handler for method 0x161 (@0x727210, objdump): runs
+	//  the menu builder; if it reports a result, installs
+	//  StoreMethodInformation(@723BB0, 0, @725920, CurrentScriptNode,
+	//  IntroMain) via the @48CE10 wrapper (a2=0); always ends with
+	//  DecreaseStateMessageCount.
+	static void State_727210(ScriptThread* thread, void*)
+	{
+		int outResult = 0;
+		MenuBuilder_723E70(thread, &outResult);
+
+		if (outResult != 0)
+		{
+			thread->StoreMethodInformation(&Handler_723BB0, 0, &Handler_725920,
+			                               ScriptThread::CurrentScriptNode,
+			                               Scriptbaked::GetGlobalScriptByName("IntroMain"));
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("IntroMain", "Node", false, true);
@@ -703,7 +798,8 @@ public:
 		inst->AddLocal(&Handler_7239B0, nullptr);
 
 		//  Method registrations whose thread+state handlers are both
-		//  ported (@727AD0): 0x285 via @7235F0/@723B50, @7239B0/@726410,
+		//  ported (@727AD0): 0x161 via @723BB0/@727210, 0x285 via
+		//  @7235F0/@723B50, @7239B0/@726410,
 		//  @723770/@723B80 and @723890/@727260; 0x451 via @7235F0/@723750,
 		//  @7239B0/@723B10, @723770/@723870 and @723890/@723990. The other 8 registrations
 		//  wait on their unported handlers (paired states @727210/
@@ -711,6 +807,7 @@ public:
 		//  remaining @723890 registration, and the VM-blocked thread
 		//  handlers @725980/@7273E0/@726440 with states @727290/@727930/
 		//  @726DA0/@723E40 - see blockers below).
+		inst->AddMethod(0x161, &Handler_723BB0, &State_727210);
 		inst->AddMethod(0x285, &Handler_7235F0, &State_723B50);
 		inst->AddMethod(0x285, &Handler_7239B0, &State_726410);
 		inst->AddMethod(0x285, &Handler_723770, &State_723B80);
