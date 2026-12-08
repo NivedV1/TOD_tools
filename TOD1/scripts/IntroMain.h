@@ -44,6 +44,110 @@ public:
 		thread->SetSleepUntil(-1);
 	}
 
+	//  Thread handler @0x7235F0 (ids 0x285/0x451), ported from observed
+	//  pseudocode + assembly (ev_31de8fac...). No VM-thunk calls. State 0
+	//  parks one frame on the scene/game frame counter selected by the
+	//  SceneTimeSynced flag (@A3DCE4=TotalFrames, @A3DCE0=NewFrameNumber,
+	//  thread+0x30=m_WaitForFrame); states 1/2 resolve the SCIIntro node
+	//  through the scene and store it in this node's parameter slot at
+	//  byte +0x60 (after the @86B4B0(0x15) rewind notification); state 3
+	//  triggers global script 0x282 on SCIIntro with this node as the
+	//  argument. Method registration still waits on the paired state
+	//  handlers (@723B50/@723750 are dispatch-table-only entries with no
+	//  Ghidra procedure), so only the AddLocal below is registered.
+	static void Handler_7235F0(ScriptThread* thread)
+	{
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* parameters = node->m_Parameters;
+
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->GetCurrentStackElement()->m_Current = 1;
+			thread->SetFrameWait((thread->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+			return;
+
+		case 5:
+		case 6:
+			if (thread->HasCallStackRef())
+			{
+				const int result6 = thread->PopFromStackAndSetCurrent(6);
+				if (result6 == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result6 == 1)
+					return;
+			}
+			break;
+
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result2 = thread->PopFromStackAndSetCurrent(2);
+				if (result2 == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result2 == 1)
+					return;
+			}
+
+			{
+				int findArgs[2] = {0, (int)"SCIIntro"};
+				static_cast<Node*>(node->GetScene())->FindNode_Impl(findArgs);
+
+				node->_86B4B0(0x15);
+				parameters[0x60 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+			}
+			//  fallthrough to case 3
+
+		case 3:
+			if (thread->HasCallStackRef())
+			{
+				const int result3 = thread->PopFromStackAndSetCurrent(3);
+				if (result3 == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result3 == 1)
+					return;
+			}
+
+			{
+				Node* sciIntro = (Node*)parameters[0x60 / sizeof(uint32_t)];
+				Node* thisNode = node;
+				sciIntro->TriggerGlobalScript(0x282, &thisNode);
+			}
+			//  fallthrough to case 4
+
+		case 4:
+			if (thread->HasCallStackRef())
+			{
+				const int result4 = thread->PopFromStackAndSetCurrent(4);
+				if (result4 == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result4 == 1)
+					return;
+			}
+			break;
+
+		default:
+			thread->PopFromCallstack();
+			return;
+		}
+
+		thread->GetCurrentStackElement()->m_Current = 5;
+		thread->SetSleepTime(-1.0f, false);
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("IntroMain", "Node", false, true);
@@ -206,9 +310,11 @@ public:
 		//    entries); they need REA function seeds or objdump disassembly
 		//    to port, unlike @0x7235F0 above.
 		
-		//  AddLocal(@723BB0, tTRUTH) from @0x727AD0; the other 20 locals
-		//  belong to unported handlers and are not registered yet.
+		//  AddLocal(@723BB0, tTRUTH) and AddLocal(@7235F0, nullptr) from
+		//  @0x727AD0; the other 19 locals belong to unported handlers and
+		//  are not registered yet.
 		inst->AddLocal(&Handler_723BB0, tTRUTH);
+		inst->AddLocal(&Handler_7235F0, nullptr);
 
 		inst->CalculateSize();
 
