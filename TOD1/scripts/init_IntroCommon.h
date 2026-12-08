@@ -83,7 +83,56 @@ public:
 	static void IntroCommonStep721E40(ScriptThread* thread, int* sceneSlot) { IntroCommonWalk(thread, sceneSlot, 0x13B); }
 	static void IntroCommonStep721EA0(ScriptThread* thread, int* sceneSlot) { IntroCommonWalk(thread, sceneSlot, 0x161); }
 	static void IntroCommonStep721F00(ScriptThread* thread, int* sceneSlot) { IntroCommonWalk(thread, sceneSlot, 0x1DA); }
-	static void IntroCommonParamInit721F60(ScriptThread*, int*) {}
+	//  @721F60 IntroCommon parameter init (objdump @721F60-7221C0,
+	//  observed): resets the scene time multiplier, measures the
+	//  screen size, and fills IntroCommon params[1..8] (width, height,
+	//  half-width, half-height, 0.05, truncated 5% products, and the
+	//  MainCtrl node), each preceded by its _86B4B0 notification on
+	//  the IntroCommon node. Bails out when the thread has gained a
+	//  callstack ref after measuring.
+	static void IntroCommonParamInit721F60(ScriptThread* thread, int* sceneSlot)
+	{
+		Node* scriptNode = ScriptThread::CurrentScriptNode;
+		Entity* sceneEntity = scriptNode->GetScene();
+		static_cast<Scene*>(sceneEntity)->SetTimeMultiplier(1.0f);
+
+		Node* scene = (Node*)(uintptr_t)*sceneSlot;
+		Vector3f screenSize = {};
+		scene->GetScreenSize(screenSize);
+
+		if (thread->HasCallStackRef())
+			return;
+
+		Node* introCommon = IntroCommonScriptNode;
+		float* icParams = (float*)introCommon->m_Parameters;
+
+		introCommon->_86B4B0(0);
+		icParams[1] = screenSize.x;
+
+		introCommon->_86B4B0(1);
+		icParams[2] = screenSize.y;
+
+		introCommon->_86B4B0(2);
+		icParams[3] = icParams[1] * 0.5f;
+
+		introCommon->_86B4B0(3);
+		icParams[4] = icParams[2] * 0.5f;
+
+		introCommon->_86B4B0(4);
+		icParams[5] = 0.05f;
+
+		introCommon->_86B4B0(5);
+		icParams[6] = (float)(int)(icParams[5] * icParams[1] * 0.5f);
+
+		introCommon->_86B4B0(6);
+		icParams[7] = (float)(int)(icParams[5] * icParams[2] * 0.5f);
+
+		int findArgs[2] = {0, (int)"MainCtrl"};
+		scene->FindNode_Impl(findArgs);
+
+		introCommon->_86B4B0(7);
+		introCommon->m_Parameters[8] = (uint32_t)findArgs[0];
+	}
 
 	//  Local proc @0x722320 (objdump @722320-7223F4, jump table
 	//  [72233E, 72235D, 72239A, 72239A, 7223CF, 7223CF]): case 0 runs the
