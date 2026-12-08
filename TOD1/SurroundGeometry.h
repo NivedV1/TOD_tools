@@ -81,6 +81,7 @@ public:
     static void         Register(); //  @8FC070
 
     static int          TotalCreated; // @A3E0E0
+    static int32_t*     _A3E0DC;    //  @A3E0DC //  shared surround-render list, see SurroundGeometry.cpp.
 
 private:
     static SurroundGeometry*    Create(AllocatorIndex); //  @8FCD40
