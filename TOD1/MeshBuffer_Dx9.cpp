@@ -1,6 +1,8 @@
 #include "MeshBuffer_Dx9.h"
 #include "GfxInternal_Dx9.h"
 
+#include <cstring>
+
 LPDIRECT3DVERTEXDECLARATION9 MeshBuffer_Dx9::StaticVertexDeclaration[4];
 bool MeshBuffer_Dx9::StaticVertexDeclarationCreated;
 
@@ -20,9 +22,84 @@ void MeshBuffer_Dx9::SetMeshDataAsCurrent() const
 #endif
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void MeshBuffer_Dx9::SWSkin()
 {
+    //  @462690: software skinning of the locked vertex buffer. The native code
+    //  expects the XYZ|NORMAL|TEX1 layout (FVF 0x112) and silently skips any
+    //  other format after logging an error.
+    if (m_VertexBuffer->m_FVF != (D3DFVF_TEX1 | D3DFVF_NORMAL | D3DFVF_XYZ))
+    {
+        //  The original error string lives in the part of the image that was
+        //  not recovered; keep the same behaviour (log and give up).
+        debug("MeshBuffer_Dx9::SWSkin: unexpected vertex format!\n");
+        return;
+    }
+
+#ifdef PLATFORM_LINUX
+    //  The skinning pass reads the bone matrix palette from the D3D9 renderer
+    //  (GfxInternal_Dx9::m_BoneMatrix). The OpenGL backend does not keep such a
+    //  palette and skinned mesh buffers are not drawn through it, so there is
+    //  nothing to skin here. The full pass is kept in the D3D9 build below.
+    return;
+#else
+    //  The original object stores two 128-entry palettes of 4x4 matrices
+    //  0x2000 bytes apart: the world-space bone matrices at object+0x5664 and
+    //  the normal-transform copies at object+0x7664 (see GfxInternal_Dx9::
+    //  SetBoneMatrix @44F640). In this port m_BoneMatrix is the first palette,
+    //  so the second one starts 128 entries further in.
+    const DirectX::XMMATRIX* const boneMatrices = g_GfxInternal_Dx9->m_BoneMatrix;
+
+    char* const vertexBuffer = m_VertexBuffer->LockAndGetBufferPtr(VertexBuffer::MODE_READONLY);
+    const int verticiesTotal = m_VertexBuffer->m_InitialVerticiesCapacity;
+
+    for (int v = 0; v < verticiesTotal; ++v)
+    {
+        const Skin& skin = field_44[v];
+        const int influencesTotal = field_48[v];
+
+        float skinnedPosition[3] = { 0.f, 0.f, 0.f };
+        float skinnedNormal[3] = { 0.f, 0.f, 0.f };
+
+        //  The native loop applies influence 0 unconditionally (even when the
+        //  influence count is zero) and then the remaining influences.
+        int influence = 0;
+        do
+        {
+            const int matrixIndex = skin.MatrixIndices[influence];
+            const float weight = skin.Weights[influence];
+            const float* const matrix = (const float*)&boneMatrices[matrixIndex];
+            const float* const normalMatrix = (const float*)&boneMatrices[matrixIndex + 128];
+
+            for (int component = 0; component < 3; ++component)
+            {
+                skinnedPosition[component] += weight *
+                    (skin.Position.x * matrix[component] +
+                     skin.Position.y * matrix[4 + component] +
+                     skin.Position.z * matrix[8 + component] +
+                     matrix[12 + component]);
+
+                skinnedNormal[component] += weight *
+                    (skin.Normal.x * normalMatrix[component] +
+                     skin.Normal.y * normalMatrix[4 + component] +
+                     skin.Normal.z * normalMatrix[8 + component] +
+                     normalMatrix[12 + component]);
+            }
+        } while (++influence < influencesTotal);
+
+        //  Output vertex: position (0x00), normal (0x0C), two texture
+        //  coordinates (0x18), 0x20 bytes total.
+        float* const vertex = (float*)(vertexBuffer + v * 0x20);
+        vertex[0] = skinnedPosition[0];
+        vertex[1] = skinnedPosition[1];
+        vertex[2] = skinnedPosition[2];
+        vertex[3] = skinnedNormal[0];
+        vertex[4] = skinnedNormal[1];
+        vertex[5] = skinnedNormal[2];
+        memcpy(vertex + 6, &skin.TexCoord, sizeof(Vector2f));
+    }
+
+    m_VertexBuffer->UnlockBuffer();
+#endif
 }
 
 char* MeshBuffer_Dx9::LockAndGetVertexBufferPtr(const int mode)

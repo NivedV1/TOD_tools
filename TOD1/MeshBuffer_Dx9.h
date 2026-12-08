@@ -7,37 +7,21 @@ class MeshBuffer_Dx9 : public MeshBuffer
 {
     friend class GfxInternal_Dx9;
 
+    //  @462690/@462F90: one entry per vertex, 0x60 bytes each.
     struct Skin
     {
-        int field_0;
-        int field_4;
-        int field_8;
-        int field_C;
-        int field_10;
-        int field_14;
-        int field_18;
-        int field_1C;
+        Vector3f    Position;       //  0x00
+        Vector3f    Normal;         //  0x0C
+        Vector2f    TexCoord;       //  0x18
+        int         MatrixIndices[8];   //  0x20 - bone matrix index per influence.
+        float       Weights[8];     //  0x40 - blend weight per influence.
 
-        int MatrixIndex;
-        int field_24;
-        int field_28;
-        int field_2C;
-        int field_30;
-        int field_34;
-        int field_38;
-        int field_3C;
-        int field_40;
-        int field_44;
-        int field_48;
-        int field_4C;
-        int field_50;
-        int field_54;
-        int field_58;
-        int field_5C;
+        ASSERT_CLASS_SIZE(Skin, 96);
     };
 
 protected:
-    std::map<Skin, unsigned short> field_44;
+    Skin*           field_44;   //  Per-vertex skinning data (was a SmartPtr array in the original).
+    short*          field_48;   //  Per-vertex bone influence count.
     int field_50;
     std::vector<int> field_54;
 
