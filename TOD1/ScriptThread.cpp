@@ -522,18 +522,27 @@ void ScriptThread::RunRestAndReset()
     if (m_CallStack.size() > 1)
         return;
 
+    //  Capture before clearing: the previous order dereferenced
+    //  m_ScriptNode->m_ScriptData after SetScriptData(nullptr, nullptr)
+    //  had already nulled it (segfault on first thread completion).
+    EntityScriptData* scriptData = m_ScriptNode->m_ScriptData;
+    Defragmentator* defragmentator = m_ScriptNode->m_Defragmentator;
+
     m_ScriptNode->SetScriptData(nullptr, nullptr);
+
+    if (!scriptData)
+        return;
 
     if (LatestScriptDataCacheIndex == 6)
     {
-        m_ScriptNode->m_Defragmentator->Deallocate(((char*)m_ScriptNode->m_ScriptData - (char*)m_ScriptNode->m_Defragmentator->m_AllocatedSpace) / 12);
+        defragmentator->Deallocate(((char*)scriptData - (char*)defragmentator->m_AllocatedSpace) / 12);
     }
     else
     {
-        m_ScriptNode->m_ScriptData->m_ScriptThread->Reset();
-        m_ScriptNode->m_ScriptData->m_ScriptThread->m_ScriptNode = nullptr;
-        ScriptDataCache[LatestScriptDataCacheIndex].m_ScriptData = m_ScriptNode->m_ScriptData;
-        ScriptDataCache[LatestScriptDataCacheIndex].m_Defragmentator = m_ScriptNode->m_Defragmentator;
+        scriptData->m_ScriptThread->Reset();
+        scriptData->m_ScriptThread->m_ScriptNode = nullptr;
+        ScriptDataCache[LatestScriptDataCacheIndex].m_ScriptData = scriptData;
+        ScriptDataCache[LatestScriptDataCacheIndex].m_Defragmentator = defragmentator;
         LatestScriptDataCacheIndex++;
     }
 }
