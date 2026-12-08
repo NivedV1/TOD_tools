@@ -51,45 +51,55 @@ void ParticleSystem::Render()
 {
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void ParticleSystem::SpawnWithEmitter()
 {
+    //  @8E6EF0 is a thunk (jmp @68B177, a SecuROM indirection) to the body at
+    //  @8E6EF5. The native takes the Scene singleton in EAX; the port reads the
+    //  same object through Scene::SceneInstance.
     Camera* camera = Scene::SceneInstance->m_ActiveCamera;
     if (!camera)
         return;
 
-    /*
-    *        0    1    2    3
-    *   0 - 1_1, 1_2, 1_3, 1_4
-    *   1 - 2_1, 2_2, 2_3, 2_4
-    *   2 - 3_1, 3_2, 3_3, 3_4
-    *   3 - 4_1, 4_2, 4_3, 4_4
-    */
-    DirectX::XMMATRIX mat;
+    DirectX::XMMATRIX worldMat;
+    GetWorldMatrix(worldMat);
 
-    if (m_Properties.m_Flags.UsesVirtualHud)
+    Vector4f spawnPosition;
+
+    if (!m_Properties.m_Flags.UsesVirtualHud)
     {
-        Vector4f screenCoords;
-        DirectX::XMMATRIX nodeMat;
+        //  Project the emitter position onto the virtual screen space expected
+        //  by ParticleSystemInfo::SpawnParticle. The native calls
+        //  GetViewportResolution four times and tan(pi/180 * 35) once.
+        const ScreenResolution& resolution = g_GfxInternal->GetViewportResolution();
+        const float screenWidth = (float)resolution.x;
+        const float screenHeight = (float)resolution.y;
 
-        GetWorldMatrix(nodeMat);
-        VirtualHud::VirtualHudInstance.LimitCoordsToScreen(screenCoords, *(Vector4f*)&XMMatrixComp(nodeMat, 3, 0));
+        const float ndcX = (XMMatrixComp(worldMat, 3, 0) / screenWidth) * 2.f - 1.f;
+        const float ndcY = 0.f - ((XMMatrixComp(worldMat, 3, 1) / screenHeight) * 2.f - 1.f);
+        const float aspectRatio = screenWidth / screenHeight;
+        const float tanHalfFov = tanf(0.017453292f * 35.f);
+        //  Native constant @9BF974 = 1/180.
+        const float screenScale = screenWidth * 0.0055555557f;
 
-        *(Vector4f*)&XMMatrixComp(mat, 3, 0) = screenCoords;
-        *(Vector4f*)&XMMatrixComp(mat, 2, 0) = *(Vector4f*)&XMMatrixComp(nodeMat, 3, 0);
+        spawnPosition.x = (tanHalfFov * ndcX) * screenScale;
+        spawnPosition.y = ((tanHalfFov / aspectRatio) * ndcY) * screenScale;
+        spawnPosition.z = screenScale;
+        spawnPosition.a = 0.f;
     }
     else
     {
-        const ScreenResolution screenResolution = g_GfxInternal->GetViewportResolution();
-        (void)screenResolution;
+        const Vector4f emitterPosition(
+            XMMatrixComp(worldMat, 3, 0),
+            XMMatrixComp(worldMat, 3, 1),
+            XMMatrixComp(worldMat, 3, 2),
+            XMMatrixComp(worldMat, 3, 3));
 
-        //  Avoid passing an uninitialised matrix to SpawnParticle.
-        mat = DirectX::XMMatrixIdentity();
+        VirtualHud::VirtualHudInstance.LimitCoordsToScreen(spawnPosition, emitterPosition);
     }
 
     Orientation orient;
     GetOrient(orient);
-    m_Properties.SpawnParticle(camera->m_NodePosition, *(Vector4f*)&XMMatrixComp(mat, 3, 0), orient);
+    m_Properties.SpawnParticle(camera->m_NodePosition, spawnPosition, orient);
 }
 
 const float ParticleSystem::GetEmitterFadeThreshold() const
@@ -285,9 +295,16 @@ void ParticleSystem::SpawnParticles(int* args)
 {
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void ParticleSystem::KillDefault(int* args)
 {
+    //  @8EB500: the script argument is unused; the native operates on `this`.
+    (void)args;
+
+    m_Properties.RemoveParticles(m_NodePosition, false);
+
+    //  The native then calls @8E6CF0 and @8E6D50 with (this, this, false).
+    //  Both entries are SecuROM-wrapped (indirect jumps into the encrypted
+    //  .securom section), so their bodies are not recoverable from the dump.
 }
 
 void ParticleSystem::KillAll(int* args)
@@ -508,7 +525,12 @@ void ParticleSystem::KillNewEffects(const float gameTime)
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  NOTE: @425470 is a SecuROM trampoline (it jumps through the IAT to a
+//  protection stub), so the native body is not statically recoverable. The
+//  only other static copy is equally obfuscated, and the fields that are
+//  packed bitfields (BirthRateVariation, TumbleSpeed, EmitterRadius,
+//  EmitterLength) are written through protection-decoded constants. Keep the
+//  conservative reconstruction below instead of inventing encoded defaults.
 ParticleSystemInfo::ParticleSystemInfo()
 {
     MESSAGE_CLASS_CREATED(ParticleSystemInfo);
@@ -519,7 +541,6 @@ ParticleSystemInfo::ParticleSystemInfo()
     field_5E = 0;
     m_GlobalWindFactor = 0;
     m_FadeOutTime = 0;
-    //  m_BirthRateVariation =  //  TODO: encode value from float to char.
     m_Opacity = -1;
     m_FadeInTime = 0;
     m_BirthDistance = 0;
@@ -535,11 +556,9 @@ ParticleSystemInfo::ParticleSystemInfo()
     m_DirScaleZ = -1;
     m_Turbulence = 0;
     m_InheritEmitterSpeed = 0;
-    //m_TumbleSpeed =   //  TODO: encode value from float to char.
     m_EmitterDelay = 0;
     m_TumbleAmp = 0;
     m_EmitterFadeThreshold = 31;
-    //m_EmitterRadius =     //  TODO: encode value from float to char.
     m_Color = -1;
     m_PriorityLayer = 0;
     m_ParticlesArray = nullptr;
@@ -601,6 +620,46 @@ void ParticleSystemInfo::RemoveParticle(ParticleA* particleRef)
         particleRef->m_Previous->m_Next = particleRef->m_Next;
 
     delete particleRef;
+}
+
+void ParticleSystemInfo::RemoveParticles(NodePosition* position, const bool stopOnly)
+{
+    //  @424F60: walk the particle list, unlink and delete every particle whose
+    //  NodePosition matches (or all when position is null). When stopOnly is
+    //  set, live particles are kept and their birth distance fade is restarted
+    //  instead (field_60 bit 0x10000 set and bit 0x20000 clear).
+    Particle* particle = m_ParticlesArray;
+
+    while (particle)
+    {
+        Particle* nextParticle = particle->m_Next;
+
+        if (!position || particle->m_PositionMethods == position)
+        {
+            if (!stopOnly || (particle->field_60 & 0x10000) == 0 || (particle->field_60 & 0x20000) != 0)
+            {
+                if (particle == m_Particles)
+                    m_Particles = nullptr;
+
+                if (particle == m_ParticlesArray)
+                    m_ParticlesArray = particle->m_Next;
+
+                if (particle->m_Next)
+                    particle->m_Next->m_Previous = particle->m_Previous;
+
+                if (particle->m_Previous)
+                    particle->m_Previous->m_Next = particle->m_Next;
+
+                delete particle;
+            }
+            else
+            {
+                particle->m_BirthDistFade = (float)particle->m_EmitterDelay + 0.00001f;
+            }
+        }
+
+        particle = nextParticle;
+    }
 }
 
 void ParticleSystemInfo::SpawnParticle(NodePosition* nodePosVtbl, const Vector4f& screenPosition, const Orientation& particleOrient)

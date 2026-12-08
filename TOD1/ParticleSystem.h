@@ -117,6 +117,7 @@ struct ParticleSystemInfo
     ParticleA*      CreateNewParticle();    //  @425620
     void            KillAll();  //  @425050
     void            RemoveParticle(ParticleA* particleRef); //  @425000
+    void            RemoveParticles(NodePosition* position, const bool stopOnly);   //  @424F60
     void            SpawnParticle(NodePosition* nodePosVtbl, const Vector4f& screenPosition, const Orientation& particleOrient);    //  @42C750
 };
 
