@@ -1,14 +1,86 @@
 class init_IntroCommon : public Scriptbaked
 {
 public:
+	//  Entry handler @0x721D70 (field_60 + method 173 thread handler),
+	//  ported from observed pseudocode (FUN_00721d70, unpacked EXE).
+	//  Same prologue shape as IntroMain @723BB0 without the stack-size
+	//  decrement on the default path. This is the handler the
+	//  Scene::Start broadcast (command "start", id 173) dispatches to:
+	//  without this registration no script thread is ever created for
+	//  the intro flow (verified by gdb trace: broadcast fired with
+	//  startCommandId=173 but _48A1B0/Handler_723BB0 never hit).
+	static void Handler_721D70(ScriptThread* thread)
+	{
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			break;
+
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+
+		default:
+			thread->PopFromCallstack();
+			return;
+		}
+
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Local procs @0x722320/@0x7221D0 (AddLocal registrations): medium
+	//  state handlers (objdump heads @7221D0 show GetScene byte writes
+	//  and @721DE0/@721E40 subcalls). Bodies unported yet - defined as
+	//  documented stubs so the ctor registers the exact pointers.
+	static void Handler_722320(ScriptThread*)
+	{
+	}
+
+	static void Handler_7221D0(ScriptThread*)
+	{
+	}
+
+	//  Paired state handler for method 173 (@0x722410, objdump):
+	//  StoreMethodInformation(@721D70, 0, @722320, CurrentScriptNode,
+	//  init_IntroCommon script via [A3B8E0], resolved here by name),
+	//  then DecreaseStateMessageCount.
+	static void State_722410(ScriptThread* thread, void*)
+	{
+		thread->StoreMethodInformation(&Handler_721D70, 0, &Handler_722320,
+		                               ScriptThread::CurrentScriptNode,
+		                               Scriptbaked::GetGlobalScriptByName("init_IntroCommon"));
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("init_IntroCommon", "Node", false, true);
-		
-		//	TODO: unported 1 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).
-		
+
+		//  *(inst+0x60) = @721D70, first registration in the ctor
+		//  (@722440, objdump observed).
+		inst->SetField60(&Handler_721D70);
+
+		inst->AddMethod(173, &Handler_721D70, &State_722410);
+		inst->AddLocal(&Handler_721D70, nullptr);
+		inst->AddLocal(&Handler_722320, nullptr);
+		inst->AddLocal(&Handler_7221D0, nullptr);
+
 		inst->CalculateSize();
-		
+
 		return inst;
 	};
 };
