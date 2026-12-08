@@ -3,7 +3,7 @@ class generic_object_effect : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("generic_object_effect", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("generic_object_effect", "Node", false, true);
 		
 		inst->AddMember(0x11f1, nullptr, 0);
 		inst->AddMember(0x11f2, (char*)"false", 0);

@@ -3,7 +3,7 @@ class character_action_ctrl_monitor : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("character_action_ctrl_monitor", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("character_action_ctrl_monitor", "Node", false, true);
 		
 		inst->AddMember(0x16a7, nullptr, 0);
 		inst->AddMember(0x16a8, nullptr, 0);

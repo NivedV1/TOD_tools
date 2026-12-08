@@ -3,7 +3,7 @@ class cutscene_default_weapon : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("cutscene_default_weapon", "Model", false, false);
+		Scriptbaked* inst = new Scriptbaked("cutscene_default_weapon", "Model", false, true);
 		
 		inst->AddMember(0x10f2, nullptr, 0);
 		inst->AddMember(0x36e, nullptr, 0);

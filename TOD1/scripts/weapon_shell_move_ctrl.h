@@ -3,7 +3,7 @@ class weapon_shell_move_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("weapon_shell_move_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("weapon_shell_move_ctrl", "Node", false, true);
 		
 		//	TODO: add members and methods to weapon_shell_move_ctrl.
 		

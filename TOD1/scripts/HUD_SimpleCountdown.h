@@ -3,7 +3,7 @@ class HUD_SimpleCountdown : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("HUD_SimpleCountdown", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_SimpleCountdown", "Node", false, true);
 		
 		inst->AddMember(0xe55, nullptr, 0);
 		inst->AddMember(0xe56, nullptr, 0);

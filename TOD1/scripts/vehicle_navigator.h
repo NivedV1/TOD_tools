@@ -3,7 +3,7 @@ class vehicle_navigator : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("vehicle_navigator", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("vehicle_navigator", "Node", false, true);
 		
 		//	TODO: add members and methods to vehicle_navigator.
 		

@@ -3,7 +3,7 @@ class light_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("light_ctrl", "Light", false, false);
+		Scriptbaked* inst = new Scriptbaked("light_ctrl", "Light", false, true);
 		
 		inst->AddMember(0x11ae, (char*)"0.500000", 0);
 		inst->AddMember(0x11af, (char*)"1.000000", 0);

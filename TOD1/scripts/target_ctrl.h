@@ -3,7 +3,7 @@ class target_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("target_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("target_ctrl", "Node", false, true);
 		
 		//	TODO: add members and methods to target_ctrl.
 		

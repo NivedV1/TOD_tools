@@ -3,7 +3,7 @@ class camera_move_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("camera_move_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("camera_move_ctrl", "Node", false, true);
 		
 		inst->AddMember(0xbe9, nullptr, 0);
 		inst->AddMember(0x949, nullptr, 0);

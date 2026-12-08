@@ -3,7 +3,7 @@ class HUD_countdown : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("HUD_countdown", "TextBox", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_countdown", "TextBox", false, true);
 		
 		inst->AddMember(0x108d, nullptr, 0);
 		//	TODO: unported 6 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).

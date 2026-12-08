@@ -3,7 +3,7 @@ class barrel_respawn_manager : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("barrel_respawn_manager", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("barrel_respawn_manager", "Node", false, true);
 		
 		inst->AddMember(0x132d, nullptr, 0);
 		inst->AddMember(0x132e, nullptr, 0);

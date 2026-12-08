@@ -3,7 +3,7 @@ class character_physic_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("character_physic_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("character_physic_ctrl", "Node", false, true);
 		
 		inst->AddMember(0xd51, nullptr, 0);
 		inst->AddMember(0x1549, nullptr, 0);

@@ -3,7 +3,7 @@ class character_Inside_vehicle_Move_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("character_Inside_vehicle_Move_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("character_Inside_vehicle_Move_ctrl", "Node", false, true);
 		
 		inst->AddMember(0x151e, (char*)"4", 0);
 		inst->AddMember(0x151f, (char*)"-1", 0);

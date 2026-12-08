@@ -3,7 +3,7 @@ class master_control_Probe_updater : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("master_control_Probe_updater", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_control_Probe_updater", "Node", false, true);
 		
 		inst->AddMember(0xcc5, nullptr, 0);
 		inst->AddMember(0xcc6, nullptr, 0);

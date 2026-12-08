@@ -3,7 +3,7 @@ class HUD_health_trigger_watch : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("HUD_health_trigger_watch", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_health_trigger_watch", "Node", false, true);
 		
 		inst->AddMember(0x7ea, (char*)"true", 0);
 		inst->AddMember(0x1061, nullptr, 0);

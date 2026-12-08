@@ -3,7 +3,7 @@ class default_global_light : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("default_global_light", "Light", false, false);
+		Scriptbaked* inst = new Scriptbaked("default_global_light", "Light", false, true);
 		
 		inst->AddMember(0x1350, nullptr, 0);
 		inst->AddMember(0x1351, nullptr, 0);

@@ -3,7 +3,7 @@ class HUD_combo_reaction_sign : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("HUD_combo_reaction_sign", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_combo_reaction_sign", "Node", false, true);
 		
 		inst->AddMember(0x7ea, (char*)"true", 0);
 		inst->AddMember(0x10a7, nullptr, 0);

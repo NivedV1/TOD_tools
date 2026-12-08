@@ -3,7 +3,7 @@ class Trigger_Condition_Base_Type : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("Trigger_Condition_Base_Type", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Trigger_Condition_Base_Type", "Node", false, true);
 		
 		//	TODO: add members and methods to Trigger_Condition_Base_Type.
 		

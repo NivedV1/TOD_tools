@@ -3,7 +3,7 @@ class character_powerup_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("character_powerup_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("character_powerup_ctrl", "Node", false, true);
 		
 		inst->AddMember(0x15dc, nullptr, 0);
 		inst->AddMember(0x15dd, nullptr, 0);

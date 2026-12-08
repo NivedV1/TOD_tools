@@ -3,7 +3,7 @@ class HUD_intermission : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("HUD_intermission", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_intermission", "Node", false, true);
 		
 		inst->AddMember(0xf6d, nullptr, 0);
 		inst->AddMember(0xf6e, nullptr, 0);

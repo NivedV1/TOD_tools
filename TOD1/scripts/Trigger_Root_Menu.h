@@ -3,7 +3,7 @@ class Trigger_Root_Menu : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("Trigger_Root_Menu", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Trigger_Root_Menu", "Node", false, true);
 		
 		//	TODO: add members and methods to Trigger_Root_Menu.
 		

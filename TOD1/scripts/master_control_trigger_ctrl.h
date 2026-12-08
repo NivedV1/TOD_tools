@@ -3,7 +3,7 @@ class master_control_trigger_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("master_control_trigger_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_control_trigger_ctrl", "Node", false, true);
 		
 		inst->AddMember(0xbc5, nullptr, 0);
 		inst->AddMember(0xbc6, nullptr, 0);

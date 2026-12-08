@@ -3,7 +3,7 @@ class IntroInputCtrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("IntroInputCtrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("IntroInputCtrl", "Node", false, true);
 		
 		inst->AddMember(0x945, nullptr, 0);
 		inst->AddMember(0xc55, nullptr, 0);

@@ -3,7 +3,7 @@ class camera_sound_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("camera_sound_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("camera_sound_ctrl", "Node", false, true);
 		
 		inst->AddMember(0x674, (char*)"false", 0);
 		inst->AddMember(0x16da, nullptr, 0);

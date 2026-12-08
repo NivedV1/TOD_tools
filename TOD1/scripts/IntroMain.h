@@ -46,7 +46,7 @@ public:
 
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("IntroMain", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("IntroMain", "Node", false, true);
 
 		//  *(inst+0x60) = FUN_00723BB0, first registration in @0x727AD0.
 		inst->SetField60(&Handler_723BB0);
@@ -186,6 +186,25 @@ public:
 		//    offsets +0x3C/+0x40/+8/+0x34 directly (REA observed; e.g.
 		//    *(param_1+0x3C) in @0x7273E0/@0x726440): same access blocker as
 		//    the entry handler.
+		//  - @0x7235F0 (thread handler for ids 0x285/0x451; REA batch
+		//    decompile ev_d86575ce..., observed): 7-state switch on
+		//    *(thread+0x40)+8 with NO VM-thunk calls - only
+		//    PopFromStackAndSetCurrent @48E8F0(n) per state,
+		//    PopFromCallstack @48E470 on the -1 path, and in states 1/2:
+		//    GetScene @88C570, FindNode_Impl @88EB60("SCIIntro"), member
+		//    space @86B4B0(0x15) and *(node+0x18)+0x60 write (decompiler
+		//    shows unaff_EBX - ambiguous register, needs assembly check);
+		//    state 3: TriggerGlobalScript @86A340(0x282, &element);
+		//    fallthrough epilogue: state=5, SetSleepTime @48F2E0(-1.0f, 0).
+		//    State 0 writes *(thread+0x30) = DAT_00a3dce0/dce4 + 1 selected
+		//    by flags bit 0x10000000 - those globals have no repo symbol
+		//    yet, and +0x30 needs a port-side accessor, so registration of
+		//    0x285/0x451 via this handler waits on those two mappings.
+		//  - @0x723770/@0x723890/@0x7239B0 and paired states @0x723B10/
+		//    @0x723B30/@0x723B50/@0x723B80 (REA resolve_containing_procedure,
+		//    observed): not in any Ghidra procedure (dispatch-table-only
+		//    entries); they need REA function seeds or objdump disassembly
+		//    to port, unlike @0x7235F0 above.
 		
 		//  AddLocal(@723BB0, tTRUTH) from @0x727AD0; the other 20 locals
 		//  belong to unported handlers and are not registered yet.

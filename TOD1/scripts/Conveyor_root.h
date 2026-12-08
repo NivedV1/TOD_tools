@@ -3,7 +3,7 @@ class Conveyor_root : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("Conveyor_root", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Conveyor_root", "Node", false, true);
 		
 		inst->AddMember(0x373, (char*)"23", 0);
 		inst->AddMember(0x12c1, (char*)"2.000000", 0);

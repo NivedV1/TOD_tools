@@ -40,7 +40,7 @@ public:
 
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("Introcutscene_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Introcutscene_ctrl", "Node", false, true);
 
 		//  *(inst+0x60) = FUN_00722900, first registration in @0x723040.
 		inst->SetField60(&Handler_722900);

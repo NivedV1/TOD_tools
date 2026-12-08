@@ -3,7 +3,7 @@ class HUD_text_enlarger : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("HUD_text_enlarger", "TextBox", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_text_enlarger", "TextBox", false, true);
 		
 		//	TODO: unported 3 method handler(s) and 9 local(s) and field_60 handler (binary-only function addresses).
 		

@@ -3,7 +3,7 @@ class Trigger_Activate_Countdown : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("Trigger_Activate_Countdown", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Trigger_Activate_Countdown", "Node", false, true);
 		
 		//	TODO: add members and methods to Trigger_Activate_Countdown.
 		

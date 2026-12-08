@@ -3,7 +3,7 @@ class Combo_Score_Field_Ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("Combo_Score_Field_Ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Combo_Score_Field_Ctrl", "Node", false, true);
 		
 		inst->AddMember(0x14c9, nullptr, 0);
 		inst->AddMember(0x14ca, nullptr, 0);

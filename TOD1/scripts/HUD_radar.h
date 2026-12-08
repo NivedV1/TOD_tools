@@ -3,7 +3,7 @@ class HUD_radar : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("HUD_radar", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_radar", "Node", false, true);
 		
 		inst->AddMember(0xecd, nullptr, 0);
 		inst->AddMember(0xece, nullptr, 0);

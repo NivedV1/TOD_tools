@@ -3,7 +3,7 @@ class cutscene_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("cutscene_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("cutscene_ctrl", "Node", false, true);
 		
 		inst->AddMember(0xe2f, (char*)"false", 0);
 		inst->AddMember(0xe30, nullptr, 0);
