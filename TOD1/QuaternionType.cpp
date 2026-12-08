@@ -300,7 +300,6 @@ void QuaternionType::ParseOperationString(const char* const operation, int* outo
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void QuaternionType::PerformOperation(int operationId, void* params) const
 {
     switch (operationId)
@@ -448,13 +447,45 @@ void QuaternionType::PerformOperation(int operationId, void* params) const
             *(Orientation*)params = BuiltinType::Orient;
         else
         {
-            // TODO: ...
+            const float a = firstvec->w * delim;
+            const float b = firstvec->x * delim;
+            const float c = firstvec->y * delim;
+            const float inv = 1.f / sqrtf(a * a + c * c);
+            const float angle = acosf(b) * -0.5f;
+            const float sinAngle = sinf(angle);
+            const float cosAngle = cosf(angle);
+            const float sinHalf = fabsf(sinAngle) >= std::numeric_limits<float>::epsilon() ? sinAngle : 0.f;
+            const float cosHalf = fabsf(cosAngle) >= std::numeric_limits<float>::epsilon() ? cosAngle : 0.f;
+
+            *(Orientation*)params = { c * inv * sinHalf, 0.f, -(a * inv) * sinHalf, cosHalf };
         }
     }
     break;
     case 16:
-        // TODO: ...
-        break;
+    {
+        Orientation* firstvec = (Orientation*)((float*)params + tQUATERNION->Size);
+        float delim = 1.f / sqrtf(firstvec->w * firstvec->w + firstvec->y * firstvec->y + firstvec->x * firstvec->x);
+
+        if (delim * firstvec->y >= 0.99999899f)
+            *(Orientation*)params = BuiltinType::Orient;
+        else if (delim * firstvec->y <= -0.99999899f)
+            *(Orientation*)params = { 0.f, -1.f, 0.f, 0.f }; //  NOTE: reference computes sin/cos of -PI/2 here; only the sine reaches the result.
+        else
+        {
+            const float a = firstvec->w * delim;
+            const float b = firstvec->x * delim;
+            const float c = firstvec->y * delim;
+            const float inv = 1.f / sqrtf(a * a + b * b);
+            const float angle = acosf(c) * -0.5f;
+            const float sinAngle = sinf(angle);
+            const float cosAngle = cosf(angle);
+            const float sinHalf = fabsf(sinAngle) >= std::numeric_limits<float>::epsilon() ? sinAngle : 0.f;
+            const float cosHalf = fabsf(cosAngle) >= std::numeric_limits<float>::epsilon() ? cosAngle : 0.f;
+
+            *(Orientation*)params = { -(b * inv) * sinHalf, a * inv * sinHalf, 0.f, cosHalf };
+        }
+    }
+    break;
     case 17:
         *(float*)params = *((float*)params + tNUMBER->Size + 3);
         break;
