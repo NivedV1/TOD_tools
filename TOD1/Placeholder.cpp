@@ -113,11 +113,43 @@ void PlaceHolder::RemoveSiblings()
     } while (sibling);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void PlaceHolder::SetCollisionPivotFromModelRes()
 {
-    if (m_Flags.CollisionPivot < 0 || !m_ModelRes.m_AssetPtr || (size_t)m_Flags.CollisionPivot > ((ModelAsset*)m_ModelRes.m_AssetPtr)->m_PivotsList.size() || !m_PlaceholderCollisionPivot)
+    //  @67FB80: when the configured pivot index is valid, copy that pivot's
+    //  transform onto the placeholder collision pivot node: the translation row
+    //  becomes its position and the matrix is converted to a quaternion
+    //  (@46BB10) for its orientation.
+    if (m_Flags.CollisionPivot < 0 || !m_ModelRes.m_AssetPtr || (size_t)m_Flags.CollisionPivot >= ((ModelAsset*)m_ModelRes.m_AssetPtr)->m_PivotsList.size())
         return;
+
+    DirectX::XMMATRIX pivotMatrix;
+    ((ModelAsset*)m_ModelRes.m_AssetPtr)->GetPivotMatrix(pivotMatrix, m_Flags.CollisionPivot);
+
+    if (!m_PlaceholderCollisionPivot)
+        return;
+
+    //  NOTE: native fetches the same pivot matrix a second time here; the getter
+    //  has no side effects, so the first result is reused.
+    Vector4f pivotPosition;
+    DirectX::XMStoreFloat4((DirectX::XMFLOAT4*)&pivotPosition, pivotMatrix.r[3]);
+    m_PlaceholderCollisionPivot->SetPos(pivotPosition);
+
+    //  @46BB10: trace-based matrix-to-quaternion conversion. The pivot matrix is
+    //  (identity + transposed rotation) * 0.5, so its trace is always positive
+    //  and only this branch is reachable. Components are built in x, y, z, w
+    //  order, matching the native quaternion layout.
+    const float m00 = XMMatrixComp(pivotMatrix, 0, 0);
+    const float m11 = XMMatrixComp(pivotMatrix, 1, 1);
+    const float m22 = XMMatrixComp(pivotMatrix, 2, 2);
+    const float s = sqrtf(m00 + m11 + m22 + 1.f);
+    const float invS = 0.5f / s;
+
+    const DirectX::XMVECTOR orientation = DirectX::XMVectorSet(
+        (XMMatrixComp(pivotMatrix, 2, 1) - XMMatrixComp(pivotMatrix, 1, 2)) * invS,
+        (XMMatrixComp(pivotMatrix, 0, 2) - XMMatrixComp(pivotMatrix, 2, 0)) * invS,
+        (XMMatrixComp(pivotMatrix, 1, 0) - XMMatrixComp(pivotMatrix, 0, 1)) * invS,
+        0.5f * s);
+    m_PlaceholderCollisionPivot->SetOrient(*(Orientation*)&orientation);
 }
 
 PlaceHolder* PlaceHolder::Create(AllocatorIndex)
