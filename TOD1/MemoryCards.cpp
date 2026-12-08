@@ -298,6 +298,16 @@ void MemoryCards::UnPrepareCardForSavegames(int* args)
     *args = UnPrepareCardForSavegames_Impl(args[1]);
 }
 
+//  @927060 is SecuROM-wrapped: the entry jumps through the import slot
+//  @12AEB94 into the encrypted .securom stub section, so the protected block
+//  is not present in the static dump. Only the continuation
+//  (@927081-@9271E4) is readable: it builds the "savegames" String, fills a
+//  String vector through @929050, deletes every listed file with
+//  MemoryCard::DeleteSavePointFile (@928D00) and removes the folder
+//  (@928BD0 after MemoryCard::IsSaveDirPresent @928E40). @929050 and @928BD0
+//  are SecuROM thunks as well and the protected prologue hides the card
+//  checks, so the file selection and preconditions cannot be reconstructed
+//  reliably; the stub is kept rather than guessing at a destructive wipe.
 #pragma message(TODO_IMPLEMENTATION)
 bool MemoryCards::UnPrepareCardForSavegames_Impl(unsigned int memcardind)
 {
