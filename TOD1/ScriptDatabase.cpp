@@ -17,6 +17,8 @@
 #include "Sprite.h" // Sprite::SetSpriteSize for IntroMain MenuBuilder_723E70
 #include "TextBox.h" // TextBox::SetText for IntroMain MenuBuilder_723E70
 #include "IntegerType.h" // complete IntegerType for IntroMain AddLocal(tINTEGER)
+#include "StringType.h" // complete StringType for IntroMain AddLocal(tSTRING)
+#include "NumberType.h" // complete NumberType for IntroMain AddLocal(tNUMBER)
 
 //  NOTE: actual source path "/data_baked/tnt/production/_c++_/scriptresource.cpp".
 std::vector<GlobalProperty>  GlobalPropertiesList;
