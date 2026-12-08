@@ -24,10 +24,24 @@ bool DieselPower::CheckDllVersion()
     return VersionNumberMajor == VersionNumberRequiredMajor ? VersionNumberMinor == VersionNumberRequiredMinor : false;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+// NOTE: The reference image contains no DieselPower constructor to restore:
+// the class is only used as the static type of the object created by the
+// factory in DieselPowerImplementation.dll (see CallFactory), so the exe never
+// instantiates it and the constructor was dropped by the linker. Initialise
+// the placeholder fields to a defined empty state.
 DieselPower::DieselPower()
 {
     MESSAGE_CLASS_CREATED(DieselPower);
+
+    field_4 = 0;
+    field_8 = 0;
+    field_C = 0;
+    field_10 = 0;
+    field_14 = 0;
+    field_18 = 0;
+    field_1C = 0;
+    field_20 = 0;
+    field_24 = 0;
 }
 
 DieselPower::~DieselPower()
