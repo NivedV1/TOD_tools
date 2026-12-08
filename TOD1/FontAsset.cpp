@@ -8,6 +8,26 @@
 
 namespace
 {
+    // Reads one self-relative pointer from a compiled asset record. Compiled
+    // data stores offsets relative to the pointer field itself, so the target
+    // is fieldOffset + value (CompiledAssetInfo::OffsetToPtr adds the field
+    // address in the same way). Returns -1 for a null pointer.
+    int64_t RelativeTarget(const uint8_t* base, const size_t fieldOffset)
+    {
+        int32_t relative = 0;
+        std::memcpy(&relative, base + fieldOffset, sizeof(relative));
+        if (relative == 0 || relative == INT32_MIN)
+            return -1;
+        return static_cast<int64_t>(fieldOffset) + relative;
+    }
+
+    // @85B560 walks the compiled Font record: after the FontAsset header and
+    // resource path it resolves the two embedded pointers at +0x20 (field_20)
+    // and +0x24 (m_Font). m_Font points at the serialized Font object, which is
+    // immediately followed by its GfxTexture, the Glyph array and a 20-byte
+    // tail (restools/AssetBlockReader.h: Font=0x64, GfxTexture=0x2c,
+    // Glyph=0x20; the tail holds the small objects referenced from the Font).
+    // The glyph count is read back from the Font record at +0x44.
     size_t FontRecordEnd(const FontAsset* asset)
     {
         const auto* base = reinterpret_cast<const uint8_t*>(asset);
@@ -20,24 +40,18 @@ namespace
             end = std::max(end, static_cast<size_t>(pathAddress - baseAddress) +
                                      strnlen(path, kMaxAssetRecordOffset) + 1);
 
-        int32_t relative = 0;
-        std::memcpy(&relative, base + 0x24, sizeof(relative));
-        if (relative != 0 && relative != INT32_MIN)
+        const int64_t fontTarget = RelativeTarget(base, 0x24);
+        if (fontTarget >= static_cast<int64_t>(sizeof(FontAsset)) &&
+            fontTarget + 0x48 <= static_cast<int64_t>(kMaxAssetRecordOffset))
         {
-            const int64_t target = 0x24ll + relative;
-            if (target >= 0 && target + 0x48 <= kMaxAssetRecordOffset)
-            {
-                uint32_t glyphCount = 0;
-                std::memcpy(&glyphCount, base + target + 0x44, sizeof(glyphCount));
-                if (glyphCount <= 0x1000)
-                {
-                    // Source-derived AssetBlockReader layout: Font=0x64,
-                    // GfxTexture=0x2c, Glyph=0x20, plus a 20-byte tail.
-                    const size_t fontEnd = static_cast<size_t>(target) + 0x64 + 0x2c +
-                                           static_cast<size_t>(glyphCount) * 0x20 + 20;
-                    end = std::max(end, fontEnd);
-                }
-            }
+            // Fixed part of the Font block: Font object, GfxTexture and tail.
+            const size_t fontFixedEnd = static_cast<size_t>(fontTarget) + 0x64 + 0x2c + 20;
+            end = std::max(end, fontFixedEnd);
+
+            uint32_t glyphCount = 0;
+            std::memcpy(&glyphCount, base + static_cast<size_t>(fontTarget) + 0x44, sizeof(glyphCount));
+            if (glyphCount <= 0x1000)
+                end = std::max(end, fontFixedEnd + static_cast<size_t>(glyphCount) * 0x20);
         }
         return end;
     }
@@ -59,22 +73,28 @@ AssetInstance* FontAsset::GetInstancePtr() const
     return Instance;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void FontAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtrk)
+void FontAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)
 {
 #ifdef PLATFORM_LINUX
-    if (assetInfoPtrk->AssetType == CompiledAssetInfo::tAssetType::ZERO)
+    // @85B560 parses the Font metadata through CompiledAssetInfo and
+    // materialises Font/Texture objects. The helper it uses for that
+    // (@41E620) is a SecuROM-wrapped import and the texture creation path is
+    // Direct3D-only, so the Linux port reproduces the observable part: the
+    // aligned extent of the serialized record, which lets AssetManager find
+    // the next asset. Asset::Instantiate has already resolved m_ResourcePath;
+    // m_Font/field_20 stay record-relative until a font loader is added.
+    if (assetInfoPtr && assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::ZERO)
     {
         const size_t extent = FontRecordEnd(this);
         const unsigned int alignment = AssetInstance::AssetAlignment[0]
                                            ? AssetInstance::AssetAlignment[0]
                                            : 16;
         const size_t alignedExtent = (extent + alignment - 1) & ~(alignment - 1);
-        assetInfoPtrk->InstanceDataSize = std::max(assetInfoPtrk->InstanceDataSize,
-                                                   static_cast<int>(alignedExtent));
+        assetInfoPtr->InstanceDataSize = std::max(assetInfoPtr->InstanceDataSize,
+                                                  static_cast<int>(alignedExtent));
     }
 #else
-    (void)assetInfoPtrk;
+    (void)assetInfoPtr;
 #endif
 }
 
