@@ -1061,11 +1061,130 @@ public:
 		*outResult = 1;
 	}
 
-	//  Proc @0x723C30: body unported (states 0..3+, medium handler).
-	//  Referenced by Handler_725920's PushToCallStack; defined as a
-	//  documented stub so the transition installs the exact pointer.
-	static void Handler_723C30(ScriptThread*)
+	//  Proc @0x723C30, ported from objdump (@723C30-723E34, observed):
+	//  country-code matching loop over the params +0x50 language list.
+	//  Case 0 adjusts the stack by 2, zeroes slot 1 and the +0xAC
+	//  counter, then per entry: reads the current country code
+	//  (@42E500), stores it into the entry's code field (String assign
+	//  via the @5145F0-family vcall - observable effect only), and when
+	//  the assigned string is non-empty records the entry index into
+	//  params +0x5C and sets slot 1. After the loop, if no entry
+	//  matched, defaults the country code to "uk" (@42E530 @9B3C14),
+	//  then transitions to (@723C30, @7235F0) via @48CDF0 and waits on
+	//  Pop(3). Other states pop the callstack (stack size -2). List
+	//  entry reads/writes go through list(s_language) ops 10/11 (repo
+	//  by-value model; native holds entry pointers).
+	static void Handler_723C30(ScriptThread* thread)
 	{
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* parameters = node->m_Parameters;
+		auto slotGet = [&](const int i) -> int
+		{
+			int* slot = thread->GetStackSlotContents((unsigned int)thread->GetCurrentStackElement()->m_LocalOffset + (unsigned int)i);
+			return slot ? *slot : 0;
+		};
+		auto slotSet = [&](const int i, const int value)
+		{
+			int* slot = thread->GetStackSlotContents((unsigned int)thread->GetCurrentStackElement()->m_LocalOffset + (unsigned int)i);
+			if (slot)
+				*slot = value;
+		};
+		auto popDefault = [&]()
+		{
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+
+		const int state = (int)thread->GetCurrentStackElement()->m_Current;
+		if (state == 3)
+		{
+			if (!thread->HasCallStackRef())
+			{
+				popDefault();
+				return;
+			}
+			const int r3 = thread->PopFromStackAndSetCurrent(3);
+			if (r3 == 1)
+				return;
+			popDefault();
+			return;
+		}
+		if (state != 0)
+		{
+			popDefault();
+			return;
+		}
+
+		thread->AdjustStackSize(2);
+		slotSet(1, 0);
+
+		DataType* langListType = DataType::LoadScript("list(s_language)");
+		const unsigned int entryDwords = 5;
+
+		node->_86B4B0(0x28);
+		parameters[0xAC / sizeof(uint32_t)] = 0;
+		node->_86B4B0(0x11);
+
+		auto listCount = [&]() -> int
+		{
+			void* listValue = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
+			int count = 0;
+			int* sizeParams[2] = {&count, (int*)&listValue};
+			langListType->PerformOperation(5, sizeParams);
+			return count;
+		};
+
+		int32_t counter = 0;
+		while (counter < listCount())
+		{
+			const char* countryCode = Script::GetCurrentCountryCode();
+
+			node->_86B4B0(0x11);
+
+			void* listValue = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
+			uint32_t entryWords[5] = {};
+			unsigned int idx = (unsigned int)counter;
+			int* indexParams[3] = {(int*)entryWords, (int*)&idx, (int*)&listValue};
+			langListType->PerformOperation(10, indexParams);
+
+			entryWords[4] = (uint32_t)(uintptr_t)countryCode;
+
+			if (entryWords[4] != 0)
+			{
+				node->_86B4B0(0x11);
+				node->_86B4B0(0x14);
+				parameters[0x5C / sizeof(uint32_t)] = entryWords[1];
+				slotSet(1, 1);
+			}
+
+			{
+				void* listValue2 = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
+				uint32_t* assignParams[3] = {entryWords, (uint32_t*)&idx, (uint32_t*)&listValue2};
+				langListType->PerformOperation(11, assignParams);
+			}
+
+			node->_86B4B0(0x28);
+			++counter;
+			parameters[0xAC / sizeof(uint32_t)] = (uint32_t)counter;
+			node->_86B4B0(0x11);
+		}
+
+		if (slotGet(1) == 0)
+			Script::SetCountryCode("uk");
+
+		thread->StoreMethodInformation(&Handler_723C30, -1, &Handler_7235F0, node,
+		                               Scriptbaked::GetGlobalScriptByName("IntroMain"));
+
+		if (!thread->HasCallStackRef())
+		{
+			popDefault();
+			return;
+		}
+		const int r3 = thread->PopFromStackAndSetCurrent(3);
+		if (r3 == 1)
+			return;
+		popDefault();
 	}
 
 	//  State handler @0x725920 (objdump), paired with field_60 @723BB0:
