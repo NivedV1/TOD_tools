@@ -1,5 +1,41 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-09 (engine baseline, second session)**: `tod_native
+> --engine` against the real game data at
+> `/home/Development/tod_recomp/Program Files/Eidos/Total Overdose`
+> (the sibling `TOD/Tod_recomp` copy has 16 MiB stub `.naz` archives whose
+> footers are invalid — that data produces a vacuous init; do not use it):
+> archives mount (759/978/40/17 entries), script DB loads, 15 + 9 resources
+> load, **Game init complete in 0.4 s wall**, intro Bink (640x360) first
+> frame at 0.4 s, end-of-stream at frame 3371 after 112.8 s realtime
+> playback. After the movie there is **no intro->menu transition** within
+> 127 s — the stall is now the post-movie script state machine
+> (IntroMain/Introcutscene_ctrl handlers, item 3 below), compounded by
+> mangled candidate paths (`/data_pcequences/...` for 3 of 4 vignettes;
+> only the default intro path resolves). On SIGTERM the process aborts
+> with `double free or corruption (!prev)` (seen at both 90 s and 240 s
+> timeouts) — teardown-on-signal still open. Engine-init crash chain
+> fixed in `eb6d281`. Smoke fixtures (dummy SDL drivers unless noted):
+> timer_smoke PASS, audio_smoke PASS, pcm_smoke PASS (wav fixture),
+> stream_smoke PASS, gamepad_smoke PASS (0 devices), video_smoke PASS
+> (mp4 fixture), tod_smoke interactive loop (timeout, expected),
+> gfx_smoke FAIL under dummy (no GL) / PASS under Xvfb, movie_smoke
+> PASS under Xvfb with fixture. Work landed: BestFitAllocator clean
+> derived semantics + churn tests (`3940a7c`), RENDERLIST staging
+> re-enabled and engine-verified (`0072b5d`, + CMake 32-bit libdir
+> fixes), renderer text/shadow dispatch (`cb9b843`) and FBO render
+> targets (`f66f752`), Introcutscene_ctrl field_60 (`8c6736c`),
+> checksum index-prefixed format (`5e9b90b` — engine still mismatches
+> the asset: properties `0x3943ed4` vs `0x65c37710`, commands
+> `0x63639938` vs `0xe5ae7722`; remaining delta open), script ctor
+> flags a3/a4 from binary call sites (`510a198`: (0,1)x207, (0,0)x187,
+> (1,0)x5). `step8_tests` now 57 PASS / 0 failures. Item 6 (collision
+> queries) remains blocked on the unported QuadTree traversal
+> (`QuadTree::GetNextNode` is a nullptr stub; @8C67A0 is a ~15 KB query
+> builder over that index). REA target note: use `TOD_full.exe`
+> (SHA-256 `d0335df0...`); the sibling `TOD.exe` is a truncated 4 MiB
+> stub (`99bdd454...`).
+>
 > **Update 2026-12-09** (branch `linux-port`, fork `NivedV1/TOD_tools`): zero
 > `#pragma message(TODO_IMPLEMENTATION)` sites remain anywhere (only the macro
 > definition in `TOD1/stdafx.h` mentions it). Current tree: **372 `TODO` lines
