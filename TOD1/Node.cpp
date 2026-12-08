@@ -20,6 +20,7 @@
 #include "GfxInternal.h"
 #include "Model.h"
 #include "SavePoint.h"
+#include "RealtimeFolder.h"
 
 EntityType* tNode;
 std::vector<Node::NodeInfo> Node::NodesWithUpdateOrBlockingScripts;
@@ -684,11 +685,13 @@ static void RefreshAuxQuadTreeAndChildren(AuxQuadTree* qdtree)
 void Node::SetAndUpdateChildrenAuxQuadTree(AuxQuadTree* qdtree)
 {
     //  @88D1E0: if this node owns an aux quad tree, update it against 'qdtree'
-    //  (@8A6000 - not ported, it lives past the truncated image) and refresh the
-    //  tree plus all of its siblings (@8A3680). Otherwise recurse into children.
+    //  and refresh the tree plus all of its siblings (@8A3680). Otherwise
+    //  recurse into children.
     if (m_QuadTree)
     {
-        //  TODO: AuxQuadTree update against 'qdtree' (@8A6000) is not available.
+        //  TODO (blocked): @8A6000 is a SecuROM slot thunk (jmp [0x12B04DC] ->
+        //  FUN_01312070 -> dispatcher FUN_CB86D0); the bytes after the slot jump
+        //  are VM bytecode, so no plaintext body exists in the dump to port.
         RefreshAuxQuadTreeAndChildren(m_QuadTree);
     }
     else
@@ -1803,9 +1806,15 @@ void Node::ResolveObjectUsingProbe_Impl(const Node* node, int* a1, CollisionProb
     //  clear; m_Updated is protected in CollisionProbe and not exposed, so the
     //  refresh is left to the probe's own update path.
 
-    //  TODO: the remaining native body builds a collision query descriptor and runs
-    //  it through the QuadTree helpers (@8C5F70, @8C60C0, @8C8AD0, @8C67A0). Those
-    //  helpers are part of the QuadTree subsystem, which is not ported.
+    //  TODO (blocked): the remaining native body builds a collision query
+    //  descriptor and runs it through the QuadTree helpers. REA severity:
+    //  @8C5F70 walks the probe-contact tree at +0x34, splicing records onto
+    //  the global free list @A3DF9C; @8C60C0's plaintext body @8C60D0 is a
+    //  grow-only vector push for the contact array at +0x18; @8C8AD0 is the
+    //  tagged-array grow (0xA0-byte records) behind it; @8C67A0 is the large
+    //  query builder over the spatial QuadTree index (~15 KB of body). The
+    //  QuadTree spatial index / probe-contact record types are not ported
+    //  (see AuxQuadTree::Refresh), so there is no faithful port equivalent.
 }
 
 void Node::ResolveObject_Impl(const Node* node, const int a2)
@@ -1818,8 +1827,10 @@ void Node::ResolveObject_Impl(const Node* node, const int a2)
         return;
     }
 
-    //  TODO: the native body runs the query through the QuadTree helpers
-    //  (@8C8AD0, @8C67A0, @8C5F70, @8C60C0, @488D30, @488880). Those are not ported.
+    //  TODO (blocked): same QuadTree collision-query subsystem as
+    //  ResolveObjectUsingProbe_Impl (@8C5F70/@8C60C0/@8C8AD0/@8C67A0, plus
+    //  @488D30/@488880 tree walks); the spatial index and contact-record
+    //  types behind them are not ported, so no faithful equivalent exists.
 }
 
 void Node::GetLocalSpaceDirection(Vector4f& outDir, const Vector4f& inOffset) const
@@ -2200,6 +2211,33 @@ Node* Node::GetParent() const
     return m_Parent;
 }
 
+namespace
+{
+    //  REA: 0x88D280 (Node render-order propagation, called from SetParent
+    //  @88E9A0 with the parent's m_Flags bit29, or 0 when there is no parent).
+    //  Walks this node's script-type chain (m_ScriptEntity at +0x4, then
+    //  EntityType::Parent at +0x24); finding tRealtimeFolder (@A3D8D0) forces
+    //  the flag on. The flag is then written to m_Flags bit29 (+0x28) of this
+    //  node and re-derived per child over m_FirstChild (+0x44) / m_NextSibling
+    //  (+0x34), each child inheriting the (possibly upgraded) value.
+    void PropagateRenderOrderFlag88D280(Node* node, bool flag)
+    {
+        for (EntityType* type = node->m_ScriptEntity; type; type = type->Parent)
+        {
+            if (type == tRealtimeFolder)
+            {
+                flag = true;
+                break;
+            }
+        }
+
+        node->m_Flags._29 = flag ? 1 : 0;
+
+        for (Node* child = node->m_FirstChild; child; child = child->m_NextSibling)
+            PropagateRenderOrderFlag88D280(child, flag);
+    }
+}
+
 void Node::SetParent(const Node* parent)
 {
     //  @88E9A0: re-parents the node, breaks parent cycles, keeps the collision
@@ -2266,8 +2304,9 @@ void Node::SetParent(const Node* parent)
             qdtree->m_Owner->m_Collision->field_78 |= 0x80000000;
     }
 
-    //  TODO: @88D280 propagates the render-order flag (m_Flags bit 29) from the
-    //  parent's script type; that helper is not ported.
+    //  REA: 0x88D280 -- native SetParent passes the parent's m_Flags bit29
+    //  (0 when parent is null) over the asm at @88EA57..@88EA70.
+    PropagateRenderOrderFlag88D280(this, m_Parent ? ((m_Parent->m_Flags.m_Flags >> 29) & 1) != 0 : false);
 
     _484CC0(1);
     if (m_QuadTree)
@@ -2579,8 +2618,9 @@ void Node::_88C310(CameraMatrix* cammat)
 
             m_QuadTree->m_LodDistance = (int)sqrtf((dx * dx) + (dy * dy) + (dz * dz));
 
-            //  TODO: @8A1310(cammat, (int)(m_Bounds.w * <scale> + 1.0f)) updates the
-            //  tree's LOD level; AuxQuadTree's LOD helpers are not ported.
+            //  REA: 0x8A1310 (body @8A131C) -- frustum/LOD update over 'cammat'
+            //  with factor (int)(bounds.a * 4.0f + 1.0f); see AuxQuadTree::_8A1310.
+            m_QuadTree->_8A1310(cammat, (int)(m_QuadTree->m_Bounds.a * 4.0f + 1.0f));
         }
 
         Render();

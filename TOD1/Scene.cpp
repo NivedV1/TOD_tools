@@ -27,6 +27,7 @@
 #include "Model.h"
 #include "Character.h"
 #include "SoundEmitter.h"
+#include "Bullet.h"
 #include "ParticleSystem.h"
 #include "Light.h"
 #include "RealtimeFolder.h"
@@ -280,7 +281,10 @@ void Scene::Update()
     {
         NextUpdateTime = RealTimeMs;
         TimePassed = RealTimePassed;
-        //  TODO: @892B10 updates the realtime folder.
+        //  TODO (blocked): @892B10 is a SecuROM slot thunk (jmp [0x12AFE50] ->
+        //  FUN_013162B0 -> dispatcher FUN_CB86D0) with VM bytecode after the
+        //  slot jump; no plaintext body exists in the dump. The native
+        //  per-node Update walk covers the realtime folder's subtree.
     }
 
     //  ---- time scaling (@8975E8..@89764A) ----
@@ -309,7 +313,7 @@ void Scene::Update()
         if (m_PlayMode != MODE_REWIND)
         {
             GameTimeMs = field_C8;
-            //  TODO: @8C99F0 Bullet::ClearBullets is declared but not ported.
+            Bullet::ClearBullets(); //  REA: @8C99F0 (see Bullet.cpp)
         }
 
         m_PlayMode = MODE_REWIND;
@@ -335,13 +339,22 @@ void Scene::Update()
 
     if (m_FlushRewindRequested)
     {
-        //  TODO: @894BF0 flushes the rewind transaction buffers.
+        //  TODO (blocked): @894BF0 is a SecuROM slot thunk (jmp [0x12AFE6C] ->
+        //  FUN_013162A0 -> dispatcher FUN_CB86D0) with VM bytecode after the
+        //  slot jump; no plaintext body exists in the dump to port the
+        //  transaction-buffer flush from. ResetRewindBuffer above stays a stub
+        //  for the same reason (see @894A80 note).
         m_FlushRewindRequested = false;
     }
 
     Sprite::TriggerMouseCallbacks();
-    //  TODO: @893B30 refreshes the model list, then the rewind transaction
-    //  buffers are updated (@897B1A..@897E2E); neither is ported.
+    //  TODO (blocked): @893B30 (REA FUN_00893B30) walks the tagged ModelsList
+    //  entries at @A3DD2C/@A3DD30: tag-1 entries are untagged and released via
+    //  the allocator thunk FUN_013184A0, others have bit1 cleared, using a
+    //  scratch allocation through the @A3AFDC vtable (freed by @477D40). The
+    //  port's ModelsList holds plain Model* with no low-bit tags or pool, so
+    //  there is no equivalent step; the rewind transaction-buffer update
+    //  (@897B1A..@897E2E) is likewise unported (see ResetRewindBuffer).
 
     //  ---- game clock (@897E30..@897E6C) ----
     GameTimeMs += (int)(TimePassed * 1000.f);
@@ -373,8 +386,22 @@ void Scene::Update()
         character->Animate();
     }
 
-    //  TODO: @897F20 sound emitter update (@89C050), @897F41..@89805D rewind
-    //  collection. The native node walk below covers the per-node update part.
+    //  REA: @897F20 walks SoundEmittersList (@A3DD1C) calling @89C050 per
+    //  emitter: a pending stop message (+0x88) is dispatched through
+    //  TriggerGlobalScript (@86A340) and cleared, then the emitter update
+    //  helper @89B160 runs. The @89B160 tail (SoundSlot vtable position/
+    //  volume updates) has no port equivalent yet -- see the @89B160 notes in
+    //  SoundEmitter.cpp -- and the @897F41..@89805D rewind collection below it
+    //  depends on the unported transaction buffers. The native node walk below
+    //  covers the per-node update part.
+    for (SoundEmitter* emitter : SoundEmittersList)
+    {
+        if (emitter->m_StopMessage >= 0)
+        {
+            emitter->TriggerGlobalScript(emitter->m_StopMessage, nullptr);
+            emitter->m_StopMessage = -1;
+        }
+    }
 
 #ifdef PLATFORM_LINUX
     // Native per-frame tick: walks the scene graph and dispatches each node's
@@ -628,6 +655,16 @@ void Scene::ClearNodesLists()
         NodesList[i].QDTree->m_Owner->ClearFromSceneList();
 
     NodesList.clear();
+}
+
+void Scene::CountBlockingScriptNodes()
+{
+    //  REA: @895480 is a secured entry (push esi; mov esi,ecx; jmp 0x12F0C7B).
+    //  FUN_012F0C7B is the SecuROM dispatcher stub (lock/unlock pair into
+    //  FUN_CB86D0); the bytes after the jump at @895488 are VM bytecode, not a
+    //  plaintext body, so the counting pass cannot be recovered from the dump.
+    //  Deliberately empty: the caller saves UpdateOrBlockingListSize via
+    //  ClearNodesLists before invoking this, and no port state depends on it.
 }
 
 void Scene::_895F50()
@@ -1241,7 +1278,10 @@ void Scene::Reset()
     InstantiateAssetsToLists();
     ScriptThread::ResetCallStack();
     m_SharedProbe->Reset_Impl();
-    m_Fragment->m_FragmentRes.GetAsset<FragmentAsset>()->ApplyFragmentResource(m_Id.Id, true);
+    //  Same owner-id encoding as Fragment::ApplyFragment (@87F190): raw
+    //  EntityId word >> 8, preserving BlockId (see Fragment.cpp).
+    const uint32_t sceneOwnerIdShifted = *reinterpret_cast<const uint32_t*>(&m_Id) >> 8;
+    m_Fragment->m_FragmentRes.GetAsset<FragmentAsset>()->ApplyFragmentResource((int32_t)sceneOwnerIdShifted, true);
     g_AssetManager->_8794B0(0);
     Scriptbaked::AssignCommonNodes();
     NextUpdateTime = 0;
@@ -1607,22 +1647,17 @@ void Scene::BuildSceneTree()
     if (!Node::NodesWithUpdateOrBlockingScripts.empty())
         ClearNodesLists();
     if (UpdateOrBlockingListSize)
-    {
-        //  TODO: @895480 CountBlockingScriptNodes is declared but not ported.
-    }
+        CountBlockingScriptNodes(); //  @895480 (body secured, see definition)
 
     //  Every loaded ModelAsset is asked to rebuild its quad-tree/bounds data
-    //  (@856830). That ModelAsset method is not ported yet, so only the
-    //  asset-list walk is kept.
+    //  (@856830; see the blocked-body note in ModelAsset.cpp).
     const unsigned int resind = g_AssetManager->FindFirstLoadedAsset(0);
     if (resind)
     {
         for (Asset* asset = g_AssetManager->m_ResourcesInstancesList[resind]; asset; asset = g_AssetManager->GetNextLoadedAsset(asset))
         {
             if (asset->GetInstancePtr() == ModelAsset::Instance)
-            {
-                //  TODO: ModelAsset::_856830() when it is ported.
-            }
+                static_cast<ModelAsset*>(asset)->_856830(); //  @856830 (see ModelAsset.cpp)
         }
     }
 

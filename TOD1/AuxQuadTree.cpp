@@ -5,6 +5,7 @@
 #include "Scene.h"
 #include "QuadTree.h"
 #include "ModelAsset.h"
+#include "ScriptDatabase.h"
 #include <cstddef>
 
 namespace
@@ -139,6 +140,91 @@ namespace
         }
 
         return nullptr;
+    }
+
+    //  REA: 0x4086A0 -- sphere-vs-frustum-planes test (ECX = planes base,
+    //  Vector4f[5]). Returns inside-frustum in bit0 of the native result; the
+    //  plane cursor is updated in place: only the cursor plane is tested when
+    //  checkAllPlanes is set (cursor then advances, wrapping 4 -> 0), otherwise
+    //  planes 0..4 are all tested (cursor ends at 0, or at the failing plane).
+    //  A plane fails the sphere when radius <= distance && distance != radius.
+    bool TestSphereFrustum4086A0(const Vector4f* planes, const Vector4f& sphere, int& planeIndex, const bool checkAllPlanes)
+    {
+        const auto planeDistance = [&planes, &sphere](const int idx)
+        {
+            const Vector4f& plane = planes[idx];
+            return plane.x * sphere.x + plane.y * sphere.y + plane.z * sphere.z + plane.a;
+        };
+        const auto outside = [&sphere](const float distance)
+        {
+            return sphere.a <= distance && distance != sphere.a;
+        };
+
+        if (planeIndex > 4)
+            planeIndex = 0; //  native trusts the stored cursor (0..4 by construction)
+
+        if (outside(planeDistance(planeIndex)))
+            return false;
+
+        if (!checkAllPlanes)
+        {
+            planeIndex = 0;
+            do
+            {
+                if (outside(planeDistance(planeIndex)))
+                    return false;
+                ++planeIndex;
+            } while (planeIndex < 5);
+        }
+
+        if (planeIndex < 4)
+        {
+            ++planeIndex;
+            return true;
+        }
+
+        planeIndex = 0;
+        return true;
+    }
+
+    //  REA: 0x89FAE0 (QuadTreeNode::SetLodLevel; AuxQuadTree and QuadTreeNode
+    //  share the identical 88-byte layout, and the native @8A0B80/@8A131C bodies
+    //  call it with an AuxQuadTree this). Mirrors the ported QuadTreeNode body;
+    //  the Vector4f argument is not read there (m_LodDistance drives the result).
+    uint8_t ApplySetLodLevel89FAE0(AuxQuadTree* self, const uint32_t factor)
+    {
+        const double lodDistanceSqrt = sqrt((double)((uint32_t)self->m_LodDistance));
+        const uint32_t lodThresholdAdjusted = (uint32_t)lodDistanceSqrt * 64 * (uint8_t)self->m_LodThreshold;
+        const uint32_t lodFactorAdjusted = (uint32_t)(float)((float)(factor << 12) * Script::LodFactor);
+
+        uint8_t lod = 0;
+        if (lodFactorAdjusted < lodThresholdAdjusted)
+        {
+            lod = 1;
+            if (lodFactorAdjusted < (lodThresholdAdjusted / 4))
+                lod = 2;
+        }
+        self->m_Lod = (char)lod;
+
+        const uint32_t lodFadeAdjusted = 64 * ((unsigned)self->m_FadeThreshold & 127) * ((uint32_t)lodDistanceSqrt - Script::MinFadeDist);
+        const uint32_t lodFadeFactorAdjusted = (uint32_t)(float)((float)(factor << 11) * Script::LodFactor);
+        const uint32_t lodFadeThresholdAdjusted = lodFadeAdjusted - (lodFadeAdjusted >> (2 - (unsigned)self->m_SlowFade));
+
+        self->m_LodFade = -1;
+        if (lodFadeFactorAdjusted < lodFadeAdjusted)
+        {
+            if (lodFadeFactorAdjusted >= lodFadeThresholdAdjusted)
+            {
+                self->m_LodFade = (char)((1.0 - (double)(lodFadeAdjusted - lodFadeFactorAdjusted) / (double)(lodFadeAdjusted - lodFadeThresholdAdjusted)) * 255.0);
+                return lod;
+            }
+
+            self->m_LodFade = 0;
+            self->m_Lod = 6;
+            lod = 6;
+        }
+
+        return lod;
     }
 }
 
@@ -323,19 +409,108 @@ void AuxQuadTree::Refresh()
 
 void AuxQuadTree::SetLodLevel(const Vector4f& pos)
 {
-    //  REA: 0x8A0B80 (AuxQuadTree::SetLodLevel). Observed: when bounds radius
-    //  reaches the threshold constant, fade out (m_LodFade=-1, m_Lod cleared);
-    //  otherwise the field_4D bit3 (from the @4086A0 distance test on bounds vs
-    //  pos) drives m_Lod/m_LodFade, ending in a copy to the owner quad slot.
-    if (m_Bounds.a >= 10000)
+    //  REA: 0x8A0B80 (AuxQuadTree::SetLodLevel), 0x4086A0, 0x89FAE0.
+    //  Assembly @8A0B80: bounds.a (this+0x4C) is compared against the float at
+    //  @9B4C64 (10000.0); at/above it, m_LodFade=-1 and m_Lod=0. Below, the
+    //  planes are [[SceneInstance+0x6C]+0x50] (the active camera's CameraMatrix,
+    //  [Scene+0x6C] is m_ActiveCamera), the plane cursor starts at field_4D&7
+    //  and the check-all argument is (field_4D>>3)&1. After the call,
+    //  field_4D = (old & 0xF0) | (result&1)<<3 | (cursor&7); bit3 clear means
+    //  m_LodFade=-1, m_Lod=7, otherwise @89FAE0 runs with
+    //  (int)(bounds.a * 4.0f [@9B355C] + 1.0f [@9B33EC]).
+    (void)pos; //  native forwards it to @89FAE0, which does not read it.
+
+    if (m_Bounds.a >= 10000.f)
     {
         m_LodFade = -1;
         m_Lod = false;
+        return;
+    }
+
+    Camera* const camera = Scene::SceneInstance ? Scene::SceneInstance->m_ActiveCamera : nullptr;
+    if (!camera)
+        return; //  native dereferences unconditionally; no camera is active yet
+
+    int planeIndex = field_4D & 7;
+    const bool visible = TestSphereFrustum4086A0(camera->m_CameraMatrix.m_Vec, m_Bounds, planeIndex, (field_4D >> 3) & 1);
+    field_4D = (uint8_t)((field_4D & 0xF0) | (visible ? 8 : 0) | (planeIndex & 7));
+
+    if (!visible)
+    {
+        m_LodFade = -1;
+        m_Lod = 7;
+        return;
+    }
+
+    ApplySetLodLevel89FAE0(this, (uint32_t)(int)(m_Bounds.a * 4.0f + 1.0f));
+}
+
+const uint8_t AuxQuadTree::_8A1310(const CameraMatrix* cammat, const int factor)
+{
+    //  REA: 0x8A1310. The entry is a hot-patch splice (mov eax,[esp+8];
+    //  sub esp,0x10; jmp 0x47B79B, which compares eax against the slot at
+    //  @12AEF6C and jumps back); the plaintext body is at @8A131C.
+    //  Fade gate: factor >= [0x12AEF6C] (40000 in the dump image; the slot is
+    //  SecuROM-filled at runtime) -> m_LodFade=-1, m_Lod=0, return 0.
+    //  Otherwise an inlined @4086A0-style frustum test runs over the planes at
+    //  cammat->m_Vec[1..5] (m_Vec[0] is the camera position in this layout,
+    //  matching Node::_88C310), starting at plane (field_4D&7)+1. The stored
+    //  cursor stays within 0..4 on every path below, so the +1 index is in
+    //  range. The tail mirrors @8A0B80: bit3 clear -> fade out with m_Lod=7,
+    //  else advance the cursor and call @89FAE0(this, cammat, factor).
+    if (!cammat)
+        return (uint8_t)m_Lod; //  native dereferences unconditionally
+
+    if (factor >= 40000)
+    {
+        m_LodFade = -1;
+        m_Lod = false;
+        return 0;
+    }
+
+    const auto testPlane = [this, cammat](const int planeIndex)
+    {
+        const Vector4f& plane = cammat->m_Vec[planeIndex];
+        return m_Bounds.a >= plane.x * m_Bounds.x + plane.y * m_Bounds.y + plane.z * m_Bounds.z + plane.a;
+    };
+
+    const bool firstVisible = testPlane(((field_4D & 7) + 1 <= 5) ? (field_4D & 7) + 1 : 5);
+
+    if ((field_4D & 8) == 0 && firstVisible)
+    {
+        field_4D = (uint8_t)((field_4D & 0xF8) | 8);
+
+        if ((field_4D & 7) < 5)
+        {
+            do
+            {
+                if (!testPlane(((field_4D & 7) + 1 <= 5) ? (field_4D & 7) + 1 : 5))
+                {
+                    field_4D &= (uint8_t)~8;
+                    break;
+                }
+
+                field_4D = (uint8_t)((field_4D & 0xF8) | ((field_4D + 1) & 7));
+            } while ((field_4D & 7) < 5);
+        }
     }
     else
     {
-        //  TODO: @4086A0 distance-test helper is not ported; bit3 state left as-is.
+        //  Native @8A1450: field_4D = (field_4D ^ (firstVisible<<3)) & 8 ^ field_4D.
+        field_4D = (uint8_t)(((firstVisible ? 8 : 0) ^ field_4D) & 8 ^ field_4D);
     }
+
+    if ((field_4D & 8) == 0)
+    {
+        m_LodFade = -1;
+        m_Lod = 7;
+        return 7;
+    }
+
+    const int planeCursor = field_4D & 7;
+    field_4D = (uint8_t)((field_4D & 0xF8) | (planeCursor < 4 ? planeCursor + 1 : 0));
+
+    return ApplySetLodLevel89FAE0(this, (uint32_t)factor);
 }
 
 void AuxQuadTree::CopyOwnerBounds()

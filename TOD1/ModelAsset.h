@@ -66,6 +66,7 @@ public:
     virtual char        SetResourcePlaceholder() override;  //  @858380
 
     void                    _856E60();  //  @856E60
+    void                    _856830();  //  @856830
     int                     PivotIndexByName(const char* const pivotname) const;    //  @88A060
     void                    GetPivotMatrix(DirectX::XMMATRIX& outMat, const int pivotIndex) const;  //  @8543F0
     Vector4f&               GetBoundingRadius(Vector4f& outBoundings) const;    //  @854230

@@ -1,4 +1,5 @@
 #include "Bullet.h"
+#include "Scene.h"
 #include "NumberType.h"
 #include "IntegerType.h"
 #include "Random.h"
@@ -50,6 +51,28 @@ Bullet::Bullet()
     m_QuadTree->m_UserType = (m_QuadTree->m_UserType & 0xFFFFFF) | (m_QuadTree->m_UserType & 0xFF000000) | 0x8000000;
     m_SceneBufferPtr = nullptr;
     m_CurrentBulletShellsNumber = NULL;
+}
+
+void Bullet::ClearBullets()
+{
+    //  REA: @8C99F0 is a SecuROM slot thunk in the dump (jmp [0x12B0884] ->
+    //  the empty stub FUN_01311C00 -> dispatcher FUN_CB86D0); the bytes after
+    //  the slot jump are VM bytecode, so the native body is not recoverable
+    //  from the image. Called from the rewind entry in Scene::Update, where
+    //  it must invalidate every live bullet. Port equivalent: walk
+    //  Scene::ModelsList (@A3DD2C, every tModel-derived node) for tBullet
+    //  instances and clear their shells via the ported ClearShells (@8CB130).
+    for (Model* model : Scene::ModelsList)
+    {
+        for (EntityType* type = ((Node*)model)->m_ScriptEntity; type; type = type->Parent)
+        {
+            if (type == tBullet)
+            {
+                ((Bullet*)model)->ClearShells();
+                break;
+            }
+        }
+    }
 }
 
 void Bullet::ClearShells()

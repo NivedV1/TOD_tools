@@ -3,6 +3,7 @@
 #include "Types.h"
 
 class Node;
+struct CameraMatrix;
 
 //  TODO: merge this class into 'QuadTree.h'! This is a mess!
 class AuxQuadTree
@@ -59,6 +60,7 @@ public:
     void        _8A3810(void* ptr); // @8A3810
     void        Refresh(); // @8A2EE0;
     void        SetLodLevel(const Vector4f& pos);   //  @8A0B80
+    const uint8_t _8A1310(const CameraMatrix* cammat, const int factor); //  @8A1310 (body @8A131C)
     void        CopyOwnerBounds(); //  @89F4D0
     void        SetIsUsed(const bool use);    //  @8A36A0
     void        _8A3320();  //  @8A3320

@@ -338,6 +338,24 @@ void ModelAsset::_856E60()
     //  unsafe, so the release has no port equivalent.
 }
 
+void ModelAsset::_856830()
+{
+    //  REA: 0x856830 (FUN_00856830; plaintext body, not a thunk). Observed:
+    //  gated on the tagged field_54 pool pointer ((field_54 & ~3) != 0), its
+    //  +0x10 slot being empty and the global @A3DCE8 flag; it then derives a
+    //  bounding sphere over the pivots (FUN_00854130 per pivot), allocates the
+    //  pool node via the tagged allocator (@8591A0 through the @A3AFC0 vtable,
+    //  gated on @A3AFBC) and builds per-mesh quad-tree entries through
+    //  vtable+0xC calls and FUN_00859310(mesh, centre, radii).
+    //
+    //  This is not applied here: the port only reads field_54 as a
+    //  record-relative offset (ModelRecordEnd) and never fixes it up into a
+    //  tagged resource pointer, it does not model the per-asset quad-tree
+    //  pool or the @8591A0/@859310 allocator pair (the same limitation as
+    //  _856E60 below), and dereferencing field_54 would be unsafe. The
+    //  rebuild has no port equivalent until that pool exists.
+}
+
 ModelAsset::Mesh::Mesh() :
     m_Position{}, m_Orientation{}, m_Name(nullptr), field_20(nullptr),
     field_44(nullptr), m_ParentIndex(0), field_5C(0), field_60(0),
