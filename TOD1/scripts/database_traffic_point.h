@@ -3,7 +3,7 @@ class database_traffic_point : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_traffic_point", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_traffic_point", "NodeSpatial", false, false);
 		
 		inst->AddMember(0x1389, nullptr, 0);
 		inst->AddMember(0x36e, (char*)"0", 0);

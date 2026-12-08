@@ -3,7 +3,7 @@ class bird_root : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("bird_root", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("bird_root", "Character", false, false);
 		
 		inst->AddMember(0x373, (char*)"16", 0);
 		inst->AddMember(0x36e, (char*)"0", 0);

@@ -3,7 +3,7 @@ class database_goodie_type : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_goodie_type", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_goodie_type", "Node", false, false);
 		
 		inst->AddMember(0x10ab, (char*)"50.000000", 0);
 		inst->AddMember(0x10ac, (char*)"75.000000", 0);

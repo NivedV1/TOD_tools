@@ -3,7 +3,7 @@ class camera_gfx_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("camera_gfx_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("camera_gfx_ctrl", "Node", false, false);
 		
 		inst->AddMember(0x5f9, nullptr, 0);
 		inst->AddMember(0x1735, (char*)"0", 0);

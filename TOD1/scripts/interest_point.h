@@ -3,7 +3,7 @@ class interest_point : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("interest_point", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("interest_point", "NodeSpatial", false, false);
 		
 		inst->AddMember(0x6a6, (char*)"0", 0);
 		inst->AddMember(0xb1b, (char*)"2.000000", 0);

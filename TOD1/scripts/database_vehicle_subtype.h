@@ -3,7 +3,7 @@ class database_vehicle_subtype : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_vehicle_subtype", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_vehicle_subtype", "Node", false, false);
 		
 		inst->AddMember(0x1375, nullptr, 0);
 		inst->AddMember(0x1376, nullptr, 0);

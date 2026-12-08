@@ -3,7 +3,7 @@ class database_SubMap_LoadScreen : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_SubMap_LoadScreen", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_SubMap_LoadScreen", "Node", false, false);
 		
 		inst->AddMember(0xd0b, nullptr, 0);
 		inst->AddMember(0x883, (char*)"3", 0);

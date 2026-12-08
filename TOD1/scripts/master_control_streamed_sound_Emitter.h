@@ -3,7 +3,7 @@ class master_control_streamed_sound_Emitter : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("master_control_streamed_sound_Emitter", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_control_streamed_sound_Emitter", "SoundEmitter", false, false);
 		
 		inst->AddMember(0xbd6, nullptr, 0);
 		inst->AddMember(0xbd7, nullptr, 0);

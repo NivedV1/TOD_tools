@@ -11,6 +11,7 @@
 #include "Entity.h"
 #include "Scene.h"
 #include "ScriptThread.h"
+#include "TruthType.h" // complete TruthType for IntroMain's AddLocal(tTRUTH) registration
 
 //  NOTE: actual source path "/data_baked/tnt/production/_c++_/scriptresource.cpp".
 std::vector<GlobalProperty>  GlobalPropertiesList;
@@ -1640,7 +1641,7 @@ void LoadScripts()
     #include "scripts/vehicle_teleport_safe_point.h"
     #include "scripts/Trig_disabler.h"
     #include "scripts/Trigger_Root_ZAP.h"
-    #include "scripts/Triger_Root_Mission.h"
+    #include "scripts/Trigger_Root_Mission.h"
     #include "scripts/Trigger_Root_Menu.h"
     #include "scripts/Trigger_Root.h"
     #include "scripts/Trigger_Lock_To_Mounted_Weapon.h"

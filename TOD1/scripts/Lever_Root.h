@@ -3,7 +3,7 @@ class Lever_Root : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("Lever_Root", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Lever_Root", "Node", false, false);
 		
 		inst->AddMember(0x11b1, (char*)"1", 0);
 		inst->AddMember(0x11b2, (char*)"0", 0);

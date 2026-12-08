@@ -3,7 +3,7 @@ class master_control_LOD_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("master_control_LOD_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_control_LOD_ctrl", "Node", false, false);
 		
 		inst->AddMember(0xce3, (char*)"50.000000", 0);
 		inst->AddMember(0xce4, (char*)"50.000000", 0);

@@ -3,7 +3,7 @@ class database_timeCtrl_Stamp : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_timeCtrl_Stamp", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_timeCtrl_Stamp", "Node", false, false);
 		
 		inst->AddMember(0x138f, nullptr, 0);
 		inst->AddMember(0x1390, nullptr, 0);

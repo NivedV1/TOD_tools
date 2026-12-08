@@ -3,7 +3,7 @@ class trailer_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("trailer_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("trailer_ctrl", "Model", false, false);
 		
 		//	TODO: add members and methods to trailer_ctrl.
 		

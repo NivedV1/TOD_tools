@@ -3,7 +3,7 @@ class AI_track : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("AI_track", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("AI_track", "Node", false, false);
 		
 		inst->AddMember(0x68d, nullptr, 0);
 		inst->AddMember(0x7c5, nullptr, 0);

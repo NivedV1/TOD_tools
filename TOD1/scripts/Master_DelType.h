@@ -3,7 +3,7 @@ class Master_DelType : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("Master_DelType", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Master_DelType", "Node", false, false);
 		
 		inst->AddMember(0xb6f, (char*)"0", 0);
 		inst->AddMember(0x7c5, nullptr, 0);

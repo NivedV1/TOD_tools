@@ -3,7 +3,7 @@ class character_sentry_draw : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("character_sentry_draw", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("character_sentry_draw", "Node", false, false);
 		
 		inst->AddMember(0x157c, nullptr, 0);
 		inst->AddMember(0x157d, (char*)"true", 0);

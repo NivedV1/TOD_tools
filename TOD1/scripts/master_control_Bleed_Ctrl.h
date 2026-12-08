@@ -3,7 +3,7 @@ class master_control_Bleed_Ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("master_control_Bleed_Ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_control_Bleed_Ctrl", "Fog", false, false);
 		
 		inst->AddMember(0xdcb, nullptr, 0);
 		inst->AddMember(0xdcc, nullptr, 0);

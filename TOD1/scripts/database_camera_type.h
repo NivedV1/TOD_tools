@@ -3,7 +3,7 @@ class database_camera_type : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_camera_type", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_camera_type", "Folder", false, false);
 		
 		inst->AddMember(0x7b3, (char*)"0.080000", 0);
 		inst->AddMember(0x7b4, (char*)"8.500000", 0);

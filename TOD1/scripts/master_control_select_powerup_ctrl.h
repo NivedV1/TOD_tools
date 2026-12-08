@@ -3,7 +3,7 @@ class master_control_select_powerup_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("master_control_select_powerup_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_control_select_powerup_ctrl", "Node", false, false);
 		
 		inst->AddMember(0xbdf, (char*)"false", 0);
 		inst->AddMember(0xbe0, (char*)"false", 0);

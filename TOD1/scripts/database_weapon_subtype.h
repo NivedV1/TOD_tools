@@ -3,7 +3,7 @@ class database_weapon_subtype : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_weapon_subtype", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_weapon_subtype", "Node", false, false);
 		
 		inst->AddMember(0x1252, nullptr, 0);
 		inst->AddMember(0xa9f, (char*)"0", 0);

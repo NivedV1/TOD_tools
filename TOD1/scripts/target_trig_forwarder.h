@@ -3,7 +3,7 @@ class target_trig_forwarder : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("target_trig_forwarder", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("target_trig_forwarder", "Folder", false, false);
 		
 		//	TODO: add members and methods to target_trig_forwarder.
 		

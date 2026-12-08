@@ -3,7 +3,7 @@ class civilian_enemies_parent : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("civilian_enemies_parent", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("civilian_enemies_parent", "Node", false, false);
 		
 		inst->AddMember(0x9fc, (char*)"true", 0);
 		inst->AddMember(0x9fd, nullptr, 0);

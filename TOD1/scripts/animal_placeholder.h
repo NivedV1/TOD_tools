@@ -3,7 +3,7 @@ class animal_placeholder : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("animal_placeholder", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("animal_placeholder", "PlaceHolder", false, false);
 		
 		inst->AddMember(0x373, (char*)"9", 0);
 		inst->AddMember(0x36e, (char*)"6", 0);

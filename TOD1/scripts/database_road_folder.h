@@ -3,7 +3,7 @@ class database_road_folder : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_road_folder", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_road_folder", "Node", false, false);
 		
 		inst->AddMember(0x98a, (char*)"2", 0);
 		inst->AddMember(0x98d, (char*)"15.000000", 0);

@@ -3,7 +3,7 @@ class database_pedestrian_type : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_pedestrian_type", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_pedestrian_type", "Node", false, false);
 		
 		inst->AddMember(0xa9f, nullptr, 0);
 		inst->AddMember(0xacc, nullptr, 0);

@@ -3,7 +3,7 @@ class Bullet_Manager : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("Bullet_Manager", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Bullet_Manager", "Bullet", false, false);
 		
 		inst->AddMember(0x373, nullptr, 0);
 		inst->AddMember(0x36e, nullptr, 0);

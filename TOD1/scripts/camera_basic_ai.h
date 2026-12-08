@@ -3,7 +3,7 @@ class camera_basic_ai : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("camera_basic_ai", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("camera_basic_ai", "Node", false, false);
 		
 		inst->AddMember(0xbe9, nullptr, 0);
 		inst->AddMember(0x949, nullptr, 0);

@@ -3,7 +3,7 @@ class HUD_power_up_rewind_icon_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("HUD_power_up_rewind_icon_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_power_up_rewind_icon_ctrl", "Node", false, false);
 		
 		inst->AddMember(0xee6, nullptr, 0);
 		inst->AddMember(0xee7, nullptr, 0);

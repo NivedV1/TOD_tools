@@ -3,7 +3,7 @@ class AI_track_point : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("AI_track_point", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("AI_track_point", "Node", false, false);
 		
 		inst->AddMember(0x373, (char*)"11", 0);
 		inst->AddMember(0x36e, (char*)"0", 0);

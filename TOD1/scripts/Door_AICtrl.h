@@ -3,7 +3,7 @@ class Door_AICtrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("Door_AICtrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Door_AICtrl", "Node", false, false);
 		
 		inst->AddMember(0x995, (char*)"1", 0);
 		inst->AddMember(0x67c, nullptr, 0);

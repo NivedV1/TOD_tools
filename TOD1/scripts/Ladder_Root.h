@@ -3,7 +3,7 @@ class Ladder_Root : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("Ladder_Root", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Ladder_Root", "Group", false, false);
 		
 		inst->AddMember(0x12bc, nullptr, 0);
 		inst->AddMember(0x12bd, nullptr, 0);

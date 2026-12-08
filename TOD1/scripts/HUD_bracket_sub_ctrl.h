@@ -3,7 +3,7 @@ class HUD_bracket_sub_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("HUD_bracket_sub_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_bracket_sub_ctrl", "Model", false, false);
 		
 		inst->AddMember(0x10c7, nullptr, 0);
 		inst->AddMember(0x10c8, nullptr, 0);

@@ -3,7 +3,7 @@ class GateRoot : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("GateRoot", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("GateRoot", "Node", false, false);
 		
 		inst->AddMember(0x373, (char*)"22", 0);
 		inst->AddMember(0x9ae, nullptr, 0);

@@ -3,7 +3,7 @@ class HUD_combo_total_score_bar : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("HUD_combo_total_score_bar", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_combo_total_score_bar", "Node", false, false);
 		
 		inst->AddMember(0x108e, nullptr, 0);
 		inst->AddMember(0x108f, nullptr, 0);

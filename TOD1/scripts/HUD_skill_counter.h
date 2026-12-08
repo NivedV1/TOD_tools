@@ -3,7 +3,7 @@ class HUD_skill_counter : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("HUD_skill_counter", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_skill_counter", "Node", false, false);
 		
 		inst->AddMember(0x7ea, (char*)"true", 0);
 		inst->AddMember(0xe49, nullptr, 0);

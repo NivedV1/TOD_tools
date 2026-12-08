@@ -3,7 +3,7 @@ class Pedestriansystem : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("Pedestriansystem", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Pedestriansystem", "Folder", false, false);
 		
 		//	TODO: add members and methods to Pedestriansystem.
 		

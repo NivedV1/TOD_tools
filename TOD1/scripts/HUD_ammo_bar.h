@@ -3,7 +3,7 @@ class HUD_ammo_bar : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("HUD_ammo_bar", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_ammo_bar", "Node", false, false);
 		
 		inst->AddMember(0x7ea, (char*)"true", 0);
 		inst->AddMember(0x10d4, nullptr, 0);

@@ -3,7 +3,7 @@ class database_character_type : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_character_type", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_character_type", "Node", false, false);
 		
 		inst->AddMember(0x7c5, nullptr, 0);
 		inst->AddMember(0xa9f, (char*)"0", 0);

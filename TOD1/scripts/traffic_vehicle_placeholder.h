@@ -3,7 +3,7 @@ class traffic_vehicle_placeholder : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("traffic_vehicle_placeholder", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("traffic_vehicle_placeholder", "PlaceHolder", false, false);
 		
 		//	TODO: add members and methods to traffic_vehicle_placeholder.
 		

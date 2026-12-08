@@ -3,7 +3,7 @@ class database_combo_type : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_combo_type", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_combo_type", "Node", false, false);
 		
 		inst->AddMember(0xa9f, (char*)"0", 0);
 		inst->AddMember(0x1349, (char*)"0", 0);

@@ -3,7 +3,7 @@ class character_Victim_Move_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("character_Victim_Move_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("character_Victim_Move_ctrl", "Node", false, false);
 		
 		inst->AddMember(0x151e, (char*)"3", 0);
 		inst->AddMember(0x151f, (char*)"-1", 0);

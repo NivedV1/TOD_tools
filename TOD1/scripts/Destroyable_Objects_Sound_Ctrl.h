@@ -3,7 +3,7 @@ class Destroyable_Objects_Sound_Ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("Destroyable_Objects_Sound_Ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Destroyable_Objects_Sound_Ctrl", "Node", false, false);
 		
 		inst->AddMember(0x12f1, nullptr, 0);
 		inst->AddMember(0x12f2, (char*)"0", 0);

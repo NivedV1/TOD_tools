@@ -3,7 +3,7 @@ class database_mod : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_mod", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_mod", "Node", false, false);
 		
 		inst->AddMember(0x11b7, nullptr, 0);
 		inst->AddMember(0x145f, nullptr, 0);

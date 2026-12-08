@@ -1,5 +1,6 @@
 // Step 8 regression tests for TODO fixes in TOD1/.
 // Each test covers a function whose decompiled body was corrected against REA evidence.
+#include "BestFitAllocator.h"
 #include "DataType.h"
 #include "DictType.h"
 #include "IntegerType.h"
@@ -7,6 +8,7 @@
 #include "ListType.h"
 #include "Math.h"
 #include "MemoryCard.h"
+#include "ScriptDatabase.h"
 #include "ZipArch.h"
 #include "StackBasedSubAllocator.h"
 #include "SystemSubAllocator.h"
@@ -243,6 +245,97 @@ int main()
 
         dictInt.Delete((char*)&dictValue);
         dictInt.Delete((char*)&dictOther);
+    }
+
+    //  REA ev_c1acd41c... (@40A2F0, observed): segment-vs-sphere test used by
+    //  TrackPoint::_8F8650. Hit distance is the projection length along the segment.
+    {
+        const float segStart[3] = {0.f, 0.f, 0.f};
+        const float segEnd[3] = {10.f, 0.f, 0.f};
+        const float ahead[3] = {5.f, 0.f, 0.f};
+        const float offAxis[3] = {5.f, 3.f, 0.f};
+        const float nearEnd[3] = {10.2f, 0.f, 0.f};
+        const float atStart[3] = {0.1f, 0.f, 0.f};
+        const float behind[3] = {-5.f, 0.f, 0.f};
+        const float grazing[3] = {5.f, 0.4f, 0.f};
+
+        check(close(Math::SegmentSphereDistance(segStart, segEnd, ahead, 0.5f), 5.f),
+              "SegmentSphereDistance hit ahead");
+        check(Math::SegmentSphereDistance(segStart, segEnd, offAxis, 0.5f) == -1.f,
+              "SegmentSphereDistance miss off-axis");
+        check(close(Math::SegmentSphereDistance(segStart, segEnd, nearEnd, 0.5f), 10.f),
+              "SegmentSphereDistance end point inside sphere");
+        check(Math::SegmentSphereDistance(segStart, segEnd, atStart, 0.5f) == 0.f,
+              "SegmentSphereDistance start point inside sphere");
+        check(Math::SegmentSphereDistance(segStart, segEnd, behind, 0.5f) == -1.f,
+              "SegmentSphereDistance miss behind start");
+        check(close(Math::SegmentSphereDistance(segStart, segEnd, grazing, 0.5f), 5.f),
+              "SegmentSphereDistance grazing hit");
+    }
+
+    //  BestFitAllocator bucket initialisation (@478740, observed): 20 buckets
+    //  with ascending size thresholds from 32 (x1.5 growth), bucket 19 capped
+    //  at INT_MAX, every free list empty. NOTE: allocate/free churn is NOT
+    //  tested here - the split helper _479290 (@479290) is a SecuROM VM thunk
+    //  in the unpacked EXE and its in-tree body corrupts the free lists, so
+    //  Allocate_A remains blocked on that port (see BestFitAllocator.cpp).
+    {
+        struct BestFitProbe : BestFitAllocator
+        {
+            using BestFitAllocator::field_24;
+        };
+
+        BestFitProbe allocator;
+        bool ok = allocator.field_24[0].field_4 == 32 && allocator.field_24[19].field_4 == 0x7FFFFFFFu;
+        for (int i = 0; i < 20; ++i)
+        {
+            ok = ok && allocator.field_24[i].DataPtr == nullptr && allocator.field_24[i].field_8 == 0;
+            if (i > 0 && i < 19)
+                ok = ok && allocator.field_24[i].field_4 > allocator.field_24[i - 1].field_4;
+        }
+        check(ok, "BestFitAllocator bucket thresholds ascend from 32 (@478740)");
+
+        static uint8_t arena[256 * 1024] __attribute__((aligned(16)));
+        allocator.SetNameAndAllocatedSpaceParams(arena, "step8_test", (int)sizeof(arena));
+        check(allocator.GetFreeBlocksTotal() == 1 && allocator.GetBiggestUsedMemoryBlock() >= 128 * 1024,
+              "BestFitAllocator initial arena block in bucket 19");
+    }
+
+    //  Script re-registration (@48CAA0/@863320, observed): clearing must
+    //  delete each Scriptbaked and keep the first 8 fundamental types, so a
+    //  second registration round registers cleanly instead of returning a
+    //  stale static instance with duplicated members. Runs last because
+    //  ClearScriptLists tears down global type/property state.
+    {
+        struct ScriptProbe : Scriptbaked
+        {
+            ScriptProbe() : Scriptbaked("step8_probe", "Node", false, false) {}
+            using Scriptbaked::m_ScriptSize;
+        };
+
+        const short pid = GetProperty("step8_probe:integer", false);
+        ScriptProbe* first = new ScriptProbe;
+        first->AddMember(pid, nullptr, 0);
+        first->CalculateSize();
+        const int firstSize = first->m_ScriptSize;
+        check(pid >= 0 && Scriptbaked::ScriptsList.size() == 1 &&
+                  Scriptbaked::GetGlobalScriptById(0) == first,
+              "ScriptProbe registers once");
+
+        DataType::ClearScriptLists();
+        check(Scriptbaked::ScriptsList.empty() && DataType::GetTypesListSize() == 8,
+              "ClearScriptLists deletes scripts, keeps 8 fundamental types");
+
+        const short pid2 = GetProperty("step8_probe:integer", false);
+        ScriptProbe* second = new ScriptProbe;
+        second->AddMember(pid2, nullptr, 0);
+        second->CalculateSize();
+        check(pid2 >= 0 && Scriptbaked::ScriptsList.size() == 1 &&
+                  Scriptbaked::GetGlobalScriptById(0) == second &&
+                  second->GetPropertiesListSize() == 1 && second->m_ScriptSize == firstSize,
+              "re-register after clear: fresh registration, same size");
+        //  `first` was deleted by ClearScriptLists; `second` leaks here on
+        //  purpose (process exits immediately after).
     }
 
     std::printf("step8_tests: %d failure(s)\n", failures);

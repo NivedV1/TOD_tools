@@ -3,7 +3,7 @@ class database_animslot_actioninfo_for_motions : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		static Scriptbaked* inst = new Scriptbaked("database_animslot_actioninfo_for_motions", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_animslot_actioninfo_for_motions", "MotionAnimSlot", false, false);
 		
 		inst->AddMember(0xa9f, (char*)"0", 0);
 		inst->AddMember(0x36e, (char*)"0", 0);
