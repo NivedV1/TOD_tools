@@ -15,6 +15,7 @@
 #include "TruthType.h" // complete TruthType for IntroMain's AddLocal(tTRUTH) registration
 #include "BuiltinType.h" // tBuiltin for IntroMain MenuBuilder_723E70 GetSystemLanguage
 #include "Sprite.h" // Sprite::SetSpriteSize for IntroMain MenuBuilder_723E70
+#include "TextBox.h" // TextBox::SetText for IntroMain MenuBuilder_723E70
 
 //  NOTE: actual source path "/data_baked/tnt/production/_c++_/scriptresource.cpp".
 std::vector<GlobalProperty>  GlobalPropertiesList;

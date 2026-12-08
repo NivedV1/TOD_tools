@@ -824,10 +824,133 @@ public:
 			}
 		}
 
+		//  Language entries + matching/counter loops (objdump
+		//  @723FC8-724FA9, observed). Only the English entry is ported;
+		//  the remaining unrolled language blocks (German, Danish, ...)
+		//  follow the identical pattern gated on their parameter slots
+		//  and stay TODO. Native stores entry POINTERS via
+		//  list(entity) ([A3B8A8] = LoadScript("list(entity)"),
+		//  store at 0x7A5ED5) while reading them back through
+		//  list(s_language) ([A3B8E8] = GlobalScriptsArray[81]) stride -
+		//  a dual-type quirk approximated here by storing entries by
+		//  value through list(s_language) consistently (documented
+		//  deviation; observable builder state is the same).
+		{
+			DataType* langEntryType = DataType::LoadScript("s_language");
+			DataType* langListType = DataType::LoadScript("list(s_language)");
+			const unsigned int entryDwords = langEntryType ? (unsigned int)langEntryType->Size : 5;
+
+			auto listCount = [&]() -> int
+			{
+				void* listValue = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
+				int count = 0;
+				int* sizeParams[2] = {&count, (int*)&listValue};
+				langListType->PerformOperation(5, sizeParams);
+				return count;
+			};
+			auto getEntry = [&](const int index, uint32_t* outWords)
+			{
+				void* listValue = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
+				unsigned int idx = (unsigned int)index;
+				int* indexParams[3] = {(int*)outWords, (int*)&idx, (int*)&listValue};
+				langListType->PerformOperation(10, indexParams);
+			};
+
+			//  English entry (params dword at +0x0C != 0 gate, @723FC8).
+			if (parameters[0x0C / sizeof(uint32_t)] != 0)
+			{
+				std::vector<uint32_t> entry(entryDwords, 0);
+				entry[0] = (uint32_t)(uintptr_t)"English";
+				entry[1] = 0;
+
+				int flagArgs[2] = {0, (int)"FlagEnglish"};
+				static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(flagArgs);
+				if (thread->HasCallStackRef())
+					return;
+				entry[2] = (uint32_t)flagArgs[0];
+
+				char textboxName[32] = {};
+				std::snprintf(textboxName, sizeof(textboxName), "Textbox%i", 0);
+				entry[4] = (uint32_t)(uintptr_t)_strdup(textboxName);
+
+				int textboxArgs[2] = {0, (int)entry[4]};
+				static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(textboxArgs);
+				if (thread->HasCallStackRef())
+					return;
+				entry[3] = (uint32_t)textboxArgs[0];
+
+				scriptNode->_86B4B0(0x11);
+				void* listValue = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
+				int* pushParams[2] = {(int*)entry.data(), (int*)&listValue};
+				langListType->PerformOperation(9, pushParams);
+			}
+			//  TODO: German/Danish/... entries (identical unrolled pattern
+			//  gated on params +0x18/+0x1C/+0x20... with @722810 setups in
+			//  their zero branches).
+
+			//  Matching loop (@724DF2 head reaches back to ~724C00 in
+			//  pseudocode): find the entry whose index field equals the
+			//  system language id (params +0x48); default params +0x28 = 0
+			//  when unmatched (native initialises it to -1 in the
+			//  prologue, then resets to 0 here if no match).
+			{
+				const int32_t languageId = (int32_t)parameters[0x48 / sizeof(uint32_t)];
+				int32_t matchedIndex = -1;
+				const int count = listCount();
+				std::vector<uint32_t> entry(entryDwords, 0);
+				for (int i = 0; i < count; ++i)
+				{
+					getEntry(i, entry.data());
+					if ((int32_t)entry[1] == languageId)
+					{
+						matchedIndex = i;
+						break;
+					}
+				}
+				parameters[0x28 / sizeof(uint32_t)] = (uint32_t)(matchedIndex >= 0 ? matchedIndex : 0);
+			}
+
+			//  Per-entry setup loop (@724DF2-724FA9, observed): flag sprite
+			//  size/pos from this script's float params (+0x44/+0x40),
+			//  textbox pos offset by IntroCommon[1]*0.12 / params[0x40]*0.2,
+			//  textbox text = entry name. Counter in params +0xAC.
+			{
+				const float* introCommonParams = (const float*)IntroCommonScriptNode->m_Parameters;
+				const float posX = ((const float*)parameters)[0x44 / sizeof(uint32_t)];
+				const float posY = ((const float*)parameters)[0x40 / sizeof(uint32_t)];
+				const int count = listCount();
+				std::vector<uint32_t> entry(entryDwords, 0);
+
+				for (int i = 0; i < count; ++i)
+				{
+					getEntry(i, entry.data());
+					Node* flagNode = (Node*)(uintptr_t)entry[2];
+					Node* textboxNode = (Node*)(uintptr_t)entry[3];
+
+					scriptNode->_86B4B0(0x11);
+					static_cast<Sprite*>(flagNode)->SetSpriteSize(Vector4f(posX, posY, 1.0f, 0.0f));
+
+					scriptNode->_86B4B0(0x11);
+					flagNode->SetPos(Vector4f(posX, posY, 0.0f, 0.0f));
+
+					scriptNode->_86B4B0(0x11);
+					textboxNode->SetPos(Vector4f(introCommonParams[1] * 0.12f + posX,
+					                             posY * 0.2f + posY, 0.0f, 0.0f));
+
+					scriptNode->_86B4B0(0x11);
+					scriptNode->_86B4B0(0x11);
+					static_cast<TextBox*>(textboxNode)->SetText((const char*)(uintptr_t)entry[0]);
+
+					scriptNode->_86B4B0(0x28);
+					parameters[0xAC / sizeof(uint32_t)] = (uint32_t)(i + 1);
+					scriptNode->_86B4B0(0x11);
+				}
+			}
+		}
+
 		*outResult = 0;
-		//  TODO: remaining menu-builder slices (language-list loop before
-		//  FlagSelectionSprite, post-trigger blocks after @725830, and the
-		//  @722810 VM-thunk node setups throughout).
+		//  TODO: remaining menu-builder slices (other language entries,
+		//  post-trigger blocks after @725830, @722810 VM-thunk setups).
 	}
 
 	//  Proc @0x723C30: body unported (states 0..3+, medium handler).
