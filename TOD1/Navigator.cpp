@@ -9,6 +9,8 @@
 #include "CollisionProbe.h"
 #include "WayPoint.h"
 #include "TrackPoint.h"
+#include "SignPost.h"
+#include <algorithm>
 #include <cmath>
 
 EntityType* tNavigator;
@@ -776,39 +778,242 @@ void Navigator::SetWayPointPath_Impl(Node* waypoint, const bool looping, const b
     m_LastMaxLookAhead = lastMaxLookAhead;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-//  NOTE: not implemented. @91F780 runs an A* search over the SignPost graph; its core helper
-//  (@91F130) is not part of this port, and it works with SignPost internals (field_54/field_64
-//  neighbour lists and the field_78/field_7C/field_80/field_84 search state) that are not exposed
-//  here. FindNearestSignPost_Impl below is still a stub as well, so the search is unreachable.
+//  SignPost's graph and A* scratch members are protected and SignPost.h is not
+//  part of this port change, so they are viewed through a mirror of the port's
+//  SignPost layout (see SignPost.h). The first connection list is public via
+//  GetConnections(); field_64 is the second one, and field_78/field_7C/field_80/
+//  field_84 hold the A* g cost, f cost, parent and expanded flag.
+struct SignPostSearchView
+{
+    std::vector<int>*   m_ConnectionsList;
+    std::vector<int>    field_54;
+    std::vector<int>    field_64;
+    int                 field_74;
+    float               field_78;
+    float               field_7C;
+    SignPost*           field_80;
+    bool                field_84;
+};
+
+static_assert(sizeof(SignPostSearchView) == sizeof(SignPost) - sizeof(Node), "SignPost layout changed");
+
+static SignPostSearchView* GetSearchView(SignPost* signPost)
+{
+    return reinterpret_cast<SignPostSearchView*>((unsigned char*)signPost + sizeof(Node));
+}
+
+static Vector4f NodeWorldPosition(Node* node)
+{
+    DirectX::XMMATRIX mat;
+    node->GetWorldMatrix(mat);
+    return Vector4f(XMMatrixComp(mat, 3, 0), XMMatrixComp(mat, 3, 1), XMMatrixComp(mat, 3, 2), XMMatrixComp(mat, 3, 3));
+}
+
+//  3D distance (the native code ignores the w component).
+static float NodePositionDistance(const Vector4f& from, const Vector4f& to)
+{
+    const float dx = to.x - from.x;
+    const float dy = to.y - from.y;
+    const float dz = to.z - from.z;
+    return sqrtf((dx * dx) + (dy * dy) + (dz * dz));
+}
+
+//  @91F130: A* over the SignPost graph. Returns the path start..end on success.
+static bool FindSignPostPath(SignPost* start, SignPost* end, std::vector<SignPost*>& outPath)
+{
+    //  @91F290: reset the search state of every registered sign post.
+    for (size_t i = 0; i < SignPost::SignPostList.size(); ++i)
+    {
+        SignPostSearchView* view = GetSearchView(SignPost::SignPostList[i]);
+        view->field_78 = 0.f;
+        view->field_7C = 0.f;
+        view->field_80 = nullptr;
+        view->field_84 = false;
+    }
+
+    //  @91F14E: seed the start node with g = 0 and h = distance to the target.
+    const Vector4f startPosition = NodeWorldPosition(start);
+    const Vector4f endPosition = NodeWorldPosition(end);
+    GetSearchView(start)->field_78 = 0.f;
+    GetSearchView(start)->field_7C = NodePositionDistance(startPosition, endPosition);
+    GetSearchView(start)->field_80 = nullptr;
+
+    //  The native open set is ordered by f; a plain list with a linear minimum
+    //  lookup reproduces the same pop order.
+    std::vector<SignPost*> openList;
+    openList.push_back(start);
+
+    while (!openList.empty())
+    {
+        size_t bestIndex = 0;
+        for (size_t i = 1; i < openList.size(); ++i)
+        {
+            if (GetSearchView(openList[i])->field_7C < GetSearchView(openList[bestIndex])->field_7C)
+                bestIndex = i;
+        }
+
+        SignPost* current = openList[bestIndex];
+        openList.erase(openList.begin() + bestIndex);
+
+        if (current == end)
+        {
+            //  @91F691: walk the parent chain backwards and store it start..end.
+            outPath.clear();
+            for (SignPost* node = end; node; node = GetSearchView(node)->field_80)
+                outPath.push_back(node);
+            std::reverse(outPath.begin(), outPath.end());
+            return true;
+        }
+
+        GetSearchView(current)->field_84 = true;    //  @91F2E4: expanded.
+
+        const Vector4f currentPosition = NodeWorldPosition(current);
+        const std::vector<int>& connections = *current->GetConnections();
+        const std::vector<int>& secondConnections = GetSearchView(current)->field_64;
+        const size_t connectionCount = connections.size();
+
+        for (size_t i = 0; i < connectionCount + secondConnections.size(); ++i)
+        {
+            SignPost* neighbour = (SignPost*)(i < connectionCount ? connections[i] : secondConnections[i - connectionCount]);
+            SignPostSearchView* neighbourView = GetSearchView(neighbour);
+
+            if (neighbourView->field_84)    //  @91F30D: already expanded.
+                continue;
+
+            //  @91F31F: skip disabled nodes (Node flags bit 0 or bit 16).
+            if (neighbour->m_Flags.Disable || neighbour->m_Flags._16)
+                continue;
+
+            //  @91F332: during cutscenes, skip DisabledOnCutscene nodes unless
+            //  cutscene_disable_aware is set. The cutscene-active global
+            //  (@A3D891) is not declared in this port, so only the second half
+            //  of the native condition can be reproduced.
+            if (neighbour->m_Flags.DisabledOnCutscene && Script::CutsceneDisableAware)
+                continue;
+
+            const Vector4f neighbourPosition = NodeWorldPosition(neighbour);
+            const float tentativeG = GetSearchView(current)->field_78 + NodePositionDistance(currentPosition, neighbourPosition);
+
+            if (neighbour == start) //  @91F47D
+                continue;
+
+            if (neighbourView->field_80 && neighbourView->field_78 <= tentativeG)   //  @91F483
+                continue;
+
+            //  @91F49D: shorter route found - update g, f and the parent.
+            neighbourView->field_78 = tentativeG;
+            neighbourView->field_7C = tentativeG + NodePositionDistance(neighbourPosition, endPosition);
+            neighbourView->field_80 = current;
+
+            //  The native set holds one entry per node; drop the old one so the
+            //  node is not expanded twice.
+            for (size_t j = 0; j < openList.size(); ++j)
+            {
+                if (openList[j] == neighbour)
+                {
+                    openList.erase(openList.begin() + j);
+                    break;
+                }
+            }
+            openList.push_back(neighbour);
+        }
+    }
+
+    return false;
+}
+
 bool Navigator::PathFind_Impl(const Vector4f& point, const int finishedEvent)
 {
     StoreProperty(22, &m_NextObstacleCheckTime, tINTEGER);
     m_NextObstacleCheckTime = 0;
 
     DirectX::XMMATRIX mat;
-    GetWorldMatrix(mat);
-    const Vector4f& startPos = *(Vector4f*)(&XMMatrixComp(mat, 3, 0));
-    const Vector4f endPos(point.x, point.y + (m_ProbeLineThickness + m_f70), point.z, point.a);
+    m_Parent->GetWorldMatrix(mat);
 
+    const float heightOffset = m_ProbeLineThickness + m_f70;
+    const Vector4f startPos(XMMatrixComp(mat, 3, 0), XMMatrixComp(mat, 3, 1), XMMatrixComp(mat, 3, 2), XMMatrixComp(mat, 3, 3));
+    const Vector4f endPos(point.x, point.y + heightOffset, point.z, point.a);
+
+    //  NOTE: FindNearestSignPost_Impl is an empty stub in the reference image
+    //  (@920CA0 is just "return 0"), so this search is unreachable in the
+    //  original game as well.
     SignPost* startSignPost = FindNearestSignPost_Impl(startPos, 50.f);
     SignPost* endSignPost = FindNearestSignPost_Impl(endPos, 50.f);
 
-    if (startSignPost)
+    if (!startSignPost)
     {
-        ;
+        LogDump::LogA("navigator: pathfind: cant find signpost near start point!\n");
+        if (!endSignPost)
+            LogDump::LogA("navigator: pathfind: cant find signpost near target point!\n");
+        return false;
     }
 
-    LogDump::LogA("navigator: pathfind: cant find signpost near start point!\n");
-
     if (!endSignPost)
+    {
         LogDump::LogA("navigator: pathfind: cant find signpost near target point!\n");
+        return false;
+    }
 
-    return false;
+    //  @91F8EA: sign posts sharing a parent grid can be reached directly.
+    const bool sameParent = startSignPost->m_Parent == endSignPost->m_Parent;
+
+    StoreAndClearProperties();
+    AddPointToPathList(startPos);
+
+    const Vector4f targetPos(point.x, point.y + heightOffset, point.z, point.a);
+    if (sameParent && !IsPointOccluded(startPos, targetPos))
+    {
+        AddPointToPathList(targetPos);
+        StoreProperty(21, &m_PathFinishedEvent, tINTEGER);
+        m_PathFinishedEvent = finishedEvent;
+        return true;
+    }
+
+    std::vector<SignPost*> path;
+    if (!FindSignPostPath(startSignPost, endSignPost, path))
+    {
+        LogDump::LogA("navigator: pathfind: start-grid and target-grid not connected!\n");
+
+        const bool activeFlag = m_Flags.Active;
+        StoreProperty(11, &activeFlag, tTRUTH);
+        m_Flags.Active = false;
+        return false;
+    }
+
+    //  @91FA34: drop the start node when the next one already reaches the target.
+    if (path.size() > 1 && path[1]->m_Parent == startSignPost->m_Parent)
+    {
+        const Vector4f nextPos = NodeWorldPosition(path[1]);
+        if (!IsPointOccluded(Vector4f(nextPos.x, nextPos.y + heightOffset, nextPos.z, nextPos.a), targetPos))
+            path.erase(path.begin());
+    }
+
+    //  @91FAE1: drop the end node when the one before it already reaches the target.
+    if (path.size() > 1 && path[path.size() - 2]->m_Parent == endSignPost->m_Parent)
+    {
+        const Vector4f prevPos = NodeWorldPosition(path[path.size() - 2]);
+        if (!IsPointOccluded(Vector4f(prevPos.x, prevPos.y + heightOffset, prevPos.z, prevPos.a), targetPos))
+            path.pop_back();
+    }
+
+    //  @91FBE7: append every remaining sign post, then the final target.
+    for (size_t i = 0; i < path.size(); ++i)
+    {
+        const Vector4f signPostPos = NodeWorldPosition(path[i]);
+        AddPointToPathList(Vector4f(signPostPos.x, signPostPos.y + heightOffset, signPostPos.z, signPostPos.a));
+    }
+
+    AddPointToPathList(targetPos);
+    StoreProperty(21, &m_PathFinishedEvent, tINTEGER);
+    m_PathFinishedEvent = finishedEvent;
+    return true;
 }
 
 SignPost* Navigator::FindNearestSignPost_Impl(const Vector4f& pos, const float radius)
 {
-    //  TODO: no code is left. Maybe look somewhere for implementation?
+    //  @920CA0 in the reference image is an empty stub ("xor eax,eax; ret"),
+    //  so there is nothing to reconstruct here.
+    UNREFERENCED_PARAMETER(pos);
+    UNREFERENCED_PARAMETER(radius);
     return nullptr;
 }
