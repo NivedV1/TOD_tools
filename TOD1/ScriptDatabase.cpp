@@ -960,7 +960,10 @@ void ReadDatabaseFile(const char* path)
     FileBuffer dbfile(path, 0x21, true);
 
     if (!dbfile.IsFileOpen())
+    {
+        LogDump::LogA("Script database '%s' could not be opened\n", path);
         return;
+    }
 
     DWORD timeStart = Timer::GetMilliseconds();
     unsigned int totalProperties = NULL;
