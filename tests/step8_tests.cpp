@@ -8,7 +8,9 @@
 #include "ListType.h"
 #include "Math.h"
 #include "MemoryCard.h"
+#include "QuaternionType.h"
 #include "ScriptDatabase.h"
+#include "VectorType.h"
 #include "ZipArch.h"
 #include "StackBasedSubAllocator.h"
 #include "SystemSubAllocator.h"
@@ -299,6 +301,31 @@ int main()
         allocator.SetNameAndAllocatedSpaceParams(arena, "step8_test", (int)sizeof(arena));
         check(allocator.GetFreeBlocksTotal() == 1 && allocator.GetBiggestUsedMemoryBlock() >= 128 * 1024,
               "BestFitAllocator initial arena block in bucket 19");
+    }
+
+    //  Quaternion/Vector MakeFromString whitespace skipping: the decompiled
+    //  loops (`for (char ch = input[n]; isspace(ch); ++n);`) never updated ch
+    //  and spun forever on the first space separator - tod_native --engine
+    //  hung in QuaternionType::MakeFromString during fragment instantiation.
+    {
+        QuaternionType quat(DataType::ScriptTypeId::TYPE_QUATERNION, "step8_quat", DataType::ScriptTypeSize::TYPE_QUATERNION_SIZE);
+        float qvals[4] = {};
+        const char* qtext = "1.000000 0.000000 0.000000 0.500000";
+        const int qconsumed = quat.MakeFromString(qtext, (char*)qvals);
+        check(qconsumed == (int)std::strlen(qtext) && close(qvals[0], 1.f) &&
+                  close(qvals[1], 0.f) && close(qvals[3], 0.5f),
+              "QuaternionType::MakeFromString parses 4 floats");
+
+        VectorType vec(DataType::ScriptTypeId::TYPE_VECTOR, "step8_vec", DataType::ScriptTypeSize::TYPE_VECTOR_SIZE);
+        float vvals[3] = {};
+        //  Native contract: a separator is required after the 3rd component
+        //  too (VectorType.cpp check before return), but it is not counted
+        //  in the consumed length.
+        const char* vtext = "1.5  -2.25 3.0 ";
+        const int vconsumed = vec.MakeFromString(vtext, (char*)vvals);
+        check(vconsumed == (int)std::strlen(vtext) - 1 && close(vvals[0], 1.5f) &&
+                  close(vvals[1], -2.25f) && close(vvals[2], 3.f),
+              "VectorType::MakeFromString parses 3 floats (multi-space)");
     }
 
     //  Script re-registration (@48CAA0/@863320, observed): clearing must
