@@ -3,7 +3,7 @@ class HUD_power_up_effects_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("HUD_power_up_effects_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_power_up_effects_ctrl", "Node", false, true);
 		
 		inst->AddMember(0xeeb, nullptr, 0);
 		inst->AddMember(0xeec, nullptr, 0);

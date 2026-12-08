@@ -3,7 +3,7 @@ class Trigger_Root : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("Trigger_Root", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Trigger_Root", "Node", false, true);
 		
 		//	TODO: add members and methods to Trigger_Root.
 		

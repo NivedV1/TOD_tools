@@ -3,7 +3,7 @@ class Trigger_Activate_Lever : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("Trigger_Activate_Lever", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Trigger_Activate_Lever", "Node", false, true);
 		
 		//	TODO: add members and methods to Trigger_Activate_Lever.
 		

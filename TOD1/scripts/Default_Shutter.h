@@ -3,7 +3,7 @@ class Default_Shutter : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("Default_Shutter", "Sprite", false, false);
+		Scriptbaked* inst = new Scriptbaked("Default_Shutter", "Sprite", false, true);
 		
 		inst->AddMember(0x125b, (char*)"1.000000", 0);
 		inst->AddMember(0x125c, (char*)"0", 0);

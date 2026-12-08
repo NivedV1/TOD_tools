@@ -3,7 +3,7 @@ class bird_aictrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("bird_aictrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("bird_aictrl", "Node", false, true);
 		
 		inst->AddMember(0x174e, nullptr, 0);
 		inst->AddMember(0x64a, nullptr, 0);

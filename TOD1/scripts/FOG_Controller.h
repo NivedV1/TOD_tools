@@ -3,7 +3,7 @@ class FOG_Controller : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("FOG_Controller", "Fog", false, false);
+		Scriptbaked* inst = new Scriptbaked("FOG_Controller", "Fog", false, true);
 		
 		inst->AddMember(0x1228, nullptr, 0);
 		inst->AddMember(0x1229, nullptr, 0);

@@ -3,7 +3,7 @@ class target_system_root : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("target_system_root", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("target_system_root", "Node", false, true);
 		
 		//	TODO: add members and methods to target_system_root.
 		

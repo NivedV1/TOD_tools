@@ -3,7 +3,7 @@ class character_deathpose : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("character_deathpose", "Character", false, false);
+		Scriptbaked* inst = new Scriptbaked("character_deathpose", "Character", false, true);
 		
 		inst->AddMember(0x373, (char*)"18", 0);
 		inst->AddMember(0x36e, (char*)"0", 0);

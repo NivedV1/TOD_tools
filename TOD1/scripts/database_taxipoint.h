@@ -3,7 +3,7 @@ class database_taxipoint : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("database_taxipoint", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("database_taxipoint", "Node", false, true);
 		
 		inst->AddMember(0xea2, nullptr, 0);
 		inst->AddMember(0x1392, (char*)"1", 0);

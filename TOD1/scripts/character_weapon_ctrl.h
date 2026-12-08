@@ -3,7 +3,7 @@ class character_weapon_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("character_weapon_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("character_weapon_ctrl", "Node", false, true);
 		
 		inst->AddMember(0x14fa, (char*)"false", 0);
 		inst->AddMember(0x1157, nullptr, 0);

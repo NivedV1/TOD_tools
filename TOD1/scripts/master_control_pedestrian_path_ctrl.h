@@ -3,7 +3,7 @@ class master_control_pedestrian_path_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("master_control_pedestrian_path_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_control_pedestrian_path_ctrl", "Node", false, true);
 		
 		inst->AddMember(0xccc, nullptr, 0);
 		inst->AddMember(0xccd, nullptr, 0);

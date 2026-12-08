@@ -3,7 +3,7 @@ class GFX_controller : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("GFX_controller", "GFXEffect", false, false);
+		Scriptbaked* inst = new Scriptbaked("GFX_controller", "GFXEffect", false, true);
 		
 		inst->AddMember(0x11c8, (char*)"1.000000", 0);
 		inst->AddMember(0x11c9, (char*)"1.000000", 0);

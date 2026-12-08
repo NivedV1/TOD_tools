@@ -3,7 +3,7 @@ class HUD_on_foot_root : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("HUD_on_foot_root", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_on_foot_root", "Node", false, true);
 		
 		inst->AddMember(0x879, nullptr, 0);
 		inst->AddMember(0xb4c, nullptr, 0);

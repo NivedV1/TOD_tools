@@ -3,7 +3,7 @@ class master_control_input_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("master_control_input_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_control_input_ctrl", "Node", false, true);
 		
 		inst->AddMember(0x945, nullptr, 0);
 		inst->AddMember(0x8be, nullptr, 0);

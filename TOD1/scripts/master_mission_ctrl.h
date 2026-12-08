@@ -3,7 +3,7 @@ class master_mission_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("master_mission_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_mission_ctrl", "Node", false, true);
 		
 		inst->AddMember(0x373, nullptr, 0);
 		inst->AddMember(0xb1e, nullptr, 0);

@@ -3,7 +3,7 @@ class character_root : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("character_root", "NodeSpatial", false, false);
+		Scriptbaked* inst = new Scriptbaked("character_root", "NodeSpatial", false, true);
 		
 		inst->AddMember(0x373, nullptr, 0);
 		inst->AddMember(0x36e, (char*)"6", 0);

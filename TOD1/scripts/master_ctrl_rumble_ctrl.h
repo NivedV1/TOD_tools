@@ -3,7 +3,7 @@ class master_ctrl_rumble_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("master_ctrl_rumble_ctrl", "NodeLogical", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_ctrl_rumble_ctrl", "NodeLogical", false, true);
 		
 		inst->AddMember(0xbbb, nullptr, 0);
 		inst->AddMember(0xbbc, nullptr, 0);

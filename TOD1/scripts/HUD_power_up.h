@@ -3,7 +3,7 @@ class HUD_power_up : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("HUD_power_up", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_power_up", "Node", false, true);
 		
 		inst->AddMember(0x7ea, (char*)"true", 0);
 		inst->AddMember(0xef6, nullptr, 0);

@@ -3,7 +3,7 @@ class AA_chain_gun_AICtrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("AA_chain_gun_AICtrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("AA_chain_gun_AICtrl", "Node", false, true);
 		
 		inst->AddMember(0x619, nullptr, 0);
 		inst->AddMember(0x618, nullptr, 0);

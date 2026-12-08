@@ -3,7 +3,7 @@ class Fake_Elevator_Root : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("Fake_Elevator_Root", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Fake_Elevator_Root", "Node", false, true);
 		
 		inst->AddMember(0x373, (char*)"21", 0);
 		inst->AddMember(0x9c4, nullptr, 0);

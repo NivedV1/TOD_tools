@@ -3,7 +3,7 @@ class destructable_object_placeholder : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("destructable_object_placeholder", "HavocPlaceHolder", false, false);
+		Scriptbaked* inst = new Scriptbaked("destructable_object_placeholder", "HavocPlaceHolder", false, true);
 		
 		inst->AddMember(0x373, (char*)"9", 0);
 		inst->AddMember(0x36e, (char*)"3", 0);

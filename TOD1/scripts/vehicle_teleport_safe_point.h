@@ -3,7 +3,7 @@ class vehicle_teleport_safe_point : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("vehicle_teleport_safe_point", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("vehicle_teleport_safe_point", "Node", false, true);
 		
 		//	TODO: add members and methods to vehicle_teleport_safe_point.
 		

@@ -3,7 +3,7 @@ class Destroyable_Object_Move_Ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("Destroyable_Object_Move_Ctrl", "RigidBody", false, false);
+		Scriptbaked* inst = new Scriptbaked("Destroyable_Object_Move_Ctrl", "RigidBody", false, true);
 		
 		inst->AddMember(0x12e0, nullptr, 0);
 		inst->AddMember(0x12e1, nullptr, 0);

@@ -3,7 +3,7 @@ class default_prop : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("default_prop", "Model", false, false);
+		Scriptbaked* inst = new Scriptbaked("default_prop", "Model", false, true);
 		
 		inst->AddMember(0x373, (char*)"10", 0);
 		inst->AddMember(0x36e, nullptr, 0);

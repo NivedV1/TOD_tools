@@ -3,7 +3,7 @@ class trackMoveCtrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("trackMoveCtrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("trackMoveCtrl", "Node", false, true);
 		
 		//	TODO: add members and methods to trackMoveCtrl.
 		

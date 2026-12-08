@@ -3,7 +3,7 @@ class master_control_particle_damage_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("master_control_particle_damage_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("master_control_particle_damage_ctrl", "Node", false, true);
 		
 		inst->AddMember(0xcd5, nullptr, 0);
 		inst->AddMember(0xcd6, nullptr, 0);

@@ -3,7 +3,7 @@ class cache : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("cache", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("cache", "Node", true, false);
 		
 		inst->AddMember(0x3a8, nullptr, 0);
 		inst->AddMember(0x3a9, nullptr, 0);

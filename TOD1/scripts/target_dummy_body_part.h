@@ -3,7 +3,7 @@ class target_dummy_body_part : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("target_dummy_body_part", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("target_dummy_body_part", "Node", false, true);
 		
 		//	TODO: add members and methods to target_dummy_body_part.
 		

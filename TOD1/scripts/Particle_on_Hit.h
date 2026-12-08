@@ -3,7 +3,7 @@ class Particle_on_Hit : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("Particle_on_Hit", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("Particle_on_Hit", "Node", false, true);
 		
 		//	TODO: add members and methods to Particle_on_Hit.
 		

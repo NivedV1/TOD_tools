@@ -3,7 +3,7 @@ class character_action_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("character_action_ctrl", "AnimLayer", false, false);
+		Scriptbaked* inst = new Scriptbaked("character_action_ctrl", "AnimLayer", false, true);
 		
 		inst->AddMember(0x1516, nullptr, 0);
 		inst->AddMember(0xbce, nullptr, 0);

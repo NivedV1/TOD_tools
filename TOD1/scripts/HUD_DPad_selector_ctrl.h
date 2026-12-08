@@ -3,7 +3,7 @@ class HUD_DPad_selector_ctrl : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("HUD_DPad_selector_ctrl", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_DPad_selector_ctrl", "Node", false, true);
 		
 		inst->AddMember(0x1080, nullptr, 0);
 		inst->AddMember(0x1081, nullptr, 0);

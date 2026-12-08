@@ -3,7 +3,7 @@ class target_dummy_root : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("target_dummy_root", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("target_dummy_root", "Node", false, true);
 		
 		//	TODO: add members and methods to target_dummy_root.
 		

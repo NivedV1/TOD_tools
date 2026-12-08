@@ -3,7 +3,7 @@ class node_trigger_activator : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("node_trigger_activator", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("node_trigger_activator", "Node", false, true);
 		
 		//	TODO: add members and methods to node_trigger_activator.
 		

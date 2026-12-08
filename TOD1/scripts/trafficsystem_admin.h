@@ -3,7 +3,7 @@ class trafficsystem_admin : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("trafficsystem_admin", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("trafficsystem_admin", "Node", false, true);
 		
 		//	TODO: add members and methods to trafficsystem_admin.
 		

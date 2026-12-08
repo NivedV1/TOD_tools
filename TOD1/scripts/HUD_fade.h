@@ -3,7 +3,7 @@ class HUD_fade : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("HUD_fade", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("HUD_fade", "Node", false, true);
 		
 		inst->AddMember(0x107c, nullptr, 0);
 		inst->AddMember(0x107d, nullptr, 0);

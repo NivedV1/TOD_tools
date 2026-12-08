@@ -3,7 +3,7 @@ class camera_system : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("camera_system", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("camera_system", "Node", false, true);
 		
 		inst->AddMember(0x373, (char*)"15", 0);
 		inst->AddMember(0xbee, nullptr, 0);

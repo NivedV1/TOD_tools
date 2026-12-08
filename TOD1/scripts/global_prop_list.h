@@ -3,7 +3,7 @@ class global_prop_list : public Scriptbaked
 public:
 	static Scriptbaked* Create()
 	{
-		Scriptbaked* inst = new Scriptbaked("global_prop_list", "Node", false, false);
+		Scriptbaked* inst = new Scriptbaked("global_prop_list", "Node", false, true);
 		
 		//	TODO: unported 3 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).
 		
