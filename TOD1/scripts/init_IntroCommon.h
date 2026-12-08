@@ -46,12 +46,164 @@ public:
 	//  state handlers (objdump heads @7221D0 show GetScene byte writes
 	//  and @721DE0/@721E40 subcalls). Bodies unported yet - defined as
 	//  documented stubs so the ctor registers the exact pointers.
-	static void Handler_722320(ScriptThread*)
+	//  IntroCommon parameter-init sub-helpers @721DE0/@721E40/@721EA0/
+	//  @721F00/@721F60 (objdump heads observed): each takes
+	//  (thread, &localScenePtr) with CurrentScriptNode preset to the
+	//  script node. Bodies are NOT ported yet - documented no-op stubs
+	//  preserving the call flow; the surrounding state machines below
+	//  are ported faithfully from disassembly.
+	static void IntroCommonStep721DE0(ScriptThread*, int*) {}
+	static void IntroCommonStep721E40(ScriptThread*, int*) {}
+	static void IntroCommonStep721EA0(ScriptThread*, int*) {}
+	static void IntroCommonStep721F00(ScriptThread*, int*) {}
+	static void IntroCommonParamInit721F60(ScriptThread*, int*) {}
+
+	//  Local proc @0x722320 (objdump @722320-7223F4, jump table
+	//  [72233E, 72235D, 72239A, 72239A, 7223CF, 7223CF]): case 0 runs the
+	//  parameter init, then pushes @7221D0 and returns; cases 2/3 park
+	//  via state=4 + SetSleepTime(-1); cases 4/5 fall to PopFromCallstack.
+	static void Handler_722320(ScriptThread* thread)
 	{
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+		{
+			Entity* scene = node->GetScene();
+			int32_t localScene = (int32_t)scene;
+			ScriptThread::CurrentScriptNode = node;
+			IntroCommonParamInit721F60(thread, &localScene);
+		}
+			//  fallthrough to case 1
+
+		case 1:
+			if (thread->HasCallStackRef())
+			{
+				const int r1 = thread->PopFromStackAndSetCurrent(1);
+				if (r1 == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (r1 == 1)
+					return;
+			}
+			thread->GetCurrentStackElement()->m_Current = 2;
+			thread->PushToCallStack(&Handler_7221D0, 0, node,
+			                        (void*)Scriptbaked::GetGlobalScriptByName("init_IntroCommon"));
+			return;
+
+		case 2:
+		case 3:
+			if (thread->HasCallStackRef())
+			{
+				const int r3 = thread->PopFromStackAndSetCurrent(3);
+				if (r3 == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (r3 == 1)
+					return;
+			}
+			thread->GetCurrentStackElement()->m_Current = 4;
+			thread->SetSleepTime(-1.0f, false);
+			return;
+
+		case 4:
+		case 5:
+			if (thread->HasCallStackRef())
+			{
+				const int r5 = thread->PopFromStackAndSetCurrent(5);
+				if (r5 == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (r5 == 1)
+					return;
+			}
+			//  fallthrough to default
+
+		default:
+			thread->PopFromCallstack();
+			return;
+		}
 	}
 
-	static void Handler_7221D0(ScriptThread*)
+	//  Local proc @0x7221D0 (objdump @7221D0-722310, jump table
+	//  [7221EE, 72221B, 72225C, 72229D, 7222D6]): four IntroCommon
+	//  init steps (@721DE0/@721E40/@721EA0/@721F00, stubbed above), each
+	//  preceded by GetScene and separated by Pop(1..4) waits. The
+	//  scene byte flag writes at native Scene+0x110 (set 1 in case 0,
+	//  cleared in case 4) are skipped: repo Scene layout at that offset
+	//  is not reconciled (documented TODO).
+	static void Handler_7221D0(ScriptThread* thread)
 	{
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+
+		auto runStep = [&](void (*step)(ScriptThread*, int*))
+		{
+			Entity* scene = node->GetScene();
+			int32_t localScene = (int32_t)scene;
+			ScriptThread::CurrentScriptNode = node;
+			step(thread, &localScene);
+		};
+		auto popWait = [&](const int state) -> int
+		{
+			if (!thread->HasCallStackRef())
+				return 0;
+			return thread->PopFromStackAndSetCurrent(state);
+		};
+
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			node->GetScene();
+			runStep(&IntroCommonStep721DE0);
+			//  fallthrough to case 1
+
+		case 1:
+		{
+			const int r1 = popWait(1);
+			if (r1 == -1) { thread->PopFromCallstack(); return; }
+			if (r1 == 1) return;
+		}
+			runStep(&IntroCommonStep721E40);
+			//  fallthrough to case 2
+
+		case 2:
+		{
+			const int r2 = popWait(2);
+			if (r2 == -1) { thread->PopFromCallstack(); return; }
+			if (r2 == 1) return;
+		}
+			runStep(&IntroCommonStep721EA0);
+			//  fallthrough to case 3
+
+		case 3:
+		{
+			const int r3 = popWait(3);
+			if (r3 == -1) { thread->PopFromCallstack(); return; }
+			if (r3 == 1) return;
+		}
+			runStep(&IntroCommonStep721F00);
+			//  fallthrough to case 4
+
+		case 4:
+		{
+			const int r4 = popWait(4);
+			if (r4 == -1) { thread->PopFromCallstack(); return; }
+			if (r4 == 1) return;
+		}
+			node->GetScene();
+			//  fallthrough to default
+
+		default:
+			thread->PopFromCallstack();
+			return;
+		}
 	}
 
 	//  Paired state handler for method 173 (@0x722410, objdump):
