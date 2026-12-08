@@ -1,5 +1,6 @@
 #include "IndexBuffer.h"
 #include "GfxInternal_Dx9.h"
+#include "AssetManager.h"
 
 IndexBuffer::IndexBuffer(const unsigned int totalindicies, const unsigned int primitivetypeindex, const unsigned int a3)
 {
@@ -128,9 +129,93 @@ void IndexBuffer::FillFromBufferedData()
 #endif
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  Rebuilds an IndexBuffer from a compiled asset record (@4609D0).
+//
+//  The record is described by a CompiledAssetInfo. ParseInfo() resolves it
+//  according to its AssetType: inline instance data (ZERO), a copy placed in
+//  the data area (ONE), a deferred pointer (TWO), a relative offset (THREE)
+//  or an already valid pointer (FOUR).
 void IndexBuffer::CreateFromAssetData(void* asset)
 {
+    CompiledAssetInfo* assetInfoPtr = (CompiledAssetInfo*)asset;
+
+    //  The live instance itself is the source record passed to ParseInfo.
+    const uint8_t* assetPtr = (const uint8_t*)this;
+    CompiledAssetInfo* parsedBufferPtr = nullptr;
+    assetInfoPtr->ParseInfo(&assetPtr, &parsedBufferPtr, sizeof(IndexBuffer), 1, -1);
+
+    //  Device buffer bookkeeping. THREE stores a tagged offset pointer, TWO a
+    //  deferred pointer fixed up later, so the device buffer is dropped here.
+    if (assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::THREE)
+        m_Direct3DIndexBuffer = (IDirect3DIndexBuffer9*)((uintptr_t)m_Direct3DIndexBuffer & ~(uintptr_t)3);
+
+    if (assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::TWO)
+    {
+#ifdef PLATFORM_LINUX
+        m_Direct3DIndexBuffer = nullptr;
+#else
+        RELEASE_SAFE(m_Direct3DIndexBuffer);
+#endif
+    }
+
+    assetInfoPtr->AlignDataOrSize(4, 0, -1);
+
+    //  Inline instance data: only account for the 16-bit index data, it
+    //  directly follows the instance record in the asset buffer.
+    if (assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::ZERO)
+    {
+        assetInfoPtr->IncreaseSize(m_TotalIndicies * 2, 0, -1);
+        return;
+    }
+
+    //  The parsed record is an IndexBuffer copy, its index-data pointer is
+    //  the fourth dword (offset 0xc), same layout as the live instance.
+    IndexBuffer* parsedInstance = (IndexBuffer*)parsedBufferPtr;
+
+    switch (assetInfoPtr->AssetType)
+    {
+    case CompiledAssetInfo::tAssetType::ONE:
+    {
+        //  The instance was copied into the data area; append the index data
+        //  right after it and point the copy at it.
+        char* dataPtr = assetInfoPtr->GetDataPtr(0);
+        if (m_BufferPtr)
+            memcpy(dataPtr, m_BufferPtr, m_TotalIndicies * 2);
+
+        if (parsedInstance)
+            parsedInstance->m_BufferPtr = dataPtr;
+
+        assetInfoPtr->IncreaseBufferPtr(m_TotalIndicies * 2, 0, -1);
+        break;
+    }
+    case CompiledAssetInfo::tAssetType::TWO:
+        //  Serialized pointer: remember where it lives, it is fixed up once
+        //  the whole asset is loaded.
+        assetInfoPtr->RememberBufferPosition((const uint8_t**)&m_BufferPtr, 0);
+        break;
+    case CompiledAssetInfo::tAssetType::THREE:
+        //  Serialized relative offset: turn it into a real pointer. The
+        //  original tags the result with the ownership bit (| 2); the port
+        //  keeps plain pointers, so the tag is not reproduced.
+        if (m_BufferPtr)
+            assetInfoPtr->OffsetToPtr((const uint8_t**)&m_BufferPtr, (CompiledAssetInfo::tOffsetType)0);
+
+        if (parsedInstance && parsedInstance != this)
+            parsedInstance->m_BufferPtr = m_BufferPtr;
+        break;
+    default:
+        break;
+    }
+
+    //  A resolved offset means the buffer is live: build the device buffer
+    //  and register it so it can be restored after a device reset.
+    if (assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::THREE)
+    {
+        CreateDirect3DBuffer();
+        FillFromBufferedData();
+        field_14 |= 1;
+        IndexBufferMap->insert({ IndexBufferMap->size(), this });
+    }
 }
 
 const D3DPRIMITIVETYPE IndexBuffer::PrimitiveTypes[] =
