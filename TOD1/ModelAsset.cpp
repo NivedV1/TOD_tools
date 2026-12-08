@@ -1,10 +1,13 @@
 #include "ModelAsset.h"
 #include "AssetManager.h"
 #include "SkinnedMeshBuffer.h"
+#include "Mesh.h"
 #include "GfxInternal.h"
 
 #ifdef PLATFORM_LINUX
 #include <algorithm>
+#include <cfloat>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 
@@ -67,9 +70,29 @@ int ModelAsset::PivotIndexByName(const char* const pivotname) const
     return -1;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void ModelAsset::GetPivotMatrix(DirectX::XMMATRIX& outMat, const int pivotIndex) const
 {
+    //  @8543F0: the entry is a hot-patch thunk into .securom; its first six
+    //  bytes ('sub esp, 0x11c') were overwritten and the body follows at
+    //  0x8543F6. The body builds the pivot transform from the pivot's
+    //  orientation quaternion and position: the 3x3 part is the average of the
+    //  identity and the transposed rotation matrix, the position goes into the
+    //  translation row. It then re-enters itself for Mesh::field_64, but the
+    //  re-entered pass does not change the returned matrix.
+    if (pivotIndex < 0)
+    {
+        outMat = DirectX::XMMatrixIdentity();
+        return;
+    }
+
+    const Mesh& pivot = m_PivotsList[pivotIndex];
+    const DirectX::XMVECTOR quat = DirectX::XMVectorSet(
+        pivot.m_Orientation.x, pivot.m_Orientation.y,
+        pivot.m_Orientation.z, pivot.m_Orientation.w);
+
+    outMat = (DirectX::XMMatrixIdentity() +
+              DirectX::XMMatrixTranspose(DirectX::XMMatrixRotationQuaternion(quat))) * 0.5f;
+    outMat.r[3] = DirectX::XMVectorSet(pivot.m_Position.x, pivot.m_Position.y, pivot.m_Position.z, 1.f);
 }
 
 Vector4f& ModelAsset::GetBoundingRadius(Vector4f& outBoundings) const
@@ -78,9 +101,80 @@ Vector4f& ModelAsset::GetBoundingRadius(Vector4f& outBoundings) const
     return outBoundings;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void ModelAsset::CalculateBounds()
 {
+    //  @855FA0: transform every face position of every skinned mesh with its
+    //  pivot matrix, then keep the bounding box centre and the largest
+    //  distance from that centre as the bounding sphere radius.
+    const auto visitFacePositions = [this](auto&& visitor)
+    {
+        DirectX::XMMATRIX pivotMatrix;
+        for (unsigned int pivotIndex = 0; pivotIndex < m_PivotsList.size(); ++pivotIndex)
+        {
+            const Mesh& pivot = m_PivotsList[pivotIndex];
+            GetPivotMatrix(pivotMatrix, (int)pivotIndex);
+
+            for (unsigned int skinnedMeshIndex = 0; skinnedMeshIndex < pivot.m_SkinnedMeshesList.size(); ++skinnedMeshIndex)
+            {
+                const SkinnedMeshBuffer* skinnedMesh = pivot.m_SkinnedMeshesList[skinnedMeshIndex];
+                if (!skinnedMesh || !skinnedMesh->m_Mesh)
+                    continue;
+
+                const ::Mesh* mesh = skinnedMesh->m_Mesh;
+                //  Mesh::m_FacesList is protected and has no public face-count
+                //  accessor; it is the first member, so index it by layout.
+                const std::vector<MeshFace>& faces = *reinterpret_cast<const std::vector<MeshFace>*>(mesh);
+                for (unsigned int faceIndex = 0; faceIndex < faces.size(); ++faceIndex)
+                {
+                    Vector4f facePosition;
+                    mesh->GetFacePositionByIndex(facePosition, faceIndex);
+
+                    visitor(DirectX::XMVector3Transform(
+                        DirectX::XMVectorSet(facePosition.x, facePosition.y, facePosition.z, facePosition.a),
+                        pivotMatrix));
+                }
+            }
+        }
+    };
+
+    Vector4f minBounds = { FLT_MAX, FLT_MAX, FLT_MAX, 0.f };
+    Vector4f maxBounds = { -FLT_MAX, -FLT_MAX, -FLT_MAX, 0.f };
+    visitFacePositions([&minBounds, &maxBounds](DirectX::FXMVECTOR transformed)
+    {
+        DirectX::XMFLOAT4 position;
+        DirectX::XMStoreFloat4(&position, transformed);
+
+        if (position.x < minBounds.x) minBounds.x = position.x;
+        if (position.y < minBounds.y) minBounds.y = position.y;
+        if (position.z < minBounds.z) minBounds.z = position.z;
+        if (position.x > maxBounds.x) maxBounds.x = position.x;
+        if (position.y > maxBounds.y) maxBounds.y = position.y;
+        if (position.z > maxBounds.z) maxBounds.z = position.z;
+    });
+
+    const Vector4f center =
+    {
+        minBounds.x + (maxBounds.x - minBounds.x) * 0.5f,
+        minBounds.y + (maxBounds.y - minBounds.y) * 0.5f,
+        minBounds.z + (maxBounds.z - minBounds.z) * 0.5f,
+        0.f
+    };
+
+    float maxDistanceSquared = 0.f;
+    visitFacePositions([&center, &maxDistanceSquared](DirectX::FXMVECTOR transformed)
+    {
+        DirectX::XMFLOAT4 position;
+        DirectX::XMStoreFloat4(&position, transformed);
+
+        const float dx = position.x - center.x;
+        const float dy = position.y - center.y;
+        const float dz = position.z - center.z;
+        const float distanceSquared = dx * dx + dy * dy + dz * dz;
+        if (distanceSquared > maxDistanceSquared)
+            maxDistanceSquared = distanceSquared;
+    });
+
+    m_BoundingRadius = { center.x, center.y, center.z, sqrtf(maxDistanceSquared) };
 }
 
 void ModelAsset::AddPhysAttachmentRef(const int listIndex, const int physAttachmentIndex)
@@ -225,6 +319,10 @@ char ModelAsset::SetResourcePlaceholder()
 #pragma message(TODO_IMPLEMENTATION)
 void ModelAsset::_856E60()
 {
+    //  @856E60: the whole body is a SecuROM hot-patch thunk ('jmp *[0x12AFD6C]'
+    //  in the .securom section); nothing of the original function survives in
+    //  the dump, so the behaviour cannot be recovered without running the
+    //  protected binary.
 }
 
 ModelAsset::Mesh::Mesh() :
