@@ -60,10 +60,9 @@ const int FrameBuffer::GetRenderCommandsTotal() const
     return (int)m_RenderBuffer[0].m_CurrentParamIndex + 1;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void FrameBuffer::_436BF0()
 {
-    //  @436BF0: grow the command lists before replaying the recorded state.
+    //  @436BF0: finalize the recorded command lists before they are replayed.
     m_Flags.m_FlagBits._4 = 1;
 
     if (m_Flags.m_FlagBits._0)
@@ -77,14 +76,15 @@ void FrameBuffer::_436BF0()
             m_RenderBuffer[2].SetBufferSize(commandsTotal);
     }
 
-    //  TODO: propagate the recorded push/pop commands into buffers 1 and 2;
-    //  PropagateRenderListPushCmd/PopCmd have no implementation in this tree.
+    //  NOTE: the original also calls PropagateRenderListPushCmd(&m_RenderBuffer[1]) and
+    //  PropagateRenderListPopCmd(&m_RenderBuffer[2]) here. Both helpers are only declared
+    //  in FrameBuffer.h and have no implementation in this tree, so they cannot be called.
     if (m_Flags.m_FlagBits._1)
     {
         if (m_Flags.m_FlagBits._3)
         {
             const unsigned int current = m_RenderBuffer[0].m_CurrentParamIndex;
-            if ((float)m_RenderBuffer[0].m_MaxParams < (float)current * 1.3f)
+            if ((float)m_RenderBuffer[0].m_MaxParams > (float)current * 1.3f)
                 m_RenderBuffer[0].SetBufferSize((unsigned int)((float)current * 1.1f));
         }
         else
