@@ -82,9 +82,29 @@ AnimationAsset::AnimationAsset() : Asset(false)
     MESSAGE_CLASS_CREATED(AnimationAsset);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void AnimationAsset::GetPivotInformation_Impl(const uint32_t pivotIndex, const uint32_t startFrame, const uint32_t startNextFrame, const float frameDelta, Orientation& orientation) const
 {
+    //  The native function fills a 32-byte pivot-info record: the interpolated
+    //  pivot position (Vector4f) followed by the interpolated pivot orientation
+    //  (Orientation). The port's Orientation is only 16 bytes, so this returns
+    //  the orientation half; the position is available through GetPivotPos.
+    if (frameDelta == 0.f)
+    {
+        GetPivotOrient(orientation, pivotIndex, startFrame);
+        return;
+    }
+
+    Orientation currentOrient;
+    Orientation nextOrient;
+    GetPivotOrient(currentOrient, pivotIndex, startFrame);
+    GetPivotOrient(nextOrient, pivotIndex, startNextFrame);
+
+    //  Slerp is invariant under component permutation, so the port's field
+    //  order does not matter as long as loading and storing are symmetric.
+    const DirectX::XMVECTOR currentVec = DirectX::XMVectorSet(currentOrient.w, currentOrient.x, currentOrient.y, currentOrient.z);
+    const DirectX::XMVECTOR nextVec = DirectX::XMVectorSet(nextOrient.w, nextOrient.x, nextOrient.y, nextOrient.z);
+
+    orientation = Orientation(DirectX::XMQuaternionSlerp(currentVec, nextVec, frameDelta));
 }
 
 AnimationAsset::~AnimationAsset()
