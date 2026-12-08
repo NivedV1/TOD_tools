@@ -401,13 +401,23 @@ void ScriptThread::DumpState(String& outString) const
 
 void ScriptThread::AdjustStackSize(const unsigned int size)
 {
+    const size_t oldSize = m_Stack.size();
     m_StackSize += size;
-    const unsigned short stacksize = m_StackSize;
 
-    m_Stack.resize(stacksize);
+    if ((size_t)m_StackSize > m_Stack.size())
+        m_Stack.resize(m_StackSize);
 
-    if (size > 0)
-        memset(m_Stack[stacksize - size].m_Contents, NULL, size * 4);   //  NOTE: not sure about this.
+    //  Native zeroes the grown flat stack region. The previous code
+    //  memset through m_Stack[...].m_Contents, which is never allocated
+    //  (null/garbage) - segfault on the first AdjustStackSize from a
+    //  script entry handler. Allocate one int per new slot (contents
+    //  are freed with the enclosing pool in the native; leaked here for
+    //  the thread's lifetime, matching the repo's pool-less model) and
+    //  zero it.
+    for (size_t i = oldSize; i < m_Stack.size(); ++i)
+    {
+        m_Stack[i].m_Contents = new int[1]();
+    }
 }
 
 void ScriptThread::PushToCallStack(void(*funcPtr)(ScriptThread*), const short argNumber, Node* node, void* dummy)
