@@ -1,5 +1,6 @@
 #include "BaseAsset.h"
 #include "AssetManager.h"
+#include "File.h"
 #include "ScriptDatabase.h"
 
 std::vector<String> Asset::OpenResourcesList;
@@ -160,9 +161,36 @@ const char* Asset::GetName() const
     return OpenResourcesList[resind].m_Str;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  NOTE: @851800 is a SecuROM hook thunk (jmp through the IAT slot at 0x12B0554,
+//  which resolves at runtime to code in the .securom section). The real body is
+//  not statically recoverable: the bytes after the thunk splice together
+//  self-decrypting stubs and unrelated fragments. The decrypted .securom image
+//  does show the path going through AssetManager::GetResourcePath, being split
+//  with FileBuffer::ExtractFilePath and rebuilt as "<directory><file name>.info".
+//  The exact meaning of the two boolean flags is not recoverable, so they are
+//  accepted but not acted upon.
 void Asset::GetInfoFilePath(String& outstr, const char* inpath, bool a3, bool a4) const
 {
+    if (!inpath || !inpath[0])
+    {
+        outstr = "";
+        return;
+    }
+
+    String respath;
+    if (a3 && g_AssetManager)
+        g_AssetManager->GetResourcePath(respath, inpath);
+    else
+        respath = inpath;
+
+    char directory[1024] = {};
+    char filename[1024] = {};
+    char extension[64] = {};
+    FileBuffer::ExtractFilePath(respath.m_Str, directory, filename, extension);
+
+    outstr = directory;
+    outstr.Append(filename);
+    outstr.Append(".info");
 }
 
 void Asset::Destroy(Asset* res)
