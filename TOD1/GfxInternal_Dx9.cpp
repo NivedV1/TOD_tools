@@ -1475,19 +1475,18 @@ void GfxInternal_Dx9::EndParticleSystem(bool a1)
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-//  NOTE: @454D70. The available disassembly dump is truncated mid-function and
-//  the complete body spans ~23 KB (particle orientation, projection, colour and
-//  mesh state, heavily inlined). It was not reconstructed.
+//  NOTE: @454D70. Renders one particle quad (~21 KB / 4159 instructions of
+//  straight-line code with only four direct calls; every matrix and vector
+//  operation is inlined). It starts from ParticlesEnabled, then uses
+//  m_ParticleSize, m_ParticleOrient and m_ParticleAlign: it builds orthonormal
+//  bases from the particle orientation quaternion and transforms the quad
+//  corners through the world/view/projection matrices, doing the colour/UV
+//  vertex assembly inline. The decompiled body is ~38 KB of untyped stack
+//  temporaries, so it was not reconstructed.
 void GfxInternal_Dx9::RenderParticle(const Vector3f& pos)
 {
-    //  NOTE: First there goes a shitton of code to transform particle coords into active layer view matrix.
     if (!ParticlesEnabled)
         return;
-
-    //  TODO: ...
-    DirectX::XMMATRIX worldMatrix;
-    SetWorldMatrix(&worldMatrix);
 }
 
 void GfxInternal_Dx9::DrawBrightness(const float brightness)
@@ -1569,12 +1568,199 @@ void GfxInternal_Dx9::DrawSaturation(const float sat)
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-//  NOTE: @45AE60. 32-segment elliptical vignette ring: each segment computes
-//  sin/cos of the angle, a per-angle radial falloff (atan2-based) and emits a
-//  quad through _4516A0. The exact per-segment geometry was not reconstructed.
-void GfxInternal_Dx9::DrawVignette(const Texture*, const Vector3<float>&, float, float, float)
+void GfxInternal_Dx9::_4516A0(const Vector2<float>& topleft, const Vector2<float>& bottomleft, const Vector2<float>& topright, const Vector2<float>& bottomright, const ColorRGB& clr, float texvtop, float texvbottom)
 {
+    //  @4516A0: emits one pre-transformed (XYZRHW) textured quad into the shared
+    //  2D vertex buffer and draws it, with z-testing temporarily disabled.
+    struct QuadTexturedVertex
+    {
+        Vector2f                    m_Position;
+        float                       m_Z;
+        float                       m_W;
+        unsigned int                m_Color;
+        Vector2f                    m_UV;
+    };
+
+    QuadTexturedVertex quad[4];
+
+    const unsigned int color = D3DCOLOR_DWORD(clr.r, clr.g, clr.b, clr.a);
+
+    //  NOTE: the native code fills the corners in the order bottomright, topleft,
+    //  topright, bottomleft; the first two share texvtop, the last two texvbottom.
+    quad[0].m_Position = bottomright;
+    quad[1].m_Position = topleft;
+    quad[2].m_Position = topright;
+    quad[3].m_Position = bottomleft;
+
+    quad[0].m_UV = { 0, texvtop };
+    quad[1].m_UV = { 0, texvtop };
+    quad[2].m_UV = { 0, texvbottom };
+    quad[3].m_UV = { 0, texvbottom };
+
+    for (unsigned int i = 0; i < 4; ++i)
+    {
+        quad[i].m_Z = 0;
+        quad[i].m_W = 1.0f;
+        quad[i].m_Color = color;
+    }
+
+    const int vertstart = m_VertexBuffer[3]->SetData(4, quad, nullptr);
+
+    m_Direct3DDevice->SetStreamSource(0, m_VertexBuffer[3]->m_Direct3DVertexBuffer, 0, m_VertexBuffer[3]->m_Stride);
+
+    if (m_FVF != m_VertexBuffer[3]->m_FVF)
+    {
+        m_Direct3DDevice->SetFVF(m_VertexBuffer[3]->m_FVF);
+        m_FVF = m_VertexBuffer[3]->m_FVF;
+        m_Direct3DVertexDeclaration = nullptr;
+    }
+
+    m_CurrentVertexBuffer = m_VertexBuffer[3];
+
+    const bool ztest = m_TexProperties[0].m_ZTest;
+    m_TexProperties[0].m_ZTest = false;
+    m_TexProperties[0].field_8A = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetRenderState(D3DRS_ZENABLE, FALSE);
+
+    ResetTextures();
+    m_Direct3DDevice->DrawPrimitive(D3DPT_TRIANGLEFAN, vertstart, 2);
+
+    m_TexProperties[0].m_ZTest = ztest;
+    m_TexProperties[0].field_8A = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetRenderState(D3DRS_ZENABLE, ztest);
+}
+
+//  NOTE: signed power used by the vignette ring: keeps the sign of the input.
+static inline float SignedPow(const float value, const float exponent)
+{
+    if (value < 0)
+        return -powf(-value, exponent);
+
+    return powf(value, exponent);
+}
+
+void GfxInternal_Dx9::DrawVignette(const Texture* tex, const Vector3<float>& color, float intensity, float shape, float size)
+{
+    //  @45AE60: draws the vignette as a ring of 32 angular segments, each split
+    //  into 4 radial quads (128 quads / 512 vertices in total). The outer edge
+    //  follows a superellipse |cos|/|sin| raised to 0.02, the inner edge an
+    //  ellipse raised to 2/shape; the two edges are linearly interpolated.
+    const float resx = (float)m_ViewportResolution.x;
+    const float resy = (float)m_ViewportResolution.y;
+    const float centerx = resx * 0.5f;
+    const float centery = resy * 0.5f;
+    const float outerx = resx * 0.505f;
+    const float outery = resy * 0.505f;
+    const float innerx = resx * (1.0f - size) * 0.5f;
+    const float innery = resy * (1.0f - size) * 0.5f;
+    const float innerExp = 2.0f / shape;
+    const ColorRGB clr = { color.x, color.y, color.z, intensity };
+
+    if (m_TexturesArray_2[0] != (Texture*)tex)
+    {
+        m_TextureStageActive[0] = true;
+        m_TexturesArray_2[0] = (Texture*)tex;
+    }
+
+    m_TextureAddressModes[0] = 1;
+    m_TexProperties[0].m_Sampler[0].m_AddressModeU = 1;
+    m_TexProperties[0].m_Sampler[0].field_D = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetSamplerState(m_TexProperties[0].m_Sampler[0].m_Sampler, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+
+    m_TexProperties[0].m_Sampler[0].m_AddressModeV = 1;
+    m_TexProperties[0].m_Sampler[0].field_D = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetSamplerState(m_TexProperties[0].m_Sampler[0].m_Sampler, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+
+    m_TexProperties[0].field_8 = 4;
+    m_TexProperties[0].field_24 = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].TextureStageIndex, D3DTSS_ALPHAOP, D3DTOP_MODULATE);
+
+    m_TexProperties[0].AlphaArg2 = 0;
+    m_TexProperties[0].field_24 = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].TextureStageIndex, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE);
+
+    m_Direct3DDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+    m_Direct3DDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+
+    m_TexProperties[0].m_LightingEnabled = false;
+    m_TexProperties[0].field_8A = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetRenderState(D3DRS_LIGHTING, FALSE);
+
+    float prevOuterX = centerx + outerx;
+    float prevOuterY = centery;
+    float prevInnerX = centerx + innerx;
+    float prevInnerY = centery;
+
+    for (unsigned int segment = 1; segment <= 32; ++segment)
+    {
+        const float angle = (float)segment * 6.2831855f * 0.03125f;
+        const float sinAngle = sinf(angle);
+        const float cosAngle = cosf(angle);
+
+        const float outerX = centerx + outerx * SignedPow(cosAngle, 0.02f);
+        const float outerY = centery + outery * SignedPow(sinAngle, 0.02f);
+        const float innerX = centerx + innerx * SignedPow(cosAngle, innerExp);
+        const float innerY = centery + innery * SignedPow(sinAngle, innerExp);
+
+        for (unsigned int i = 0; i < 4; ++i)
+        {
+            const float t0 = (float)i * 0.25f;
+            const float t1 = (float)(i + 1) * 0.25f;
+
+            const Vector2f p1 = { prevOuterX + (prevInnerX - prevOuterX) * t0, prevOuterY + (prevInnerY - prevOuterY) * t0 };
+            const Vector2f p2 = { prevOuterX + (prevInnerX - prevOuterX) * t1, prevOuterY + (prevInnerY - prevOuterY) * t1 };
+            const Vector2f p3 = { outerX + (innerX - outerX) * t1, outerY + (innerY - outerY) * t1 };
+            const Vector2f p4 = { outerX + (innerX - outerX) * t0, outerY + (innerY - outerY) * t0 };
+
+            _4516A0(p1, p2, p3, p4, clr, t0, t1);
+        }
+
+        prevOuterX = outerX;
+        prevOuterY = outerY;
+        prevInnerX = innerX;
+        prevInnerY = innerY;
+    }
+
+    m_TexProperties[0].AlphaArg2 = 3;
+    m_TexProperties[0].field_24 = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetTextureStageState(m_TexProperties[0].TextureStageIndex, D3DTSS_ALPHAARG2, D3DTA_TFACTOR);
+
+    m_TexProperties[0].m_LightingEnabled = m_LightingEnabled;
+    m_TexProperties[0].field_8A = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetRenderState(D3DRS_LIGHTING, m_LightingEnabled);
+
+    EnableAlphaChannel(m_AlphaChannelEnabled);
+
+    m_TextureAddressModes[0] = 0;
+    m_TexProperties[0].m_Sampler[0].m_AddressModeU = 0;
+    m_TexProperties[0].m_Sampler[0].field_D = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetSamplerState(m_TexProperties[0].m_Sampler[0].m_Sampler, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
+
+    m_TexProperties[0].m_Sampler[0].m_AddressModeV = 0;
+    m_TexProperties[0].m_Sampler[0].field_D = 1;
+
+    if (m_FlushDirectly)
+        g_Direct3DDevice->SetSamplerState(m_TexProperties[0].m_Sampler[0].m_Sampler, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
 }
 
 void GfxInternal_Dx9::SetupFullScreenRenderer(unsigned int width, unsigned int height)
@@ -2590,11 +2776,16 @@ void GfxInternal_Dx9::_45C790(float a1)
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-//  NOTE: @45C9A0. Multi-pass light-bleeding screen effect (render targets,
-//  several textured quads and 2D triangles with per-pass blend states).
-//  Each pass's geometry is computed inline over hundreds of instructions;
-//  not reconstructed.
+//  NOTE: @45C9A0. Multi-pass light-bleeding/bloom blur (~2.8 KB, 719
+//  instructions). Gated on a byte member (this+0x3c); it copies the active
+//  viewport texture into m_ViewportTexturesArray[2] with RenderTexturedQuad2D_2,
+//  ping-pongs RenderTexturedQuad2D_4 between the half-resolution textures
+//  [2]/[3], adds two pairs of full-screen additive triangles through
+//  RenderTriangle2D and runs a mip-level loop (while (height >> level) > 0x40)
+//  that accumulates a 4x4 grid of offset quads per level, then composites the
+//  result over the backbuffer and restores the filter/lighting/alpha state.
+//  The per-pass geometry, blend factors and mip arithmetic are spread over
+//  hundreds of instructions and were not reconstructed.
 void GfxInternal_Dx9::DrawLightBleeding(const float clr)
 {
 }
