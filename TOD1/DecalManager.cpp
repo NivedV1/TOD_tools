@@ -93,6 +93,56 @@ void DecalManager::DecalInfo::SubmitFrameBufferData(FrameBuffer* fb)
     m_DecalsInThisFrame = 0;
 }
 
+//  @430760: appends one decal to the ring vertex buffer. The decal is a single
+//  triangle in the decal's local XZ plane, transformed by `mat`: its corners are
+//  (-3, 0, -1), (1, 0, -1) and (1, 0, 3), with texture coordinates (-1, 0),
+//  (1, 0) and (1, 2). Vertices use FVF index 8 (XYZ | DIFFUSE | TEX1, stride 24)
+//  and the diffuse colour is white with the opacity in the alpha byte.
+//  NOTE: m_VertexBuffer is created by SetupParameters (@430B50), which is not
+//  ported yet, so this only fills an already configured buffer.
+void DecalManager::DecalInfo::_430760(const DirectX::XMMATRIX& mat, const float& opacity)
+{
+    using namespace DirectX;
+
+    if (m_DecalsInThisFrame >= m_PerFrameFillSize)
+        return;
+
+    struct DecalVertex
+    {
+        XMFLOAT3        m_Position;
+        unsigned int    m_Color;
+        XMFLOAT2        m_TexCoord;
+    };
+
+    const XMVECTOR corners[3] =
+    {
+        XMVector4Transform(XMVectorSet(-3.f, 0.f, -1.f, 1.f), mat),
+        XMVector4Transform(XMVectorSet( 1.f, 0.f, -1.f, 1.f), mat),
+        XMVector4Transform(XMVectorSet( 1.f, 0.f,  3.f, 1.f), mat)
+    };
+    static const XMFLOAT2 texCoords[3] =
+    {
+        XMFLOAT2(-1.f, 0.f), XMFLOAT2(1.f, 0.f), XMFLOAT2(1.f, 2.f)
+    };
+
+    const unsigned int color = ((unsigned int)(int)(opacity * 255.f) << 24) | 0xffffff;
+
+    DecalVertex vertices[3];
+    for (int i = 0; i < 3; ++i)
+    {
+        XMStoreFloat3(&vertices[i].m_Position, corners[i]);
+        vertices[i].m_Color = color;
+        vertices[i].m_TexCoord = texCoords[i];
+    }
+
+    //  The reference passes a non-null `outdata` so SetData locks with
+    //  D3DLOCK_NOOVERWRITE; the Linux SetData ignores it.
+    const int baseVertex = m_VertexBuffer->SetData(3, vertices, (void*)1);
+
+    ++m_DecalsInThisFrame;
+    m_VBFreeSpace = (baseVertex / 3 + 1) % (m_BufferSize + m_PerFrameFillSize);
+}
+
 DecalManager::~DecalManager()
 {
     MESSAGE_CLASS_DESTROYED(DecalManager);
