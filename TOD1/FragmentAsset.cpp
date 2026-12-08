@@ -2,6 +2,9 @@
 #include "Scene.h"
 #include "Progress.h"
 #include "StringType.h"
+#include <cassert>
+#include <utility>
+#include <vector>
 
 AssetInstance* FragmentAsset::Instance;
 
@@ -151,11 +154,31 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
     static uint32_t uniqueId1 = GetPropertyIdByName("unique_id1:integer");
     static uint32_t uniqueId2 = GetPropertyIdByName("unique_id2:integer");
     static uint32_t uniqueId3 = GetPropertyIdByName("unique_id3:integer");
+    //  "parent" is the Node property whose setter is Node::SetParent
+    //  (Node.cpp RegisterProperty tEntity "parent"). Matched by global
+    //  property id, the same namespace as propertyIndex in the walk.
+    //  Deliberately not static-cached: a -1 result before canonical
+    //  builtin registration must not disable buffering for later calls.
+    const int parentPropertyId = GetPropertyIdByName("parent:Entity");
 
     auto currentEntitiesIdsMap = g_AssetManager->m_EntityIdsMap;
     std::map<int, int> entitiesIdsMap;
+    //  Owner-id contract (@85D990 consumer, @87F190 producer): entityId is
+    //  the raw EntityId word >> 8, i.e. Id in bits 0..14 and BlockId in
+    //  bits 15..17 (Entity.h EntityId layout). Convert it to the
+    //  AddEntity composite (index | BlockId<<20) that FindEntityById's
+    //  map branch expects, instead of forcing BlockId 1 (list 0), which
+    //  resolved owners outside list 0 to the wrong slot. A zero BlockId
+    //  field falls back to 1: that is the legacy Id-only encoding still
+    //  passed by Scene.cpp (not edited here), whose owner sits in list 0.
+    //  REA re-check of @87F190/@85D990 timed out on Ghidra startup in
+    //  this session, so no pseudocode is treated as source here.
+    const int ownerIndex = entityId & 0x7FFF;
+    int ownerBlock = (entityId >> 15) & 7;
+    if (ownerBlock == 0)
+        ownerBlock = 1;
     entitiesIdsMap[0] = entityId > 0
-        ? ((entityId & 0xFF8FFFFF) | (1 << 20))
+        ? (ownerIndex | (ownerBlock << 20))
         : entityId;
 
     bool recordUnused;
@@ -171,6 +194,14 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
     }
 
     g_Progress->UpdateProgressTime(NULL, __rdtsc());
+
+    //  Parent records are buffered as (child fragment id, raw parent ref)
+    //  and re-applied after the walk. Inline, a parent record is lost
+    //  when the child (or the parent) has not been created yet, the
+    //  parent ref resolves through a nested fragment's swapped
+    //  m_EntityIdsMap, or CopyAndAllocate converts it to null/wrong
+    //  node at that moment; the setter is then skipped or detaches.
+    std::vector<std::pair<int32_t, int32_t>> pendingParents;
 
     char nodePropertyData[128] = {};
     uint32_t* nextFragmentNodePtr = nullptr;
@@ -214,6 +245,13 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
                 }
                 auto* gp = GlobalProperty::GetById(propertyIndex);
                 auto nodeProperty = gp->m_PropertyType;
+                if (parentPropertyId >= 0 && (int32_t)propertyIndex == parentPropertyId)
+                {
+                    //  Capture the raw ref before CopyAndAllocate converts
+                    //  it to a Node* (possibly null/wrong at this point).
+                    const int32_t rawParentRef = *(const int32_t*)nextFragmentNodePtr;
+                    pendingParents.emplace_back((int32_t)nodeId, rawParentRef);
+                }
                 const int consumed = nodeProperty->CopyAndAllocate((char*)nextFragmentNodePtr, nodePropertyData);
                 nextFragmentNodePtr += consumed;
 
@@ -235,6 +273,36 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
                 }
             }
         }
+    }
+
+    //  Buffered post-walk parent pass, still under this fragment's id
+    //  map (nested fragments have restored it by now). Re-applying is
+    //  idempotent: Node::SetParent returns early when already parented
+    //  to that node. Unresolvable pairs are left untouched rather than
+    //  detaching the child via SetParent(nullptr).
+#ifndef NDEBUG
+    assert(g_AssetManager->m_EntityIdsMap == (recordUnused ? &entitiesIdsMap : nullptr));
+#endif
+    const auto resolveBufferedId = [&](const int32_t id) -> Node* {
+        if (recordUnused && entitiesIdsMap.find(id) != entitiesIdsMap.end())
+            return g_AssetManager->FindEntityById(id);
+        if (id < 0)
+            return nullptr;
+        //  Direct composite refs only: a block field of 0 is a
+        //  fragment-local id that is not in this map (or 0 = no owner
+        //  in the top-level mode), so it cannot resolve directly.
+        const int directBlock = (id >> 20) & 7;
+        if (directBlock < 1 || directBlock > 6)
+            return nullptr;
+        return g_AssetManager->FindEntityById(id);
+    };
+    for (const auto& pendingParent : pendingParents)
+    {
+        Node* childNode = resolveBufferedId(pendingParent.first);
+        Node* parentNode = resolveBufferedId(pendingParent.second);
+        if (!childNode || !parentNode || childNode == parentNode)
+            continue;
+        childNode->SetParent(parentNode);
     }
 
     g_AssetManager->m_EntityIdsMap = currentEntitiesIdsMap;
