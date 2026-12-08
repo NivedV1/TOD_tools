@@ -625,10 +625,42 @@ public:
 		if (findNodeStore("Vinette2", 12, 0x3C))
 			return;
 
+		//  Vignette sprite position/size setups (objdump @725161-725286,
+		//  observed; constants 0.1/0.15/0.2/0.8 from .rdata): Vinette1 and
+		//  Vinette2 each get SetPos then SetSpriteSize from the
+		//  IntroCommon parameter floats.
+		{
+			const float* introCommonParams = (const float*)IntroCommonScriptNode->m_Parameters;
+			Node* vinette1 = (Node*)parameters[0x38 / sizeof(uint32_t)];
+			Node* vinette2 = (Node*)parameters[0x3C / sizeof(uint32_t)];
+
+			vinette1->SetPos(Vector4f(introCommonParams[1] * 0.1f, introCommonParams[2] * 0.15f, 0.0f, 0.0f));
+			static_cast<Sprite*>(vinette1)->SetSpriteSize(
+				Vector4f(introCommonParams[1] * 0.1f, introCommonParams[2] * 0.2f, 0.0f, 0.0f));
+
+			vinette2->SetPos(Vector4f(introCommonParams[1] * 0.8f, introCommonParams[2] * 0.15f, 0.0f, 0.0f));
+			static_cast<Sprite*>(vinette2)->SetSpriteSize(
+				Vector4f(introCommonParams[1] * 0.1f, introCommonParams[2] * 0.2f, 0.0f, 0.0f));
+		}
+
+		//  LanguageTB centring (objdump @72528B-72534A, observed): measure
+		//  the LanguageTB sprite, then centre it horizontally:
+		//  x = (IntroCommon[1] - size.x) * 0.5, y = IntroCommon[2] * 0.2.
+		{
+			const float* introCommonParams = (const float*)IntroCommonScriptNode->m_Parameters;
+			Node* languageTB = (Node*)parameters[0x34 / sizeof(uint32_t)];
+
+			Vector4f languageSize(introCommonParams[1], 0.0f, 0.0f, 0.0f);
+			static_cast<Sprite*>(languageTB)->GetSpriteSize(languageSize);
+
+			languageTB->SetPos(Vector4f((introCommonParams[1] - languageSize.x) * 0.5f,
+			                            introCommonParams[2] * 0.2f, 0.0f, 0.0f));
+		}
+
 		*outResult = 0;
-		//  TODO: remaining menu-builder slices (language list loop,
-		//  params +0x2C lookup/SetPos float block, sprite setups after
-		//  Vinette2, and the @722810 VM-thunk node setups throughout).
+		//  TODO: remaining menu-builder slices (language-list loop,
+		//  LangArt children list fill after the centring block, and the
+		//  @722810 VM-thunk node setups throughout).
 	}
 
 	//  Proc @0x723C30: body unported (states 0..3+, medium handler).
