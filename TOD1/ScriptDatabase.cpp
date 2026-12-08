@@ -2761,20 +2761,19 @@ bool Scriptbaked::GetMappedPropertyValue(const uint32_t* const nodeParameters, c
     return true;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
 {
+    //  Recovered from @48A7E0: resolves the baked method for 'scriptId' and
+    //  dispatches every call stack entry of the node's script thread whose
+    //  handler matches one of the method's thread handlers.
     if (scriptId == -1)
         return false;
 
-    if (!node->m_ScriptData)
-        return false;
+    ScriptThread* scriptThread = nullptr;
+    if (node->m_ScriptData && node->m_ScriptData->m_ScriptThread)
+        scriptThread = node->m_ScriptData->m_ScriptThread;
 
-    if (!node->m_ScriptData->m_ScriptThread)
-        return false;
-
-    ScriptThread* scriptThread = node->m_ScriptData->m_ScriptThread;
-    if (scriptThread->m_ThreadFlags.Suspended)
+    if (scriptThread && scriptThread->m_ThreadFlags.Suspended)
         return false;
 
     if (scriptId < 0)
@@ -2783,11 +2782,8 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
     }
     else
     {
-        if (!m_MethodsList.size())
-            return false;
-
-        size_t i = 0;
-        while (true)
+        int i = 0;
+        while (i < (int)m_MethodsList.size())
         {
             if (m_MethodsList[i].m_Id == scriptId)
                 break;
@@ -2796,14 +2792,12 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
                 return false;
 
             i += m_MethodsList[i].m_PropertyBlockId;
-            if (i >= m_MethodsList.size())
-                break;
         }
 
-        scriptId = i;
-
-        if (i == m_MethodsList.size())
+        if (i >= (int)m_MethodsList.size())
             return false;
+
+        scriptId = i;
     }
 
     if (!scriptThread)
@@ -2812,14 +2806,53 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
     if (!scriptThread->m_CallStack.size())
         return false;
 
-    Scriptbaked::Method& methodInfo = m_MethodsList[scriptId];
+    const short propertyBlockId = m_MethodsList[scriptId].m_PropertyBlockId;
+    bool scriptDataStored = false;
+
     for (size_t i = 0; i < scriptThread->m_CallStack.size(); ++i)
     {
-        if (methodInfo.m_PropertyBlockId)
-        {
+        Scriptbaked::Method::ScriptMethodType foundMethodPtr = nullptr;
+        uint32_t parameterOffset = 0;
+        uint32_t localOffset = 0;
 
+        for (short j = 0; j < propertyBlockId; ++j)
+        {
+            if (m_MethodsList[scriptId + j].m_ThreadHandler != scriptThread->m_CallStack[i].m_FuncPtr)
+                continue;
+
+            foundMethodPtr = m_MethodsList[scriptId + j].m_MethodPtr;
+            parameterOffset = scriptThread->m_CallStack[i].m_ParameterOffset;
+            localOffset = scriptThread->m_CallStack[i].m_LocalOffset;
+            break;
         }
+
+        if (!foundMethodPtr)
+            continue;
+
+        if (!scriptDataStored)
+        {
+            node->StoreScriptData();    //  Make node properties available to this script thread (copy).
+            scriptDataStored = true;
+        }
+
+        ScriptThread::CurrentParameterOffset = parameterOffset;
+        ScriptThread::CurrentLocalOffset = localOffset;
+        ScriptThread::CurrentScriptNode = node;
+        scriptThread->m_StateMessageCount++;
+
+        ScriptThread::Threads[ScriptThread::CurrentThread++] = scriptThread;
+        foundMethodPtr(scriptThread, args);
+        --ScriptThread::CurrentThread;
+
+        if (scriptThread->m_CallStackRef)
+            break;
     }
+
+    if (!ScriptThread::IsThreadExists(scriptThread) &&
+        (scriptThread->m_CallStackRef || scriptThread->m_ThreadFlags.MarkedForSuspend || scriptThread->m_CallStack.size() <= 1))
+        scriptThread->RunRestAndReset();
+
+    return true;
 }
 
 void Scriptbaked::ClearEntityProperties(Entity* ent)
