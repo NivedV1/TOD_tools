@@ -619,6 +619,119 @@ namespace
 
 } // namespace
 
+void GfxInternal_OGL::BeginText(void* textureObject, const ColorRGB& color)
+{
+    // GfxInternal_Dx9::BeginText @44EFA0.
+    m_TextTextureObject = textureObject;
+    m_ActiveTextColor = color;
+    m_DrawingText = true;
+}
+
+void GfxInternal_OGL::EndText()
+{
+    // Dx9 flushes the batched glyph vertices here; OGL drew them already.
+    m_DrawingText = false;
+}
+
+void GfxInternal_OGL::RenderText(const Vector2f& topLeft, const Vector2f& bottomRight,
+                                 const Vector2f& texTopLeft, const Vector2f& texBottomRight,
+                                 bool usingColor)
+{
+    // GfxInternal_Dx9::RenderText @44F050: one quad, corners TL/BL/BR/TR
+    // from (topLeft, bottomRight) with a -0.5 pixel offset, UV rectangle
+    // texTopLeft..texBottomRight. usingColor selects white (with the
+    // environment-map opacity as alpha in Dx9; OGL has no such state, so
+    // alpha is the active text colour's alpha).
+    if (!m_DrawingText || !m_Context)
+        return;
+
+    const ColorRGB color = usingColor ? ColorRGB(1.f, 1.f, 1.f, m_ActiveTextColor.a) : m_ActiveTextColor;
+    RenderTexturedQuad2D(m_TextTextureObject,
+                         Vector2f(topLeft.x - 0.5f, topLeft.y - 0.5f),
+                         Vector2f(topLeft.x - 0.5f, bottomRight.y - 0.5f),
+                         Vector2f(bottomRight.x - 0.5f, topLeft.y - 0.5f),
+                         Vector2f(bottomRight.x - 0.5f, bottomRight.y - 0.5f),
+                         texTopLeft,
+                         Vector2f(texTopLeft.x, texBottomRight.y),
+                         Vector2f(texBottomRight.x, texTopLeft.y),
+                         texBottomRight,
+                         color);
+}
+
+void GfxInternal_OGL::RenderText2(const Vector2f& pos0, const Vector2f& pos1,
+                                  const Vector2f& pos2, const Vector2f& pos3,
+                                  const Vector2f& uv0, const Vector2f& uv1,
+                                  const Vector2f& uv2, const Vector2f& uv3,
+                                  bool usingColor)
+{
+    // GfxInternal_Dx9::RenderText2 @44F310: triangles (0,1,2) and (0,2,3)
+    // with per-corner UVs, same -0.5 pixel offset and colour rule.
+    if (!m_DrawingText || !m_Context)
+        return;
+
+    const ColorRGB color = usingColor ? ColorRGB(1.f, 1.f, 1.f, m_ActiveTextColor.a) : m_ActiveTextColor;
+    RenderTexturedQuad2D(m_TextTextureObject,
+                         Vector2f(pos0.x - 0.5f, pos0.y - 0.5f),
+                         Vector2f(pos1.x - 0.5f, pos1.y - 0.5f),
+                         Vector2f(pos3.x - 0.5f, pos3.y - 0.5f),
+                         Vector2f(pos2.x - 0.5f, pos2.y - 0.5f),
+                         uv0, uv1, uv3, uv2, color);
+}
+
+void GfxInternal_OGL::BeginShadow(void* textureObject)
+{
+    // GfxInternal_Dx9::BeginShadow: binds the shadow texture for the
+    // following RenderShadow triangles.
+    m_ShadowTextureObject = textureObject;
+}
+
+void GfxInternal_OGL::EndShadow()
+{
+    m_ShadowTextureObject = nullptr;
+}
+
+void GfxInternal_OGL::RenderShadow(const Vector3f& top, const Vector3f& bottomLeft,
+                                   const Vector3f& bottomRight,
+                                   const Vector2f& texTop, const Vector2f& texBottomLeft,
+                                   const Vector2f& texBottomRight,
+                                   float alphaTop, float alphaBottomLeft, float alphaBottomRight)
+{
+    // GfxInternal_Dx9::RenderShadow @453F20: one textured 3D triangle,
+    // white RGB with per-vertex alpha from the three rot/alpha floats.
+    if (!m_Context)
+        return;
+
+    auto* texture = static_cast<Texture_OGL*>(m_ShadowTextureObject);
+
+    const bool depthWasEnabled = glIsEnabled(GL_DEPTH_TEST) == GL_TRUE;
+    glDisable(GL_DEPTH_TEST);
+
+    if (texture)
+    {
+        glEnable(GL_TEXTURE_2D);
+        texture->Bind(0);
+    }
+    else
+        glDisable(GL_TEXTURE_2D);
+
+    glBegin(GL_TRIANGLES);
+    glColor4f(1.f, 1.f, 1.f, alphaTop);
+    glTexCoord2f(texTop.x, texTop.y);
+    glVertex3f(top.x, top.y, top.z);
+    glColor4f(1.f, 1.f, 1.f, alphaBottomLeft);
+    glTexCoord2f(texBottomLeft.x, texBottomLeft.y);
+    glVertex3f(bottomLeft.x, bottomLeft.y, bottomLeft.z);
+    glColor4f(1.f, 1.f, 1.f, alphaBottomRight);
+    glTexCoord2f(texBottomRight.x, texBottomRight.y);
+    glVertex3f(bottomRight.x, bottomRight.y, bottomRight.z);
+    glEnd();
+
+    glDisable(GL_TEXTURE_2D);
+
+    if (depthWasEnabled)
+        glEnable(GL_DEPTH_TEST);
+}
+
 void GfxInternal_OGL::DrawBrightness(float brightness)
 {
     // Ported from GfxInternal_Dx9::DrawBrightness: brightness < 1 subtracts
