@@ -856,37 +856,131 @@ public:
 				langListType->PerformOperation(10, indexParams);
 			};
 
-			//  English entry (params dword at +0x0C != 0 gate, @723FC8).
+			//  Language entries (@723FC8-724C00, objdump observed): each
+			//  language is gated on a parameter dword; when set, an entry
+			//  {name, index, flagNode, textboxNode, codeOrTextboxName} is
+			//  built (flag + formatted Textbox%i lookups, each guarded by
+			//  a callstack-ref early-exit) and pushed to the +0x50 list
+			//  with the textbox counter incremented afterwards; when
+			//  clear, only the flag/textbox lookups and @722810 setups run.
+			//  English is written out (its +0x10 field holds the formatted
+			//  textbox name); French/German/Danish store their code
+			//  literal ("fr"/"de"/"dk") there instead (observed stores),
+			//  Italien/Spanish keep the formatted name like English.
+			int textboxCounter = 0;
+			auto findNodeByName = [&](const char* nodeName) -> Node*
+			{
+				int findArgs[2] = {0, (int)nodeName};
+				static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(findArgs);
+				return (Node*)(uintptr_t)findArgs[0];
+			};
+			auto formatTextboxName = [&](char* buffer, const size_t size)
+			{
+				std::snprintf(buffer, size, "Textbox%i", textboxCounter);
+			};
+
+			//  English entry (gate params +0x0C, @723FC8 / zero @7240F9).
 			if (parameters[0x0C / sizeof(uint32_t)] != 0)
 			{
 				std::vector<uint32_t> entry(entryDwords, 0);
 				entry[0] = (uint32_t)(uintptr_t)"English";
 				entry[1] = 0;
 
-				int flagArgs[2] = {0, (int)"FlagEnglish"};
-				static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(flagArgs);
+				entry[2] = (uint32_t)(uintptr_t)findNodeByName("FlagEnglish");
 				if (thread->HasCallStackRef())
 					return;
-				entry[2] = (uint32_t)flagArgs[0];
 
 				char textboxName[32] = {};
-				std::snprintf(textboxName, sizeof(textboxName), "Textbox%i", 0);
+				formatTextboxName(textboxName, sizeof(textboxName));
 				entry[4] = (uint32_t)(uintptr_t)_strdup(textboxName);
-
-				int textboxArgs[2] = {0, (int)entry[4]};
-				static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(textboxArgs);
+				entry[3] = (uint32_t)(uintptr_t)findNodeByName(textboxName);
 				if (thread->HasCallStackRef())
 					return;
-				entry[3] = (uint32_t)textboxArgs[0];
 
+				++textboxCounter;
 				scriptNode->_86B4B0(0x11);
 				void* listValue = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
 				int* pushParams[2] = {(int*)entry.data(), (int*)&listValue};
 				langListType->PerformOperation(9, pushParams);
 			}
-			//  TODO: German/Danish/... entries (identical unrolled pattern
-			//  gated on params +0x18/+0x1C/+0x20... with @722810 setups in
-			//  their zero branches).
+			else
+			{
+				Node* flagNode = findNodeByName("FlagEnglish");
+				if (thread->HasCallStackRef())
+					return;
+				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+				VmCall722810(thread, &flagNode);
+				if (thread->HasCallStackRef())
+					return;
+
+				char textboxName[32] = {};
+				formatTextboxName(textboxName, sizeof(textboxName));
+				Node* textboxNode = findNodeByName(textboxName);
+				if (thread->HasCallStackRef())
+					return;
+				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+				VmCall722810(thread, &textboxNode);
+				if (thread->HasCallStackRef())
+					return;
+			}
+
+			//  Remaining languages (identical unrolled pattern, gates at
+			//  params +0x10/+0x14/+0x18/+0x1C/+0x20, objdump observed):
+			struct LanguageSpec { unsigned int gateByteOffset; const char* name; const char* flagName; int32_t index; const char* code; };
+			const LanguageSpec languages[] = {
+				{0x10, "French", "FlagFrench", 1, "fr"},
+				{0x14, "Italien", "FlagItalian", 2, nullptr},
+				{0x18, "German", "FlagGerman", 3, "de"},
+				{0x1C, "Spanish", "FlagSpanish", 4, nullptr},
+				{0x20, "Danish", "FlagDanish", 5, "dk"},
+			};
+			for (const LanguageSpec& lang : languages)
+			{
+				if (parameters[lang.gateByteOffset / sizeof(uint32_t)] != 0)
+				{
+					std::vector<uint32_t> entry(entryDwords, 0);
+					entry[0] = (uint32_t)(uintptr_t)lang.name;
+					entry[1] = (uint32_t)lang.index;
+
+					entry[2] = (uint32_t)(uintptr_t)findNodeByName(lang.flagName);
+					if (thread->HasCallStackRef())
+						return;
+
+					char textboxName[32] = {};
+					formatTextboxName(textboxName, sizeof(textboxName));
+					entry[3] = (uint32_t)(uintptr_t)findNodeByName(textboxName);
+					if (thread->HasCallStackRef())
+						return;
+
+					entry[4] = (uint32_t)(uintptr_t)(lang.code ? lang.code : _strdup(textboxName));
+					++textboxCounter;
+
+					scriptNode->_86B4B0(0x11);
+					void* listValue = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
+					int* pushParams[2] = {(int*)entry.data(), (int*)&listValue};
+					langListType->PerformOperation(9, pushParams);
+				}
+				else
+				{
+					Node* flagNode = findNodeByName(lang.flagName);
+					if (thread->HasCallStackRef())
+						return;
+					ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+					VmCall722810(thread, &flagNode);
+					if (thread->HasCallStackRef())
+						return;
+
+					char textboxName[32] = {};
+					formatTextboxName(textboxName, sizeof(textboxName));
+					Node* textboxNode = findNodeByName(textboxName);
+					if (thread->HasCallStackRef())
+						return;
+					ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+					VmCall722810(thread, &textboxNode);
+					if (thread->HasCallStackRef())
+						return;
+				}
+			}
 
 			//  Matching loop (@724DF2 head reaches back to ~724C00 in
 			//  pseudocode): find the entry whose index field equals the
