@@ -236,7 +236,7 @@ void AnimSlot::Register()
     tAnimSlot->RegisterProperty(tINTEGER, "loopmode1", (EntityGetterFunction)&GetLoopmode1, NULL, NULL, NULL, (EntitySetterFunction)&SetLoopmode1, NULL, NULL, NULL, "control=dropdown|LOOP=0|ONESHOT=1|RANDOM=2", NULL, NULL, -1);
     tAnimSlot->RegisterProperty(tNUMBER, "speed", (EntityGetterFunction)&GetSpeed, NULL, NULL, NULL, (EntitySetterFunction)&SetSpeed, NULL, NULL, NULL, "control=slider|min=0|max=10", NULL, NULL, -1);
     tAnimSlot->RegisterProperty(tNUMBER, "crossblendspeed", (EntityGetterFunction)&GetCrossBlendSpeed, NULL, NULL, NULL, (EntitySetterFunction)&SetCrossBlendSpeed, NULL, NULL, NULL, "control=slider|min=0|max=10", NULL, NULL, -1);
-    tAnimSlot->RegisterProperty(tNUMBER, "crossblendframes", (EntityGetterFunction)&GetCrossBlendFrames, NULL, NULL, NULL, (EntitySetterFunction)&SetCrossBlendFrames, NULL, NULL, NULL, "control=string", NULL, NULL, -1);
+    tAnimSlot->RegisterProperty(tINTEGER, "crossblendframes", (EntityGetterFunction)&GetCrossBlendFrames, NULL, NULL, NULL, (EntitySetterFunction)&SetCrossBlendFrames, NULL, NULL, NULL, "control=string", NULL, NULL, -1);
     tAnimSlot->RegisterProperty(tTRUTH, "stallfirstframe", (EntityGetterFunction)&GetShouldStallFirstFrame, NULL, NULL, NULL, (EntitySetterFunction)&SetShouldStallFirstFrame, NULL, NULL, NULL, "control=truth", NULL, NULL, -1);
 
     tAnimSlot->RegisterProperty(tNUMBER, "override_average_x", (EntityGetterFunction)&GetOverrideAverageX, NULL, NULL, NULL, (EntitySetterFunction)&SetOverrideAverageX, NULL, NULL, NULL, "control=slider|min=-10|max=10", NULL, NULL, -1);
