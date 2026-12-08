@@ -2,6 +2,7 @@
 // FileBufferImpl buffered-reader path is ported separately; these free
 // functions are what most game code calls for path/directory operations.
 #include "File.h"
+#include "LogDump.h"
 #include "ZipArch.h"
 
 #include <dirent.h>
@@ -9,6 +10,7 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <climits>
 #include <cstdio>
@@ -20,19 +22,116 @@
 
 namespace
 {
+    bool CaseInsensitiveEqual(const char* left, const char* right)
+    {
+        while (*left && *right)
+        {
+            if (std::tolower(static_cast<unsigned char>(*left)) !=
+                std::tolower(static_cast<unsigned char>(*right)))
+                return false;
+            ++left;
+            ++right;
+        }
+        return *left == *right;
+    }
+
+    // Windows path matching is case-insensitive. The game data uses mixed
+    // case ("Database.bin") while archives and unpacked trees are usually
+    // lower case, so resolve each existing component to its on-disk spelling.
+    void ResolveCaseInsensitive(std::string& path)
+    {
+        std::string resolved;
+        std::size_t position = 0;
+        if (!path.empty() && path[0] == '/')
+        {
+            resolved = "/";
+            position = 1;
+        }
+
+        while (position <= path.size())
+        {
+            std::size_t separator = path.find('/', position);
+            if (separator == std::string::npos)
+                separator = path.size();
+            const std::string component = path.substr(position, separator - position);
+            position = separator + 1;
+
+            if (component.empty() || component == ".")
+                continue;
+
+            std::string candidate = resolved;
+            if (!candidate.empty() && candidate.back() != '/')
+                candidate += '/';
+            candidate += component;
+
+            struct stat info;
+            if (::stat(candidate.c_str(), &info) == 0)
+            {
+                resolved = candidate;
+                continue;
+            }
+
+            const std::string directory = resolved.empty() ? "." : resolved;
+            std::string matched;
+            DIR* handle = ::opendir(directory.c_str());
+            if (handle)
+            {
+                while (struct dirent* entry = ::readdir(handle))
+                {
+                    if (CaseInsensitiveEqual(entry->d_name, component.c_str()))
+                    {
+                        matched = entry->d_name;
+                        break;
+                    }
+                }
+                ::closedir(handle);
+            }
+
+            if (matched.empty())
+            {
+                // Nothing exists yet; keep the requested spelling (the path
+                // may name a file that is about to be created).
+                resolved = candidate;
+                if (position < path.size())
+                {
+                    resolved += '/';
+                    resolved.append(path, position, std::string::npos);
+                }
+                break;
+            }
+
+            resolved = candidate.substr(0, candidate.size() - component.size()) + matched;
+        }
+        path = resolved;
+    }
+
     void ResolvePath(String& path, const String& directory)
     {
         path.ConvertBackslashes();
-        if (path.StartsWith('/') || directory.m_Length == 0)
+        if (directory.m_Length == 0)
             return;
 
+        if (path.m_Length == 0)
+        {
+            path = directory;
+            return;
+        }
+
+        // The native engine always resolves against the working directory.
+        // On Windows a leading '/' means "current drive", not the filesystem
+        // root, so "/data_pc/..." is "<game dir>/data_pc/...".
+        const char* relative = path.m_Str;
+        if (*relative == '/')
+            ++relative;
+
         std::string resolved(directory.m_Str);
-        if (path.m_Length != 0)
+        if (*relative != '\0')
         {
             if (resolved.back() != '/')
                 resolved += '/';
-            resolved += path.m_Str;
+            resolved += relative;
         }
+        ResolveCaseInsensitive(resolved);
         path = resolved.c_str();
     }
 
@@ -50,7 +149,8 @@ namespace
 
     struct Archive
     {
-        std::string path;
+        std::string path;   // canonical path, used for identity and timestamps
+        std::string name;   // as mounted, resolved against the working dir
         std::map<std::string, ArchiveEntry> entries;
     };
 
@@ -137,25 +237,38 @@ void FileBuffer::OpenZip(const char* zipName)
 {
     FileBufferImpl file(zipName, BinaryRead, true);
     if (!file.WriteFromBufferAndSetToEnd())
+    {
+        LogDump::LogA("Archive '%s' could not be opened\n", zipName);
         return;
+    }
     const int end = file.GetPosition() - NazFooterSize;
     if (end < 0)
+    {
+        LogDump::LogA("Archive '%s' is too small to hold a NAZ footer\n", zipName);
         return;
+    }
 
     unsigned char footer[NazFooterSize];
     file.Seek(end);
     if (file.Read(footer, sizeof(footer)) != sizeof(footer) ||
         ReadLE32(footer) != FILE_ZIP_MAGIC_HEADER || ReadLE16(footer + 8) != ReadLE16(footer + 10))
+    {
+        LogDump::LogA("Archive '%s' has no valid NAZ directory footer\n", zipName);
         return;
+    }
     const auto directoryOffset = ReadLE32(footer + 16);
     const auto directorySize = ReadLE32(footer + 12);
     const auto count = ReadLE16(footer + 10);
     if (directoryOffset > static_cast<unsigned int>(end) ||
         (directorySize != 0 && directorySize != end - directoryOffset) ||
         count > (end - directoryOffset) / NazEntrySize)
+    {
+        LogDump::LogA("Archive '%s' has an invalid NAZ directory\n", zipName);
         return;
+    }
 
     Archive archive;
+    archive.name = zipName;
     std::error_code error;
     archive.path = std::filesystem::absolute(file.m_WorkingDir.m_Str, error).string();
     if (error)
@@ -211,7 +324,10 @@ void FileBuffer::OpenZip(const char* zipName)
         return entry.path == archive.path;
     });
     if (found == archives.end() && archives.size() < FILE_MAX_ZIP_FILES)
+    {
+        LogDump::LogA("Mounted archive '%s' (%zu entries)\n", zipName, archive.entries.size());
         archives.push_back(std::move(archive));
+    }
 }
 
 void FileBuffer::ReadZipDirectories(const char* fileSystem)
@@ -242,7 +358,7 @@ FileBuffer::FileBuffer(const char* filename, int access, bool eager)
             if (found == archive.entries.end())
                 continue;
             const auto& entry = found->second;
-            auto* file = new FileBufferImpl(archive.path.c_str(), access, true);
+            auto* file = new FileBufferImpl(archive.name.c_str(), access, true);
             if (!file->SetReadRange(entry.offset, entry.size))
             {
                 delete file;
