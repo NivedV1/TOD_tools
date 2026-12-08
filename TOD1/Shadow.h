@@ -30,12 +30,16 @@ protected:
             unsigned    Opacity : 8;  //  NOTE: multiply by (1 / 255) to get float value.
             unsigned    Complexity : 4;
             unsigned    AlignRotation : 1;
+            unsigned    HintValid : 1;   //  NOTE: set while the cached hint contact is still usable.
+            unsigned    _14 : 2;
+            unsigned    HintCounter : 8; //  NOTE: number of frames since the hint was refreshed.
+            unsigned    CachedOpacity : 8;   //  NOTE: quantized quad-tree fade, cached to detect changes.
         };
     }               m_Flags;
     Vector4f        m_CollisionClosestNormal;
     Vector4f        m_CollisionContactPos;
     Node           *m_HintNode;
-    int            *m_HintCollisionVolume;
+    int             m_HintCollisionVolume;
 
 public:
     Shadow(); // @8EE3B0
