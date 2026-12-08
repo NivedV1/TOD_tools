@@ -1925,8 +1925,18 @@ void Node::SetFlags(int flags)
     *(unsigned short*)&m_Flags ^= (flags ^ *(unsigned short*)&m_Flags) & 0xFFF;
     _88E6A0(this);
 
-    if (m_QuadTree || (m_Parent && m_Parent->GetEntityQuadTreeOrParentQuadTree()))
-        m_Parent->GetEntityQuadTreeOrParentQuadTree()->m_Owner->m_Id._3 = true;
+    //  Derived null guard (native @88EC20 is a SecuROM VM thunk,
+    //  ev_df13c149...): the previous form dereferenced m_Parent whenever
+    //  this node had a quadtree, crashing for parentless nodes during
+    //  fragment instantiation. Resolve the parent quadtree safely, fall
+    //  back to this node's own quadtree, and require an owner.
+    {
+        AuxQuadTree* quadtree = m_Parent ? m_Parent->GetEntityQuadTreeOrParentQuadTree() : nullptr;
+        if (!quadtree)
+            quadtree = m_QuadTree;
+        if (quadtree && quadtree->m_Owner)
+            quadtree->m_Owner->m_Id._3 = true;
+    }
 }
 
 void Node::Instantiate()

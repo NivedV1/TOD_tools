@@ -217,12 +217,20 @@ const char* Control::GetKeyStr() const
 
 void Control::SetKeyStr(const char* args)
 {
+    //  The to-string tables contain null holes for unmapped ids (and
+    //  DPadKeyToStr returns nullptr past id 7); strcmp on those crashed
+    //  fragment instantiation (SetKeyStr("NUMPAD8") via gdb backtrace).
+    auto keyStrEq = [](const char* candidate, const char* wanted)
+    {
+        return candidate != nullptr && wanted != nullptr && strcmp(candidate, wanted) == 0;
+    };
+
     m_Key = -1;
     m_ControlType = NONE;
 
     for (unsigned int i = 0; i < 255; ++i)
     {
-        if (strcmp(Input::Keyboard::KeyboardButtonToStr(i), args) == NULL)
+        if (keyStrEq(Input::Keyboard::KeyboardButtonToStr(i), args))
         {
             m_Key = i;
             m_ControlType = KEYBOARD;
@@ -233,7 +241,7 @@ void Control::SetKeyStr(const char* args)
 
     for (unsigned int i = 0; i < 2; ++i)
     {
-        if (strcmp(Input::Mouse::MousePositionTostr(i), args) == NULL)
+        if (keyStrEq(Input::Mouse::MousePositionTostr(i), args))
         {
             m_Key = i;
             m_ControlType = MOUSE;
@@ -244,7 +252,7 @@ void Control::SetKeyStr(const char* args)
 
     for (unsigned int i = 0; i < 10; ++i)
     {
-        if (strcmp(Input::Mouse::MouseButtonToStr(i), args) == NULL)
+        if (keyStrEq(Input::Mouse::MouseButtonToStr(i), args))
         {
             m_Key = i;
             m_ControlType = MOUSE_BUTTON;
@@ -255,7 +263,7 @@ void Control::SetKeyStr(const char* args)
 
     for (unsigned int i = 0; i < 255; ++i)
     {
-        if (strcmp(Input::Gamepad::GamepadButtonToString(i), args) == NULL)
+        if (keyStrEq(Input::Gamepad::GamepadButtonToString(i), args))
         {
             m_Key = i;
             m_ControlType = GAMEPAD;
@@ -266,7 +274,7 @@ void Control::SetKeyStr(const char* args)
 
     for (unsigned int i = 0; i < 255; ++i)
     {
-        if (strcmp(DPadKeyToStr(i), args) == NULL)
+        if (keyStrEq(DPadKeyToStr(i), args))
         {
             m_Key = i;
             m_ControlType = DPAD;
