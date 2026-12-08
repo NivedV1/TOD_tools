@@ -1,4 +1,5 @@
 #include "ScriptDatabase.h"
+#include <string>
 #include <cstdio>
 #include <cstdlib>
 #include "LogDump.h"
@@ -32,26 +33,41 @@ Node* CommonAnimSlotScriptNode;
 Node* CommonTriggerScriptNode;
 Node* IntroCommonScriptNode;
 
+//  Native checksum format (@873445 properties / @871DD5 commands, observed
+//  on the unpacked EXE): for each entry, append the entry index as a
+//  little-endian int32 followed by its name+type (properties) or
+//  return-type (commands) string, with no separators; the CRC covers the
+//  whole buffer. The previous in-tree version omitted the index prefix
+//  and stopped at 10000 accumulated bytes - both artefacts of the
+//  decompilation (native grows a 0x19000-byte buffer instead). That is
+//  why the computed builtin checksum never matched SCRIPT_PROPERTIES_BUILTIN_CRC.
+static unsigned int CalcIndexedListChecksum(const std::vector<String>& texts)
+{
+    std::string buffer;
+    for (size_t i = 0; i < texts.size(); ++i)
+    {
+        const uint32_t index = (uint32_t)i;
+        buffer.append((const char*)&index, sizeof(index));
+        buffer.append(texts[i].m_Str, texts[i].m_Length);
+    }
+    return (unsigned int)Utils::CalcCRC32(buffer.data(), buffer.size());
+}
+
 unsigned int GetGlobalPropertyListChecksum()
 {
     if (GlobalPropertyListChecksumObtained)
         return GlobalPropertyListChecksum;
 
-    String checksum_str;
-    if (GlobalPropertiesList.size() > 0)
+    std::vector<String> texts;
+    texts.reserve(GlobalPropertiesList.size());
+    for (std::vector<GlobalProperty>::const_iterator it = GlobalPropertiesList.cbegin(); it != GlobalPropertiesList.cend(); ++it)
     {
-        for (std::vector<GlobalProperty>::const_iterator it = GlobalPropertiesList.cbegin(); it != GlobalPropertiesList.cend(); ++it)
-        {
-            String tempstr;
-            it->GetNameAndType(tempstr);
-
-            if (checksum_str.m_Length >= 10000)
-                break;
-            checksum_str.Append(tempstr.m_Str);
-        }
+        String tempstr;
+        it->GetNameAndType(tempstr);
+        texts.push_back(tempstr);
     }
 
-    GlobalPropertyListChecksum = Utils::CalcCRC32(checksum_str.m_Str, checksum_str.m_Length);
+    GlobalPropertyListChecksum = CalcIndexedListChecksum(texts);
     GlobalPropertyListChecksumObtained = true;
     return GlobalPropertyListChecksum;
 }
@@ -61,19 +77,16 @@ unsigned int GetGlobalCommandListChecksum()
     if (GlobalCommandListChecksumObtained)
         return GlobalCommandListChecksum;
 
-    String checksum_str;
-    if (GlobalCommandsList.size() > 0)
+    std::vector<String> texts;
+    texts.reserve(GlobalCommandsList.size());
+    for (std::vector<GlobalCommand>::iterator it = GlobalCommandsList.begin(); it != GlobalCommandsList.end(); ++it)
     {
-        for (std::vector<GlobalCommand>::iterator it = GlobalCommandsList.begin(); it != GlobalCommandsList.end(); ++it)
-        {
-            String tempstr;
-            it->GetReturnTypeString(tempstr);
-
-            checksum_str.Append(tempstr.m_Str);
-        }
+        String tempstr;
+        it->GetReturnTypeString(tempstr);
+        texts.push_back(tempstr);
     }
 
-    GlobalCommandListChecksum = Utils::CalcCRC32(checksum_str.m_Str, checksum_str.m_Length);
+    GlobalCommandListChecksum = CalcIndexedListChecksum(texts);
     GlobalCommandListChecksumObtained = true;
     return GlobalCommandListChecksum;
 }
