@@ -1,14 +1,22 @@
 # TODO progress — TOD_tools
 
-> **Update 2026-12-08** (branch `linux-port`, fork `NivedV1/TOD_tools`): every
-> `#pragma message(TODO_IMPLEMENTATION)` in a `.cpp` source is now resolved.
-> Current tree: **390 `TODO` occurrences in 350 files** (`.cpp` + `.h`, excluding
-> build directories and `ThirdParty/`), of which only 9 are
-> `#pragma message(TODO_IMPLEMENTATION)` in headers: 7 in `TOD1/BinkWrapper.h`
-> (Windows-only Bink SDK stubs inside `#ifndef PLATFORM_LINUX`), 1 in
-> `TOD1/CollisionBox.h`, 1 in `TOD1/CharacterPlaceholder.h`. The core regression
-> suite (`step8_tests`) builds, links and passes with 0 failures. The snapshot
-> below is kept unchanged as the 2026-12-05 baseline.
+> **Update 2026-12-09** (branch `linux-port`, fork `NivedV1/TOD_tools`): zero
+> `#pragma message(TODO_IMPLEMENTATION)` sites remain anywhere (only the macro
+> definition in `TOD1/stdafx.h` mentions it). Current tree: **372 `TODO` lines
+> in 346 files** (`.cpp` + `.h`, excluding build directories and `ThirdParty/`),
+> of which 307 are in the 399 generated-class headers under `TOD1/scripts/`
+> (unported method handlers/locals, documented per header) and 65 in the
+> engine/restools/tests. The core regression suite (`step8_tests`, 49 checks)
+> builds, links and passes with 0 failures. Work landed in this update:
+> BestFitAllocator bucket-init thrash fix + derived `AllocateAligned` loop
+> (split helper `_479290` is a SecuROM VM thunk — see `AssetManager.cpp`
+> RENDERLIST blocker note), `TrackPoint::_8F8650` via `Math::SegmentSphereDistance`
+> (@40A2F0), fragment owner-id/parent buffering (Step 6), OGL
+> brightness/saturation/vignette post-process dispatch, script parent-type
+> corrections (67) + script re-registration on reload, IntroMain field_60 entry
+> handler (@723BB0) wired, Scene/Node/AuxQuadTree LOD/render-order ports with
+> remaining SecuROM-bucket blockers documented in place. The snapshot below is
+> kept unchanged as the 2026-12-05 baseline.
 
 Snapshot: 2026-12-05 · clone at `/mnt/usb_hdd/TOD_tools` (upstream `Michael0ne/TOD_tools` @ `47d5832` + local Linux-port edits)
 
