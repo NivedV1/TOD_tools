@@ -8,6 +8,14 @@ StructType::StructType(const String& name, const ScriptFieldsList& fields) : Dat
     m_Fields = fields;
     m_Fields.m_TotalSizeBytes = fields.m_TotalSizeBytes;
     m_Fields.m_TotalSize = fields.m_TotalSize;
+
+    //  The DataType size passed above is the TYPE_STRUCT_SIZE placeholder
+    //  (1). The real element size in dwords is the accumulated field
+    //  total; ListType derives its stride from DataType::Size, so
+    //  struct elements were truncated to one dword in lists (verified:
+    //  s_Language entries lost all but the name pointer). Set it here.
+    if (fields.m_TotalSize > 0)
+        Size = fields.m_TotalSize;
 }
 
 StructType::~StructType()
