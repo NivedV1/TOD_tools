@@ -54,7 +54,8 @@ int QuaternionType::MakeFromString(const char* const input, char* const outdata)
     if (!isspace(input[digitsread]))
         return -1;
 
-    for (char ch = input[digitsread]; isspace(ch); ++digitsread);
+    while (isspace((unsigned char)input[digitsread]))
+        ++digitsread;
 
     int digitsread_2 = ParseFloatNumberString(&input[digitsread], (float*)outdata + 1);
     if (digitsread_2 < 0)
@@ -63,7 +64,8 @@ int QuaternionType::MakeFromString(const char* const input, char* const outdata)
     if (!isspace(input[digitsread + digitsread_2]))
         return -1;
 
-    for (char ch = input[digitsread + digitsread_2]; isspace(ch); ++digitsread_2);
+    while (isspace((unsigned char)input[digitsread + digitsread_2]))
+        ++digitsread_2;
 
     int digitsread_3 = ParseFloatNumberString(&input[digitsread + digitsread_2], (float*)outdata + 2);
     if (digitsread_3 < 0)
@@ -72,13 +74,15 @@ int QuaternionType::MakeFromString(const char* const input, char* const outdata)
     if (!isspace(input[digitsread + digitsread_2 + digitsread_3]))
         return -1;
 
-    for (char ch = input[digitsread + digitsread_2 + digitsread_3]; isspace(ch); ++digitsread_3);
+    while (isspace((unsigned char)input[digitsread + digitsread_2 + digitsread_3]))
+        ++digitsread_3;
 
     int digitsread_4 = ParseFloatNumberString(&input[digitsread + digitsread_2 + digitsread_3], (float*)outdata + 3);
     if (digitsread_4 < 0)
         return -1;
 
-    for (char ch = input[digitsread + digitsread_2 + digitsread_3 + digitsread_4]; isspace(ch); ++digitsread_4);
+    while (isspace((unsigned char)input[digitsread + digitsread_2 + digitsread_3 + digitsread_4]))
+        ++digitsread_4;
 
     return digitsread + digitsread_2 + digitsread_3 + digitsread_4;
 }
