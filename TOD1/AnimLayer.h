@@ -10,8 +10,14 @@ class AnimLayer : public Node
 protected:
     struct GamePivotInfo
     {
-        Vector3f        m_Position;
+        Vector4f        m_Position;     //  NOTE: the original stores the 'used' flag in .a.
+        Orientation     m_Orientation;
         bool            m_Used;
+
+        inline GamePivotInfo()
+            : m_Position(), m_Orientation(), m_Used(false)
+        {
+        }
     };
 
     struct TargetData
@@ -218,6 +224,7 @@ public:
 
 private:
     void                        CalcAndSetGamePivot_Impl(); //  @902A00
+    void                        CalcGamePivotData(const int gamePivotIndex);   //  @902440
     void                        SetTargetCrossBlendFactor_Impl(const float factor);   //  @901A30
     void                        GetVelocity_Impl(Vector4f& velocity) const; //  @901B30
     void                        GetGamePivotEndPos_Impl(Vector4f& pivotPos) const;    //  @9053D0
