@@ -383,14 +383,37 @@ void Defragmentator::DefragmentIfNecessary()
 
 int Defragmentator::FindScriptThreadSpaceIndex(ScriptThread* scriptThread) const
 {
-    if (m_AllocatedSpace[field_14].m_ScriptThreadPtr == scriptThread)
-        return field_14;
-
     if (m_Size <= 0)
         return 0;
 
-    unsigned int spaceIndex;
-    for (spaceIndex = 0; m_AllocatedSpace[spaceIndex].m_ScriptThreadPtr != scriptThread; ++spaceIndex);
+    if (field_14 >= 0 && (unsigned int)field_14 < m_Size &&
+        m_AllocatedSpace[field_14].m_ScriptThreadPtr == scriptThread)
+        return field_14;
 
-    return spaceIndex >= m_Size ? 0 : spaceIndex;
+    for (unsigned int spaceIndex = 0; spaceIndex < m_Size; ++spaceIndex)
+    {
+        if (m_AllocatedSpace[spaceIndex].m_ScriptThreadPtr == scriptThread)
+            return (int)spaceIndex;
+    }
+
+    //  Not registered: the scan above was unbounded in the previous code
+    //  and walked off the array (crash in _48A1B0 thread creation, which
+    //  creates threads with plain `new` instead of the native
+    //  defragmentator pool allocation). Register into the first free
+    //  slot (null or the -1 sentinel written by space initialisation)
+    //  so the EntityScriptData overlay at &m_AllocatedSpace[idx] sees
+    //  m_ScriptThread == scriptThread at offset +4, matching the native
+    //  layout. Port-side registration; the native body allocates the
+    //  thread inside the pool so the slot already points at it.
+    for (unsigned int spaceIndex = 0; spaceIndex < m_Size; ++spaceIndex)
+    {
+        ScriptThread** slotPtr = &const_cast<Defragmentator_Space*>(m_AllocatedSpace)[spaceIndex].m_ScriptThreadPtr;
+        if (*slotPtr == nullptr || *slotPtr == (ScriptThread*)-1)
+        {
+            *slotPtr = scriptThread;
+            return (int)spaceIndex;
+        }
+    }
+
+    return 0;
 }
