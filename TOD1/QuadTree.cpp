@@ -1,5 +1,6 @@
 #include "QuadTree.h"
 #include "Scene.h"
+#include "AuxQuadTree.h"
 
 QuadTreeInfo* QuadTreeInfo::Instance;
 uint32_t QuadTree::TreesCreated;
@@ -60,7 +61,7 @@ int16_t QuadTree::_89A3E0()
     }
 }
 
-Node* QuadTree::GetFirstNode() const
+AuxQuadTree* QuadTree::GetFirstNode() const
 {
     const uint32_t depth = clamp(QuadTreeInfo::Instance->field_30, 0, 64);
     if (!depth)
@@ -85,27 +86,83 @@ Node* QuadTree::GetFirstNode() const
     return GetNextNode(nullptr);
 }
 
-Node* QuadTree::GetNextNode(const Node* node) const
+AuxQuadTree* QuadTree::GetNextNode(const AuxQuadTree* entry) const
 {
-    //  STUB (nullptr) - algorithm recovered from REA @488360 (observed):
-    //  walks the packed entry-word buffer in QuadTreeInfo (field_4 cursor,
-    //  field_8 source, refilled in 64-dword chunks when the cursor nears
-    //  the buffer base), following per-entry bucket chains at native
-    //  Node offsets +0x20+bucket*4 (bucket = low 2 bits of the packed
-    //  word, kept in field_34), skipping entries whose stamp at native
-    //  +0x18 equals the current traversal stamp (field_28, bumped by
-    //  GetFirstNode) or whose flags at native +0x1C do not intersect the
-    //  filter mask field_20 (-1 = accept all); stamps visited entries
-    //  and returns the node; ends when field_2C reaches field_30.
-    //  NOT ported yet: the native entry layout (+0x18 stamp, +0x1C flags,
-    //  +0x20 bucket links) does not match this repo's Node layout
-    //  (native +0x18 overlaps repo m_Parameters), and the query builders
-    //  that fill the entry buffer (@8C67A0 etc., see CollisionProbe.cpp)
-    //  are themselves unported. Porting the byte offsets as-is would
-    //  corrupt repo Node objects; reconcile the traversal entry layout
-    //  first (see CollisionProbe TODOs).
-    (void)node;
-    return nullptr;
+    //  @488360 (observed disasm @488360-488436): walks the packed
+    //  entry-word buffer in the global QuadTreeInfo (@A3B57C; `this` is
+    //  ignored). The walked entries are the 88-byte AuxQuadTree objects
+    //  (collector @488A88 / insert @8A69F5: +0x18 traversal stamp,
+    //  +0x1C UserType mask, +0x20..2C per-bucket next links), NOT Nodes -
+    //  the previous Node* signature applied those offsets to the wrong
+    //  object. Packed word: entry = word & ~3, bucket = word & 3
+    //  (kept in field_34 for the chain walks). Null argument advances
+    //  the packed-word cursor (field_2C), refilling the 256-byte scratch
+    //  (field_4) from field_8 in 64-dword chunks (field_38) once the
+    //  cursor passes 0x100 bytes; exhaustion (field_2C == field_30)
+    //  resets field_0/field_20/field_24 (@48840F). Entries already
+    //  stamped with the current traversal stamp (field_28, bumped by
+    //  GetFirstNode) or failing the field_20 mask (-1 = accept all) are
+    //  skipped via their bucket chain; accepted entries are stamped.
+    QuadTreeInfo* info = QuadTreeInfo::Instance;
+    const int filterMask = info->field_20;
+    AuxQuadTree* current = const_cast<AuxQuadTree*>(entry);
+
+    const auto bucketNext = [info](AuxQuadTree* e) -> AuxQuadTree*
+    {
+        return ((AuxQuadTree**)&e->field_20)[info->field_34];
+    };
+
+    for (;;)
+    {
+        if (!current)
+        {
+            if (++info->field_2C == info->field_30)
+            {
+                info->field_0 = nullptr;
+                info->field_20 = -1;
+                info->field_24 = 0;
+                return nullptr;
+            }
+
+            if (info->field_0 - info->field_4 >= 0x100)
+            {
+                const int chunk = info->field_38;
+                int remain = info->field_30 - (chunk << 6);
+                const int count = remain < 0x40 ? remain : 0x40;
+                memcpy(info->field_4, info->field_8 + (chunk << 8), count * sizeof(uint32_t));
+                info->field_0 = info->field_4;
+                info->field_38 = chunk + 1;
+            }
+
+            const uint32_t* cursor = (const uint32_t*)info->field_0;
+            const uint32_t word = *cursor;
+            info->field_34 = (int)(word & 3);
+            current = (AuxQuadTree*)(uintptr_t)(word & ~3u);
+            info->field_0 = (uint8_t*)(cursor + 1);
+        }
+        else
+        {
+            current = bucketNext(current);
+        }
+
+        if (!current)
+            continue;
+
+        for (;;)
+        {
+            const bool stamped = current->field_18 == info->field_28;
+            const bool masked = filterMask == -1 || (current->m_UserType & filterMask);
+            if (!stamped && masked)
+            {
+                current->field_18 = info->field_28;
+                return current;
+            }
+
+            current = bucketNext(current);
+            if (!current)
+                break;
+        }
+    }
 }
 
 QuadTreeInfo::QuadTreeInfo()

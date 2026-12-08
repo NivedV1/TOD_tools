@@ -8,6 +8,8 @@
 #include "ListType.h"
 #include "Math.h"
 #include "MemoryCard.h"
+#include "AuxQuadTree.h"
+#include "QuadTree.h"
 #include "QuaternionType.h"
 #include "ScriptDatabase.h"
 #include "ScriptThread.h"
@@ -486,6 +488,101 @@ int main()
         const unsigned int secondChecksum = GetGlobalCommandListChecksum();
         check(firstChecksum != secondChecksum,
               "GetGlobalCommandListChecksum invalidated by new registration");
+    }
+
+    //  QuadTree traversal (@488880 GetFirstNode / @488360 GetNextNode,
+    //  observed): walks packed entry words over the 88-byte AuxQuadTree
+    //  entries (stamp +0x18, UserType mask +0x1C, bucket links +0x20..),
+    //  not Nodes. Raw storage avoids both ctors (QuadTree's touches scene
+    //  pools; the native traversal reads only the global QuadTreeInfo).
+    {
+        struct QuadTreeInfoProbe : QuadTreeInfo
+        {
+            using QuadTreeInfo::field_0;
+            using QuadTreeInfo::field_4;
+            using QuadTreeInfo::field_8;
+            using QuadTreeInfo::field_20;
+            using QuadTreeInfo::field_24;
+            using QuadTreeInfo::field_28;
+            using QuadTreeInfo::field_2C;
+            using QuadTreeInfo::field_30;
+            using QuadTreeInfo::field_34;
+            using QuadTreeInfo::field_38;
+        };
+
+        QuadTreeInfoProbe info;
+        QuadTreeInfo::Instance = &info;
+
+        alignas(AuxQuadTree) static uint8_t entryStorage[4 * sizeof(AuxQuadTree)] = {};
+        AuxQuadTree* entries = (AuxQuadTree*)entryStorage;
+        alignas(QuadTree) static uint8_t treeStorage[sizeof(QuadTree)] = {};
+        QuadTree* tree = (QuadTree*)treeStorage;
+
+        static uint8_t scratch[256] = {};
+        static uint32_t source[65] = {};
+        uint32_t* scratchWords = (uint32_t*)scratch;
+
+        const auto resetEntries = [&]()
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                entries[i].field_18 = 0;
+                entries[i].m_UserType = 0;
+                entries[i].field_20 = entries[i].field_24 = nullptr;
+                entries[i].field_28 = entries[i].field_2C = nullptr;
+            }
+            std::memset(scratch, 0, sizeof(scratch));
+            std::memset(source, 0, sizeof(source));
+            info.field_4 = scratch;
+            info.field_8 = (uint8_t*)source;
+            info.field_20 = -1;
+            info.field_28 = 0;
+            info.field_30 = 0;
+        };
+
+        resetEntries();
+        check(tree->GetFirstNode() == nullptr && info.field_20 == -1,
+              "QuadTree GetFirstNode on empty buffer returns nullptr, mask reset (@488880)");
+
+        resetEntries();
+        info.field_30 = 1;
+        scratchWords[0] = (uint32_t)(uintptr_t)&entries[0];
+        AuxQuadTree* first = tree->GetFirstNode();
+        check(first == &entries[0] && entries[0].field_18 == info.field_28,
+              "QuadTree traversal stamps and returns the packed entry (@488360)");
+        check(tree->GetNextNode(first) == nullptr && info.field_0 == nullptr && info.field_20 == -1,
+              "QuadTree traversal exhaustion resets cursor and mask (@48840F)");
+
+        resetEntries();
+        info.field_30 = 2;
+        scratchWords[0] = scratchWords[1] = (uint32_t)(uintptr_t)&entries[0];
+        AuxQuadTree* dedupFirst = tree->GetFirstNode();
+        check(dedupFirst == &entries[0] && tree->GetNextNode(dedupFirst) == nullptr,
+              "QuadTree traversal returns a stamped entry only once");
+
+        resetEntries();
+        info.field_30 = 1;
+        info.field_20 = 0x8000000;
+        scratchWords[0] = (uint32_t)(uintptr_t)&entries[1] | 1;
+        entries[1].field_24 = &entries[2];
+        entries[2].m_UserType = 0x8000000;
+        check(tree->GetFirstNode() == &entries[2],
+              "QuadTree mask reject follows the bucket chain (@4883FA)");
+
+        resetEntries();
+        info.field_30 = 65;
+        source[64] = (uint32_t)(uintptr_t)&entries[3] | 2;
+        AuxQuadTree* found = nullptr;
+        AuxQuadTree* cursor = tree->GetFirstNode();
+        for (int i = 0; i < 70 && !found; ++i)
+        {
+            if (cursor == &entries[3])
+                found = cursor;
+            else
+                cursor = tree->GetNextNode(cursor);
+        }
+        check(found == &entries[3],
+              "QuadTree traversal refills scratch in 64-word chunks (@48839B)");
     }
 
     //  Script re-registration (@48CAA0/@863320, observed): clearing must

@@ -24,6 +24,7 @@
 #define TOD_GFX g_GfxInternal_Dx9
 #endif
 #include "Scene.h"
+#include "AuxQuadTree.h"
 #include "TruthType.h"
 #include "ScriptThread.h"
 #include "ParticleSystem.h"
@@ -270,9 +271,9 @@ void BuiltinType::GenericCall(int* arg)
 //  tree (@488D30, which also stores the integer argument in QuadTreeInfo::field_20),
 //  walk the tree (@488880/@488360) and append every node whose quad tree bounds
 //  (or, when the truth argument is clear, world position) is within the radius.
-//  The ported QuadTree API currently only exposes the traversal pair; the box
-//  seeding and QuadTreeNode::Bounds are not ported, and Node::GetBounds is still
-//  a stub, so the traversal is unseeded and only the distance filter below is
+//  The traversal pair (@488880/@488360) is ported and walks AuxQuadTree
+//  entries; the box seeding (@488D30) is not ported yet, so in practice the
+//  traversal buffer is unseeded and only the distance filter below is
 //  faithful to the original.
 static void QuadTreeQuery_Impl(QuadTree* tree, int* arg)
 {
@@ -285,15 +286,17 @@ static void QuadTreeQuery_Impl(QuadTree* tree, int* arg)
         const float radius = params[3];
         const bool useNodeBounds = arg[6] != 0;
 
-        Node* node = tree->GetFirstNode();
-        while (node)
+        AuxQuadTree* entry = tree->GetFirstNode();
+        while (entry)
         {
+            Node* node = entry->m_Owner;
             Vector4f nodepos;
             if (useNodeBounds)
             {
-                //  Native tests the 2D distance to the quad tree node bounds and
-                //  compares it against (bounds.w + radius).
-                node->GetBounds(nodepos);
+                //  Native tests the 2D distance to the quad tree entry
+                //  bounds (Vector4f at entry+0x40, @4866D6) and compares
+                //  it against (bounds.w + radius).
+                nodepos = entry->m_Bounds;
 
                 const float dx = nodepos.x - querypos.x;
                 const float dz = nodepos.z - querypos.z;
@@ -303,7 +306,8 @@ static void QuadTreeQuery_Impl(QuadTree* tree, int* arg)
             }
             else
             {
-                //  Native reads the translation row of the node's world matrix.
+                //  Native reads the translation row of the owner node's
+                //  world matrix (@48680E).
                 node->GetWorldPos(nodepos);
 
                 const float dx = nodepos.x - querypos.x;
@@ -313,7 +317,7 @@ static void QuadTreeQuery_Impl(QuadTree* tree, int* arg)
                     entities->push_back(node);
             }
 
-            node = tree->GetNextNode(node);
+            entry = tree->GetNextNode(entry);
         }
     }
 

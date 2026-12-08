@@ -3,6 +3,7 @@
 #include "Math.h"
 #include "Types.h"
 
+class AuxQuadTree;
 class Node;
 class QuadTreeNode;
 
@@ -54,8 +55,8 @@ private:
 public:
     QuadTree(const uint32_t nodes, const uint32_t a2);  //  @89A610
     int16_t     _89A3E0();  //  @89A3E0
-    Node*       GetFirstNode() const; //  @488880
-    Node*       GetNextNode(const Node* node) const;    //  @488360
+    AuxQuadTree* GetFirstNode() const; //  @488880
+    AuxQuadTree* GetNextNode(const AuxQuadTree* entry) const; //  @488360
 
     static uint32_t     TreesCreated;   //  @A3DD74
 };
