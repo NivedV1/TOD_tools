@@ -24,6 +24,7 @@
 #include "NodeLogical.h"
 #include "Model.h"
 #include "CollisionProbe.h"
+#include "Probes.h"
 #include "VirtualHud.h"
 #include "LoadScreenNode.h"
 #include "SkyBox.h"
@@ -816,15 +817,15 @@ bool KapowEngineClass::OpenScene(const char* scene)
     return true;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void KapowEngineClass::CreateProbes()
 {
-    //  @93D360 registers five Probe wrappers through the IProbe factories at
-    //  0x93F4B0, 0x93F510, 0x93F5A0, 0x93F610 and 0x93F650, storing them in
-    //  0xA3DE04/08, 0xA3DFB0 and 0xA3DE10/14. The factory bodies lie outside the
-    //  dumped range and construct five distinct IProbe subclasses that are not
-    //  present in the port (Probes.h only provides the IProbe base), so the
-    //  registration cannot be reproduced here without inventing those classes.
+    //  @93D360: five global probe handles. Each one is only allocated while the
+    //  memory manager is alive; otherwise the handle is cleared.
+    _A3DE04 = MemoryManager::Released ? nullptr : new Probe(&BoxProbe::Create);
+    _A3DE08 = MemoryManager::Released ? nullptr : new Probe(&BoxProbeEx::Create);
+    _A3DFB0 = MemoryManager::Released ? nullptr : new Probe(&SphereProbe::Create);
+    _A3DE10 = MemoryManager::Released ? nullptr : new Probe(&UnknownProbe1::Create);
+    _A3DE14 = MemoryManager::Released ? nullptr : new Probe(&UnknownProbe2::Create);
 }
 
 void KapowEngineClass::ReloadScripts()
