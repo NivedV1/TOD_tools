@@ -12,6 +12,9 @@
 #include "TruthType.h"
 #include "StringType.h"
 
+#include <algorithm>
+#include <cmath>
+
 EntityType* tCloth;
 const float Cloth::MaximumImpulse = 9999999.0;
 
@@ -73,20 +76,24 @@ void Cloth::Update()
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Cloth::Render()
 {
+    //  @92A500
     if (m_QuadTree->m_Lod >= 6)
     {
         delete m_FrameBuffer;
+        m_FrameBuffer = nullptr;
         return;
     }
 
-    m_FrameBuffer = new FrameBuffer(32, 70, 2);
     if (!m_FrameBuffer)
     {
-        g_GfxInternal->SetRenderBufferIsEmpty(true);
-        return;
+        m_FrameBuffer = new FrameBuffer(0x20, 0x46, 2);
+        if (!m_FrameBuffer)
+        {
+            g_GfxInternal->SetRenderBufferIsEmpty(true);
+            return;
+        }
     }
 
     auto iterationsNum = m_Flags.Iterations - 2 * m_QuadTree->m_Lod;
@@ -96,12 +103,124 @@ void Cloth::Render()
     m_PhysSystem->m_NumIterations = iterationsNum;
     m_PhysSystem->Update(Scene::TimePassed);
 
-    //const auto radiosity = Light::GetGlobalList()->CalculateForVertices(this, m_List_1, 1, 0);
+    //  @92A5C2: Light::GetGlobalList()->_881CE0(this, m_List_1, 1, nullptr).
+    //  The LightsList methods are not part of the port yet, so no lights are
+    //  gathered here and the native return value is assumed to be false.
+    const bool hasLights = false;
+
+    //  @92A5CE: the quad tree fade (0..255) scaled by opacity and 1/255 (@9B38E8).
+    const float fade = (float)(unsigned char)m_QuadTree->m_LodFade * m_Opacity * (1.f / 255.f);
+
+    //  @0x9B3BE4: the native fade threshold (shared with the wind hash in @9304F0).
+    const float fadeThreshold = 0.99f;
+
+    if (m_Id._3 || hasLights || fade < fadeThreshold)
+    {
+        m_MeshBuffer->LockAndGetVertexBufferPtr(1);
+
+        for (unsigned int i = 0; i < m_PhysSystem->m_VerticesList.size(); ++i)
+        {
+            m_MeshBuffer->SetPositionAndNormal(
+                i,
+                Vector3f(m_PhysSystem->m_List_1[i].x, m_PhysSystem->m_List_1[i].y, m_PhysSystem->m_List_1[i].z),
+                Vector3f(m_PhysSystem->m_VerticesList[i].m_Normal.x, m_PhysSystem->m_VerticesList[i].m_Normal.y, m_PhysSystem->m_VerticesList[i].m_Normal.z));
+        }
+
+        m_MeshBuffer->UnlockBuffers();
+
+        m_FrameBuffer->Reset();
+
+        //  @92A67C: Light::GetGlobalList()->_880E70(m_List_1, m_FrameBuffer); not ported.
+
+        if (fade < fadeThreshold)
+            m_FrameBuffer->SubmitSetOpacityCommand(fade, nullptr);
+
+        //  @92A6B4 is SecuROM-wrapped in the reference dump (an import jump
+        //  followed by garbage); the recoverable commands around it are kept.
+        if (m_ModelAsset && m_ModelAsset->m_PivotsList.size() && m_ModelAsset->m_PivotsList[0].m_SkinnedMeshesList.size())
+        {
+            m_FrameBuffer->SubmitSetCurrentTextureCommand(m_ModelAsset->GetPivotMeshTexture(0, 0, m_Flags.TextureSet), 1);
+            m_FrameBuffer->SubmitSetEnvironmentMapCoefCommand(m_ModelAsset->GetPivotMeshEnvMapCoefficient(0, 0, m_Flags.TextureSet));
+            m_FrameBuffer->SubmitEnableEnvironmentMapCommand(true);
+
+            //  @92A70E: ModelAsset::_856EC0 (texture for the current set) is not ported.
+
+            m_FrameBuffer->SubmitSetCullModeCommand(0);
+
+            //  @92A729: the native code submits GfxInternal_Dx9::IdentityMatrix
+            //  (@A0AD38); that class only exists in the DirectX build.
+            m_FrameBuffer->SubmitSetModelMatrixCommand(DirectX::XMMatrixIdentity());
+            m_FrameBuffer->SubmitRenderMeshBufferCommand_1(m_MeshBuffer);
+        }
+
+        //  @92A73F: the native code re-tests bit 2 of MeshBuffer::field_4 here
+        //  before restoring texture/env-map state; that field is protected in
+        //  the port's MeshBuffer and has no accessor.
+
+        //  @92A762: Light::GetGlobalList()->_880EE0(m_List_1, m_FrameBuffer); not ported.
+
+        m_FrameBuffer->_436BF0();
+    }
+
+    //  @92A781: select the render layer for this frame.
+    if (m_Flags._17)
+        m_FrameBuffer->_436040(0x10, 0.f);
+    else if (fade < fadeThreshold)
+        m_FrameBuffer->_436040(0x0A, 0.f);
+    else
+    {
+        //  @92A7AA: the native code picks layer 0x0A when bits 5..7 of the first
+        //  skinned mesh's flag byte at 0x38 are set; that field is not modelled
+        //  by the port's SkinnedMeshBuffer, so the plain layer is used.
+        m_FrameBuffer->_436040(0x02, 0.f);
+    }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Cloth::ApplyImpulse_Impl(const Vector4f& v1, const Vector4f& v2, const float force)
 {
+    //  @929E60: walk every vertex and keep the one whose offset from v1 is the
+    //  most parallel to the impulse direction v2 (minimum squared length of
+    //  cross(v1 - vertex, v2)).
+    float minDistanceSquared = MaximumImpulse;
+    int closestVertex = -1;
+
+    for (unsigned int i = 0; i < m_PhysSystem->m_List_1.size(); ++i)
+    {
+        const Vector4f& vertexPos = m_PhysSystem->m_List_1[i];
+
+        const float diffX = v1.x - vertexPos.x;
+        const float diffY = v1.y - vertexPos.y;
+        const float diffZ = v1.z - vertexPos.z;
+
+        const float crossX = diffY * v2.z - diffZ * v2.y;
+        const float crossY = diffZ * v2.x - diffX * v2.z;
+        const float crossZ = diffX * v2.y - diffY * v2.x;
+
+        const float distanceSquared = crossX * crossX + crossY * crossY + crossZ * crossZ;
+
+        if (distanceSquared < minDistanceSquared)
+        {
+            minDistanceSquared = distanceSquared;
+            closestVertex = (int)i;
+        }
+    }
+
+    //  @0x9B363C: the native cutoff (2.0f). No vertex is touched above it.
+    if (closestVertex < 0 || minDistanceSquared > 2.0f)
+        return;
+
+    //  Inline of PhysSystem::ApplyImpulse (@930410), which is not part of the
+    //  port. The direction is normalised, scaled by the force and stored in the
+    //  vertex velocity slot (the "orientation" member consumed by
+    //  AccountForDamping); its last component keeps v2's w.
+    const float length = sqrtf(v2.x * v2.x + v2.y * v2.y + v2.z * v2.z);
+    const float invLength = 1.f / length;
+
+    Orientation& velocity = m_PhysSystem->m_VerticesList[closestVertex].m_Orientation;
+    velocity.w = v2.x * invLength * force;
+    velocity.x = v2.y * invLength * force;
+    velocity.y = v2.z * invLength * force;
+    velocity.z = v2.a;
 }
 
 Cloth* Cloth::Create(AllocatorIndex)
@@ -176,17 +295,185 @@ const char* Cloth::GetModelRes() const
     return m_ModelAsset ? m_ModelAsset->GetName() : nullptr;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Cloth::SetModelRes(const char* modelres)
 {
+    //  @92AA30. The native m_ModelAsset (0x64) is an AssetLoader; the resource
+    //  is swapped through a temporary loader so exactly one reference is kept.
     AssetLoader assload(modelres);
-    m_ModelAsset = (ModelAsset*)assload.m_AssetPtr;
+    ModelAsset* const loadedModel = (ModelAsset*)assload.m_AssetPtr;
+
+    if (loadedModel)
+        g_AssetManager->IncreaseResourceReferenceCount(loadedModel);
+
+    if (m_ModelAsset)
+        g_AssetManager->DecreaseResourceReferenceCount(m_ModelAsset);
+
+    m_ModelAsset = loadedModel;
 
     delete m_MeshBuffer;
-    delete m_PhysSystem;
+    m_MeshBuffer = nullptr;
 
-    //m_MeshBuffer = new MeshBuffer_Dx9(m_ModelAsset->m_PivotsList[0].m_SkinnedMeshesList[0], 1);
-    //m_PhysSystem = new PhysSystem(, this, 1);
+    delete m_PhysSystem;
+    m_PhysSystem = nullptr;
+
+    if (!m_ModelAsset)
+        return;
+
+    if (!m_ModelAsset->m_PivotsList.size() || !m_ModelAsset->m_PivotsList[0].m_SkinnedMeshesList.size())
+        return;
+
+    m_MeshBuffer = new MeshBuffer_Dx9(m_ModelAsset->m_PivotsList[0].m_SkinnedMeshesList[0], 1);
+
+    //  @92AB76: vertex total comes from the mesh buffer's vertex buffer.
+    const unsigned int verticesTotal = m_MeshBuffer->GetVertexBuffer()->m_InitialVerticiesCapacity;
+
+    m_PhysSystem = new PhysSystem(verticesTotal, this, 1);
+    m_PhysSystem->m_NumIterations = m_Flags.Iterations;
+    m_PhysSystem->m_Weight = m_Weight;
+    m_PhysSystem->m_Damping = m_Damping * 0.009f;
+
+    m_MeshBuffer->LockDataBuffers(2);
+
+    //  Copy the mesh positions and normals into the simulation.
+    for (unsigned int i = 0; i < verticesTotal; ++i)
+    {
+        Vector4f position;
+        m_MeshBuffer->GetPositionFromVertexBuffer(position, i);
+        m_PhysSystem->SetVertexPos(i, position);
+
+        Vector4f normal;
+        m_MeshBuffer->GetNormalFromVertexBuffer(normal, i);
+        m_PhysSystem->SetNormalPos(i, normal);
+    }
+
+    //  Helpers for the connectivity pass below (@931400 and @92FCB0 in the
+    //  native binary, neither of which is part of the port).
+    auto getVertexPosition = [this](const unsigned int index)
+    {
+        Vector4f position;
+        m_MeshBuffer->GetPositionFromVertexBuffer(position, index);
+        return position;
+    };
+
+    auto distanceBetween = [](const Vector4f& a, const Vector4f& b)
+    {
+        const float dx = a.x - b.x;
+        const float dy = a.y - b.y;
+        const float dz = a.z - b.z;
+        return sqrtf(dx * dx + dy * dy + dz * dz);
+    };
+
+    //  @931400: add a rest-length constraint unless the pair is already known.
+    auto addRestLength = [this](int indexA, int indexB, const float length)
+    {
+        if (std::isnan(length))
+            return;
+
+        if (indexA > indexB)
+            std::swap(indexA, indexB);
+
+        for (unsigned int i = 0; i < m_PhysSystem->m_RestLength.size(); ++i)
+        {
+            const unsigned int packed = m_PhysSystem->m_RestLength[i].field_0;
+            if ((packed & 0xFFFF) == (unsigned int)indexA && (packed >> 16) == (unsigned int)indexB)
+                return;
+        }
+
+        m_PhysSystem->m_RestLength.push_back({ ((unsigned int)indexB << 16) | (indexA & 0xFFFF), length * length });
+    };
+
+    //  @92FCB0: remember up to two neighbours per vertex so @930FA0 can rebuild
+    //  the normals. The native code additionally picks the pair by angle; the
+    //  two vertex slots are filled in the order they are seen here.
+    auto linkVertices = [this](const unsigned short indexA, const unsigned short indexB)
+    {
+        if (indexA == indexB || indexB == 0xFFFF)
+            return;
+
+        auto& vertex = m_PhysSystem->m_VerticesList[indexA];
+        if (vertex.field_30 == -1)
+            vertex.field_30 = (short)indexB;
+        else if (vertex.field_32 == -1)
+            vertex.field_32 = (short)indexB;
+    };
+
+    //  @92ABBF: seed with the first two indices, then treat every following
+    //  index together with the two preceding ones as one triangle: add the two
+    //  new rest lengths and link all three vertices with each other.
+    unsigned short previousPreviousIndex = m_MeshBuffer->GetFaceIndex(0);
+    unsigned short previousIndex = m_MeshBuffer->GetFaceIndex(1);
+
+    addRestLength(previousPreviousIndex, previousIndex, distanceBetween(getVertexPosition(previousPreviousIndex), getVertexPosition(previousIndex)));
+
+    const unsigned int indicesTotal = m_MeshBuffer->GetIndexBuffer()->m_TotalIndicies;
+    for (unsigned int i = 2; i < indicesTotal; ++i)
+    {
+        const unsigned short currentIndex = m_MeshBuffer->GetFaceIndex(i);
+
+        addRestLength(currentIndex, previousIndex, distanceBetween(getVertexPosition(currentIndex), getVertexPosition(previousIndex)));
+        addRestLength(currentIndex, previousPreviousIndex, distanceBetween(getVertexPosition(currentIndex), getVertexPosition(previousPreviousIndex)));
+
+        linkVertices(previousIndex, currentIndex);
+        linkVertices(currentIndex, previousIndex);
+        linkVertices(previousPreviousIndex, currentIndex);
+        linkVertices(currentIndex, previousPreviousIndex);
+        linkVertices(previousIndex, previousPreviousIndex);
+        linkVertices(previousPreviousIndex, previousIndex);
+
+        previousPreviousIndex = previousIndex;
+        previousIndex = currentIndex;
+    }
+
+    //  @92AEA9: the native code pins every entry of the mesh's list at 0x44
+    //  through @9314C0. That symbol is an unresolved import thunk in the dump
+    //  and its body is not available, so m_List_4 is left empty.
+
+    //  @92AECA: additional constraints stored as (index << 16 | index) pairs.
+    const std::vector<int>& facesToSplit = m_ModelAsset->m_PivotsList[0].m_FacesToSplit;
+    for (unsigned int i = 0; i < facesToSplit.size(); ++i)
+    {
+        const unsigned short indexA = (unsigned short)(facesToSplit[i] & 0xFFFF);
+        const unsigned short indexB = (unsigned short)(facesToSplit[i] >> 16);
+
+        addRestLength(indexA, indexB, distanceBetween(getVertexPosition(indexA), getVertexPosition(indexB)));
+    }
+
+    //  @92AFAB: the bound centre is the average of the surface-property
+    //  vertices (the native list at 0x44). m_BoundingRadius.w keeps the radius.
+    Vector4f center = {};
+    unsigned int centerCount = 0;
+
+    const std::vector<int>& surfaceProperties = m_ModelAsset->m_PivotsList[0].m_SurfaceProperties;
+    for (unsigned int i = 0; i < surfaceProperties.size(); ++i)
+    {
+        const Vector4f position = getVertexPosition((unsigned short)surfaceProperties[i]);
+        center.x += position.x;
+        center.y += position.y;
+        center.z += position.z;
+        ++centerCount;
+    }
+
+    if (centerCount)
+    {
+        const float invCount = 1.f / (float)centerCount;
+        center.x *= invCount;
+        center.y *= invCount;
+        center.z *= invCount;
+    }
+
+    m_MeshBuffer->UnlockBuffers();
+
+    m_BoundingRadius.x = center.x;
+    m_BoundingRadius.y = center.y;
+    m_BoundingRadius.z = center.z;
+
+    //  @9300F0 transforms the vertex positions/normals with the cloth's world
+    //  matrix; that PhysSystem helper is not part of the port yet.
+
+    if (m_QuadTree)
+        m_QuadTree->Refresh();
+
+    TryInstantiate();
 }
 
 const float Cloth::GetWeight() const
