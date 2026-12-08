@@ -75,6 +75,14 @@ public:
                         const Vector3f& bottomRight, const ColorRGB& color);
     void RenderLine(const Vector3f& start, const Vector3f& end, const ColorRGB& color);
 
+    // Post-process fullscreen effects, ported from the GfxInternal_Dx9 bodies
+    // in TOD1/GfxInternal_Dx9.cpp (DrawBrightness @45B.../DrawSaturation/
+    // DrawVignette @45AE60). Each saves and restores the GL blend state.
+    void DrawBrightness(float brightness);
+    void DrawSaturation(float saturation);
+    void DrawVignette(void* textureObject, const Vector3f& color,
+                      float intensity, float shape, float size);
+
     // Camera matrices, source-derived from GfxInternal_Dx9. D3D9 stores
     // row-vector matrices; GL is fed the transposed equivalents.
     void SetWorldMatrix(const DirectX::XMMATRIX& matrix);

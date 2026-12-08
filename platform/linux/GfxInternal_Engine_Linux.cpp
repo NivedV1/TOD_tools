@@ -515,6 +515,27 @@ namespace
                         buffer->CmdCall();
                 }
                 break;
+            case RenderList::CMD_DRAWBRIGHTNESS:
+                if (g_GfxInternal_OGL)
+                    g_GfxInternal_OGL->DrawBrightness(cursor.Float());
+                break;
+            case RenderList::CMD_DRAWSATURATION:
+                if (g_GfxInternal_OGL)
+                    g_GfxInternal_OGL->DrawSaturation(cursor.Float());
+                break;
+            case RenderList::CMD_DRAWVIGNETTE:
+                {
+                    // SubmitDrawVignetteCommand pushes intensity, colour,
+                    // shape, size (no texture), so the quad falls back to a
+                    // solid tint on the Linux backend.
+                    const float intensity = cursor.Float();
+                    const Vector3f color = cursor.Vec3();
+                    const float shape = cursor.Float();
+                    const float size = cursor.Float();
+                    if (g_GfxInternal_OGL)
+                        g_GfxInternal_OGL->DrawVignette(nullptr, color, intensity, shape, size);
+                }
+                break;
             case RenderList::CMD_ENABLELIGHTING:
                 g_GfxInternal_OGL->EnableLighting(cursor.Bool());
                 break;

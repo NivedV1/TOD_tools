@@ -583,6 +583,150 @@ void GfxInternal_OGL::RenderTexturedQuad2D(void* textureObject,
         glEnable(GL_DEPTH_TEST);
 }
 
+namespace
+{
+    // Signed power used by the Dx9 vignette ring (GfxInternal_Dx9.cpp:1638):
+    // keeps the sign of the input.
+    float SignedPowOGL(const float value, const float exponent)
+    {
+        if (value < 0)
+            return -powf(-value, exponent);
+        return powf(value, exponent);
+    }
+
+    struct BlendStateGuard
+    {
+        GLint equation;
+        GLint src, dst;
+        GLboolean enabled;
+
+        BlendStateGuard()
+        {
+            glGetIntegerv(GL_BLEND_EQUATION, &equation);
+            glGetIntegerv(GL_BLEND_SRC, &src);
+            glGetIntegerv(GL_BLEND_DST, &dst);
+            enabled = glIsEnabled(GL_BLEND);
+            glEnable(GL_BLEND);
+        }
+        ~BlendStateGuard()
+        {
+            glBlendEquation(static_cast<GLenum>(equation));
+            glBlendFunc(static_cast<GLenum>(src), static_cast<GLenum>(dst));
+            if (!enabled)
+                glDisable(GL_BLEND);
+        }
+    };
+
+} // namespace
+
+void GfxInternal_OGL::DrawBrightness(float brightness)
+{
+    // Ported from GfxInternal_Dx9::DrawBrightness: brightness < 1 subtracts
+    // (1-b) grey (REVSUBTRACT), brightness > 1 adds (b-1) grey. The native
+    // trailing blend-factor writes (D3DBLENDOP_MAX as a blend factor) are
+    // decompiler artefacts and are not reproduced; the previous GL blend
+    // state is restored instead.
+    if (brightness == 1.f || !m_Context)
+        return;
+
+    BlendStateGuard guard;
+    glBlendFunc(GL_ONE, GL_ONE);
+    glBlendEquation(brightness < 1.f ? GL_FUNC_REVERSE_SUBTRACT : GL_FUNC_ADD);
+
+    const float v = (brightness < 1.f) ? (1.f - brightness) : (brightness - 1.f);
+    const ColorRGB color(v, v, v, 1.f);
+    const float w = (float)m_ViewportResolution.x;
+    const float h = (float)m_ViewportResolution.y;
+    RenderTriangle2D(Vector2f(0, 0), Vector2f(0, h), Vector2f(w, h), color);
+    RenderTriangle2D(Vector2f(0, 0), Vector2f(w, h), Vector2f(w, 0), color);
+}
+
+void GfxInternal_OGL::DrawSaturation(float saturation)
+{
+    // Ported from GfxInternal_Dx9::DrawSaturation: SRCBLEND=DESTCOLOR,
+    // DESTBLEND=ONE, REVSUBTRACT at or below 1, ADD above 1, with the grey
+    // (1-sat) triangle colour used verbatim in both branches.
+    if (saturation == 1.f || !m_Context)
+        return;
+
+    BlendStateGuard guard;
+    glBlendFunc(GL_DST_COLOR, GL_ONE);
+    glBlendEquation(saturation <= 1.f ? GL_FUNC_REVERSE_SUBTRACT : GL_FUNC_ADD);
+
+    const float v = 1.f - saturation;
+    const ColorRGB color(v, v, v, 1.f);
+    const float w = (float)m_ViewportResolution.x;
+    const float h = (float)m_ViewportResolution.y;
+    RenderTriangle2D(Vector2f(0, 0), Vector2f(0, h), Vector2f(w, h), color);
+    RenderTriangle2D(Vector2f(0, 0), Vector2f(w, h), Vector2f(w, 0), color);
+}
+
+void GfxInternal_OGL::DrawVignette(void* textureObject, const Vector3f& color,
+                                   float intensity, float shape, float size)
+{
+    // Ported from GfxInternal_Dx9::DrawVignette (@45AE60): a ring of 32 angular
+    // segments, each split into 4 radial quads. Outer edge follows a
+    // superellipse raised to 0.02, inner edge an ellipse raised to 2/shape.
+    // Every quad samples the texture at u=0 with v = radial t (helper @4516A0).
+    if (!m_Context || shape == 0.f)
+        return;
+
+    BlendStateGuard guard;
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    const float resx = (float)m_ViewportResolution.x;
+    const float resy = (float)m_ViewportResolution.y;
+    const float centerx = resx * 0.5f;
+    const float centery = resy * 0.5f;
+    const float outerx = resx * 0.505f;
+    const float outery = resy * 0.505f;
+    const float innerx = resx * (1.0f - size) * 0.5f;
+    const float innery = resy * (1.0f - size) * 0.5f;
+    const float innerExp = 2.0f / shape;
+    const ColorRGB clr(color.x, color.y, color.z, intensity);
+
+    float prevOuterX = centerx + outerx;
+    float prevOuterY = centery;
+    float prevInnerX = centerx + innerx;
+    float prevInnerY = centery;
+
+    for (unsigned int segment = 1; segment <= 32; ++segment)
+    {
+        const float angle = (float)segment * 6.2831855f * 0.03125f;
+        const float sinAngle = sinf(angle);
+        const float cosAngle = cosf(angle);
+
+        const float outerX = centerx + outerx * SignedPowOGL(cosAngle, 0.02f);
+        const float outerY = centery + outery * SignedPowOGL(sinAngle, 0.02f);
+        const float innerX = centerx + innerx * SignedPowOGL(cosAngle, innerExp);
+        const float innerY = centery + innery * SignedPowOGL(sinAngle, innerExp);
+
+        for (unsigned int i = 0; i < 4; ++i)
+        {
+            const float t0 = (float)i * 0.25f;
+            const float t1 = (float)(i + 1) * 0.25f;
+
+            const Vector2f p1(prevOuterX + (prevInnerX - prevOuterX) * t0,
+                              prevOuterY + (prevInnerY - prevOuterY) * t0);
+            const Vector2f p2(prevOuterX + (prevInnerX - prevOuterX) * t1,
+                              prevOuterY + (prevInnerY - prevOuterY) * t1);
+            const Vector2f p3(outerX + (innerX - outerX) * t1,
+                              outerY + (innerY - outerY) * t1);
+            const Vector2f p4(outerX + (innerX - outerX) * t0,
+                              outerY + (innerY - outerY) * t0);
+
+            RenderTexturedQuad2D(textureObject, p1, p2, p3, p4,
+                                 Vector2f(0, t0), Vector2f(0, t1),
+                                 Vector2f(0, t1), Vector2f(0, t0), clr);
+        }
+
+        prevOuterX = outerX;
+        prevOuterY = outerY;
+        prevInnerX = innerX;
+        prevInnerY = innerY;
+    }
+}
+
 void GfxInternal_OGL::RenderTriangle(const Vector3f& top, const Vector3f& bottomLeft,
                                      const Vector3f& bottomRight, const ColorRGB& color)
 {
