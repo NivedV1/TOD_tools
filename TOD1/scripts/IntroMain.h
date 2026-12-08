@@ -544,8 +544,9 @@ public:
 	//  callers do not install the follow-up transition. The leading
 	//  _87AE70 call on the [A3BB80] global (String-shaped local) has no
 	//  observable effect in this slice and is omitted.
-	//  VM-thunk helper @722810 (thunk_FUN_01319BF0 into .securom, no
-	//  static body). Derived from its call sites in FUN_723E70: invoked
+	//  VM-thunk helper @722810 (jmp *[0x12AF6AC]; slot initial value
+	//  0x1319BF0 inside .securom, encrypted at rest - no static body).
+	//  Derived from its call sites in FUN_723E70: invoked
 	//  as VmCall722810(thread, &nodeSlot) with CurrentScriptNode preset
 	//  to IntroCommonScriptNode, after which callers test
 	//  thread->m_CallStackRef and bail to the builder epilogue when set -

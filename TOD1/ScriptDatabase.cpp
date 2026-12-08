@@ -1507,6 +1507,11 @@ void LoadScripts()
         GlobalCommandsList.size(); // NOTE: why?
 #endif
 
+    //  Diagnostic (permanent): makes checksum drift visible in engine logs.
+    LogDump::LogA("property checksum (builtin): computed=%08X expected=%08X count=%zu\n",
+                  GetGlobalPropertyListChecksum(), (unsigned int)SCRIPT_PROPERTIES_BUILTIN_CRC,
+                  GlobalPropertiesList.size());
+
     if (GetGlobalPropertyListChecksum() == SCRIPT_PROPERTIES_BUILTIN_CRC)
         GetGlobalCommandListChecksum();
 
@@ -1526,6 +1531,10 @@ void LoadScripts()
 #else
         GlobalCommandsList.size(); // NOTE: why?
 #endif
+
+    LogDump::LogA("property checksum (loaded): computed=%08X expected=%08X count=%zu\n",
+                  GetGlobalPropertyListChecksum(), (unsigned int)SCRIPT_PROPERTIES_LOADED_CRC,
+                  GlobalPropertiesList.size());
 
     if (GetGlobalPropertyListChecksum() == SCRIPT_PROPERTIES_LOADED_CRC)
         GetGlobalCommandListChecksum();
