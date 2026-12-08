@@ -544,9 +544,22 @@ public:
 	//  callers do not install the follow-up transition. The leading
 	//  _87AE70 call on the [A3BB80] global (String-shaped local) has no
 	//  observable effect in this slice and is omitted.
+	//  VM-thunk helper @722810 (thunk_FUN_01319BF0 into .securom, no
+	//  static body). Derived from its call sites in FUN_723E70: invoked
+	//  as VmCall722810(thread, &nodeSlot) with CurrentScriptNode preset
+	//  to IntroCommonScriptNode, after which callers test
+	//  thread->m_CallStackRef and bail to the builder epilogue when set -
+	//  i.e. a VM script call on the node that may suspend the thread.
+	//  Documented no-op stub until a runtime-dumped image recovers the
+	//  body; the surrounding builder flow is preserved.
+	static void VmCall722810(ScriptThread*, Node**)
+	{
+	}
+
 	static void MenuBuilder_723E70(ScriptThread* thread, int* outResult)
 	{
 		Node* scriptNode = ScriptThread::CurrentScriptNode;
+		DataType* listEntityType = DataType::LoadScript("list(entity)");
 		uint32_t* parameters = scriptNode->m_Parameters;
 
 		int languageId = 0;
@@ -563,6 +576,35 @@ public:
 
 		scriptNode->_86B4B0(0x27);
 		parameters[0xA8 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+
+		//  Textboxes children walk (objdump @723F30-723FC8, observed):
+		//  clear the params +0x50 list, resolve "Textboxes", then call
+		//  the @722810 VM helper on each child (with CurrentScriptNode
+		//  preset to IntroCommonScriptNode), bailing out when the
+		//  thread gains a callstack ref. The helper itself is stubbed
+		//  above, so the list stays empty after the clear - the
+		//  per-language entry fills that populate it are the partici-
+		//  TODO below.
+		{
+			scriptNode->_86B4B0(0x11);
+			void* textboxesList = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
+			int* clearParams[1] = {(int*)&textboxesList};
+			listEntityType->PerformOperation(3, clearParams);
+
+			int textboxesArgs[2] = {0, (int)"Textboxes"};
+			static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(textboxesArgs);
+			if (thread->HasCallStackRef())
+				return;
+
+			for (Node* child = ((Node*)textboxesArgs[0])->m_FirstChild; child; child = child->m_NextSibling)
+			{
+				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+				Node* childSlot = child;
+				VmCall722810(thread, &childSlot);
+				if (thread->HasCallStackRef())
+					return;
+			}
+		}
 
 		//  Language-list processing (params +0x50 list walk, per-language
 		//  textbox setups) is not ported yet - see the TODO below. The
@@ -672,7 +714,6 @@ public:
 		//  the end); @722810 VM-thunk setups in the language blocks are
 		//  likewise still outstanding.
 		{
-			DataType* listEntityType = DataType::LoadScript("list(entity)");
 
 			auto clearList = [&](const unsigned int listByteOffset)
 			{
