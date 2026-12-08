@@ -1229,8 +1229,13 @@ public:
 		//    0x7239B0:null  0x7273E0:tINTEGER,tTRUTH,tINTEGER,tINTEGER
 		//    0x726440:tTRUTH  0x726E80:tEntity
 		//
-		//  TODO: 15 method handler(s) and the remaining 20 local(s) unported.
-		//  field_60 (@0x723BB0) and its local (tTRUTH) are now ported above.
+		//  TODO: 5 method registrations and the remaining locals unported.
+		//  Ported so far: field_60 (@723BB0) + locals for @723BB0/@7235F0/
+		//  @723770/@723890/@7239B0, thread handlers @7235F0/@723770/
+		//  @723890/@7239B0, paired states @723B50/@723750/@723870/
+		//  @723990/@723B10/@723B80/@726410/@727260/@727210/@7258A0 and
+		//  @725920, MenuBuilder_723E70 (all slices except @722810 thunk
+		//  side effects). Registered: 0x161, 0x1E7, 0x285 (x4), 0x451 (x4).
 		//  Blockers (exact):
 		//  - Entry/field_60 handler @0x723BB0 (REA observed): switch on
 		//    *(thread+0x40)+8; 0 -> AdjustStackSize(1) @48E6A0; 1/2 -> if
