@@ -520,6 +520,17 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
+//  Paired state handler @0x727260 (objdump): transition to thread
+	//  handler @723890 with state handler @725980 (stub above), then
+	//  DecreaseStateMessageCount. Same shape as State_723B50.
+	static void State_727260(ScriptThread* thread, void*)
+	{
+		thread->StoreMethodInformation(&Handler_723890, -1, &Handler_725980,
+		                               ScriptThread::CurrentScriptNode,
+		                               Scriptbaked::GetGlobalScriptByName("IntroMain"));
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("IntroMain", "Node", false, true);
@@ -692,9 +703,9 @@ public:
 		inst->AddLocal(&Handler_7239B0, nullptr);
 
 		//  Method registrations whose thread+state handlers are both
-		//  ported (@727AD0): 0x285 via @7235F0/@723B50, @7239B0/@726410
-		//  and @723770/@723B80; 0x451 via @7235F0/@723750, @7239B0/@723B10,
-		//  @723770/@723870 and @723890/@723990. The other 8 registrations
+		//  ported (@727AD0): 0x285 via @7235F0/@723B50, @7239B0/@726410,
+		//  @723770/@723B80 and @723890/@727260; 0x451 via @7235F0/@723750,
+		//  @7239B0/@723B10, @723770/@723870 and @723890/@723990. The other 8 registrations
 		//  wait on their unported handlers (paired states @727210/
 		//  @7258A0 for field_60 methods 0x161/0x1E7, @727260 for the
 		//  remaining @723890 registration, and the VM-blocked thread
@@ -703,6 +714,7 @@ public:
 		inst->AddMethod(0x285, &Handler_7235F0, &State_723B50);
 		inst->AddMethod(0x285, &Handler_7239B0, &State_726410);
 		inst->AddMethod(0x285, &Handler_723770, &State_723B80);
+		inst->AddMethod(0x285, &Handler_723890, &State_727260);
 		inst->AddMethod(0x451, &Handler_7235F0, &State_723750);
 		inst->AddMethod(0x451, &Handler_723770, &State_723870);
 		inst->AddMethod(0x451, &Handler_7239B0, &State_723B10);
