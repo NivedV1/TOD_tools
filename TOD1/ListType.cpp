@@ -518,10 +518,13 @@ void ListType::PerformOperation(int operationId, void* params) const
         const size_t offset = list->size();
         list->resize(offset + stride);
 
+        //  Native passes the params array pointer itself as the Clone
+        //  source (params[0] holds the element value inline), not
+        //  params[0]'s value dereferenced as an address.
         if (m_ComplexType)
-            m_ListElementsType->Clone(p[0], (int*)(list->data() + offset));
+            m_ListElementsType->Clone((void*)p, (int*)(list->data() + offset));
         else
-            m_ListElementsType->CopyAndAllocate((const char*)p[0], list->data() + offset);
+            m_ListElementsType->CopyAndAllocate((const char*)p, list->data() + offset);
         break;
     }
     case 10: //  [](integer)
