@@ -475,6 +475,19 @@ int main()
               "GetGlobalPropertyListChecksum uses index-prefixed entries (@873445)");
     }
 
+    //  Command-list checksum cache invalidation: GetProperty resets its
+    //  obtained flag on registration (ScriptDatabase.cpp:943); GetCommand
+    //  must do the same, otherwise the engine keeps returning the
+    //  builtin-only checksum after the full list loads from Database.bin.
+    {
+        GetCommand("step8_cmd_a", false);
+        const unsigned int firstChecksum = GetGlobalCommandListChecksum();
+        GetCommand("step8_cmd_b", false);
+        const unsigned int secondChecksum = GetGlobalCommandListChecksum();
+        check(firstChecksum != secondChecksum,
+              "GetGlobalCommandListChecksum invalidated by new registration");
+    }
+
     //  Script re-registration (@48CAA0/@863320, observed): clearing must
     //  delete each Scriptbaked and keep the first 8 fundamental types, so a
     //  second registration round registers cleanly instead of returning a
