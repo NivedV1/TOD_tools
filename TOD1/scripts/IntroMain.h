@@ -359,6 +359,167 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
+//  Thread handler @0x725980: body unported (calls VM thunk @7227F0 at
+	//  five sites; see blockers below). Defined as an empty stub solely so
+	//  State_726410 can reference the exact proc installed by the native
+	//  transition; registering methods that dispatch to it will stall
+	//  until the thunk recovery lands.
+	static void Handler_725980(ScriptThread*)
+	{
+	}
+
+	//  Thread handler @0x7239B0, ported from objdump disassembly (jump
+	//  table at 0x723AF8 = [7239D5, 723A08, 723A60, 723A90, 723AB1,
+	//  723AB1]). State 0 resolves "Attractmovie" (0x9C5F94) into parameter
+	//  byte +0x60; state 1 waits via Pop(1), then if parameter dword 42
+	//  (byte +0xA8) is set, reads its property 0x945 via
+	//  CallPropertySetter and calls TriggerScript(0x53, 0xAB, {0, found})
+	//  on the returned node, waits via Pop(2); then triggers 0x282 on the
+	//  Attractmovie node; states 2/3 wait via Pop(2)/Pop(3), states 4/5
+	//  via Pop(5); epilogue sets state 4 and SetSleepTime(-1, false).
+	//  The TriggerScript parameter word order ({0, foundNode}) is derived
+	//  from stack-slot tracking of the assembly (the buffer's first word
+	//  is zeroed at 0x723A53, the second holds the FindNode result saved
+	//  at 0x7239F8).
+	static void Handler_7239B0(ScriptThread* thread)
+	{
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* parameters = node->m_Parameters;
+
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			{
+				int findArgs[2] = {0, (int)"Attractmovie"};
+				static_cast<Node*>(node->GetScene())->FindNode_Impl(findArgs);
+
+				node->_86B4B0(0x15);
+				parameters[0x60 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+			}
+			//  fallthrough to case 1
+			[[fallthrough]];
+
+		case 1:
+			if (thread->HasCallStackRef())
+			{
+				const int result1 = thread->PopFromStackAndSetCurrent(1);
+				if (result1 == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result1 == 1)
+					return;
+			}
+
+			if (parameters[0xA8 / sizeof(uint32_t)] != 0)
+			{
+				Node* controlNode = (Node*)parameters[0xA8 / sizeof(uint32_t)];
+				int32_t propertyValue = 0;
+				controlNode->CallPropertySetter(0x945, &propertyValue);
+
+				Node* valueNode = (Node*)propertyValue;
+				const uint32_t triggerParams[2] = {0, parameters[0x60 / sizeof(uint32_t)]};
+				valueNode->TriggerScript(0x53, 0xAB, (const uint8_t*)triggerParams);
+
+				if (thread->HasCallStackRef())
+				{
+					const int result2 = thread->PopFromStackAndSetCurrent(2);
+					if (result2 == -1)
+					{
+						thread->PopFromCallstack();
+						return;
+					}
+					if (result2 == 1)
+						return;
+				}
+			}
+			goto Trigger282;
+
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result2 = thread->PopFromStackAndSetCurrent(2);
+				if (result2 == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result2 == 1)
+					return;
+			}
+			goto Trigger282;
+
+		case 3:
+			goto Pop3;
+
+		case 4:
+		case 5:
+			if (thread->HasCallStackRef())
+			{
+				const int result5 = thread->PopFromStackAndSetCurrent(5);
+				if (result5 == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result5 == 1)
+					return;
+			}
+			break;
+
+		default:
+			thread->PopFromCallstack();
+			return;
+		}
+
+		goto Epilogue;
+
+	Trigger282:
+		{
+			Node* attractMovie = (Node*)parameters[0x60 / sizeof(uint32_t)];
+			Node* thisNode = node;
+			attractMovie->TriggerGlobalScript(0x282, &thisNode);
+		}
+
+	Pop3:
+		if (thread->HasCallStackRef())
+		{
+			const int result3 = thread->PopFromStackAndSetCurrent(3);
+			if (result3 == -1)
+			{
+				thread->PopFromCallstack();
+				return;
+			}
+			if (result3 == 1)
+				return;
+		}
+
+	Epilogue:
+		thread->GetCurrentStackElement()->m_Current = 4;
+		thread->SetSleepTime(-1.0f, false);
+	}
+
+	//  Paired state handler @0x726410 (objdump): transition to thread
+	//  handler @7239B0 with state handler @725980 (stub above), then
+	//  DecreaseStateMessageCount. Same shape as State_723B50.
+	static void State_726410(ScriptThread* thread, void*)
+	{
+		thread->StoreMethodInformation(&Handler_7239B0, -1, &Handler_725980,
+		                               ScriptThread::CurrentScriptNode,
+		                               Scriptbaked::GetGlobalScriptByName("IntroMain"));
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Paired state handler @0x723B10 (objdump): identical trigger stub
+	//  to State_723750 for the @7239B0 thread.
+	static void State_723B10(ScriptThread* thread, void*)
+	{
+		Node* storedNode = (Node*)ScriptThread::CurrentScriptNode->m_Parameters[0x60 / sizeof(uint32_t)];
+		storedNode->TriggerGlobalScript(0x3D9, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("IntroMain", "Node", false, true);
@@ -528,18 +689,23 @@ public:
 		inst->AddLocal(&Handler_7235F0, nullptr);
 		inst->AddLocal(&Handler_723770, nullptr);
 		inst->AddLocal(&Handler_723890, nullptr);
+		inst->AddLocal(&Handler_7239B0, nullptr);
 
 		//  Method registrations whose thread+state handlers are both
-		//  ported (@727AD0): 0x285 via @7235F0/@723B50 and @723770/@723B80;
-		//  0x451 via @7235F0/@723750, @723770/@723870 and @723890/@723990.
-		//  The other 10 registrations wait on their unported handlers
-		//  (@7239B0 thread handler, @725980/@7273E0/@726440 VM-blocked
-		//  threads, paired states @727210/@7258A0/@726410/@727290/
-		//  @727930/@726DA0/@723E40 - see blockers below).
+		//  ported (@727AD0): 0x285 via @7235F0/@723B50, @7239B0/@726410
+		//  and @723770/@723B80; 0x451 via @7235F0/@723750, @7239B0/@723B10,
+		//  @723770/@723870 and @723890/@723990. The other 8 registrations
+		//  wait on their unported handlers (paired states @727210/
+		//  @7258A0 for field_60 methods 0x161/0x1E7, @727260 for the
+		//  remaining @723890 registration, and the VM-blocked thread
+		//  handlers @725980/@7273E0/@726440 with states @727290/@727930/
+		//  @726DA0/@723E40 - see blockers below).
 		inst->AddMethod(0x285, &Handler_7235F0, &State_723B50);
+		inst->AddMethod(0x285, &Handler_7239B0, &State_726410);
 		inst->AddMethod(0x285, &Handler_723770, &State_723B80);
 		inst->AddMethod(0x451, &Handler_7235F0, &State_723750);
 		inst->AddMethod(0x451, &Handler_723770, &State_723870);
+		inst->AddMethod(0x451, &Handler_7239B0, &State_723B10);
 		inst->AddMethod(0x451, &Handler_723890, &State_723990);
 
 		inst->CalculateSize();
