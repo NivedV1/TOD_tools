@@ -49,7 +49,10 @@ void SoundFile::CopySoundPropertiesFromStreamedWav()
     field_24 = field_24 ^ ((unsigned char)field_24 ^ ((unsigned char)m_StreamedWAV->m_Flags.m_Flags)) & 0x10 | 1;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  NOTE: @445080 is a SecuROM hook thunk (jmp through the IAT slot at 0x12AF6E0,
+//  which resolves at runtime to encrypted code in the .securom section; the map
+//  names it thunk_FUN_013161b0). The real body is not recoverable from the static
+//  dump, so keep the conservative guard instead of guessing the property-copy logic.
 void SoundFile::CopySoundPropertiesFromStreamedWav_1()
 {
     if (!m_StreamedWAV)
