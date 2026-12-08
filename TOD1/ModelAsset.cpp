@@ -316,13 +316,26 @@ char ModelAsset::SetResourcePlaceholder()
     return 1;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void ModelAsset::_856E60()
 {
-    //  @856E60: the whole body is a SecuROM hot-patch thunk ('jmp *[0x12AFD6C]'
-    //  in the .securom section); nothing of the original function survives in
-    //  the dump, so the behaviour cannot be recovered without running the
-    //  protected binary.
+    //  @856E60: SecuROM hot-patch thunk (`jmp *[0x12AFD6C]`, slot in
+    //  .securom -> @1315830). Re-checked against the complete reference image:
+    //  the six entry bytes are still patched, but the .securom dispatcher
+    //  resolves to a relocated plaintext body at @858840 (verified by
+    //  emulating the dispatcher; the same method lands on the documented
+    //  GetPivotMatrix continuation @8543F6). That body releases the
+    //  auxiliary-quad-tree reference held by field_54: the tagged pointer's
+    //  payload owns a heap node-index holder at +0x10; the node and its four
+    //  child nodes go back to the AuxQuadTreeNodes pool (@A3BE38, free list
+    //  @A11064), the holder is released via @4778D0, the slot is cleared and
+    //  the pool's allocated counter (@A3BE44) is decremented.
+    //
+    //  This is not applied here: the port only reads field_54 as a
+    //  record-relative offset (ModelRecordEnd) and never fixes it up into a
+    //  tagged resource pointer, it does not model the per-node pool free list
+    //  (Scene::ReleaseQuadTrees deletes the pool wholesale), and nothing
+    //  allocates individual auxiliary nodes. Dereferencing field_54 would be
+    //  unsafe, so the release has no port equivalent.
 }
 
 ModelAsset::Mesh::Mesh() :
