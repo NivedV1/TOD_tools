@@ -1,6 +1,8 @@
 #include "Surface.h"
 #include "LogDump.h"
 
+#include <algorithm>
+
 void Surface::SetupSurface(unsigned int width, unsigned int height)
 {
     m_ImageWidth = width;
@@ -89,26 +91,118 @@ void Surface::SetPixelColor(const unsigned int x, const unsigned int y, const ch
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+namespace
+{
+    //  @408F50: RGB -> HSV. The hue is returned in sixths of a turn.
+    void RGBToHSV(const float r, const float g, const float b, float& h, float& s, float& v)
+    {
+        const float maximum = std::max(r, std::max(g, b));
+        const float minimum = std::min(r, std::min(g, b));
+        const float delta = maximum - minimum;
+
+        v = maximum;
+
+        if (delta == 0.f)
+        {
+            h = -1.f;
+            s = 0.f;
+            return;
+        }
+
+        if (maximum == r)
+            h = (g - b) / delta;
+        else if (maximum == g)
+            h = 2.f + (b - r) / delta;
+        else
+            h = 4.f + (r - g) / delta;
+
+        if (h < 0.f)
+            h += 6.f;
+
+        s = delta / maximum;
+    }
+
+    //  @408AE0: HSV -> RGB, the inverse of RGBToHSV.
+    void HSVToRGB(const float h, const float s, const float v, float& r, float& g, float& b)
+    {
+        if (h < 0.f)
+        {
+            r = g = b = v;
+            return;
+        }
+
+        const int sector = (int)h % 6;
+        const float frac = h - (float)((int)h);
+        const float p = v * (1.f - s);
+        const float q = v * (1.f - s * frac);
+        const float t = v * (1.f - s * (1.f - frac));
+
+        switch (sector)
+        {
+        case 0: r = v; g = t; b = p; break;
+        case 1: r = q; g = v; b = p; break;
+        case 2: r = p; g = v; b = t; break;
+        case 3: r = p; g = q; b = v; break;
+        case 4: r = t; g = p; b = v; break;
+        default: r = v; g = p; b = q; break;
+        }
+    }
+
+    //  @409050: adjust a colour for the PS2 palette. Nearly black colours are
+    //  left untouched; every other colour has its saturation scaled by
+    //  0.896861 and its value remapped to value * 0.925 + 0.0754902.
+    void ConvertColorToPS2(ColorRGB& clr)
+    {
+        if (clr.r < 0.01f && clr.g < 0.01f && clr.b < 0.01f)
+            return;
+
+        float h, s, v;
+        RGBToHSV(clr.r, clr.g, clr.b, h, s, v);
+
+        s *= 0.89686096f;
+        v = v * 0.925f + 0.0754902f;
+
+        float r, g, b;
+        HSVToRGB(h, s, v, r, g, b);
+
+        clr.r = clamp(r, 0.f, 1.f);
+        clr.g = clamp(g, 0.f, 1.f);
+        clr.b = clamp(b, 0.f, 1.f);
+    }
+}
+
 void Surface::ConvertColorsToPS2()
 {
     if (m_BitsPerPixel == 32)
     {
         LogDump::LogA("NOTE: Converting a 32bit image to PS2 colors - this might be slow!!\n");
-        if (m_ImageWidth > 0)
-        {
-            for (unsigned int x = 0; x < m_ImageWidth; ++x)
-                for (unsigned int y = 0; y < m_ImageHeight; y++)
-                {
-                    // TODO: go through 'ColorPallette' and convert colors.
-                }
-        }
+
+        for (unsigned int x = 0; x < m_ImageWidth; ++x)
+            for (unsigned int y = 0; y < m_ImageHeight; ++y)
+            {
+                ColorRGB clr = GetPixelColor(x, y);
+                ConvertColorToPS2(clr);
+                SetPixelColor(x, y, clr);
+            }
     }
     else
     {
-        for (unsigned int j = 0; j < (unsigned int)field_4; ++j)
+        char* const canvas = (char*)ALIGN_4BYTES(m_Canvas);
+
+        for (int i = 0; i < (int)field_4; ++i)
         {
-            // TODO: go through 'Canvas' and convert colors.
+            const unsigned char a = (unsigned char)canvas[i * 4 + 0];
+            const unsigned char r = (unsigned char)canvas[i * 4 + 1];
+            const unsigned char g = (unsigned char)canvas[i * 4 + 2];
+            const unsigned char b = (unsigned char)canvas[i * 4 + 3];
+
+            ColorRGB clr = { r * (1.f / 255.f), g * (1.f / 255.f), b * (1.f / 255.f), a * (1.f / 255.f) };
+            ConvertColorToPS2(clr);
+
+            canvas[i * 4 + 0] = (char)(clr.a * 255.f);
+            canvas[i * 4 + 1] = (char)(clr.r * 255.f);
+            canvas[i * 4 + 2] = (char)(clr.g * 255.f);
+            canvas[i * 4 + 3] = (char)(clr.b * 255.f);
         }
     }
 }
