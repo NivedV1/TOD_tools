@@ -28,6 +28,8 @@ protected:
             unsigned    Iterations : 7;
             unsigned    AllwaysUpdate : 1;
             unsigned    AddBlend : 1;
+            unsigned    _16 : 1;     //  NOTE: cleared by the constructor.
+            unsigned    _17 : 1;     //  NOTE: tested by Render (@0x20000), meaning unknown.
         };
     }                   m_Flags;
     std::vector<int>    m_List_1;
