@@ -46,6 +46,7 @@ public:
     float                   field_60;
     std::vector<List4>      m_List_4;
     short                   m_NumIterations;
+    bool                    m_UseNormals;   //  @0x76 bit 1: wind is projected onto the vertex normals (set from iterations parity in the ctor).
 
 public:
     PhysSystem(const unsigned int listsize, Cloth*, const unsigned char iterations); //  @931240
