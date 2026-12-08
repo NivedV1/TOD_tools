@@ -187,7 +187,7 @@ int main()
         check(std::strcmp(listText.m_Str, "[1, 2, 3]") == 0, "ListType::PrintFormattedValue");
 
         int one = 42;
-        int* pushParams[2] = { &one, (int*)&listValue };
+        int* pushParams[2] = { (int*)(intptr_t)one, (int*)&listValue };
         listInt.PerformOperation(9, pushParams);
 
         int sizeOut = 0;
