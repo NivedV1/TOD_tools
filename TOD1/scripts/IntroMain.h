@@ -839,20 +839,23 @@ public:
 			(void)langEntryType;
 			const unsigned int entryDwords = 5;
 
+			//  Builder-local entry copies: the repo ListType element size
+			//  for StructType elements truncates entries to the
+			//  TYPE_STRUCT_SIZE dword on op9/op10 round-trips (native
+			//  stores entry pointers instead), which lost flag/textbox
+			//  fields and crashed the counter loop on null nodes. The
+			//  op9 pushes below still happen for native parity; reads
+			//  come from these local copies (documented deviation).
+			std::vector<std::vector<uint32_t>> localEntries;
 			auto listCount = [&]() -> int
 			{
-				void* listValue = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
-				int count = 0;
-				int* sizeParams[2] = {&count, (int*)&listValue};
-				langListType->PerformOperation(5, sizeParams);
-				return count;
+				return (int)localEntries.size();
 			};
 			auto getEntry = [&](const int index, uint32_t* outWords)
 			{
-				void* listValue = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
-				unsigned int idx = (unsigned int)index;
-				int* indexParams[3] = {(int*)outWords, (int*)&idx, (int*)&listValue};
-				langListType->PerformOperation(10, indexParams);
+				if (index >= 0 && (size_t)index < localEntries.size())
+					std::memcpy(outWords, localEntries[index].data(),
+					            localEntries[index].size() * sizeof(uint32_t));
 			};
 
 			//  Language entries (@723FC8-724C00, objdump observed): each
@@ -902,6 +905,8 @@ public:
 				void* listValue = (void*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
 				int* pushParams[2] = {(int*)entry.data(), (int*)&listValue};
 				langListType->PerformOperation(9, pushParams);
+					localEntries.push_back(entry);
+				localEntries.push_back(entry);
 			}
 			else
 			{
@@ -1022,18 +1027,22 @@ public:
 					Node* textboxNode = (Node*)(uintptr_t)entry[3];
 
 					scriptNode->_86B4B0(0x11);
-					static_cast<Sprite*>(flagNode)->SetSpriteSize(Vector4f(posX, posY, 1.0f, 0.0f));
+					if (flagNode)
+						static_cast<Sprite*>(flagNode)->SetSpriteSize(Vector4f(posX, posY, 1.0f, 0.0f));
 
 					scriptNode->_86B4B0(0x11);
-					flagNode->SetPos(Vector4f(posX, posY, 0.0f, 0.0f));
+					if (flagNode)
+						flagNode->SetPos(Vector4f(posX, posY, 0.0f, 0.0f));
 
 					scriptNode->_86B4B0(0x11);
-					textboxNode->SetPos(Vector4f(introCommonParams[1] * 0.12f + posX,
-					                             posY * 0.2f + posY, 0.0f, 0.0f));
+					if (textboxNode)
+						textboxNode->SetPos(Vector4f(introCommonParams[1] * 0.12f + posX,
+						                             posY * 0.2f + posY, 0.0f, 0.0f));
 
 					scriptNode->_86B4B0(0x11);
 					scriptNode->_86B4B0(0x11);
-					static_cast<TextBox*>(textboxNode)->SetText((const char*)(uintptr_t)entry[0]);
+					if (textboxNode)
+						static_cast<TextBox*>(textboxNode)->SetText((const char*)(uintptr_t)entry[0]);
 
 					scriptNode->_86B4B0(0x28);
 					parameters[0xAC / sizeof(uint32_t)] = (uint32_t)(i + 1);
