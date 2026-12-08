@@ -50,7 +50,9 @@ void ScriptThread::PopFromCallstack()
 
     if (callstackSize)
     {
-        m_CurrentStackElement = &m_CallStack[m_CallStack.size()];
+        //  Was m_CallStack[m_CallStack.size()] (one past the end - STL
+        //  bounds assertion / UB); the new top is size()-1.
+        m_CurrentStackElement = &m_CallStack[m_CallStack.size() - 1];
     }
     else
     {
