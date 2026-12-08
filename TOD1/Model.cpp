@@ -10,16 +10,71 @@
 
 EntityType* tModel;
 
-#pragma message(TODO_IMPLEMENTATION)
 Model::Model() : Node(NODE_MASK_POSITION | NODE_MASK_QUADTREE | NODE_MASK_FRAGMENT)
 {
     MESSAGE_CLASS_CREATED(Model);
+
+    //  @884BA0. m_ModelRes is the implicitly constructed AssetLoader
+    //  ({ nullptr, (int*)1 }), exactly what the native ctor writes at +0x50.
+    m_ModelLighting = nullptr;
+    field_5C = 1;
+    m_AssocFolder = nullptr;
+    m_ActiveTextureSet = 0;
+    m_SoloPivot = 0;
+    ModelOpacity = 0x80;
+    QuadTreeLodValue = 6;
+
+    //  Native writes: opacity = 0xFF, then sets BlocksStaticLight,
+    //  DynamicallyLit and StaticallyLit (the remaining bits were left
+    //  indeterminate by the original compiler).
+    m_ModelFlags.m_Flags = 0;
+    m_ModelFlags.m_FlagBits.Opacity = 0xFF;
+    m_ModelFlags.m_FlagBits.BlocksStaticLight = true;
+    m_ModelFlags.m_FlagBits.DynamicallyLit = true;
+    m_ModelFlags.m_FlagBits.StaticallyLit = true;
+
+    //  Native ORs 0x0F200000 into the (uninitialized) alpha flags dword:
+    //  HardAlphaFactor = 0xE4 and _28 = 1.
+    m_AlphaFlags.m_AlphaFlags = 0x0F200000;
+
+    field_74 = nullptr;
+    for (unsigned int i = 0; i < 6; ++i)
+        m_FrameBuffer[i] = nullptr;
+
+    field_E0 = 0;
+    field_E4 = 1;
+    field_E8 = -1;
+    field_F8[0] = 0;
+    field_F8[1] = 0;
+
+    //  NOTE: the native ctor leaves field_68, field_69, field_78,
+    //  field_94..field_9C uninitialized, so they are not touched here either.
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 Model::~Model()
 {
     MESSAGE_CLASS_DESTROYED(Model);
+
+    //  Native @884D70 runs the destructor (@88A180) of the 0x5E-byte helper
+    //  object at +0x74 (created at @88A2C0) and releases its storage. The
+    //  helper is not modelled by the port yet, so only the storage is freed.
+    if (field_74)
+    {
+        MemoryManager::ReleaseMemory(field_74, false);
+        field_74 = nullptr;
+    }
+
+    //  +0x58 is the lighting asset reference, released through the asset
+    //  manager; +0x5C is a tagged pointer that is only released when its low
+    //  bit is set (the aligned pointer is then the owned address).
+    if (m_ModelLighting)
+        g_AssetManager->DecreaseResourceReferenceCount(m_ModelLighting);
+
+    if (field_5C & 1)
+        MemoryManager::ReleaseMemory((void*)(field_5C & ~3u), false);
+
+    //  m_ModelRes, m_AttachedEffects, m_List_2..4 and m_PivotHideList are
+    //  released by their own destructors.
 }
 
 Vector4f* Model::GetBounds(Vector4f& unk)
@@ -409,9 +464,53 @@ void Model::GetPivotRelativePos(int* args) const
     *(Vector4f*)args = pivotPos;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Model::GetPivotRelativePos_Impl(Vector4f& outPos, const unsigned int pivotId) const
 {
+    //  @884690: accumulates either the positions of the attached-effect nodes
+    //  or the pivot offsets up the parent chain, starting from the zero vector
+    //  (@9B7084 BuiltinType::ZeroVector).
+    Vector4f pos = { 0.f, 0.f, 0.f, 0.f };
+
+    if (!m_AttachedEffects.empty())
+    {
+        if (pivotId != 0 && m_ModelRes.m_AssetPtr)
+        {
+            const ModelAsset::Mesh* pivots = ((const ModelAsset*)m_ModelRes.m_AssetPtr)->m_PivotsList.data();
+
+            unsigned int index = pivotId;
+            do
+            {
+                const Node* node = m_SoloPivot == 0 ? m_AttachedEffects[index].m_Node : this;
+                if (node->m_Position)
+                {
+                    pos.x += node->m_Position->m_Position.x;
+                    pos.y += node->m_Position->m_Position.y;
+                    pos.z += node->m_Position->m_Position.z;
+                }
+
+                index = pivots[index].m_ParentIndex;
+            } while (index != 0);
+        }
+    }
+    else if (pivotId != 0 && m_ModelRes.m_AssetPtr)
+    {
+        const ModelAsset::Mesh* pivots = ((const ModelAsset*)m_ModelRes.m_AssetPtr)->m_PivotsList.data();
+
+        unsigned int index = pivotId;
+        do
+        {
+            pos.x += pivots[index].m_Position.x;
+            pos.y += pivots[index].m_Position.y;
+            pos.z += pivots[index].m_Position.z;
+
+            index = pivots[index].m_ParentIndex;
+        } while (index != 0);
+    }
+
+    outPos.x = pos.x;
+    outPos.y = pos.y;
+    outPos.z = pos.z;
+    outPos.a = pos.z;   //  NOTE: native stores the z accumulator in the w slot too.
 }
 
 void Model::GetMsep2() const
