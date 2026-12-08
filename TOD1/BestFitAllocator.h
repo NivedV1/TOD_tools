@@ -19,6 +19,16 @@ protected:
 
 private:
     uint32_t        FindSuitableBlock(const uint32_t size) const;   //  @479780
+    //  Clean-semantics helpers (derived, see BestFitAllocator.cpp): physical
+    //  block chain via header words [0]=next block, [1]=encoded prev | flags
+    //  (bit30 = used, bit31 = first block); free-list links live in the free
+    //  block's data area at words [2]=next, [3]=prev. Block addresses are
+    //  8-byte aligned so the >>2 prev encoding is lossless.
+    uint32_t*       BlockNext(uint32_t* ptr) const;
+    uint32_t        BlockDataSize(uint32_t* ptr) const;
+    uint32_t*       BlockPrev(const uint32_t* ptr) const;
+    bool            IsBlockUsed(const uint32_t* ptr) const;
+    void            RecomputeCounters();
     uint32_t*       _479290(uint32_t* ptr, const uint32_t a2, const uint32_t requestedSize);   //  @479290
     void            _478E80(uint32_t* ptr);   //  @478E80
     void            _478F70(uint32_t* ptr); //  @478F70
