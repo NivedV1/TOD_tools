@@ -117,6 +117,7 @@ private:
     void            UpdateTracking(float* args);  //  @9240B0
     const float     UpdateTracking_Impl(Node* trackpoint, const float time, const int startIndex, const float timeScale);    //  @923A70
     const float     UpdateTracking_Internal(TrackingData* outData, const float timeScale);  //  @9238E0
+    const float     UpdateTracking_Sample(TrackingData* outData, const float timeScale);    //  @922260 (unnamed in the reference exe)
 
     void            GetLatestPos(float* args) const;  //  @923F20
 
