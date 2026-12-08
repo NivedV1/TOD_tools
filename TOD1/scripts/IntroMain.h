@@ -253,6 +253,112 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
+//  Thread handler @0x723890 (objdump, jump table at 0x723978 =
+	//  [7238B5, 7238E0, 723910, 723931, 723931]): identical shape to
+	//  @723770, resolving "GameIntro" (0x9C5F88) instead of DeadlineIntro.
+	static void Handler_723890(ScriptThread* thread)
+	{
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* parameters = node->m_Parameters;
+
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			{
+				int findArgs[2] = {0, (int)"GameIntro"};
+				static_cast<Node*>(node->GetScene())->FindNode_Impl(findArgs);
+
+				node->_86B4B0(0x15);
+				parameters[0x60 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+			}
+			//  fallthrough to case 1
+
+		case 1:
+			if (thread->HasCallStackRef())
+			{
+				const int result1 = thread->PopFromStackAndSetCurrent(1);
+				if (result1 == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result1 == 1)
+					return;
+			}
+
+			{
+				Node* gameIntro = (Node*)parameters[0x60 / sizeof(uint32_t)];
+				Node* thisNode = node;
+				gameIntro->TriggerGlobalScript(0x282, &thisNode);
+			}
+			//  fallthrough to case 2
+
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result2 = thread->PopFromStackAndSetCurrent(2);
+				if (result2 == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result2 == 1)
+					return;
+			}
+			break;
+
+		case 3:
+		case 4:
+			if (thread->HasCallStackRef())
+			{
+				const int result4 = thread->PopFromStackAndSetCurrent(4);
+				if (result4 == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result4 == 1)
+					return;
+			}
+			break;
+
+		default:
+			thread->PopFromCallstack();
+			return;
+		}
+
+		thread->GetCurrentStackElement()->m_Current = 3;
+		thread->SetSleepTime(-1.0f, false);
+	}
+
+	//  Paired state handler @0x723B80 (objdump): transition to thread
+	//  handler @723770 with state handler @723890, then
+	//  DecreaseStateMessageCount. Same shape as State_723B50.
+	static void State_723B80(ScriptThread* thread, void*)
+	{
+		thread->StoreMethodInformation(&Handler_723770, -1, &Handler_723890,
+		                               ScriptThread::CurrentScriptNode,
+		                               Scriptbaked::GetGlobalScriptByName("IntroMain"));
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Paired state handlers @0x723870/@0x723990 (objdump): identical
+	//  bodies to State_723750 (trigger 0x3D9 on the params+0x60 node,
+	//  then DecreaseStateMessageCount) for the @723770/@723890 threads.
+	static void State_723870(ScriptThread* thread, void*)
+	{
+		Node* storedNode = (Node*)ScriptThread::CurrentScriptNode->m_Parameters[0x60 / sizeof(uint32_t)];
+		storedNode->TriggerGlobalScript(0x3D9, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
+	static void State_723990(ScriptThread* thread, void*)
+	{
+		Node* storedNode = (Node*)ScriptThread::CurrentScriptNode->m_Parameters[0x60 / sizeof(uint32_t)];
+		storedNode->TriggerGlobalScript(0x3D9, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("IntroMain", "Node", false, true);
@@ -421,13 +527,20 @@ public:
 		inst->AddLocal(&Handler_723BB0, tTRUTH);
 		inst->AddLocal(&Handler_7235F0, nullptr);
 		inst->AddLocal(&Handler_723770, nullptr);
+		inst->AddLocal(&Handler_723890, nullptr);
 
 		//  Method registrations whose thread+state handlers are both
-		//  ported (@727AD0): 0x285 via @7235F0/@723B50, 0x451 via
-		//  @7235F0/@723750. The other 13 registrations wait on their
-		//  unported handlers (see blockers below).
+		//  ported (@727AD0): 0x285 via @7235F0/@723B50 and @723770/@723B80;
+		//  0x451 via @7235F0/@723750, @723770/@723870 and @723890/@723990.
+		//  The other 10 registrations wait on their unported handlers
+		//  (@7239B0 thread handler, @725980/@7273E0/@726440 VM-blocked
+		//  threads, paired states @727210/@7258A0/@726410/@727290/
+		//  @727930/@726DA0/@723E40 - see blockers below).
 		inst->AddMethod(0x285, &Handler_7235F0, &State_723B50);
+		inst->AddMethod(0x285, &Handler_723770, &State_723B80);
 		inst->AddMethod(0x451, &Handler_7235F0, &State_723750);
+		inst->AddMethod(0x451, &Handler_723770, &State_723870);
+		inst->AddMethod(0x451, &Handler_723890, &State_723990);
 
 		inst->CalculateSize();
 
