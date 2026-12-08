@@ -132,7 +132,9 @@ Asset::Asset(bool dontmakeglobal)
     MESSAGE_CLASS_CREATED(Asset);
 
     if (!TotalResourcesCreated)
-        OpenResourcesList.reserve(10);
+        //  Fixed 10-entry ring in the binary (@A10F00); reserve() alone
+        //  leaves the vector empty and GetName's operator[] is UB.
+        OpenResourcesList.resize(10);
 
     TotalResourcesCreated++;
     m_ResourcePath = nullptr;

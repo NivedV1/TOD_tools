@@ -2987,10 +2987,16 @@ void Scriptbaked::AddProperty(Node* scriptNode, const unsigned int propertyIndex
 
 void Scriptbaked::AddPropertyByReference(Node* callerNode, const int propertyInd, const void* data)
 {
+    //  Native FUN_00489d40 (observed): the map lookup yields the LOCAL
+    //  property index (map value), which is what the add-property body
+    //  uses to index m_PropertiesList and to key _86B560. A lookup miss
+    //  (null node in native) takes the log path below. The previous code
+    //  dereferenced the iterator unchecked and passed the GLOBAL id
+    //  (e.g. 3594) as the local index, crashing in AddProperty.
     std::map<int, int>::const_iterator propval = m_PropertiesValues.find(propertyInd);
-    if (propval->first)
+    if (propval != m_PropertiesValues.end())
     {
-        AddProperty(callerNode, propertyInd, (const int*)data);
+        AddProperty(callerNode, propval->second, (const int*)data);
     }
     else
     {
