@@ -213,10 +213,11 @@ public:
 	//  [7221EE, 72221B, 72225C, 72229D, 7222D6]): four IntroCommon
 	//  init steps (@721DE0/@721E40/@721EA0/@721F00, ported above as
 	//  IntroCommonWalk), each preceded by GetScene and separated by
-	//  Pop(1..4) waits. The scene byte flag writes at native
-	//  Scene+0x110 (movb $1 in case 0 @7221F7, cleared in case 4) are
-	//  skipped: no named repo Scene member maps to native +0x110
-	//  (documented TODO).
+	//  Pop(1..4) waits. The scene byte writes at native Scene+0x110
+	//  (movb $1 in case 0 @7221F7, movb $0 in case 4 @7222F7) target
+	//  m_InitMode: native +0x110 is the byte behind the annotated
+	//  GetInitMode @892C90 / SetInitMode @70EEA0 accessors and the
+	//  "initmode" script property, so the writes go through the setter.
 	static void Handler_7221D0(ScriptThread* thread)
 	{
 		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
@@ -238,7 +239,7 @@ public:
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
 		case 0:
-			node->GetScene();
+			static_cast<Scene*>(node->GetScene())->SetInitMode(1); //  @7221F7
 			runStep(&IntroCommonStep721DE0);
 			//  fallthrough to case 1
 
@@ -275,7 +276,7 @@ public:
 			if (r4 == -1) { thread->PopFromCallstack(); return; }
 			if (r4 == 1) return;
 		}
-			node->GetScene();
+			static_cast<Scene*>(node->GetScene())->SetInitMode(0); //  @7222F7
 			//  fallthrough to default
 
 		default:
