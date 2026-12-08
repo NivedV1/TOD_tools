@@ -23,49 +23,99 @@ Progress::~Progress()
 #endif
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Progress::UpdateProgress(float time, bool unk)
 {
     LogDump::LogA("PROGRESS: %.0f%%\n", time * 100.f);
 
-    float spriteSizeX = 0.f;
+    const ScreenResolution viewportResolution = g_GfxInternal->GetViewportResolution();
+    const float viewportHeight = (float)viewportResolution.y;
+
+    int spriteSizeX = 0;
 
     if (m_LoadScreenSprite)
-        spriteSizeX = m_LoadScreenSprite->m_SpriteSize_X;
+        spriteSizeX = (int)m_LoadScreenSprite->m_SpriteSize_X;
 
-    float spriteWidth = ((spriteSizeX - 1) * time) + 0.5f;
+    int spriteWidth = (int)((float)(spriteSizeX - 1) * time + 0.5f);
+
     if (m_LoadScreenSprite)
     {
         Vector4f loadSpritePosX;
         m_LoadScreenSprite->GetPos(loadSpritePosX);
 
-        spriteWidth += loadSpritePosX.x;
+        spriteWidth += (int)loadSpritePosX.x;
     }
 
-    if (unk || spriteWidth > m_LoadScreenSpriteResolution.x)
+    if (!unk && spriteWidth <= (int)m_LoadScreenSpriteResolution.x)
+        return;
+
+    FrameBuffer fb(50, 4, 2);
+    fb.Reset();
+
+    if (m_LoadScreenSprite)
     {
-        FrameBuffer fb(50, 4, 2);
-        fb.Reset();
+        ScreenResolution screenResolution;
+        g_GfxInternal->GetScreenResolution(screenResolution);
 
-        if (m_LoadScreenSprite)
-        {
-            ScreenResolution screenResolution;
-            g_GfxInternal->GetScreenResolution(screenResolution);
+        //  The load screen sprite is authored in a virtual 800x600 space.
+        const float scaleX = (float)screenResolution.x / 800.f;
+        const float scaleY = (float)screenResolution.y / 600.f;
 
-            /*fb.SubmitRenderTexturedQuad2D_3Command(
-                m_LoadScreenSprite->m_Texture.GetAsset<Texture>(),
-                topLeft,
-                bottomLeft,
-                topRight,
-                bottomRight,
-                unk1,
-                unk2,
-                unk3,
-                unk4,
-                BuiltinType::ColorWhite
-            );*/
-        }
+        Vector4f loadSpritePos;
+        m_LoadScreenSprite->GetPos(loadSpritePos);
+
+        const float barLeft = (float)(int)m_LoadScreenSpriteResolution.y * scaleX;
+        const float barTop = loadSpritePos.y * scaleY;
+        const float barBottom = barTop + (m_LoadScreenSprite->m_SpriteSize_Y * scaleY);
+        const float barRight = (float)spriteWidth * scaleX;
+
+        fb.SubmitRenderTexturedQuad2D_3Command(
+            m_LoadScreenSprite->m_Texture.GetAsset<Texture>(),
+            Vector2f(barLeft, barTop),
+            Vector2f(barLeft, barBottom),
+            Vector2f(barRight, barBottom),
+            Vector2f(barRight, barTop),
+            Vector2f(0.f, 0.f),
+            Vector2f(0.f, 1.f),
+            Vector2f(time, 1.f),
+            Vector2f(time, 0.f),
+            BuiltinType::ColorWhite);
     }
+    else
+    {
+        const int loadBarY = (int)m_LoadScreenSpriteResolution.y;
+
+        fb.SubmitSetOpacityCommand(1.f, nullptr);
+        fb.SubmitRenderTexturedQuad2D_1Command(
+            m_LoadBarTexture,
+            Vector2f((float)(loadBarY + 1), viewportHeight - 16.f - 34.f),
+            Vector2f((float)(spriteWidth - loadBarY), 13.f),
+            ColorRGB(0.6f, 0.22f, 0.f, 1.f));
+
+        fb.SubmitSetOpacityCommand(1.f, nullptr);
+        fb.SubmitRenderTexturedQuad2D_1Command(
+            m_LoadBarTexture,
+            Vector2f((float)(loadBarY - 2), viewportHeight - 3.f - 34.f),
+            Vector2f((float)(spriteWidth - loadBarY), 3.f),
+            BuiltinType::ColorBlack);
+    }
+
+#ifdef PLATFORM_LINUX
+    //  The Dx9 texture-scroll accumulator (GfxInternal_Dx9::field_9758) has no
+    //  OpenGL counterpart in this port.
+    fb._436BF0();
+    fb._436040(23, 0.f);
+    g_GfxInternal->Render(nullptr, true, 23, -1);
+#else
+    const float textureScrollTime = g_GfxInternal_Dx9->field_9758;
+
+    fb._436BF0();
+    fb._436040(23, 0.f);
+    g_GfxInternal->Render(nullptr, true, 23, -1);
+
+    g_GfxInternal_Dx9->field_9758 += textureScrollTime;
+#endif
+
+    m_LoadScreenSpriteResolution.x = (float)spriteWidth;
 }
 
 Progress::Progress() : ProgressBase(Timer::ClockGetCycles() / 5)
