@@ -1,4 +1,5 @@
 #include "DynamicSurroundGeometry.h"
+#include "FrameBuffer.h"
 #include "IntegerType.h"
 #include "NumberType.h"
 #include "StringType.h"
@@ -7,16 +8,86 @@ EntityType* tDynamicSurroundGeometry;
 int DynamicSurroundGeometry::TotalCreated;
 int32_t* DynamicSurroundGeometry::_A3E0DC;
 
-#pragma message(TODO_IMPLEMENTATION)
 DynamicSurroundGeometry::DynamicSurroundGeometry() : Node(NODE_MASK_QUADTREE)
 {
     MESSAGE_CLASS_CREATED(DynamicSurroundGeometry);
+
+    //  @8D8FF0: the four texture loaders start empty (AssetLoader's default
+    //  constructor already leaves m_AssetPtr null and m_Empty = 1).
+    m_ObjectDensity = 0.02f;
+    m_SpawnRate = 25.f;
+    m_Size = 1.f;
+    m_InitialHeight = 5.f;
+    m_Mass = 1.f;
+    m_MassSize = 1.f;
+    m_WindFactor = 1.f;
+    m_WindLift = 0.f;
+    m_WindLiftHeight = 10.f;
+    m_AirResistanceY = 1.f;
+    m_AirResistanceXZ = 0.01f;
+    m_RotResistanceY = 1.f;
+    m_RotResistanceXZ = 0.01f;
+    m_ForceOffset = 1.f;
+    m_ForceRotate = 0.1f;
+    m_fAC = 1.f;
+    m_fB0 = 0.f;
+    m_fB4 = 0.f;
+    m_fB8 = 0.f;
+    m_Category = 0;
+    m_MaxCount = 32;
+    m_Radius = 25.f;
+    m_TimePassed = 0.f;
+    m_FrameBuffer = nullptr;
+    field_F0 = 0;
+    field_F4 = 1;
+    field_F8 = -1;
+    m_MeshBuffer = nullptr;
+    m_f110 = 0.f;
+
+    //  @8D8FF0 tags this node's quad tree as belonging to a dynamic surround
+    //  geometry object.
+    m_QuadTree->m_UserType = (m_QuadTree->m_UserType & 0xFFFFFF) | (m_QuadTree->m_UserType & 0xFF000000) | 0x8000000;
+
+    //  The shared spawn list is created by the first instance and released by
+    //  the last one. It is laid out as { buffer, count, capacity, flags,
+    //  placement offset, needs refresh }; see _8FA270.
+    if (TotalCreated == 0)
+    {
+        if (MemoryManager::Released)
+            _A3E0DC = nullptr;
+        else
+        {
+            _A3E0DC = (int32_t*)MemoryManager::AllocatorsList[DEFAULT]->Allocate(6 * sizeof(int32_t), __FILE__, __LINE__);
+            _A3E0DC[0] = 0;
+            _A3E0DC[1] = 0;
+            _A3E0DC[2] = 0;
+            _A3E0DC[3] = 0x26300;
+            *(float*)&_A3E0DC[4] = 0.f;
+            *((uint8_t*)&_A3E0DC[5]) = 0;
+        }
+    }
+
+    ++TotalCreated;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 DynamicSurroundGeometry::~DynamicSurroundGeometry()
 {
     MESSAGE_CLASS_DESTROYED(DynamicSurroundGeometry);
+
+    if (--TotalCreated == 0 && _A3E0DC)
+    {
+        if (_A3E0DC[0] && (_A3E0DC[3] & 0x100))
+            MemoryManager::ReleaseMemory((void*)_A3E0DC[0], false);
+
+        MemoryManager::ReleaseMemory(_A3E0DC, false);
+        _A3E0DC = nullptr;
+    }
+
+    if (m_FrameBuffer)
+    {
+        delete m_FrameBuffer;
+        m_FrameBuffer = nullptr;
+    }
 }
 
 void DynamicSurroundGeometry::Render()
@@ -259,9 +330,18 @@ void DynamicSurroundGeometry::SetForceRotate(const float rotate)
     m_ForceRotate = rotate;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void DynamicSurroundGeometry::_8FA270(int32_t* _this)
 {
+    //  @8FA270: per-frame update of the shared spawn list behind _A3E0DC
+    //  ({buffer, count, capacity, flags, placement offset, needs refresh}).
+    //  It tracks the camera position, refreshes the list of nearby nodes from
+    //  the scene quad tree (@488880/@488360) and randomises the spawned
+    //  geometry entries.
+    //
+    //  Not implemented: the body also depends on engine subsystems that are
+    //  not ported yet (@88F1E0, @854130, @8BC640, @8BB260, @8FCBE0, @8FC8C0,
+    //  @8F1B10, @477CB0, @477D40), so porting it from this file alone would
+    //  mean inventing their behaviour.
 }
 
 void DynamicSurroundGeometry::Register()
