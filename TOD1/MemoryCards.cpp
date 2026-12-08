@@ -298,20 +298,39 @@ void MemoryCards::UnPrepareCardForSavegames(int* args)
     *args = UnPrepareCardForSavegames_Impl(args[1]);
 }
 
-//  @927060 is SecuROM-wrapped: the entry jumps through the import slot
-//  @12AEB94 into the encrypted .securom stub section, so the protected block
-//  is not present in the static dump. Only the continuation
-//  (@927081-@9271E4) is readable: it builds the "savegames" String, fills a
-//  String vector through @929050, deletes every listed file with
-//  MemoryCard::DeleteSavePointFile (@928D00) and removes the folder
-//  (@928BD0 after MemoryCard::IsSaveDirPresent @928E40). @929050 and @928BD0
-//  are SecuROM thunks as well and the protected prologue hides the card
-//  checks, so the file selection and preconditions cannot be reconstructed
-//  reliably; the stub is kept rather than guessing at a destructive wipe.
-#pragma message(TODO_IMPLEMENTATION)
+//  @927060 entry is SecuROM-wrapped, but the complete image (TOD_full.exe)
+//  carries the real continuation @927081-@9271E4: it builds the "savegames"
+//  String, enumerates the card folder into a String vector (@929050, a
+//  MemoryCard helper that checks IsFormatted and calls
+//  FileBuffer::EnumerateFolderFiles @418670), deletes every listed file with
+//  MemoryCard::DeleteSavePointFile (@928D00) and finally removes the folder
+//  (@928BD0, which appends '/' and calls FileBuffer::RemoveDirectory_
+//  @418740) after MemoryCard::IsSaveDirPresent (@928E40). Emulating the
+//  SecuROM gate for the entry shows the hidden prologue only loads the card
+//  pointer (ecx = MemoryCardInfo[memcardind]) and resumes at @927082 - it
+//  contains no further game logic, so the continuation is the whole body.
 bool MemoryCards::UnPrepareCardForSavegames_Impl(unsigned int memcardind)
 {
-    return false;
+    String saveDir = MEMCARD_DEFAULT_SAVE_DIR;
+    std::vector<String> saveFiles;
+
+    String saveDirPath;
+    MemoryCardInfo[memcardind]->GetFullSaveFolderPath(saveDirPath, "", saveDir.m_Str);
+
+    if (!FileBuffer::EnumerateFolderFiles(saveDirPath.m_Str, saveFiles))
+        return false;
+
+    for (unsigned int i = 0; i < saveFiles.size(); i++)
+        if (!MemoryCardInfo[memcardind]->DeleteSavePointFile(saveDir.m_Str, saveFiles[i].m_Str))
+            return false;
+
+    if (!MemoryCardInfo[memcardind]->IsSaveDirPresent(saveDir.m_Str))
+        return true;
+
+    saveDirPath.Append("/");
+    FileBuffer::RemoveDirectory_(saveDirPath.m_Str);
+
+    return true;
 }
 
 void MemoryCards::GetLastModifiedTimeAsNumber(int* args)
