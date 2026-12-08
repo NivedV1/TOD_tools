@@ -972,6 +972,12 @@ int32_t GetCommand(const char* const commandname, bool existing)
     {
         int commandind = GlobalCommandsList.size();
         GlobalCommandsList.emplace_back(commandname, commandind);
+        //  Mirror GetProperty above: a new registration invalidates the
+        //  cached checksum. Without this the engine kept returning the
+        //  builtin-only (294-entry) commands checksum after ReadDatabaseFile
+        //  appended the full command list, so it could never match the
+        //  asset-side full-list checksum (0xE5AE7722).
+        GlobalCommandListChecksumObtained = false;
 
         if (ddotpos)
         {
