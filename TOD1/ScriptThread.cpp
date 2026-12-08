@@ -326,7 +326,9 @@ void ScriptThread::_48E8A0()
     EnqueueScriptMethod();
     RunActiveThreadFunction();
 
-    if (m_StackSize != m_CallStack[0].m_LocalOffset)
+    //  The handler may have emptied the callstack (PopFromCallstack on
+    //  completion paths); indexing [0] unguarded aborts on empty stack.
+    if (m_CallStack.size() && m_StackSize != m_CallStack[0].m_LocalOffset)
         MemoryManager::AllocatorsList[DEFAULT]->CallMethodAtOffset20();
 }
 
