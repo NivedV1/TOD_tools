@@ -544,7 +544,7 @@ public:
 	//  callers do not install the follow-up transition. The leading
 	//  _87AE70 call on the [A3BB80] global (String-shaped local) has no
 	//  observable effect in this slice and is omitted.
-	static void MenuBuilder_723E70(ScriptThread*, int* outResult)
+	static void MenuBuilder_723E70(ScriptThread* thread, int* outResult)
 	{
 		Node* scriptNode = ScriptThread::CurrentScriptNode;
 		uint32_t* parameters = scriptNode->m_Parameters;
@@ -564,8 +564,37 @@ public:
 		scriptNode->_86B4B0(0x27);
 		parameters[0xA8 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
 
+		//  Language-list processing and the following lookup/SetPos block
+		//  (params +0x2C target, float position from IntroCommon params)
+		//  are not ported yet - see the TODO below. The four lookups after
+		//  them are ported from objdump (@725089-725140, observed): each
+		//  resolves a scene node into a parameter slot (with its
+		//  _86B4B0(slot) notification first) and returns from the builder
+		//  early when the thread has gained a callstack ref.
+		auto findNodeStore = [&](const char* name, const uint32_t slotProperty,
+		                         const unsigned int byteOffset) -> bool
+		{
+			int nodeArgs[2] = {0, (int)name};
+			static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(nodeArgs);
+
+			scriptNode->_86B4B0(slotProperty);
+			parameters[byteOffset / sizeof(uint32_t)] = (uint32_t)nodeArgs[0];
+			return thread->HasCallStackRef();
+		};
+
+		if (findNodeStore("LangArt", 9, 0x30))
+			return;
+		if (findNodeStore("LanguageTB", 10, 0x34))
+			return;
+		if (findNodeStore("Vinette1", 11, 0x38))
+			return;
+		if (findNodeStore("Vinette2", 12, 0x3C))
+			return;
+
 		*outResult = 0;
-		//  TODO: remaining menu-builder slices (see comment above).
+		//  TODO: remaining menu-builder slices (language list loop,
+		//  params +0x2C lookup/SetPos float block, sprite setups after
+		//  Vinette2, and the @722810 VM-thunk node setups throughout).
 	}
 
 	//  Proc @0x723C30: body unported (states 0..3+, medium handler).
