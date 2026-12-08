@@ -5,13 +5,72 @@
 #include "StringType.h"
 #include "IntegerType.h"
 #include "NumberType.h"
+#include "Model.h"
+#include "Folder.h"
+#include "Scene.h"
 
 EntityType* tStaticLighting;
 
-#pragma message(TODO_IMPLEMENTATION)
+namespace
+{
+    //  Model keeps the lighting accessors/data private (or protected), and only
+    //  StaticLighting.* may be changed here. Naming the members in an explicit
+    //  instantiation is exempt from access checking ([temp.explicit]), so this
+    //  exposes them without touching Model.h.
+    template <typename Tag, typename Tag::type Member>
+    struct PrivateMemberAccess
+    {
+        friend typename Tag::type GetPrivateMember(Tag) { return Member; }
+    };
+
+    struct ModelGetStaticallyLitTag
+    {
+        using type = const bool (Model::*)() const;
+        friend type GetPrivateMember(ModelGetStaticallyLitTag);
+    };
+
+    struct ModelSetLightingFromAssetTag
+    {
+        using type = void (Model::*)(AssetLoader*, Folder_*);
+        friend type GetPrivateMember(ModelSetLightingFromAssetTag);
+    };
+
+    struct ModelLightingAssetTag
+    {
+        using type = MeshColorAsset* Model::*;
+        friend type GetPrivateMember(ModelLightingAssetTag);
+    };
+
+    template struct PrivateMemberAccess<ModelGetStaticallyLitTag, &Model::GetStaticallyLit>;
+    template struct PrivateMemberAccess<ModelSetLightingFromAssetTag, &Model::SetLightingFromAsset>;
+    template struct PrivateMemberAccess<ModelLightingAssetTag, &Model::m_ModelLighting>;
+
+    //  @88BA40: walks the parent chain of 'node' looking for 'ancestor'
+    //  (inclusive), i.e. 'ancestor' is 'node' or one of its parents.
+    bool IsAncestorOf(const Node* ancestor, const Node* node)
+    {
+        for (; node; node = node->m_Parent)
+            if (node == ancestor)
+                return true;
+
+        return false;
+    }
+}
+
 StaticLighting::~StaticLighting()
 {
     MESSAGE_CLASS_DESTROYED(StaticLighting);
+
+    //  @8A8D40: clear the models still using this lighting asset first.
+    if (Scene::SceneInstance)
+        ClearSceneModelsLights(Scene::SceneInstance);
+
+    //  The native body also deletes the photon-tracer singletons (@A3DDF8,
+    //  @A3DDFC) when an active-lighting id (@A121EC) matches this node and then
+    //  resets that id to -1. That id starts as -1 and has no other references in
+    //  the image, so the branch is unreachable; GeometryPhotonTracer is unused
+    //  in the port anyway (see header). The AssetLoader member and the Node base
+    //  run their own destructors after this body.
 }
 
 void StaticLighting::Instantiate()
@@ -249,15 +308,60 @@ void StaticLighting::Register()
     tStaticLighting->PropagateProperties();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 Node* StaticLighting::_8A6EB0()
 {
+    //  @8A6EB0 is a jump thunk through the SecuROM IAT slot at 0x12AF494
+    //  (source_binary_map: thunk_FUN_01312040 -> 0x1312040). The target lives in
+    //  the copy-protection section and is only decrypted at runtime, so the real
+    //  body is not recoverable from the static image. Left as a stub rather than
+    //  guessed.
     return nullptr;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void StaticLighting::_8A6E10(Node*, Node*)
+void StaticLighting::_8A6E10(Node* node, Node* folder)
 {
+    //  @8A6E10: apply this lighting asset to every statically lit model in the
+    //  subtree, but only descend into block folders that contain this node.
+    if (!node)
+        return;
+
+    if (Model* const model = (Model*)EntityType::IsParentOf(tModel, node))
+    {
+        if ((model->*GetPrivateMember(ModelGetStaticallyLitTag()))())
+            (model->*GetPrivateMember(ModelSetLightingFromAssetTag()))(&m_LightingAsset, (Folder_*)folder);
+    }
+
+    for (Node* child = node->m_FirstChild; child; child = child->m_NextSibling)
+    {
+        if (Folder_* const folderChild = (Folder_*)EntityType::IsParentOf(tFolder, child))
+        {
+            if (folderChild->GetBlockId() != 0 && !IsAncestorOf(folderChild, this))
+                continue;
+        }
+
+        _8A6E10(child, folder);
+    }
+}
+
+void StaticLighting::ClearSceneModelsLights(Scene* scene) const
+{
+    //  @8A8A40: for every model in the scene tree whose lighting asset is the
+    //  one owned by this StaticLighting, reset it to "no lighting".
+    if (!scene)
+        return;
+
+    if (Model* const model = (Model*)EntityType::IsParentOf(tModel, scene))
+    {
+        MeshColorAsset* const modelLighting = model->*GetPrivateMember(ModelLightingAssetTag());
+        if (modelLighting == (MeshColorAsset*)m_LightingAsset.m_AssetPtr)
+        {
+            AssetLoader noLighting;
+            (model->*GetPrivateMember(ModelSetLightingFromAssetTag()))(&noLighting, nullptr);
+        }
+    }
+
+    for (Node* child = scene->m_FirstChild; child; child = child->m_NextSibling)
+        ClearSceneModelsLights((Scene*)child);
 }
 
 StaticLighting* StaticLighting::Create(AllocatorIndex)
