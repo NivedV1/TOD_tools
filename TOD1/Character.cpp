@@ -7,6 +7,22 @@
 #include "BuiltinType.h"
 #include "SkinnedMeshBuffer.h"
 #include "PhysSystem.h"
+#include "Model.h"
+#include "Bone.h"
+#include "Scene.h"
+
+namespace
+{
+    //  Walks an entity-type chain looking for 'base' (same pattern as the one
+    //  used in AnimLayer.cpp).
+    EntityType* FindBaseType(EntityType* type, EntityType* base)
+    {
+        while (type && type != base)
+            type = type->Parent;
+
+        return type;
+    }
+}
 
 EntityType* tCharacter;
 String Character::CurrentAttachedNode;
@@ -47,9 +63,177 @@ Character::~Character()
     m_PhysBreastL = nullptr;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Character::Instantiate()
 {
+    //  REA: 0x911070 (Character::Instantiate). Observed:
+    //   - Node::Instantiate() first;
+    //   - with a model resource the physical-attachment node list is rebuilt
+    //     from the model pivot list: each pivot name is looked up (@88EED0),
+    //     missing nodes are created as bones (@86C770), named (@88D610) and
+    //     pushed into the list, then each attachment is parented according to
+    //     its pivot's parent index (@88E9A0);
+    //   - children are re-instantiated (@484CC0 with 1), fragment children get
+    //     @88D230(1), SetRestPose() runs and the per-attachment list is resized;
+    //   - without a model every attachment-index field (+0x64/+0x68/+0x6C/
+    //     +0x70/+0x74) is invalidated;
+    //   - with a model the indices are refreshed from the model pivot names
+    //     (@9083F0) and InitPhysicsSystems() (@908490) runs;
+    //   - the pony physics is dropped, the game/bip pivot index fixups are
+    //     applied, the model's phys attachment references are registered
+    //     (@856640), the animation is forced when frozen (@90FFF0) and the
+    //     opacity/render flags are reset.
+    //  The large SSE block that computes each attachment's local matrix (from
+    //  its world matrix and the character's inverse world matrix) is not
+    //  reproduced - the port has no matrix-list member to store its result in.
+    Node::Instantiate();
+
+    ModelAsset* const modelAsset = m_ModelRes ? (ModelAsset*)m_ModelRes.m_AssetPtr : nullptr;
+
+    if (modelAsset)
+    {
+        m_PhysAttachments.clear();
+
+        for (unsigned int i = 0; i < modelAsset->m_PivotsList.size(); ++i)
+        {
+            const char* pivotName = modelAsset->m_PivotsList[i].m_Name;
+            if (!pivotName || !pivotName[0])
+                pivotName = "Dummy";
+
+            Node* physAttachment = FindNode(pivotName);
+            if (!physAttachment || !FindBaseType(physAttachment->m_ScriptEntity, tBone))
+                physAttachment = (Node*)tBone->CreateNode();
+
+            physAttachment->SetName(pivotName);
+            m_PhysAttachments.push_back(physAttachment);
+
+            //  The original also sets node flag 4 when the name is found in the
+            //  script database (@950F60); that table lookup is not ported.
+        }
+
+        for (unsigned int i = 0; i < m_PhysAttachments.size(); ++i)
+        {
+            const int parentIndex = modelAsset->m_PivotsList[i].m_ParentIndex;
+            m_PhysAttachments[i]->SetParent(parentIndex >= 0 ? m_PhysAttachments[parentIndex] : this);
+        }
+
+        _484CC0(1);
+        if (m_QuadTree)
+            m_QuadTree->_8A3320();
+
+        for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
+        {
+            child->_484CC0(1);
+            child->_88D230(1);
+        }
+
+        SetRestPose();
+        m_List_3.resize(m_PhysAttachments.size());
+    }
+
+    m_TextureSets = 0;
+
+    if (!modelAsset)
+    {
+        //  No model: every attachment index becomes 'invalid'.
+        *(unsigned int*)&m_Flags_1 |= 0x7F7F;
+        *(unsigned int*)&m_Flags_2 |= 0x3FFF3FFF;
+        field_6C |= 0x0FFFFFFF;
+        field_70 |= 0x0FFFFFFF;
+        *(unsigned int*)&m_Flags_3 |= 0x1FFFFF;
+        m_BipPivotPos = BuiltinType::ZeroVector;
+    }
+    else
+    {
+        unsigned int& flags1 = *(unsigned int*)&m_Flags_1;
+
+        flags1 = (flags1 & ~0x7Fu) | (GetPhysAttachmentIndex("GamePivot") & 0x7F);
+        flags1 = (flags1 & ~0x7F00u) | ((GetPhysAttachmentIndex("Bip") & 0x7F) << 8);
+
+        if (flags1 & 0x8000)
+        {
+            unsigned int& flags2 = *(unsigned int*)&m_Flags_2;
+            unsigned int& flags3 = *(unsigned int*)&m_Flags_3;
+
+            flags1 = (flags1 & ~0x3F800000u) | ((GetPhysAttachmentIndex("Spine1") & 0x7F) << 23);
+            flags1 = (flags1 & ~0x7F0000u) | ((GetPhysAttachmentIndex("Spine2") & 0x7F) << 16);
+
+            flags2 = (flags2 & ~0x7F0000u) | ((GetPhysAttachmentIndex("phys_pony_01") & 0x7F) << 16);
+            flags2 = (flags2 & ~0x3F800000u) | ((GetPhysAttachmentIndex("phys_pony_02") & 0x7F) << 23);
+
+            field_6C = (field_6C & ~0x7Fu) | (GetPhysAttachmentIndex("phys_pony_03") & 0x7F);
+            field_6C = (field_6C & ~0x3F80u) | ((GetPhysAttachmentIndex("phys_breastL_01") & 0x7F) << 7);
+            field_6C = (field_6C & ~0x1FC000u) | ((GetPhysAttachmentIndex("phys_breastL_02") & 0x7F) << 14);
+            field_6C = (field_6C & ~0xFE00000u) | ((GetPhysAttachmentIndex("phys_breastR_01") & 0x7F) << 21);
+
+            field_70 = (field_70 & ~0x7Fu) | (GetPhysAttachmentIndex("phys_breastR_02") & 0x7F);
+            field_70 = (field_70 & ~0x3F80u) | ((GetPhysAttachmentIndex("phys_belly_01") & 0x7F) << 7);
+            field_70 = (field_70 & ~0x1FC000u) | ((GetPhysAttachmentIndex("phys_belly_02") & 0x7F) << 14);
+            field_70 = (field_70 & ~0xFE00000u) | ((GetPhysAttachmentIndex("phys_trouserLin_01") & 0x7F) << 21);
+
+            flags3 = (flags3 & ~0x7Fu) | (GetPhysAttachmentIndex("phys_trouserLout_01") & 0x7F);
+            flags3 = (flags3 & ~0x3F80u) | ((GetPhysAttachmentIndex("phys_trouserRin_01") & 0x7F) << 7);
+            flags3 = (flags3 & ~0x1FC000u) | ((GetPhysAttachmentIndex("phys_trouserRout_01") & 0x7F) << 14);
+
+            flags2 = (flags2 & ~0x7Fu) | (GetPhysAttachmentIndex("L Calf") & 0x7F);
+            flags2 = (flags2 & ~0x3F80u) | ((GetPhysAttachmentIndex("R Calf") & 0x7F) << 7);
+        }
+
+        InitPhysicsSystems();
+    }
+
+    delete m_PhysPony;
+    m_PhysPony = nullptr;
+
+    if (!m_PhysPony)
+    {
+        if (m_Flags_1.GamePivotPhysAttachmentIndex == 0x7F)
+            m_Flags_1.GamePivotPhysAttachmentIndex = 0;
+
+        if (m_Flags_1.BipPivotPhysAttachmentIndex == 0x7F)
+        {
+            m_Flags_1.BipPivotPhysAttachmentIndex = 1;
+            if (m_PhysAttachments.size() < 2)
+                m_Flags_1.BipPivotPhysAttachmentIndex = 0;
+        }
+    }
+
+    if (m_Flags_1.BipPivotPhysAttachmentIndex != 0x7F)
+    {
+        Vector4f bipPivotPos = BuiltinType::ZeroVector;
+        const int index = m_Flags_1.BipPivotPhysAttachmentIndex;
+        if (index < (int)m_PhysAttachments.size() && m_PhysAttachments[index])
+            m_PhysAttachments[index]->GetPos(bipPivotPos);
+
+        m_BipPivotPos = bipPivotPos;
+    }
+
+    if (modelAsset && modelAsset->m_PhysAttachmentsList)
+    {
+        //  The original registers these pivot names twice (list indices 0/1)
+        //  after sizing the per-attachment render list.
+        modelAsset->AddPhysAttachmentRef(0, GetPhysAttachmentIndex("GamePivot"));
+        modelAsset->AddPhysAttachmentRef(0, GetPhysAttachmentIndex("R Foot"));
+        modelAsset->AddPhysAttachmentRef(0, GetPhysAttachmentIndex("L Foot"));
+        modelAsset->AddPhysAttachmentRef(0, GetPhysAttachmentIndex("Neck"));
+        modelAsset->AddPhysAttachmentRef(0, GetPhysAttachmentIndex("R Hand"));
+
+        modelAsset->AddPhysAttachmentRef(1, GetPhysAttachmentIndex("GamePivot"));
+        modelAsset->AddPhysAttachmentRef(1, GetPhysAttachmentIndex("R Foot"));
+        modelAsset->AddPhysAttachmentRef(1, GetPhysAttachmentIndex("L Foot"));
+        modelAsset->AddPhysAttachmentRef(1, GetPhysAttachmentIndex("Neck"));
+        modelAsset->AddPhysAttachmentRef(1, GetPhysAttachmentIndex("R Hand"));
+    }
+
+    if (m_Flags_1.Freeze)
+        ForceAnimationUpdate_Impl(0);
+
+    if (m_QuadTree)
+        m_QuadTree->Refresh();
+
+    m_Id._3 |= 1;
+    m_Opacity = 1.0f;
+    field_1AC = 1.0f;
+    field_1B0 = (field_1B0 & ~0xFF) | 6;
 }
 
 Vector4f* Character::GetBounds(Vector4f& outBounds)
@@ -58,11 +242,52 @@ Vector4f* Character::GetBounds(Vector4f& outBounds)
     return &outBounds;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Character::Animate()
 {
+    //  REA: 0x910CE0 (Character::Animate). Observed:
+    //   - returns immediately when 'm_Id.HasPosition' is set;
+    //   - takes the quad tree (@8A0810) and its LOD (@51);
+    //   - when the pony physics system exists and the quad tree's LOD distance
+    //     (@54) is smaller than the squared traverse distance (@3E), the pony
+    //     physics system is destroyed;
+    //   - returns when 'm_Flags_1.Freeze' (bit 7 of +0x64) is set;
+    //   - for LOD >= 6 it tails into 0x910170 (a low-detail character update
+    //     helper that is not declared in this port), so only the animation
+    //     path below is reproduced;
+    //   - otherwise the LOD is clamped to the model's low-nibble value at
+    //     asset +0x5C and passed to ForceAnimationUpdate_Impl.
     if (m_Id.HasPosition)
         return;
+
+    AuxQuadTree* const auxQuadTree = AuxQuadTree::GetForNode(this);
+    const int lod = auxQuadTree ? auxQuadTree->m_Lod : 0;
+
+    if (m_PhysPony)
+    {
+        const float traverseDistance = auxQuadTree ? (float)auxQuadTree->m_TraverseDistance : 0.f;
+        const float lodDistance = auxQuadTree ? (float)auxQuadTree->m_LodDistance : 0.f;
+        if (lodDistance < traverseDistance * traverseDistance)
+        {
+            delete m_PhysPony;
+            m_PhysPony = nullptr;
+        }
+    }
+
+    if (m_Flags_1.Freeze)
+        return;
+
+    if (lod >= 6)
+    {
+        //  Original: tail call into @910170 (low LOD update). That helper is
+        //  not part of the ported Character interface, so nothing to do here.
+        return;
+    }
+
+    int maxLod = 0;
+    if (m_ModelRes)
+        maxLod = ((ModelAsset*)m_ModelRes.m_AssetPtr)->m_PhysAttachmentsListsTotal & 0xF;
+
+    ForceAnimationUpdate_Impl(lod > maxLod ? maxLod : lod);
 }
 
 void Character::AttachNode(const unsigned int index, Node* node, const String& nodeName1, const String& nodeName2)
@@ -682,14 +907,80 @@ void Character::ForceAnimationUpdate(int* args)
     ForceAnimationUpdate_Impl(0);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void Character::SetModelResFromModel_Impl(Node* model)
 {
+    //  REA: 0x914880 (Character::SetModelResFromModel_Impl). Observed: store the
+    //  current model name as property 17, then:
+    //   - if the argument is a Character (type chain reaches tCharacter @A3E128),
+    //     copy its model resource loader;
+    //   - else if it is a Model (type chain reaches tModel), copy Model::m_ModelRes
+    //     and drop the temporary reference again;
+    //   - otherwise (or when there is no argument) reset the loader to empty;
+    //  finally TryInstantiate() (@88C2D0).
+    const char* currentModelName = m_ModelRes ? m_ModelRes.m_AssetPtr->GetName() : nullptr;
+    StoreProperty(17, &currentModelName, tSTRING);
+
+    if (model)
+    {
+        EntityType* modelType = model->m_ScriptEntity;
+        if (FindBaseType(modelType, tCharacter))
+        {
+            m_ModelRes = ((Character*)model)->m_ModelRes;
+            TryInstantiate();
+            return;
+        }
+
+        if (FindBaseType(modelType, tModel))
+        {
+            //  Model::m_ModelRes is protected and there is no public accessor,
+            //  so mirror the layout: it is the first Model member after the
+            //  Node base. AssetLoader::operator= handles the reference count.
+            const AssetLoader& modelAssetLoader = *(const AssetLoader*)((const char*)model + sizeof(Node));
+            m_ModelRes = modelAssetLoader;
+        }
+        else
+        {
+            m_ModelRes = AssetLoader();
+        }
+    }
+    else
+    {
+        m_ModelRes = AssetLoader();
+    }
+
+    TryInstantiate();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void Character::ForceAnimationUpdate_Impl(const int)
+void Character::ForceAnimationUpdate_Impl(const int lod)
 {
+    //  REA: 0x90FFF0 (Character::ForceAnimationUpdate_Impl). Observed: returns
+    //  when bit 24 of the node flags (+0x53) is set; otherwise it builds an
+    //  animation command buffer (@904B30, command mask 0x22B07), lets every
+    //  AnimLayer child append to it (@902F20), submits it (@90EA50), calls
+    //  UpdateAnimation() (@90B3F0), copies the game pivot attachment position
+    //  into m_BipPivotPos (+0x208) and finally, when BoneControl is set and the
+    //  scene is not rewinding, triggers the 'update_bone_ctrl' global script.
+    //  The command-buffer helpers have no ported equivalent, so that part is
+    //  omitted.
+    (void)lod;
+
+    if (m_Flags._24)
+        return;
+
+    UpdateAnimation();
+
+    const int bipPivotIndex = m_Flags_1.BipPivotPhysAttachmentIndex;
+    if (bipPivotIndex != 0x7F)
+    {
+        Vector4f bipPivotPos = BuiltinType::ZeroVector;
+        if (bipPivotIndex < (int)m_PhysAttachments.size() && m_PhysAttachments[bipPivotIndex])
+            m_PhysAttachments[bipPivotIndex]->GetPos(bipPivotPos);
+
+        m_BipPivotPos = bipPivotPos;
+    }
+
+    if (m_Flags_1.BoneControl && Scene::SceneInstance && Scene::SceneInstance->m_PlayMode != Scene::MODE_REWIND)
+        TriggerGlobalScript(UpdateBoneCtrlCommand, nullptr);
 }
 
 const char* Character::GetModelRes() const
