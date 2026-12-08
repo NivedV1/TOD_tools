@@ -260,7 +260,7 @@ static const char* const kCanonicalBuiltinProperties[] =
     "loopmode1:integer", // 119 AnimSlot
     "speed:number", // 120 AnimSlot
     "crossblendspeed:number", // 121 AnimSlot
-    "crossblendframes:number", // 122 AnimSlot
+    "crossblendframes:integer", // 122 AnimSlot
     "stallfirstframe:truth", // 123 AnimSlot
     "override_average_x:number", // 124 AnimSlot
     "override_average_y:number", // 125 AnimSlot
