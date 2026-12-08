@@ -626,6 +626,38 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
+//  Paired state handler for method 0x1E7 (@0x7258A0, objdump): builds
+	//  the String "UpdateSprite", runs MenuBuilder_723E70 when it is
+	//  non-empty, stores the builder result into the current parameter
+	//  slot (stack contents base + CurrentParameterOffset*4 in native
+	//  layout; mapped onto the repo m_Stack model below), then
+	//  DecreaseStateMessageCount. The native StringType vcall at +0x44
+	//  (ParseOperationString in the repo vtable order) is called with a
+	//  literal 1 as its first argument, which does not fit the repo
+	//  signature - the gate it feeds (local string first dword != 0) is
+	//  reproduced directly on the constructed string instead; the vcall
+	//  itself is derived/omitted and flagged here.
+	static void State_7258A0(ScriptThread* thread, void* args)
+	{
+		(void)args;
+		String updateSprite;
+		updateSprite.m_Str = (char*)"UpdateSprite";
+
+		if (updateSprite.m_Str != nullptr)
+		{
+			int outResult = 0;
+			MenuBuilder_723E70(thread, &outResult);
+
+			if (ScriptThread::CurrentParameterOffset >= 0)
+			{
+				int* slot = thread->GetStackSlotContents((unsigned int)ScriptThread::CurrentParameterOffset);
+				if (slot)
+					*slot = outResult;
+			}
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("IntroMain", "Node", false, true);
@@ -798,7 +830,8 @@ public:
 		inst->AddLocal(&Handler_7239B0, nullptr);
 
 		//  Method registrations whose thread+state handlers are both
-		//  ported (@727AD0): 0x161 via @723BB0/@727210, 0x285 via
+		//  ported (@727AD0): 0x161 via @723BB0/@727210, 0x1E7 via
+		//  @723BB0/@7258A0, 0x285 via
 		//  @7235F0/@723B50, @7239B0/@726410,
 		//  @723770/@723B80 and @723890/@727260; 0x451 via @7235F0/@723750,
 		//  @7239B0/@723B10, @723770/@723870 and @723890/@723990. The other 8 registrations
@@ -808,6 +841,7 @@ public:
 		//  handlers @725980/@7273E0/@726440 with states @727290/@727930/
 		//  @726DA0/@723E40 - see blockers below).
 		inst->AddMethod(0x161, &Handler_723BB0, &State_727210);
+		inst->AddMethod(0x1E7, &Handler_723BB0, &State_7258A0);
 		inst->AddMethod(0x285, &Handler_7235F0, &State_723B50);
 		inst->AddMethod(0x285, &Handler_7239B0, &State_726410);
 		inst->AddMethod(0x285, &Handler_723770, &State_723B80);

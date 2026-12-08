@@ -151,6 +151,10 @@ public:
     }
     void                        SetSleepUntil(const int deadlineMs) { m_SleepUntil = deadlineMs; }
     void                        SetFrameWait(const int frame) { m_WaitForFrame = frame; }
+    int*                        GetStackSlotContents(const unsigned int index)
+    {
+        return index < m_Stack.size() ? m_Stack[index].m_Contents : nullptr;
+    }
     const bool                  IsSceneTimeSynced() const { return m_ThreadFlags.SceneTimeSynced != 0; }
     const bool                  IsReferenced(const bool fixDangling) const; //  @48DFF0
 
