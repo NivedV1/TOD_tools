@@ -10,6 +10,71 @@
 #include "Texture_OGL.h"
 
 GfxInternal_OGL* g_GfxInternal_OGL = nullptr;
+
+namespace
+{
+    // Framebuffer-object entry points resolved at runtime (core names with
+    // EXT fallback): the SDL compat context does not guarantee the symbols
+    // are declared in the system gl.h.
+    struct FboEntryPoints
+    {
+        using GenFn = void (*)(GLsizei, GLuint*);
+        using BindFn = void (*)(GLenum, GLuint);
+        using DeleteFn = void (*)(GLsizei, const GLuint*);
+        using CheckFn = GLenum (*)(GLenum);
+        using AttachFn = void (*)(GLenum, GLenum, GLenum, GLuint);
+        using TexAttachFn = void (*)(GLenum, GLenum, GLenum, GLuint, GLint);
+        using RenderbufferStorageFn = void (*)(GLenum, GLenum, GLsizei, GLsizei);
+
+        GenFn genFramebuffers = nullptr;
+        GenFn genRenderbuffers = nullptr;
+        BindFn bindFramebuffer = nullptr;
+        BindFn bindRenderbuffer = nullptr;
+        DeleteFn deleteFramebuffers = nullptr;
+        DeleteFn deleteRenderbuffers = nullptr;
+        CheckFn checkFramebufferStatus = nullptr;
+        TexAttachFn framebufferTexture2D = nullptr;
+        AttachFn framebufferRenderbuffer = nullptr;
+        RenderbufferStorageFn renderbufferStorage = nullptr;
+        bool resolved = false;
+        bool available = false;
+
+        template <typename Fn>
+        Fn Resolve(const char* core, const char* ext) const
+        {
+            void* fn = (void*)SDL_GL_GetProcAddress(core);
+            if (!fn)
+                fn = (void*)SDL_GL_GetProcAddress(ext);
+            return reinterpret_cast<Fn>(fn);
+        }
+
+        void ResolveAll()
+        {
+            if (resolved)
+                return;
+            resolved = true;
+            genFramebuffers = Resolve<GenFn>("glGenFramebuffers", "glGenFramebuffersEXT");
+            genRenderbuffers = Resolve<GenFn>("glGenRenderbuffers", "glGenRenderbuffersEXT");
+            bindFramebuffer = Resolve<BindFn>("glBindFramebuffer", "glBindFramebufferEXT");
+            bindRenderbuffer = Resolve<BindFn>("glBindRenderbuffer", "glBindRenderbufferEXT");
+            deleteFramebuffers = Resolve<DeleteFn>("glDeleteFramebuffers", "glDeleteFramebuffersEXT");
+            deleteRenderbuffers = Resolve<DeleteFn>("glDeleteRenderbuffers", "glDeleteRenderbuffersEXT");
+            checkFramebufferStatus = Resolve<CheckFn>("glCheckFramebufferStatus", "glCheckFramebufferStatusEXT");
+            framebufferTexture2D = Resolve<TexAttachFn>("glFramebufferTexture2D", "glFramebufferTexture2DEXT");
+            framebufferRenderbuffer = Resolve<AttachFn>("glFramebufferRenderbuffer", "glFramebufferRenderbufferEXT");
+            renderbufferStorage = Resolve<RenderbufferStorageFn>("glRenderbufferStorage", "glRenderbufferStorageEXT");
+            available = genFramebuffers && bindFramebuffer && framebufferTexture2D &&
+                        framebufferRenderbuffer && renderbufferStorage && checkFramebufferStatus;
+        }
+    };
+
+    FboEntryPoints& GetFboEntryPoints()
+    {
+        static FboEntryPoints entryPoints;
+        return entryPoints;
+    }
+} // namespace
+
 static SDL_Window* platformWindow = nullptr;
 static SDL_GLContext platformContext = nullptr;
 
@@ -215,6 +280,23 @@ GfxInternal_OGL::GfxInternal_OGL(const ScreenResolution& resolution,
 
 GfxInternal_OGL::~GfxInternal_OGL()
 {
+    if (m_Context && !m_RenderTargets.empty())
+    {
+        if (FboEntryPoints& fbo = GetFboEntryPoints(); fbo.resolved && fbo.available)
+        {
+            for (auto& entry : m_RenderTargets)
+            {
+                if (entry.m_Framebuffer)
+                    fbo.deleteFramebuffers(1, &entry.m_Framebuffer);
+                if (entry.m_DepthRenderbuffer)
+                    fbo.deleteRenderbuffers(1, &entry.m_DepthRenderbuffer);
+            }
+        }
+        for (auto& entry : m_RenderTargets)
+            delete entry.m_TextureObject;
+        m_RenderTargets.clear();
+    }
+
     if (m_Context && m_OwnsContext)
         SDL_GL_DeleteContext(m_Context);
     if (m_Window && m_OwnsWindow)
@@ -618,6 +700,86 @@ namespace
     };
 
 } // namespace
+
+
+void GfxInternal_OGL::SetRenderTarget(void* textureKey, unsigned int width, unsigned int height)
+{
+    if (!m_Context)
+        return;
+
+    FboEntryPoints& fbo = GetFboEntryPoints();
+    fbo.ResolveAll();
+
+    if (!textureKey || !fbo.available)
+    {
+        if (fbo.bindFramebuffer)
+            fbo.bindFramebuffer(GL_FRAMEBUFFER, 0);
+        m_CurrentRenderTarget = nullptr;
+        if (width > 0 && height > 0)
+            SetViewport(0, 0, (int)width, (int)height);
+        return;
+    }
+
+    RenderTargetEntry* entry = nullptr;
+    for (auto& candidate : m_RenderTargets)
+    {
+        if (candidate.m_Key == textureKey)
+        {
+            entry = &candidate;
+            break;
+        }
+    }
+    if (!entry)
+    {
+        m_RenderTargets.push_back(RenderTargetEntry{});
+        entry = &m_RenderTargets.back();
+        entry->m_Key = textureKey;
+        entry->m_TextureObject = new Texture_OGL();
+        entry->m_Width = width;
+        entry->m_Height = height;
+        if (!entry->m_TextureObject->Create(width, height, nullptr))
+            return;
+
+        fbo.genFramebuffers(1, &entry->m_Framebuffer);
+        fbo.bindFramebuffer(GL_FRAMEBUFFER, entry->m_Framebuffer);
+        fbo.framebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                                 entry->m_TextureObject->Handle(), 0);
+        if (fbo.genRenderbuffers)
+        {
+            fbo.genRenderbuffers(1, &entry->m_DepthRenderbuffer);
+            fbo.bindRenderbuffer(GL_RENDERBUFFER, entry->m_DepthRenderbuffer);
+            fbo.renderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, (GLsizei)width, (GLsizei)height);
+            fbo.framebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
+                                        entry->m_DepthRenderbuffer);
+        }
+        if (fbo.checkFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        {
+            std::fprintf(stderr, "[GfxInternal_OGL] framebuffer incomplete for render target %p\n", textureKey);
+            fbo.bindFramebuffer(GL_FRAMEBUFFER, 0);
+            return;
+        }
+    }
+
+    fbo.bindFramebuffer(GL_FRAMEBUFFER, entry->m_Framebuffer);
+    m_CurrentRenderTarget = textureKey;
+    SetViewport(0, 0, (int)entry->m_Width, (int)entry->m_Height);
+}
+
+void GfxInternal_OGL::PushRenderTarget()
+{
+    m_RenderTargetStack.push_back(RenderTargetSaved{m_CurrentRenderTarget,
+                                                    m_ViewportResolution.x,
+                                                    m_ViewportResolution.y});
+}
+
+void GfxInternal_OGL::PopRenderTarget()
+{
+    if (m_RenderTargetStack.empty())
+        return;
+    const RenderTargetSaved saved = m_RenderTargetStack.back();
+    m_RenderTargetStack.pop_back();
+    SetRenderTarget(saved.m_Key, saved.m_Width, saved.m_Height);
+}
 
 void GfxInternal_OGL::BeginText(void* textureObject, const ColorRGB& color)
 {
