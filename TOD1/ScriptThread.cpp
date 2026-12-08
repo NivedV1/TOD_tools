@@ -208,7 +208,10 @@ void ScriptThread::RunActiveThreadFunction()
             else
                 nextWakeTimeMs = Scene::GameTimeMs;
 
-        if (m_SleepUntil <= nextWakeTimeMs)
+        //  Native compares unsigned (cmp [esi+0x2C],eax / ja): the -1
+        //  sentinel (0xFFFFFFFF) therefore parks forever until a trigger
+        //  resumes the thread, instead of waking immediately.
+        if ((uint32_t)m_SleepUntil <= (uint32_t)nextWakeTimeMs)
         {
             m_CurrentStackElement = &m_CallStack[m_CallStack.size() - 1];
             m_ScriptNode->StoreScriptData();
