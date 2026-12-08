@@ -43,20 +43,22 @@ public:
 	}
 
 	//  Local procs @0x722320/@0x7221D0 (AddLocal registrations): medium
-	//  state handlers (objdump heads @7221D0 show GetScene byte writes
-	//  and @721DE0/@721E40 subcalls). Bodies unported yet - defined as
-	//  documented stubs so the ctor registers the exact pointers.
-	//  IntroCommon parameter-init sub-helpers @721DE0/@721E40/@721EA0/
-	//  @721F00/@721F60 (objdump heads observed): each takes
-	//  (thread, &localScenePtr) with CurrentScriptNode preset to the
-	//  script node. Bodies are NOT ported yet - documented no-op stubs
-	//  preserving the call flow; the surrounding state machines below
-	//  are ported faithfully from disassembly.
+	//  state handlers, ported below from disassembly (@7221D0 shows
+	//  GetScene byte writes and @721DE0/@721E40 subcalls).
 	//  Recursive descendant walks (@721DE0/@721E40/@721EA0/@721F00,
-	//  objdump observed): trigger a global script id on every descendant
-	//  of the scene node in *sceneSlot, depth-first, bailing out when
-	//  the thread gains a callstack ref. @721EA0's id 0x161 is the
-	//  IntroMain method-161 dispatch that creates its thread.
+	//  objdump observed): each takes (thread, &localScenePtr) with
+	//  CurrentScriptNode preset to the script node, triggers a global
+	//  script id (@86A340 Node::TriggerGlobalScript) on every
+	//  descendant of the scene node, depth-first, restoring
+	//  CurrentScriptNode before recursing into each child and
+	//  re-reading the sibling link after the recursion returns
+	//  (mov 0x34(%esi),%esi). Bails out whenever the thread gains a
+	//  callstack ref (thread+0x3C check after each trigger/recursion).
+	//  The four bodies are identical apart from the pushed id
+	//  (0x13A/0x13B/0x161/0x1DA), so they share one implementation;
+	//  @721EA0's id 0x161 is the IntroMain method-161 dispatch that
+	//  creates its thread. @721F60 (screen-size param init) is ported
+	//  separately below.
 	static void IntroCommonWalk(ScriptThread* thread, int* sceneSlot, const int scriptId)
 	{
 		Node* scene = (Node*)(uintptr_t)*sceneSlot;
@@ -68,14 +70,13 @@ public:
 			if (thread->HasCallStackRef())
 				return;
 
-			Node* nextSibling = child->m_NextSibling;
 			int32_t childSlot = (int32_t)(uintptr_t)child;
 			ScriptThread::CurrentScriptNode = savedCurrent;
 			IntroCommonWalk(thread, &childSlot, scriptId);
 			if (thread->HasCallStackRef())
 				return;
 
-			child = nextSibling;
+			child = child->m_NextSibling;
 		}
 	}
 
@@ -210,11 +211,12 @@ public:
 
 	//  Local proc @0x7221D0 (objdump @7221D0-722310, jump table
 	//  [7221EE, 72221B, 72225C, 72229D, 7222D6]): four IntroCommon
-	//  init steps (@721DE0/@721E40/@721EA0/@721F00, stubbed above), each
-	//  preceded by GetScene and separated by Pop(1..4) waits. The
-	//  scene byte flag writes at native Scene+0x110 (set 1 in case 0,
-	//  cleared in case 4) are skipped: repo Scene layout at that offset
-	//  is not reconciled (documented TODO).
+	//  init steps (@721DE0/@721E40/@721EA0/@721F00, ported above as
+	//  IntroCommonWalk), each preceded by GetScene and separated by
+	//  Pop(1..4) waits. The scene byte flag writes at native
+	//  Scene+0x110 (movb $1 in case 0 @7221F7, cleared in case 4) are
+	//  skipped: no named repo Scene member maps to native +0x110
+	//  (documented TODO).
 	static void Handler_7221D0(ScriptThread* thread)
 	{
 		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
