@@ -647,6 +647,7 @@ public:
 		//  resolves a scene node into a parameter slot (with its
 		//  _86B4B0(slot) notification first) and returns from the builder
 		//  early when the thread has gained a callstack ref.
+		std::string lastTextboxName;
 		auto findNodeStore = [&](const char* name, const uint32_t slotProperty,
 		                         const unsigned int byteOffset) -> bool
 		{
@@ -877,6 +878,7 @@ public:
 			auto formatTextboxName = [&](char* buffer, const size_t size)
 			{
 				std::snprintf(buffer, size, "Textbox%i", textboxCounter);
+				lastTextboxName = buffer;
 			};
 
 			//  English entry (gate params +0x0C, @723FC8 / zero @7240F9).
@@ -1042,9 +1044,14 @@ public:
 			}
 		}
 
-		*outResult = 0;
-		//  TODO: remaining menu-builder slices (other language entries,
-		//  post-trigger blocks after @725830, @722810 VM-thunk setups).
+		//  Final lookup (@725830-72586F, objdump observed): resolve the
+		//  last formatted Textbox name into params +0xA0 (slot 0x25),
+		//  then set *outResult = 1 unless the thread gained a callstack
+		//  ref. This is the builder epilogue (string cleanup + ret).
+		if (findNodeStore(lastTextboxName.c_str(), 0x25, 0xA0))
+			return;
+
+		*outResult = 1;
 	}
 
 	//  Proc @0x723C30: body unported (states 0..3+, medium handler).
