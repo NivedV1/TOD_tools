@@ -216,7 +216,12 @@ void StreamedWAV::RemoveSoundBuffer()
     m_Flags.m_Flags &= 0xFFFFFFFE;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  NOTE: @40F9F0 is a SecuROM hook thunk: the entry jumps through the
+//  protection slot at 0x12B0534, which resolves to the wrapped entry
+//  @131A0A0 at runtime (source_binary_map: thunk_FUN_0131a0a0). The real body
+//  lives in the encrypted .securom section, so it is not recoverable from the
+//  static dump. Keep the conservative behaviour rather than inventing the
+//  streaming/decoding logic.
 int StreamedWAV::ReadNextPiece(const bool flushbuffers)
 {
     if (!m_Flags.m_FlagsBits.Initialised)
