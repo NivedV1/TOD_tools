@@ -82,6 +82,31 @@ public:
     void DrawSaturation(float saturation);
     void DrawVignette(void* textureObject, const Vector3f& color,
                       float intensity, float shape, float size);
+    // Text rendering, ported from GfxInternal_Dx9 (@44EFA0 BeginText,
+    // @44F050 RenderText, @44F310 RenderText2, EndText). The Dx9 backend
+    // batches glyphs into a vertex buffer flushed by EndText; the OGL
+    // backend draws immediately per quad (same geometry/colours).
+    void BeginText(void* textureObject, const ColorRGB& color);
+    void EndText();
+    void RenderText(const Vector2f& topLeft, const Vector2f& bottomRight,
+                    const Vector2f& texTopLeft, const Vector2f& texBottomRight,
+                    bool usingColor);
+    void RenderText2(const Vector2f& pos0, const Vector2f& pos1,
+                     const Vector2f& pos2, const Vector2f& pos3,
+                     const Vector2f& uv0, const Vector2f& uv1,
+                     const Vector2f& uv2, const Vector2f& uv3,
+                     bool usingColor);
+
+    // Shadow triangles (@453F20 RenderShadow in Dx9), textured with the
+    // texture bound by BeginShadow and per-vertex alpha colours.
+    void BeginShadow(void* textureObject);
+    void EndShadow();
+    void RenderShadow(const Vector3f& top, const Vector3f& bottomLeft,
+                      const Vector3f& bottomRight,
+                      const Vector2f& texTop, const Vector2f& texBottomLeft,
+                      const Vector2f& texBottomRight,
+                      float alphaTop, float alphaBottomLeft, float alphaBottomRight);
+
 
     // Camera matrices, source-derived from GfxInternal_Dx9. D3D9 stores
     // row-vector matrices; GL is fed the transposed equivalents.
@@ -123,6 +148,10 @@ private:
         float mipMapBias = 0.0f;
     };
     TextureStageState m_TextureStageStates[8]{};
+    bool          m_DrawingText = false;
+    void*         m_TextTextureObject = nullptr;
+    ColorRGB      m_ActiveTextColor{1.f, 1.f, 1.f, 1.f};
+    void*         m_ShadowTextureObject = nullptr;
 
     void ApplyModelView();
 };

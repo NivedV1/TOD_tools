@@ -489,23 +489,73 @@ namespace
                 cursor.Skip(13);
                 break;
             case RenderList::CMD_BEGINTEXT:
-                cursor.Skip(6);
+                {
+                    cursor.UInt(); // text length (unused by the OGL backend)
+                    const Texture* texture =
+                        reinterpret_cast<const Texture*>(static_cast<intptr_t>(cursor.Int()));
+                    const ColorRGB color = cursor.Color();
+                    if (g_GfxInternal_OGL)
+                        g_GfxInternal_OGL->BeginText(texture ? texture->m_Texture : nullptr, color);
+                }
                 break;
             case RenderList::CMD_RENDERTEXT:
-                cursor.Skip(9);
+                {
+                    const Vector2f topLeft = cursor.Vec2();
+                    const Vector2f bottomRight = cursor.Vec2();
+                    const Vector2f texTopLeft = cursor.Vec2();
+                    const Vector2f texBottomRight = cursor.Vec2();
+                    const bool usingColor = cursor.Bool();
+                    if (g_GfxInternal_OGL)
+                        g_GfxInternal_OGL->RenderText(topLeft, bottomRight, texTopLeft, texBottomRight, usingColor);
+                }
                 break;
             case RenderList::CMD_RENDERTEXT2:
-                cursor.Skip(17);
+                {
+                    const Vector2f pos0 = cursor.Vec2();
+                    const Vector2f pos1 = cursor.Vec2();
+                    const Vector2f pos2 = cursor.Vec2();
+                    const Vector2f pos3 = cursor.Vec2();
+                    const Vector2f uv0 = cursor.Vec2();
+                    const Vector2f uv1 = cursor.Vec2();
+                    const Vector2f uv2 = cursor.Vec2();
+                    const Vector2f uv3 = cursor.Vec2();
+                    const bool usingColor = cursor.Bool();
+                    if (g_GfxInternal_OGL)
+                        g_GfxInternal_OGL->RenderText2(pos0, pos1, pos2, pos3, uv0, uv1, uv2, uv3, usingColor);
+                }
                 break;
             case RenderList::CMD_ENDTEXT:
+                if (g_GfxInternal_OGL)
+                    g_GfxInternal_OGL->EndText();
                 break;
             case RenderList::CMD_BEGINSHADOW:
-                cursor.Skip(1);
+                {
+                    const Texture* texture =
+                        reinterpret_cast<const Texture*>(static_cast<intptr_t>(cursor.Int()));
+                    if (g_GfxInternal_OGL)
+                        g_GfxInternal_OGL->BeginShadow(texture ? texture->m_Texture : nullptr);
+                }
                 break;
             case RenderList::CMD_RENDERSHADOW:
-                cursor.Skip(18);
+                {
+                    const Vector3f top = cursor.Vec3();
+                    const Vector3f bottomLeft = cursor.Vec3();
+                    const Vector3f bottomRight = cursor.Vec3();
+                    const Vector2f texTop = cursor.Vec2();
+                    const Vector2f texBottomLeft = cursor.Vec2();
+                    const Vector2f texBottomRight = cursor.Vec2();
+                    const float alphaTop = cursor.Float();
+                    const float alphaBottomLeft = cursor.Float();
+                    const float alphaBottomRight = cursor.Float();
+                    if (g_GfxInternal_OGL)
+                        g_GfxInternal_OGL->RenderShadow(top, bottomLeft, bottomRight,
+                                                        texTop, texBottomLeft, texBottomRight,
+                                                        alphaTop, alphaBottomLeft, alphaBottomRight);
+                }
                 break;
             case RenderList::CMD_ENDSHADOW:
+                if (g_GfxInternal_OGL)
+                    g_GfxInternal_OGL->EndShadow();
                 break;
             case RenderList::CMD_CALL:
                 {
