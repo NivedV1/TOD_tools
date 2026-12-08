@@ -704,7 +704,14 @@ void* AssetManager::LoadResourceBlock(FileBuffer* file, int* resbufferptr, unsig
 
     *resdatasize = resourcesInfoSize;
     Asset::AllocateResourceForBlockLoad(resourcesInfoSize, (int**)&resourcesInfoBuffer, resbufferptr, resblockid);
-    //resourceDataBuffer = (char*)MemoryManager::AllocateByType(RENDERLIST, maximumAssetSize);    //  TODO: uncomment, once BestFit allocator is done.
+    //  BLOCKED (verified 2026-12-09): the native RENDERLIST (BestFit) arena
+    //  cannot be used yet. Allocating from it appears to succeed, but
+    //  ReleaseMemory below then crashes in BestFitAllocator::Free ->
+    //  _478F70 (tod_native --engine, gdb backtrace). The split helper
+    //  _479290 (@479290) is a SecuROM VM thunk in the unpacked EXE with no
+    //  recoverable body, and _478E80/_479180 free-list maintenance in this
+    //  tree is garbled decompilation. Until those are ported, stage block
+    //  data from DEFAULT as before. _478910 (@478910) itself is implemented.
     resourceDataBuffer = (char*)MemoryManager::AllocateByType(DEFAULT, maximumAssetSize);
     g_Progress->UpdateProgressTime(NULL, __rdtsc());
 
@@ -1034,6 +1041,11 @@ Node* AssetManager::FindEntityById(const int id)
 
     foundEntIndex = id & 0xFF8FFFFF;
     foundBlockId = ((id >> 20) & 7) - 1;
+    //  Fragment-local ids not present in m_EntityIdsMap have a zero
+    //  block field and cannot resolve directly; return not-found
+    //  instead of indexing m_NodesList[-1] (or [6] for block field 7).
+    if (foundBlockId < 0 || foundBlockId >= 6)
+        return 0;
     auto& entList = m_NodesList[foundBlockId];
 
     if (foundEntIndex <= 0 || foundEntIndex >= entList.size())

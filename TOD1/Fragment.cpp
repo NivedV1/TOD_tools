@@ -31,7 +31,14 @@ void Fragment::ApplyFragment() const
     if (m_FragmentRes && m_FragmentRes.GetAsset<FragmentAsset>()->m_ResourceTimestamp)
     {
         g_AssetManager->AddLoadedAssetName(m_FragmentRes.GetAsset<FragmentAsset>()->m_ResourcePath);
-        m_FragmentRes.GetAsset<FragmentAsset>()->ApplyFragmentResource(m_Owner->m_Id.Id, true);
+        //  @87F190: the binary passes the raw EntityId word shifted right
+        //  by 8 ([owner+0x14] >> 8 there), preserving BlockId in bits
+        //  15..17, not the 15-bit Id field alone. REA could not be
+        //  re-queried in this session (Ghidra startup timeout), so this
+        //  follows the EntityId bitfield layout in Entity.h instead of
+        //  any pseudocode. The consumer masks only Id/BlockId fields.
+        const uint32_t ownerIdShifted = *reinterpret_cast<const uint32_t*>(&m_Owner->m_Id) >> 8;
+        m_FragmentRes.GetAsset<FragmentAsset>()->ApplyFragmentResource((int32_t)ownerIdShifted, true);
         g_AssetManager->m_LoadedAssetsNames.pop_back();
     }
 }
