@@ -4,6 +4,9 @@
 #include "LogDump.h"
 #include "ScriptThread.h"
 
+#include <algorithm>
+#include <vector>
+
 void DefragmentatorBase::MarkSpaceAsOccupied(int chunkind)
 {
     m_AllocatedSpace[chunkind].m_Flags.Occupied = true;
@@ -179,7 +182,59 @@ void Defragmentator::Defragment()
     stub6();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  Relocates one occupied space into the given free physical block.
+//  Native equivalent of the move performed inline in DefragmentMemory (@47B4C0):
+//  it reserves the block for the space (@477AB0 -> allocator PlacementNew), moves
+//  the payload (virtual IScriptThread::CopyTo + destructor for object spaces,
+//  memcpy for raw ones, see @47B644), releases the old block (@4778D0) and
+//  updates the space table.
+//  NOTE: native @47B190 additionally tries to grow the free block by relocating
+//  the blocks that follow it; that helper calls SecuROM-obfuscated code, so the
+//  port only handles the case where the free block is already large enough.
+static bool MoveSpaceIntoFreeBlock(Defragmentator* defrag, const int chunkind, uint32_t* freeblock)
+{
+    DefragmentatorBase::Defragmentator_Space& space = defrag->m_AllocatedSpace[chunkind];
+    ScriptThread* const oldptr = space.m_ScriptThreadPtr;
+
+    if (!oldptr || oldptr == (ScriptThread*) - 1)
+        return false;
+
+    const uint32_t size = space.m_Flags.Size;
+    //  NOTE: native decodes the alignment straight from the flags (bits 2..9) and
+    //  treats 0 as the allocator's minimum alignment.
+    const uint32_t alignment = space.m_Flags.Alignment ? space.m_Flags.Alignment : 8;
+
+    Allocator* const allocator = defrag->m_Allocator;
+    if (!allocator->CanExpandData(freeblock, size, alignment))
+        return false;
+
+    void* const newptr = (void*)allocator->PlacementNewAligned(freeblock, size, nullptr, 0, alignment);
+    if (!newptr)
+        return false;
+
+    if (space.m_Flags._1 == 0)
+    {
+        //  Space holds a live object: let it copy itself to the new location and
+        //  destroy the old instance (native @47B667).
+        IScriptThread* const thread = (IScriptThread*)oldptr;
+        thread->CopyTo(newptr);
+        thread->~IScriptThread();
+    }
+    else
+    {
+        memcpy(newptr, oldptr, size);
+    }
+
+    if (MemoryManager::GetAllocatorByMemoryPointer(oldptr) != allocator)
+        --defrag->m_SpilledAllocs;
+
+    MemoryManager::ReleaseMemory(oldptr, space.m_Flags.Alignment != 0);
+
+    space.m_ScriptThreadPtr = (ScriptThread*)newptr;
+
+    return true;
+}
+
 void Defragmentator::DefragmentMemory()
 {
     m_LastDefragmentationTime = Timer::GetMilliseconds();
@@ -191,7 +246,65 @@ void Defragmentator::DefragmentMemory()
 
     LogDump::LogA("Phase 1.1\n");
 
+    //  Collect the occupied spaces, ordered by their data pointer. Native code
+    //  builds the same list in a helper (@47B3E0) that is SecuROM-obfuscated; the
+    //  ordering is confirmed by the comparator at @47AE20, which compares
+    //  m_AllocatedSpace[index].m_ScriptThreadPtr.
+    std::vector<int> spaceIndices;
+    spaceIndices.reserve(elementsTotal > 0 ? (size_t)elementsTotal : 0);
+    for (unsigned int i = 0; i < m_Size; ++i)
+        if (m_AllocatedSpace[i].m_Flags.Occupied)
+            spaceIndices.push_back((int)i);
+
+    std::sort(spaceIndices.begin(), spaceIndices.end(),
+        [this](const int lhs, const int rhs)
+        {
+            return m_AllocatedSpace[lhs].m_ScriptThreadPtr < m_AllocatedSpace[rhs].m_ScriptThreadPtr;
+        });
+
     LogDump::LogA("Phase 1.2\n");
+
+    //  Find the first free physical block of the allocator.
+    uint32_t* freeblock = (uint32_t*)m_Allocator->GetMemoryContents();
+    while (freeblock && m_Allocator->OwnsPointer((int*)freeblock))
+        freeblock = m_Allocator->GetNextDataPtr((int*)freeblock);
+
+    if (!freeblock)
+        return;
+
+    LogDump::LogA("Phase 2\n");
+
+    //  Walk the spaces in address order, moving each one that lies after the
+    //  current free block into it. Every successful move consumes the block, so
+    //  the cursor advances to the next free block.
+    for (size_t i = 0; i < spaceIndices.size() && freeblock; )
+    {
+        const int chunkind = spaceIndices[i++];
+        Defragmentator_Space& space = m_AllocatedSpace[chunkind];
+
+        stub6();
+
+        if (!space.m_ScriptThreadPtr || space.m_ScriptThreadPtr == (ScriptThread*) - 1)
+            continue;
+
+        if ((uint32_t*)space.m_ScriptThreadPtr <= freeblock)
+        {
+            stub6();
+            continue;
+        }
+
+        if (!MoveSpaceIntoFreeBlock(this, chunkind, freeblock))
+        {
+            stub6();
+            continue;
+        }
+
+        freeblock = m_Allocator->GetNextDataPtr((int*)freeblock);
+        while (freeblock && m_Allocator->OwnsPointer((int*)freeblock))
+            freeblock = m_Allocator->GetNextDataPtr((int*)freeblock);
+
+        stub6();
+    }
 }
 
 int Defragmentator::Allocate(int size, int a2, int a3, int a4, int alignment, char a6)
