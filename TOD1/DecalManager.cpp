@@ -4,7 +4,34 @@
 #include "VertexBuffer.h"
 #include "FrameBuffer.h"
 
+#include <algorithm>
+#include <cmath>
+
 EntityType* tDecalManager;
+
+//  Both SetDecal entry points feed the decal normal through @46BD70, which builds
+//  the shortest-arc quaternion taking +Y onto the direction, and convert it back
+//  to a matrix inline. The net result is the plain shortest-arc rotation; a
+//  zero-length or exactly opposite direction yields identity, matching the
+//  reference's cross-product length test against 1e-6f (@9B7044).
+static DirectX::XMMATRIX DecalRotationFromDirection(const float x, const float y, const float z)
+{
+    using namespace DirectX;
+
+    const XMVECTOR up = XMVectorSet(0.f, 1.f, 0.f, 0.f);
+    const XMVECTOR direction = XMVectorSet(x, y, z, 0.f);
+    const XMVECTOR axis = XMVector3Cross(up, direction);
+
+    const float axisLength = XMVectorGetX(XMVector3Length(axis));
+    if (axisLength <= 1e-6f)
+        return XMMatrixIdentity();
+
+    const XMVECTOR normalisedDirection = XMVector3Normalize(direction);
+    const float cosine = XMVectorGetX(XMVector3Dot(up, normalisedDirection));
+    const float angle = acosf(std::max(-1.f, std::min(1.f, cosine)));
+
+    return XMMatrixRotationAxis(XMVectorScale(axis, 1.f / axisLength), angle);
+}
 
 DecalManager* DecalManager::Create(AllocatorIndex)
 {
@@ -111,12 +138,31 @@ void DecalManager::SetPerFrameFillSize(const int size)
     TryInstantiate();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  @8D3D80: args = position (vector), normal (vector), yaw (number).
 void DecalManager::SetDecal(int* args)
 {
+    const float* const values = (const float*)args;
+
+    DirectX::XMMATRIX transform =
+        DirectX::XMMatrixRotationY(values[6]) *
+        DecalRotationFromDirection(values[3], values[4], values[5]);
+    transform.r[3] = DirectX::XMVectorSet(values[0], values[1], values[2], 1.f);
+
+    m_DecalInfo->_430760(transform, 1.f);
+    m_Id._3 |= 1;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+//  @8D2B30: args = position (vector), normal (vector), yaw, x scale, z scale, opacity.
 void DecalManager::SetDecal_A(int* args)
 {
+    const float* const values = (const float*)args;
+
+    DirectX::XMMATRIX transform =
+        DirectX::XMMatrixScaling(values[7], 1.f, values[8]) *
+        DirectX::XMMatrixRotationY(values[6]) *
+        DecalRotationFromDirection(values[3], values[4], values[5]);
+    transform.r[3] = DirectX::XMVectorSet(values[0], values[1], values[2], 1.f);
+
+    m_DecalInfo->_430760(transform, values[9]);
+    m_Id._3 |= 1;
 }
