@@ -16,6 +16,7 @@
 #include "BuiltinType.h" // tBuiltin for IntroMain MenuBuilder_723E70 GetSystemLanguage
 #include "Sprite.h" // Sprite::SetSpriteSize for IntroMain MenuBuilder_723E70
 #include "TextBox.h" // TextBox::SetText for IntroMain MenuBuilder_723E70
+#include "IntegerType.h" // complete IntegerType for IntroMain AddLocal(tINTEGER)
 
 //  NOTE: actual source path "/data_baked/tnt/production/_c++_/scriptresource.cpp".
 std::vector<GlobalProperty>  GlobalPropertiesList;
@@ -53,6 +54,22 @@ static unsigned int CalcIndexedListChecksum(const std::vector<String>& texts)
         buffer.append((const char*)&index, sizeof(index));
         buffer.append(texts[i].m_Str, texts[i].m_Length);
     }
+
+    //  Diagnostic aid for checksum-delta investigation: with
+    //  TOD_CHECKSUM_DUMP set, append the entry strings (one per line,
+    //  index first) to that path so CRC variants can be searched
+    //  offline against SCRIPT_PROPERTIES_BUILTIN_CRC.
+    if (const char* dumpPath = std::getenv("TOD_CHECKSUM_DUMP"))
+    {
+        if (FILE* dump = std::fopen(dumpPath, "a"))
+        {
+            std::fprintf(dump, "-- count=%zu --\n", texts.size());
+            for (size_t i = 0; i < texts.size(); ++i)
+                std::fprintf(dump, "%zu\t%.*s\n", i, (int)texts[i].m_Length, texts[i].m_Str);
+            std::fclose(dump);
+        }
+    }
+
     return (unsigned int)Utils::CalcCRC32(buffer.data(), buffer.size());
 }
 

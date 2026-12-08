@@ -1145,6 +1145,315 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
+//  Proc @0x726E80: label inside FUN_00726DA0 (the @726440 paired
+	//  thread handler, unported - see blockers). Referenced as the state
+	//  handler installed by State_727930; defined as a documented stub so
+	//  the transition installs the exact pointer.
+	static void Handler_726E80(ScriptThread*)
+	{
+	}
+
+	//  Thread handler @0x7273E0 (ids 0x452/0x453), ported from observed
+	//  pseudocode (FUN_007273e0, 6095 chars). Local slots go through
+	//  GetStackSlotContents(m_LocalOffset + i) (repo m_Stack model; native
+	//  is a flat contents array). The "%i" formatter @485E20 is a VM thunk
+	//  - snprintf with the observed format is the derived replacement.
+	//  @869E80 reads are reproduced as direct parameter reads (dword 19 /
+	//  the SetTextSlotIndex argument slot) - derived, flagged here.
+	//  The @7227F0 VM call in case 5 goes through VmCall722810's sibling
+	//  stub below (same derived contract, documented there).
+	static void VmCall7227F0(ScriptThread*, uint32_t*)
+	{
+	}
+
+	static void Handler_7273E0(ScriptThread* thread)
+	{
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* parameters = node->m_Parameters;
+		int32_t local30 = 0;
+		int32_t local34 = 0;
+		int32_t local2c = 0;
+		int32_t currentCtrl = 0;
+		auto slotBase = [&]() -> int*
+		{
+			return thread->GetStackSlotContents((unsigned int)thread->GetCurrentStackElement()->m_LocalOffset);
+		};
+		auto slotGet = [&](const int i) -> int
+		{
+			int* slot = thread->GetStackSlotContents((unsigned int)thread->GetCurrentStackElement()->m_LocalOffset + (unsigned int)i);
+			return slot ? *slot : 0;
+		};
+		auto slotSet = [&](const int i, const int value)
+		{
+			int* slot = thread->GetStackSlotContents((unsigned int)thread->GetCurrentStackElement()->m_LocalOffset + (unsigned int)i);
+			if (slot)
+				*slot = value;
+		};
+		auto popWait = [&](const int state) -> int
+		{
+			if (!thread->HasCallStackRef())
+				return 0;
+			return thread->PopFromStackAndSetCurrent(state);
+		};
+		auto popDefault = [&]()
+		{
+			for (int k = 0; k < 4; ++k)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			break;
+
+		case 1:
+			goto Case1;
+
+		case 2:
+			goto Case2;
+
+		case 3:
+			goto Case3;
+
+		case 4:
+			goto Case4;
+
+		case 5:
+			goto Case5;
+
+		case 6:
+			goto Case6;
+
+		case 7:
+		case 8:
+		{
+			if (!thread->HasCallStackRef())
+			{
+				popDefault();
+				return;
+			}
+			const int r = thread->PopFromStackAndSetCurrent(8);
+			if (r == 1)
+				return;
+			popDefault();
+			return;
+		}
+
+		case 9:
+		{
+			const int r = popWait(9);
+			if (r == -1) { popDefault(); return; }
+			if (r == 1) return;
+			popDefault();
+			return;
+		}
+
+		case 10:
+		{
+			const int r = popWait(10);
+			if (r == -1) { popDefault(); return; }
+			if (r == 1) return;
+			popDefault();
+			return;
+		}
+
+		default:
+			for (int k = 0; k < 4; ++k)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+			return;
+		}
+
+		//  Case 0 body.
+		thread->AdjustStackSize(4);
+
+		node->CallPropertySetter(0x945, &currentCtrl);
+		local34 = (int32_t)parameters[0x9C / sizeof(uint32_t)];
+
+		node->_86B4B0(0x12);
+		local34 = (int32_t)parameters[0x13 * sizeof(uint32_t) / sizeof(uint32_t)];
+
+		{
+			uint32_t triggerArg = (uint32_t)currentCtrl;
+			node->TriggerScript(0x52, 0xAA, (const uint8_t*)&triggerArg);
+		}
+
+	Case1:
+		{
+			const int r1 = popWait(1);
+			if (r1 == -1) { popDefault(); return; }
+			if (r1 == 1) return;
+
+			int32_t currentCtrl2 = 0;
+			node->CallPropertySetter(0x945, &currentCtrl2);
+			int32_t one = 1;
+			node->TriggerScript(0x53, 0xAB, (const uint8_t*)&one);
+		}
+
+	Case2:
+		{
+			const int r2 = popWait(2);
+			if (r2 == -1) { popDefault(); return; }
+			if (r2 == 1) return;
+
+			slotSet(0, 8);
+			local30 = 8;
+			node->TriggerScript(0x51, 0x113, (const uint8_t*)&local30);
+
+			if ((local30 < 0xF0000) || (parameters[0x24 / sizeof(uint32_t)] != 0))
+			{
+				slotSet(1, 1);
+				node->_86B4B0(0x28);
+				parameters[0xAC / sizeof(uint32_t)] = 1;
+
+				int32_t counter = 1;
+				while (counter < 0xB)
+				{
+					slotSet(2, 0x3C0);
+
+					uint32_t triggerValues[3] = {(uint32_t)counter, 0, 0};
+					node->TriggerScript(0x4A, 0x10C, (const uint8_t*)triggerValues);
+					if (triggerValues[0] != 0)
+						slotSet(2, slotGet(2) - 0x1E0);
+
+					uint32_t triggerValues2[4] = {0, 0, 0, 0};
+					node->TriggerScript(0x4A, 0x10C, (const uint8_t*)triggerValues2);
+					if (triggerValues2[0] != 0)
+						slotSet(2, slotGet(2) - 0x1E0);
+
+					uint32_t triggerValues3[2] = {0, 0xB};
+					node->TriggerScript(0x4A, 0x10C, (const uint8_t*)triggerValues3);
+					if (triggerValues3[1] != 0)
+						slotSet(2, slotGet(2) - 0x50);
+
+					local2c = slotGet(0);
+					node->TriggerScript(0x51, 0x113, (const uint8_t*)&local2c);
+
+					if ((slotGet(2) * 0x400 < local30) && (parameters[0x24 / sizeof(uint32_t)] == 0))
+					{
+						slotSet(1, 1);
+						break;
+					}
+
+					node->_86B4B0(0x28);
+					++counter;
+					parameters[0xAC / sizeof(uint32_t)] = (uint32_t)counter;
+					node->_86B4B0(0x11);
+				}
+			}
+			else
+			{
+				thread->StoreMethodInformation(&Handler_7273E0, -1, &Handler_726E80,
+				                               (Node*)(uintptr_t)currentCtrl,
+				                               Scriptbaked::GetGlobalScriptByName("IntroMain"));
+				goto Case10Path;
+			}
+		}
+
+		if (slotGet(1) == 1)
+		{
+	Case3:
+			{
+				const int r3 = popWait(3);
+				if (r3 == -1) { popDefault(); return; }
+				if (r3 == 1) return;
+
+				int32_t local2c = slotGet(0);
+				node->TriggerScript(0x51, 0x113, (const uint8_t*)&local2c);
+				slotSet(3, (int)(((float)(0xF0000 - local2c) + 0.5f) * 6.1035156e-05f));
+			}
+
+	Case4:
+			{
+				const int r4 = popWait(4);
+				if (r4 == -1) { popDefault(); return; }
+				if (r4 == 1) return;
+
+				local34 = 0;
+				char formatted[32] = {};
+				std::snprintf(formatted, sizeof(formatted), "%i", slotGet(3));
+				local30 = (int32_t)(uintptr_t)formatted;
+				node->TriggerScript(0x46, 0xD1, (const uint8_t*)&local34);
+			}
+
+	Case5:
+			{
+				const int r5 = popWait(5);
+				if (r5 == -1) { popDefault(); return; }
+				if (r5 == 1) return;
+
+				node->_86B4B0(0x12);
+				const int32_t textSlotIndex = (int32_t)parameters[10];
+				static_cast<TextBox*>(node)->SetTextSlotIndex(textSlotIndex);
+
+				uint32_t localValue = parameters[0x80 / sizeof(uint32_t)];
+				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+				VmCall7227F0(thread, &localValue);
+			}
+
+	Case6:
+			{
+				const int r6 = popWait(6);
+				if (r6 == -1) { popDefault(); return; }
+				if (r6 == 1) return;
+			}
+			thread->GetCurrentStackElement()->m_Current = 7;
+			thread->SetSleepTime(-1.0f, false);
+			return;
+		}
+
+	Case10Path:
+		{
+			const int r10 = popWait(10);
+			if (r10 == 1)
+				return;
+		}
+		popDefault();
+	}
+
+	//  Paired state handler for method 0x452 (@0x727930, objdump): VM
+	//  setups on the NoMemory/Xbox nodes (params +0x80..+0x98), then
+	//  session_no_autosave=1 and transition to (@7273E0, @726E80 stub).
+	static void State_727930(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+
+		const unsigned int setupSlots[] = {0x80, 0x84, 0x88, 0x8C, 0x90, 0x94, 0x98};
+		for (unsigned int slotByteOffset : setupSlots)
+		{
+			uint32_t localValue = parameters[slotByteOffset / sizeof(uint32_t)];
+			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+			VmCall722810(thread, (Node**)&localValue);
+			if (thread->HasCallStackRef())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+		}
+
+		{
+			int sessionArgs[2] = {(int)(uintptr_t)"session_no_autosave", 1};
+			tBuiltin->SetSessionVariableTruth(sessionArgs);
+		}
+
+		thread->StoreMethodInformation(&Handler_7273E0, -1, &Handler_726E80, node,
+		                               Scriptbaked::GetGlobalScriptByName("IntroMain"));
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Paired state handler for method 0x453 (@0x723E40, objdump):
+	//  tBuiltin StartCleanupDashboard with a 60-valued local, then
+	//  DecreaseStateMessageCount. The @4853E0 argument packing is
+	//  derived from the call site (this=tBuiltin, arg=&{60}).
+	static void State_723E40(ScriptThread* thread, void*)
+	{
+		int cleanupArg = 0x3C;
+		tBuiltin->StartCleanupDashboard(&cleanupArg);
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("IntroMain", "Node", false, true);
@@ -1320,6 +1629,10 @@ public:
 		inst->AddLocal(&Handler_723770, nullptr);
 		inst->AddLocal(&Handler_723890, nullptr);
 		inst->AddLocal(&Handler_7239B0, nullptr);
+		inst->AddLocal(&Handler_7273E0, tINTEGER);
+		inst->AddLocal(&Handler_7273E0, tTRUTH);
+		inst->AddLocal(&Handler_7273E0, tINTEGER);
+		inst->AddLocal(&Handler_7273E0, tINTEGER);
 
 		//  Method registrations whose thread+state handlers are both
 		//  ported (@727AD0): 0x161 via @723BB0/@727210, 0x1E7 via
@@ -1342,6 +1655,8 @@ public:
 		inst->AddMethod(0x451, &Handler_723770, &State_723870);
 		inst->AddMethod(0x451, &Handler_7239B0, &State_723B10);
 		inst->AddMethod(0x451, &Handler_723890, &State_723990);
+		inst->AddMethod(0x452, &Handler_7273E0, &State_727930);
+		inst->AddMethod(0x453, &Handler_7273E0, &State_723E40);
 
 		inst->CalculateSize();
 
