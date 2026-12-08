@@ -303,6 +303,131 @@ int main()
               "BestFitAllocator initial arena block in bucket 19");
     }
 
+    //  BestFitAllocator allocate/free/realloc churn (derived clean-semantics
+    //  tests for the @479290 split-helper gap): allocations must not overlap,
+    //  aligned allocations must honour alignment, realloc must preserve data,
+    //  and after freeing everything the arena must serve a large block again.
+    {
+        struct ChurnEntry { uint8_t* ptr; uint32_t size; uint8_t seed; };
+        auto fillPattern = [](ChurnEntry& e) {
+            for (uint32_t i = 0; i < e.size; ++i)
+                e.ptr[i] = (uint8_t)(e.seed + (uint8_t)i);
+        };
+        auto patternOk = [](const ChurnEntry& e) {
+            for (uint32_t i = 0; i < e.size; ++i)
+                if (e.ptr[i] != (uint8_t)(e.seed + (uint8_t)i))
+                    return false;
+            return true;
+        };
+
+        BestFitAllocator churn;
+        static uint8_t churnArena[1024 * 1024] __attribute__((aligned(16)));
+        churn.SetNameAndAllocatedSpaceParams(churnArena, "step8_churn", (int)sizeof(churnArena));
+
+        ChurnEntry live[64] = {};
+        int liveCount = 0;
+        bool ok = true;
+        const uint32_t sizes[] = {16, 32, 100, 1000, 4096, 65536, 24, 511};
+        for (uint32_t s = 0; s < sizeof(sizes) / sizeof(sizes[0]) && ok; ++s)
+        {
+            auto* p = (uint8_t*)churn.Allocate_A(sizes[s], __FILE__, __LINE__);
+            ok = ok && p != nullptr && liveCount < 64;
+            if (!ok)
+                break;
+            // Alignment: Allocate_A aligns to 8 via AllocateAligned(size, 8).
+            ok = ok && ((uintptr_t)p % 8 == 0);
+            live[liveCount] = {p, sizes[s], (uint8_t)(0xA0 + s)};
+            fillPattern(live[liveCount]);
+            ++liveCount;
+            for (int i = 0; i < liveCount; ++i)
+                ok = ok && patternOk(live[i]);
+        }
+        check(ok, "BestFitAllocator basic allocations do not overlap");
+
+        bool alignedOk = true;
+        for (uint32_t alignment = 16; alignment <= 64; alignment *= 2)
+        {
+            auto* p = (uint8_t*)churn.AllocateAligned(100, alignment, __FILE__, __LINE__);
+            if (!p || ((uintptr_t)p % alignment != 0))
+                std::printf("  [diag] AllocateAligned(100,%u) -> %p (mod %u)\n",
+                            alignment, (void*)p, p ? (unsigned)((uintptr_t)p % alignment) : 0u);
+            alignedOk = alignedOk && p != nullptr && ((uintptr_t)p % alignment == 0);
+            if (p)
+            {
+                ChurnEntry e{p, 100, 0x5A};
+                fillPattern(e);
+                alignedOk = alignedOk && patternOk(e);
+                churn.Free(p);
+            }
+        }
+        check(alignedOk, "BestFitAllocator AllocateAligned honours alignment");
+
+        bool reallocOk = liveCount > 0;
+        if (reallocOk)
+        {
+            uint8_t* p = (uint8_t*)churn.Realloc(live[0].ptr, 8192, __FILE__, __LINE__);
+            reallocOk = p != nullptr;
+            if (reallocOk)
+            {
+                // Old contents (min(old,new) bytes) must survive the grow.
+                bool preserved = true;
+                for (uint32_t i = 0; i < live[0].size; ++i)
+                    preserved = preserved && p[i] == (uint8_t)(live[0].seed + (uint8_t)i);
+                reallocOk = reallocOk && preserved;
+                live[0].ptr = p;
+                live[0].size = 8192;
+                fillPattern(live[0]);
+            }
+        }
+        check(reallocOk, "BestFitAllocator Realloc grow preserves contents");
+
+        // Deterministic LCG churn: alloc/free mix with pattern verification.
+        uint32_t rng = 0x12345678u;
+        auto nextRand = [&rng]() { rng = rng * 1664525u + 1013904223u; return rng >> 16; };
+        bool churnOk = true;
+        ChurnEntry pool[128] = {};
+        int poolCount = 0;
+        for (int iter = 0; iter < 2000 && churnOk; ++iter)
+        {
+            const uint32_t op = nextRand() % 10;
+            if (op < 6 && poolCount < 128)
+            {
+                const uint32_t size = 16 + nextRand() % 4096;
+                auto* p = (uint8_t*)churn.Allocate_A(size, __FILE__, __LINE__);
+                churnOk = churnOk && p != nullptr;
+                if (p)
+                {
+                    pool[poolCount] = {p, size, (uint8_t)nextRand()};
+                    fillPattern(pool[poolCount]);
+                    ++poolCount;
+                }
+            }
+            else if (poolCount > 0)
+            {
+                const int idx = (int)(nextRand() % (uint32_t)poolCount);
+                churnOk = churnOk && patternOk(pool[idx]);
+                churn.Free(pool[idx].ptr);
+                pool[idx] = pool[--poolCount];
+            }
+            if (iter % 256 == 0)
+                for (int i = 0; i < poolCount; ++i)
+                    churnOk = churnOk && patternOk(pool[i]);
+        }
+        for (int i = 0; i < poolCount; ++i)
+        {
+            churnOk = churnOk && patternOk(pool[i]);
+            churn.Free(pool[i].ptr);
+        }
+        for (int i = 0; i < liveCount; ++i)
+            churn.Free(live[i].ptr);
+        check(churnOk, "BestFitAllocator 2000-op churn keeps live patterns intact");
+
+        auto* big = (uint8_t*)churn.Allocate_A(512 * 1024, __FILE__, __LINE__);
+        check(big != nullptr, "BestFitAllocator serves 512KiB after churn frees all");
+        if (big)
+            churn.Free(big);
+    }
+
     //  Quaternion/Vector MakeFromString whitespace skipping: the decompiled
     //  loops (`for (char ch = input[n]; isspace(ch); ++n);`) never updated ch
     //  and spun forever on the first space separator - tod_native --engine
