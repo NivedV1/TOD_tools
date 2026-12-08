@@ -16,10 +16,10 @@ public:
     short           field_10[4];
     int             field_18;
     int             m_UserType;
-    int             field_20;
-    int             field_24;
-    int             field_28;
-    int             field_2C;
+    AuxQuadTree    *field_20;
+    AuxQuadTree    *field_24;
+    AuxQuadTree    *field_28;
+    AuxQuadTree    *field_2C;
     int             field_30;
     int            *m_ContactNode;
     int            *field_38;

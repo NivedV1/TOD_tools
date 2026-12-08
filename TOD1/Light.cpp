@@ -6,6 +6,7 @@
 #include "VectorType.h"
 #include "TruthType.h"
 #include "Scene.h"
+#include "AuxQuadTree.h"
 
 Light* Light::AmbientLight;
 Light* Light::DirectionalLight;
@@ -381,15 +382,15 @@ void Light::LightsList::SetRange(const Vector4f& lightPos, const float range) co
     //  @882720 seeds the quad tree traversal with the light's bounding box
     //  (lightPos +/- range); that QuadTree helper is not part of the port yet.
     //
-    //  @488880/@488360 then walk every node inside the box and set the owner's
-    //  lighting bit (m_Id._3 = 8) unless the quad tree node's UserType has bit
-    //  27 (0x8000000) set. The ported traversal API hands back the owner Node*,
-    //  so the UserType filter cannot be expressed here.
-    Node* node = Scene::MainQuadTree->GetFirstNode();
-    while (node)
+    //  @488880/@488360 then walk every quad tree entry inside the box and
+    //  set the owner's lighting bit (m_Id._3 = 8) unless the entry's
+    //  UserType has bit 27 (0x8000000) set.
+    AuxQuadTree* entry = Scene::MainQuadTree->GetFirstNode();
+    while (entry)
     {
-        node->m_Id._3 = 8;
-        node = Scene::MainQuadTree->GetNextNode(node);
+        if (!(entry->m_UserType & 0x8000000) && entry->m_Owner)
+            entry->m_Owner->m_Id._3 = 8;
+        entry = Scene::MainQuadTree->GetNextNode(entry);
     }
 }
 

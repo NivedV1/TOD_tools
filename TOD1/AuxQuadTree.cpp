@@ -251,6 +251,10 @@ AuxQuadTree::AuxQuadTree(Node* owner)
     _3 = true;
     field_30 = 0;
     field_18 = 0;
+    field_20 = nullptr;
+    field_24 = nullptr;
+    field_28 = nullptr;
+    field_2C = nullptr;
 }
 
 AuxQuadTree::~AuxQuadTree()
