@@ -833,7 +833,11 @@ public:
 		{
 			DataType* langEntryType = DataType::LoadScript("s_language");
 			DataType* langListType = DataType::LoadScript("list(s_language)");
-			const unsigned int entryDwords = langEntryType ? (unsigned int)langEntryType->Size : 5;
+			//  StructType's DataType::Size is TYPE_STRUCT_SIZE (1); the
+			//  builder's entry layout is 5 dwords from disassembly
+			//  (name, index, flagNode, textboxNode, code/textboxName).
+			(void)langEntryType;
+			const unsigned int entryDwords = 5;
 
 			auto listCount = [&]() -> int
 			{
@@ -1142,8 +1146,12 @@ public:
 	//  thread handler, unported - see blockers). Referenced as the state
 	//  handler installed by State_727930; defined as a documented stub so
 	//  the transition installs the exact pointer.
-	static void Handler_726E80(ScriptThread*)
+	static void Handler_726E80(ScriptThread* thread)
 	{
+		//  Park like the init_IntroCommon stubs (see there): a bare
+		//  return spins RunActiveThreadFunction's call loop.
+		thread->SetSleepFlags(true, false);
+		thread->SetSleepUntil(-1);
 	}
 
 	//  Thread handler @0x7273E0 (ids 0x452/0x453), ported from observed
