@@ -265,14 +265,69 @@ void BuiltinType::GenericCall(int* arg)
 #endif
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void BuiltinType::QuadTreeQuery(int* arg)
+//  Shared body of quadtreequery (@486950) and auxquadtreequery (@4865A0).
+//  Both natives build an empty list(entity), seed a box query on the scene quad
+//  tree (@488D30, which also stores the integer argument in QuadTreeInfo::field_20),
+//  walk the tree (@488880/@488360) and append every node whose quad tree bounds
+//  (or, when the truth argument is clear, world position) is within the radius.
+//  The ported QuadTree API currently only exposes the traversal pair; the box
+//  seeding and QuadTreeNode::Bounds are not ported, and Node::GetBounds is still
+//  a stub, so the traversal is unseeded and only the distance filter below is
+//  faithful to the original.
+static void QuadTreeQuery_Impl(QuadTree* tree, int* arg)
 {
+    std::vector<Node*>* entities = new std::vector<Node*>();
+
+    if (tree)
+    {
+        const float* params = reinterpret_cast<const float*>(arg + 1);
+        const Vector4f querypos(params[0], params[1], params[2], 0.f);
+        const float radius = params[3];
+        const bool useNodeBounds = arg[6] != 0;
+
+        Node* node = tree->GetFirstNode();
+        while (node)
+        {
+            Vector4f nodepos;
+            if (useNodeBounds)
+            {
+                //  Native tests the 2D distance to the quad tree node bounds and
+                //  compares it against (bounds.w + radius).
+                node->GetBounds(nodepos);
+
+                const float dx = nodepos.x - querypos.x;
+                const float dz = nodepos.z - querypos.z;
+                const float limit = nodepos.a + radius;
+                if (dx * dx + dz * dz <= limit * limit)
+                    entities->push_back(node);
+            }
+            else
+            {
+                //  Native reads the translation row of the node's world matrix.
+                node->GetWorldPos(nodepos);
+
+                const float dx = nodepos.x - querypos.x;
+                const float dy = nodepos.y - querypos.y;
+                const float dz = nodepos.z - querypos.z;
+                if (dx * dx + dy * dy + dz * dz <= radius * radius)
+                    entities->push_back(node);
+            }
+
+            node = tree->GetNextNode(node);
+        }
+    }
+
+    *arg = (int)entities;
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+void BuiltinType::QuadTreeQuery(int* arg)
+{
+    QuadTreeQuery_Impl(Scene::MainQuadTree, arg);
+}
+
 void BuiltinType::AuxQuadTreeQuery(int* arg)
 {
+    QuadTreeQuery_Impl(Scene::AuxQuadTree, arg);
 }
 
 void BuiltinType::SetSelectedSoundrenderer(int* arg)
