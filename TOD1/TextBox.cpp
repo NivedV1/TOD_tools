@@ -318,7 +318,10 @@ void TextBox::ParseFormatting(char* key, float* linescale, int* colorindex, eHor
     LogDump::LogA("Could not parse textslot key \"%s\" (char %d)\n", key, charIndex);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+// NOTE: Not recoverable from the reference binary. @8FD410 is a SecuROM
+// code-splice thunk (`jmp dword ptr [0x12AF4A8]`) into the DRM dispatcher;
+// the original code is only kept encrypted in .securom, so the dump holds
+// no body that could be reconstructed here.
 void TextBox::ParseFormattedText(const unsigned short* text, unsigned short* outText, const size_t maxLength) const
 {
 }
