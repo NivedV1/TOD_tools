@@ -5,6 +5,8 @@
 #include "TruthType.h"
 #include "NumberType.h"
 #include "VectorType.h"
+#include "StreamedSoundBuffers.h"
+#include "Random.h"
 
 EntityType* tSoundEmitter;
 
@@ -268,14 +270,316 @@ void SoundEmitter::DeallocCurrStream(int* args)
         m_SoundSlot->DeallocateStream_Impl();
 }
 
-#pragma message(TODO_IMPLEMENTATION)
-void SoundEmitter::PlaySlot_Impl(SoundSlot* soundslot, const int stopCommand)
+namespace
 {
+    //  @89C9AA: volume of a sound group. While a group fades in, its target volume
+    //  is interpolated between the previous volume modifier and the group volume.
+    float GetGroupVolumeModifier(const int group)
+    {
+        const float groupVolume = SoundSlot::GroupVolume[group];
+        if (groupVolume < 1.f)
+            return ((1.f - groupVolume) * SoundSlot::VolumeModifiersList[group]) + (SoundSlot::VolumeGroupsList[group] * groupVolume);
+
+        return SoundSlot::VolumeGroupsList[group];
+    }
+
+    //  SoundSlot properties needed by the stream configuration; gathered inside
+    //  SoundEmitter members because the SoundSlot fields are protected.
+    struct StreamedSoundSettings
+    {
+        unsigned char   Priority;
+        bool            Is3D;
+        bool            SoloMode;
+        bool            CutAtMaxRange;
+        bool            CenterChannelOnly;
+        bool            BackChannels;
+        int             Group;
+        int             LfeLevel;
+    };
+
+    //  Shared body of PlaySlot_Impl (@89BB00) and PlayEmitter_Impl (@89B5C0):
+    //  pushes the emitter settings into the streamed buffer instance and starts it.
+    void ConfigureStreamedSound(SoundEmitter* const emitter, const StreamedSoundSettings& settings,
+        StreamedSoundBuffer* const sndBuffer, const float minRange, const float maxRange,
+        const float rollOff, const float pitch, const float volume, const bool looped,
+        const float dopplerFactor)
+    {
+        sndBuffer->Get3DMode((unsigned char)settings.Is3D);
+
+        if (sndBuffer->field_A != settings.Priority)
+        {
+            sndBuffer->field_B = sndBuffer->field_A;
+            sndBuffer->field_A = settings.Priority;
+        }
+
+        //  Stream flags mirrored from the SoundSlot: solo, cut-at-max-range,
+        //  center-channel-only and back-channels.
+        sndBuffer->field_1C = (sndBuffer->field_1C & ~0x10000000) | (settings.SoloMode ? 0x10000000 : 0);
+        sndBuffer->field_1C = (sndBuffer->field_1C & ~0x04000000) | (settings.CutAtMaxRange ? 0x04000000 : 0);
+        sndBuffer->field_1C = (sndBuffer->field_1C & ~0x60000000)
+            | (settings.CenterChannelOnly ? 0x20000000 : 0)
+            | (settings.BackChannels ? 0x40000000 : 0);
+
+        sndBuffer->field_20 = emitter->m_Flags_1.LFEChannel ? (settings.LfeLevel * (1.f / 255.f)) : 0.f;
+
+        //  Bit 25 of the stream flags marks an already playing instance; in that
+        //  case only the instance parameters are refreshed, it is not restarted.
+        if (!(sndBuffer->field_1C & 0x02000000))
+            emitter->m_ActiveStreamSlot = sndBuffer->Play(0, looped, emitter->m_Flags.NextPlayAs2D);
+        else
+            emitter->m_ActiveStreamSlot = 0;
+
+        Vector4f position;
+        if (emitter->m_Flags.FollowCamera)
+        {
+            //  NOTE: @43CFD0 is the listener position accessor in this port
+            //  (exposed as StreamedSoundBuffers::GetMaxDistance).
+            Vector4f listenerPosition;
+            g_StreamedSoundBuffers->GetMaxDistance(listenerPosition);
+
+            position.x = emitter->m_FollowCamOffset.x + listenerPosition.x;
+            position.y = emitter->m_FollowCamOffset.y + listenerPosition.y;
+            position.z = emitter->m_FollowCamOffset.z + listenerPosition.z;
+            position.a = listenerPosition.a;
+        }
+        else
+        {
+            emitter->GetWorldPos(position);
+        }
+
+        sndBuffer->SetSoundPosition(emitter->m_ActiveStreamSlot, position);
+        sndBuffer->SetSoundProperties(emitter->m_ActiveStreamSlot, minRange, maxRange, rollOff);
+
+        const int group = settings.Group;
+        sndBuffer->SetVolume(emitter->m_ActiveStreamSlot,
+            g_StreamedSoundBuffers->GetDefaultVolumeForType(group) * GetGroupVolumeModifier(group) * volume);
+
+        sndBuffer->SetFrequency(emitter->m_ActiveStreamSlot, SoundSlot::TimePitchFactor * pitch);
+        sndBuffer->SetDopplerFactor(emitter->m_ActiveStreamSlot, dopplerFactor);
+
+        //  NOTE: the reference also clears the protected StreamedSoundBuffer::field_4C
+        //  here; that field is not exposed to SoundEmitter in this port.
+        if (sndBuffer->field_1C & 0x02000000)
+            emitter->m_ActiveStreamSlot = sndBuffer->Play(0, looped, 0);
+    }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
+void SoundEmitter::PlaySlot_Impl(SoundSlot* soundslot, const int stopCommand)
+{
+    m_Flags.NoUpdatePos = false;
+
+    if (!soundslot)
+    {
+        m_Flags.NextPlayAs2D = false;
+        return;
+    }
+
+    if (m_SoundSlot)
+    {
+        Stop_Impl();
+        //  NOTE: the reference also calls the helper @89B160 here; its body is not
+        //  available in the reference dumps.
+    }
+
+    if (m_SoundSlot)
+        m_SoundSlot->RemoveSoundEmitter(this);
+
+    m_SoundSlot = soundslot;
+    soundslot->AddSoundEmitter(this);
+
+    StoreProperty(0xa, &m_StopCommand, tINTEGER);
+    m_StopCommand = stopCommand;
+
+    //  Keep the sound resource alive for the duration of the call.
+    AssetLoader soundResource;
+    soundResource = m_SoundSlot->m_SoundResource;
+
+    StreamedSoundBuffer* sndBuffer = soundResource
+        ? (StreamedSoundBuffer*)soundResource.GetAsset<StreamedSoundInfoAsset>()->m_StreamBuffer
+        : m_SoundSlot->m_StreamBuffer;
+
+    if (!soundResource && !m_SoundSlot->m_StreamBuffer)
+    {
+        if (m_StopCommand >= 0)
+        {
+            StoreProperty(0xa, &m_StopCommand, tINTEGER);
+            LogDump::LogA("SoundEmitter: nothing to play, sending stop-command %d.\n", m_StopCommand);
+
+            const int command = m_StopCommand;
+            m_StopCommand = -1;
+
+            Node* const target = (m_Parent && m_Flags.SendMessageToParent) ? m_Parent : this;
+            target->TriggerGlobalScript(command, nullptr);
+        }
+
+        m_Flags.NextPlayAs2D = false;
+        return;
+    }
+
+    if (sndBuffer && !sndBuffer->IsCreated())
+    {
+        LogDump::LogA("SoundEmitter: sound '%s' has no created stream buffer.\n", m_SoundSlot->GetStreamingSound());
+        m_Flags.NextPlayAs2D = false;
+        return;
+    }
+
+    if (!sndBuffer)
+    {
+        m_Flags.NextPlayAs2D = false;
+        return;
+    }
+
+    float pitch = m_SoundSlot->m_Pitch * (1.f / 10000.f);
+    float volume = m_SoundSlot->m_Volume * (1.f / 10000.f);
+
+    if ((float)m_SoundSlot->m_RandomPitchLength * (1.f / 10000.f) <= 0.f)
+        m_SoundSlot->m_RandomPitchLength = 0;
+    if ((float)m_SoundSlot->m_RandomVolumeLength * (1.f / 10000.f) <= 0.f)
+        m_SoundSlot->m_RandomVolumeLength = 0;
+
+    //  NOTE: the lower bounds are the constants @9B3984 (0.001) and @9B342C
+    //  (0.01); the pitch upper bound (@9B3BA4) is not recoverable from the dumps.
+    if (m_SoundSlot->m_Flags.RandomPitchMode)
+    {
+        pitch += Random::Float() * (m_SoundSlot->m_RandomPitchLength * (1.f / 10000.f));
+        pitch = clamp<float>(pitch, 0.001f, 2.f);
+    }
+
+    if (m_SoundSlot->m_Flags.RandomVolumeMode)
+    {
+        volume += Random::Float() * (m_SoundSlot->m_RandomVolumeLength * (1.f / 10000.f));
+        volume = clamp<float>(volume, 0.01f, 2.f);
+    }
+
+    const float doppler = m_SoundSlot->m_Flags.DopplerEffectOn ? (m_SoundSlot->m_DopplerFactor * (1.f / 255.f)) : 0.f;
+
+    StreamedSoundSettings settings;
+    settings.Priority = (unsigned char)m_SoundSlot->m_Flags.Priority;
+    settings.Is3D = m_SoundSlot->m_Flags.Is3D;
+    settings.SoloMode = m_SoundSlot->m_Flags.SoloMode;
+    settings.CutAtMaxRange = m_SoundSlot->m_Flags.CutAtMaxRange;
+    settings.CenterChannelOnly = m_SoundSlot->m_Flags.CenterChannelOnly;
+    settings.BackChannels = m_SoundSlot->m_Flags.BackChannels;
+    settings.Group = m_SoundSlot->m_Flags.Group;
+    settings.LfeLevel = (unsigned char)m_SoundSlot->m_LfeLevel;
+
+    ConfigureStreamedSound(this, settings, sndBuffer,
+        m_SoundSlot->m_MinRange, m_SoundSlot->m_MaxRange, m_SoundSlot->m_RollOff,
+        pitch, volume, m_SoundSlot->m_Flags.Looped, doppler);
+
+    m_Flags._26 = true;
+    m_Flags.NextPlayAs2D = false;
+}
+
 void SoundEmitter::PlayEmitter_Impl(SoundSlot* soundslot, const int stopCommand)
 {
+    m_Flags.NoUpdatePos = false;
+
+    if (!soundslot)
+    {
+        m_Flags.NextPlayAs2D = false;
+        return;
+    }
+
+    if (!g_StreamedSoundBuffers)
+    {
+        m_Flags.NextPlayAs2D = false;
+        return;
+    }
+
+    float pitch = m_Pitch * (1.f / 10000.f);
+    float volume = m_Flags_1.Volume * (1.f / 10000.f);
+    const float rollOff = m_Flags.RollOff * (1.f / 10000.f);
+
+    if (m_SoundSlot)
+    {
+        Stop_Impl();
+        //  NOTE: the reference also calls the helper @89B160 here; its body is not
+        //  available in the reference dumps.
+    }
+
+    if (m_SoundSlot)
+        m_SoundSlot->RemoveSoundEmitter(this);
+
+    m_SoundSlot = soundslot;
+    soundslot->AddSoundEmitter(this);
+
+    StoreProperty(0xa, &m_StopCommand, tINTEGER);
+    m_StopCommand = stopCommand;
+
+    //  Keep the sound resource alive for the duration of the call.
+    AssetLoader soundResource;
+    soundResource = m_SoundSlot->m_SoundResource;
+
+    StreamedSoundBuffer* sndBuffer = soundResource
+        ? (StreamedSoundBuffer*)soundResource.GetAsset<StreamedSoundInfoAsset>()->m_StreamBuffer
+        : m_SoundSlot->m_StreamBuffer;
+
+    if (!soundResource && !m_SoundSlot->m_StreamBuffer)
+    {
+        if (m_StopCommand >= 0)
+        {
+            StoreProperty(0xa, &m_StopCommand, tINTEGER);
+            LogDump::LogA("SoundEmitter: nothing to play, sending stop-command %d.\n", m_StopCommand);
+
+            const int command = m_StopCommand;
+            m_StopCommand = -1;
+
+            Node* const target = (m_Parent && m_Flags.SendMessageToParent) ? m_Parent : this;
+            target->TriggerGlobalScript(command, nullptr);
+        }
+
+        m_Flags.NextPlayAs2D = false;
+        return;
+    }
+
+    if (sndBuffer && !sndBuffer->IsCreated())
+    {
+        LogDump::LogA("SoundEmitter: sound '%s' has no created stream buffer.\n", m_SoundSlot->GetStreamingSound());
+        m_Flags.NextPlayAs2D = false;
+        return;
+    }
+
+    if (!sndBuffer)
+    {
+        m_Flags.NextPlayAs2D = false;
+        return;
+    }
+
+    //  field_90/field_92 keep the current random pitch/volume factors in the same
+    //  1/10000 units the constructor initializes them with.
+    if (m_Flags.RandomPitchMode)
+    {
+        pitch += Random::Float() * (m_RandomPitchLength * (1.f / 10000.f));
+        pitch = clamp<float>(pitch, 0.001f, 2.f);
+        field_90 = (short)(pitch * 10000.f);
+    }
+
+    if (m_Flags.RandomVolumeMode)
+    {
+        volume += Random::Float() * (m_RandomVolumeLength * (1.f / 10000.f));
+        volume = clamp<float>(volume, 0.01f, 2.f);
+        field_92 = (short)(volume * 10000.f);
+    }
+
+    const float doppler = m_Flags.DopplerEffect ? m_DopplerFactor : 0.f;
+
+    StreamedSoundSettings settings;
+    settings.Priority = (unsigned char)m_SoundSlot->m_Flags.Priority;
+    settings.Is3D = m_SoundSlot->m_Flags.Is3D;
+    settings.SoloMode = m_SoundSlot->m_Flags.SoloMode;
+    settings.CutAtMaxRange = m_SoundSlot->m_Flags.CutAtMaxRange;
+    settings.CenterChannelOnly = m_SoundSlot->m_Flags.CenterChannelOnly;
+    settings.BackChannels = m_SoundSlot->m_Flags.BackChannels;
+    settings.Group = m_SoundSlot->m_Flags.Group;
+    settings.LfeLevel = (unsigned char)m_SoundSlot->m_LfeLevel;
+
+    ConfigureStreamedSound(this, settings, sndBuffer,
+        m_MinRange, m_MaxRange, rollOff,
+        pitch, volume, m_Flags.Looped, doppler);
+
+    m_Flags._26 = false;
+    m_Flags.NextPlayAs2D = false;
 }
 
 void SoundEmitter::Pause_Impl()
