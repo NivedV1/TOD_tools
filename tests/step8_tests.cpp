@@ -10,6 +10,7 @@
 #include "MemoryCard.h"
 #include "QuaternionType.h"
 #include "ScriptDatabase.h"
+#include "ScriptThread.h"
 #include "VectorType.h"
 #include "ZipArch.h"
 #include "StackBasedSubAllocator.h"
@@ -509,6 +510,29 @@ int main()
               "re-register after clear: fresh registration, same size");
         //  `first` was deleted by ClearScriptLists; `second` leaks here on
         //  purpose (process exits immediately after).
+    }
+
+    //  CalculateSize method grouping (@48AA60, observed): each run of
+    //  consecutive same-id methods stores its length in the head entry's
+    //  m_PropertyBlockId. Runs last (leaks its probe): the implicit
+    //  Scriptbaked destructor does not unregister from ScriptsList.
+    {
+        struct MethodProbe : Scriptbaked
+        {
+            MethodProbe() : Scriptbaked("step8_methods", "Node", false, false) {}
+            using Scriptbaked::m_MethodsList;
+        };
+
+        auto* probe = new MethodProbe;
+        auto stateHandler = [](ScriptThread*, void*) {};
+        probe->AddMethod(0x285, &DummyFunction, stateHandler);
+        probe->AddMethod(0x285, &DummyFunction, stateHandler);
+        probe->AddMethod(0x451, &DummyFunction, stateHandler);
+        probe->CalculateSize();
+        check(probe->m_MethodsList.size() == 3 &&
+                  probe->m_MethodsList[0].m_PropertyBlockId == 2 &&
+                  probe->m_MethodsList[2].m_PropertyBlockId == 1,
+              "CalculateSize groups consecutive method ids (@48AA60)");
     }
 
     std::printf("step8_tests: %d failure(s)\n", failures);

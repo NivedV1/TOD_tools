@@ -2568,19 +2568,17 @@ void Scriptbaked::CalculateSize()
 
     AssignScriptToEntity(m_BaseEntity);
 
-    if (m_MethodsList.size() > 0)
+    //  Native @48AA60 (observed): for each run of consecutive methods with
+    //  the same id, store the run length in the head entry's
+    //  m_PropertyBlockId. The previous loop wrote the count into the NEXT
+    //  group head and read m_MethodsList[size] out of bounds.
+    for (size_t i = 0; i < m_MethodsList.size();)
     {
-        for (unsigned int i = 0; i < m_MethodsList.size(); ++i)
-        {
-            unsigned int j = 1;
-            if (i < m_MethodsList.size())
-            {
-                for (; i < m_MethodsList.size(); ++i, ++j)
-                    if (m_MethodsList[i + 1].m_Id != m_MethodsList[i].m_Id)
-                        break;
-            }
-            m_MethodsList[i + 1].m_PropertyBlockId = j;
-        }
+        size_t j = i + 1;
+        while (j < m_MethodsList.size() && m_MethodsList[j].m_Id == m_MethodsList[i].m_Id)
+            ++j;
+        m_MethodsList[i].m_PropertyBlockId = (short)(j - i);
+        i = j;
     }
 }
 
