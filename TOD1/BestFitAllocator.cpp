@@ -211,12 +211,100 @@ void BestFitAllocator::_478F70(uint32_t* ptr)
     _478910(blockIndex);
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void BestFitAllocator::_478910(const uint32_t blockIndex)
 {
-    const uint32_t blockSize = field_24[blockIndex].field_8;
-    if (blockSize < 8)
+    //  Rebalance the free-list buckets after bucket `blockIndex` gained a block
+    //  (native FUN_00478910).  When the bucket holds at least 8 blocks and one of
+    //  its neighbours is at most half as full, one block is moved from this bucket
+    //  into the emptier neighbour; field_4 (the size bound searched by
+    //  FindSuitableBlock) is refreshed from the moved block.
+    BlockInfo& bucket = field_24[blockIndex];
+
+    if ((int32_t)bucket.field_8 < 8)
         return;
+
+    //  Neighbour block counts.  The ends of the bucket array behave as if they
+    //  held an infinite number of blocks (native loads 0x7FFFFFFF for them).
+    const int32_t prevCount = (blockIndex == 0) ? 0x7FFFFFFF : (int32_t)field_24[blockIndex - 1].field_8;
+    const int32_t nextCount = (blockIndex == 19) ? 0x7FFFFFFF : (int32_t)field_24[blockIndex + 1].field_8;
+    const int32_t smallerCount = (prevCount < nextCount) ? prevCount : nextCount;
+
+    if (smallerCount > (int32_t)bucket.field_8 / 2)
+        return;
+
+    if (prevCount < nextCount)
+    {
+        //  The previous bucket is emptier: move this bucket's head block to the
+        //  tail of the previous bucket's list.
+        //  NOTE: prevCount is 0x7FFFFFFF for blockIndex == 0, so this branch can
+        //  never be reached with blockIndex == 0.
+        BlockInfo& prevBucket = field_24[blockIndex - 1];
+        uint32_t* block = bucket.DataPtr;
+
+        bucket.DataPtr = (uint32_t*)block[2];
+        bucket.DataPtr[3] = 0;
+        --bucket.field_8;
+
+        uint32_t* nextPhys = (uint32_t*)block[0];
+        if (block[0] <= (uint32_t)block)
+            nextPhys = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+        prevBucket.field_4 = (uint32_t)((uint8_t*)nextPhys - (uint8_t*)block) - 8;
+
+        ++prevBucket.field_8;
+
+        uint32_t* sub = prevBucket.DataPtr;
+        if (!sub)
+        {
+            prevBucket.DataPtr = block;
+            block[2] = 0;
+            block[3] = 0;
+            return;
+        }
+
+        while (sub[2])
+            sub = (uint32_t*)sub[2];
+
+        sub[2] = (uint32_t)block;
+        block[2] = 0;
+        block[3] = (uint32_t)sub;
+        return;
+    }
+
+    //  The next bucket is emptier (or equally full): move this bucket's tail block
+    //  to the head of the next bucket's list.
+    uint32_t* block = bucket.DataPtr;
+    while (block[2])
+        block = (uint32_t*)block[2];
+
+    uint32_t* nextPhys = (uint32_t*)block[0];
+    if (block[0] <= (uint32_t)block)
+        nextPhys = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+
+    //  NOTE: unlike every other block-size computation in this file, the native code
+    //  subtracts 12 here (not 8) and clamps the result to at least 24 (0x18).
+    uint32_t blockSize = (uint32_t)((uint8_t*)nextPhys - (uint8_t*)block) - 12;
+    if (blockSize <= 0x18)
+        blockSize = 0x18;
+    bucket.field_4 = blockSize;
+
+    ((uint32_t*)block[3])[2] = 0;
+    --bucket.field_8;
+
+    //  NOTE: for blockIndex == 19 the native code indexes one bucket past the end of
+    //  field_24 (aliasing the DataPtr member).  That requires
+    //  field_24[18].field_8 == 0x7FFFFFFF, which cannot happen, so skip the move
+    //  instead of corrupting DataPtr.
+    if (blockIndex < 19)
+    {
+        BlockInfo& nextBucket = field_24[blockIndex + 1];
+
+        ++nextBucket.field_8;
+        block[2] = (uint32_t)nextBucket.DataPtr;
+        block[3] = 0;
+        if (nextBucket.DataPtr)
+            nextBucket.DataPtr[3] = (uint32_t)block;
+        nextBucket.DataPtr = block;
+    }
 }
 
 void BestFitAllocator::_4790C0(uint32_t* ptr, uint32_t* ptr1)
@@ -285,8 +373,12 @@ BestFitAllocator::BestFitAllocator()
 {
     MESSAGE_CLASS_CREATED(BestFitAllocator);
 
+    //  Native FUN_00478740 (observed): 20 buckets ascending from 32, each
+    //  threshold grown by 1.5x. The decompiled loop here ran i=20..1, writing
+    //  field_24[20] out of bounds, leaving field_24[0] uninitialised and the
+    //  thresholds descending (FindSuitableBlock @479780 assumes ascending).
     uint32_t k = 32;
-    for (uint32_t i = 20; i; i--)
+    for (uint32_t i = 0; i < 20; i++)
     {
         field_24[i].DataPtr = nullptr;
         field_24[i].field_4 = k;
@@ -329,45 +421,38 @@ void* BestFitAllocator::AllocateAligned(size_t size, size_t alignment, const cha
         return nullptr;
     }
 
-    BlockInfo* block = &field_24[suitableBlockIndex];
-    uint32_t* dataPtr;
-    void* newDataPtr;
-
-    while (true)
+    //  Walk free-list buckets from the suitable bucket upward, trying each
+    //  block until PlacementNewAligned succeeds. The decompiled body in this
+    //  tree rotated that loop by one step: it called PlacementNewAligned on a
+    //  null dataPtr after skipping an empty bucket and then dereferenced
+    //  dataPtr[2], crashing on the first allocation whenever the suitable
+    //  bucket was empty (the initial arena block lives in bucket 19). This is
+    //  a derived reconstruction of the @478820 loop from its skeleton and from
+    //  PlacementNewAligned's contract; @478820 itself has no procedure in the
+    //  unpacked EXE inventory (REA ev_aa862185...), so this is not observed.
+    //  The size guard is likewise derived: PlacementNewAligned splits and
+    //  marks a block used without checking that it holds sizeAligned bytes.
+    for (uint32_t index = suitableBlockIndex; index < 20; ++index)
     {
-        dataPtr = block->DataPtr;
-        if (block->DataPtr)
-            break;
-
-        suitableBlockIndex++;
-        block++;
-
-        if (suitableBlockIndex >= 20)
+        for (uint32_t* dataPtr = field_24[index].DataPtr; dataPtr; dataPtr = (uint32_t*)dataPtr[2])
         {
-            stub9();
-            return nullptr;
-        }
+            uint32_t* nextPhys = (uint32_t*)dataPtr[0];
+            if (dataPtr[0] <= (uint32_t)dataPtr)
+                nextPhys = (uint32_t*)((uint8_t*)AllocatedSpacePtr + AllocatedSpaceSize);
+            if ((uint32_t)((uint8_t*)nextPhys - (uint8_t*)dataPtr) - 8 < sizeAligned)
+                continue;
 
-        newDataPtr = (void*)PlacementNewAligned(dataPtr, sizeAligned, fileName, fileLineNumber, alignment);
-        if (newDataPtr)
-            break;
-
-        dataPtr = (uint32_t*)dataPtr[2];
-        if (!dataPtr)
-        {
-            suitableBlockIndex++;
-            block++;
-
-            if (suitableBlockIndex >= 20)
+            void* newDataPtr = (void*)PlacementNewAligned(dataPtr, sizeAligned, fileName, fileLineNumber, alignment);
+            if (newDataPtr)
             {
                 stub9();
-                return nullptr;
+                return newDataPtr;
             }
         }
     }
 
     stub9();
-    return newDataPtr;
+    return nullptr;
 }
 
 void BestFitAllocator::Free(void* ptr)
