@@ -819,6 +819,12 @@ bool KapowEngineClass::OpenScene(const char* scene)
 #pragma message(TODO_IMPLEMENTATION)
 void KapowEngineClass::CreateProbes()
 {
+    //  @93D360 registers five Probe wrappers through the IProbe factories at
+    //  0x93F4B0, 0x93F510, 0x93F5A0, 0x93F610 and 0x93F650, storing them in
+    //  0xA3DE04/08, 0xA3DFB0 and 0xA3DE10/14. The factory bodies lie outside the
+    //  dumped range and construct five distinct IProbe subclasses that are not
+    //  present in the port (Probes.h only provides the IProbe base), so the
+    //  registration cannot be reproduced here without inventing those classes.
 }
 
 void KapowEngineClass::ReloadScripts()
