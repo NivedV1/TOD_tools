@@ -87,6 +87,24 @@ Node* QuadTree::GetFirstNode() const
 
 Node* QuadTree::GetNextNode(const Node* node) const
 {
+    //  STUB (nullptr) - algorithm recovered from REA @488360 (observed):
+    //  walks the packed entry-word buffer in QuadTreeInfo (field_4 cursor,
+    //  field_8 source, refilled in 64-dword chunks when the cursor nears
+    //  the buffer base), following per-entry bucket chains at native
+    //  Node offsets +0x20+bucket*4 (bucket = low 2 bits of the packed
+    //  word, kept in field_34), skipping entries whose stamp at native
+    //  +0x18 equals the current traversal stamp (field_28, bumped by
+    //  GetFirstNode) or whose flags at native +0x1C do not intersect the
+    //  filter mask field_20 (-1 = accept all); stamps visited entries
+    //  and returns the node; ends when field_2C reaches field_30.
+    //  NOT ported yet: the native entry layout (+0x18 stamp, +0x1C flags,
+    //  +0x20 bucket links) does not match this repo's Node layout
+    //  (native +0x18 overlaps repo m_Parameters), and the query builders
+    //  that fill the entry buffer (@8C67A0 etc., see CollisionProbe.cpp)
+    //  are themselves unported. Porting the byte offsets as-is would
+    //  corrupt repo Node objects; reconcile the traversal entry layout
+    //  first (see CollisionProbe TODOs).
+    (void)node;
     return nullptr;
 }
 
