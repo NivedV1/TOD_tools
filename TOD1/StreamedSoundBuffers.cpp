@@ -495,10 +495,40 @@ void StreamedSoundBuffers::SetListener3DPos(const Vector4f& pos)
     }
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void StreamedSoundBuffers::SetListener3DOrientation(const Orientation& orient)
 {
-    // TODO: hell no, too many calculations here. Will do later...
+    //  @43D6F0: derives the listener's front (0,0,1) and top (0,1,0) vectors from
+    //  the orientation quaternion. NOTE: the engine stores the quaternion in
+    //  memory order (x, y, z, w), while this port's Orientation fields are named
+    //  (w, x, y, z); the values are consumed in memory order below so the maths
+    //  matches the original (orient.w is q0 ... orient.z is q3).
+    const float q0 = orient.w;
+    const float q1 = orient.x;
+    const float q2 = orient.y;
+    const float q3 = orient.z;
+
+    const float invLen = 1.0f / sqrtf((q0 * q0) + (q1 * q1) + (q2 * q2) + (q3 * q3));
+
+    const float frontX = 2.0f * invLen * ((q0 * q2) - (q1 * q3));
+    const float frontY = 2.0f * invLen * ((q1 * q2) + (q0 * q3));
+    const float frontZ = invLen * ((q2 * q2) + (q3 * q3) - (q0 * q0) - (q1 * q1));
+    const float topX = 2.0f * invLen * ((q0 * q1) + (q2 * q3));
+    const float topY = invLen * ((q1 * q1) + (q3 * q3) - (q0 * q0) - (q2 * q2));
+    const float topZ = 2.0f * invLen * ((q1 * q2) - (q0 * q3));
+
+    if (m_SoundSystem == SOUND_SYSTEM_DIESELPOWER)
+    {
+        m_DieselPower_1->stub2(frontX, frontY, frontZ, topX, topY, topZ);
+        m_DieselPower_1->stub11();
+    }
+    else
+    {
+        //  NOTE: the Linux DirectSound shim has no listener orientation setter,
+        //  so the cone-orientation setter is the closest available call.
+        const HRESULT result = m_DirectSound3DBuffer->SetConeOrientation(frontX, frontY, frontZ, 1);
+        if (FAILED(result))
+            LogDump::LogA("Failed to set 3D listener orientation (%d)\n", result);
+    }
 }
 
 void StreamedSoundBuffers::GetListener3DOrientation(Orientation& outOrient)
@@ -510,10 +540,63 @@ void StreamedSoundBuffers::GetListener3DOrientation(Orientation& outOrient)
             LogDump::LogA("Failed to get 3D listener orientation\n");
 }
 
-#pragma message(TODO_IMPLEMENTATION)
 void StreamedSoundBuffers::UpdateSoundBuffers()
 {
-    // TODO: SoundBuffer class is not fully researched yet, so no implementation for now...
+    //  @43E640: per-frame streamed sound update. The reference retires finished
+    //  channels (@441250), advances the streamed buffers (@4443D0) and commits
+    //  the backend's deferred 3D settings. Those two helpers belong to the
+    //  not-yet-reconstructed streaming internals (see StreamedSoundBuffer.cpp),
+    //  so only the parts expressible with the current port API are reproduced.
+    m_GlobalPauseCalled = false;
+
+    if (m_CurrentlyPlaying >= m_MaxConcurrentSounds)
+    {
+        std::vector<int>* soundLists[] =
+        {
+            m_SoundList_1_Ptr, m_SoundList_2_Ptr, m_SoundList_3_Ptr, m_SoundList_4_Ptr,
+            m_SoundList_5_Ptr, m_SoundList_6_Ptr, m_SoundList_7_Ptr, m_SoundList_8_Ptr
+        };
+
+        //  NOTE: the original stops iterating as soon as m_CurrentlyPlaying
+        //  drops below the maximum; that decrement happens in @441250.
+        bool logged = false;
+        for (unsigned int listIndex = 0; listIndex < 8; ++listIndex)
+        {
+            std::vector<int>& soundList = *soundLists[listIndex];
+            for (unsigned int soundIndex = 0; soundIndex < soundList.size(); ++soundIndex)
+            {
+                if (!logged)
+                {
+                    LogDump::LogA("Max. (%d) concurrent static sounds exceeded - Stopping instances on SoundBuffer %d <Curr.num.playing: %d>\n",
+                        m_MaxConcurrentSounds, soundList[soundIndex], m_CurrentlyPlaying);
+                    logged = true;
+                }
+
+                StreamedSoundBuffer* sound = (StreamedSoundBuffer*)soundList[soundIndex];
+                sound->_440850(0);
+            }
+        }
+    }
+
+    if (m_StreamDataBufferList.size() > 7)
+        LogDump::LogA("XBOX WARNING: More than %d StreamedSoundBuffers are allocated (actual number: %d)!\n",
+            7, (int)m_StreamDataBufferList.size());
+
+    const uint32_t muteBit = (uint32_t)m_Muted << 27;
+    for (unsigned int ind = 0; ind < m_StreamDataBufferList.size(); ++ind)
+    {
+        StreamedSoundBuffer* sound = m_StreamDataBufferList[ind];
+        sound->field_1C ^= (muteBit ^ sound->field_1C) & 0x08000000;
+
+        if (!m_Sound)
+            sound->SetVolume(0, 0.0001f);
+    }
+
+    if (m_SoundSystem == SOUND_SYSTEM_DIESELPOWER)
+        m_DieselPower->stub33();
+    //  NOTE: otherwise the original commits the listener's deferred settings
+    //  (IDirectSound3DListener::CommitDeferredSettings), which the Linux
+    //  DirectSound shim does not expose.
 }
 
 int StreamedSoundBuffers::GetPlayingSoundsNumber()
