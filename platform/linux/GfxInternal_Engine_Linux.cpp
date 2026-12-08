@@ -653,7 +653,39 @@ namespace
                 cursor.Skip(2);
                 break;
             case RenderList::CMD_SETRENDERTARGET:
-                cursor.Skip(1);
+                {
+                    const Texture* texture =
+                        reinterpret_cast<const Texture*>(static_cast<intptr_t>(cursor.Int()));
+                    if (g_GfxInternal_OGL)
+                    {
+                        if (texture)
+                        {
+                            unsigned int width = texture->m_SurfaceSize.x;
+                            unsigned int height = texture->m_SurfaceSize.y;
+                            if (!width)
+                                width = texture->m_Resolution.x;
+                            if (!height)
+                                height = texture->m_Resolution.y;
+                            //  Key by the engine Texture object itself: its
+                            //  m_Texture (Texture_OGL*) may not exist yet.
+                            g_GfxInternal_OGL->SetRenderTarget(const_cast<Texture*>(texture), width, height);
+                        }
+                        else
+                        {
+                            g_GfxInternal_OGL->SetRenderTarget(
+                                nullptr, g_GfxInternal_OGL->m_ViewportResolution.x,
+                                g_GfxInternal_OGL->m_ViewportResolution.y);
+                        }
+                    }
+                }
+                break;
+            case RenderList::CMD_PUSH_RENDERTARGET:
+                if (g_GfxInternal_OGL)
+                    g_GfxInternal_OGL->PushRenderTarget();
+                break;
+            case RenderList::CMD_POP_RENDERTARGET:
+                if (g_GfxInternal_OGL)
+                    g_GfxInternal_OGL->PopRenderTarget();
                 break;
             case RenderList::CMD_ENABLEALPHACHANNEL:
                 g_GfxInternal_OGL->EnableAlphaChannel(cursor.Bool());

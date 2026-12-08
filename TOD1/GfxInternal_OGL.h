@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Types.h"
+#include <vector>
 
 #ifdef PLATFORM_LINUX
 #include <SDL2/SDL.h>
@@ -10,6 +11,8 @@
 // the full GfxInternal interface will be mapped onto it in later steps.
 // Engine headers can leave four-byte packing active. Keep the backend's
 // layout and DirectXMath member alignment independent of include order.
+class Texture_OGL;
+
 #pragma pack(push)
 #pragma pack()
 class GfxInternal_OGL
@@ -82,6 +85,14 @@ public:
     void DrawSaturation(float saturation);
     void DrawVignette(void* textureObject, const Vector3f& color,
                       float intensity, float shape, float size);
+    // Render targets (Dx9 SetRenderTarget): lazily created FBO + depth
+    // renderbuffer per engine texture object, bound as the current
+    // framebuffer with its own viewport. nullptr restores the default
+    // framebuffer. Push/Pop save and restore the active target.
+    void SetRenderTarget(void* textureKey, unsigned int width, unsigned int height);
+    void PushRenderTarget();
+    void PopRenderTarget();
+
     // Text rendering, ported from GfxInternal_Dx9 (@44EFA0 BeginText,
     // @44F050 RenderText, @44F310 RenderText2, EndText). The Dx9 backend
     // batches glyphs into a vertex buffer flushed by EndText; the OGL
@@ -152,6 +163,24 @@ private:
     void*         m_TextTextureObject = nullptr;
     ColorRGB      m_ActiveTextColor{1.f, 1.f, 1.f, 1.f};
     void*         m_ShadowTextureObject = nullptr;
+    struct RenderTargetEntry
+    {
+        void*        m_Key = nullptr;
+        Texture_OGL* m_TextureObject = nullptr;
+        unsigned int m_Framebuffer = 0;
+        unsigned int m_DepthRenderbuffer = 0;
+        unsigned int m_Width = 0;
+        unsigned int m_Height = 0;
+    };
+    struct RenderTargetSaved
+    {
+        void*        m_Key = nullptr;
+        unsigned int m_Width = 0;
+        unsigned int m_Height = 0;
+    };
+    std::vector<RenderTargetEntry> m_RenderTargets;
+    std::vector<RenderTargetSaved> m_RenderTargetStack;
+    void*                          m_CurrentRenderTarget = nullptr;
 
     void ApplyModelView();
 };
