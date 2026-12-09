@@ -237,7 +237,9 @@ public:
 
 			if (parameters[0x10 / sizeof(uint32_t)] != 0)
 			{
-				node->TriggerGlobalScript(0xDF, nullptr);
+				//  Native @722D3E: receiver is params[0x10] (the sound
+				//  node), not this handler's node.
+				((Node*)(uintptr_t)parameters[0x10 / sizeof(uint32_t)])->TriggerGlobalScript(0xDF, nullptr);
 				const int rC = popWait(0xC);
 				if (rC == -1) { popDefault(); return; }
 				if (rC == 1) return;
@@ -252,7 +254,10 @@ public:
 			if (rC == 1) return;
 		}
 	Trigger285:
-			node->TriggerGlobalScript(0x285, nullptr);
+			//  Native @722D6B: receiver is params[0x0C] (the stored
+			//  IntroMain node), not this handler's node.
+			if (Node* introMainNode = (Node*)(uintptr_t)parameters[0x0C / sizeof(uint32_t)])
+				introMainNode->TriggerGlobalScript(0x285, nullptr);
 			//  fallthrough to case D
 			[[fallthrough]];
 
