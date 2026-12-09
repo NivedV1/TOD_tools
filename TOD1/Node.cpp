@@ -2488,7 +2488,22 @@ const char* Node::GetFragment() const
         return m_Fragment->m_Name;
 
     if (m_Fragment->m_FragmentRes)
-        return m_Fragment->m_FragmentRes.GetAsset<FragmentAsset>()->GetName();
+    {
+        FragmentAsset* fragmentAsset = m_Fragment->m_FragmentRes.GetAsset<FragmentAsset>();
+
+        //  The asset may already have been destroyed by an earlier
+        //  teardown pass (Reset's dangling sweep frees it while the
+        //  Scene's holder still points at it; ~Asset nulls its
+        //  registry slot). Treat unregistered assets as absent
+        //  instead of dereferencing freed memory (trace57 crash in
+        //  Scene::Destroy -> GetFragment -> GetName).
+        if (fragmentAsset && fragmentAsset->m_GlobalResourceId >= 0 &&
+            static_cast<size_t>(fragmentAsset->m_GlobalResourceId) < g_AssetManager->m_ResourcesInstancesList.size() &&
+            g_AssetManager->m_ResourcesInstancesList[fragmentAsset->m_GlobalResourceId] == fragmentAsset)
+            return fragmentAsset->GetName();
+
+        return nullptr;
+    }
 
     return nullptr;
 }
