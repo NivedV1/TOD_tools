@@ -659,6 +659,75 @@ int main()
         Scene::MainQuadTreeNodes = nullptr;
     }
 
+    //  QuadTree insert chain (@8A6B20 checked insert -> @8A6A30
+    //  quantize -> @8A67F0 recursive descent -> leaf bucket link,
+    //  observed via REA pseudocode): descending a depth-2 tree for a
+    //  small bounds box allocates quadrant children and links the
+    //  entry at the leaf; reinserting contained bounds is a no-op;
+    //  the seeded collector then finds the entry.
+    {
+        struct QuadTreeInfoProbe3 : QuadTreeInfo
+        {
+            using QuadTreeInfo::field_0;
+            using QuadTreeInfo::field_4;
+            using QuadTreeInfo::field_8;
+            using QuadTreeInfo::field_20;
+            using QuadTreeInfo::field_30;
+        };
+
+        QuadTreeInfoProbe3 info;
+        QuadTreeInfo::Instance = &info;
+
+        Scene::AllocateMainQuadTreeNodes(64, RENDERLIST);
+        Scene::QuadTreeNode* cells = Scene::MainQuadTreeNodes;
+
+        alignas(AuxQuadTree) static uint8_t insertEntryStorage[sizeof(AuxQuadTree)] = {};
+        AuxQuadTree* entry = (AuxQuadTree*)insertEntryStorage;
+        entry->field_10[0] = entry->field_10[1] = entry->field_10[2] = entry->field_10[3] = -1;
+
+        alignas(QuadTree) static uint8_t insertTreeStorage[sizeof(QuadTree)] = {};
+        QuadTree* tree = (QuadTree*)insertTreeStorage;
+        char* treeBytes = (char*)tree;
+        *(int16_t*)(treeBytes + 0) = 0;      // field_0 root index
+        *(int32_t*)(treeBytes + 4) = 2048;   // LeafsTotal
+        *(int32_t*)(treeBytes + 8) = 32;     // field_8 cell world size
+        *(int32_t*)(treeBytes + 12) = 4;     // field_C shift
+        *(int32_t*)(treeBytes + 16) = 2;     // field_10 depth
+
+        //  Consume pool index 0 as the root (mirrors QuadTree ctor),
+        //  then initialize the root cell like the ctor does.
+        tree->_89A3E0();
+        for (int i = 0; i < 4; ++i)
+        {
+            cells[0].field_0[i] = -1;
+            cells[0].field_8[i] = 0;
+        }
+        cells[0].field_18 = -1;
+        cells[0].field_1A = 0;
+        cells[0].field_1B = 0;
+
+        static uint8_t insertScratch[256] = {};
+        static uint8_t insertBigBuffer[4096] = {};
+        info.field_4 = insertScratch;
+        info.field_8 = insertBigBuffer;
+
+        tree->InsertEntryChecked(entry, {-1.f, 0.f, -1.f, 0.f}, {1.f, 0.f, 1.f, 0.f});
+        check(cells[0].field_0[1] == 1 && cells[1].field_0[1] == 2 &&
+                  entry->field_10[0] == 2 && cells[2].field_8[0] == (int)(uintptr_t)entry,
+              "Insert descends quadrants, allocates children, links leaf bucket (@8A67F0)");
+
+        tree->InsertEntryChecked(entry, {-1.f, 0.f, -1.f, 0.f}, {1.f, 0.f, 1.f, 0.f});
+        check(entry->field_10[0] == 2 && cells[2].field_8[0] == (int)(uintptr_t)entry,
+              "Contained bounds skip reinsert (@8A6B20/@8A6500)");
+
+        tree->SeedBox({0.f, 0.f, 0.f, 0.f}, {10.f, 10.f, 10.f, 10.f}, -1);
+        check(tree->GetFirstNode() == entry,
+              "Seeded collector finds the inserted entry (@488A88)");
+
+        delete[] cells;
+        Scene::MainQuadTreeNodes = nullptr;
+    }
+
     //  Script re-registration (@48CAA0/@863320, observed): clearing must
     //  delete each Scriptbaked and keep the first 8 fundamental types, so a
     //  second registration round registers cleanly instead of returning a

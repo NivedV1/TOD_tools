@@ -546,9 +546,8 @@ void AuxQuadTree::_8A3320()
     //  @8A3320.  The native body refreshes one aux-tree node and its whole sub-tree:
     //  it marks the owner's id dirty (OR 0x40 into the m_Id dword at Node+0x14),
     //  re-registers the collision volume with Scene::_894810, recomputes the bounds,
-    //  updates the spatial quadtree (@8A6B20) and finally re-quantizes the bounds into
-    //  Node::NodesList.  The spatial quadtree helpers are not ported (see Refresh), so
-    //  the tree insert/update step is omitted; the list bookkeeping is kept.
+    //  updates the spatial quadtree (@8A6B20, ported in QuadTree.cpp) and finally
+    //  re-quantizes the bounds into Node::NodesList.
 
     //  Native: OR byte [owner + 0x14], 0x40 (bit 6 of EntityId == _3 bit 3).
     m_Owner->m_Id._3 |= 8;
@@ -556,9 +555,20 @@ void AuxQuadTree::_8A3320()
     if (m_Owner->m_Collision)
         Scene::SceneInstance->_894810((m_Owner->m_Collision->field_78 * 2) >> 17, 1);
 
+    const Vector4f boundsBefore = m_Bounds;
     CopyOwnerBounds();
 
-    //  Native @8A6B20 (insert/update into the spatial quadtree) is not ported.
+    //  Native @8A6B20 insert/update, gated on the owner id flag bit
+    //  0x10 (EntityId bit 4 == _3 bit 1) and bounds actually changing
+    //  (x/z compares); the DAT_00a3dc4d editor-bounds branch is not
+    //  ported (its vcall expands bounds to +-1e9 under a debug global).
+    if ((m_Owner->m_Id._3 & 2) && (boundsBefore.x != m_Bounds.x || boundsBefore.z != m_Bounds.z) && Scene::MainQuadTree)
+    {
+        const float radius = m_Bounds.a;
+        Scene::MainQuadTree->InsertEntryChecked(this,
+            {m_Bounds.x - radius, 0.f, m_Bounds.z - radius, 0.f},
+            {m_Bounds.x + radius, 0.f, m_Bounds.z + radius, 0.f});
+    }
 
     //  Quantize the bounds into the owner's packed scene-list entry.  Bounds are
     //  stored as fixed point (x/y/z truncated, radius rounded) with a 4.0 scale.
