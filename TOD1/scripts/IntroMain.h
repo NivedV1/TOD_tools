@@ -1646,7 +1646,11 @@ public:
 		};
 		auto slotGetF = [&](const int i) -> float
 		{
-			return *(float*)(uintptr_t)(uint32_t)slotGet(i);
+			//  Bit-reinterpret the slot's int value as float (mirror
+			//  of slotSetF). The previous form dereferenced the value
+			//  as an address (SEGV at FadeCheck in trace47).
+			const int bits = slotGet(i);
+			return *(const float*)&bits;
 		};
 		auto slotSetF = [&](const int i, const float value)
 		{
