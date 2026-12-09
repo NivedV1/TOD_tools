@@ -509,7 +509,12 @@ void SoundSlot::UnLoadResource(int* args)
 
 void SoundSlot::AllocateStream(int* args)
 {
-    AllocateStream_Impl((Node*)args[0], args[1] != 0);
+    //  Native @89F050 dereferences args unguarded; the port guards
+    //  because command numbering drift (commands CRC still differs)
+    //  can route a null-args dispatch (e.g. @722970's 0xDF on the
+    //  sound node) here. AllocateStream_Impl is null-safe for the
+    //  callback node.
+    AllocateStream_Impl(args ? (Node*)args[0] : nullptr, args && args[1] != 0);
 }
 
 void SoundSlot::DeallocateStream(int* args)
