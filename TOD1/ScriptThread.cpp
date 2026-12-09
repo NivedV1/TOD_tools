@@ -343,8 +343,10 @@ void ScriptThread::ResetCallStack()
     {
         do
         {
-            Defragmentator* defrag = ScriptDataCache[LatestScriptDataCacheIndex].m_Defragmentator;
+            //  Stack pop: entries were pushed at [idx++] (top = idx-1);
+            //  read defragmentator and script data from the same entry.
             LatestScriptDataCacheIndex--;
+            Defragmentator* defrag = ScriptDataCache[LatestScriptDataCacheIndex].m_Defragmentator;
 
             unsigned int chunkind = ((uint64_t)(0x2AAAAAAB * ((char*)ScriptDataCache[LatestScriptDataCacheIndex].m_ScriptData - (char*)defrag->m_AllocatedSpace)) >> 32) >> 1;
             defrag->Deallocate(chunkind + (chunkind >> 31));
