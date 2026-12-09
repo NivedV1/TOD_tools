@@ -385,6 +385,14 @@ void AssetManager::GetPlatformSpecificPath(String& outStr, const char* respath, 
 
 const char* AssetManager::GetResourcePathSceneRelative(const char* const path)
 {
+    //  Scene fragment assets instantiated from block records can have
+    //  a null path (record offset field never converted); native
+    //  crashes the same way if reached, so callers must not rely on
+    //  it - but teardown (Scene::Destroy -> GetFragment -> GetName)
+    //  reaches it legitimately. Pass null through (String handles it).
+    if (!path)
+        return path;
+
     const String& scenename = m_LoadedAssetsNames.back();
     if (strncmp(path, scenename.m_Str, scenename.m_Length))
         if (strstr(scenename.m_Str, "/data/") &&
