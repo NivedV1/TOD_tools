@@ -3,6 +3,31 @@
 #include "File.h"
 #include "ScriptDatabase.h"
 
+#include <unordered_set>
+
+namespace
+{
+    //  Port-side ownership registry for m_ResourcePath heap buffers.
+    //  Native @8516F5 frees the path only when odd-tagged
+    //  (allocator-owned); buffer-converted pointers from
+    //  ParseAssetData are skipped. Asset layout must stay native
+    //  (record-cast instantiation), so ownership is tracked here
+    //  instead of in a new member.
+    std::unordered_set<const char*> OwnedResourcePaths;
+
+    bool ReleaseOwnedResourcePath(const char* path)
+    {
+        if (!path)
+            return false;
+        const auto it = OwnedResourcePaths.find(path);
+        if (it == OwnedResourcePaths.end())
+            return false;
+        OwnedResourcePaths.erase(it);
+        delete[] const_cast<char*>(path);
+        return true;
+    }
+}
+
 std::vector<String> Asset::OpenResourcesList;
 unsigned int Asset::TotalResourcesCreated;
 unsigned int Asset::TextureAssetAllocatorId;
@@ -70,16 +95,12 @@ Asset::~Asset()
 
     --TotalResourcesCreated;
 
-    //  Native @8516F5 frees m_ResourcePath only when the pointer is
-    //  odd-tagged (allocator-owned); buffer-converted pointers from
-    //  ParseAssetData (aligned) are skipped. The port tracks that
-    //  ownership explicitly (m_ResourcePathOwned) because its heap
-    //  allocations are untagged: unconditional delete[] here freed
-    //  buffer-owned pointers (trace52/53 teardown double-free).
-    if (m_ResourcePathOwned)
-        delete[] m_ResourcePath;
+    //  Native @8516F5 frees m_ResourcePath only when odd-tagged
+    //  (allocator-owned); buffer-converted pointers from
+    //  ParseAssetData are skipped. Ownership is tracked in
+    //  OwnedResourcePaths (Asset layout must stay native-sized).
+    ReleaseOwnedResourcePath(m_ResourcePath);
     m_ResourcePath = nullptr;
-    m_ResourcePathOwned = false;
 }
 
 bool Asset::stub3(unsigned char a1, int, int)
@@ -247,9 +268,9 @@ void Asset::Instantiate(CompiledAssetInfo* assetBuffer, Asset* assetPtr)
         reinterpret_cast<uint8_t*>(assetPtr) + sizeof(uint32_t));
     assetBuffer->ParseAssetData(resourcePathField, 0, 0, -1);
     //  Record-instantiated assets never heap-own m_ResourcePath (the
-    //  field starts as a relative offset, converted in place above);
-    //  see ~Asset ownership handling.
-    assetPtr->m_ResourcePathOwned = false;
+    //  field starts as a relative offset, converted in place above to
+    //  a buffer pointer, which the ownership registry does not track
+    //  and ~Asset therefore never frees; see OwnedResourcePaths).
 
     if (assetBuffer->AssetType == CompiledAssetInfo::tAssetType::THREE)
         assetPtr->m_GlobalResourceId = g_AssetManager->AddAssetReference(assetPtr);
@@ -364,11 +385,11 @@ AllocatorIndex Asset::AllocatorIndexByBlockType(unsigned int blocktype)
 void Asset::SetResourcePath(const char* const respath)
 {
     if (m_ResourcePath)
-        delete[] m_ResourcePath;
+        ReleaseOwnedResourcePath(m_ResourcePath);
 
     size_t respathlen = strlen(respath);
     m_ResourcePath = new char[respathlen + 1];
-    m_ResourcePathOwned = true;
+    OwnedResourcePaths.insert(m_ResourcePath);
     strncpy((char*)m_ResourcePath, respath, respathlen);
 }
 
@@ -378,14 +399,11 @@ void Asset::_851430(CompiledAssetInfo* assetInfoPtr, CompiledAssetInfo** assetIn
     assetInfoPtr->ParseAssetData((const uint8_t**)&m_ResourcePath, &((*assetInfoDataPtr)->InstanceDataSize), 0, -1);
 
     //  ParseAssetData may rewrite m_ResourcePath to a buffer-owned
-    //  pointer (type THREE offset conversion); the destructor must
-    //  not free those (native odd-tag test @8516F5).
+    //  pointer (type THREE offset conversion); release the superseded
+    //  heap copy if owned, and leave the buffer pointer untracked so
+    //  ~Asset never frees it (native odd-tag test @8516F5).
     if (m_ResourcePath != pathBefore)
-    {
-        if (m_ResourcePathOwned)
-            delete[] pathBefore;
-        m_ResourcePathOwned = false;
-    }
+        ReleaseOwnedResourcePath(pathBefore);
 
     if (assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::TWO)
     {
