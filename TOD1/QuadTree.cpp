@@ -165,6 +165,126 @@ AuxQuadTree* QuadTree::GetNextNode(const AuxQuadTree* entry) const
     }
 }
 
+    //  @488A88 collector (observed): recursively walks the main quad
+    //  tree cells overlapping the seeded query box (QuadTreeInfo
+    //  fields +0x3C..0x48 cell-space bounds), emitting bucket-head
+    //  entry pointers tagged with their bucket index (low 2 bits)
+    //  into the scratch word buffer (field_4/field_0 cursor),
+    //  flushing full 64-word chunks to the big buffer (field_8,
+    //  counted by field_30) as the scratch fills. Depth field_50
+    //  starts at the tree depth (field_10) and the field_54/58
+    //  quadrant origins accumulate one bit per level.
+    void QuadTree::CollectNodes(QuadTreeInfo* info, const int16_t cellIndex)
+    {
+        Scene::QuadTreeNode& cell = Scene::MainQuadTreeNodes[cellIndex];
+        info->field_50--;
+
+        const int midX = info->field_58 + (1 << info->field_50);
+        const int midY = info->field_54 + (1 << info->field_50);
+
+        int quadrantBits = 0;
+        if (info->field_48 < midX) quadrantBits |= 8;
+        if (info->field_44 >= midX) quadrantBits |= 4;
+        if (info->field_40 >= midY) quadrantBits |= 2;
+        if (info->field_3C < midY) quadrantBits |= 1;
+
+        const int scratchUsed = (int)(info->field_0 - info->field_4) & ~3;
+        if (scratchUsed < 0xF0)
+        {
+            for (int bucket = 0; bucket < 4; ++bucket)
+            {
+                const uint32_t head = (uint32_t)cell.field_8[bucket];
+                if (!head)
+                    continue;
+                *(uint32_t*)info->field_0 = head | (uint32_t)bucket;
+                info->field_0 += 4;
+            }
+        }
+        else
+        {
+            for (int bucket = 0; bucket < 4; ++bucket)
+            {
+                uint32_t head = (uint32_t)cell.field_8[bucket];
+                if (!head)
+                    continue;
+                head |= (uint32_t)bucket;
+                if ((int)(info->field_0 - info->field_4) >= 0x100)
+                {
+                    memcpy(info->field_8 + info->field_30 * 4, info->field_4, 0x100);
+                    info->field_0 = info->field_4;
+                    info->field_30 += 0x40;
+                }
+                *(uint32_t*)info->field_0 = head;
+                info->field_0 += 4;
+            }
+        }
+
+        const int16_t childMask = cell.field_0[3] & cell.field_0[2] & cell.field_0[1] & cell.field_0[0];
+        if (childMask != -1)
+        {
+            for (int childSlot = 0; childSlot < 4; ++childSlot)
+            {
+                const int16_t childIndex = cell.field_0[childSlot];
+                if (childIndex == -1)
+                    continue;
+
+                const int required = (0xA965 >> (childSlot * 4)) & 0xF;
+                if ((quadrantBits & required) != required)
+                    continue;
+
+                const int savedOriginY = info->field_54;
+                const int savedOriginX = info->field_58;
+                info->field_54 |= (childSlot & 1) << info->field_50;
+                info->field_58 |= (1 - (childSlot >> 1)) << info->field_50;
+                CollectNodes(info, childIndex);
+                info->field_54 = savedOriginY;
+                info->field_58 = savedOriginX;
+            }
+        }
+
+        info->field_50++;
+    }
+
+void QuadTree::SeedBox(const Vector4f& center, const Vector4f& extents, const int mask)
+{
+    //  @488D30 (observed): quantize the query box (center +/- extents,
+    //  X/Z plane) into cell-space bounds in QuadTreeInfo
+    //  (+0x3C minX, +0x40 maxX, +0x48 minZ, +0x44 maxZ), reset the
+    //  traversal state, collect overlapping bucket heads from the
+    //  root cell, and publish the total packed-word count in
+    //  field_30 (words live in the scratch buffer until the first
+    //  flush, then in field_8 with scratch holding the tail chunk;
+    //  GetFirstNode restores the first chunk into scratch).
+    QuadTreeInfo* info = QuadTreeInfo::Instance;
+    info->field_20 = mask;
+
+    const float halfTree = (float)(LeafsTotal >> 1);
+    info->field_3C = (int)(halfTree + (center.x - extents.x)) >> field_C;
+    info->field_40 = (int)(halfTree + (center.x + extents.x)) >> field_C;
+    info->field_48 = (int)(halfTree + (center.z - extents.z)) >> field_C;
+    info->field_44 = (int)(halfTree + (center.z + extents.z)) >> field_C;
+    info->field_50 = field_10;
+    info->field_54 = 0;
+    info->field_58 = 0;
+    info->field_0 = info->field_4;
+    info->field_30 = 0;
+
+    CollectNodes(info, field_0);
+
+    const int collected = (int)(info->field_0 - info->field_4) >> 2;
+    if (!info->field_30)
+    {
+        info->field_30 = collected;
+        return;
+    }
+
+    if (collected)
+    {
+        memcpy(info->field_8 + info->field_30 * sizeof(uint32_t), info->field_4, collected * sizeof(uint32_t));
+        info->field_30 += collected;
+    }
+}
+
 QuadTreeInfo::QuadTreeInfo()
 {
     field_C = 0.f;

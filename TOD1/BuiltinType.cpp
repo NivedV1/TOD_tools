@@ -271,10 +271,9 @@ void BuiltinType::GenericCall(int* arg)
 //  tree (@488D30, which also stores the integer argument in QuadTreeInfo::field_20),
 //  walk the tree (@488880/@488360) and append every node whose quad tree bounds
 //  (or, when the truth argument is clear, world position) is within the radius.
-//  The traversal pair (@488880/@488360) is ported and walks AuxQuadTree
-//  entries; the box seeding (@488D30) is not ported yet, so in practice the
-//  traversal buffer is unseeded and only the distance filter below is
-//  faithful to the original.
+//  The traversal pair (@488880/@488360) and box seeding (@488D30) are
+//  ported; the integer argument (arg[5]) is the traversal mask stored
+//  into QuadTreeInfo::field_20 by the native caller before seeding.
 static void QuadTreeQuery_Impl(QuadTree* tree, int* arg)
 {
     std::vector<Node*>* entities = new std::vector<Node*>();
@@ -286,6 +285,7 @@ static void QuadTreeQuery_Impl(QuadTree* tree, int* arg)
         const float radius = params[3];
         const bool useNodeBounds = arg[6] != 0;
 
+        tree->SeedBox(querypos, Vector4f(radius, radius, radius, radius), arg[5]);
         AuxQuadTree* entry = tree->GetFirstNode();
         while (entry)
         {

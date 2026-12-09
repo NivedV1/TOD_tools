@@ -380,11 +380,10 @@ void Light::LightsList::SetRange(const Vector4f& lightPos, const float range) co
         return;
 
     //  @882720 seeds the quad tree traversal with the light's bounding box
-    //  (lightPos +/- range); that QuadTree helper is not part of the port yet.
-    //
-    //  @488880/@488360 then walk every quad tree entry inside the box and
-    //  set the owner's lighting bit (m_Id._3 = 8) unless the entry's
-    //  UserType has bit 27 (0x8000000) set.
+    //  (lightPos +/- range) via @488D30, then @488880/@488360 walk every
+    //  quad tree entry inside the box and set the owner's lighting bit
+    //  (m_Id._3 = 8) unless the entry's UserType has bit 27 (0x8000000) set.
+    Scene::MainQuadTree->SeedBox(lightPos, Vector4f(range, range, range, range), -1);
     AuxQuadTree* entry = Scene::MainQuadTree->GetFirstNode();
     while (entry)
     {

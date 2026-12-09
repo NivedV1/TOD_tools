@@ -11,6 +11,7 @@
 #include "AuxQuadTree.h"
 #include "QuadTree.h"
 #include "QuaternionType.h"
+#include "Scene.h"
 #include "ScriptDatabase.h"
 #include "ScriptThread.h"
 #include "VectorType.h"
@@ -583,6 +584,79 @@ int main()
         }
         check(found == &entries[3],
               "QuadTree traversal refills scratch in 64-word chunks (@48839B)");
+    }
+
+    //  QuadTree box seeding (@488D30 SeedBox + @488A88 collector,
+    //  observed): quantizes the query box into cell-space bounds and
+    //  collects bucket-head words from overlapping cells (quadrant
+    //  mask 0xA965 per child slot), so GetFirstNode/GetNextNode walk
+    //  real entries instead of an empty buffer.
+    {
+        struct QuadTreeInfoProbe2 : QuadTreeInfo
+        {
+            using QuadTreeInfo::field_0;
+            using QuadTreeInfo::field_4;
+            using QuadTreeInfo::field_8;
+            using QuadTreeInfo::field_20;
+            using QuadTreeInfo::field_30;
+            using QuadTreeInfo::field_3C;
+        };
+
+        QuadTreeInfoProbe2 info;
+        QuadTreeInfo::Instance = &info;
+
+        alignas(AuxQuadTree) static uint8_t entryStorage2[2 * sizeof(AuxQuadTree)] = {};
+        AuxQuadTree* entries = (AuxQuadTree*)entryStorage2;
+        alignas(QuadTree) static uint8_t treeStorage2[sizeof(QuadTree)] = {};
+        QuadTree* tree = (QuadTree*)treeStorage2;
+
+        static Scene::QuadTreeNode cells[2] = {};
+        Scene::MainQuadTreeNodes = cells;
+        static uint8_t scratch2[256] = {};
+        static uint8_t bigBuffer[1024] = {};
+        info.field_4 = scratch2;
+        info.field_8 = bigBuffer;
+
+        //  QuadTree fields are private; write them by layout offset
+        //  (field_0@0 int16, LeafsTotal@4, field_C@12, field_10@16).
+        char* treeBytes = (char*)tree;
+        const auto setTreeFields = [&](const int leafsTotal, const int shift, const int depth)
+        {
+            *(int16_t*)(treeBytes + 0) = 0;
+            *(int32_t*)(treeBytes + 4) = leafsTotal;
+            *(int32_t*)(treeBytes + 12) = shift;
+            *(int32_t*)(treeBytes + 16) = depth;
+        };
+
+        //  Leaf root holding one entry in bucket 0.
+        cells[0].field_0[0] = cells[0].field_0[1] = cells[0].field_0[2] = cells[0].field_0[3] = -1;
+        cells[0].field_8[0] = (int)(uintptr_t)&entries[0];
+        cells[0].field_8[1] = cells[0].field_8[2] = cells[0].field_8[3] = 0;
+        setTreeFields(4, 0, 1);
+        std::memset(scratch2, 0, sizeof(scratch2));
+
+        tree->SeedBox({0.f, 0.f, 0.f, 0.f}, {1.f, 1.f, 1.f, 1.f}, -1);
+        check(info.field_30 == 1 && info.field_3C == 1,
+              "SeedBox quantizes bounds and collects leaf bucket head (@488D30)");
+        check(tree->GetFirstNode() == &entries[0] && tree->GetNextNode(&entries[0]) == nullptr,
+              "Seeded traversal returns the collected entry then exhausts (@488360)");
+
+        //  Root with child in slot 1 (required mask 0x6); the wide box
+        //  yields quadrant bits 0110 at the root, so child 1 is visited
+        //  and its bucket-2 head is collected after the root's own.
+        cells[0].field_0[1] = 1;
+        cells[1] = {};
+        cells[1].field_0[0] = cells[1].field_0[1] = cells[1].field_0[2] = cells[1].field_0[3] = -1;
+        cells[1].field_8[2] = (int)(uintptr_t)&entries[1];
+        setTreeFields(2048, 4, 2);
+        std::memset(scratch2, 0, sizeof(scratch2));
+
+        tree->SeedBox({0.f, 0.f, 0.f, 0.f}, {10.f, 10.f, 10.f, 10.f}, -1);
+        check(info.field_30 == 2 && tree->GetFirstNode() == &entries[0] &&
+                  tree->GetNextNode(&entries[0]) == &entries[1],
+              "Collector recurses into the quadrant-covered child (@488A88)");
+
+        Scene::MainQuadTreeNodes = nullptr;
     }
 
     //  Script re-registration (@48CAA0/@863320, observed): clearing must

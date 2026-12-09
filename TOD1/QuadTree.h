@@ -52,11 +52,14 @@ private:
     int32_t     field_10;
     bool        NoFreeNodes;
 
+    static void CollectNodes(QuadTreeInfo* info, int16_t cellIndex); //  @488A88
+
 public:
     QuadTree(const uint32_t nodes, const uint32_t a2);  //  @89A610
     int16_t     _89A3E0();  //  @89A3E0
     AuxQuadTree* GetFirstNode() const; //  @488880
     AuxQuadTree* GetNextNode(const AuxQuadTree* entry) const; //  @488360
+    void         SeedBox(const Vector4f& center, const Vector4f& extents, const int mask); //  @488D30
 
     static uint32_t     TreesCreated;   //  @A3DD74
 };
