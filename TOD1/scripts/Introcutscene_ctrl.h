@@ -108,9 +108,18 @@ public:
 			if (r3 == 1) return;
 		}
 	VideoFinished:
-			node->_86B4B0(0x74);
-			CacheScriptNode->m_Parameters[0x250 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)"video_allocate_finished";
-			node->TriggerScript(0x4A, 0xF2, (const uint8_t*)localSlot());
+			{
+				//  Native @722AE9-722B00-ish (observed): resolve the
+				//  "video_allocate_finished" command id, cache it in
+				//  CacheScriptNode slot 0x74 (+0x250), mirror it into
+				//  the thread local, then dispatch
+				//  playwithstopevent_allocated(cmdId) on this node.
+				const int videoFinishedCommand = GetCommandByName("video_allocate_finished");
+				CacheScriptNode->_86B4B0(0x74);
+				CacheScriptNode->m_Parameters[0x250 / sizeof(uint32_t)] = (uint32_t)videoFinishedCommand;
+				*localSlot() = videoFinishedCommand;
+				node->TriggerScript(0x4A, 0xF2, (const uint8_t*)localSlot());
+			}
 			//  fallthrough to case 4
 			[[fallthrough]];
 
@@ -155,8 +164,16 @@ public:
 	CutsceneFinished:
 			node->_86B4B0(4);
 			parameters[0x14 / sizeof(uint32_t)] = 1;
-			CacheScriptNode->m_Parameters[0x24C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)"cutscene_finished";
-			node->TriggerScript(0x49, 0xF1, (const uint8_t*)&parameters[0x24C / sizeof(uint32_t)]);
+			{
+				//  Native @722BE9-722C07-ish (observed): resolve the
+				//  "cutscene_finished" command id, cache it in
+				//  CacheScriptNode slot 0x73 (+0x24C), then dispatch
+				//  playwithstopevent(cmdId) on this node.
+				const int cutsceneFinishedCommand = GetCommandByName("cutscene_finished");
+				CacheScriptNode->_86B4B0(0x73);
+				CacheScriptNode->m_Parameters[0x24C / sizeof(uint32_t)] = (uint32_t)cutsceneFinishedCommand;
+				node->TriggerScript(0x49, 0xF1, (const uint8_t*)&cutsceneFinishedCommand);
+			}
 			//  fallthrough to case 7
 			[[fallthrough]];
 

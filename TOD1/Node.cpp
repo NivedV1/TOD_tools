@@ -294,10 +294,17 @@ void Node::TriggerScript(const uint16_t scriptId, const uint16_t scriptIdA, cons
     if (scriptId >= scriptsListSize)
         return;
 
-    if (entity->ScriptsList.find(scriptId)->first != scriptIdA)
+    //  Native @86A2B0 walks the merged ScriptsList's sorted key/value
+    //  arrays: scriptId is the INDEX into the sorted-by-command-id
+    //  entries and scriptIdA is the expected key at that index. (The
+    //  previous port treated the index as a map key, so the key check
+    //  almost always failed and the call silently did nothing.)
+    auto it = entity->ScriptsList.begin();
+    std::advance(it, scriptId);
+    if (it->first != scriptIdA)
         return;
 
-    const EntityType::ScriptInfo* scriptInfo = entity->ScriptsList.at(scriptId);
+    const EntityType::ScriptInfo* scriptInfo = it->second;
 #ifdef INCLUDE_FIXES
     //  TODO: THIS IS VERY UGLY! I don't think original code had something like this!
     ((Entity*)(this + (int)scriptInfo->_f4)->*(scriptInfo->ScriptPtr))((void*)scriptParams);
