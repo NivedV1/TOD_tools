@@ -100,9 +100,15 @@ void NodeMatrix::SetTransformationFromMatrix(const DirectX::XMMATRIX& mat)
 
 void Node::Destroy()
 {
-    if (m_FirstChild)
-        for (auto child = m_FirstChild->m_NextSibling; child; child = child->m_NextSibling)
-            child->Destroy();
+    //  Native @88F770 loops from m_FirstChild itself (re-reading the
+    //  sibling before each destroy); starting at the second child
+    //  leaked the first.
+    for (Node* child = m_FirstChild; child;)
+    {
+        Node* next = child->m_NextSibling;
+        child->Destroy();
+        child = next;
+    }
     m_FirstChild = nullptr;
 
     SetParent(nullptr);
