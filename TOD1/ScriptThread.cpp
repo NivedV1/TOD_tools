@@ -529,6 +529,22 @@ int ScriptThread::PopFromStackAndSetCurrent(const int stackIndex)
     return EnqueueScriptMethod();
 }
 
+void ScriptThread::WakeWithRef()
+{
+    //  Port-side resume for threads parked at a native VM yield
+    //  (e.g. Introcutscene @722970 Case1, whose VM script completion
+    //  re-enters the handler with a stack ref). Gives the top handler
+    //  a synthetic ref (field_4 = 0, field_0 = its own func ptr, so
+    //  EnqueueScriptMethod consumes it as return 0) and runs the
+    //  thread to its next park point. No-op unless actually sleeping.
+    if (!m_ThreadFlags.Sleeping || !m_CallStack.size())
+        return;
+
+    m_ThreadFlags.Sleeping = false;
+    StoreMethodInformation(m_CallStack.back().m_FuncPtr, 0, nullptr, m_ScriptNode, nullptr);
+    RunRestAndReset();
+}
+
 void ScriptThread::RunRestAndReset()
 {
     while (m_CallStackRef)

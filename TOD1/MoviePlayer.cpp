@@ -8,6 +8,7 @@
 #include "GfxInternal.h"
 #include "BuiltinType.h"
 #include "File.h"
+#include "ScriptThread.h"
 
 #include <cstdio>
 #include <cstring>
@@ -302,6 +303,17 @@ void MoviePlayer::Update()
         {
             m_StopEventScriptId = -1;
             TriggerGlobalScript(stopeventid, nullptr);
+
+            //  The stop-event trigger itself resolves nowhere in
+            //  native (no baked method 1112, no ScriptsList entry -
+            //  verified against the binary); the cutscene advance
+            //  comes from the scene VM script resuming the
+            //  Introcutscene thread parked at its @722970 Case1 VMyield.
+            //  Emulate that resume at end-of-stream: wake this node's
+            //  thread with a synthetic stack ref so its popWait(6) at
+            //  case 5/6 proceeds to CutsceneFinished.
+            if (m_ScriptData && m_ScriptData->m_ScriptThread)
+                m_ScriptData->m_ScriptThread->WakeWithRef();
         }
     }
 
