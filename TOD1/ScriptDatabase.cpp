@@ -2658,7 +2658,13 @@ bool Scriptbaked::_48A1B0(Node* a2, const int32_t scriptId, uint8_t* args)
         //scriptDataPtr = ScriptThread::ScriptDataCache._f0[ScriptThread::LatestScriptDataCacheIndex].m_ScriptData;
         //defragAllocatorPtr = ScriptThread::ScriptCacheInstance._f0[ScriptThread::LatestScriptDataCacheIndex--].Defragmentator;
         //ScriptThread::SetScriptNode(scriptDataPtr->m_ScriptThread, a2);
-        auto scriptCacheRef = ScriptThread::ScriptDataCache[ScriptThread::LatestScriptDataCacheIndex--];
+        //  Cache is a stack: RunRestAndReset pushes at [idx++] (top =
+        //  idx-1), so pop must pre-decrement. The previous [idx--]
+        //  read the empty slot above the top (null m_ScriptData ->
+        //  crash on first cache reuse), and scriptDataPtr was never
+        //  assigned from the entry (native assigns it here).
+        auto scriptCacheRef = ScriptThread::ScriptDataCache[--ScriptThread::LatestScriptDataCacheIndex];
+        scriptDataPtr = scriptCacheRef.m_ScriptData;
 
         scriptCacheRef.m_ScriptData->m_ScriptThread->SetScriptNode(a2);
         defragAllocatorPtr = scriptCacheRef.m_Defragmentator;
