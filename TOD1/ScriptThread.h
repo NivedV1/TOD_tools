@@ -128,6 +128,7 @@ public:
     int                         WriteScriptInformation(int* outInformation) const;  //  @48CF00
     int                         PopFromStackAndSetCurrent(const int stackIndex);  //  @48E8F0
     void                        RunRestAndReset();  //  @48EDA0
+    void                        WakeWithRef();      //  port-side VM-yield resume (native dispatcher)
 
     //  Port-side accessors for compiled script handlers (e.g. IntroMain
     //  @723BB0), which in the binary read/write these fields directly at

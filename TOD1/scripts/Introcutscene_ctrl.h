@@ -79,6 +79,7 @@ public:
 			goto Case1;
 
 		case 2:
+		Case2Body:
 		{
 			const int r2 = popWait(2);
 			if (r2 == -1) { popDefault(); return; }
@@ -301,28 +302,28 @@ public:
 		}
 
 	Case1:
-		if (!thread->HasCallStackRef())
-		{
-			//  Native LAB_00722A44: VM yield (thunk @12AEC78, args
-			//  (0x45,0x4A) on the scene node) suspends this handler
-			//  until the scene VM script completes and messages back
-			//  (re-entry then sees a stack ref and Pop(1) sets
-			//  current=1). The VM is stubbed in the port; park the
-			//  thread the same way (sleep -1) instead of returning
-			//  bare, which re-entered case 1 every pump iteration
-			//  (observed spin: thousands of cur=0 entries, no EOS).
-			thread->GetCurrentStackElement()->m_Current = 1;
-			thread->SetSleepFlags(true, false);
-			thread->SetSleepUntil(-1);
-			return;
-		}
+		if (thread->HasCallStackRef())
 		{
 			const int r1 = thread->PopFromStackAndSetCurrent(1);
 			if (r1 == -1)
+			{
 				popDefault();
-			//  r1 == 1 (wait again) and r1 == 0 (VM yield path) both
-			//  simply return from this tick.
+				return;
+			}
+			if (r1 == 1)
+				return;
+			//  r1 == 0: fall through to the VM yield below (native).
 		}
+		//  Native LAB_00722A44 (@722A44): VM yield via thunk @12AEC78
+		//  (args (0x45,0x4A) on the scene node) tail-calls into the
+		//  SecuROM dispatcher, which runs the scene VM script inline
+		//  and returns to @722A63 (case 2) with a stack ref set. The
+		//  VM is stubbed in the port; emulate its synchronous
+		//  completion by falling through to the case 2 body. The
+		//  thread later parks at case 4/5 (SetSleepTime) and is woken
+		//  at movie end-of-stream via ScriptThread::WakeWithRef
+		//  (MoviePlayer::Update), mirroring the VM completion message.
+		goto Case2Body;
 	}
 
 	//  Paired state handlers (objdump @722E30-72302E, observed).
