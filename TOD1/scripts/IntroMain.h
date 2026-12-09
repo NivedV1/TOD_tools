@@ -1674,6 +1674,28 @@ public:
 				thread->DecrementStackSize();
 			thread->PopFromCallstack();
 		};
+		//  Menu-confirm emulation: natively a VM scriptlet polls the
+		//  StartScreenClick control and wakes this thread (then issues
+		//  the loadscene builtin). The scriptlet is behind the SecuROM
+		//  dispatcher, so poll the raw device edges it ultimately reads
+		//  (mouse left press / Enter) at the attract park points below:
+		//  on press, request the game scene once (the only non-intro
+		//  scene path string in the binary, @5C55A4) and pop the thread.
+		//  UpdateGame consumes m_SceneName on the next frame.
+		auto loadGameSceneOnInput = [&]() -> bool
+		{
+			const bool mousePressed = g_InputMouse && g_InputMouse->m_ShouldBeProcessed &&
+			                          (g_InputMouse->m_MouseButtons[0] & 2);
+			const bool enterPressed = g_InputKeyboard && g_InputKeyboard->m_Acquired &&
+			                          (g_InputKeyboard->m_ButtonStates[0x1C] & 1);
+			if (!mousePressed && !enterPressed)
+				return false;
+
+			char* scenePath = (char*)"/data/overdose_the_game/overdose.scene";
+			tBuiltin->LoadScene(&scenePath);
+			popDefault();
+			return true;
+		};
 
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
@@ -1706,6 +1728,8 @@ public:
 		case 0x13:
 		case 0x14:
 		{
+			if (loadGameSceneOnInput())
+				return;
 			const int r = popWait(0x14);
 			if (r == -1) { popDefault(); return; }
 			if (r == 1) return;
@@ -1957,26 +1981,18 @@ public:
 		SoundSlot::StopGlobalStreamedSound();
 		SoundSlot::DeallocateGlobalStreamedSound();
 
-		//  Scene-load synthesis (retained, proven by trace74): native
-		//  triggers the overdose.scene load from elsewhere on the
-		//  attract-completion path; emulate the observable contract
-		//  here, once, via the builtin loadscene entry (the only
-		//  non-intro scene path string in the binary, @5C55A4).
-		//  UpdateGame consumes m_SceneName on the next frame.
-		{
-			static bool loadSceneRequested = false;
-			if (!loadSceneRequested)
-			{
-				loadSceneRequested = true;
-				char* scenePath = (char*)"/data/overdose_the_game/overdose.scene";
-				tBuiltin->LoadScene(&scenePath);
-			}
-		}
+		//  No scene load here: the fade-end path only stops the sound
+		//  and re-registers (above). The game-scene load is triggered
+		//  by menu input (StartScreenClick poll, emulated at the park
+		//  points via loadGameSceneOnInput); the attract loop otherwise
+		//  cycles indefinitely, as natively.
 		thread->StoreMethodInformation(&Handler_725980, -1, nullptr, node,
 		                               Scriptbaked::GetGlobalScriptByName("IntroMain"));
 
 	Case12:
 		{
+			if (loadGameSceneOnInput())
+				return;
 			const int r12 = popWait(0x12);
 			if (r12 == -1) { popDefault(); return; }
 			if (r12 == 1) return;
