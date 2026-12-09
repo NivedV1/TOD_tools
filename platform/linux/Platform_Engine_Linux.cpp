@@ -5,6 +5,8 @@
 #include "Platform_Linux.h"
 #include "GfxInternal_OGL.h"
 #include "InputKeyboard.h"
+#include "InputMouse.h"
+#include "InputGameController.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -140,14 +142,20 @@ void Platform::Process(GameLoopCallback callback)
 {
     while (ProcessMessages())
     {
-        //  Mirror GfxInternal_Dx9::ProcessGameInput: poll the keyboard
-        //  before the game callback consumes input, clear edge bits after.
+        //  Mirror native Platform::Process (TOD1/Platform.cpp): poll
+        //  mouse/keyboard/gamepad before the game callback consumes
+        //  input, clear per-frame button/edge state after.
+        if (g_InputMouse)
+            g_InputMouse->Process();
         if (g_InputKeyboard)
             g_InputKeyboard->Process();
+        Input::Gamepad::Process();
 
         if (callback && !callback())
             break;
 
+        if (g_InputMouse)
+            g_InputMouse->ResetButtonsState();
         if (g_InputKeyboard)
             g_InputKeyboard->Reset();
     }
