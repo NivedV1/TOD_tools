@@ -230,7 +230,10 @@ void Scene::Destroy()
             allocator->RemoveLast();
     }
 
-    ((Folder_*)this)->Destroy();
+    //  Native @895ECA calls Node::Destroy (@88F770) directly via the
+    //  Folder thunk @87F080; a virtual ((Folder_*)this)->Destroy()
+    //  redispatches to Scene::Destroy and recurses infinitely.
+    Node::Destroy();
 
     g_AssetManager->m_BlocksUnloaded = false;
 
