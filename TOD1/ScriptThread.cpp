@@ -545,6 +545,25 @@ void ScriptThread::WakeWithRef()
     RunRestAndReset();
 }
 
+void ScriptThread::WakeAllYielded()
+{
+    //  Resume every registry thread parked at a VM yield. Used at
+    //  movie end-of-stream: the native cutscene advance is driven by
+    //  the scene VM script, which the port does not execute; the
+    //  observable contract is that the Introcutscene thread (parked
+    //  at @722970 case 5) resumes with a ref at EOS. The EOS may fire
+    //  on a different MoviePlayer instance than the cutscene's own
+    //  (its fragment movie name may not even open), so wake by
+    //  registry rather than by node. Other sleeping threads merely
+    //  consume the synthetic ref in their popWait and re-park.
+    for (size_t i = 0; i < Node::NodesWithUpdateOrBlockingScripts.size(); ++i)
+    {
+        Node* node = Node::NodesWithUpdateOrBlockingScripts[i].m_Node;
+        if (node && node->m_ScriptData && node->m_ScriptData->m_ScriptThread)
+            node->m_ScriptData->m_ScriptThread->WakeWithRef();
+    }
+}
+
 void ScriptThread::RunRestAndReset()
 {
     while (m_CallStackRef)

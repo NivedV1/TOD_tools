@@ -309,11 +309,13 @@ void MoviePlayer::Update()
             //  verified against the binary); the cutscene advance
             //  comes from the scene VM script resuming the
             //  Introcutscene thread parked at its @722970 Case1 VMyield.
-            //  Emulate that resume at end-of-stream: wake this node's
-            //  thread with a synthetic stack ref so its popWait(6) at
-            //  case 5/6 proceeds to CutsceneFinished.
-            if (m_ScriptData && m_ScriptData->m_ScriptThread)
-                m_ScriptData->m_ScriptThread->WakeWithRef();
+            //  Emulate that resume at end-of-stream: wake parked
+            //  registry threads with a synthetic stack ref so the
+            //  Introcutscene thread's popWait(6) at case 5/6 proceeds
+            //  to CutsceneFinished. Registry-wide because the EOS may
+            //  fire on a different MoviePlayer instance than the
+            //  cutscene's own (whose fragment movie name may not open).
+            ScriptThread::WakeAllYielded();
         }
     }
 
