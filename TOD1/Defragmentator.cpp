@@ -41,10 +41,16 @@ void DefragmentatorBase::FreeChunk(int chunkind)
 {
     if (m_AllocatedSpace[chunkind].m_ScriptThreadPtr)
     {
+        //  Native @47BD40: _1 clear -> destructor call (arg 0: no
+        //  self-delete) + pool ReleaseMemory; _1 set -> ReleaseMemory
+        //  only. The port's ScriptThreads are plain-new heap objects
+        //  (registered into chunks by FindScriptThreadSpaceIndex), so
+        //  the _1-clear branch must delete WITHOUT also pool-freeing
+        //  the same pointer (double free, trace59 teardown crash).
         if (m_AllocatedSpace[chunkind].m_Flags._1 == 0)
             delete m_AllocatedSpace[chunkind].m_ScriptThreadPtr;
-
-        MemoryManager::ReleaseMemory((void*)m_AllocatedSpace[chunkind].m_ScriptThreadPtr, m_AllocatedSpace[chunkind].m_Flags.Alignment != 0);
+        else
+            MemoryManager::ReleaseMemory((void*)m_AllocatedSpace[chunkind].m_ScriptThreadPtr, m_AllocatedSpace[chunkind].m_Flags.Alignment != 0);
         m_AllocatedSpace[chunkind].m_ScriptThreadPtr = nullptr;
         m_AllocatedSpace[chunkind].m_Flags.Size = NULL;
     }
