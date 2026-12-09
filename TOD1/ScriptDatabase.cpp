@@ -22,6 +22,8 @@
 #include "SoundSlot.h" // SoundSlot statics for IntroMain @725980 FadeCheck sound fade
 #include "InputKeyboard.h" // g_InputKeyboard for IntroMain @725980 menu input poll
 #include "InputMouse.h" // g_InputMouse for IntroMain @725980 menu input poll
+#include "VectorType.h" // complete VectorType for character_sentry_ai AddLocal(tVECTOR)
+#include "QuaternionType.h" // complete QuaternionType for character_sentry_ai AddLocal(tQUATERNION)
 
 //  NOTE: actual source path "/data_baked/tnt/production/_c++_/scriptresource.cpp".
 std::vector<GlobalProperty>  GlobalPropertiesList;
