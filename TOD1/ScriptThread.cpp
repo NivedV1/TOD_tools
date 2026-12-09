@@ -265,6 +265,12 @@ void ScriptThread::RunActiveThreadFunction()
 
 void ScriptThread::SetSleepTime(const float sleepfor, const bool sleepRealTime)
 {
+    //  Native @48F2E0 (observed): always sets the Sleeping flag bit
+    //  (or $0x1000000 into the flags word at +0x34) alongside
+    //  SleepRealTime and the deadline. Without it, parkers such as
+    //  @7235F0's epilogue (state=5, SetSleepTime(-1)) never sleep and
+    //  the pump re-enters them every iteration (trace40 spin).
+    m_ThreadFlags.Sleeping = true;
     m_ThreadFlags.SleepRealTime = sleepRealTime;
     const int sceneTime = sleepRealTime ? Scene::RealTimeMs : GetSceneTime();
 
