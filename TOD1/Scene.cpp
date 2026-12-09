@@ -520,8 +520,9 @@ void Scene::Render()
         void* scratchpadMemory = MemoryManager::AllocatorsList[SCRATCHPAD]->AllocateAligned(ALIGN_4BYTES(4 * m_CollisionListList.size() + 127), 64, __FILE__, __LINE__);
         for (uint32_t i = m_CollisionListList.size(); i; --i)
         {
-            if (m_CollisionListList[i]->m_Owner && ((Node*)m_CollisionListList[i]->m_Owner)->m_QuadTree)
-                m_CollisionListList[i]->CommitCollision();
+            CollisionInfo* collisionList = m_CollisionListList[i - 1];
+            if (collisionList->m_Owner && ((Node*)collisionList->m_Owner)->m_QuadTree)
+                collisionList->CommitCollision();
         }
 
         MemoryManager::ReleaseMemory(scratchpadMemory, true);
