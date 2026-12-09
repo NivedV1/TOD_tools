@@ -275,6 +275,12 @@ public:
 			if (rE == -1) { popDefault(); return; }
 			if (rE == 1) return;
 		}
+			//  Completion: pop the stack element (native epilogue
+			//  @722DD7). A bare return here re-entered case 6 forever
+			//  because popWait without a ref never advances m_Current
+			//  (observed spin: thousands of cur=6 + TriggerScript
+			//  (0x49) cycles after EOS in trace43).
+			popDefault();
 			return;
 
 		default:
