@@ -171,6 +171,7 @@ public:
     void                InstantiateAllChildren();   //  @88C2B0
     void                DestroyChildren();  //  @8752A0
     void                ClearFromBlockingList();    //  @88E950
+    void                AddToBlockingList();        //  port-side registry insert (native @48B700 thunk body)
     void                ClearFromSceneList();   //  @88E980
     void                SetFragment(const char* const fragmentpath);    //  @88F8A0
     void                TryInstantiate(); //   @88C2D0
