@@ -285,6 +285,226 @@ void QuadTree::SeedBox(const Vector4f& center, const Vector4f& extents, const in
     }
 }
 
+namespace
+{
+    AuxQuadTree*& BucketLink(AuxQuadTree* entry, const int bucket)
+    {
+        return ((AuxQuadTree**)&entry->field_20)[bucket];
+    }
+
+    //  @89A440 (observed): initialize a freshly allocated cell.
+    void InitQuadTreeCell(Scene::QuadTreeNode& cell, const int16_t parentIndex, const int slot)
+    {
+        cell.field_18 = parentIndex;
+        cell.field_1A = (parentIndex == -1) ? 0 : (char)(Scene::MainQuadTreeNodes[parentIndex].field_1A + 1);
+        cell.field_1B = (char)(((slot < 2) ? 2 : 0) | (cell.field_1B & 0xFC) | (slot & 1));
+        for (int i = 0; i < 4; ++i)
+        {
+            cell.field_0[i] = -1;
+            cell.field_8[i] = 0;
+        }
+    }
+}
+
+void QuadTree::GetCellCenter(const int16_t cellIndex, float* centerXY) const
+{
+    //  @8A6500 (observed): walk the parent chain accumulating quadrant
+    //  bits, then map cell-space origin to world center.
+    const Scene::QuadTreeNode* cell = &Scene::MainQuadTreeNodes[cellIndex];
+    const Scene::QuadTreeNode* topCell = cell;
+    uint32_t originX = 0;
+    uint32_t originY = 0;
+    int16_t parent = cell->field_18;
+    if (parent != -1)
+    {
+        do
+        {
+            const uint8_t bits = (uint8_t)cell->field_1B;
+            const int shift = (int)(char)field_10 - (int)(char)cell->field_1A;
+            originY |= ((bits >> 1) & 1) << (shift & 0x1F);
+            originX |= (bits & 1) << (shift & 0x1F);
+            topCell = cell;
+            cell = &Scene::MainQuadTreeNodes[parent];
+            parent = cell->field_18;
+        } while (parent != -1);
+        topCell = cell;
+    }
+
+    const int halfLeafs = LeafsTotal / 2;
+    const int halfCell = LeafsTotal >> (((int)(char)topCell->field_1A + 1) & 0x1F);
+    centerXY[0] = (float)(int)((field_8 * (int)originX - halfLeafs) + halfCell);
+    centerXY[1] = (float)(int)((field_8 * (int)originY - halfLeafs) + halfCell);
+}
+
+void QuadTree::InsertDescend(AuxQuadTree* entry, const int16_t cellIndex, int bucket, int budget)
+{
+    //  @8A67F0 (observed): recursive insert. Links the entry into the
+    //  current cell when at leaf depth, when the bucket budget is
+    //  exhausted by the overlap count, or when cell allocation fails;
+    //  otherwise descends into overlapping quadrant children
+    //  (allocating them on demand), advancing the bucket index by
+    //  the budget after each visited child.
+    QuadTreeInfo* info = QuadTreeInfo::Instance;
+    Scene::QuadTreeNode& cell = Scene::MainQuadTreeNodes[cellIndex];
+
+    const auto linkLeaf = [&]()
+    {
+        BucketLink(entry, bucket) = (AuxQuadTree*)(uintptr_t)(uint32_t)cell.field_8[bucket];
+        entry->field_10[bucket] = cellIndex;
+        entry->field_30 = 0;
+        cell.field_8[bucket] = (int)(uintptr_t)entry;
+    };
+
+    if (info->field_50 < 1)
+    {
+        linkLeaf();
+        return;
+    }
+
+    const int half = 1 << (info->field_50 - 1);
+    const int midY = info->field_54 + half;
+    const int midX = info->field_58 + half;
+    const bool overlap[4] = {
+        (info->field_3C < midY) && (midX <= info->field_44),
+        (midY <= info->field_40) && (midX <= info->field_44),
+        (info->field_48 < midX) && (info->field_3C < midY),
+        (info->field_48 < midX) && (midY <= info->field_40),
+    };
+    const int count = (overlap[0] ? 1 : 0) + (overlap[1] ? 1 : 0) + (overlap[2] ? 1 : 0) + (overlap[3] ? 1 : 0);
+
+    if (budget < count)
+    {
+        linkLeaf();
+        return;
+    }
+
+    if (count != 1)
+        budget = (count == 2) ? budget / 2 : 1;
+
+    info->field_50--;
+    for (int slot = 0; slot < 4; ++slot)
+    {
+        if (!overlap[slot])
+            continue;
+
+        if (cell.field_0[slot] == -1)
+        {
+            const int16_t newIndex = _89A3E0();
+            cell.field_0[slot] = newIndex;
+            if (newIndex == -1)
+            {
+                linkLeaf();
+                return;
+            }
+            InitQuadTreeCell(Scene::MainQuadTreeNodes[newIndex], cellIndex, slot);
+        }
+
+        const int savedOriginY = info->field_54;
+        const int savedOriginX = info->field_58;
+        info->field_54 |= (slot & 1) << info->field_50;
+        info->field_58 |= (1 - (slot >> 1)) << info->field_50;
+        InsertDescend(entry, cell.field_0[slot], bucket, budget);
+        info->field_54 = savedOriginY;
+        info->field_58 = savedOriginX;
+        bucket += budget;
+    }
+    info->field_50++;
+}
+
+void QuadTree::InsertEntry(AuxQuadTree* entry, const Vector4f& minBounds, const Vector4f& maxBounds)
+{
+    //  @8A6A30 (observed): preset every bucket's cell to the root,
+    //  quantize the bounds into cell space, then descend-insert.
+    entry->field_10[0] = entry->field_10[1] = entry->field_10[2] = entry->field_10[3] = field_0;
+
+    QuadTreeInfo* info = QuadTreeInfo::Instance;
+    const float halfTree = (float)(LeafsTotal >> 1);
+    info->field_3C = (int)(halfTree + minBounds.x) >> field_C;
+    info->field_40 = (int)(halfTree + maxBounds.x) >> field_C;
+    info->field_48 = (int)(halfTree + minBounds.z) >> field_C;
+    info->field_44 = (int)(halfTree + maxBounds.z) >> field_C;
+    info->field_50 = field_10;
+    info->field_54 = 0;
+    info->field_58 = 0;
+
+    InsertDescend(entry, field_0, 0, 4);
+}
+
+void QuadTree::UnlinkEntry(AuxQuadTree* entry)
+{
+    //  Native unlink runs behind thunk @13188B0 (SecuROM dispatcher);
+    //  observable contract from @8A6B20's call site: remove the entry
+    //  from every bucket chain recorded in field_10.
+    for (int bucket = 0; bucket < 4; ++bucket)
+    {
+        const int16_t cellIndex = entry->field_10[bucket];
+        if (cellIndex == -1)
+            continue;
+
+        Scene::QuadTreeNode& cell = Scene::MainQuadTreeNodes[cellIndex];
+        AuxQuadTree** link = (AuxQuadTree**)&cell.field_8[bucket];
+        while (*link)
+        {
+            if (*link == entry)
+            {
+                *link = BucketLink(entry, bucket);
+                break;
+            }
+            link = &BucketLink(*link, bucket);
+        }
+    }
+}
+
+void QuadTree::InsertEntryChecked(AuxQuadTree* entry, const Vector4f& minBounds, const Vector4f& maxBounds)
+{
+    //  @8A6B20 (observed): if every bounds corner still lies inside
+    //  the cell recorded for its slot (center +/- half cell size,
+    //  sentinel -1 half-size for unlinked slots), keep the existing
+    //  placement; otherwise unlink and reinsert.
+    const float corners[4][2] = {
+        {minBounds.x, minBounds.z},
+        {maxBounds.x, maxBounds.z},
+        {minBounds.x, maxBounds.z},
+        {maxBounds.x, minBounds.z},
+    };
+    float centers[4][2] = {};
+    float halfs[4] = {};
+    for (int slot = 0; slot < 4; ++slot)
+    {
+        const int16_t cellIndex = entry->field_10[slot];
+        if (cellIndex == -1)
+        {
+            halfs[slot] = -1.0f; //  native sentinel float @9B3364
+            continue;
+        }
+        GetCellCenter(cellIndex, centers[slot]);
+        halfs[slot] = (float)(LeafsTotal >> (((int)(char)Scene::MainQuadTreeNodes[cellIndex].field_1A + 1) & 0x1F));
+    }
+
+    for (int corner = 0; corner < 4; ++corner)
+    {
+        bool found = false;
+        for (int slot = 0; slot < 4; ++slot)
+        {
+            if (halfs[slot] < 0.0f)
+                continue;
+            const float dx = corners[corner][0] - centers[slot][0];
+            const float dz = corners[corner][1] - centers[slot][1];
+            if ((dx < 0.f ? -dx : dx) <= halfs[slot] && (dz < 0.f ? -dz : dz) <= halfs[slot])
+            {
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+        {
+            UnlinkEntry(entry);
+            InsertEntry(entry, minBounds, maxBounds);
+            return;
+        }
+    }
+}
+
 QuadTreeInfo::QuadTreeInfo()
 {
     field_C = 0.f;

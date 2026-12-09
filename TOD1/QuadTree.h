@@ -53,6 +53,8 @@ private:
     bool        NoFreeNodes;
 
     static void CollectNodes(QuadTreeInfo* info, int16_t cellIndex); //  @488A88
+    void         InsertDescend(AuxQuadTree* entry, int16_t cellIndex, int bucket, int budget); //  @8A67F0
+    void         GetCellCenter(int16_t cellIndex, float* centerXY) const; //  @8A6500
 
 public:
     QuadTree(const uint32_t nodes, const uint32_t a2);  //  @89A610
@@ -60,6 +62,9 @@ public:
     AuxQuadTree* GetFirstNode() const; //  @488880
     AuxQuadTree* GetNextNode(const AuxQuadTree* entry) const; //  @488360
     void         SeedBox(const Vector4f& center, const Vector4f& extents, const int mask); //  @488D30
+    void         InsertEntryChecked(AuxQuadTree* entry, const Vector4f& minBounds, const Vector4f& maxBounds); //  @8A6B20
+    void         InsertEntry(AuxQuadTree* entry, const Vector4f& minBounds, const Vector4f& maxBounds); //  @8A6A30
+    void         UnlinkEntry(AuxQuadTree* entry); //  thunk @13188B0 equivalent
 
     static uint32_t     TreesCreated;   //  @A3DD74
 };
