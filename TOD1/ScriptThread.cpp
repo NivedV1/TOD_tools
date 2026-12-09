@@ -236,7 +236,12 @@ void ScriptThread::RunActiveThreadFunction()
     else
     {
         int nextWakeFrame = m_ThreadFlags.SceneTimeSynced ? Scene::TotalFrames : Scene::NewFrameNumber;
-        if (m_WaitForFrame == -1 || nextWakeFrame)
+        //  Native @48E3D2-48E3ED (observed): frame-wait wakes when
+        //  m_WaitForFrame == -1 or m_WaitForFrame <= nextWakeFrame
+        //  (signed compare, exit while wait > now). The previous
+        //  `|| nextWakeFrame` term made any nonzero frame number wake
+        //  the thread immediately, ignoring the wait entirely.
+        if (m_WaitForFrame == -1 || m_WaitForFrame <= nextWakeFrame)
         {
             m_CurrentStackElement = &m_CallStack[m_CallStack.size() - 1];
             m_ScriptNode->StoreScriptData();
