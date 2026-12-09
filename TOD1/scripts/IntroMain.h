@@ -1738,10 +1738,13 @@ public:
 			if (r2 == 1) return;
 
 			//  VM calls thunk_1319a40/thunk_1312880 (String ops on the
-			//  sound node name) are no-op stubs here.
+			//  sound node name) are no-op stubs here. Native falls
+			//  through to case 3 after them (@725B31 continuation);
+			//  returning here left m_Current at 0 and spun the case 0
+			//  body every pump iteration (trace46: 257k hits).
 			slotSet(5, (int)(uintptr_t)(Node*)(uintptr_t)parameters[0x70 / sizeof(uint32_t)]);
-			return;
 		}
+		//  fallthrough to case 3
 
 	Case3:
 		{
