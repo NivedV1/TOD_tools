@@ -144,7 +144,6 @@ public:
 
 public:
     char               *m_ResourcePath;
-    bool                m_ResourcePathOwned = false; //  port-side ownership (native @8516F5 odd-tag free test)
     int                 m_GlobalResourceId; // NOTE: this is an index for Blocks global 'ResourceTypeList'.
     int                 field_C;
     UINT64              m_ResourceTimestamp;
@@ -224,4 +223,4 @@ public:
     static unsigned int TextureAssetAllocatorId;    //  @A3BE18
 };
 
-ASSERT_CLASS_SIZE(Asset, 32);
+ASSERT_CLASS_SIZE(Asset, 28);
