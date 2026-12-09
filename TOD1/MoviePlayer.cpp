@@ -390,7 +390,7 @@ void MoviePlayer::Register()
     tMoviePlayer->PropagateProperties();
 
     StopPressedCommand = GetCommand("stop_pressed", true);
-    PlayPressedCommand = GetCommand("play_command", true);
+    PlayPressedCommand = GetCommand("play_pressed", true); //  native @88B723 push $0x9CD1F4 "play_pressed", call GetCommand @872590 (port previously had the invented "play_command", absent from the binary)
 }
 
 MoviePlayer::FrameInfo::FrameInfo()
