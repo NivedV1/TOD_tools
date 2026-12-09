@@ -1119,17 +1119,22 @@ void AssetManager::DestroyDanglingAssets(const char* const resourceBufferDataBeg
     if (m_ResourcesInstancesList.size() <= 1)
         return;
 
+    //  Native @875910 (observed): scans are bounded by the list count
+    //  before every read; the inner loop ends when the index reaches
+    //  the count, then the outer pass repeats while anything was
+    //  destroyed. (The previous do/while(occupiedAssetIndex) form
+    //  read one past the end when the scan exhausted the list.)
     bool danglingAssetFound;
     do
     {
         danglingAssetFound = false;
         unsigned int occupiedAssetIndex = 1;
-        while (!m_ResourcesInstancesList[occupiedAssetIndex])
-        {
+        while (occupiedAssetIndex < m_ResourcesInstancesList.size() &&
+               !m_ResourcesInstancesList[occupiedAssetIndex])
             occupiedAssetIndex++;
-            if (occupiedAssetIndex >= m_ResourcesInstancesList.size())
-                return;
-        }
+
+        if (occupiedAssetIndex >= m_ResourcesInstancesList.size())
+            return;
 
         do
         {
@@ -1144,16 +1149,11 @@ void AssetManager::DestroyDanglingAssets(const char* const resourceBufferDataBeg
                 danglingAssetFound = true;
             }
 
-            if (++occupiedAssetIndex >= m_ResourcesInstancesList.size())
-                break;
-
-            while (!m_ResourcesInstancesList[occupiedAssetIndex])
-            {
+            ++occupiedAssetIndex;
+            while (occupiedAssetIndex < m_ResourcesInstancesList.size() &&
+                   !m_ResourcesInstancesList[occupiedAssetIndex])
                 occupiedAssetIndex++;
-                if (occupiedAssetIndex >= m_ResourcesInstancesList.size())
-                    break;
-            }
-        } while (occupiedAssetIndex);
+        } while (occupiedAssetIndex < m_ResourcesInstancesList.size());
     } while (danglingAssetFound);
 }
 
