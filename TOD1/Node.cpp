@@ -799,7 +799,11 @@ void Node::SetName(const char* const name)
     if (!name)
         return;
 
-    m_Name = new char[53];
+    //  Sized to the actual string: the previous fixed 53-byte buffer
+    //  overflowed on longer node names in overdose.main, corrupting
+    //  heap metadata detected at the next allocation (trace70:
+    //  malloc invalid size in SetName during scene load).
+    m_Name = new char[strlen(name) + 1];
     strcpy(m_Name, name);
 }
 
