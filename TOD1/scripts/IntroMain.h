@@ -545,7 +545,14 @@ public:
 	//  thread->m_CallStackRef and bail to the builder epilogue when set -
 	//  i.e. a VM script call on the node that may suspend the thread.
 	//  Documented no-op stub until a runtime-dumped image recovers the
-	//  body; the surrounding builder flow is preserved.
+	//  body; the surrounding builder flow is preserved. Every call site
+	//  saves/restores CurrentScriptNode around the preset+call pair:
+	//  the native helper runs its VM script with IntroCommon as the
+	//  current node and restores the caller's node on return, so
+	//  leaving the preset in place (as the port originally did) leaked
+	//  IntroCommonScriptNode into later StoreMethodInformation node
+	//  captures (State_727210) and corrupted the heap via @723C30's
+	//  parameters[0xAC] write on the wrong node's small params buffer.
 	static void VmCall722810(ScriptThread*, Node**)
 	{
 	}
@@ -598,9 +605,11 @@ public:
 
 			for (Node* child = ((Node*)textboxesArgs[0])->m_FirstChild; child; child = child->m_NextSibling)
 			{
+				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
 				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
 				Node* childSlot = child;
 				VmCall722810(thread, &childSlot);
+				ScriptThread::CurrentScriptNode = savedVmCallerNode;
 				if (thread->HasCallStackRef())
 					return;
 			}
@@ -913,8 +922,12 @@ public:
 				Node* flagNode = findNodeByName("FlagEnglish");
 				if (thread->HasCallStackRef())
 					return;
-				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
-				VmCall722810(thread, &flagNode);
+				{
+					Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+					ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+					VmCall722810(thread, &flagNode);
+					ScriptThread::CurrentScriptNode = savedVmCallerNode;
+				}
 				if (thread->HasCallStackRef())
 					return;
 
@@ -923,8 +936,12 @@ public:
 				Node* textboxNode = findNodeByName(textboxName);
 				if (thread->HasCallStackRef())
 					return;
-				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
-				VmCall722810(thread, &textboxNode);
+				{
+					Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+					ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+					VmCall722810(thread, &textboxNode);
+					ScriptThread::CurrentScriptNode = savedVmCallerNode;
+				}
 				if (thread->HasCallStackRef())
 					return;
 			}
@@ -968,8 +985,12 @@ public:
 					Node* flagNode = findNodeByName(lang.flagName);
 					if (thread->HasCallStackRef())
 						return;
-					ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
-					VmCall722810(thread, &flagNode);
+					{
+						Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+						ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+						VmCall722810(thread, &flagNode);
+						ScriptThread::CurrentScriptNode = savedVmCallerNode;
+					}
 					if (thread->HasCallStackRef())
 						return;
 
@@ -978,8 +999,12 @@ public:
 					Node* textboxNode = findNodeByName(textboxName);
 					if (thread->HasCallStackRef())
 						return;
-					ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
-					VmCall722810(thread, &textboxNode);
+					{
+						Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+						ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+						VmCall722810(thread, &textboxNode);
+						ScriptThread::CurrentScriptNode = savedVmCallerNode;
+					}
 					if (thread->HasCallStackRef())
 						return;
 				}
@@ -1516,8 +1541,12 @@ public:
 				static_cast<TextBox*>(node)->SetTextSlotIndex(textSlotIndex);
 
 				uint32_t localValue = parameters[0x80 / sizeof(uint32_t)];
-				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
-				VmCall7227F0(thread, &localValue);
+				{
+					Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+					ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+					VmCall7227F0(thread, &localValue);
+					ScriptThread::CurrentScriptNode = savedVmCallerNode;
+				}
 			}
 
 	Case6:
@@ -1552,8 +1581,12 @@ public:
 		for (unsigned int slotByteOffset : setupSlots)
 		{
 			uint32_t localValue = parameters[slotByteOffset / sizeof(uint32_t)];
-			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
-			VmCall722810(thread, (Node**)&localValue);
+			{
+				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+				VmCall722810(thread, (Node**)&localValue);
+				ScriptThread::CurrentScriptNode = savedVmCallerNode;
+			}
 			if (thread->HasCallStackRef())
 			{
 				thread->DecreaseStateMessageCount();
@@ -1801,8 +1834,12 @@ public:
 			static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[0x14]);
 
 			uint32_t slot2Value = (uint32_t)slotGet(2);
-			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
-			VmCall7227F0(thread, &slot2Value);
+			{
+				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+				VmCall7227F0(thread, &slot2Value);
+				ScriptThread::CurrentScriptNode = savedVmCallerNode;
+			}
 		}
 		//  fallthrough to case B
 
@@ -1813,8 +1850,12 @@ public:
 			if (rB == 1) return;
 
 			uint32_t slot3Value = (uint32_t)slotGet(3);
-			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
-			VmCall7227F0(thread, &slot3Value);
+			{
+				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+				VmCall7227F0(thread, &slot3Value);
+				ScriptThread::CurrentScriptNode = savedVmCallerNode;
+			}
 		}
 		//  fallthrough to case C
 
@@ -1825,8 +1866,12 @@ public:
 			if (rC == 1) return;
 
 			uint32_t slot0Value = (uint32_t)slotGet(0);
-			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
-			VmCall7227F0(thread, &slot0Value);
+			{
+				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+				VmCall7227F0(thread, &slot0Value);
+				ScriptThread::CurrentScriptNode = savedVmCallerNode;
+			}
 		}
 		//  fallthrough to case D
 
@@ -1837,8 +1882,12 @@ public:
 			if (rD == 1) return;
 
 			uint32_t slot1Value = (uint32_t)slotGet(1);
-			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
-			VmCall7227F0(thread, &slot1Value);
+			{
+				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+				VmCall7227F0(thread, &slot1Value);
+				ScriptThread::CurrentScriptNode = savedVmCallerNode;
+			}
 		}
 		//  fallthrough to case E
 
@@ -1854,8 +1903,12 @@ public:
 
 			uint32_t startScreen = parameters[0x6C / sizeof(uint32_t)];
 			parameters[0xA4 / sizeof(uint32_t)] = 0;
-			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
-			VmCall7227F0(thread, &startScreen);
+			{
+				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+				VmCall7227F0(thread, &startScreen);
+				ScriptThread::CurrentScriptNode = savedVmCallerNode;
+			}
 		}
 		//  fallthrough to case F
 
@@ -1994,8 +2047,12 @@ public:
 		{
 			int* slot = thread->GetStackSlotContents((unsigned int)ScriptThread::CurrentParameterOffset + (unsigned int)i);
 			uint32_t localValue = slot ? (uint32_t)*slot : 0;
-			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
-			VmCall722810(thread, (Node**)&localValue);
+			{
+				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+				VmCall722810(thread, (Node**)&localValue);
+				ScriptThread::CurrentScriptNode = savedVmCallerNode;
+			}
 			if (thread->HasCallStackRef())
 			{
 				thread->DecreaseStateMessageCount();
@@ -2044,14 +2101,22 @@ public:
 		auto vmSetup = [&](const unsigned int paramByteOffset)
 		{
 			uint32_t localValue = parameters[paramByteOffset / sizeof(uint32_t)];
-			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
-			VmCall722810(thread, (Node**)&localValue);
+			{
+				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+				VmCall722810(thread, (Node**)&localValue);
+				ScriptThread::CurrentScriptNode = savedVmCallerNode;
+			}
 		};
 		auto vmSetup27290 = [&](const unsigned int paramByteOffset)
 		{
 			uint32_t localValue = parameters[paramByteOffset / sizeof(uint32_t)];
-			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
-			VmCall7227F0(thread, &localValue);
+			{
+				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+				VmCall7227F0(thread, &localValue);
+				ScriptThread::CurrentScriptNode = savedVmCallerNode;
+			}
 		};
 
 		switch (thread->GetCurrentStackElement()->m_Current)
@@ -2393,8 +2458,12 @@ public:
 		for (unsigned int slotByteOffset : setupSlots)
 		{
 			uint32_t localValue = parameters[slotByteOffset / sizeof(uint32_t)];
-			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
-			VmCall722810(thread, (Node**)&localValue);
+			{
+				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+				VmCall722810(thread, (Node**)&localValue);
+				ScriptThread::CurrentScriptNode = savedVmCallerNode;
+			}
 			if (thread->HasCallStackRef())
 			{
 				thread->DecreaseStateMessageCount();
