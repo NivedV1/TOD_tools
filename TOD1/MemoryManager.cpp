@@ -180,6 +180,31 @@ DefragmentatorBase* MemoryManager::GetDefragmentator(AllocatorIndex allocind)
     return AllocatorsList[allocind]->Defragmentator;
 }
 
+    //  Native @4778D0 finds the allocator by walking the sorted
+    //  AllocatorsBuffersData space starts (largest start <= ptr);
+    //  that is only sound when spaces are disjoint and sorted, which
+    //  the native static arenas are but this port's separately
+    //  malloc'd arenas are not guaranteed to be (TEMP arena pointers
+    //  got routed to the DEFAULT system allocator and freed with
+    //  operator delete, trace60). Route by containing range instead,
+    //  falling back to DEFAULT for system-heap pointers in the gaps.
+Allocator* MemoryManager::FindAllocatorByRange(void* ptr)
+{
+    for (int i = 0; i < AllocatorsBuffersTotal; ++i)
+    {
+        Allocator* allocator = AllocatorsBuffersData[i].m_Allocator;
+        if (!allocator || allocator == AllocatorsList[DEFAULT])
+            continue;
+
+        char* space = (char*)AllocatorsBuffersData[i].m_AllocatedSpacePtr;
+        const int size = allocator->GetAllocatedSpaceSize();
+        if (space && size > 0 && (char*)ptr >= space && (char*)ptr < space + size)
+            return allocator;
+    }
+
+    return AllocatorsList[DEFAULT];
+}
+
 void MemoryManager::ReleaseMemory(void* ptr, bool aligned)
 {
     if (Released)
@@ -192,39 +217,18 @@ void MemoryManager::ReleaseMemory(void* ptr, bool aligned)
 
     EnterCriticalSection(&AllocatorsCriticalSection);
 
-    // NOTE: figure out which allocator has allocated this memory and use it's method to free memory.
-    int ind = AllocatorsBuffersTotal - 1;
-    void* _allocspace = nullptr;
-    if (ptr < AllocatorsBuffersData[ind].m_AllocatedSpacePtr)
-    {
-        do
-        {
-            _allocspace = AllocatorsBuffersData[--ind].m_AllocatedSpacePtr;
-        } while (ptr < _allocspace);
-    }
-
+    Allocator* allocator = FindAllocatorByRange(ptr);
     if (aligned)
-        AllocatorsBuffersData[ind].m_Allocator->FreeAligned(ptr);
+        allocator->FreeAligned(ptr);
     else
-        AllocatorsBuffersData[ind].m_Allocator->Free(ptr);
+        allocator->Free(ptr);
 
     LeaveCriticalSection(&AllocatorsCriticalSection);
 }
 
 Allocator* MemoryManager::GetAllocatorByMemoryPointer(void* ptr)
 {
-    int allocInd = AllocatorsBuffersTotal - 1;
-    void* _spaceptr = nullptr;
-
-    if (ptr < AllocatorsBuffersData[AllocatorsBuffersTotal].m_AllocatedSpacePtr)
-    {
-        do
-        {
-            _spaceptr = AllocatorsBuffersData[allocInd--].m_AllocatedSpacePtr;
-        } while (ptr < _spaceptr);
-    }
-
-    return AllocatorsBuffersData[allocInd].m_Allocator;
+    return FindAllocatorByRange(ptr);
 }
 
 void* MemoryManager::Realloc(void* oldptr, size_t newsize, bool a3)

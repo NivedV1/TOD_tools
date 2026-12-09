@@ -15,6 +15,7 @@ protected:
     static void     CreateAllocators(); // @478440
     static void     InitAllocator(Allocator& alloc, AllocatorIndex allocind, const char* const allocname, unsigned int allocsize); // @477630
     static void     InitAllocatorsBuffers(); // @4776A0
+    static Allocator* FindAllocatorByRange(void* ptr); // port-side routing helper for @4778D0
 
     static void* BufferPtr; // @A3B09C
     static void* BuffersPtr[TOTAL]; // @A3B0A0
