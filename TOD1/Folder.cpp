@@ -18,15 +18,17 @@ int Folder_::_A11B84[9] =
 
 void Folder_::DestroyAllChildren()
 {
-    if (m_FirstChild)
+    //  Native @88C1D0 (observed): re-read m_NextSibling from each child
+    //  BEFORE destroying it, then advance. The previous port cached
+    //  the first child's sibling once and never updated it, so the
+    //  second child was destroyed repeatedly (use-after-free call
+    //  through a freed vtable, trace51 teardown crash).
+    Node* child = m_FirstChild;
+    while (child)
     {
-        Node* firstchild = m_FirstChild;
-        Node* nextsibling = firstchild->m_NextSibling;
-        do
-        {
-            firstchild->Destroy();
-            firstchild = nextsibling;
-        } while (nextsibling);
+        Node* next = child->m_NextSibling;
+        child->Destroy();
+        child = next;
     }
 
     m_FirstChild = nullptr;
