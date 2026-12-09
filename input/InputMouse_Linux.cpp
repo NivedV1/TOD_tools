@@ -76,15 +76,35 @@ void Input::Mouse::Process()
     m_Position_Y = y;
     m_WindowedMousePosition = { x, y };
     m_FullscreenMousePosition = { x, y };
-    m_MouseButtons[0] = (buttons & SDL_BUTTON(SDL_BUTTON_LEFT)) ? 0x80 : 0;
-    m_MouseButtons[1] = (buttons & SDL_BUTTON(SDL_BUTTON_RIGHT)) ? 0x80 : 0;
-    m_MouseButtons[2] = (buttons & SDL_BUTTON(SDL_BUTTON_MIDDLE)) ? 0x80 : 0;
-    m_MouseButtons[3] = (buttons & SDL_BUTTON(SDL_BUTTON_X1)) ? 0x80 : 0;
-    m_MouseButtons[4] = (buttons & SDL_BUTTON(SDL_BUTTON_X2)) ? 0x80 : 0;
+
+    //  Mirror the DirectInput buffered-event semantics consumers expect
+    //  (Control MOUSE_BUTTON: &1 pressure, &2 pressed, &4 released):
+    //  press frame -> 3, held -> 1, release frame -> 4. Previous levels
+    //  are tracked separately because ResetButtonsState() clears
+    //  m_MouseButtons every frame (native @43A790-area behaviour).
+    m_ShouldBeProcessed = true;
+    m_Acquired = true;
+    static bool prevButtonDown[5] = {};
+    const Uint32 masks[5] = { SDL_BUTTON(SDL_BUTTON_LEFT), SDL_BUTTON(SDL_BUTTON_RIGHT),
+                              SDL_BUTTON(SDL_BUTTON_MIDDLE), SDL_BUTTON(SDL_BUTTON_X1), SDL_BUTTON(SDL_BUTTON_X2) };
+    for (int i = 0; i < 5; ++i)
+    {
+        const bool down = (buttons & masks[i]) != 0;
+        unsigned int bits = 0;
+        if (down && !prevButtonDown[i])
+            bits = 3;
+        else if (down)
+            bits = 1;
+        else if (prevButtonDown[i])
+            bits = 4;
+        m_MouseButtons[i] = bits;
+        prevButtonDown[i] = down;
+    }
+
     const int wheelDelta = wheelDeltaThisFrame.exchange(0, std::memory_order_relaxed);
     m_Position_Z = wheelDelta;
-    m_MouseButtons[8] = wheelDelta > 0 ? 0x80 : 0;
-    m_MouseButtons[9] = wheelDelta < 0 ? 0x80 : 0;
+    m_MouseButtons[8] = wheelDelta > 0 ? 6 : 0;
+    m_MouseButtons[9] = wheelDelta < 0 ? 6 : 0;
 }
 
 const char* Input::Mouse::MouseButtonToStr(unsigned int button)

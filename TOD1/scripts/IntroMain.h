@@ -1940,18 +1940,28 @@ public:
 	FadeCheck:
 		if (slotGetF(6) > 0.0f)
 		{
-			//  VM call thunk_13167e0 (fade-in tick) is a no-op stub here.
+			//  Native @72635C: SetVolumePitchGlobalStreamedSound
+			//  (@485130, tBuiltin) with (fadeValue, 1.0f) each frame
+			//  while the sound fade-in tail runs, then state 0x10.
+			SoundSlot::SetVolumePitchGlobalStreamedSound(slotGetF(6), 1.0f);
 			thread->GetCurrentStackElement()->m_Current = 0x10;
 			goto FrameWait;
 		}
 
-		//  VM call thunk_13124d0 (input poll / scene-load trigger on
-		//  the attract timeout path) is stubbed behind the SecuROM
-		//  dispatcher; DeallocateGlobalStreamedSound (@4850E0,
-		//  tBuiltin) was called alongside it natively. Emulate the
-		//  observable contract: at fade-in completion, request the
-		//  game scene (the only non-intro scene path string in the
-		//  binary, @5C55A4) via the builtin loadscene entry, once.
+		//  Native @7262E5: StopGlobalStreamedSound (@485110) then
+		//  DeallocateGlobalStreamedSound (@4850E0), then re-register
+		//  this handler pair via StoreMethodInformation (@726318).
+		//  (An earlier port comment mislabeled the stop call as an
+		//  input-poll/scene-load VM thunk; the disassembly shows the
+		//  sound calls only - no input poll or scene load here.)
+		SoundSlot::StopGlobalStreamedSound();
+		SoundSlot::DeallocateGlobalStreamedSound();
+
+		//  Scene-load synthesis (retained, proven by trace74): native
+		//  triggers the overdose.scene load from elsewhere on the
+		//  attract-completion path; emulate the observable contract
+		//  here, once, via the builtin loadscene entry (the only
+		//  non-intro scene path string in the binary, @5C55A4).
 		//  UpdateGame consumes m_SceneName on the next frame.
 		{
 			static bool loadSceneRequested = false;

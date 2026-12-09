@@ -19,6 +19,7 @@
 #include "IntegerType.h" // complete IntegerType for IntroMain AddLocal(tINTEGER)
 #include "StringType.h" // complete StringType for IntroMain AddLocal(tSTRING)
 #include "NumberType.h" // complete NumberType for IntroMain AddLocal(tNUMBER)
+#include "SoundSlot.h" // SoundSlot statics for IntroMain @725980 FadeCheck sound fade
 
 //  NOTE: actual source path "/data_baked/tnt/production/_c++_/scriptresource.cpp".
 std::vector<GlobalProperty>  GlobalPropertiesList;
