@@ -113,6 +113,45 @@ public:
     ScriptThread(Node* node); // @48EC70
 
     void                        PopFromCallstack();  //  @48E470
+
+    // Small accessors for reconstructed script handlers (native code reads
+    // [thread+0x40]->+8 for the current state, [thread+0x3c] for the saved
+    // callstack and writes the flag word at +0x34 directly; see the ported
+    // script headers under scripts/).
+    int                         CurrentStackState() const { return m_CurrentStackElement ? (int)m_CurrentStackElement->m_Current : -1; }
+    void                        SetCurrentStackState(int state) { if (m_CurrentStackElement) m_CurrentStackElement->m_Current = (unsigned int)state; }
+    bool                        HasSavedCallStack() const { return m_CallStackRef != nullptr; }
+    int                         CallStackDepth() const { return (int)m_CallStack.size(); }
+    Node*                       CurrentCallStackNode() const { return m_CurrentStackElement ? m_CurrentStackElement->m_NodePtr : nullptr; }
+    // Park tail used by script thread handlers: state=1 (by caller), clear
+    // SleepRealTime (bit 25), set Sleeping (bit 24), sleep deadline -1 ([+0x2c]).
+    void                        MarkSleepingNoFrameWait()
+    {
+        m_ThreadFlags.Sleeping = 1;
+        m_ThreadFlags.SleepRealTime = 0;
+        m_SleepUntil = -1;
+    }
+    // Inverse park tail written directly by script bodies
+    // ([thread+0x34] &= ~bit24, [thread+0x30] = -1): clear Sleeping,
+    // frame-wait deadline -1.
+    void                        ClearSleepingAndFrameWait()
+    {
+        m_ThreadFlags.Sleeping = 0;
+        m_WaitForFrame = -1;
+    }
+    // One native script-stack slot. Native bodies address the flat stack
+    // as [[thread+8]+4][CurrentLocalOffset + index]; the port models one
+    // stack word as StackElement::field_0.
+    int&                        StackSlotAt(const unsigned int offset)
+    {
+        if (offset >= m_Stack.size())
+            m_Stack.resize(offset + 1);
+        return *reinterpret_cast<int*>(&m_Stack[offset].field_0);
+    }
+    int&                        CurrentLocalSlot(const int index = 0)
+    {
+        return StackSlotAt((unsigned int)CurrentLocalOffset + (unsigned int)index);
+    }
     const int                   RestoreFromBuffer(int* buffer); //  @48E9E0
     void                        StoreMethodInformation(void (*a1)(ScriptThread*), int a2, void (*a3)(ScriptThread*), Node* a4, Scriptbaked* a5);   //  @48CD70
     void                        Reset();    //  @48E930
