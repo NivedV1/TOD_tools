@@ -69,7 +69,17 @@ Asset::~Asset()
         g_AssetManager->m_ResourcesInstancesList[m_GlobalResourceId] = nullptr;
 
     --TotalResourcesCreated;
-    delete[] m_ResourcePath;
+
+    //  Native @8516F5 frees m_ResourcePath only when the pointer is
+    //  odd-tagged (allocator-owned); buffer-converted pointers from
+    //  ParseAssetData (aligned) are skipped. The port tracks that
+    //  ownership explicitly (m_ResourcePathOwned) because its heap
+    //  allocations are untagged: unconditional delete[] here freed
+    //  buffer-owned pointers (trace52/53 teardown double-free).
+    if (m_ResourcePathOwned)
+        delete[] m_ResourcePath;
+    m_ResourcePath = nullptr;
+    m_ResourcePathOwned = false;
 }
 
 bool Asset::stub3(unsigned char a1, int, int)
@@ -236,6 +246,10 @@ void Asset::Instantiate(CompiledAssetInfo* assetBuffer, Asset* assetPtr)
     auto* resourcePathField = reinterpret_cast<const uint8_t**>(
         reinterpret_cast<uint8_t*>(assetPtr) + sizeof(uint32_t));
     assetBuffer->ParseAssetData(resourcePathField, 0, 0, -1);
+    //  Record-instantiated assets never heap-own m_ResourcePath (the
+    //  field starts as a relative offset, converted in place above);
+    //  see ~Asset ownership handling.
+    assetPtr->m_ResourcePathOwned = false;
 
     if (assetBuffer->AssetType == CompiledAssetInfo::tAssetType::THREE)
         assetPtr->m_GlobalResourceId = g_AssetManager->AddAssetReference(assetPtr);
@@ -354,12 +368,24 @@ void Asset::SetResourcePath(const char* const respath)
 
     size_t respathlen = strlen(respath);
     m_ResourcePath = new char[respathlen + 1];
+    m_ResourcePathOwned = true;
     strncpy((char*)m_ResourcePath, respath, respathlen);
 }
 
 void Asset::_851430(CompiledAssetInfo* assetInfoPtr, CompiledAssetInfo** assetInfoDataPtr)
 {
+    char* const pathBefore = m_ResourcePath;
     assetInfoPtr->ParseAssetData((const uint8_t**)&m_ResourcePath, &((*assetInfoDataPtr)->InstanceDataSize), 0, -1);
+
+    //  ParseAssetData may rewrite m_ResourcePath to a buffer-owned
+    //  pointer (type THREE offset conversion); the destructor must
+    //  not free those (native odd-tag test @8516F5).
+    if (m_ResourcePath != pathBefore)
+    {
+        if (m_ResourcePathOwned)
+            delete[] pathBefore;
+        m_ResourcePathOwned = false;
+    }
 
     if (assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::TWO)
     {
