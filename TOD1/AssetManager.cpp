@@ -215,12 +215,45 @@ AssetManager::RegionCode AssetManager::RegionIdByName(const String& region)
 
 //  NOTE: @875770 is a SecuROM hook thunk (jmp through the IAT slot at 0x12AF460,
 //  which resolves at runtime to encrypted code in the .securom section). The real
-//  body is not recoverable from the static dump, so keep the conservative
-//  pass-through behaviour instead of guessing the original path logic.
+//  body is not recoverable from the static dump. Derived canonicalisation from
+//  authored<->registered path pairs in the shipped .main blocks: nested fragment
+//  props are authored relative to the owning fragment's directory (e.g.
+//  "Missions/Missions.fragment", bare "AnimDict.fragment") or rooted at
+//  "/Scripts/..." while registration uses the full "/data/..." form, so the
+//  previous identity pass-through made every block-0 nested fragment in
+//  overdose.scene miss its loaded asset and silently skip apply (62-node
+//  skeleton trace: only the top fragment applied). Resolution uses the
+//  loaded-assets directory stack (scene dir pushed by OpenScene, fragment
+//  dirs pushed by Fragment::ApplyFragment). Lookup is case-insensitive
+//  (FindLoadedAsset), so only the structural form matters here.
 void AssetManager::GetResourcePath(String& outStr, const char* path) const
 {
     if (!path || !*path)
         return;
+
+    if (!strncasecmp(path, "/data/", 6))
+    {
+        outStr = path;
+        return;
+    }
+    if (path[0] == '/')
+    {
+        outStr = "/data";
+        outStr.Append(path);
+        return;
+    }
+    if (!strncasecmp(path, "data/", 5))
+    {
+        outStr = "/";
+        outStr.Append(path);
+        return;
+    }
+    if (!m_LoadedAssetsNames.empty())
+    {
+        outStr = m_LoadedAssetsNames.back();
+        outStr.Append(path);
+        return;
+    }
 
     outStr = path;
 }

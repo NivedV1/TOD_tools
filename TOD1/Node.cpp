@@ -2791,16 +2791,19 @@ void Node::_891E70(const String& s, String& outs)
         return;
     }
 
+    bool mapped = false;
     for (unsigned int i = 0; i < FileBuffer::DirectoryMappingsList.size(); ++i)
     {
         if (strncmp(s.m_Str, FileBuffer::DirectoryMappingsList[i].m_String_1.m_Str, FileBuffer::DirectoryMappingsList[i].m_String_1.m_Length) == NULL)
         {
             outs = FileBuffer::DirectoryMappingsList[i].m_String_2.m_Str;
             outs.Append(&s.m_Str[FileBuffer::DirectoryMappingsList[i].m_String_1.m_Length]);
+            mapped = true;
         }
     }
 
-    outs = s;
+    if (!mapped)
+        outs = s;
 }
 
 void Node::Register()
