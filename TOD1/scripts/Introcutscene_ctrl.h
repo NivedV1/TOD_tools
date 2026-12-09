@@ -303,9 +303,17 @@ public:
 	Case1:
 		if (!thread->HasCallStackRef())
 		{
-			//  VM yield point LAB_00722A44 (@CB86D0(0x45, 0x4A) on the
-			//  scene) is unported; returning here reschedules the same
-			//  way the native suspend does.
+			//  Native LAB_00722A44: VM yield (thunk @12AEC78, args
+			//  (0x45,0x4A) on the scene node) suspends this handler
+			//  until the scene VM script completes and messages back
+			//  (re-entry then sees a stack ref and Pop(1) sets
+			//  current=1). The VM is stubbed in the port; park the
+			//  thread the same way (sleep -1) instead of returning
+			//  bare, which re-entered case 1 every pump iteration
+			//  (observed spin: thousands of cur=0 entries, no EOS).
+			thread->GetCurrentStackElement()->m_Current = 1;
+			thread->SetSleepFlags(true, false);
+			thread->SetSleepUntil(-1);
 			return;
 		}
 		{
