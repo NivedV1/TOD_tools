@@ -66,7 +66,10 @@ void TextBox::SetTextresMode(const int mode)
     m_Flags.TextResMode = mode;
 
     if (m_Flags.TextResMode)
+    {
         delete m_Text;
+        m_Text = nullptr; //  was left dangling -> double-free in ~TextBox
+    }
     else
         if (!m_Text)
             m_Text = new String;
