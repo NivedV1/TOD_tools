@@ -54,7 +54,15 @@ FragmentAsset::FragmentAsset(char a1) : Asset(a1)
 {
     MESSAGE_CLASS_CREATED(FragmentAsset);
 
-    FragmentData = new FragmentInfo;
+    //  Native @85DD80 allocates FragmentData (24 bytes) from the
+    //  DEFAULT MemoryManager pool (AllocatorsList @A3AFC0) and the
+    //  destructor releases it via ReleaseMemory. The previous plain
+    //  `new FragmentInfo` mismatched the pool release, corrupting
+    //  allocator free lists (double-free detected later in
+    //  unrelated delete[] calls during scene teardown, trace52).
+    FragmentData = (FragmentInfo*)MemoryManager::AllocatorsList[DEFAULT]->Allocate_A(sizeof(FragmentInfo), __FILE__, __LINE__);
+    if (FragmentData)
+        new (FragmentData) FragmentInfo();
     field_24 &= ~2u;
 }
 
