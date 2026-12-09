@@ -329,8 +329,9 @@ const char* const SoundSlot::GetStreamingSound()
     if (!m_StreamingSoundResource)
         return nullptr;
 
-    m_StreamingSoundName = new char[52];
-    strcpy(m_StreamingSoundName, m_StreamingSoundResource.m_AssetPtr->GetName());
+    const char* streamingName = m_StreamingSoundResource.m_AssetPtr->GetName();
+    m_StreamingSoundName = new char[strlen(streamingName) + 5];
+    strcpy(m_StreamingSoundName, streamingName);
     strcpy(strrchr(m_StreamingSoundName, '.'), ".wav");
 
     return m_StreamingSoundName;

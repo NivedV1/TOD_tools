@@ -164,8 +164,9 @@ void Folder_::UnloadBlocks()
         delete m_Fragment->m_Name;
         if (m_Fragment->m_FragmentRes.GetAsset<FragmentAsset>()->m_ResourcePath)
         {
-            m_Fragment->m_Name = new char[52];
-            strcpy(m_Fragment->m_Name, m_Fragment->m_FragmentRes.GetAsset<FragmentAsset>()->m_ResourcePath);
+            const char* fragmentPath = m_Fragment->m_FragmentRes.GetAsset<FragmentAsset>()->m_ResourcePath;
+            m_Fragment->m_Name = new char[strlen(fragmentPath) + 1];
+            strcpy(m_Fragment->m_Name, fragmentPath);
         }
         else
             m_Fragment->m_Name = nullptr;
