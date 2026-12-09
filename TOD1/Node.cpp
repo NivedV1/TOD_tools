@@ -2144,23 +2144,31 @@ void Node::SetScriptData(Defragmentator* defrag, EntityScriptData* data)
         if (data && data->m_ScriptThread)
             NodesWithUpdateOrBlockingScripts[blockinglistid].m_Flags.PositionInStack = data->m_ScriptThread->m_StackSize;
     }
-    else if (data && data->m_ScriptThread)
-    {
-        //  Register in the update/blocking list (@A11CC0 in native,
-        //  pumped per frame by Scene::Update's thread drivers
-        //  @893BED/@8961D0). Without this the node never enters the
-        //  registry and its script thread only ever runs during the
-        //  dispatch that created it - frame-wait threads park forever.
-        NodeInfo info = {};
-        info.m_Node = this;
-        info.m_Flags.m_Id = (short)((m_Flags.m_Flags & 0xFFF) | ((m_Flags.m_Flags >> 16) & 1));
-        info.m_Flags.PositionInStack = (short)data->m_ScriptThread->m_StackSize & 3;
-        m_GlobalIdInBlockigList = (int)NodesWithUpdateOrBlockingScripts.size();
-        NodesWithUpdateOrBlockingScripts.push_back(info);
-    }
-
     m_ScriptData = data;
     m_Defragmentator = defrag;
+
+    if (blockinglistid < 0)
+        AddToBlockingList();
+}
+
+void Node::AddToBlockingList()
+{
+    //  Register in the update/blocking list (@A11CC0 in native, pumped
+    //  per frame by Scene::Update's thread drivers @893BED/@8961D0).
+    //  Without this the node never enters the registry and its script
+    //  thread only ever runs during the dispatch that created it -
+    //  frame-wait threads park forever. The native insert lives in the
+    //  SecuROM-thunked SetScriptData body (@48B700); this mirrors its
+    //  observable contract (entry flags mirror Node.cpp:2534).
+    if (m_GlobalIdInBlockigList >= 0 || !m_ScriptData || !m_ScriptData->m_ScriptThread)
+        return;
+
+    NodeInfo info = {};
+    info.m_Node = this;
+    info.m_Flags.m_Id = (short)((m_Flags.m_Flags & 0xFFF) | ((m_Flags.m_Flags >> 16) & 1));
+    info.m_Flags.PositionInStack = (short)m_ScriptData->m_ScriptThread->m_StackSize & 3;
+    m_GlobalIdInBlockigList = (int)NodesWithUpdateOrBlockingScripts.size();
+    NodesWithUpdateOrBlockingScripts.push_back(info);
 }
 
 void Node::GetWorldPos(Vector4f& pos) const

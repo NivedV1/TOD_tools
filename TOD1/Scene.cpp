@@ -656,12 +656,27 @@ void Scene::ClearNodesLists()
 {
     UpdateOrBlockingListSize = NodesWithUpdateOrBlockingScripts.size();
 
+    //  Preserve nodes whose script thread is still live. Native
+    //  threads survive this clear (registry rebuilt via
+    //  CountBlockingScriptNodes @895480 / re-registration); orphaning
+    //  them here parks every frame-wait thread forever - observed
+    //  with IntroMain's @7235F0, whose frame wait expired the frame
+    //  after MoviePlayer::Update cleared the registry at movie start.
+    std::vector<Node*> liveThreadNodes;
+    for (auto& entry : NodesWithUpdateOrBlockingScripts)
+        if (entry.m_Node && entry.m_Node->m_ScriptData && entry.m_Node->m_ScriptData->m_ScriptThread)
+            liveThreadNodes.push_back(entry.m_Node);
+
     for (unsigned int i = 0; i < NodesWithUpdateOrBlockingScripts.size(); ++i)
-        NodesWithUpdateOrBlockingScripts[i].m_Node->ClearFromBlockingList();
+        if (NodesWithUpdateOrBlockingScripts[i].m_Node)
+            NodesWithUpdateOrBlockingScripts[i].m_Node->ClearFromBlockingList();
 
     NodesWithUpdateOrBlockingScripts.clear();
 
-    m_NodesWithUpdateOrBlockingScripts = NULL;
+    for (Node* node : liveThreadNodes)
+        node->AddToBlockingList();
+
+    m_NodesWithUpdateOrBlockingScripts = (int)NodesWithUpdateOrBlockingScripts.size();
 
     for (unsigned int i = 0; i < NodesList.size(); ++i)
         NodesList[i].QDTree->m_Owner->ClearFromSceneList();
