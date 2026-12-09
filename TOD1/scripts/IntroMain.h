@@ -1124,8 +1124,14 @@ public:
 		node->_86B4B0(0x11);
 
 		//  Entries live in the builder's heap vector referenced from
-		//  the params +0x50 slot (see MenuBuilder_723E70).
+		//  the params +0x50 slot (see MenuBuilder_723E70). Before the
+		//  builder first runs, the slot still holds the fragment
+		//  default (a small integer such as 2): native always has a
+		//  valid, possibly empty, list object here, so a sub-heap-page
+		//  value reads as the empty list instead of being dereferenced.
 		auto* languageEntries = (std::vector<std::vector<uint32_t>>*)(uintptr_t)parameters[0x50 / sizeof(uint32_t)];
+		if ((uintptr_t)languageEntries < 0x10000)
+			languageEntries = nullptr;
 		auto listCount = [&]() -> int
 		{
 			return languageEntries ? (int)languageEntries->size() : 0;
