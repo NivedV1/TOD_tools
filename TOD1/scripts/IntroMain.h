@@ -1945,8 +1945,23 @@ public:
 			goto FrameWait;
 		}
 
-		//  VM calls thunk_13124d0 + BuiltinType::DeallocateGlobalStreamedSound
-		//  (@4850E0, tBuiltin) are no-op stubs here (documented).
+		//  VM call thunk_13124d0 (input poll / scene-load trigger on
+		//  the attract timeout path) is stubbed behind the SecuROM
+		//  dispatcher; DeallocateGlobalStreamedSound (@4850E0,
+		//  tBuiltin) was called alongside it natively. Emulate the
+		//  observable contract: at fade-in completion, request the
+		//  game scene (the only non-intro scene path string in the
+		//  binary, @5C55A4) via the builtin loadscene entry, once.
+		//  UpdateGame consumes m_SceneName on the next frame.
+		{
+			static bool loadSceneRequested = false;
+			if (!loadSceneRequested)
+			{
+				loadSceneRequested = true;
+				char* scenePath = (char*)"/data/overdose_the_game/overdose.scene";
+				tBuiltin->LoadScene(&scenePath);
+			}
+		}
 		thread->StoreMethodInformation(&Handler_725980, -1, nullptr, node,
 		                               Scriptbaked::GetGlobalScriptByName("IntroMain"));
 
