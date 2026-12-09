@@ -422,6 +422,18 @@ void Scene::Update()
         }
     };
 
+    //  Script-thread pump (native @893BED/@8961D0 drivers): run every
+    //  registered node's thread; RunActiveThreadFunction's own
+    //  sleep/frame-wait gates decide which are due. Without this,
+    //  threads only run during the dispatch that created them and
+    //  frame-wait threads (e.g. IntroMain's @7235F0) never resume.
+    for (size_t i = 0; i < Node::NodesWithUpdateOrBlockingScripts.size(); ++i)
+    {
+        Node* scriptNode = Node::NodesWithUpdateOrBlockingScripts[i].m_Node;
+        if (scriptNode && scriptNode->m_ScriptData && scriptNode->m_ScriptData->m_ScriptThread)
+            scriptNode->m_ScriptData->m_ScriptThread->RunActiveThreadFunction();
+    }
+
     if (SceneInstance)
         NodeTick::Run(SceneInstance->m_FirstChild, 0);
 
