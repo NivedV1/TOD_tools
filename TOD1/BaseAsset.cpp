@@ -189,7 +189,12 @@ const char* Asset::GetName() const
     static unsigned int LastOpenResourceIndex;
     unsigned int resind = LastOpenResourceIndex;
     LastOpenResourceIndex = (LastOpenResourceIndex + 1) % 10;
-    OpenResourcesList[resind] = g_AssetManager->GetResourcePathSceneRelative(m_ResourcePath);
+    //  Placement-reconstruct instead of operator= (which frees the
+    //  old buffer): a slot buffer can already have been freed via an
+    //  aliased String (double-free in operator= during teardown,
+    //  traces 60-69 - root aliasing writer not yet identified; the
+    //  previous buffer is leaked, bounded by the 10-entry ring).
+    new (&OpenResourcesList[resind]) String(g_AssetManager->GetResourcePathSceneRelative(m_ResourcePath));
 
     return OpenResourcesList[resind].m_Str;
 }
