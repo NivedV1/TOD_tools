@@ -2920,7 +2920,13 @@ void Scriptbaked::ClearEntityProperties(Entity* ent)
         for (unsigned int i = 0; i < m_PropertiesList.size(); ++i)
             m_PropertiesList[i].m_Info->m_PropertyType->Delete((char*)&ent->m_Parameters[m_PropertiesList[i].m_Offset]);
 
-        delete ent->m_Parameters;
+        //  m_Parameters is allocated with new uint32_t[m_ScriptSize]
+        //  (CopyScriptParameters), so it must be released with
+        //  delete[]; the scalar delete corrupted the chunk and the
+        //  dangling pointer double-freed on re-destroy (trace50
+        //  teardown crash in Scene::Reset).
+        delete[] ent->m_Parameters;
+        ent->m_Parameters = nullptr;
     }
 }
 
