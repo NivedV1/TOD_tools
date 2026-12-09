@@ -63,36 +63,1243 @@ public:
 		}
 	}
 
-	//  Mega-proc @0x719070 (219KB of REA pseudocode, no trigger calls):
-	//  a giant node-lookup/parameter-fill routine called from
-	//  @721820 case 4 and state @7217A0. Documented no-op stub until
-	//  ported; it contains no script triggers, so the thread-creation
-	//  chain (broadcast 173 -> @721820 -> @713440 walks) is unaffected.
-	static void MegaProc719070(ScriptThread*, int*)
+	//  Mega-proc @0x719070 first procedure (REA + objdump decomposition):
+	//  cache-node parameter fill. Phases 4-6 below are generated from the
+	//  @719070 disassembly (GetPropertyId/GetCommand/FindNode triplets with
+	//  notify ids and Cache parameter offsets, verified against raw objdump;
+	//  stage-1 two-stage find names resolved via the callee-saved %ebx string
+	//  pointer). Phases 1-3 and 7-8 are hand-ported from the same evidence.
+	//  The sibling procedures @71C230/@71CC80/@71E280 chained from @720C80's
+	//  tail remain documented stubs (see MegaProc720C80).
+	static void MegaProc719070(ScriptThread* thread, int* sceneSlot)
+	{
+		Node* cacheNode = CacheScriptNode;
+		uint32_t* cacheParams = cacheNode->m_Parameters;
+		float* cacheParamsF = (float*)cacheParams;
+
+		//  Phase 1-2: scene time multiplier + scalar cache params.
+		static_cast<Scene*>(ScriptThread::CurrentScriptNode->GetScene())->SetTimeMultiplier(1.0f);
+		cacheNode->_86B4B0(0x148);
+		cacheParamsF[0x5A0 / sizeof(uint32_t)] = 0.95f;
+		if (thread->HasCallStackRef()) return;
+		cacheNode->_86B4B0(0x149);
+		cacheParamsF[0x5A4 / sizeof(uint32_t)] = 0.8f;
+		if (thread->HasCallStackRef()) return;
+		cacheNode->_86B4B0(0x4);
+		cacheParamsF[0x90 / sizeof(uint32_t)] = 0.05f;
+		if (thread->HasCallStackRef()) return;
+
+		//  Phase 3: NoGore config gate.
+		{
+			int ga[2] = {0, (int)"NoGore"};
+			tBuiltin->GetConfigTruth(ga);
+			if (ga[0] != 0)
+			{
+				cacheNode->_86B4B0(0x153);
+				cacheParams[0x5CC / sizeof(uint32_t)] = 0;
+			}
+		}
+		if (thread->HasCallStackRef()) return;
+		//  Phases 4-6 (generated from @719070 disassembly and verified
+		//  against raw objdump): property-id resolutions, command-id
+		//  resolutions and node lookups into CacheScriptNode parameters,
+		//  each block ending with the native callstack-ref bail-out.
+		Node* sceneNode = (Node*)(uintptr_t)*sceneSlot;
+		Node* stageRoot = nullptr;
+		{ int ga[2] = {0, (int)"AICtrl"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(11);
+		  CacheScriptNode->m_Parameters[43] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"destroyable_object"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(12);
+		  CacheScriptNode->m_Parameters[44] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"liftable"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(13);
+		  CacheScriptNode->m_Parameters[45] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"BoneCtrl"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(14);
+		  CacheScriptNode->m_Parameters[46] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"AIType"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(15);
+		  CacheScriptNode->m_Parameters[47] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"MoveType"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(16);
+		  CacheScriptNode->m_Parameters[48] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Health"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(17);
+		  CacheScriptNode->m_Parameters[49] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"TargetCtrl"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(18);
+		  CacheScriptNode->m_Parameters[50] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Base_type"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(19);
+		  CacheScriptNode->m_Parameters[51] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"WorldPos"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(20);
+		  CacheScriptNode->m_Parameters[52] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Sub_Type"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(21);
+		  CacheScriptNode->m_Parameters[53] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"MoveCtrlType"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(22);
+		  CacheScriptNode->m_Parameters[54] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"MoveCtrl"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(23);
+		  CacheScriptNode->m_Parameters[55] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Animation_type"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(24);
+		  CacheScriptNode->m_Parameters[56] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Door_Open_Sound"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(25);
+		  CacheScriptNode->m_Parameters[57] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"IsAddedToRadar"}; sceneNode->GetPropertyId(ga);
+		  } // (result discarded natively: no notify/store)
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Animation"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(26);
+		  CacheScriptNode->m_Parameters[58] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Resource"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(28);
+		  CacheScriptNode->m_Parameters[60] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"ResourceType"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(29);
+		  CacheScriptNode->m_Parameters[61] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"ActualResourceType"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(30);
+		  CacheScriptNode->m_Parameters[62] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"opacity"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(31);
+		  CacheScriptNode->m_Parameters[63] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"cam_subtype"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(32);
+		  CacheScriptNode->m_Parameters[64] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Active_Texture_Set"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(33);
+		  CacheScriptNode->m_Parameters[65] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"WeaponCtrl"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(34);
+		  CacheScriptNode->m_Parameters[66] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Teleport_to"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(35);
+		  CacheScriptNode->m_Parameters[67] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"TargetName"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(36);
+		  CacheScriptNode->m_Parameters[68] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"WeaponClass"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(37);
+		  CacheScriptNode->m_Parameters[69] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Shadowradius"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(38);
+		  CacheScriptNode->m_Parameters[70] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Movie"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(39);
+		  CacheScriptNode->m_Parameters[71] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Act_on_inside"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(40);
+		  CacheScriptNode->m_Parameters[72] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"IsVehicle"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(41);
+		  CacheScriptNode->m_Parameters[73] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Prop_Wear_Sub_Type"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(42);
+		  CacheScriptNode->m_Parameters[74] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Specific_ID"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(43);
+		  CacheScriptNode->m_Parameters[75] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"target_speed"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(44);
+		  CacheScriptNode->m_Parameters[76] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Is_Here_Distance"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(45);
+		  CacheScriptNode->m_Parameters[77] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Collisionflags"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(46);
+		  CacheScriptNode->m_Parameters[78] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"dynamically_lit"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(47);
+		  CacheScriptNode->m_Parameters[79] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"block_id"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(48);
+		  CacheScriptNode->m_Parameters[80] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"FactionID"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(49);
+		  CacheScriptNode->m_Parameters[81] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"ActivatorType"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(50);
+		  CacheScriptNode->m_Parameters[82] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Loop_Track"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(51);
+		  CacheScriptNode->m_Parameters[83] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"MarcoDist"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(52);
+		  CacheScriptNode->m_Parameters[84] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"CameraCtrl"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(53);
+		  CacheScriptNode->m_Parameters[85] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"DefaultCameraPivot"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(54);
+		  CacheScriptNode->m_Parameters[86] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Mission"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(55);
+		  CacheScriptNode->m_Parameters[87] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"TrigAmount"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(56);
+		  CacheScriptNode->m_Parameters[88] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"CameraAction"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(57);
+		  CacheScriptNode->m_Parameters[89] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"collisionpivot"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(58);
+		  CacheScriptNode->m_Parameters[90] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"FactionID"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(59);
+		  CacheScriptNode->m_Parameters[91] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Traficblocker"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(60);
+		  CacheScriptNode->m_Parameters[92] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"PathType"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(61);
+		  CacheScriptNode->m_Parameters[93] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"mc_Active"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(62);
+		  CacheScriptNode->m_Parameters[94] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"enable3d"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(63);
+		  CacheScriptNode->m_Parameters[95] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"HasUseCondition"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(64);
+		  CacheScriptNode->m_Parameters[96] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Reactivate"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(65);
+		  CacheScriptNode->m_Parameters[97] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"TrafficMaxDensity"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(66);
+		  CacheScriptNode->m_Parameters[98] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"TrafficCurrentDensity"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(67);
+		  CacheScriptNode->m_Parameters[99] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"HasUseVehicleCondition"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(68);
+		  CacheScriptNode->m_Parameters[100] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"SpatialBlockedTime"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(69);
+		  CacheScriptNode->m_Parameters[101] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Random_sounds"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(70);
+		  CacheScriptNode->m_Parameters[102] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Solo_pivot"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(71);
+		  CacheScriptNode->m_Parameters[103] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Is_Pool_Water"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(72);
+		  CacheScriptNode->m_Parameters[104] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Collect_id"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(73);
+		  CacheScriptNode->m_Parameters[105] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"PhysicCtrl"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(74);
+		  CacheScriptNode->m_Parameters[106] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"AlwaysGlueTo"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(75);
+		  CacheScriptNode->m_Parameters[107] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"ActionType"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(76);
+		  CacheScriptNode->m_Parameters[108] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Placeholder"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(77);
+		  CacheScriptNode->m_Parameters[109] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"TrigCounter"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(78);
+		  CacheScriptNode->m_Parameters[110] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"StopForPlayer"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(79);
+		  CacheScriptNode->m_Parameters[111] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"passenger_seat"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(80);
+		  CacheScriptNode->m_Parameters[112] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"ladder_pivot"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(81);
+		  CacheScriptNode->m_Parameters[113] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"Damage_Mod"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(82);
+		  CacheScriptNode->m_Parameters[114] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"RefNode"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(83);
+		  CacheScriptNode->m_Parameters[115] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"SignIndex"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(84);
+		  CacheScriptNode->m_Parameters[116] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"store_bone_control"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(85);
+		  CacheScriptNode->m_Parameters[117] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ int ga[2] = {0, (int)"StoreCommandActivate"}; sceneNode->GetPropertyId(ga);
+		  CacheScriptNode->_86B4B0(86);
+		  CacheScriptNode->m_Parameters[118] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("command_walk", false);
+		  CacheScriptNode->_86B4B0(87);
+		  CacheScriptNode->m_Parameters[119] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("command_run", false);
+		  CacheScriptNode->_86B4B0(88);
+		  CacheScriptNode->m_Parameters[120] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("command_sprint", false);
+		  CacheScriptNode->_86B4B0(89);
+		  CacheScriptNode->m_Parameters[121] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("path_ended", false);
+		  CacheScriptNode->_86B4B0(90);
+		  CacheScriptNode->m_Parameters[122] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("path_end", false);
+		  CacheScriptNode->_86B4B0(91);
+		  CacheScriptNode->m_Parameters[123] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("at_last_point", false);
+		  CacheScriptNode->_86B4B0(92);
+		  CacheScriptNode->m_Parameters[124] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("at_first_point", false);
+		  CacheScriptNode->_86B4B0(93);
+		  CacheScriptNode->m_Parameters[125] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("at_point", false);
+		  CacheScriptNode->_86B4B0(94);
+		  CacheScriptNode->m_Parameters[126] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("fin", false);
+		  CacheScriptNode->_86B4B0(95);
+		  CacheScriptNode->m_Parameters[127] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("half_fin", false);
+		  CacheScriptNode->_86B4B0(96);
+		  CacheScriptNode->m_Parameters[128] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("fin_look", false);
+		  CacheScriptNode->_86B4B0(97);
+		  CacheScriptNode->m_Parameters[129] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("bl_fin", false);
+		  CacheScriptNode->_86B4B0(98);
+		  CacheScriptNode->m_Parameters[130] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("al_fin", false);
+		  CacheScriptNode->_86B4B0(99);
+		  CacheScriptNode->m_Parameters[131] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("wire_end_into", false);
+		  CacheScriptNode->_86B4B0(100);
+		  CacheScriptNode->m_Parameters[132] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("wire_end_outof", false);
+		  CacheScriptNode->_86B4B0(101);
+		  CacheScriptNode->m_Parameters[133] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("Cutscene_sound_played", false);
+		  CacheScriptNode->_86B4B0(102);
+		  CacheScriptNode->m_Parameters[134] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("Mission_sound_played", false);
+		  CacheScriptNode->_86B4B0(103);
+		  CacheScriptNode->m_Parameters[135] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("Finish_event", false);
+		  CacheScriptNode->_86B4B0(104);
+		  CacheScriptNode->m_Parameters[136] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("skidding_finished", false);
+		  CacheScriptNode->_86B4B0(105);
+		  CacheScriptNode->m_Parameters[137] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("VehicleSoundStopped", false);
+		  CacheScriptNode->_86B4B0(106);
+		  CacheScriptNode->m_Parameters[138] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("combo_all_done", false);
+		  CacheScriptNode->_86B4B0(107);
+		  CacheScriptNode->m_Parameters[139] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("Track_finished", false);
+		  CacheScriptNode->_86B4B0(108);
+		  CacheScriptNode->m_Parameters[140] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("Combo1Finished", false);
+		  CacheScriptNode->_86B4B0(109);
+		  CacheScriptNode->m_Parameters[141] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("Combo2Finished", false);
+		  CacheScriptNode->_86B4B0(110);
+		  CacheScriptNode->m_Parameters[142] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("Combo4Finished", false);
+		  CacheScriptNode->_86B4B0(111);
+		  CacheScriptNode->m_Parameters[143] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("finish_area", false);
+		  CacheScriptNode->_86B4B0(112);
+		  CacheScriptNode->m_Parameters[144] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("Speak_Played", false);
+		  CacheScriptNode->_86B4B0(113);
+		  CacheScriptNode->m_Parameters[145] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("Player_Speak_played", false);
+		  CacheScriptNode->_86B4B0(114);
+		  CacheScriptNode->m_Parameters[146] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("cutscene_finished", false);
+		  CacheScriptNode->_86B4B0(115);
+		  CacheScriptNode->m_Parameters[147] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ const int32_t cmdId = GetCommand("video_allocate_finished", false);
+		  CacheScriptNode->_86B4B0(116);
+		  CacheScriptNode->m_Parameters[148] = (uint32_t)cmdId; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"MasterControl"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(117);
+		  CacheScriptNode->m_Parameters[149] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"MissionCtrl"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(119);
+		  CacheScriptNode->m_Parameters[151] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"PlayerCharacter"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CommonScriptNode->_86B4B0(11);
+		  CommonScriptNode->m_Parameters[33] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"GameCamera"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(120);
+		  CacheScriptNode->m_Parameters[152] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"HUD"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(121);
+		  CacheScriptNode->m_Parameters[153] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"Combo_Ctrl"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(122);
+		  CacheScriptNode->m_Parameters[154] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"TargetDatabase"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(123);
+		  CacheScriptNode->m_Parameters[155] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"FactionTable"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(124);
+		  CacheScriptNode->m_Parameters[156] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"InitCache"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(125);
+		  CacheScriptNode->m_Parameters[157] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"CentralTargetSystem"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(126);
+		  CacheScriptNode->m_Parameters[158] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"TargetVisibilityCtrl"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(127);
+		  CacheScriptNode->m_Parameters[159] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"TimeCtrl"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(128);
+		  CacheScriptNode->m_Parameters[160] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"Global_Door_Sound_Emitter"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(129);
+		  CacheScriptNode->m_Parameters[161] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"Secondary_Shared_Sound_Emitter"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(130);
+		  CacheScriptNode->m_Parameters[162] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"MasterCtrlAux"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"PedestrianPathCtrl"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(131);
+		  CacheScriptNode->m_Parameters[163] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"MasterCtrlAux"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"TrafficAdminCtrl"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(132);
+		  CacheScriptNode->m_Parameters[164] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"MasterCtrlAux"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"TaxiCtrl"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(133);
+		  CacheScriptNode->m_Parameters[165] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"MasterCtrlAux"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"MaterialInteractionCtrl"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(134);
+		  CacheScriptNode->m_Parameters[166] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"GFX_controller"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(135);
+		  CacheScriptNode->m_Parameters[167] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"WIND_controller"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(136);
+		  CacheScriptNode->m_Parameters[168] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"LoopSoundEmitters"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(138);
+		  CacheScriptNode->m_Parameters[170] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"LightFlashEmitters"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(139);
+		  CacheScriptNode->m_Parameters[171] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"PlayerStatusCtrl"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(140);
+		  CacheScriptNode->m_Parameters[172] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"ResourceCenter"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(141);
+		  CacheScriptNode->m_Parameters[173] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"MasterCtrlAux"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"CollisionCtrl"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(143);
+		  CacheScriptNode->m_Parameters[175] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"BulletDrop"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(144);
+		  CacheScriptNode->m_Parameters[176] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"TutorialCtrl"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(164);
+		  CacheScriptNode->m_Parameters[196] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"EnemyResources"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(142);
+		  CacheScriptNode->m_Parameters[174] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"ComboMoveDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(166);
+		  CacheScriptNode->m_Parameters[198] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"UniqueComboMovesDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(167);
+		  CacheScriptNode->m_Parameters[199] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"ComboEnemyStateDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(168);
+		  CacheScriptNode->m_Parameters[200] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"ComboMiscStrings"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(169);
+		  CacheScriptNode->m_Parameters[201] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"ComboAwardDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(170);
+		  CacheScriptNode->m_Parameters[202] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"CharacterDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(171);
+		  CacheScriptNode->m_Parameters[203] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"WeaponDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(173);
+		  CacheScriptNode->m_Parameters[205] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"GlobalWeaponList"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(305);
+		  CacheScriptNode->m_Parameters[337] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"GlobalShellList"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(307);
+		  CacheScriptNode->m_Parameters[339] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"MountedWeaponDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(174);
+		  CacheScriptNode->m_Parameters[206] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"ControlDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(172);
+		  CacheScriptNode->m_Parameters[204] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"AnimDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CommonScriptNode->_86B4B0(17);
+		  CommonScriptNode->m_Parameters[39] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"TrackDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(176);
+		  CacheScriptNode->m_Parameters[208] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"SoundDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(177);
+		  CacheScriptNode->m_Parameters[209] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"GoodiesDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"Default_goodie"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(178);
+		  CacheScriptNode->m_Parameters[210] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"TextureDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(179);
+		  CacheScriptNode->m_Parameters[211] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"CameraDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(180);
+		  CacheScriptNode->m_Parameters[212] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"ParticleDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(181);
+		  CacheScriptNode->m_Parameters[213] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"DecalDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(182);
+		  CacheScriptNode->m_Parameters[214] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"AmbientSoundDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(183);
+		  CacheScriptNode->m_Parameters[215] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"PhysicDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(185);
+		  CacheScriptNode->m_Parameters[217] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"ModelDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(186);
+		  CacheScriptNode->m_Parameters[218] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"MissionDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(187);
+		  CacheScriptNode->m_Parameters[219] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"ModifyDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(188);
+		  CacheScriptNode->m_Parameters[220] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"AwardDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(189);
+		  CacheScriptNode->m_Parameters[221] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"MemoryDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(195);
+		  CacheScriptNode->m_Parameters[227] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"StringDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(196);
+		  CacheScriptNode->m_Parameters[228] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"ModelStat"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(190);
+		  CacheScriptNode->m_Parameters[222] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"CutsceneDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(191);
+		  CacheScriptNode->m_Parameters[223] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"LoadScreens"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(192);
+		  CacheScriptNode->m_Parameters[224] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"RamStuff"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(193);
+		  CacheScriptNode->m_Parameters[225] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"TimeCtrlDict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(194);
+		  CacheScriptNode->m_Parameters[226] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"ZAP_Dict"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(197);
+		  CacheScriptNode->m_Parameters[229] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"SettingsSaveNode"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(198);
+		  CacheScriptNode->m_Parameters[230] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"Resources"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"DeathPosePlaceholders"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(145);
+		  CacheScriptNode->m_Parameters[177] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"TextSlots"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"Menu_TextSlot"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(149);
+		  CacheScriptNode->m_Parameters[181] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"TextSlots"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"HUD_TextSlot"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(151);
+		  CacheScriptNode->m_Parameters[183] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"TextSlots"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"Mission_TextSlot"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(153);
+		  CacheScriptNode->m_Parameters[185] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"TextSlots"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"Objective_TextSlot"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(156);
+		  CacheScriptNode->m_Parameters[188] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"TextSlots"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"Tutorial_Menu_TextSlot"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(155);
+		  CacheScriptNode->m_Parameters[187] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"TextSlots"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"Keyboard_TextSlot"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(150);
+		  CacheScriptNode->m_Parameters[182] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"GameplayEssentials"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"Cutscenes"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(-1);
+		  CacheScriptNode->m_Parameters[9] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"CutsceneDefault"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"Top_Shutter"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(158);
+		  CacheScriptNode->m_Parameters[190] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"GameplayEssentials"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"Cutscenes"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(-1);
+		  CacheScriptNode->m_Parameters[9] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"CutsceneDefault"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  stageRoot = foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"Bottom_Shutter"}; stageRoot->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(159);
+		  CacheScriptNode->m_Parameters[191] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+		{ int fa[2] = {0, (int)"SubtitleHud"}; sceneNode->FindNode_Impl(fa);
+		  Node* foundNode = (Node*)(uintptr_t)fa[0];
+		  CacheScriptNode->_86B4B0(160);
+		  CacheScriptNode->m_Parameters[192] = (uint32_t)(uintptr_t)foundNode; }
+		if (thread->HasCallStackRef()) return;
+
+		//  Phase 7 (interleaved misc @71BDDA-71C0D9, disasm-verified):
+		//  Common param clear, MemoryCards lookup, default volume vars,
+		//  platform id, control_type list fill (stubbed below), TextSlot
+		//  lookups and the +0xA8=2 marker.
+		CommonScriptNode->_86B4B0(0x0D);
+		CommonScriptNode->m_Parameters[0x8C / sizeof(uint32_t)] = 0;
+		if (thread->HasCallStackRef()) return;
+
+		if (cacheParams[0x38C / sizeof(uint32_t)] != 0)
+		{
+			Node* memDict = (Node*)(uintptr_t)cacheParams[0x38C / sizeof(uint32_t)];
+			int fa[2] = {0, (int)"MemoryCards"};
+			memDict->FindNode_Impl(fa);
+			cacheNode->_86B4B0(0x92);
+			cacheParams[0x2C8 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)fa[0];
+			if (thread->HasCallStackRef()) return;
+		}
+
+		{ float v = 0; tBuiltin->GetDefaultFxVolumeVar(&v); cacheNode->_86B4B0(0x15B); cacheParamsF[0x5EC / sizeof(uint32_t)] = v; }
+		if (thread->HasCallStackRef()) return;
+		{ float v = 0; tBuiltin->GetDefaultAmbienceVolumeVar(&v); cacheNode->_86B4B0(0x15C); cacheParamsF[0x5F0 / sizeof(uint32_t)] = v; }
+		if (thread->HasCallStackRef()) return;
+		{ float v = 0; tBuiltin->GetDefaultMusicVolumeVar(&v); cacheNode->_86B4B0(0x15D); cacheParamsF[0x5F4 / sizeof(uint32_t)] = v; }
+		if (thread->HasCallStackRef()) return;
+		{ float v = 0; tBuiltin->GetDefaultSpeaksVolumeVar(&v); cacheNode->_86B4B0(0x15E); cacheParamsF[0x5F8 / sizeof(uint32_t)] = v; }
+		if (thread->HasCallStackRef()) return;
+
+		{ int ga[1] = {0}; cacheNode->GetPlatform(ga); cacheNode->_86B4B0(0x09); cacheParams[0xA4 / sizeof(uint32_t)] = (uint32_t)ga[0]; }
+		if (thread->HasCallStackRef()) return;
+
+		//  control_type config read (485770 + 4014B0) feeds only the
+		//  @70F3C0 string-keyed list fill; both remain documented stubs.
+		MegaProc70F3C0(thread);
+		if (thread->HasCallStackRef()) return;
+		MegaProc711390(thread);
+		if (thread->HasCallStackRef()) return;
+
+		{
+			int fa1[2] = {0, (int)"TextSlots"};
+			sceneNode->FindNode_Impl(fa1);
+			Node* textSlots = (Node*)(uintptr_t)fa1[0];
+			int fa[2] = {0, (int)"Misc_PC_TextSlot"};
+			if (textSlots) textSlots->FindNode_Impl(fa);
+			cacheNode->_86B4B0(0x98);
+			cacheParams[0x2E0 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)(textSlots ? fa[0] : 0);
+		}
+		if (thread->HasCallStackRef()) return;
+		{
+			int fa1[2] = {0, (int)"TextSlots"};
+			sceneNode->FindNode_Impl(fa1);
+			Node* textSlots = (Node*)(uintptr_t)fa1[0];
+			int fa[2] = {0, (int)"Tutorial_PC_TextSlot"};
+			if (textSlots) textSlots->FindNode_Impl(fa);
+			cacheNode->_86B4B0(0x9A);
+			cacheParams[0x2E8 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)(textSlots ? fa[0] : 0);
+		}
+		if (thread->HasCallStackRef()) return;
+		{
+			int fa1[2] = {0, (int)"TextSlots"};
+			sceneNode->FindNode_Impl(fa1);
+			Node* textSlots = (Node*)(uintptr_t)fa1[0];
+			int fa[2] = {0, (int)"Credits_pc_TextSlot"};
+			if (textSlots) textSlots->FindNode_Impl(fa);
+			cacheNode->_86B4B0(0x9D);
+			cacheParams[0x2F4 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)(textSlots ? fa[0] : 0);
+		}
+		if (thread->HasCallStackRef()) return;
+
+		cacheNode->_86B4B0(0x0A);
+		cacheParams[0xA8 / sizeof(uint32_t)] = 2;
+		if (thread->HasCallStackRef()) return;
+
+		//  Phase 8 tail: ControlDict PC lookup, list pair fill, marker.
+		{
+			Node* controlDict = (Node*)(uintptr_t)cacheParams[0x330 / sizeof(uint32_t)];
+			int fa[2] = {0, (int)"PC"};
+			if (controlDict) controlDict->FindNode_Impl(fa);
+			cacheNode->_86B4B0(0xA1);
+			cacheParams[0x304 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)(controlDict ? fa[0] : 0);
+		}
+		if (thread->HasCallStackRef()) return;
+
+		cacheNode->_86B4B0(0xCC);
+		ListResize70F360((void*)(uintptr_t)cacheParams[0x3B0 / sizeof(uint32_t)],
+			             (int)CommonScriptNode->m_Parameters[0x2CC / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+
+		cacheNode->_86B4B0(0xCC);
+		ListFill70F150(thread, (void*)(uintptr_t)cacheParams[0x3B0 / sizeof(uint32_t)],
+			           (Node*)(uintptr_t)cacheParams[0x304 / sizeof(uint32_t)]);
+
+		cacheNode->_86B4B0(0x14A);
+		cacheParams[0x5A8 / sizeof(uint32_t)] = 0;
+		MegaProc717820(thread, 0);
+	}
+
+	//  List helpers for @720C80 (disasm-proven semantics):
+	//  @70F360 resize-to-zero-filled (op3 clear + count x op9 push 0);
+	//  @70F150 DFS fill: descendants of root passing the Specific_ID
+	//  property gate (Cache param +0x12C) get op11 list[property0xA9F]=child.
+	static DataType* ListEntityTypeForCache()
+	{
+		static DataType* t = DataType::LoadScript("list(entity)");
+		return t;
+	}
+
+	static void ListResize70F360(void* listVal, const int count)
+	{
+		int* p[1] = {(int*)&listVal};
+		ListEntityTypeForCache()->PerformOperation(3, p);
+		for (int i = 0; i < count; ++i)
+		{
+			int* pp[2] = {(int*)(intptr_t)0, (int*)&listVal};
+			ListEntityTypeForCache()->PerformOperation(9, pp);
+		}
+	}
+
+	static void ListFill70F150Walk(ScriptThread* thread, void* listVal, Node* node, const int specificId)
+	{
+		Node* savedCurrent = ScriptThread::CurrentScriptNode;
+
+		for (Node* child = node ? node->m_FirstChild : nullptr; child;)
+		{
+			int ga[2] = {0, specificId};
+			child->HasPropertyId(ga);
+			if (ga[0] != 0)
+			{
+				int value = 0;
+				child->GetScriptEntityPropertyValue(0xA9F, (uint8_t*)&value);
+				int* pp[3] = {(int*)&value, (int*)&child, (int*)&listVal};
+				ListEntityTypeForCache()->PerformOperation(11, pp);
+			}
+
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			ListFill70F150Walk(thread, listVal, child, specificId);
+			if (thread->HasCallStackRef())
+				return;
+
+			child = child->m_NextSibling;
+		}
+	}
+
+	static void ListFill70F150(ScriptThread* thread, void* listVal, Node* rootNode)
+	{
+		if (!rootNode)
+			return;
+		ListFill70F150Walk(thread, listVal, rootNode,
+		                   (int)CacheScriptNode->m_Parameters[0x12C / sizeof(uint32_t)]);
+	}
+
+	//  Chained list-fill procedures @71E280 (F4) -> @71CC80 (F3) ->
+	//  @71C230 (F2), called only from @720C80's tail. Documented stubs
+	//  until ported (mechanical notify-group tables; see investigation
+	//  artifacts /tmp/opencode/inv_ev_71c230.txt, inv_ev_71cc80.txt,
+	//  inv_ev_71e280.txt from the decomposition pass).
+	static void MegaProc71E280(ScriptThread*, int)
 	{
 	}
 
-	//  Param-copy proc @0x720C80 (REA pseudocode): copies CacheScriptNode
-	//  parameter ranges via list helpers @70F150/@70F360. Documented
-	//  no-op stub until ported; not on the thread-creation path.
-	static void MegaProc720C80(ScriptThread*, int)
+	//  Param-copy proc @0x720C80 (disasm-verified copy table): per entry,
+	//  notify + @70F360 resize from a CommonScriptNode count param, then
+	//  notify + @70F150 DFS fill from a dict root (or inline op11 assigns
+	//  / direct stores), each block ending with the callstack-ref bail.
+	static void MegaProc720C80(ScriptThread* thread, int)
+	{
+		Node* cacheNode = CacheScriptNode;
+		uint32_t* cacheParams = cacheNode->m_Parameters;
+		uint32_t* commonParams = CommonScriptNode->m_Parameters;
+		Node* sceneNode = (Node*)ScriptThread::CurrentScriptNode->GetScene();
+
+		auto resizeBlock = [&](const uint32_t srcOff, const int notify, const uint32_t countOff) -> bool
+		{
+			cacheNode->_86B4B0(notify);
+			ListResize70F360((void*)(uintptr_t)cacheParams[srcOff / sizeof(uint32_t)],
+			                 (int)commonParams[countOff / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef())
+				return false;
+			cacheNode->_86B4B0(notify);
+			return true;
+		};
+		auto fillBlock = [&](const uint32_t srcOff, Node* rootNode) -> bool
+		{
+			ListFill70F150(thread, (void*)(uintptr_t)cacheParams[srcOff / sizeof(uint32_t)], rootNode);
+			if (thread->HasCallStackRef())
+				return false;
+			return true;
+		};
+		auto findOn = [&](Node* base, const char* name) -> Node*
+		{
+			if (!base)
+				return nullptr;
+			int fa[2] = {0, (int)name};
+			base->FindNode_Impl(fa);
+			return (Node*)(uintptr_t)fa[0];
+		};
+		auto op11Assign = [&](void* listVal, const int index, Node* foundNode)
+		{
+			int idx = index;
+			Node* val = foundNode;
+			int* pp[3] = {(int*)&idx, (int*)&val, (int*)&listVal};
+			ListEntityTypeForCache()->PerformOperation(11, pp);
+		};
+
+		//  Rows 1-5: resize + DFS fill pairs.
+		if (!resizeBlock(0x39C, 0xC7, 0x1C0)) return;
+		if (!fillBlock(0x39C, (Node*)(uintptr_t)cacheParams[0x318 / sizeof(uint32_t)])) return;
+		if (!resizeBlock(0x3A0, 0xC8, 0x1C4)) return;
+		if (!fillBlock(0x3A0, (Node*)(uintptr_t)cacheParams[0x320 / sizeof(uint32_t)])) return;
+		if (!resizeBlock(0x3A4, 0xC9, 0x1BC)) return;
+		if (!fillBlock(0x3A4, (Node*)(uintptr_t)cacheParams[0x324 / sizeof(uint32_t)])) return;
+		if (!resizeBlock(0x3A8, 0xCA, 0x138)) return;
+		if (!fillBlock(0x3A8, (Node*)(uintptr_t)cacheParams[0x32C / sizeof(uint32_t)])) return;
+		if (!resizeBlock(0x3BC, 0xCF, 0x16C)) return;
+		if (!fillBlock(0x3BC, (Node*)(uintptr_t)cacheParams[0x334 / sizeof(uint32_t)])) return;
+
+		//  Rows 11-12: direct bullet-model stores on the WeaponDict node.
+		{
+			Node* weaponDict = (Node*)(uintptr_t)cacheParams[0x334 / sizeof(uint32_t)];
+			cacheNode->_86B4B0(0x1EF);
+			cacheParams[0x83C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)findOn(weaponDict, "Bullet_Model_realtime");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0x1F0);
+			cacheParams[0x840 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)findOn(weaponDict, "bullet_model_slowdown");
+			if (thread->HasCallStackRef()) return;
+		}
+
+		//  Row 13-15: MountedWeaponDict inline assigns.
+		if (!resizeBlock(0x3C0, 0xD0, 0x174)) return;
+		{
+			void* listVal = (void*)(uintptr_t)cacheParams[0x3C0 / sizeof(uint32_t)];
+			Node* rootNode = (Node*)(uintptr_t)cacheParams[0x338 / sizeof(uint32_t)];
+			cacheNode->_86B4B0(0xD0);
+			op11Assign(listVal, 0, findOn(rootNode, "AntiAirChainGun"));
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xD0);
+			op11Assign(listVal, 1, findOn(rootNode, "LargeAntiAirChainGun"));
+			if (thread->HasCallStackRef()) return;
+		}
+
+		//  Rows 16-21: TrackDict StandartTracks inline assigns.
+		if (!resizeBlock(0x3D4, 0xD5, 0x1A8)) return;
+		{
+			void* listVal = (void*)(uintptr_t)cacheParams[0x3D4 / sizeof(uint32_t)];
+			Node* trackDict = (Node*)(uintptr_t)cacheParams[0x340 / sizeof(uint32_t)];
+			Node* rootNode = findOn(trackDict, "StandartTracks");
+			cacheNode->_86B4B0(0xD5);
+			op11Assign(listVal, 0, findOn(rootNode, "ElevatorTrack"));
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xD5);
+			op11Assign(listVal, 1, findOn(rootNode, "SliderTrack"));
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xD5);
+			op11Assign(listVal, 2, findOn(rootNode, "EscilatorTrack"));
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xD5);
+			op11Assign(listVal, 3, findOn(rootNode, "SwingTrack"));
+			if (thread->HasCallStackRef()) return;
+		}
+
+		//  Rows 22-25: CameraDict inline assigns.
+		if (!resizeBlock(0x3E4, 0xD9, 0x144)) return;
+		{
+			void* listVal = (void*)(uintptr_t)cacheParams[0x3E4 / sizeof(uint32_t)];
+			Node* rootNode = (Node*)(uintptr_t)cacheParams[0x350 / sizeof(uint32_t)];
+			cacheNode->_86B4B0(0xD9);
+			op11Assign(listVal, 0, findOn(rootNode, "CharacterCombatCam"));
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xD9);
+			op11Assign(listVal, 1, findOn(rootNode, "CharacterNormalCam"));
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xD9);
+			op11Assign(listVal, 2, findOn(rootNode, "VehicleDefaultCam"));
+			if (thread->HasCallStackRef()) return;
+		}
+
+		//  Rows 26-33: remaining resize + DFS fill pairs.
+		if (!resizeBlock(0x3E8, 0xDA, 0x148)) return;
+		if (!fillBlock(0x3E8, findOn(sceneNode, "StructureDict"))) return;
+		if (!resizeBlock(0x3EC, 0xDB, 0x1AC)) return;
+		if (!fillBlock(0x3EC, findOn(sceneNode, "Vehicledict"))) return;
+		if (!resizeBlock(0x3F0, 0xDC, 0x218)) return;
+		if (!fillBlock(0x3F0, (Node*)(uintptr_t)cacheParams[0x354 / sizeof(uint32_t)])) return;
+		if (!resizeBlock(0x3F4, 0xDD, 0x214)) return;
+		if (!fillBlock(0x3F4, (Node*)(uintptr_t)cacheParams[0x358 / sizeof(uint32_t)])) return;
+
+		//  Tail: chained list fills F4 -> F3 -> F2 (stubbed above).
+		MegaProc71E280(thread, 0);
+	}
+
+	//  @70F3C0 string-keyed list fill (called from @719070 phase 7):
+	//  documented stub until ported (GlobalScriptsArray[150]-typed list).
+	static void MegaProc70F3C0(ScriptThread*)
 	{
 	}
 
-	//  VM thunk @0x44F946 (SecuROM dispatcher stub): called with
-	//  CurrentScriptNode = CommonScriptNode on a node pointer local
-	//  (the UberBlackScreen node) from @721820 case 6 and @713440.
-	//  Documented no-op stub like VmCall722810.
-	static void VmCall44F946(ScriptThread*, int*)
+	//  Unidentified helper called from @719070 phase 7 (@71BFBE):
+	//  documented stub until identified.
+	static void MegaProc711390(ScriptThread*)
 	{
 	}
 
-	//  Script-parameter writes via _869E60 with negative slot indices
-	//  (native @48A7E0 stack-slot addressing): the port's handlers use
-	//  direct parameter reads/writes for known positive slots, but the
-	//  negative-slot mapping is not recovered. Documented no-op stub.
-	static void ParamWrite869E60(const int, const int*)
+	//  @717820 (SecuROM jmp-thunk, called at @719070 tail with (thread, 0)):
+	//  documented stub until the island body is recovered.
+	static void MegaProc717820(ScriptThread*, int)
 	{
+	}
+
+	//  @44F946 thunk body at @62E115 (objdump-verified): unless the
+	//  CommonScriptNode parameter at +0x88 is set, clear the target
+	//  node's Disable flag bits via SetFlags(flags & 0xFFE). Called with
+	//  CurrentScriptNode = CommonScriptNode on the UberBlackScreen node
+	//  from @721820 case 6 and @713440 case 0xE-tail.
+	static void VmCall44F946(ScriptThread*, int* targetSlot)
+	{
+		if (!CommonScriptNode || CommonScriptNode->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
+			return;
+
+		Node* target = (Node*)(uintptr_t)*targetSlot;
+		if (!target)
+			return;
+
+		target->SetFlags(target->m_Flags.m_Flags & 0xFFE);
+	}
+
+	//  _869E60 is a method-dispatch wrapper (objdump @869E60 ->
+	//  Scriptbaked::_48A7E0), not a parameter write: negative ids map
+	//  to m_MethodsList indices via -2-id (ScriptDatabase.cpp:2840).
+	//  Route the four recovered negative-id sites through it directly.
+	static void DispatchNeg869E60(Node* target, const int idx, void* args)
+	{
+		if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
+			target->m_ScriptEntity->Script->_48A7E0(target, idx, args);
 	}
 
 	//  Paired state handler for method 173 (@0x721B90, objdump):
@@ -241,7 +1448,7 @@ public:
 			if (r5 == -1) { popDefault(); return; }
 			if (r5 == 1) return;
 
-			ParamWrite869E60(-30, nullptr);
+			DispatchNeg869E60((Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x254 / sizeof(uint32_t)], -30, nullptr);
 		}
 
 	Case6:
@@ -424,7 +1631,8 @@ public:
 			if (r == -1) { popDefault3(); return; }
 			if (r == 1) return;
 
-			ParamWrite869E60(-15, nullptr);
+			DispatchNeg869E60(((Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x254 / sizeof(uint32_t)])
+			                   ? (Node*)(uintptr_t)((Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x254 / sizeof(uint32_t)])->m_Parameters[0x40 / sizeof(uint32_t)] : nullptr, -15, nullptr);
 		}
 			//  fallthrough to case 7
 
@@ -614,13 +1822,13 @@ public:
 		}
 		{
 			Node* node264 = (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x264 / sizeof(uint32_t)];
-			node->_86B4B0(0x12);
+			if (node264) node264->_86B4B0(0x12);
 			//  REA stores an uninitialized-register value here; the
 			//  preceding local was set to 1, preserved as the derived
 			//  observable value.
 			if (node264)
 				node264->m_Parameters[0x50 / sizeof(uint32_t)] = 1;
-			ParamWrite869E60(-13, nullptr);
+			DispatchNeg869E60((Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x254 / sizeof(uint32_t)], -13, nullptr);
 		}
 
 	Case16:
@@ -629,7 +1837,14 @@ public:
 			if (r16 == -1) { popDefault3(); return; }
 			if (r16 == 1) return;
 
-			ParamWrite869E60(-7, nullptr);
+			{
+				Node* masterControl = (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x254 / sizeof(uint32_t)];
+				Node* dispatchTarget = masterControl ? (Node*)(uintptr_t)masterControl->m_Parameters[0x60 / sizeof(uint32_t)] : nullptr;
+				struct DispatchArgs { int32_t uberBlackScreen; float first; float second; int32_t uberBlackScreenAgain; };
+				const int32_t uberPtr = (int32_t)CacheScriptNode->m_Parameters[0x314 / sizeof(uint32_t)];
+				DispatchArgs dispatchArgs = {uberPtr, 0.5f, 0.3f, uberPtr};
+				DispatchNeg869E60(dispatchTarget, -7, &dispatchArgs);
+			}
 		}
 		//  fallthrough to case 0x17 handling
 		{
