@@ -1,5 +1,25 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-09 (checksums resolved for properties; intro path in flight)**:
+> Property checksums now match at HEAD: builtin `E99606BA` and loaded
+> `65C37710` both verified in `--engine` logs. Root cause was one table
+> entry (`crossblendframes:number` -> `:integer`, `8d71068`), independently
+> confirmed by extracting all 711 native (name,type) registrations from
+> disassembly (`@86D730`/`@86DBF0`/`@486D90` call sites) — exactly one
+> genuine type mismatch. Commands checksum: stale-cache bug fixed
+> (`56cfb2f`, `GetCommand` now resets the obtained flag; engine computes
+> over the full 1704-entry list). Remaining commands delta
+> (`8B36C95E` vs asset `E5AE7722`) is entry-string format: repo
+> `GlobalCommand` ctor truncates `m_ArgumentsString` at `(` and
+> `GetReturnTypeString` returns the pre-append string while mutating the
+> member (call-count-dependent values proven by dump diffs); native
+> builder is a VM thunk with no static body, and reconstruction searches
+> (raw registration/file strings, type-only, stripped) all miss.
+> Intro path since the baseline block below: IntroMain 15/15
+> registrations, Introcutscene_ctrl complete, `init_IntroCommon` and
+> `init_cache` porting in flight; VM-thunk stubs `VmCall722810`/
+> `VmCall7227F0` remain documented no-ops on the menu-builder path.
+>
 > **Update 2026-12-09 (engine baseline, second session)**: `tod_native
 > --engine` against the real game data at
 > `/home/Development/tod_recomp/Program Files/Eidos/Total Overdose`
