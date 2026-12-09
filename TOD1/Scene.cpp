@@ -32,6 +32,9 @@
 #include "Light.h"
 #include "RealtimeFolder.h"
 #include "Sprite.h"
+#include "BuiltinType.h" // tBuiltin for the Linux menu-confirm bridge below
+#include "InputKeyboard.h" // g_InputKeyboard for the Linux menu-confirm bridge
+#include "InputMouse.h" // g_InputMouse for the Linux menu-confirm bridge
 
 EntityType* tScene = nullptr;
 Scene* Scene::SceneInstance = nullptr;
@@ -424,6 +427,31 @@ void Scene::Update()
             }
         }
     };
+
+    //  Menu-confirm bridge (see IntroMain @725980): natively a VM
+    //  scriptlet polls the StartScreenClick control and wakes the
+    //  parked IntroMain thread, then issues loadscene. Parked threads
+    //  sleep until a VM wake that never arrives in the port (the
+    //  handler-side polls in @723BB0/@725980 only run when their
+    //  element happens to be on top), so poll the confirm edges here
+    //  while the intro (menu) scene is active. UpdateGame consumes
+    //  m_SceneName on the next frame, exactly as for the builtin.
+    {
+        static bool menuLoadRequested = false;
+        if (!menuLoadRequested && SceneInstance && SceneInstance->FindNode("StartScreen"))
+        {
+            const bool mousePressed = g_InputMouse && g_InputMouse->m_ShouldBeProcessed &&
+                                      (g_InputMouse->m_MouseButtons[0] & 2);
+            const bool enterPressed = g_InputKeyboard && g_InputKeyboard->m_Acquired &&
+                                      (g_InputKeyboard->m_ButtonStates[0x1C] & 1);
+            if (mousePressed || enterPressed)
+            {
+                menuLoadRequested = true;
+                char* scenePath = (char*)"/data/overdose_the_game/overdose.scene";
+                tBuiltin->LoadScene(&scenePath);
+            }
+        }
+    }
 
     //  Script-thread pump (native @893BED/@8961D0 drivers): run every
     //  registered node's thread; RunActiveThreadFunction's own

@@ -15,6 +15,24 @@ public:
 
 		case 1:
 		case 2:
+		{
+			//  Menu-confirm poll (same emulation as @725980's
+			//  loadGameSceneOnInput): this park is where the IntroMain
+			//  thread spends attract mode, so poll here too - mouse
+			//  left press / Enter requests the game scene once.
+			const bool mousePressed = g_InputMouse && g_InputMouse->m_ShouldBeProcessed &&
+			                          (g_InputMouse->m_MouseButtons[0] & 2);
+			const bool enterPressed = g_InputKeyboard && g_InputKeyboard->m_Acquired &&
+			                          (g_InputKeyboard->m_ButtonStates[0x1C] & 1);
+			if (mousePressed || enterPressed)
+			{
+				char* scenePath = (char*)"/data/overdose_the_game/overdose.scene";
+				tBuiltin->LoadScene(&scenePath);
+				thread->DecrementStackSize();
+				thread->PopFromCallstack();
+				return;
+			}
+		}
 			if (thread->HasCallStackRef())
 			{
 				const int result = thread->PopFromStackAndSetCurrent(2);
