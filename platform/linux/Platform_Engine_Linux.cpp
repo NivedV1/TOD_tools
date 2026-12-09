@@ -4,6 +4,7 @@
 #include "Platform.h"
 #include "Platform_Linux.h"
 #include "GfxInternal_OGL.h"
+#include "InputKeyboard.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -139,8 +140,16 @@ void Platform::Process(GameLoopCallback callback)
 {
     while (ProcessMessages())
     {
+        //  Mirror GfxInternal_Dx9::ProcessGameInput: poll the keyboard
+        //  before the game callback consumes input, clear edge bits after.
+        if (g_InputKeyboard)
+            g_InputKeyboard->Process();
+
         if (callback && !callback())
             break;
+
+        if (g_InputKeyboard)
+            g_InputKeyboard->Reset();
     }
 }
 

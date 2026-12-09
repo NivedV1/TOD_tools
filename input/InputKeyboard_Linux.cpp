@@ -81,18 +81,34 @@ void Input::Keyboard::Process()
     if (!keys)
         return;
 
-    std::memset(m_ButtonStates, 0, sizeof(m_ButtonStates));
+    //  Mirror the DirectInput semantics consumers expect (Control::* and
+    //  the iskey* builtins): m_ButtonStates_1 holds the held level (0x80),
+    //  m_ButtonStates holds pressed(1)/released(2) edge bits for this
+    //  frame, derived from the level transition since the last Process().
+    m_Acquired = true;
     for (const KeyMapping& mapping : kKeyMappings)
     {
         const int scancode = static_cast<int>(mapping.sdl);
-        if (scancode >= 0 && scancode < keyCount)
-            m_ButtonStates[mapping.directInput] = keys[scancode] ? 0x80 : 0;
+        if (scancode < 0 || scancode >= keyCount)
+            continue;
+
+        const bool down = keys[scancode] != 0;
+        const bool wasDown = (m_ButtonStates_1[mapping.directInput] & 0x80) != 0;
+        unsigned char edges = 0;
+        if (down && !wasDown)
+            edges |= 1;
+        if (!down && wasDown)
+            edges |= 2;
+        m_ButtonStates[mapping.directInput] = edges;
+        m_ButtonStates_1[mapping.directInput] = down ? 0x80 : 0;
     }
 }
 
 void Input::Keyboard::Reset()
 {
-    ResetKeyboardButtons();
+    //  Native @43A740 clears only the edge bits; the held level in
+    //  m_ButtonStates_1 must survive so the next Process() can diff it.
+    std::memset(m_ButtonStates, 0, sizeof(m_ButtonStates));
 }
 
 void Input::Keyboard::ResetKeyboardButtons()
