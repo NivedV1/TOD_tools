@@ -27,11 +27,16 @@
 > deferred). `State_72C580`/`Helper_72B530` ported: MasterControl
 > controller slots now filled from the real subtree finds. Fixed
 > `Node::GetWorldOrient` aligned store (`movaps` on 4-byte buffers)
-> via `XMStoreFloat4`. Engine runs clean to TERM (teardown heap
-> corruption still unlocalized; watchpoint hunts found no writer
-> touching watched headers in 285 s of ticking — victim chunk is
-> elsewhere in the heap; `camera_root` flat slot writes fixed
-> meanwhile). MM092 load chain next:
+> via `XMStoreFloat4`. Teardown heap corruption root-caused and
+> fixed: `StringType::Clone` never overrode `DataType::Clone`
+> (signature mismatch), so string property assignments shallow-copied
+> borrowed pointers (e.g. `Node::m_Name` buffers into script slots)
+> and teardown double-freed them (`malloc_consolidate` abort in
+> `AssetManager` destruction). Clone now deep-copies; the live-name
+> guard in `ClearEntityProperties` remains as belt-and-suspenders.
+> Clean exit still doesn't complete within a 30 s grace window
+> (hang after allocator destruction — separate issue). MM092 load
+> chain next:
 > load_ctrl loader procs (`74A8F0`/`747090`) still stubbed.
 > `step8_tests` 115 PASS.
 >
