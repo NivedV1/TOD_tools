@@ -43,8 +43,10 @@ public:
 	//  Purpose: script-local list builder (@0x647120, cdecl
 	//  (thread, 0)): rebuilds the shared bullet-drop list
 	//  GlobalScriptsArray[216] (@A3BB04) from this record's fields.
-	//  _86B4B0(0x1D) before each list op. First pushes a 3-element
-	//  list buffer keyed by params+0x7C, repeated
+	//  _86B4B0(0x1D) before each list op. ListType::PerformOperation
+	//  takes a pointer array (see character_sentry_ai fix bd807ca);
+	//  op9 gets {&value, &handle}, op0xB {&index, &value, &handle}.
+	//  First pushes a 3-element list buffer keyed by params+0x7C, repeated
 	//  CommonScriptNode params[0x16C]-1 times; then for each of 17
 	//  field words params+0x38..+0x78 performs a PerformOperation(0xB)
 	//  element set with its index and the same key. Native indexes
@@ -55,13 +57,17 @@ public:
 		uint32_t* parameters = node->m_Parameters;
 		DataType* list216 = (DataType*)GlobalScriptsArray[216];
 
+		uint32_t& handle = parameters[0x7C / sizeof(uint32_t)];
 		node->_86B4B0(0x1D);
 		const int repeats = (int)CommonScriptNode->m_Parameters[0x16C / sizeof(uint32_t)] - 1;
 		for (int i = 0; i < repeats; ++i)
 		{
 			node->_86B4B0(0x1D);
-			int buf[2] = {3, (int)parameters[0x7C / sizeof(uint32_t)]};
-			list216->PerformOperation(9, buf);
+			if (!list216 || !handle)
+				continue;
+			const int initial = 3;
+			int* pp[2] = {(int*)&initial, (int*)&handle};
+			list216->PerformOperation(9, pp);
 		}
 		node->_86B4B0(0x1D);
 
@@ -70,9 +76,13 @@ public:
 		                         0x5C, 0x60, 0x64, 0x68, 0x6C, 0x70, 0x74, 0x78};
 		for (int i = 0; i < 17; ++i)
 		{
-			int buf[3] = {indices[i], (int)parameters[offsets[i] / sizeof(uint32_t)],
-			              (int)parameters[0x7C / sizeof(uint32_t)]};
-			list216->PerformOperation(0xB, buf);
+			if (list216 && handle)
+			{
+				const uint32_t value = parameters[offsets[i] / sizeof(uint32_t)];
+				int index = indices[i];
+				int* pp[3] = {&index, (int*)&value, (int*)&handle};
+				list216->PerformOperation(0xB, pp);
+			}
 			if (thread->HasCallStackRef())
 				return;
 			node->_86B4B0(0x1D);
