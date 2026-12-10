@@ -1,5 +1,76 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-10 (command-checksum idempotence; IntroMain locals complete)**:
+> `GlobalCommand::GetReturnTypeString` (@871A90) no longer mutates
+> `m_ArgumentsString`: it now builds `name:return` in the output buffer
+> (mirroring `GlobalProperty::GetNameAndType`) instead of returning the
+> pre-append value while appending `:<return>` to the member on every
+> call. Recomputing `GetGlobalCommandListChecksum()` over the same list
+> is now stable (previously call-count-dependent, and it `delete[]`'d the
+> `_strdup`'d member); two regression checks added (`step8_tests` 73 PASS).
+> The engine commands CRC will therefore differ from the `8B36C95E`
+> quoted below on the next `--engine` run — the entry-string format delta
+> vs asset `E5AE7722` remains open (offline dump/format search next).
+> Also: IntroMain now registers all 21 locals from `@0x727AD0` in native
+> order (previously 17; added `@725920:null`, `@723C30:tTRUTH` x2,
+> `@726E80:tEntity`) and its stale "unported handlers" blocker comments
+> were corrected (bodies are ported; remaining gaps are the
+> `VmCall722810`/`VmCall7227F0` VM-thunk side effects and the
+> `Handler_726E80` body). Also: native script-pair helper `@629490`
+> (317 call sites) identified from objdump and ported as
+> `ScriptThread::ClearNodePairIfTaggedForUnload` (pair[0] = pair[1] node
+> unless `Node::GetIsTaggedForUnload`, thread arg ignored; 3 regression
+> checks). `@62F310` (list(entity) filter erasing tagged-for-unload
+> elements, 42 call sites) then resolved — native
+> `PerformOperation(4)` takes inline `{i, list}` (repo ops use
+> `{&i, &list}`; adapted at the call site, ListType unchanged) and the
+> `Clone @8717D0` VM trampoline resolves to plaintext `@8717E1` matching
+> repo `Clone` — and ported as
+> `ScriptThread::FilterListPairEraseTaggedForUnload`. Sentry
+> `State_5C9160` (0x13C; 18 pair blocks + 3 list blocks;
+> `CurrentScriptNode` left as `CommonScriptNode` on return, as native)
+> ported on top; `step8_tests` 82 PASS. Also: script-local
+> `Helper_5D5910` + wrapper `State_5D5C00` (0x331) ported (Cache-list
+> target select by `[node+0x6C]` bit, float property polls into entry
+> params, property-2/`[+0x114]` tail). Remaining sentry wrappers stay
+> stubbed on `.securom`-jumping helpers: `0x5D4190` (actually spans
+> `0x5D4190-0x5D5906`; callee `0x629A10` jumps via slot `[0x12AE998]`
+> into `.securom`), `0x5D2610` (common tail `jmp *0x12AE7C4` into
+> `.securom`), `0x5D88B0` (slot `[0x12AE890]` trampoline, no plaintext
+> body). Census of all remaining sentry stubs (18 State + 31 Proc)
+> found 4 more CLEAN states + 2 clean helpers (+4 identical-shape
+> wrappers), all now ported:
+> `State_5DC2E0`, `State_5E7CA0`, `State_5CAEA0`, `State_5DD5F0`,
+> helpers `Helper_5C98C6` (plaintext body behind the `0x5C98C0`
+> trampoline; sole callee Rand_number) and `Helper_5C9950`, plus
+> wrappers `State_5D69A0`/`5DD870`/`5DDF00`/`5D5C40` (identical shape,
+> verified per body), plus leaf float helpers `Helper_4659A0`/
+> `Helper_465AA0` (cosf/sinf polynomials, bit-exact constants; no exact
+> `Math.h` equivalent), the CLEAN pair `State_5CFA80`/`5D0350`, and thin
+> dispatchers `Proc_5C9D30`/`5C9EC0`/`5CA6E0`/`5CA840`.
+> **Scene-load crash chain (2026-12-10, fragtrace runs 1-13)**: with
+> `TOD_FRAGMENT_TRACE=1` the overdose load now reaches `PROGRESS COMPLETE`
+> with `Database.fragment` + `GameCamera.fragment` applied and the
+> `init_cache(Node)` node created — the Database-linkage slice is done.
+> Fixes en route (each reproduced by trace/core backtrace): infinite loop
+> in `Scriptbaked::AssignScriptToEntity` ancestor walk (`parent->Parent`
+> instead of `parentent->Parent`; hung HUD apply at
+> `master_control_mouse_input_ctrl(TextBox)`); `Character::GetTextureSetSize`
+> OOB loop + record-cast side-table guards in Character/Model/Cloth
+> texture-set paths; uninitialized `PhysSystem*` members in `Character`
+> (now `nullptr`); `SetPhysTrouserRRestlength` guard/square typos;
+> dangling `m_Fragment` reuse in `Node::SetFragment` (delete without
+> null); Model `modelres` setter registered as `SetModelAsset(Model*)`
+> instead of `SetModelRes(const char*)`; `LoadNativeResource`/
+> `GetAssetInstanceByName` null + no-extension guards; three
+> `MotionAnimSlot` setters guarding `if (m_CurrAnimInfoListIndex)` instead
+> of `>= 0`; `Character::Instantiate` pivot loop guarded for record-cast
+> assets (side-table parse still missing in this tree — follow-up).
+> Incidental: this tree's
+> `Folder_` bitfield (`m_BlockId : 28`) places `m_TaggedForUnload` at
+> bit 29, while native `@87E630` extracts a 29-bit block id and
+> `@88D490` reads bit 30 — layout discrepancy noted, consumers unknown.
+>
 > **Update 2026-12-09 (checksums resolved for properties; intro path in flight)**:
 > Property checksums now match at HEAD: builtin `E99606BA` and loaded
 > `65C37710` both verified in `--engine` logs. Root cause was one table
