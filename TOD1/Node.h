@@ -288,6 +288,36 @@ public:
     void                StorePropertyData(const uint32_t propertyIndex, const uint32_t* const propertyValue, const DataType* propertyType);   //  @86A020
     void                GetScriptEntityPropertyValue(const int propertyId, uint8_t* outPropertyValue) const;  //  @86A6A0
     void                TriggerScript(const uint16_t scriptId, const uint16_t scriptIdA, const uint8_t* scriptParams) const;    //  @86A2B0
+    //  @86A250: unchecked-index script dispatch (concrete thiscall in the
+    //  @86A230/@86A2B0 cluster, not a virtual): identical member-pointer
+    //  tail to TriggerScript (@86A2B0) over the merged ScriptsList entry
+    //  at positional index 'index', but with no bounds or key check;
+    //  native reads entry[scriptIdA] nowhere and calls entry[0] as a
+    //  member function on this+_f4 (vtable path via _f8/_fC when set)
+    //  with 'args'. The end-of-list guard below is port-side (native
+    //  dereferences the entry unchecked).
+    inline void         _86A250(const int index, const void* args) const    //  @86A250
+    {
+        if (!m_ScriptEntity)
+            return;
+        const EntityType* entity = m_ScriptEntity->IsBaseEntity ? m_ScriptEntity->Parent : m_ScriptEntity;
+        if (!entity || index < 0)
+            return;
+        auto it = entity->ScriptsList.begin();
+        for (int i = 0; i < index && it != entity->ScriptsList.end(); ++i)
+            ++it;
+        if (it == entity->ScriptsList.end() || !it->second || !it->second->ScriptPtr)
+            return;
+        const EntityType::ScriptInfo* scriptInfo = it->second;
+#ifdef INCLUDE_FIXES
+        ((Entity*)(this + (int)scriptInfo->_f4)->*(scriptInfo->ScriptPtr))((void*)args);
+#else
+        if (scriptInfo->VirtualFunctionOffset)
+            scriptInfo->ScriptPtr((void*)(this + (int)scriptInfo->_f4 + (int)scriptInfo->_f8), args);
+        else
+            scriptInfo->ScriptPtr((void*)(this + (int)scriptInfo->_f4), args);
+#endif
+    }
     void                SaveScriptData() const;  //  @86AED0
     void                SaveScriptPropertyData(const uint32_t propertyIndex, const uint32_t* param) const; //  @86ABD0
     void                _86BB80(const uint32_t propertyIndex, const uint32_t* param) const; //  @86BB80

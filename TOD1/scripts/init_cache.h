@@ -1298,7 +1298,28 @@ public:
 	//  Route the four recovered negative-id sites through it directly.
 	static void DispatchNeg869E60(Node* target, const int idx, void* args)
 	{
-		if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
+		if (!target)
+			return;
+
+		//  Port-side validity check: some call sites pass a params slot
+		//  reinterpreted as Node* whose producer script is not ported
+		//  yet (e.g. MasterControl params[0x40] before its entry handler
+		//  runs), leaving garbage that passes a plain null check and
+		//  crashes on m_ScriptEntity. Only dispatch to targets that are
+		//  live registered entities.
+		bool registered = false;
+		for (int b = 0; b < 6 && !registered; ++b)
+			for (Entity* e : g_AssetManager->m_NodesList[b])
+				if ((Node*)e == target)
+				{
+					registered = true;
+					break;
+				}
+
+		if (!registered)
+			return;
+
+		if (target->m_ScriptEntity && target->m_ScriptEntity->Script)
 			target->m_ScriptEntity->Script->_48A7E0(target, idx, args);
 	}
 
@@ -1864,7 +1885,11 @@ public:
 		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
 		uint32_t* parameters = node->m_Parameters;
 		float* parametersF = (float*)parameters;
-		int* slotBase = thread->GetStackSlotContents((unsigned int)thread->GetCurrentStackElement()->m_LocalOffset);
+		//  Slot contents are fetched after the switch below: case 0
+		//  calls AdjustStackSize(2), which allocates the local slots;
+		//  fetching before it yields null on the first frame. The port
+		//  stack is per-slot (one int per slot), not the native flat
+		//  array, so slots are accessed individually (slot0/slot1).
 
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
@@ -1900,17 +1925,23 @@ public:
 			return;
 		}
 
+		const unsigned int localOff = (unsigned int)thread->GetCurrentStackElement()->m_LocalOffset;
+		int* slot0 = thread->GetStackSlotContents(localOff);
+		int* slot1 = thread->GetStackSlotContents(localOff + 1);
+
 		node->_86B4B0(3);
 		parametersF[4] += Scene::TimePassed * 100.0f;
 		//  thunk_012F9880 is the CRT sin(double) thunk (float10 return).
 		{
 			const float sine = (float)sin((double)parametersF[4]);
-			slotBase[1] = *(const int*)&sine;
+			if (slot1)
+				*slot1 = *(const int*)&sine;
 		}
 		node->_86B4B0(3);
 		parameters[1] += rand();
 		node->_86B4B0(3);
-		parametersF[4] -= *(const float*)&slotBase[1];
+		if (slot1)
+			parametersF[4] -= *(const float*)slot1;
 		if ((int)parameters[1] > 0x7FFFF1C0)
 		{
 			node->_86B4B0(0);
@@ -1921,12 +1952,14 @@ public:
 		parametersF[5] += Scene::RealTimePassed * 100.0f;
 		{
 			const float sine = (float)sin((double)parametersF[5]);
-			slotBase[0] = *(const int*)&sine;
+			if (slot0)
+				*slot0 = *(const int*)&sine;
 		}
 		node->_86B4B0(4);
 		parameters[2] += rand();
 		node->_86B4B0(4);
-		parametersF[5] -= *(const float*)&slotBase[0];
+		if (slot0)
+			parametersF[5] -= *(const float*)slot0;
 		if ((int)parameters[2] > 0x7FFFF1C0)
 		{
 			node->_86B4B0(1);
@@ -1960,11 +1993,13 @@ public:
 		node->_86B4B0(4);
 		parametersF[5] += delta * 100.0f;
 		const float sine = (float)sin((double)parametersF[5]);
-		slotBase[0] = *(const int*)&sine;
+		if (slotBase)
+			slotBase[0] = *(const int*)&sine;
 		node->_86B4B0(4);
 		parameters[2] += rand();
 		node->_86B4B0(4);
-		parametersF[5] -= *(const float*)&slotBase[0];
+		if (slotBase)
+			parametersF[5] -= *(const float*)&slotBase[0];
 		if ((int)parameters[2] > 0x7FFFF1C0)
 		{
 			node->_86B4B0(1);

@@ -208,6 +208,23 @@ public:
     static void                 ResetCallStack();  //  @48CE30
     static bool                 IsThreadExists(const ScriptThread* scriptthread);
     static int                  GetCurrentThreadIndex();    //  @48CC40
+    //  Native @629490 script-pair helper (317 call sites): the thread
+    //  argument is ignored; pair[0] is set to the Node* in pair[1], or
+    //  to null when that node is tagged for unload
+    //  (Node::GetIsTaggedForUnload @88D490). pair[1] is left untouched.
+    //  Callers journal the params slot next (_86B4B0) and store pair[0]
+    //  back, bailing to the DecreaseStateMessageCount tail when the
+    //  thread's [thread+0x3C] saved-callstack word is set meanwhile.
+    static void                 ClearNodePairIfTaggedForUnload(ScriptThread* thread, uint32_t pair[2]); //  @629490
+    //  Native @62F310 script-list helper (42 call sites): filters the
+    //  list(entity) value in pair[1] (GlobalScriptsArray[65] @A3B8A8),
+    //  erasing elements whose node is tagged for unload, stores a clone
+    //  of the filtered list in pair[0], and deletes the list originally
+    //  in pair[0] (callers pass 0 there, e.g. sentry State_5C9160, which
+    //  then deletes the input params slot itself). The thread argument
+    //  is ignored. See the .cpp for the repo-convention adaptation of
+    //  the native inline PerformOperation(4) pair.
+    static void                 FilterListPairEraseTaggedForUnload(ScriptThread* thread, uint32_t pair[2]); //  @62F310
 
     static int                  CurrentThread;  //  @A3B758
     static ScriptThread*        Threads[100];   //  @A3B5C8
