@@ -1525,6 +1525,65 @@ void CompiledAssetInfo::ParseInfo(const uint8_t** assetPtr, CompiledAssetInfo** 
 // [0x9B3B7C] = 0x3B4D9A67 = 0.8f/255). Its port belongs in
 // ParticleSystem.cpp, outside this file's slice.
 
+// Second census (2026-12-10, call-site pass): all four
+// 0x4063C0 sites in @406AB0 push exactly one stack arg, a
+// CompiledAssetInfo* -- case0 @406B92: lea edx,[esp+0x10]
+// (&temp0, post-ctor) pushed @406B8E; case1 @406C08: lea
+// edx,[esp+0x14] (&temp0) pushed @406C04; case1 @406C53: lea
+// ecx,[esp+0x4C] (&temp1) pushed @406C4D; common @406CDF:
+// push esi (this) @406CDE -- with ecx = *srcSlot & ~3 at every
+// site (@406B88/@406BFE/@406C4E, common via @406B1B/@406CBD/
+// @406CD1). No immediate, no _f34/_f35 field byte, and no
+// flags/filter arg of @406AB0 is pushed. The bool consumed
+// at @4063D0 (byte [esp+4] bit0 -> [ecx+0x94] bit0x200) thus
+// comes from the encrypted VM body (slot [0x12B0258] =
+// 0x0131A190; entry jmp @4063C0, resume @4063D0), which must
+// dereference that pointer: it also fills the temp's
+// Instance/DataSize (+0x04/+0x08), since case0 (@406B97/
+// @406BAC) and case1 (@406C0D onward) accumulate
+// GetAssetSize/GetDataSize (0x40CB00/0x40CB10) from a temp
+// whose ctor zeroed +0x04/+0x08 (@40CCDE/@40CCE1) with no
+// other writer between ctor and query. Stack neutrality
+// forces the resume frame shape (the fragment's ret 4
+// @406406 must land on the caller's retaddr with no caller
+// esp cleanup at any site, so resume esp == entry esp, as
+// with @8FFC10's identity frame), but not the arg-slot
+// content VM-side: which field (or computed local) becomes
+// the bool, and the size fill, live in that VM body and are
+// not statically decodable. @4063C0 therefore stays blocked;
+// no tail-only helper is ported (it would guess the
+// transform and omit the fill). Layout: native
+// CompiledAssetInfo is 0x38 bytes per the ctor @40CCD0 store
+// map (AssetType +0x00, sizes +0x04/+0x08 zeroed, AlignmentIndex
+// +0x0C, DataPositionBuffer at +0x10 -- ctor zeroes
+// +0x10/+0x14/+0x18 and stores 0x8B00 at +0x1C -- ptrs
+// +0x20/+0x24/+0x28/+0x2C, _f30 +0x30, _f34 +0x34, _f35
+// +0x35), so [ecx+0x94] is no CompiledAssetInfo field; with
+// ecx += 0x60 before the @4250C0 tail-jmp it is
+// ParticleSystem::m_Properties (ParticleSystemInfo at +0x60;
+// m_Flags dword at +0x34 of it, bit0x200 = Has2DEmitter --
+// cf. the plaintext SetIs3D twin @8E6CC0: bit0x100 stored to
+// [ecx+0x34] after ecx += 0x60, call @4250C0, ret 4).
+// Helper_745DA0 second pass: the continuation prologue
+// @745DB0-@745DDE has no 0x40CCD0 call (sub/push/mov, the
+// ParseInfo arg pushes, mov esi,ecx, then the jmp to
+// @85AE90), so no temp CompiledAssetInfo is built there.
+// Frames recomputed from both callers (@74B4CD: ecx =
+// *(*esi) = pBlock, lea edx,&buf, push edx, push edi =
+// thread, [esp+0x28] = ecx, call @74B4E1, add esp,8; @74BAB8
+// in Proc_74B760: ecx = *(edi_elem), lea edx,&buf, push edx,
+// push esi = thread, call @74BACA, add esp,8) plus the ret-4
+// epilogue @745E23 force resume esp = entry-4 with
+// edi = [resume+4] from the VM-built frame (contrast
+// @8FFC10: one pushed arg, no caller cleanup, identity
+// frame, edi = that arg). Thread, &buf, pBlock and the
+// retaddr all start with a vtable/pointer/code word > 4, so
+// none is a valid CompiledAssetInfo* for ParseInfo (its
+// default would leave the output slot 0 and @406AB0 would
+// deref a null dstSlot on the move path); the inserted
+// slot's content stays VM-only (slot [0x12B07F8] =
+// 0x013152C0) -- Helper_745DA0's binding remains blocked.
+
 void CompiledAssetInfo::ParseAssetData(const uint8_t** assetdataptr, int* dataptr, int flags, int a4)
 {
     if (_f30 != -1 || a4 != -1 && _f30 != a4)
