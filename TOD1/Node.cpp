@@ -2740,36 +2740,51 @@ void Node::_88C310(CameraMatrix* cammat)
     //  or invisible (and cutscene-disabled nodes) are skipped; the rest get
     //  instantiated, LOD distance updated from the camera matrix and rendered.
     //  Children are always visited.
-    if ((m_Flags.m_Flags & 0x10001) == 0 && !m_Flags.Invisible)
+    //  Port-side guards: the fragment-linked tree can contain sibling
+    //  cycles / over-deep chains the native tree never had (observed
+    //  100% CPU hang on the first Scene::Render walk); cap depth
+    //  (NodeTick precedent) and sibling iterations.
+    //  Iterative explicit-stack walk mirroring the recursion above.
+    struct Frame { Node* node; Node* child; int siblingBudget; };
+    std::vector<Frame> stack;
+    stack.push_back({ this, m_FirstChild, 4096 });
+    const int maxDepth = 64;
+    //  Body for the root is inlined below via the same code path as
+    //  children: process node, then descend.
+    auto processNode = [&](Node* n) {
+        if ((n->m_Flags.m_Flags & 0x10001) == 0 && !n->m_Flags.Invisible)
+        {
+            if (n->m_Id.HasPosition)
+            {
+                n->Instantiate();
+                n->m_Id.HasPosition = false;
+            }
+            if (n->m_QuadTree)
+            {
+                const float dx = n->m_QuadTree->m_Bounds.x - cammat->m_Vec[0].x;
+                const float dy = n->m_QuadTree->m_Bounds.y - cammat->m_Vec[0].y;
+                const float dz = n->m_QuadTree->m_Bounds.z - cammat->m_Vec[0].z;
+                n->m_QuadTree->m_LodDistance = (int)sqrtf((dx * dx) + (dy * dy) + (dz * dz));
+                n->m_QuadTree->_8A1310(cammat, (int)(n->m_QuadTree->m_Bounds.a * 4.0f + 1.0f));
+            }
+            n->Render();
+        }
+    };
+    processNode(this);
+    while (!stack.empty())
     {
-        //  NOTE: the native code also skips DisabledOnCutscene nodes while the
-        //  cutscene-active global @A3D892 is set; that global is not declared in
-        //  the port's Scene (only the neighbouring @A3D890 is).
-
-        if (m_Id.HasPosition)
+        Frame& fr = stack.back();
+        Node* child = fr.child;
+        if (!child || fr.siblingBudget-- <= 0 || (int)stack.size() > maxDepth)
         {
-            Instantiate();
-            m_Id.HasPosition = false;
+            stack.pop_back();
+            continue;
         }
-
-        if (m_QuadTree)
-        {
-            const float dx = m_QuadTree->m_Bounds.x - cammat->m_Vec[0].x;
-            const float dy = m_QuadTree->m_Bounds.y - cammat->m_Vec[0].y;
-            const float dz = m_QuadTree->m_Bounds.z - cammat->m_Vec[0].z;
-
-            m_QuadTree->m_LodDistance = (int)sqrtf((dx * dx) + (dy * dy) + (dz * dz));
-
-            //  REA: 0x8A1310 (body @8A131C) -- frustum/LOD update over 'cammat'
-            //  with factor (int)(bounds.a * 4.0f + 1.0f); see AuxQuadTree::_8A1310.
-            m_QuadTree->_8A1310(cammat, (int)(m_QuadTree->m_Bounds.a * 4.0f + 1.0f));
-        }
-
-        Render();
+        fr.child = child->m_NextSibling;
+        processNode(child);
+        stack.push_back({ child, child->m_FirstChild, 4096 });
     }
-
-    for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
-        child->_88C310(cammat);
+    return;
 }
 
 void Node::InstantiateAllChildren()

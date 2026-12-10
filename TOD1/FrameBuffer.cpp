@@ -48,6 +48,15 @@ FrameBuffer::~FrameBuffer()
 
 void FrameBuffer::_436040(const int a1, const float a2)
 {
+    //  Port-side guard (native callers check flag _5 before
+    //  submitting; repo Render walk can revisit a node through
+    //  fragment-tree cycles): relinking an already-submitted
+    //  buffer makes field_58 point at itself and spins
+    //  GfxInternal::_41F950 forever. Flag _5 is cleared by
+    //  CmdCall/_41F950 after presentation, so legitimate
+    //  per-frame resubmission is unaffected.
+    if (m_Flags.m_FlagBits._5)
+        return;
     field_54 = a2;
     field_58 = g_GfxInternal->_41F8F0(this, a1);
     m_Flags.m_FlagBits._5 = 1;
