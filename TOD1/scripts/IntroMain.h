@@ -542,21 +542,28 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
-//  Menu builder FUN_00723E70 - PARTIAL port (prologue slice only).
-	//  The full body is ~47k characters of decompiled pseudocode: after
-	//  the prologue it resolves InputCtrl children, builds the language
-	//  list (German/Danish/... entries), Xbox button lookups, textbox
-	//  loops ("Textbox%i" via formatter @485E20, a SecuROM VM thunk),
-	//  LoadScreen/flag-sprite/vignette setup, with repeated
-	//  @722810 VM-thunk calls (thunk_FUN_01319BF0). Those slices are not
-	//  ported yet; this prologue (objdump @723E70-723F30, observed) stores
-	//  the system language into parameter byte +0x48, sets +0x28=-1, and
-	//  resolves "InputCtrl" into +0xA8, then leaves *outResult = 0 so
-	//  callers do not install the follow-up transition. The leading
-	//  _87AE70 call on the [A3BB80] global (String-shaped local) has no
-	//  observable effect in this slice and is omitted.
-	//  VM-thunk helper @722810 (jmp *[0x12AF6AC]; slot initial value
-	//  0x1319BF0 inside .securom, encrypted at rest - no static body).
+//  Menu builder FUN_00723E70 (objdump @723E70-72586F, observed):
+	//  prologue (system language -> +0x48, +0x28=-1, InputCtrl -> +0xA8),
+	//  Textboxes walk (@723F30), language entries/matching/per-entry setup
+	//  (@723FC8-724FA9), FlagSelectionSprite (@724FA9), LangArt/LanguageTB/
+	//  Vinette lookups (@725089), vignette/LanguageTB sizing, children-list
+	//  fills + TriggerScript setups (@72534F), final Textbox lookup
+	//  (@725830) -> *outResult=1. Every HasCallStackRef check bails to the
+	//  single epilogue @72586F (string cleanup + ret; *outResult stays 0).
+	//  Remaining gaps: @722810/@7227F0 side effects (SecuROM stubs below)
+	//  and the native float-init slice (@724CCE-724D6E: IntroCommon[1]=800,
+	//  [2]=600, params+0x40=[2]*0.07, params+0x44=[1]*0.1) feeding the
+	//  per-entry/FlagSelectionSprite vectors - ported code still reads the
+	//  +0x40/+0x44 fragment defaults there. The leading _87AE70 call on the
+	//  [A3BB80] global (String-shaped local) has no observable effect and
+	//  is omitted.
+	//  VM-thunk helper @722810 (jmp *[0x12AF6AC]; slot [0x12AF6AC]=
+	//  0x01319BF0, .securom+0xC9BF0: push 0x1319C0A; push 0x40477C;
+	//  push 0xCC68C0; pushf; subl $0xE1F0,4(esp); popf; ret - SecuROM
+	//  dispatcher stub, encrypted body, no plaintext target; contrast
+	//  @44F946 -> @62E115 in init_cache.h. Next step: recover the target
+	//  from a runtime-decrypted memory dump, census callees there, and
+	//  only then port; call sites alone do not determine the scriptlet).
 	//  Derived from its call sites in FUN_723E70: invoked
 	//  as VmCall722810(thread, &nodeSlot) with CurrentScriptNode preset
 	//  to IntroCommonScriptNode, after which callers test
@@ -601,9 +608,9 @@ public:
 		//  the @722810 VM helper on each child (with CurrentScriptNode
 		//  preset to IntroCommonScriptNode), bailing out when the
 		//  thread gains a callstack ref. The helper itself is stubbed
-		//  above, so the list stays empty after the clear - the
-		//  per-language entry fills that populate it are the partici-
-		//  TODO below.
+		//  above, so this walk only probes/bails and does not fill the
+		//  list; the per-language entry fills that populate it are in
+		//  the language-entries block immediately below.
 		//  Entries are kept in a builder-local heap vector whose pointer
 		//  is stored in the params +0x50 slot (shared with @723C30): the
 		//  slot does not hold a valid repo ListStorage* in this build
@@ -633,236 +640,21 @@ public:
 			}
 		}
 
-		//  Language-list processing (params +0x50 list walk, per-language
-		//  textbox setups) is not ported yet - see the TODO below. The
-		//  FlagSelectionSprite lookup/SetPos block after it is ported
-		//  from objdump (@724FA9-725084, observed; float constants
-		//  0.3/0.35/1.0/10.0/5.0 read from .rdata): resolve
-		//  "FlagSelectionSprite" into params +0x2C, size it via
-		//  Sprite::SetSpriteSize {IntroCommon[1]*0.3, 1, params[0x40]+10, 0}
-		//  and position it via SetPos {IntroCommon[1]*0.35-5,
-		//  IntroCommon[2]*0.3-5, 0, 0}, with the native early-exit when
-		//  the thread gains a callstack ref. Running it ahead of the
-		//  unported language loop means params +0x40 is still at its
-		//  default here (native order: loop first) - documented deviation.
-		{
-			int flagArgs[2] = {0, (int)"FlagSelectionSprite"};
-			static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(flagArgs);
-
-			scriptNode->_86B4B0(8);
-			parameters[0x2C / sizeof(uint32_t)] = (uint32_t)flagArgs[0];
-
-			if (!thread->HasCallStackRef())
-			{
-				const float* introCommonParams = (const float*)IntroCommonScriptNode->m_Parameters;
-				Node* flagSprite = (Node*)flagArgs[0];
-
-				const Vector4f spriteSize(introCommonParams[1] * 0.3f, 1.0f,
-				                          ((const float*)parameters)[0x40 / sizeof(uint32_t)] + 10.0f, 0.0f);
-				static_cast<Sprite*>(flagSprite)->SetSpriteSize(spriteSize);
-
-				const Vector4f spritePos(introCommonParams[1] * 0.35f - 5.0f,
-				                         introCommonParams[2] * 0.3f - 5.0f, 0.0f, 0.0f);
-				flagSprite->SetPos(spritePos);
-			}
-			else
-				return;
-		}
-
-		//  The four lookups after it are ported from objdump
-		//  (@725089-725140, observed): each
-		//  resolves a scene node into a parameter slot (with its
-		//  _86B4B0(slot) notification first) and returns from the builder
-		//  early when the thread has gained a callstack ref.
 		std::string lastTextboxName;
-		auto findNodeStore = [&](const char* name, const uint32_t slotProperty,
-		                         const unsigned int byteOffset) -> bool
-		{
-			int nodeArgs[2] = {0, (int)name};
-			static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(nodeArgs);
-
-			scriptNode->_86B4B0(slotProperty);
-			parameters[byteOffset / sizeof(uint32_t)] = (uint32_t)nodeArgs[0];
-			return thread->HasCallStackRef();
-		};
-
-		if (findNodeStore("LangArt", 9, 0x30))
-			return;
-		if (findNodeStore("LanguageTB", 10, 0x34))
-			return;
-		if (findNodeStore("Vinette1", 11, 0x38))
-			return;
-		if (findNodeStore("Vinette2", 12, 0x3C))
-			return;
-
-		//  Vignette sprite position/size setups (objdump @725161-725286,
-		//  observed; constants 0.1/0.15/0.2/0.8 from .rdata): Vinette1 and
-		//  Vinette2 each get SetPos then SetSpriteSize from the
-		//  IntroCommon parameter floats.
-		{
-			const float* introCommonParams = (const float*)IntroCommonScriptNode->m_Parameters;
-			Node* vinette1 = (Node*)parameters[0x38 / sizeof(uint32_t)];
-			Node* vinette2 = (Node*)parameters[0x3C / sizeof(uint32_t)];
-
-			vinette1->SetPos(Vector4f(introCommonParams[1] * 0.1f, introCommonParams[2] * 0.15f, 0.0f, 0.0f));
-			static_cast<Sprite*>(vinette1)->SetSpriteSize(
-				Vector4f(introCommonParams[1] * 0.1f, introCommonParams[2] * 0.2f, 0.0f, 0.0f));
-
-			vinette2->SetPos(Vector4f(introCommonParams[1] * 0.8f, introCommonParams[2] * 0.15f, 0.0f, 0.0f));
-			static_cast<Sprite*>(vinette2)->SetSpriteSize(
-				Vector4f(introCommonParams[1] * 0.1f, introCommonParams[2] * 0.2f, 0.0f, 0.0f));
-		}
-
-		//  LanguageTB centring (objdump @72528B-72534A, observed): measure
-		//  the LanguageTB sprite, then centre it horizontally:
-		//  x = (IntroCommon[1] - size.x) * 0.5, y = IntroCommon[2] * 0.2.
-		{
-			const float* introCommonParams = (const float*)IntroCommonScriptNode->m_Parameters;
-			Node* languageTB = (Node*)parameters[0x34 / sizeof(uint32_t)];
-
-			Vector4f languageSize(introCommonParams[1], 0.0f, 0.0f, 0.0f);
-			static_cast<Sprite*>(languageTB)->GetSpriteSize(languageSize);
-
-			languageTB->SetPos(Vector4f((introCommonParams[1] - languageSize.x) * 0.5f,
-			                            introCommonParams[2] * 0.2f, 0.0f, 0.0f));
-		}
-
-		//  Children-list fills and remaining lookups (objdump
-		//  @72534F-725830, observed): LangArt children into the
-		//  params +0x58 list, ControllerTB/TwoStickSetup lookups, the
-		//  LoadScreen children into params +0x4C, MemoryCardNode and
-		//  StringDB children into params +0x54, then IntroTextSlot /
-		//  NoMemoryTB1-3 / Xbox_A/B/Continue/FreeBlocks lookups and five
-		//  TriggerScript(0x48, 0xD3) calls on the NoMemory/Xbox nodes
-		//  with IntroTextSlot as the argument. The list operations go
-		//  through DataType::LoadScript("list(entity)") (the native
-		//  [A3B8A8] global) with the repo PerformOperation params
-		//  convention (pointers to values). The language-list loop
-		//  before FlagSelectionSprite remains unported (see TODO at
-		//  the end); @722810 VM-thunk setups in the language blocks are
-		//  likewise still outstanding.
-		{
-
-			auto clearList = [&](const unsigned int listByteOffset)
-			{
-				void* listValue = (void*)(uintptr_t)parameters[listByteOffset / sizeof(uint32_t)];
-				int* params3[1] = {(int*)&listValue};
-				listEntityType->PerformOperation(3, params3);
-			};
-			auto pushBackChild = [&](Node* child, const unsigned int listByteOffset)
-			{
-				void* listValue = (void*)(uintptr_t)parameters[listByteOffset / sizeof(uint32_t)];
-				int* params9[2] = {(int*)(intptr_t)child, (int*)&listValue};
-				listEntityType->PerformOperation(9, params9);
-			};
-			auto fillChildren = [&](Node* parentNode, const unsigned int listByteOffset,
-			                        const uint32_t notifySlot)
-			{
-				scriptNode->_86B4B0(notifySlot);
-				clearList(listByteOffset);
-				for (Node* child = parentNode->m_FirstChild; child; child = child->m_NextSibling)
-				{
-					scriptNode->_86B4B0(notifySlot);
-					pushBackChild(child, listByteOffset);
-				}
-			};
-
-			Node* langArt = (Node*)parameters[0x30 / sizeof(uint32_t)];
-			fillChildren(langArt, 0x58, 0x13);
-
-			if (findNodeStore("ControllerTB", 0x16, 0x64))
-				return;
-			if (findNodeStore("TwoStickSetup", 0x17, 0x68))
-				return;
-
-			{
-				scriptNode->_86B4B0(0x10);
-				clearList(0x4C);
-
-				int loadArgs[2] = {0, (int)"LoadScreen"};
-				static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(loadArgs);
-				if (thread->HasCallStackRef())
-					return;
-				Node* loadScreenNode = (Node*)loadArgs[0];
-				if (loadScreenNode && loadScreenNode->m_FirstChild)
-				{
-					for (Node* child = loadScreenNode->m_FirstChild; child; child = child->m_NextSibling)
-					{
-						scriptNode->_86B4B0(0x10);
-						pushBackChild(child, 0x4C);
-					}
-				}
-			}
-
-			if (findNodeStore("MemoryCardNode", 0x1B, 0x78))
-				return;
-
-			{
-				scriptNode->_86B4B0(0x12);
-				clearList(0x54);
-
-				int stringDbArgs[2] = {0, (int)"StringDB"};
-				static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(stringDbArgs);
-				if (thread->HasCallStackRef())
-					return;
-				Node* stringDbNode = (Node*)stringDbArgs[0];
-				if (stringDbNode)
-				{
-					for (Node* child = stringDbNode->m_FirstChild; child; child = child->m_NextSibling)
-					{
-						scriptNode->_86B4B0(0x12);
-						pushBackChild(child, 0x54);
-					}
-				}
-			}
-
-			if (findNodeStore("IntroTextSlot", 0x24, 0x9C))
-				return;
-			if (findNodeStore("NoMemoryTB1", 0x1D, 0x80))
-				return;
-			if (findNodeStore("NoMemoryTB2", 0x1E, 0x84))
-				return;
-			if (findNodeStore("NoMemoryTB3", 0x1F, 0x88))
-				return;
-			if (findNodeStore("Xbox_A", 0x20, 0x8C))
-				return;
-			if (findNodeStore("Xbox_B", 0x21, 0x90))
-				return;
-			if (findNodeStore("Xbox_Continue", 0x22, 0x94))
-				return;
-			if (findNodeStore("Xbox_FreeBlocks", 0x23, 0x98))
-				return;
-
-			{
-				Node* introTextSlot = (Node*)parameters[0x9C / sizeof(uint32_t)];
-				Node* targets[5] = {
-					(Node*)parameters[0x80 / sizeof(uint32_t)],
-					(Node*)parameters[0x84 / sizeof(uint32_t)],
-					(Node*)parameters[0x88 / sizeof(uint32_t)],
-					(Node*)parameters[0x94 / sizeof(uint32_t)],
-					(Node*)parameters[0x98 / sizeof(uint32_t)],
-				};
-				for (Node* target : targets)
-				{
-					uint32_t triggerArg = (uint32_t)introTextSlot;
-					target->TriggerScript(0x48, 0xD3, (const uint8_t*)&triggerArg);
-					if (thread->HasCallStackRef())
-						return;
-				}
-			}
-		}
 
 		//  Language entries + matching/counter loops (objdump
-		//  @723FC8-724FA9, observed). Only the English entry is ported;
-		//  the remaining unrolled language blocks (German, Danish, ...)
-		//  follow the identical pattern gated on their parameter slots
-		//  and stay TODO. Native stores entry POINTERS via
-		//  list(entity) ([A3B8A8] = LoadScript("list(entity)"),
-		//  store at 0x7A5ED5) while reading them back through
-		//  list(s_language) ([A3B8E8] = GlobalScriptsArray[81]) stride -
-		//  a dual-type quirk approximated here by storing entries by
-		//  value through list(s_language) consistently (documented
-		//  deviation; observable builder state is the same).
+		//  @723FC8-724FA9, observed), run BEFORE FlagSelectionSprite to
+		//  match native order (loop exit @724DEC jge @724FA9 falls
+		//  through to FlagSel; every bail -> epilogue @72586F). All six
+		//  languages ported: English written out below, French/Italien/
+		//  German/Spanish/Danish via the table loop (identical gated
+		//  pattern). Native stores entry POINTERS via list(entity)
+		//  ([A3B8A8]) while reading back through list(s_language)
+		//  ([A3B8E8]) stride (count = size / [+0x24]) - dual-type quirk:
+		//  port keeps builder-local vector copies (below) shared via
+		//  +0x50 with @723C30 because repo list round-trips truncate;
+		//  whether pointer-vs-value is observable beyond truncation is
+		//  unknown (documented deviation).
 		{
 			DataType* langEntryType = DataType::LoadScript("s_language");
 				//  StructType's DataType::Size is TYPE_STRUCT_SIZE (1); the
@@ -1088,6 +880,226 @@ public:
 					scriptNode->_86B4B0(0x28);
 					parameters[0xAC / sizeof(uint32_t)] = (uint32_t)(i + 1);
 					scriptNode->_86B4B0(0x11);
+				}
+			}
+		}
+
+		//  FlagSelectionSprite lookup/SetPos (objdump @724FA9-725084,
+		//  observed; constants 0.3/0.35/1.0/10.0/5.0 from .rdata
+		//  @9B74EC/@9BE2A0/@9B33EC/@9B3BA8/@9BBEC8): resolve
+		//  "FlagSelectionSprite" into params +0x2C, size it via
+		//  Sprite::SetSpriteSize {IntroCommon[1]*0.3, 1, params[0x40]+10, 0}
+		//  and position it via SetPos {IntroCommon[1]*0.35-5,
+		//  IntroCommon[2]*0.3-5, 0, 0}, with the native early-exit when
+		//  the thread gains a callstack ref. Native runs this AFTER the
+		//  language loop above (order now matches). Residual gap:
+		//  params+0x40/+0x44 are set by the float-init slice @724CCE
+		//  (IntroCommon[2]*0.07 / [1]*0.1, incl. 800/600 writes), still
+		//  unported, so sizes here (and per-entry vectors above) still
+		//  read the +0x40/+0x44 fragment defaults.
+		{
+			int flagArgs[2] = {0, (int)"FlagSelectionSprite"};
+			static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(flagArgs);
+
+			scriptNode->_86B4B0(8);
+			parameters[0x2C / sizeof(uint32_t)] = (uint32_t)flagArgs[0];
+
+			if (!thread->HasCallStackRef())
+			{
+				const float* introCommonParams = (const float*)IntroCommonScriptNode->m_Parameters;
+				Node* flagSprite = (Node*)flagArgs[0];
+
+				const Vector4f spriteSize(introCommonParams[1] * 0.3f, 1.0f,
+				                          ((const float*)parameters)[0x40 / sizeof(uint32_t)] + 10.0f, 0.0f);
+				static_cast<Sprite*>(flagSprite)->SetSpriteSize(spriteSize);
+
+				const Vector4f spritePos(introCommonParams[1] * 0.35f - 5.0f,
+				                         introCommonParams[2] * 0.3f - 5.0f, 0.0f, 0.0f);
+				flagSprite->SetPos(spritePos);
+			}
+			else
+				return;
+		}
+
+		//  The four lookups after it are ported from objdump
+		//  (@725089-725140, observed): each
+		//  resolves a scene node into a parameter slot (with its
+		//  _86B4B0(slot) notification first) and returns from the builder
+		//  early when the thread has gained a callstack ref.
+		auto findNodeStore = [&](const char* name, const uint32_t slotProperty,
+		                         const unsigned int byteOffset) -> bool
+		{
+			int nodeArgs[2] = {0, (int)name};
+			static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(nodeArgs);
+
+			scriptNode->_86B4B0(slotProperty);
+			parameters[byteOffset / sizeof(uint32_t)] = (uint32_t)nodeArgs[0];
+			return thread->HasCallStackRef();
+		};
+
+		if (findNodeStore("LangArt", 9, 0x30))
+			return;
+		if (findNodeStore("LanguageTB", 10, 0x34))
+			return;
+		if (findNodeStore("Vinette1", 11, 0x38))
+			return;
+		if (findNodeStore("Vinette2", 12, 0x3C))
+			return;
+
+		//  Vignette sprite position/size setups (objdump @725161-725286,
+		//  observed; constants 0.1/0.15/0.2/0.8 from .rdata): Vinette1 and
+		//  Vinette2 each get SetPos then SetSpriteSize from the
+		//  IntroCommon parameter floats.
+		{
+			const float* introCommonParams = (const float*)IntroCommonScriptNode->m_Parameters;
+			Node* vinette1 = (Node*)parameters[0x38 / sizeof(uint32_t)];
+			Node* vinette2 = (Node*)parameters[0x3C / sizeof(uint32_t)];
+
+			vinette1->SetPos(Vector4f(introCommonParams[1] * 0.1f, introCommonParams[2] * 0.15f, 0.0f, 0.0f));
+			static_cast<Sprite*>(vinette1)->SetSpriteSize(
+				Vector4f(introCommonParams[1] * 0.1f, introCommonParams[2] * 0.2f, 0.0f, 0.0f));
+
+			vinette2->SetPos(Vector4f(introCommonParams[1] * 0.8f, introCommonParams[2] * 0.15f, 0.0f, 0.0f));
+			static_cast<Sprite*>(vinette2)->SetSpriteSize(
+				Vector4f(introCommonParams[1] * 0.1f, introCommonParams[2] * 0.2f, 0.0f, 0.0f));
+		}
+
+		//  LanguageTB centring (objdump @72528B-72534A, observed): measure
+		//  the LanguageTB sprite, then centre it horizontally:
+		//  x = (IntroCommon[1] - size.x) * 0.5, y = IntroCommon[2] * 0.2.
+		{
+			const float* introCommonParams = (const float*)IntroCommonScriptNode->m_Parameters;
+			Node* languageTB = (Node*)parameters[0x34 / sizeof(uint32_t)];
+
+			Vector4f languageSize(introCommonParams[1], 0.0f, 0.0f, 0.0f);
+			static_cast<Sprite*>(languageTB)->GetSpriteSize(languageSize);
+
+			languageTB->SetPos(Vector4f((introCommonParams[1] - languageSize.x) * 0.5f,
+			                            introCommonParams[2] * 0.2f, 0.0f, 0.0f));
+		}
+
+		//  Children-list fills and remaining lookups (objdump
+		//  @72534F-725830, observed): LangArt children into the
+		//  params +0x58 list, ControllerTB/TwoStickSetup lookups, the
+		//  LoadScreen children into params +0x4C, MemoryCardNode and
+		//  StringDB children into params +0x54, then IntroTextSlot /
+		//  NoMemoryTB1-3 / Xbox_A/B/Continue/FreeBlocks lookups and five
+		//  TriggerScript(0x48, 0xD3) calls on the NoMemory/Xbox nodes
+		//  with IntroTextSlot as the argument. The list operations go
+		//  through DataType::LoadScript("list(entity)") (the native
+		//  [A3B8A8] global) with the repo PerformOperation params
+		//  convention (pointers to values). The language-list loop
+		//  (ported above, before FlagSelectionSprite) and the @722810
+		//  calls in its gated-off branches (ported as stub calls;
+		//  side effects outstanding - see VmCall722810) are complete
+		//  as call sites.
+		{
+
+			auto clearList = [&](const unsigned int listByteOffset)
+			{
+				void* listValue = (void*)(uintptr_t)parameters[listByteOffset / sizeof(uint32_t)];
+				int* params3[1] = {(int*)&listValue};
+				listEntityType->PerformOperation(3, params3);
+			};
+			auto pushBackChild = [&](Node* child, const unsigned int listByteOffset)
+			{
+				void* listValue = (void*)(uintptr_t)parameters[listByteOffset / sizeof(uint32_t)];
+				int* params9[2] = {(int*)(intptr_t)child, (int*)&listValue};
+				listEntityType->PerformOperation(9, params9);
+			};
+			auto fillChildren = [&](Node* parentNode, const unsigned int listByteOffset,
+			                        const uint32_t notifySlot)
+			{
+				scriptNode->_86B4B0(notifySlot);
+				clearList(listByteOffset);
+				for (Node* child = parentNode->m_FirstChild; child; child = child->m_NextSibling)
+				{
+					scriptNode->_86B4B0(notifySlot);
+					pushBackChild(child, listByteOffset);
+				}
+			};
+
+			Node* langArt = (Node*)parameters[0x30 / sizeof(uint32_t)];
+			fillChildren(langArt, 0x58, 0x13);
+
+			if (findNodeStore("ControllerTB", 0x16, 0x64))
+				return;
+			if (findNodeStore("TwoStickSetup", 0x17, 0x68))
+				return;
+
+			{
+				scriptNode->_86B4B0(0x10);
+				clearList(0x4C);
+
+				int loadArgs[2] = {0, (int)"LoadScreen"};
+				static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(loadArgs);
+				if (thread->HasCallStackRef())
+					return;
+				Node* loadScreenNode = (Node*)loadArgs[0];
+				if (loadScreenNode && loadScreenNode->m_FirstChild)
+				{
+					for (Node* child = loadScreenNode->m_FirstChild; child; child = child->m_NextSibling)
+					{
+						scriptNode->_86B4B0(0x10);
+						pushBackChild(child, 0x4C);
+					}
+				}
+			}
+
+			if (findNodeStore("MemoryCardNode", 0x1B, 0x78))
+				return;
+
+			{
+				scriptNode->_86B4B0(0x12);
+				clearList(0x54);
+
+				int stringDbArgs[2] = {0, (int)"StringDB"};
+				static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(stringDbArgs);
+				if (thread->HasCallStackRef())
+					return;
+				Node* stringDbNode = (Node*)stringDbArgs[0];
+				if (stringDbNode)
+				{
+					for (Node* child = stringDbNode->m_FirstChild; child; child = child->m_NextSibling)
+					{
+						scriptNode->_86B4B0(0x12);
+						pushBackChild(child, 0x54);
+					}
+				}
+			}
+
+			if (findNodeStore("IntroTextSlot", 0x24, 0x9C))
+				return;
+			if (findNodeStore("NoMemoryTB1", 0x1D, 0x80))
+				return;
+			if (findNodeStore("NoMemoryTB2", 0x1E, 0x84))
+				return;
+			if (findNodeStore("NoMemoryTB3", 0x1F, 0x88))
+				return;
+			if (findNodeStore("Xbox_A", 0x20, 0x8C))
+				return;
+			if (findNodeStore("Xbox_B", 0x21, 0x90))
+				return;
+			if (findNodeStore("Xbox_Continue", 0x22, 0x94))
+				return;
+			if (findNodeStore("Xbox_FreeBlocks", 0x23, 0x98))
+				return;
+
+			{
+				Node* introTextSlot = (Node*)parameters[0x9C / sizeof(uint32_t)];
+				Node* targets[5] = {
+					(Node*)parameters[0x80 / sizeof(uint32_t)],
+					(Node*)parameters[0x84 / sizeof(uint32_t)],
+					(Node*)parameters[0x88 / sizeof(uint32_t)],
+					(Node*)parameters[0x94 / sizeof(uint32_t)],
+					(Node*)parameters[0x98 / sizeof(uint32_t)],
+				};
+				for (Node* target : targets)
+				{
+					uint32_t triggerArg = (uint32_t)introTextSlot;
+					target->TriggerScript(0x48, 0xD3, (const uint8_t*)&triggerArg);
+					if (thread->HasCallStackRef())
+						return;
 				}
 			}
 		}
@@ -1331,8 +1343,13 @@ public:
 	//  - snprintf with the observed format is the derived replacement.
 	//  @869E80 reads are reproduced as direct parameter reads (dword 19 /
 	//  the SetTextSlotIndex argument slot) - derived, flagged here.
-	//  The @7227F0 VM call in case 5 goes through VmCall722810's sibling
-	//  stub below (same derived contract, documented there).
+	//  @7227F0 (jmp *[0x12B0910]; slot [0x12B0910]=0x01317290,
+	//  .securom+0xC7290: push 0x13172AA; push 0x400DF4; push 0xCCDE0C;
+	//  pushf; subl $0x1573C,4(esp); popf; ret) - SecuROM dispatcher stub
+	//  like @722810 above, no plaintext body. Sibling contract:
+	//  (thread,&value) with CurrentScriptNode=IntroCommon preset by
+	//  callers; documented no-op until a runtime-decrypted dump
+	//  recovers the target (then census callees before porting).
 	static void VmCall7227F0(ScriptThread*, uint32_t*)
 	{
 	}
@@ -2647,10 +2664,11 @@ public:
 		//  @7273E0/@726440, paired states @723B50/@723750/@723870/
 		//  @723990/@723B10/@723B80/@726410/@727260/@727210/@7258A0/
 		//  @725920/@727290/@727930/@726DA0/@723E40/@723B30,
-		//  MenuBuilder_723E70 (all slices except the @722810 VM-thunk
-		//  side effects; the language loop currently runs after the
-		//  FlagSelectionSprite block - native order is loop first, see
-		//  the MenuBuilder comment). Registered: 0x161, 0x1E7, 0x285 (x4),
+		//  MenuBuilder_723E70 (all slices except the @722810/@7227F0
+		//  VM side effects and the @724CCE float-init feeding
+		//  params+0x40/+0x44; block order matches native: language
+		//  loop before FlagSelectionSprite - see MenuBuilder comment).
+		//  Registered: 0x161, 0x1E7, 0x285 (x4),
 		//  0x451 (x5), 0x452 (x3), 0x453.
 		//  Remaining gaps (exact):
 		//  - Entry/field_60 handler @0x723BB0 (REA observed): switch on
