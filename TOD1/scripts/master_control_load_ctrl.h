@@ -1625,18 +1625,370 @@ public:
 		popTail();
 	}
 
-	// Native 0x7478E0 (local-only proc; AddLocal x1: tINTEGER):
-	// SKIPPED (large dispatcher, ~0x960 bytes to its ret at
-	// 0x748832 region). Callees: GetScene x14, FindNode_Impl
-	// (0x88EB60) x12, TriggerScript x15, sends x6, property
-	// get/set (0x869E80/0x86A6C0), helpers 0x7458A0 x4 (the
-	// TriggerGlobalScript(0x1D7)-family walk at 0x7458A0),
-	// Helper_62E140 x2, 15 gates. Stub pops its own frame.
+	//  Native 0x7478E0 (local-only proc installed by Proc_747090's
+	//  gate 0x12; AddLocal x1: tINTEGER): 17-state dispatcher
+	//  @0x747F58, ret @0x747F3A. Purpose: finish a blockload pass
+	//  by probing the scene for the two "loader slot" nodes
+	//  (TriggerScript 0x49/0x4E), copying their 0xA9F property
+	//  into Cache25C params+0xB4/+0xB0, driving the marked node
+	//  (Helper_62E140 on params+0x5C), sending -48/-9/-27 to the
+	//  cache nodes, fading a common property (0x28 := 1.0f,
+	//  0.2 s sleep), then running the trailing global triggers
+	//  (0x11F, 0x45/0x4A, 0x46/0x4B, 0x47/0x4C) and clearing
+	//  params+0x54 / local0 before popping. Callees (all
+	//  plaintext, all ported): GetScene, TriggerScript x15,
+	//  HasPropertyId/property poll/setter, sends x6,
+	//  TriggerGlobalScript, Helper_62E140/62E110, 16 gates.
+	//  The two out==0 branches skip the following entry gate,
+	//  as in native.
 	static void Proc_7478E0(ScriptThread* t)
 	{
-		Trace("[master_control_load_ctrl] thread 0x7478E0 stub\n");
-		if (t)
+		Trace("[master_control_load_ctrl] thread 0x7478E0\n");
+		if (!t)
+			return;
+		Node* const node = t->CurrentCallStackNode();
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		Node* const scene = SceneNode(node);
+		Node* const cache254 = ParamNode(CacheScriptNode, 0x254);
+		Node* const cache25C = ParamNode(CacheScriptNode, 0x25c);
+		Node* const common314 = ParamNode(CommonScriptNode, 0x314);
+		const int state = t->CurrentStackState();
+		if (state < 0 || state > 0x10)
+		{
+			t->DecrementStackSize();
 			t->PopFromCallstack();
+			return;
+		}
+
+		auto finish = [&]() {
+			if (params && ParamWord(node, 0x4c) == 0)
+			{
+				if (node)
+					node->_86B4B0(0x12);
+				SetParamWord(node, 0x54, 0);
+			}
+			else
+				t->CurrentLocalSlot(0) = 0;
+			t->DecrementStackSize();
+			t->PopFromCallstack();
+		};
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!t->HasSavedCallStack())
+				return true;
+			const int result = t->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
+			{
+				t->DecrementStackSize();
+				t->PopFromCallstack();
+				return false;
+			}
+			return result != 1;
+		};
+		auto sceneTrigger = [&](const uint16_t id, const uint16_t idA, uint32_t* buf) {
+			if (scene)
+				scene->TriggerScript(id, idA, (const uint8_t*)buf);
+		};
+		auto hasProperty = [&](Node* target, const uint32_t propId, uint32_t& out) {
+			out = 0;
+			int ga[2] = { 0, (int)propId };
+			if (target && target->m_ScriptEntity)
+				target->HasPropertyId(ga);
+			out = (uint32_t)ga[0];
+		};
+
+		//  Both lambdas return false on their early out==0 branch:
+		//  native jumps straight into the next body, skipping that
+		//  body's entry gate (@747D67/@747D99).
+		auto action0 = [&]() -> bool {
+			t->AdjustStackSize(1);
+			uint32_t buf[2] = { 0, 1 };
+			sceneTrigger(0x49, 0x4e, buf);
+			if (buf[0] == 0)
+			{
+				uint32_t minusOne = 0xffffffffu;
+				if (cache25C)
+				{
+					cache25C->_86B4B0(0x2a);
+					SetParamWord(cache25C, 0xb4, minusOne);
+				}
+				return false;
+			}
+			sceneTrigger(0x49, 0x4e, buf);
+			uint32_t has = 0;
+			hasProperty((Node*)(uintptr_t)buf[0], ParamWord(CacheScriptNode, 0x12c), has);
+			if (has == 0)
+				return false;
+			sceneTrigger(0x49, 0x4e, buf);
+			uint32_t prop = 0;
+			PollEntityProp((Node*)(uintptr_t)buf[0], 0xa9f, prop);
+			if (cache25C)
+			{
+				cache25C->_86B4B0(0x2a);
+				SetParamWord(cache25C, 0xb4, prop);
+			}
+			return true;
+		};
+		auto action2 = [&]() -> bool {
+			uint32_t buf[2] = { 0, 0 };
+			sceneTrigger(0x49, 0x4e, buf);
+			if (buf[0] == 0)
+			{
+				uint32_t minusOne = 0xffffffffu;
+				if (cache25C)
+				{
+					cache25C->_86B4B0(0x29);
+					SetParamWord(cache25C, 0xb0, minusOne);
+				}
+				return false;
+			}
+			sceneTrigger(0x49, 0x4e, buf);
+			uint32_t has = 0;
+			hasProperty((Node*)(uintptr_t)buf[0], ParamWord(CacheScriptNode, 0x12c), has);
+			if (has == 0)
+				return false;
+			sceneTrigger(0x49, 0x4e, buf);
+			uint32_t prop = 0;
+			PollEntityProp((Node*)(uintptr_t)buf[0], 0xa9f, prop);
+			if (cache25C)
+			{
+				cache25C->_86B4B0(0x29);
+				SetParamWord(cache25C, 0xb0, prop);
+			}
+			return true;
+		};
+		auto action3 = [&]() {
+			if (ParamWord(node, 0x44) == 0)
+				return;
+			Node* const saved = ScriptThread::CurrentScriptNode;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			int target = (int)ParamWord(node, 0x5c);
+			Helper_62E140(t, &target);
+			ScriptThread::CurrentScriptNode = saved;
+		};
+		auto action4 = [&]() {
+			if (Node* const target = ParamNode(node, 0x44))
+				target->TriggerGlobalScript(0x11f, nullptr);
+		};
+		auto action5 = [&]() {
+			if (node)
+			{
+				node->_86B4B0(0xe);
+				SetParamWord(node, 0x44, 0);
+			}
+		};
+		auto action6 = [&]() {
+			uint32_t zero[2] = { 0, 0 };
+			sceneTrigger(0x45, 0x4a, zero);
+		};
+		auto action7 = [&]() {
+			SendScript(ParamNode(cache254, 0x3c), -48, nullptr);
+		};
+		auto action8 = [&]() {
+			uint32_t one = 1;
+			SendScript(ParamNode(cache254, 0x40), -9, &one);
+		};
+		auto action9 = [&]() {
+			SendScript(cache25C, -27, nullptr);
+		};
+		auto action10 = [&]() {
+			if (ParamWord(node, 0xa8) == 0)
+			{
+				finish();
+				return false;
+			}
+			if (node)
+			{
+				node->_86B4B0(0x25);
+				SetParamWord(node, 0xa8, 0);
+			}
+			Node* const saved = ScriptThread::CurrentScriptNode;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			int target = (int)ParamWord(CommonScriptNode, 0x314);
+			Helper_62E110(t, &target);
+			ScriptThread::CurrentScriptNode = saved;
+			return true;
+		};
+		auto action11 = [&]() {
+			const float one = 1.0f;
+			if (common314)
+				common314->CallPropertySetter(0x28, &one);
+			t->SetCurrentStackState(10);
+			t->SetSleepTime(0.2f, true);
+		};
+		auto action12 = [&]() {
+			Node* const cache264 = ParamNode(CacheScriptNode, 0x264);
+			if (cache264 && ParamWord(cache264, 0x50) == 0)
+			{
+				uint32_t zero = 0;
+				SendScript(cache264, -7, &zero);
+			}
+		};
+		auto action13 = [&]() {
+			const float f03 = 0.3f;
+			uint32_t buf[2] = { (uint32_t)(uintptr_t)common314, *reinterpret_cast<const uint32_t*>(&f03) };
+			SendScript(ParamNode(cache254, 0x60), -5, buf);
+		};
+		auto action14 = [&]() {
+			const float f04 = 4.0f;
+			SendScript(ParamNode(cache254, 0x60), -16, &f04);
+		};
+		auto action15 = [&]() {
+			uint32_t zero[2] = { 0, 0 };
+			sceneTrigger(0x46, 0x4b, zero);
+		};
+		auto action16 = [&]() {
+			sceneTrigger(0x47, 0x4c, nullptr);
+		};
+
+		//  Native jump table @0x747F58: state N enters at gate N
+		//  (@7479ED..@747F4E) and falls through bodies N+1 onward.
+		//  state 0 starts with its own body before gate 1; the
+		//  out==0 branches inside bodies 0/2 jump directly into
+		//  bodies 2/3 after writing -1 to cache25C params+B4/B0.
+		if (state == 0)
+		{
+			const bool normalPath = action0();
+			if (normalPath && !gate(1))
+				return;
+		}
+		else if (state == 1 && !gate(1))
+			return;
+		if (state <= 1)
+		{
+			if (action2() && !gate(2))
+				return;
+		}
+		else if (state == 2 && !gate(2))
+			return;
+		if (state <= 2)
+		{
+			action3();
+			if (!gate(3))
+				return;
+		}
+		if (state == 3 && !gate(3))
+			return;
+		if (state <= 3)
+		{
+			action4();
+			if (!gate(4))
+				return;
+		}
+		if (state == 4 && !gate(4))
+			return;
+		if (state <= 4)
+		{
+			action5();
+			action6();
+			if (!gate(5))
+				return;
+		}
+		if (state == 5 && !gate(5))
+			return;
+		if (state <= 5)
+		{
+			action7();
+			if (!gate(6))
+				return;
+		}
+		if (state == 6 && !gate(6))
+			return;
+		if (state <= 6)
+		{
+			action8();
+			if (!gate(7))
+				return;
+		}
+		if (state == 7 && !gate(7))
+			return;
+		if (state <= 7)
+		{
+			action9();
+			if (!gate(8))
+				return;
+		}
+		if (state == 8 && !gate(8))
+			return;
+		if (state <= 8)
+		{
+			if (!action10())
+				return;
+			if (!gate(9))
+				return;
+		}
+		if (state == 9 && !gate(9))
+			return;
+		if (state <= 9)
+		{
+			action11();
+			return;
+		}
+		// states 10/11 share gate 11; state 12 enters at gate 12.
+		if (state <= 11)
+		{
+			if (!gate(11))
+				return;
+			action12();
+			if (!gate(12))
+				return;
+		}
+		else if (state == 12)
+		{
+			if (!gate(12))
+				return;
+			action13();
+			if (!gate(13))
+				return;
+		}
+		else if (state == 13)
+		{
+			if (!gate(13))
+				return;
+			action14();
+			if (!gate(14))
+				return;
+		}
+		else if (state == 14)
+		{
+			if (!gate(14))
+				return;
+			action15();
+			if (!gate(15))
+				return;
+		}
+		else if (state == 15)
+		{
+			if (!gate(15))
+				return;
+			action16();
+			if (!gate(16))
+				return;
+			finish();
+			return;
+		}
+		else if (state == 16)
+		{
+			if (!gate(16))
+				return;
+			finish();
+			return;
+		}
+		if (state <= 11)
+		{
+			action13();
+			if (!gate(13))
+				return;
+		}
+		action14();
+		if (!gate(14))
+			return;
+		action15();
+		if (!gate(15))
+			return;
+		action16();
+		if (!gate(16))
+			return;
+		finish();
 	}
 
 	// Native 0x748840 (local-only proc; AddLocal x6: tINTEGER,
