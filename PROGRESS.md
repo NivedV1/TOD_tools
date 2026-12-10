@@ -1,5 +1,27 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-11 (native Win10 runtime capture confirms the mission
+> port)**: a 32-bit Python Win32-DebugAPI harness ran the unpacked EXE natively
+> on Windows 10 x64 (loaded base `0x400000`, no ASLR). `0x790E48` hit once:
+> method `0x26A` is registered on a `master_mission_ctrl` object with handlers
+> `0x788520`/`0x790A20`, exactly matching the ported `State_790A20`; `0xCB86D0`
+> fires constantly with `EAX = 0xCB86D0` (SecuROM thunk convention). Both
+> `0x273` sites in `Proc_78D3F0` were reached in two independent runs after
+> forcing `params+0x64 == 0` and `params+0x3C == 0x46`: each called
+> `TriggerGlobalScript` (`0x86A340`) with `arg1 = 0x273`, the same receiver
+> (`Cache -> params+0x254 -> params+0x4C`) and a one-dword argument from
+> Cache `params+0x460` element 1 / `params+0x464` element 2 (element stride
+> `0x58` between them). Gate 8 was skipped naturally when `thread+0x3C` was
+> clear. This verifies the ported `L78E0D1`/`L78E125` blocks. The remaining
+> link is whoever writes the mission node's `params+0x5C`: the port sets
+> `params+0x3C` from `params+0x38 <- params+0x5C`, and the capture had to
+> patch `0x3C = 0x46` to reach the sites. The earlier "ImageBase 0xBBA000"
+> note in the handoff was a different file (`TOD_unpacked.bak`); the canonical
+> unpacked EXE has ImageBase `0x400000`. Findings/scripts/logs are in
+> `/home/nived/debug_findings/`. `step8_tests` 116 PASS (comment-only port
+> verification note added to `Proc_78D3F0`).
+>
+
 > **Update 2026-12-10 (checklist keeps completed items)**: the full checklist is now
 > cumulative: open TODOs are re-scanned from source, and resolved ones stay in the
 > list as `- [x]` entries stamped with the commit/date that removed the marker.
