@@ -168,6 +168,76 @@ public:
 		*(float*)&parameters[0x154 / sizeof(uint32_t)] = value;
 	}
 
+	//  Purpose: reset the camera node to the pose stored in parameters
+	//  (orientation params+0x10, position params+0x40) and re-snapshot
+	//  world state back into parameters. Script-local helper @0x4C9770
+	//  (cdecl (thread, 0); called by State_4CDFB0, objdump): SetOrient
+	//  (@88DB20) from params+0x10 vec4; SetPos (@88D6C0, w=0) from
+	//  params+0x40 vec3; GetWorldOrient (@88CAE0) -> params+0x10C
+	//  (_86B4B0(0x1F)); gate thread+0x3C -> return; GetWorldPos
+	//  (@88CA80) -> params+0x12C (_86B4B0(0x21)); gate -> return;
+	//  _86B4B0(3) params+0x30 = params+0x10 vec4; _86B4B0(2)
+	//  params+0x20 = params+0x10 vec4; _86B4B0(9) params+0x7C =
+	//  params+0x70 vec3; _86B4B0(0xA) params+0x88 = params+0x40 vec3;
+	//  _86B4B0(0x16) params+0xD8..0xE0 = (0,0,0) ([0x9B7084..8C]; the
+	//  fourth zero at [0x9B7090] is loaded but never stored natively).
+	static void Helper_4C9770(ScriptThread* thread, int)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+
+		int orient[4] = {(int)parameters[0x10 / sizeof(uint32_t)],
+		                 (int)parameters[0x14 / sizeof(uint32_t)],
+		                 (int)parameters[0x18 / sizeof(uint32_t)],
+		                 (int)parameters[0x1C / sizeof(uint32_t)]};
+		node->SetOrient(*reinterpret_cast<Orientation*>(orient));
+
+		uint32_t posWords[4] = {parameters[0x40 / sizeof(uint32_t)],
+		                        parameters[0x44 / sizeof(uint32_t)],
+		                        parameters[0x48 / sizeof(uint32_t)], 0};
+		node->SetPos(*reinterpret_cast<Vector4f*>(posWords));
+
+		int quat[4] = {0, 0, 0, 0};
+		node->GetWorldOrient(quat);
+		node->_86B4B0(0x1F);
+		for (int i = 0; i < 4; ++i)
+			parameters[(0x10C + i * 4) / sizeof(uint32_t)] = (uint32_t)quat[i];
+
+		if (thread->HasCallStackRef())
+			return;
+
+		Vector4f wp;
+		node->GetWorldPos(wp);
+		node->_86B4B0(0x21);
+		const float* wf = (const float*)&wp;
+		for (int i = 0; i < 3; ++i)
+			parameters[(0x12C + i * 4) / sizeof(uint32_t)] = *(uint32_t*)&wf[i];
+
+		if (thread->HasCallStackRef())
+			return;
+
+		node->_86B4B0(3);
+		for (int i = 0; i < 4; ++i)
+			parameters[(0x30 + i * 4) / sizeof(uint32_t)] = parameters[(0x10 + i * 4) / sizeof(uint32_t)];
+
+		node->_86B4B0(2);
+		for (int i = 0; i < 4; ++i)
+			parameters[(0x20 + i * 4) / sizeof(uint32_t)] = parameters[(0x10 + i * 4) / sizeof(uint32_t)];
+
+		node->_86B4B0(9);
+		for (int i = 0; i < 3; ++i)
+			parameters[(0x7C + i * 4) / sizeof(uint32_t)] = parameters[(0x70 + i * 4) / sizeof(uint32_t)];
+
+		node->_86B4B0(0xA);
+		for (int i = 0; i < 3; ++i)
+			parameters[(0x88 + i * 4) / sizeof(uint32_t)] = parameters[(0x40 + i * 4) / sizeof(uint32_t)];
+
+		node->_86B4B0(0x16);
+		parameters[0xD8 / sizeof(uint32_t)] = 0;
+		parameters[0xDC / sizeof(uint32_t)] = 0;
+		parameters[0xE0 / sizeof(uint32_t)] = 0;
+	}
+
 	//  Park thread handler @0x4CD2E0 (field_60; thread handler for method
 	//  0x13A; REA observed FUN_004cd2e0): AdjustStackSize(3) on state 0,
 	//  states 1/2 pop via @48E8F0(2), stack size decremented by 3 on the
@@ -650,6 +720,15 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
+	//  Purpose: paired state for method 0x164 (@0x4CDFB0, objdump):
+	//  calls Helper_4C9770(thread, 0) (camera reset, see above), then
+	//  tail DecreaseStateMessageCount.
+	static void State_4CDFB0(ScriptThread* thread, void*)
+	{
+		Helper_4C9770(thread, 0);
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("camera_system", "Node", false, true);
@@ -716,18 +795,16 @@ public:
 		//  0x61F (@4CD360/@4CE040), 0x626 (@4CD360/@4CE2F0),
 		//  0x627 (@4CD360/@4CDA20), 0x643 (@4CD360/@4CDD50),
 		//  0x68A (@4CD360/@4CDF10).
-		//  Registered here (18): 0x1BA, 0x1BB, 0x1BC, 0x1BD, 0x1BE, 0x1BF,
+		//  Registered here (19): 0x164, 0x1BA, 0x1BB, 0x1BC, 0x1BD, 0x1BE, 0x1BF,
 		//  0x1C0, 0x1C1, 0x1CB, 0x39A, 0x5B4, 0x5B8, 0x617, 0x61F, 0x626, 0x627, 0x643, 0x68A.
 		//  Deferred with exact blockers:
 		//  - 0x13A state @4CE320: 405-insn pivot-init state (FindNode
 		//    CameraPos/AdjustedPivot/CollisionAdjustedPivot/VertigoPivot
 		//    + GetPos @483620/GetOrient @483680 vector copies) - needs a
 		//    dedicated disasm port pass.
-		//  - 0x164 state @4CDFB0: calls helper @4C9770 (0x164 reset:
-		//    SetOrient/SetPos/GetWorldOrient/GetWorldPos snapshot) -
-		//    helper REA is register-garbled, needs disasm port.
 		//  - 0x395 state @4CDFD0: calls helper @4C9DE0 (~25k-char REA
 		//    camera-math body) - needs disasm port.
+		inst->AddMethod(0x164, &Handler_4CD360, &State_4CDFB0);
 		inst->AddMethod(0x1ba, &Handler_4CD360, &State_4CDBE0);
 		inst->AddMethod(0x1bb, &Handler_4CD360, &State_4CDF70);
 		inst->AddMethod(0x1bc, &Handler_4CD360, &State_4CDE40);
