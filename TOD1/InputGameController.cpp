@@ -2,6 +2,13 @@
 #include "ScriptDatabase.h"
 #include "LogDump.h"
 
+//  Windows/DirectInput implementation of Input::Gamepad. This file is NOT
+//  part of the Linux CMake build (tod_input builds
+//  input/InputGameController_Linux.cpp + input/InputGamepad_Linux.cpp with
+//  SDL instead; see CMakeLists.txt); it is only listed in
+//  TOD1/TOD1.vcxproj. The Linux Gamepad behaviour lives in
+//  input/InputGameController_Linux.cpp.
+
 Input::Gamepad* g_InputGamepad[INPUT_GAMEPAD_MAX_GAMEPADS] = {};
 
 const char* g_GamepadButtons[INPUT_GAMEPAD_MAX_BUTTONS] = {
@@ -126,43 +133,37 @@ namespace Input
             if (FAILED(m_DirectInputDevice->SetProperty(DIPROP_AUTOCENTER, &DIPropAutoCenterDisable.diph)))
                 LogDump::LogA("CONTROLLER: Could not disable auto-center");
 
-            // TODO: these parameters are NOT what they are in exe.
-            DWORD dwAxes[2] = { DIJOFS_X, DIJOFS_Y };
-            long lDirection[2] = { NULL, NULL };
+            // Parameters recovered from the native ctor (@43A2F0 CreateEffect
+            // setup): a ConstantForce effect with a 4-byte LONG magnitude
+            // (5000, half of DI_FFNOMINALMAX -- same shape as
+            // SetControllerVibration below), duration INFINITE, trigger
+            // button -1, a single axis (DIJOFS_X) with direction 500, gain
+            // DI_FFNOMINALMAX and no envelope. The previous port passed a
+            // DIPERIODIC struct to GUID_ConstantForce and discarded the
+            // created effect in a local; native outputs it directly into
+            // the +0xD0 member (m_DirectInputEffect).
+            DWORD dwAxes[1] = { DIJOFS_X };
+            long lDirection[1] = { 500 };
+            int lMagnitude = 5000;    // DICONSTANTFORCE.lMagnitude
 
-            DIPERIODIC diPeriodic;
-            DIENVELOPE diEnvelope;
             DIEFFECT diEffect;
-
-            diPeriodic.dwMagnitude = DI_FFNOMINALMAX;
-            diPeriodic.lOffset = 0;
-            diPeriodic.dwPhase = 0;
-            diPeriodic.dwPeriod = (DWORD)(0.05f * DI_SECONDS);
-
-            diEnvelope.dwSize = sizeof(DIENVELOPE);
-            diEnvelope.dwAttackLevel = 0;
-            diEnvelope.dwAttackTime = (DWORD)(0.5f * DI_SECONDS);
-            diEnvelope.dwFadeLevel = 0;
-            diEnvelope.dwFadeTime = (DWORD)(1.0f * DI_SECONDS);
+            memset(&diEffect, 0, sizeof(diEffect));
 
             diEffect.dwSize = sizeof(DIEFFECT);
             diEffect.dwFlags = DIEFF_POLAR | DIEFF_OBJECTOFFSETS;
-            diEffect.dwDuration = (2 * DI_SECONDS);
-
+            diEffect.dwDuration = (DWORD)-1;    // INFINITE
             diEffect.dwSamplePeriod = 0;
             diEffect.dwGain = DI_FFNOMINALMAX;
-            diEffect.dwTriggerButton = DIJOFS_BUTTON0;
+            diEffect.dwTriggerButton = (DWORD)-1;
             diEffect.dwTriggerRepeatInterval = 0;
-            diEffect.cAxes = 2;
+            diEffect.cAxes = 1;
             diEffect.rgdwAxes = dwAxes;
             diEffect.rglDirection = &lDirection[0];
-            diEffect.lpEnvelope = &diEnvelope;
-            diEffect.cbTypeSpecificParams = sizeof(diPeriodic);
-            diEffect.lpvTypeSpecificParams = &diPeriodic;
+            diEffect.lpEnvelope = NULL;
+            diEffect.cbTypeSpecificParams = sizeof(lMagnitude);
+            diEffect.lpvTypeSpecificParams = &lMagnitude;
 
-            LPDIRECTINPUTEFFECT lpdiRumbleEffect;
-
-            if (FAILED(m_DirectInputDevice->CreateEffect(GUID_ConstantForce, &diEffect, &lpdiRumbleEffect, NULL)))
+            if (FAILED(m_DirectInputDevice->CreateEffect(GUID_ConstantForce, &diEffect, &m_DirectInputEffect, NULL)))
                 LogDump::LogA("CONTROLLER: Could not create rumble effect for some reason");
 
             return;
@@ -620,7 +621,25 @@ namespace Input
             if (FAILED(m_DirectInputDevice->GetDeviceState(sizeof(DIJOYSTATE), &joyState)))
                 return;
 
-            // TODO: poll device buttons and axis rotations and fill in structures.
+            // TODO (Windows-only): fill m_AxisPosition/m_AxisRotation/
+            // m_ButtonsStates from joyState, per the native @439E00 body:
+            // axes are stored as joyAxis * (1/32768) - 1 (constant @9B4CE8)
+            // into m_AxisPosition (lX,lY,lZ,lRx) and m_AxisRotation.x/.y
+            // (lRy,lRz); for SmartJoy pads (field_B4 == 1) the POV hat
+            // (hundredths of a degree: 0/4500/.../31500) sets D-pad buttons
+            // 4..7 through TranslateToActualGamepadButton; finally
+            // rgdwButtons[32] folds into m_ButtonsStates with bit1 (2) =
+            // currently pressed (0x80) and bit0 (1) = changed this poll.
+            // The CreateDevice block below is NOT part of native
+            // ProcessController's device-present path: it is the
+            // device == nullptr entry path (@439E00+0xEF: CreateDevice,
+            // SetDataFormat(c_dfDIJoystick), SetCooperativeLevel) and must
+            // only run when m_DirectInputDevice is null, not on every poll
+            // as transcribed here. Dead on Linux (see file header): the
+            // Linux ProcessController in
+            // input/InputGameController_Linux.cpp already polls SDL via
+            // InputGamepad_Linux, so this body is left for a Windows build
+            // rather than wiring SDL into the DInput path.
         }
 
         if (FAILED(DirectInput8Interface->CreateDevice(m_GUID, &m_DirectInputDevice, NULL)))

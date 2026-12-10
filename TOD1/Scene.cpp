@@ -287,10 +287,16 @@ void Scene::Update()
     {
         NextUpdateTime = RealTimeMs;
         TimePassed = RealTimePassed;
-        //  TODO (blocked): @892B10 is a SecuROM slot thunk (jmp [0x12AFE50] ->
-        //  FUN_013162B0 -> dispatcher FUN_CB86D0) with VM bytecode after the
-        //  slot jump; no plaintext body exists in the dump. The native
-        //  per-node Update walk covers the realtime folder's subtree.
+        //  TODO (blocked): @892B10 is a SecuROM slot thunk. Slot dword
+        //  [0x12AFE50] = 0x013162B0 (.securom: `push $0x13162BA; call
+        //  FUN_CB86D0`, then VM bytecode; the bytes after the slot jump at
+        //  @892B16 are VM stubs of the same form), so no plaintext body
+        //  exists in the disc image to census or port. Native call context:
+        //  __thiscall on RealtimeFolder::Instance (@A3D8D4), no stack args,
+        //  @8975D3 here and @8975A7 on the early-out path above. Porting it
+        //  needs the CB86D0 VM block decrypted/emulated (or a plaintext
+        //  dump) to recover the realtime walk's node order/timing; the
+        //  port's per-node Update walk below covers the subtree meanwhile.
     }
 
     //  ---- time scaling (@8975E8..@89764A) ----
@@ -345,22 +351,39 @@ void Scene::Update()
 
     if (m_FlushRewindRequested)
     {
-        //  TODO (blocked): @894BF0 is a SecuROM slot thunk (jmp [0x12AFE6C] ->
-        //  FUN_013162A0 -> dispatcher FUN_CB86D0) with VM bytecode after the
-        //  slot jump; no plaintext body exists in the dump to port the
-        //  transaction-buffer flush from. ResetRewindBuffer above stays a stub
-        //  for the same reason (see @894A80 note).
+        //  TODO (blocked): @894BF0 is a SecuROM slot thunk. Slot dword
+        //  [0x12AFE6C] = 0x013162A0 (.securom: `push $0x13162AA; call
+        //  FUN_CB86D0`, then VM bytecode), so no plaintext flush body exists
+        //  in the disc image. Native context: __thiscall on Scene, no args,
+        //  @897B02 gated on Scene+0x1AC. Even with the body, its helpers are
+        //  unrecovered: ResetRewindBuffer @894A80 is itself a slot thunk
+        //  ([0x12AF7FC] = 0x013142F0), @8AAE20 ([0x12B0080] = 0x013163A0) and
+        //  @8AAD20 ([0x12AFA04] = 0x013143D0) are SecuROM thunks of the same
+        //  form, and @8AAB70 is plaintext but unported (TransactionBuffer
+        //  ports only @8AADA0/@8AA1F0/@8AA350). Needs the CB86D0 VM blocks
+        //  decrypted/emulated or a plaintext dump.
         m_FlushRewindRequested = false;
     }
 
     Sprite::TriggerMouseCallbacks();
-    //  TODO (blocked): @893B30 (REA FUN_00893B30) walks the tagged ModelsList
-    //  entries at @A3DD2C/@A3DD30: tag-1 entries are untagged and released via
-    //  the allocator thunk FUN_013184A0, others have bit1 cleared, using a
-    //  scratch allocation through the @A3AFDC vtable (freed by @477D40). The
-    //  port's ModelsList holds plain Model* with no low-bit tags or pool, so
-    //  there is no equivalent step; the rewind transaction-buffer update
-    //  (@897B1A..@897E2E) is likewise unported (see ResetRewindBuffer).
+    //  TODO (blocked): @893B30..@893BB4 is plaintext (sole caller @897B15,
+    //  ecx = Scene), but it operates on the native tagged-int ModelsList
+    //  buffer (@A3DD2C, count @A3DD30, capacity @A3DD34): entries whose low
+    //  bits == 1 are untagged (both bits cleared, stored back) and passed
+    //  in ecx to @884960, all others have bit1 cleared; a scratch block
+    //  (align64(4*count+127) via the @A3AFDC vtable+0xC, freed by @477D40)
+    //  brackets the loop but its result is never read in the loop body.
+    //  Two prerequisites are missing, both outside this file: (1) the tags
+    //  are written only by @894850 (`entry |= 3`, called from Model code
+    //  @884F62 with the model's GlobalId index) and read by @894860
+    //  (@884F3A) -- neither is ported, and the port's ModelsList is
+    //  std::vector<Model*> built untagged in InstantiateAssetsToLists
+    //  (the index lives in Model::m_AlphaFlags.GlobalId), so there are no
+    //  tag bits to clear here; (2) the tag-1 action @884960 is itself a
+    //  SecuROM slot thunk (jmp [0x12B0124] = 0x013184A0), body unrecovered.
+    //  A faithful port needs tagged ModelsList storage (Scene.h/Model
+    //  code) plus that body; the rewind transaction-buffer update
+    //  (@897B1A..@897E2E) that follows is likewise unported.
 
     //  ---- game clock (@897E30..@897E6C) ----
     GameTimeMs += (int)(TimePassed * 1000.f);
@@ -531,7 +554,17 @@ void Scene::Render()
         if (!MoviePlayer::Instance)
         {
             if (DynamicSurroundGeometry::_A3E0DC)
-                DynamicSurroundGeometry::_8FA270(DynamicSurroundGeometry::_A3E0DC); //  TODO: convert to object method once complete.
+                //  @8FA270's receiver is the shared spawn-list singleton
+                //  _A3E0DC itself, not a DynamicSurroundGeometry instance:
+                //  the sole native caller (@896478) does
+                //  `mov ecx,[0xA3E0DC]; call 8FA270`, and the body saves
+                //  ecx->esi and touches only offsets 0x00..0x14 of it --
+                //  the 6-dword {buffer,count,capacity,flags,maxDistance,
+                //  active} list created by the first Surround/Dynamic
+                //  instance. The static explicit-pointer form is therefore
+                //  faithful; do not convert to an object method. (The body
+                //  is still an empty stub -- see DynamicSurroundGeometry.cpp.)
+                DynamicSurroundGeometry::_8FA270(DynamicSurroundGeometry::_A3E0DC);
             if (Scene::SceneInstance->m_ActiveCamera)
                 g_GfxInternal->SetGameCameraMatrix(&Scene::SceneInstance->m_ActiveCamera->m_CameraMatrix);
         }

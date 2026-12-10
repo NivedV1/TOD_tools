@@ -17,6 +17,7 @@
 #include "TruthType.h"
 #include "QuaternionType.h"
 #include "CollisionProbe.h"
+#include "Bone.h"
 #include "GfxInternal.h"
 #include "Model.h"
 #include "SavePoint.h"
@@ -312,8 +313,16 @@ void Node::TriggerScript(const uint16_t scriptId, const uint16_t scriptIdA, cons
 
     const EntityType::ScriptInfo* scriptInfo = it->second;
 #ifdef INCLUDE_FIXES
-    //  TODO: THIS IS VERY UGLY! I don't think original code had something like this!
-    ((Entity*)(this + (int)scriptInfo->_f4)->*(scriptInfo->ScriptPtr))((void*)scriptParams);
+    //  Native @86A2B0 tail (@86A2FD-@86A32F) manually expands the MSVC
+    //  member-function pointer stored in the 16-byte script entry:
+    //  entry+0xC == 0 -> call fnptr with this+entry+4 (byte offset);
+    //  entry+0xC != 0 -> vtable-adjusted this (_f8/_fC) then the same
+    //  call. The host pmf deref below performs exactly that adjustment;
+    //  pre-add _f4 as a BYTE offset (the old `this + _f4` scaled by
+    //  sizeof(Node)). Port registrations always pass _f4 == 0 (the
+    //  adjustment rides in the host pmf), so this is a no-op in
+    //  practice and cannot double-count.
+    ((Entity*)(reinterpret_cast<const char*>(this) + scriptInfo->_f4)->*(scriptInfo->ScriptPtr))((void*)scriptParams);
 #else
     //  NOTE: this code is probably bugged so don't use it.
     if (scriptInfo->VirtualFunctionOffset)
@@ -702,9 +711,14 @@ void Node::SetAndUpdateChildrenAuxQuadTree(AuxQuadTree* qdtree)
     //  recurse into children.
     if (m_QuadTree)
     {
-        //  TODO (blocked): @8A6000 is a SecuROM slot thunk (jmp [0x12B04DC] ->
-        //  FUN_01312070 -> dispatcher FUN_CB86D0); the bytes after the slot jump
-        //  are VM bytecode, so no plaintext body exists in the dump to port.
+        //  TODO (blocked): @8A6000 (this=m_QuadTree, arg='qdtree' here; the
+        //  only caller is @88D1F4) is a SecuROM slot thunk: jmp [0x12B04DC],
+        //  whose dword in the image is 0x1312070 -- inside .securom
+        //  (`push 0x131207A; call 0xCB86D0` dispatcher, then VM bytecode).
+        //  Unlike the @44F946 precedent (slot computed a jmp to plaintext
+        //  @62E115), there is no plaintext body to port: the bytes after
+        //  the slot jump (@8A6006+) are VM stub sequences. The refresh
+        //  below is the separate native @8A3680 call that follows it.
         RefreshAuxQuadTreeAndChildren(m_QuadTree);
     }
     else
@@ -1266,27 +1280,13 @@ void Node::ForceLodCalculation()
         m_QuadTree->UpdateLodDistance();
 }
 
-//  TODO: find a better way.
 void Node::GetPlatform(int* args) const
 {
-    static const int PlatformNumber[3] =
-    {
-        0, 1, 2
-    };
-
-#ifdef INCLUDE_FIXES
-#ifdef PLATFORM_PC
-    * args = PlatformNumber[0];
-#endif
-#ifdef PLATFORM_PS2
-    * args = PlatformNumber[1];
-#endif
-#ifdef PLATFORM_XBOX
-    * args = PlatformNumber[2];
-#endif
-#else
-    * args = NULL;
-#endif
+    //  @88C860: `movl $0,(%eax); ret 4` -- the PC build writes platform
+    //  id 0 unconditionally. (The old PlatformNumber[] table with
+    //  PLATFORM_PC/PS2/XBOX branches was invented; on Linux none of
+    //  those macros matched and *args was left untouched.)
+    *args = 0;
 }
 
 void Node::GetScreenSize(Vector3f& size) const
@@ -1823,15 +1823,22 @@ void Node::ResolveObjectUsingProbe_Impl(const Node* node, int* a1, CollisionProb
     //  clear; m_Updated is protected in CollisionProbe and not exposed, so the
     //  refresh is left to the probe's own update path.
 
-    //  TODO (blocked): the remaining native body builds a collision query
-    //  descriptor and runs it through the QuadTree helpers. REA severity:
-    //  @8C5F70 walks the probe-contact tree at +0x34, splicing records onto
-    //  the global free list @A3DF9C; @8C60C0's plaintext body @8C60D0 is a
-    //  grow-only vector push for the contact array at +0x18; @8C8AD0 is the
-    //  tagged-array grow (0xA0-byte records) behind it; @8C67A0 is the large
-    //  query builder over the spatial QuadTree index (~15 KB of body). The
-    //  QuadTree spatial index / probe-contact record types are not ported
-    //  (see AuxQuadTree::Refresh), so there is no faithful port equivalent.
+    //  TODO (blocked): the remaining native body (@8C73C0) builds a
+    //  collision-query descriptor and runs it through the probe-contact
+    //  machinery. The QuadTree index itself is now ported (SeedBox
+    //  @488D30, CollectNodes @488A88, GetFirstNode @488880/@488890,
+    //  GetNextNode @488360, InsertEntryChecked/InsertEntry @8A6B20/
+    //  @8A6A30), but that is not what blocks this: @8C67A0 (the query
+    //  builder, @8C67A0-@8C73C0) and its callees still have no port
+    //  equivalents -- @8B62B0 CollisionProbe::Update_Impl is prologue-
+    //  only (its query loop, with IsLineColliding/GetClosestNode, is
+    //  still stubbed in CollisionProbe.cpp), the contact-record ops
+    //  @8C5F70 (splice onto the @A3DF9C free list) / @8C5E70 / @8C6170 /
+    //  @8C60D0 (grow-only push) / @8C8AD0 (tagged-array grow, 0xA0-byte
+    //  records) have no port record type, and the geometry helpers it
+    //  calls (@4684E0, @854130, @884860, @8A63E0, @8C8830) are unported.
+    //  Porting this needs that subsystem (in CollisionProbe/QuadTree
+    //  files), not a Node.cpp-local change.
 }
 
 void Node::ResolveObject_Impl(const Node* node, const int a2)
@@ -1844,10 +1851,14 @@ void Node::ResolveObject_Impl(const Node* node, const int a2)
         return;
     }
 
-    //  TODO (blocked): same QuadTree collision-query subsystem as
-    //  ResolveObjectUsingProbe_Impl (@8C5F70/@8C60C0/@8C8AD0/@8C67A0, plus
-    //  @488D30/@488880 tree walks); the spatial index and contact-record
-    //  types behind them are not ported, so no faithful equivalent exists.
+    //  TODO (blocked): same collision-query subsystem as
+    //  ResolveObjectUsingProbe_Impl (@8C67A0 builder; @8C5F70/@8C5E70/
+    //  @8C6170/@8C60D0/@8C8AD0 contact-record ops), plus this variant's
+    //  own walk helpers @8BD890/@8BC640/@8BB260/@8C5190/@8C8BA0 and the
+    //  @488D30/@488880/@488360 tree walks (those three are ported, as is
+    //  Placeholder::GetCollisionPivot @891180). The Update_Impl query
+    //  loop, contact-record type and geometry helpers listed there are
+    //  still unported, so no faithful equivalent exists yet.
 }
 
 void Node::GetLocalSpaceDirection(Vector4f& outDir, const Vector4f& inOffset) const
@@ -1961,15 +1972,21 @@ void Node::Instantiate()
     if (m_Collision)
         m_Collision->field_78 |= 0x80000000;
 
-    m_Id.HasPosition = false;
+    //  @88DE70 (plaintext at @88DE81/@88DE91): `orb $0xFE, m_Id` --
+    //  sets HasQuadTree (bit1), HasFragment (bit2) and all of _3
+    //  (bits3-7); bit0 (HasPosition) is left untouched here and cleared
+    //  by the _88C310 caller after its virtual Instantiate call
+    //  (`andb $0xFE, m_Id` @88C362). The old `= 31` was that OR mask
+    //  misread as an assignment.
     m_Id.HasQuadTree = true;
     m_Id.HasFragment = true;
-    m_Id._3 = 31;   //  TODO: what is this?
+    m_Id._3 |= 31;
 
     if (m_QuadTree)
         m_QuadTree->Refresh();
 
-    m_Id._3 = 8;
+    //  @88DE91: `orb $0x40, m_Id` -- set _3 bit3, clearing nothing.
+    m_Id._3 |= 8;
 }
 
 void Node::Update()
@@ -2459,10 +2476,56 @@ void Node::SetPos(const Vector4f& newpos)
     }
     else
     {
-        //if (Camera::PlayerPos && m_ScriptEntity == tBone)
-        //{
-            // TODO ...
-        //}
+        //  @88D91B: no-collision bone path. When the bone rewind buffer
+        //  (@A3D894 Bone::BonePositionData) exists and this node is a
+        //  Bone (@A3E124 tBone), look the node up in BonesList
+        //  (@A3D8C0, native sorted-map @891100) by composite id
+        //  (m_Id >> 8); the short value indexes the 32-byte rewind
+        //  record. Blend factor 1 stores newpos into the record and
+        //  falls through to the plain store below (@88D97C -> @88D881);
+        //  otherwise the position is blended record*(1-f) + newpos*f
+        //  (@88D999/@88D9AC, the same merge point as the collision
+        //  blend above) and the common _484CC0 tail runs (@88D897).
+        //  Lookup miss also falls through (@88DAF8).
+        if (Bone::BonePositionData && m_ScriptEntity == tBone)
+        {
+            const int boneKey = static_cast<int32_t>(*reinterpret_cast<const uint32_t*>(&m_Id)) >> 8;
+            const auto boneIt = Bone::BonesList.find(boneKey);
+            if (boneIt != Bone::BonesList.end())
+            {
+                BoneRewindData& record = Bone::BonePositionData[boneIt->second];
+                if (Script::_A11C90 == 1.f)
+                {
+                    record.m_Position = newpos;
+                }
+                else
+                {
+                    const float negflt = 1.f - Script::_A11C90;
+                    m_Position->m_Position =
+                    {
+                        (record.m_Position.x * negflt) + (newpos.x * Script::_A11C90),
+                        (record.m_Position.y * negflt) + (newpos.y * Script::_A11C90),
+                        (record.m_Position.z * negflt) + (newpos.z * Script::_A11C90),
+                        0.f
+                    };
+
+                    _484CC0(0);
+
+                    for (Node* sibling = m_FirstChild; sibling; sibling = sibling->m_NextSibling)
+                    {
+                        sibling->_484CC0(0);
+                        for (Node* siblingA = sibling->m_FirstChild; siblingA; siblingA = siblingA->m_NextSibling)
+                            siblingA->_484CC0(0);
+                    }
+
+                    if (m_QuadTree ||
+                        (m_Parent && (m_QuadTree = m_Parent->GetEntityQuadTreeOrParentQuadTree())))
+                        m_QuadTree->m_Owner->_484CC0(0);
+
+                    return;
+                }
+            }
+        }
     }
 
     m_Position->m_Position = newpos;
