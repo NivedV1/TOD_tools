@@ -1449,6 +1449,82 @@ void CompiledAssetInfo::ParseInfo(const uint8_t** assetPtr, CompiledAssetInfo** 
     }
 }
 
+// @406AB0 (not ported; census 2026-12-10): CompiledAssetInfo
+// thiscall (this, uint32_t* srcSlot, uint32_t* dstSlot, flags,
+// filter), ret 0x10, bounds 0x406AB0-0x406CF7, switch table
+// @0x406CFC cases 0..4 -> 406B5C/406BD3/406CAD/406CC1/406CDB
+// (dwords read from the image). Entry calls the empty stub
+// 0x40CB80(0,4) (ret 8), then the gate: _f30 == -1 or
+// _f30 == filter -> switch; else the move path @0x406AD8
+// (0x4069F0-free the tagged dest when the aligned slot words
+// differ, *dstSlot = *srcSlot, *srcSlot &= ~3; equal slots
+// return at once). Switch zero path @0x406B13: *srcSlot
+// aligned == 0 -> clear *dstSlot (0x4069F0-free if tagged).
+// Case 0: temp ZERO via 0x40CCD0 (flags =
+// (_f35?2:0)|(_f34?1:0), -1), 0x4063C0(*srcSlot&~3, &temp),
+// Instance/DataSize += temp sizes (0x40CB00/0x40CB10),
+// 0x406A50(dstSlot, srcSlot), 0x406300(&temp). Case 1:
+// *dstSlot &= ~3, temp0 ZERO + temp1 ONE (this's
+// AssetInstanceDataPtr/AssetDataPtr, flags = _f35?2:0),
+// 0x4063C0 x2, GetDataPtr (0x4062E0, flags) stored via
+// 0x406A80(dstSlot, ...), ptr/size accumulate into
+// +0x20/+0x24, 0x406300 x2. Case 2: RememberBufferPosition
+// (0x40CDA0) then common. Case 3: OffsetToPtr (0x40CB20),
+// *srcSlot = (*srcSlot&~2)|2, then common. Case 4/common
+// @0x406CDB: 0x4063C0(*srcSlot&~3, this),
+// 0x406A50(dstSlot, srcSlot). Callees with repo ports:
+// 0x4069F0/0x4069C0 (FragmentInfo tagged-tree free), 0x406300
+// (temp vector-buffer free; repo temp dtor equivalent),
+// 0x4062E0/0x40CB00/0x40CB10/0x40CDA0/0x40CB20/0x40CCD0 above.
+// Blockers -- three SecuROM VM thunks whose bodies do not
+// decode:
+// 0x4063C0 (jmp *[0x12B0258] = 0x0131A190; sole callers are
+// the four @0x406AB0 sites) -- its plaintext continuation
+// @0x4063D0 DOES decode as a tail: [this+0x94] bit 0x200
+// (Has2DEmitter in the m_Flags dword at ParticleSystemInfo+
+// 0x34) := stack-arg byte bit 0 (movzbl [esp+4], xor/and
+// 0x200 idiom), ecx += 0x60, push fake ret 0x406406
+// (ret 4), tail-jmp 0x4250C0. Cf. the plaintext twin
+// @0x8E6CC0 (bit 0x100 idiom, ecx += 0x60, call 0x4250C0,
+// ret 4) among the ParticleSystem flag setters: `this` is a
+// record with ParticleSystemInfo embedded at +0x60
+// (ParticleSystem::m_Properties; normal 0x4250C0 calls do
+// lea ecx,[esi+0x60]), so *srcSlot points at a
+// ParticleSystem-shaped instance. But @0x406AB0 passes a
+// CompiledAssetInfo* (&temp / this) as the stack arg, so the
+// bool at [esp+4] on resume is a transform of that pointer
+// computed inside the encrypted VM body -- not determinable.
+// 0x406A50 (jmp *[0x12AFB40] = 0x013156B0): continuation
+// @0x406A56 is an anti-tamper stub (edx = ~[0x12AE2E0] ^
+// *[0x8730F4], deref, jmp to mid-Proc_74B760 @0x74B854 --
+// that block runs on Proc_74B760's frame/registers, a
+// shared-fragment decoy). 0x406A80 (jmp *[0x12B018C] =
+// 0x01317790): continuation @0x406A86 (ror edi by a byte from
+// [0x8579DE], xchg with saved edi, jmp 0x96A0B1) lands in an
+// unrelated mid-function fragment -- likewise a decoy.
+// Call-site context suggests slot stores (406A50(dst, src),
+// 406A80(dst, GetDataPtr result); the only other 0x406A80
+// caller is @0x4066C2) but that is inference, not body
+// disasm, so @0x406AB0 is not ported; its only VM-free path
+// is the move path (taken iff filter == -1 && _f30 != -1),
+// and porting that alone would guess the state machine.
+// External callers: the @0x8FFC10 continuation tail-jmp
+// (@0x8FFC93) and Helper_745DA0's callback (see
+// master_control_load_ctrl.h for the this-binding census).
+// 0x4250C0 (ParticleSystemInfo::CalculateEmitterLength;
+// empty repo stub in ParticleSystem.cpp) DOES decode
+// standalone: bounds 0x4250C0-0x425124 (ret; int3 pad to
+// 0x425130), entry jmp *[0x12AE8EC] = 0x012F9F00, plaintext
+// body from @0x4250CD -- if ((*(uint32_t*)(this+0x10) &
+// 0xFFF00) == 0 || !m_Flags.Is3D (bit 0x100 at +0x34) ||
+// m_Flags.Has2DEmitter (bit 0x200)) then
+// m_EmitterLength (+0x2C) = FLT_MAX bits [0x9B3B78] =
+// 0x7F7FFFFF; else m_EmitterLength = ratio^2 with
+// ratio = CharToFloatLimited(m_EmitterRadius /*char +0x2B*/,
+// 100.f) / ((float)m_EmitterFadeThreshold /*char +0x2A*/ *
+// [0x9B3B7C] = 0x3B4D9A67 = 0.8f/255). Its port belongs in
+// ParticleSystem.cpp, outside this file's slice.
+
 void CompiledAssetInfo::ParseAssetData(const uint8_t** assetdataptr, int* dataptr, int flags, int a4)
 {
     if (_f30 != -1 || a4 != -1 && _f30 != a4)
