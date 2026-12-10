@@ -124,11 +124,26 @@ public:
 
     //  Contact-record pool.  Records recycle through the @A3DF9C free list
     //  (linked via ProbeContactRecord::m_Next); dead ProbeContactNode shells
-    //  recycle through @A3DF98 (linked via ProbeContactNode::_f8).  The pool
-    //  is seeded elsewhere in the native image (writers at @8611AD/@460F94);
-    //  these accessors only maintain the lists.
+    //  recycle through @A3DF98 (linked via ProbeContactNode::_f8).  Both lists
+    //  are (re)built over their pool descriptor arrays by
+    //  SeedContactRecordPool_8610F0 below.
     static ProbeContactRecord* ContactRecordFreeList;   //  @A3DF9C
     static ProbeContactNode*   DeadContactNodeList;     //  @A3DF98
+
+    //  Pool descriptors (@A12650 dead shells, @A3DFA0 records): base pointer
+    //  (+0), live count (+4) and requested count (+8).  The native +0xC flag
+    //  word (allocator id in the low byte, 0x100 allocated bit; the record
+    //  pool's is initialised to 0x1C300 at static init @9B1810) only drives
+    //  the native grow helpers and the atexit frees @9B21A0/@9B21C0, so it is
+    //  not reproduced here.
+    static ProbeContactNode*   DeadContactNodePoolBase;      //  @A12650
+    static int                 DeadContactNodePoolCount;     //  @A12654
+    static int                 DeadContactNodePoolRequested; //  @A12658
+    static ProbeContactRecord* ContactRecordPoolBase;        //  @A3DFA0
+    static int                 ContactRecordPoolCount;       //  @A3DFA4
+    static int                 ContactRecordPoolRequested;   //  @A3DFA8
+
+    static void                SeedContactRecordPool_8610F0(int deadCount, int recordCount); //  @8610F0 (thunk @8610E0)
 
     static ProbeContactRecord* PopContactRecord();                        //  @8C5F00
     static void                PushContactRecord(ProbeContactRecord*);    //  @8C5F20

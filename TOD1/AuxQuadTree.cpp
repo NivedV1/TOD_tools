@@ -217,6 +217,20 @@ AuxQuadTree::AuxQuadTree(Node* owner)
     field_24 = nullptr;
     field_28 = nullptr;
     field_2C = nullptr;
+
+    //  Port deviation: the native ctor @89F430 does not seed the contact
+    //  pools.  Natively the seeder @8610F0 is reached only from the grow-check
+    //  slice @951049 (inside the VM-dispatched @950FF0, entered through the
+    //  @8610E0/@950FE6 SecuROM thunks), gated on the pool descriptor's packed
+    //  counts -- runtime state with no static initializer in the image (the
+    //  @A12650/@A3DFA0 descriptor words are zero in .data).  Until the Resolve
+    //  bodies are ported, seeding here, once on first construction and with
+    //  port-chosen default counts, is the closest in-repo site that keeps
+    //  PopContactRecord @8C5F00 (which faults on an empty list natively) from
+    //  crashing on a future Resolve port.  The guard mirrors the native
+    //  grow-check: the seeder is not re-run on later constructions.
+    if (!ContactRecordPoolBase && !DeadContactNodePoolBase)
+        SeedContactRecordPool_8610F0(512, 1024);
 }
 
 AuxQuadTree::~AuxQuadTree()
@@ -782,6 +796,97 @@ AuxQuadTree* AuxQuadTree::GetForNode(Node* node)
 
 ProbeContactRecord* AuxQuadTree::ContactRecordFreeList;
 ProbeContactNode* AuxQuadTree::DeadContactNodeList;
+ProbeContactNode* AuxQuadTree::DeadContactNodePoolBase;
+int AuxQuadTree::DeadContactNodePoolCount;
+int AuxQuadTree::DeadContactNodePoolRequested;
+ProbeContactRecord* AuxQuadTree::ContactRecordPoolBase;
+int AuxQuadTree::ContactRecordPoolCount;
+int AuxQuadTree::ContactRecordPoolRequested;
+
+namespace
+{
+    //  Port of the native pool-grow helpers (records: plaintext @8C8A10;
+    //  dead shells: VM-thunked @8C8960, jmp *0x12B0870 -- symmetric by the
+    //  seeder's usage): allocate `requested` elements, copy the `oldCount`
+    //  live elements and replace the base pointer.  The native allocation
+    //  (allocator @478180 sized requested * element size; realloc @477D10 on
+    //  later grows, with the 0x100 flag bit set) is uninitialised memory and
+    //  the first-alloc path does not free the old base; here the new array is
+    //  zero-initialised and the old base is freed after the copy.  Zero-init
+    //  only affects fields the seeder/builder overwrite anyway, plus the
+    //  count <= 1 link field the native seeder never writes.
+    template <typename T>
+    T* GrowContactPool(T* base, const int oldCount, const int requested)
+    {
+        T* grown = new T[requested]();
+        const int copied = oldCount < requested ? oldCount : requested;
+        for (int i = 0; i < copied; ++i)
+            grown[i] = base[i];
+        delete[] base;
+        return grown;
+    }
+}
+
+void AuxQuadTree::SeedContactRecordPool_8610F0(const int deadCount, const int recordCount)
+{
+    //  @8610F0 (body reached through the @8610E0 SecuROM thunk): seed both
+    //  contact pools -- dead ProbeContactNode shells (0x18 bytes, descriptor
+    //  @A12650) and ProbeContactRecords (0x4C bytes, descriptor @A3DFA0).
+    //  A pool grows only when the requested count exceeds both its live count
+    //  and its previously requested count (records: compares @86113E/@861148
+    //  against @A3DFA4/@A3DFA8, requested stored @861155, grow @8C8A10; dead:
+    //  compare @8610FA against @A12654 plus the obfuscated second compare
+    //  @861105 and store @86111E through computed SecuROM slots -- inferred
+    //  to read/write @A12658, mirroring the record side -- grow @8C8960).
+    //  The counts are then stored unconditionally (@861140 dead, @861179
+    //  records), both free-list heads are reset to the bases (@86117F dead,
+    //  @8611AD records) and the counted elements are re-linked (dead via
+    //  +0x08, records via +0x38, last link cleared; counts <= 1 skip linking
+    //  entirely).  Re-seeding is therefore a full reset, not an append:
+    //  popped or in-use records become free again, and a smaller count
+    //  truncates the list (elements past it stay allocated but unlinked).
+    //
+    //  Native caller: the grow-check slice @951049 jmp's through the @8610E0
+    //  thunk with the counts taken from a pool descriptor (record count
+    //  extracted from the packed word at [obj], (word >> 8) & 0x7FFFFF, and
+    //  called only when it exceeds the current count at [obj+4];
+    //  the dead count arrives via [obj+0xC], which sibling slices use as a
+    //  data pointer, so the thunk layer must transform it -- the numeric
+    //  defaults are descriptor runtime state with no textual initializer).
+    //  @950FF0 itself is VM-dispatched (thunk @950FE6; textual callers
+    //  @409B1E/@409B73/@82633A).  The other census address, @460F94, is not a
+    //  seeder: it is the dead-list pop store inside the contact-node creator
+    //  @460F50 (thunk @460F40, called from @460829/@460943/@460A9E).
+    if (deadCount > DeadContactNodePoolCount && deadCount > DeadContactNodePoolRequested)
+    {
+        DeadContactNodePoolRequested = deadCount; //  obfuscated store @86111E
+        DeadContactNodePoolBase = GrowContactPool(DeadContactNodePoolBase, DeadContactNodePoolCount, deadCount);
+    }
+    DeadContactNodePoolCount = deadCount; //  @861140
+
+    if (recordCount > ContactRecordPoolCount && recordCount > ContactRecordPoolRequested)
+    {
+        ContactRecordPoolRequested = recordCount; //  @861155
+        ContactRecordPoolBase = GrowContactPool(ContactRecordPoolBase, ContactRecordPoolCount, recordCount);
+    }
+    ContactRecordPoolCount = recordCount; //  @861179
+
+    DeadContactNodeList = DeadContactNodePoolBase; //  @86117F
+    if (deadCount > 1)
+    {
+        for (int i = 0; i < deadCount - 1; ++i)
+            DeadContactNodePoolBase[i]._f8 = &DeadContactNodePoolBase[i + 1];
+        DeadContactNodePoolBase[deadCount - 1]._f8 = nullptr;
+    }
+
+    ContactRecordFreeList = ContactRecordPoolBase; //  @8611AD
+    if (recordCount > 1)
+    {
+        for (int i = 0; i < recordCount - 1; ++i)
+            ContactRecordPoolBase[i].m_Next = &ContactRecordPoolBase[i + 1];
+        ContactRecordPoolBase[recordCount - 1].m_Next = nullptr;
+    }
+}
 
 ProbeContactRecord* AuxQuadTree::PopContactRecord()
 {

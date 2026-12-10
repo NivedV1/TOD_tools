@@ -25,6 +25,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <new>
 #include <cstdio>
 #include <cstring>
 #include <limits>
@@ -1123,6 +1124,88 @@ int main()
 
         while (AuxQuadTree::ContactRecordFreeList)
             AuxQuadTree::PopContactRecord();
+    }
+
+    //  Contact-pool seeding (@8610F0 body via the @8610E0 thunk, observed):
+    //  a pool grows only when the count exceeds both its live and previously
+    //  requested counts; the counts are then stored unconditionally, both
+    //  free-list heads reset to the pool bases and the counted records
+    //  (0x4C/+0x38) and dead shells (0x18/+0x08) are re-linked -- a full
+    //  reset, not an append.  The AuxQuadTree ctor seeds once with port-chosen
+    //  defaults (512 dead / 1024 records): deviation -- the native ctor
+    //  @89F430 does not seed, and natively the counts are pool-descriptor
+    //  runtime state fed through the VM-dispatched grow-check slice @951049,
+    //  so there is no native constant to compare against.  Runs after the
+    //  pool-ops block above (which asserts the lists start empty): no
+    //  AuxQuadTree has been constructed yet in this binary.
+    {
+        check(AuxQuadTree::ContactRecordPoolBase == nullptr && AuxQuadTree::DeadContactNodePoolBase == nullptr &&
+                  AuxQuadTree::ContactRecordPoolCount == 0 && AuxQuadTree::DeadContactNodePoolCount == 0,
+              "contact pools unseeded before first construction (@8610F0)");
+
+        alignas(AuxQuadTree) static uint8_t seedAuxStorage[sizeof(AuxQuadTree)] = {};
+        new (seedAuxStorage) AuxQuadTree(nullptr);
+        check(AuxQuadTree::CountFreeContactRecords() == 1024 && AuxQuadTree::CountDeadContactNodes() == 512 &&
+                  AuxQuadTree::ContactRecordFreeList == AuxQuadTree::ContactRecordPoolBase &&
+                  AuxQuadTree::DeadContactNodeList == AuxQuadTree::DeadContactNodePoolBase &&
+                  AuxQuadTree::ContactRecordPoolRequested == 1024 && AuxQuadTree::DeadContactNodePoolRequested == 512,
+              "AuxQuadTree ctor seeds both pools once, heads at bases (@8610F0 wiring)");
+
+        //  Second construction must not re-seed (guard mirrors the native
+        //  grow-check): drain one record, construct again, count unchanged.
+        ProbeContactRecord* poppedHead = AuxQuadTree::PopContactRecord();
+        alignas(AuxQuadTree) static uint8_t seedAuxStorage2[sizeof(AuxQuadTree)] = {};
+        new (seedAuxStorage2) AuxQuadTree(nullptr);
+        check(poppedHead == AuxQuadTree::ContactRecordPoolBase && poppedHead->m_Next == nullptr &&
+                  AuxQuadTree::CountFreeContactRecords() == 1023,
+              "second AuxQuadTree construction does not re-seed (@8610F0 guard)");
+
+        //  Explicit seed below both live counts: no realloc, heads reset to
+        //  the existing bases, lists truncated to the new counts.
+        ProbeContactRecord* recordBase = AuxQuadTree::ContactRecordPoolBase;
+        ProbeContactNode* deadBase = AuxQuadTree::DeadContactNodePoolBase;
+        AuxQuadTree::SeedContactRecordPool_8610F0(4, 8);
+        check(AuxQuadTree::CountFreeContactRecords() == 8 && AuxQuadTree::CountDeadContactNodes() == 4 &&
+                  AuxQuadTree::ContactRecordPoolBase == recordBase && AuxQuadTree::DeadContactNodePoolBase == deadBase &&
+                  AuxQuadTree::ContactRecordPoolCount == 8 && AuxQuadTree::DeadContactNodePoolCount == 4,
+              "seed below live counts truncates without realloc (@8610F0 gates)");
+
+        ProbeContactRecord* popped = AuxQuadTree::PopContactRecord();
+        check(popped == recordBase && popped->m_Next == nullptr &&
+                  AuxQuadTree::CountFreeContactRecords() == 7,
+              "PopContactRecord returns the seeded head, link cleared (@8C5F00)");
+        AuxQuadTree::PushContactRecord(popped);
+        check(AuxQuadTree::CountFreeContactRecords() == 8 && AuxQuadTree::ContactRecordFreeList == popped,
+              "PushContactRecord restores the seeded count (@8C5F20)");
+
+        ProbeContactNode* poppedShell = AuxQuadTree::PopDeadContactNode();
+        check(poppedShell == deadBase && poppedShell->_f8 == nullptr && poppedShell->_fC == nullptr &&
+                  AuxQuadTree::CountDeadContactNodes() == 3,
+              "PopDeadContactNode returns the seeded shell (@8C54C0)");
+
+        //  Double-seed with the same counts: no realloc (the counts no longer
+        //  exceed the live/requested counts), heads reset -- the popped
+        //  record/shell are free again (native overwrite, not append).
+        AuxQuadTree::SeedContactRecordPool_8610F0(4, 8);
+        check(AuxQuadTree::CountFreeContactRecords() == 8 && AuxQuadTree::CountDeadContactNodes() == 4 &&
+                  AuxQuadTree::ContactRecordPoolBase == recordBase && AuxQuadTree::DeadContactNodePoolBase == deadBase &&
+                  AuxQuadTree::ContactRecordFreeList == recordBase && AuxQuadTree::DeadContactNodeList == deadBase,
+              "double-seed resets both free lists without realloc (@8610F0)");
+
+        //  Grow past the requested counts: both pools reallocate, only the
+        //  live-count elements are copied across.
+        for (int i = 0; i < 8; ++i)
+            recordBase[i].field_30 = 0xC0FFEE00u + (uint32_t)i;
+        recordBase[8].field_30 = 0xDEADBEEFu;
+        AuxQuadTree::SeedContactRecordPool_8610F0(600, 2048);
+        bool copiedOk = AuxQuadTree::ContactRecordPoolBase != recordBase &&
+                        AuxQuadTree::DeadContactNodePoolBase != deadBase;
+        for (int i = 0; i < 8; ++i)
+            copiedOk = copiedOk && AuxQuadTree::ContactRecordPoolBase[i].field_30 == 0xC0FFEE00u + (uint32_t)i;
+        check(copiedOk && AuxQuadTree::ContactRecordPoolBase[8].field_30 != 0xDEADBEEFu &&
+                  AuxQuadTree::CountFreeContactRecords() == 2048 && AuxQuadTree::CountDeadContactNodes() == 600 &&
+                  AuxQuadTree::ContactRecordPoolRequested == 2048 && AuxQuadTree::DeadContactNodePoolRequested == 600,
+              "seed past requested grows both pools, copies live elements (@8610F0/@8C8A10)");
     }
 
     //  TransposeBasisMatrix34 (@4684E0, observed): transposed 3x3 basis with
