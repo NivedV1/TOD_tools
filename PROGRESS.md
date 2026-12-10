@@ -66,7 +66,17 @@
 > argument node when it has the Cache params+0x140 property and a
 > nonzero GetBlockId, deep-clones the struct over CurrentScriptNode's
 > params+0x30 slot (marker 9), and installs Proc_74B760 with
-> Global[360]; native @0x74C100 objdump. `step8_tests` 116 PASS.
+> Global[360]; native @0x74C100 objdump.
+>
+> **Update 2026-12-10 (load_ctrl Proc_7478E0 ported)**: the 17-state
+> final blockload dispatcher @0x7478E0 (jump table @0x747F58) is
+> ported: scene slot probes (TriggerScript 0x49/0x4E) feed
+> Cache25C params+0xB4/+0xB0, Helper_62E140/62E110 and -48/-9/-27
+> sends drive the marked nodes, a common property fade (0x28 := 1.0f,
+> 0.2 s sleep) precedes the trailing 0x11F/0x45/0x4A/0x46/0x4B/
+> 0x47/0x4C triggers and the params+0x54/local0 clear. All 16
+> gates and the two out==0 branch gate-skips preserved.
+> `step8_tests` 116 PASS.
 >
 > **Update 2026-12-10 (Proc_790180 ported; VM-sender gap identified)**:
 > `Proc_790180` fully ported plus `Helper_78C2F0`/`Helper_788740` —
