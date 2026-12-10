@@ -77,6 +77,22 @@
 > 0x47/0x4C triggers and the params+0x54/local0 clear. All 16
 > gates and the two out==0 branch gate-skips preserved.
 >
+> **Update 2026-12-10 (mission Proc_78D3F0 ported)**: the 33-state
+> mission dispatcher (jump table @0x78E824, ~0x14C0 bytes) is fully
+> ported: mission-entry score checks through `Helper_78BF60`, entity
+> property polls, mission-data field updates, sends to Cache254 /
+> Cache params nodes, `TriggerGlobalScript(0x273)` blockload requests
+> (entity-list entries from Cache params+0x460/+0x464), the
+> params[0x64]/[0x3C] early branches, the pop tail (StackSize -= 4)
+> and the sleep tail (state 0x20, SetSleepTime(-1.0f)). Every gate and
+> the branches that jump past a gate into a body are reproduced.
+> Documented modelling choices: two SecuROM VM boundaries
+> (@0x78DCBB, @0x78E3E2) use the plaintext continuation after the jmp
+> (master_control 0x72E2E1 precedent; ecx = CacheScriptNode assumed at
+> 0x78DCC1 per the identical sibling at 0x78E50C); 0x5145F0 modelled
+> as StringCloneSelf_5145F0; raw list scaling noted as element
+> index k = 1/2 for the *4/*8 sites.
+>
 > **Update 2026-12-10 (load_ctrl Proc_748840 ported)**: the largest loader
 > proc (~0x20B0 bytes, jump table @0x74A85C, 37 states 0..0x24) is
 > ported: load-screen triggers (0x45/0x4A, 0x46/0x4B), the blockload
