@@ -1,5 +1,17 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-10 (master_control handlers; sentry batch 2)**:
+> `master_control` `Proc_72BCE0` (field_60 park handler) ported plus 8
+> paired states (`72C410`, `72C5A0`, `72C160`, `72EDE0`, `72BD60`,
+> `72BD70`, `72BDE0`, `72BE50`); `Proc_72C650` still stubbed
+> (ControlSetup privates, helper `72A870`, struct-local list ops).
+> IntroMain float-init slice `@724CCE` ported after the matching loop
+> (`IntroCommon[1]=800/[2]=600`, `params+0x40/+0x44`; `@88C7B0` is
+> `GetScreenSize`, result dead). Sentry LARGE batch 2 ported:
+> `Proc_5D0890/5DCBD0/5D1170/5D5E00` (15 stubs remain: 4 SecuROM states,
+> 4 blocked procs, 7 LARGE procs). Engine run verified clean
+> (420 s, no crash, vignettes open). `step8_tests` 99 PASS.
+>
 > **Update 2026-12-10 (movie paths fixed; scene-start completions)**:
 > Engine run verified: intro -> overdose load -> `Scene::Start` ->
 > per-frame script pump with **no crash over a full 420 s run**
