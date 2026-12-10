@@ -1,5 +1,6 @@
 #include "ScriptDatabase.h"
 #include <string>
+#include <unordered_set>
 #include <cstdio>
 #include <cstdlib>
 #include "LogDump.h"
@@ -2942,8 +2943,43 @@ void Scriptbaked::ClearEntityProperties(Entity* ent)
 {
     if (m_PropertiesList.size())
     {
+        //  Port-side alias guard: a string property slot (the "name"
+        //  slot) can share a node's m_Name buffer (shallow copies in
+        //  script-data storage; the slot may live on an ancestor
+        //  entity), and Node::Destroy frees m_Name independently —
+        //  freeing it again here double-frees (observed teardown
+        //  malloc_consolidate abort). Skip slots aliasing any live
+        //  node's m_Name (cached set, rebuilt when the entity count
+        //  changes; pointer comparison only, no deref).
+        static thread_local std::unordered_set<const char*> liveNodeNames;
+        static thread_local size_t liveNodeCount = (size_t)-1;
+        size_t totalNodes = 0;
+        for (int b = 0; b < 6; ++b)
+            totalNodes += g_AssetManager->m_NodesList[b].size();
+        if (totalNodes != liveNodeCount)
+        {
+            liveNodeNames.clear();
+            for (int b = 0; b < 6; ++b)
+                for (Entity* e : g_AssetManager->m_NodesList[b])
+                    if (e)
+                        if (Node* const n = (Node*)EntityType::IsParentOf(tNode, e))
+                            if (n->m_Name)
+                                liveNodeNames.insert(n->m_Name);
+            liveNodeCount = totalNodes;
+        }
+
         for (unsigned int i = 0; i < m_PropertiesList.size(); ++i)
-            m_PropertiesList[i].m_Info->m_PropertyType->Delete((char*)&ent->m_Parameters[m_PropertiesList[i].m_Offset]);
+        {
+            char** const slot = (char**)&ent->m_Parameters[m_PropertiesList[i].m_Offset];
+
+            if (liveNodeNames.count(*slot))
+            {
+                *slot = nullptr;
+                continue;
+            }
+
+            m_PropertiesList[i].m_Info->m_PropertyType->Delete((char*)slot);
+        }
 
         //  m_Parameters is allocated with new uint32_t[m_ScriptSize]
         //  (CopyScriptParameters), so it must be released with
