@@ -662,6 +662,89 @@ int ScriptThread::GetCurrentThreadIndex()
     return CurrentThread;
 }
 
+void ScriptThread::ClearNodePairIfTaggedForUnload(ScriptThread*, uint32_t pair[2])
+{
+    //  Native @629490: edi = pair (second stack arg), esi = pair[1];
+    //  the thread argument (first stack arg) is never read. Null pair
+    //  guard is port-side (native dereferences pair unchecked).
+    if (!pair)
+        return;
+    Node* node = (Node*)(uintptr_t)pair[1];
+    if (node && node->GetIsTaggedForUnload())
+        node = nullptr;
+    pair[0] = (uint32_t)(uintptr_t)node;
+}
+
+void ScriptThread::FilterListPairEraseTaggedForUnload(ScriptThread*, uint32_t pair[2])
+{
+    //  Native @62F310: edi = pair (second stack arg); the thread
+    //  argument (first stack arg) is never read. The list type is
+    //  [0xA3B8A8] (GlobalScriptsArray[65], list(entity)). Null
+    //  pair/type guards are port-side (native dereferences both
+    //  unchecked).
+    if (!pair)
+        return;
+    DataType* const listType = (DataType*)GlobalScriptsArray[65];
+    if (!listType)
+        return;
+
+    uint32_t tmp = 0;
+    listType->ReturnNew(&tmp); //  @4C8A50 empty temp
+    uint32_t working = pair[1];
+    //  In-place Clone(&tmp, &tmp) idiom: native Clone reads *from into
+    //  a register before storing *to (@8717DA), and the repo Clone
+    //  captures src before storing dst (ListType.cpp Clone), so the
+    //  same address for both is safe in both.
+    listType->Clone((const int*)&working, (int*)&working);
+    listType->Delete((char*)&tmp); //  delete the empty temp
+
+    //  Erase loop. Native @871485 (PerformOperation case 4, vtable+0x44)
+    //  expects the inline pair {index, list} values, while the repo
+    //  PerformOperation convention is an array of pointers to the
+    //  values (ListType.cpp case 4; cf. op 9's native params-as-source
+    //  at @87161A, already adapted in-repo). The erase therefore adapts
+    //  to {&i, &working} here rather than changing the op semantics the
+    //  other ports rely on. Count/element reads likewise go through
+    //  ops 5/10: repo list storage is a std::vector<char>* (ListType.cpp),
+    //  not the native raw layout ([list+8] bytes, [[list+4]+4] data)
+    //  the @62F310 loop reads directly. (Through these repo ops the
+    //  Linux EntityType::CopyAndAllocate entity-reference remap applies
+    //  to list(entity) elements, as in the other list(entity) ports.)
+    for (int i = 0;;)
+    {
+        int count = 0;
+        int* sizeParams[2] = { &count, (int*)&working };
+        listType->PerformOperation(5, sizeParams); //  size
+        if (i >= count)
+            break;
+
+        uint32_t elementWord = 0;
+        int* indexParams[3] = { (int*)&elementWord, &i, (int*)&working };
+        listType->PerformOperation(10, indexParams); //  [](integer)
+        Node* const element = (Node*)(uintptr_t)elementWord;
+        if (element && element->GetIsTaggedForUnload())
+        {
+            int* eraseParams[2] = { &i, (int*)&working };
+            listType->PerformOperation(4, eraseParams); //  erase(integer)
+            //  i is not advanced on erase (native jumps to the loop tail)
+        }
+        else
+            ++i;
+    }
+
+    //  Native keeps a second slot holding the (pre-clone) filtered list
+    //  pointer, clones working in place over it, deletes the caller's
+    //  pair-as-list-value, installs the clone in pair[0], then deletes
+    //  the stale slot copy. The working list pointer never changes
+    //  during the loop (erase mutates it in place), so one copy taken
+    //  here matches the native slot.
+    uint32_t staleWorking = working;
+    listType->Clone((const int*)&working, (int*)&working);
+    listType->Delete((char*)pair);
+    pair[0] = working;
+    listType->Delete((char*)&staleWorking);
+}
+
 IScriptThread::~IScriptThread()
 {
     MESSAGE_CLASS_DESTROYED(IScriptThread);

@@ -2638,6 +2638,14 @@ bool Scriptbaked::_48A1B0(Node* a2, const int32_t scriptId, uint8_t* args)
     //v8 = 0;
     //v33 = v7;
     //v32 = m_PropertyBlockId;
+    //  Port-side bounds guard: native reads m_MethodsList[scriptId]
+    //  unchecked, but several scripts dispatch to indices whose
+    //  methods are not registered yet in this tree (e.g. init_cache
+    //  dispatch -30 -> 28 on master_control, which currently has no
+    //  AddMethod registrations at all).
+    if (scriptId < 0 || scriptId >= (int32_t)m_MethodsList.size())
+        return false;
+
     if (!m_MethodsList[scriptId].m_PropertyBlockId)
         return false;
 
@@ -2651,7 +2659,7 @@ bool Scriptbaked::_48A1B0(Node* a2, const int32_t scriptId, uint8_t* args)
         //++v7;
         propertyRef++;
         //if (v8 >= propertyBlockId)
-        if (blockId++ >= propertyBlockId)
+        if (blockId++ >= propertyBlockId || propertyRef >= m_MethodsList.data() + m_MethodsList.size())
             return false;
     }
 
@@ -2822,10 +2830,10 @@ bool Scriptbaked::GetMappedPropertyValue(const uint32_t* const nodeParameters, c
     if (it == m_PropertiesValues.end())
         return false;
 
-    const Property& scriptPropertyRef = m_PropertiesList[it->first];
-    size_t j = 0;
-    for (size_t i = scriptPropertyRef.m_Info->m_PropertyType->Size; i; --i)
-        outPropertyValue[j++] = nodeParameters[scriptPropertyRef.m_Offset + j++];
+    const Property& scriptPropertyRef = m_PropertiesList[it->second];
+    const size_t size = scriptPropertyRef.m_Info->m_PropertyType->Size;
+    for (size_t k = 0; k < size; ++k)
+        outPropertyValue[k] = nodeParameters[scriptPropertyRef.m_Offset + k];
 
     return true;
 }
@@ -3022,7 +3030,7 @@ const int Scriptbaked::GetPropertyValueByIndex(const int index) const
 {
     const auto it = m_PropertiesValues.find(index);
     if (it != m_PropertiesValues.end())
-        return it->first;
+        return it->second;
     else
         return -1;
 }
@@ -3123,7 +3131,11 @@ EntityType* Scriptbaked::AssignScriptToEntity(EntityType* parent)
     EntityType* parentent = parent;
     while (m_BaseEntity != parentent)
     {
-        parentent = parent->Parent;
+        //  Walk the ancestor chain (port previously re-assigned
+        //  parent->Parent every iteration, spinning forever whenever
+        //  the script base was a non-immediate ancestor, e.g.
+        //  master_control_mouse_input_ctrl(TextBox) during HUD apply).
+        parentent = parentent->Parent;
         if (!parentent)
         {
             LogDump::LogA("'%s' do not descent from '%s', script '%s' cannot be used on a '%s'\n",
