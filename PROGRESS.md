@@ -60,7 +60,13 @@
 > empty string via poll 2 / params+0x464), gated by
 > GetBlockId(pBlock) != 0; native @0x7469C0 objdump. Tail: marker
 > 0x25, params+0xA8=1, ClearSleepingAndFrameWait, decrease count.
-> `step8_tests` 116 PASS.
+>
+> **Update 2026-12-10 (load_ctrl State_74C100 ported)**: method 0x405
+> now resets its local s_blockload string to an owned "", records the
+> argument node when it has the Cache params+0x140 property and a
+> nonzero GetBlockId, deep-clones the struct over CurrentScriptNode's
+> params+0x30 slot (marker 9), and installs Proc_74B760 with
+> Global[360]; native @0x74C100 objdump. `step8_tests` 116 PASS.
 >
 > **Update 2026-12-10 (Proc_790180 ported; VM-sender gap identified)**:
 > `Proc_790180` fully ported plus `Helper_78C2F0`/`Helper_788740` —
