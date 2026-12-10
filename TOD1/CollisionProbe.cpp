@@ -13,6 +13,31 @@ EntityType* tCollisionProbe;
 std::vector<CollisionProbe*> CollisionProbe::ProbesList;
 unsigned int CollisionProbe::CachedProbes;
 
+void TransposeBasisMatrix34(BasisMatrix34& matrix)
+{
+    //  @4684E0 (body 0x4684E0-0x4687C5, no callees): the native SSE sequence
+    //  shuffles the 3x3 basis into transposed position (zeroing the w column
+    //  of rows 0-2), then replaces row 3 with the point rows[3].xyz
+    //  transformed by the original basis rows, minus the constant vector
+    //  (0,0,0) at @9B70D4, with w forced to the constant 1.0 at @9B70E0.
+    //  The evaluation order below mirrors the native scalar ops exactly:
+    //  (m1 + m0*px) + m2*pz, (m5 + m4*px) + m6*pz, (m9 + m8*px) + m10*pz.
+    const Vector4f row0 = matrix.m_Rows[0];
+    const Vector4f row1 = matrix.m_Rows[1];
+    const Vector4f row2 = matrix.m_Rows[2];
+    const Vector4f point = matrix.m_Rows[3];
+
+    matrix.m_Rows[0] = { row0.x, row1.x, row2.x, 0.f };
+    matrix.m_Rows[1] = { row0.y, row1.y, row2.y, 0.f };
+    matrix.m_Rows[2] = { row0.z, row1.z, row2.z, 0.f };
+    matrix.m_Rows[3] = {
+        (row0.y + row0.x * point.x) + row0.z * point.z,
+        (row1.y + row1.x * point.x) + row1.z * point.z,
+        (row2.y + row2.x * point.x) + row2.z * point.z,
+        1.f
+    };
+}
+
 CollisionProbe::CollisionProbe(int, float) : Node(NODE_MASK_POSITION)
 {
     MESSAGE_CLASS_CREATED(CollisionProbe);
@@ -174,6 +199,37 @@ void CollisionProbe::Update(int* args)
     Update_Impl(false, BuiltinType::ZeroVector, BuiltinType::ZeroVector);
 }
 
+bool CollisionProbe::_8B6050(AuxQuadTree* entry)
+{
+    //  @8B6050 (body 0x8B6050-0x8B60BE, no callees; the Update_Impl candidate
+    //  filter): the entry owner's CollisionDisabled flag (Node flags byte
+    //  +0x28, bit 6) rejects outright.  The dynamic-mask test then picks
+    //  bit 0 for Dynamic owners (flags bit 1) and bit 1 otherwise, and
+    //  requires that bit in m_DynamicMask (native +0xC8, per the
+    //  GetDynamicMask getter @8B5AA0) when the mask is non-zero.  Finally
+    //  the owner and every ancestor (Node +0x40 parent chain) are checked
+    //  against m_IgnoredNodes (native +0xB8); any hit rejects.
+    Node* const owner = entry->m_Owner;
+
+    if (owner->m_Flags.CollisionDisabled)
+        return false;
+
+    if (m_DynamicMask != 0)
+    {
+        const int maskBit = owner->m_Flags.Dynamic ? 1 : 2;
+        if ((maskBit & m_DynamicMask) == 0)
+            return false;
+    }
+
+    for (Node* node = owner; node; node = node->m_Parent)
+    {
+        if (std::find(m_IgnoredNodes.begin(), m_IgnoredNodes.end(), node) != m_IgnoredNodes.end())
+            return false;
+    }
+
+    return true;
+}
+
 //  @8B62B0 (body 0x8B62B0-0x8B6FF6): rebuilds the probe's collision cache for
 //  a sphere query (Update) or a swept-line query (UpdateForLine, with vec1/vec2
 //  as the segment).
@@ -199,11 +255,24 @@ void CollisionProbe::Update(int* args)
 //   - finally drops the stale CachedProbes, installs the new list and sets
 //     m_Updated.
 //
-//  Only the prologue above is ported. The query loop cannot be reconstructed
-//  faithfully yet: QuadTree::GetNextNode (@488360) is still a stub in
-//  QuadTree.cpp, and the query helpers (@8B5E40, @8B5FB0, @8B6050, @8BC6C0,
-//  @8BD890, @8BD9C0), the CachedProbe allocator and the native query globals
-//  (@A3DE18, @A3BE40) have no port equivalent.
+//  Only the prologue above is ported.  The QuadTree index itself is now
+//  ported in QuadTree.cpp (SeedBox @488D30, CollectNodes @488A88,
+//  GetFirstNode @488880, GetNextNode @488360) and the candidate filter
+//  _8B6050 above is ported, but the loop (@8B68E9-@8B6FF6) still cannot be
+//  reconstructed: its accept path calls the SecuROM VM thunks @8A6470
+//  (slot [0x12B0018] = 0x013188C0, called at @8B696E before anything else)
+//  and @8A64B0 (slot [0x12B06E4] = 0x01312050, @8B6987), the reject path
+//  calls @8B60D0 (slot [0x12AF2B0] = 0x013145C0), and the loop body calls
+//  @88F1E0 (slot [0x12B0458] = 0x01311C50) twice, with @8BC640 (slot
+//  [0x12AF4D4] = 0x013145A0), @8BB260 (slot [0x12B0630] = 0x01312260) and
+//  @921A90 (slot [0x12AF8B0] = 0x01318F30) in the tail -- none of those has
+//  a plaintext body.  The plain helpers are also still unported: @8B5E40
+//  (needs @8B5C30 -> @465AA0/@4659A0, only script-local in the port),
+//  @8B5FB0 (the CachedProbe allocator, via the allocator vtables),
+//  @8BC6C0 (the capsule seed; belongs to the QuadTree TU and needs the
+//  collectors @8BB4D0 and the VM thunk @8BB670) and the AuxQuadTree-local
+//  contact queries @8BD890/@8BD9C0 (native query global @A3BE40 and the
+//  @8BC7F0 collector, neither modeled).
 void CollisionProbe::Update_Impl(const bool updateForLine, const Vector4f& vec1, const Vector4f& vec2)
 {
     if (!Scene::MainQuadTree)
@@ -278,8 +347,13 @@ void CollisionProbe::IsLineColliding(int* args)
 //     true, otherwise returns false.
 //
 //  Not reconstructed: the body needs the same unported collision subsystem
-//  as Update_Impl (QuadTree query/traversal, IProbe, collision hulls, the
-//  native query globals @A3DE18/@A0AD64), none of which the port models yet.
+//  as Update_Impl.  TransposeBasisMatrix34 (@4684E0) is now ported, and the
+//  IProbe constructor (@8C4CD0, Probes.h) exists, but the shape-seed helper
+//  @8B3300 operates on a query-descriptor struct (tagged shape array at
+//  +0x30, sentinel float at +0x10) that the port does not model, the hull
+//  test @8BEDC0 (hotpatch body at @8BEDC6, calls probe vtables) is
+//  unported, the IProbe vtable methods are stubs in Probes.h, and
+//  Update_Impl itself is still blocked (see above).
 bool CollisionProbe::IsLineColliding_Impl(const int, const Vector4f& vec1, const Vector4f& vec2)
 {
     return false;
@@ -314,10 +388,14 @@ void CollisionProbe::sGetClosestNode(int* args)
 //     returns true; returns false when nothing was hit.
 //
 //  Not reconstructed: same unported collision subsystem as Update_Impl and
-//  IsLineColliding_Impl (QuadTree query/traversal, IProbe, collision hulls,
-//  native query globals). The function also has no Ghidra function body - it
-//  is only reachable through the vtable/script dispatch - so the disassembly
-//  above is the sole evidence.
+//  IsLineColliding_Impl.  TransposeBasisMatrix34 (@4684E0) is now ported, as
+//  are AuxQuadTree::GetForNode (@8A0810), GetWorldMatrix (@4842C0) and
+//  GetLocalSpaceDirection (@88BF10), but the @8B3300 descriptor seeding,
+//  the bounding-sphere helper @854130 (needs the collision-surface vtable
+//  type, slot 4, which the port does not model), the volume test @8C0A80
+//  and Update_Impl itself are still missing. The function also has no
+//  Ghidra function body - it is only reachable through the vtable/script
+//  dispatch - so the disassembly above is the sole evidence.
 bool CollisionProbe::GetClosestNode_Impl(const int, const Vector4f& vec1, const Vector4f& vec2)
 {
     return false;

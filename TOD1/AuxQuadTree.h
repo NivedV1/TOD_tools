@@ -4,6 +4,54 @@
 
 class Node;
 struct CameraMatrix;
+struct ProbeContactNode;
+
+//  The collision volume referenced by a contact record.  Only the fields the native
+//  accessors touch are described: the packed flags word at +0x24 (@8A0CA0 reads it as
+//  ((x >> 23) & 0xf) << 4 | ((x >> 10) & 0xf), the same packing as
+//  CollisionProbe::GetCollisionFlags @8B5A80) and the material table at +0x3c/+0x40
+//  (@8A2BE0).
+struct CollisionVolumeInfo
+{
+    uint8_t             _pad00[0x24];
+    uint32_t            m_TypeMask;         //  0x24
+    uint8_t             _pad28[0x14];
+    const char*         m_MaterialTable;     //  0x3c
+    const void*         m_Materials;         //  0x40
+};
+
+//  A single probe-contact record (0x4C bytes), linked from ProbeContactNode::_f10.
+//  Its layout is recovered from the native walkers AuxQuadTree::Contacts (@8A0CA0),
+//  AuxQuadTree::GetRealNode (@8A0F40), the shared record finder @8A1210 and the
+//  record builder @8C6170 (which allocates 0x4C records, stores the normalized
+//  delta at +0x20, the sentinel float @9CAB78 at +0x30, clears the valid byte at
+//  +0x34, then copies the record onto the @A3DF9C free list).  The +0x38 link is
+//  shared: it chains records on a contact list and on the free list.
+struct ProbeContactRecord
+{
+    Vector4f            m_ContactPoint;     //  0x00 -- point on m_NodeA
+    Vector4f            m_PeerContactPoint; //  0x10 -- point on m_NodeB
+    Vector4f            m_Normal;           //  0x20 -- normal, stored towards m_NodeA
+    uint32_t            field_30;           //  0x30
+    uint8_t             m_Flags;            //  0x34 -- record is valid when non-zero
+    uint8_t             _pad35[3];          //  0x35
+    ProbeContactRecord* m_Next;             //  0x38
+    CollisionVolumeInfo* m_SurfaceA;        //  0x3c
+    CollisionVolumeInfo* m_SurfaceB;        //  0x40
+    Node*               m_NodeA;            //  0x44
+    Node*               m_NodeB;            //  0x48
+};
+
+static_assert(offsetof(ProbeContactRecord, m_Flags) == 0x34, "contact record layout");
+static_assert(offsetof(ProbeContactRecord, m_Next) == 0x38, "contact record layout");
+static_assert(offsetof(ProbeContactRecord, m_SurfaceA) == 0x3c, "contact record layout");
+static_assert(offsetof(ProbeContactRecord, m_SurfaceB) == 0x40, "contact record layout");
+static_assert(offsetof(ProbeContactRecord, m_NodeA) == 0x44, "contact record layout");
+static_assert(offsetof(ProbeContactRecord, m_NodeB) == 0x48, "contact record layout");
+static_assert(sizeof(ProbeContactRecord) == 0x4c, "contact record size");
+static_assert(offsetof(CollisionVolumeInfo, m_TypeMask) == 0x24, "contact surface layout");
+static_assert(offsetof(CollisionVolumeInfo, m_MaterialTable) == 0x3c, "contact surface layout");
+static_assert(offsetof(CollisionVolumeInfo, m_Materials) == 0x40, "contact surface layout");
 
 //  TODO: merge this class into 'QuadTree.h'! This is a mess!
 class AuxQuadTree
@@ -73,6 +121,26 @@ public:
     Vector4f*   GetContactPoint(const int index) const; //  @8A29C0
     Vector4f*   GetContactNormal(Vector4f& outNormal, const int index) const;   //  @8A2840
     int         Contacts() const;   //  @8A0CA0
+
+    //  Contact-record pool.  Records recycle through the @A3DF9C free list
+    //  (linked via ProbeContactRecord::m_Next); dead ProbeContactNode shells
+    //  recycle through @A3DF98 (linked via ProbeContactNode::_f8).  The pool
+    //  is seeded elsewhere in the native image (writers at @8611AD/@460F94);
+    //  these accessors only maintain the lists.
+    static ProbeContactRecord* ContactRecordFreeList;   //  @A3DF9C
+    static ProbeContactNode*   DeadContactNodeList;     //  @A3DF98
+
+    static ProbeContactRecord* PopContactRecord();                        //  @8C5F00
+    static void                PushContactRecord(ProbeContactRecord*);    //  @8C5F20
+    static void                SpliceContactRecords(ProbeContactRecord*); //  @8C5F40
+    static int                 CountFreeContactRecords();                 //  @8C5520
+    void                       ReleaseContactRecords();                   //  @8C5F70
+    static void                ReleaseContactNode(ProbeContactNode*);     //  @8C6000
+    static ProbeContactNode*   PopDeadContactNode();                      //  @8C54C0
+    static void                PushDeadContactNode(ProbeContactNode*);    //  @8C54E0
+    static int                 CountDeadContactNodes();                   //  @8C5500
+    static bool                IsUnrelatedCandidate(AuxQuadTree* selfTree, AuxQuadTree* candidateTree,
+                                                    Node* const* nodes, const int count);    //  @8C5E70
 
     static AuxQuadTree*    GetForNode(Node* node);    //  @8A0810
 };

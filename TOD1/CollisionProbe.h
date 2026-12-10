@@ -5,6 +5,20 @@
 class CollisionSphere;
 class Probe;
 
+//  The 0x40-byte basis matrix @4684E0 operates on: three basis rows plus the
+//  point they transform, all stored as Vector4f rows.
+struct BasisMatrix34
+{
+    Vector4f m_Rows[4];
+};
+
+//  @4684E0: in-place transpose of the 3x3 basis in rows 0-2 (the w column
+//  becomes zero) with row 3 replaced by the transformed point
+//  (m1 + m0*px + m2*pz, m5 + m4*px + m6*pz, m9 + m8*px + m10*pz, 1).
+//  Used by the query builder (@8C67A0), IsLineColliding_Impl (@8B7000),
+//  GetClosestNode_Impl (@8B8720) and the @8C5660 contact fixup.
+void TransposeBasisMatrix34(BasisMatrix34& matrix);   //  @4684E0
+
 class CollisionProbe : public Node
 {
     friend class Scene;
@@ -89,6 +103,7 @@ public:
     const bool              IsOptimisticMode() const;   //  @8B5AF0
     void                    SetOptimisticMode(const bool mode); //  @571A50
 
+    bool                    _8B6050(AuxQuadTree* entry);    //  @8B6050
     void                    Update(int* args);  //  @8BDC60
     void                    Update_Impl(const bool updateForLine, const Vector4f& vec1, const Vector4f& vec2);  //  @8B62B0
     void                    UpdateForLine(int* args);   //  @8BDC80
