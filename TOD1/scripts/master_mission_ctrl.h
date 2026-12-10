@@ -1359,6 +1359,104 @@ public:
 			t->PopFromCallstack();
 	}
 
+	//  Native 0x78BF60-0x78C2EC (helper called from Proc_78D3F0
+	//  state 1 @0x78D4AD with (thread, &index), also used by
+	//  Proc_78ED80). Purpose: refresh one s_mission_data entry of
+	//  CurrentScriptNode params+0x1C list290 at the given index.
+	//  Sequence (objdump): Current_Score (word 10) = params+0x4C;
+	//  if not (Highest_Score (word 9) > params+0x4C): Highest_Score
+	//  = params+0x4C, marker(4), Award_achived (word 3) = 2, then
+	//  marker(0xF4)+poll 0xF on the index's Cache params+0x450
+	//  entity: if Highest_Score < poll marker(4)+award=5 else
+	//  marker(0xF4)+poll 0x13: < poll -> marker(0xF4)+poll 0x16
+	//  (< poll -> continue, else marker(4)+award=3) else
+	//  marker(4)+award=4. Then marker(4); if not (params+0x20
+	//  float < L_Combo (word 11)): marker(4), L_Combo =
+	//  params+0x20, marker(4), release Best_Move_string (word 12),
+	//  = "", marker(4), Best_Move (word 13) = params+0x24.
+	//  Tail: marker(7), params+0x28 = 0, marker(8), params+0x2C = 0.
+	//  The params+0x48 <= 0 early path goes straight to the tail.
+	//  Reads/writes use the MissionList* op10/op11 helpers so the
+	//  element is updated in place, as native's raw pointer writes.
+	static void Helper_78BF60(ScriptThread*, uint32_t* indexWord)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !indexWord)
+			return;
+		const int index = (int)*indexWord;
+		const uint32_t listWord = ParamWord(node, 0x1c);
+		auto marker = [&](const uint32_t mark) { node->_86B4B0(mark); };
+		auto tail = [&]() {
+			marker(7);
+			SetParamWord(node, 0x28, 0);
+			marker(8);
+			SetParamWord(node, 0x2c, 0);
+		};
+		if ((int32_t)ParamWord(node, 0x48) <= 0 ||
+		    !listWord || index < 0 || index >= MissionListCount(listWord))
+		{
+			tail();
+			return;
+		}
+		uint32_t elem[17] = {};
+		MissionListIndexWords(listWord, index, elem);
+		const uint32_t score = ParamWord(node, 0x4c);
+		elem[10] = score; //  Current_Score
+		if ((int32_t)elem[9] <= (int32_t)score)
+		{
+			elem[9] = score; //  Highest_Score
+			elem[3] = 2;     //  Award_achived
+			marker(4);
+			const uint32_t entity =
+			    MissionEntityListIndexWord(ParamWord(CacheScriptNode, 0x450), index);
+			uint32_t poll = 0;
+			marker(0xf4);
+			PollEntityProp_869E80((Node*)(uintptr_t)entity, 0xf, poll);
+			if ((int32_t)score < (int32_t)poll)
+			{
+				marker(0xf4);
+				PollEntityProp_869E80((Node*)(uintptr_t)entity, 0x13, poll);
+				if ((int32_t)score < (int32_t)poll)
+				{
+					marker(0xf4);
+					PollEntityProp_869E80((Node*)(uintptr_t)entity, 0x16, poll);
+					if ((int32_t)score < (int32_t)poll)
+						goto comboSection;
+					marker(4);
+					elem[3] = 3;
+				}
+				else
+				{
+					marker(4);
+					elem[3] = 4;
+				}
+			}
+			else
+			{
+				marker(4);
+				elem[3] = 5;
+			}
+		}
+	comboSection:
+		{
+			marker(4);
+			const float combo = *reinterpret_cast<const float*>(&node->m_Parameters[0x20 / 4]);
+			const float listed = *reinterpret_cast<const float*>(&elem[11]);
+			if (!(combo < listed))
+			{
+				marker(4);
+				elem[11] = node->m_Parameters[0x20 / 4];
+				marker(4);
+				ReleaseStringWord_4778D0(elem[12]);
+				elem[12] = PoolStrdup_488290("");
+				marker(4);
+				elem[13] = ParamWord(node, 0x24);
+			}
+			MissionListAssignWords(listWord, index, elem);
+		}
+		tail();
+	}
+
 	// Proc_78D3F0 (methods 0x369 and the Store target of
 	// State_790120; AddLocal x4: tEntity x4): SKIPPED (~0x14C0
 	// bytes; cmp state,0x21 jump table @0x78E824; _86B4B0 x47,
