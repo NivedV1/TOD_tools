@@ -56,7 +56,7 @@ void ControlSetup::GetControlPressForce_Impl(const float controlid, float* press
     *pressed = false;
     *released = false;
 
-    if (controlid < 0.f || (size_t)controlid < m_ControlsList.size())
+    if (controlid < 0.f || (size_t)controlid >= m_ControlsList.size())
         return;
 
     if (m_ControlsList.begin() + (size_t)controlid == m_ControlsList.end())
