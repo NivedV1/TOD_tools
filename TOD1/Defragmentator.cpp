@@ -62,7 +62,13 @@ DefragmentatorBase::DefragmentatorBase(BestFitAllocator* allocator, char a2, int
 
     m_Size = size;
     m_Allocator = allocator;
-    m_AllocatedSpace = new Defragmentator_Space[size];
+    //  Value-initialize the space table: FindScriptThreadSpaceIndex's
+    //  free-slot scan looks for nullptr/(ScriptThread*)-1 slots, so the
+    //  slots must start zeroed rather than holding whatever the heap
+    //  gave back (fresh pages are zero, recycled or MALLOC_PERTURB_
+    //  poisoned chunks are not, and scan failure then returns slot 0
+    //  with a garbage m_ScriptThreadPtr).
+    m_AllocatedSpace = new Defragmentator_Space[size]();
     field_20 = a2;
     allocator->Defragmentator = this;
     m_DefaultSelectedAllocator = allocator;
