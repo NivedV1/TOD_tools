@@ -81,14 +81,17 @@
 > confirmed by extracting all 711 native (name,type) registrations from
 > disassembly (`@86D730`/`@86DBF0`/`@486D90` call sites) — exactly one
 > genuine type mismatch. Commands checksum: stale-cache bug fixed
-> (`56cfb2f`, `GetCommand` now resets the obtained flag; engine computes
-> over the full 1704-entry list). Remaining commands delta
-> (`8B36C95E` vs asset `E5AE7722`) is entry-string format: repo
-> `GlobalCommand` ctor truncates `m_ArgumentsString` at `(` and
-> `GetReturnTypeString` returns the pre-append string while mutating the
-> member (call-count-dependent values proven by dump diffs); native
-> builder is a VM thunk with no static body, and reconstruction searches
-> (raw registration/file strings, type-only, stripped) all miss.
+> (`56cfb2f`, `GetCommand` now resets the obtained flag).
+> Entry-string format fixed (`7f906c2`: ctor retains `(args)` in
+> `m_ArgumentsString`, `GetReturnTypeString` non-mutating). Remaining
+> delta was registration dedup: `GetCommand` inserted map keys with
+> original case but looked up lowercased, so duplicate registrations
+> with uppercase (`Trigger(...)` x3) appended instead of deduping, and
+> the builtin count was 294 vs native 290. Lowercasing the insertion key
+> aligns the list byte-for-byte with the native buffer captured under
+> Wine (breakpoint at the `CalcCRC32` call in `@871DD5`), and the full
+> 1700-entry checksum now matches the asset (`E5AE7722`). All property
+> and command checksums verified in `--engine` logs.
 > Intro path since the baseline block below: IntroMain 15/15
 > registrations, Introcutscene_ctrl complete, `init_IntroCommon` and
 > `init_cache` porting in flight; VM-thunk stubs `VmCall722810`/
