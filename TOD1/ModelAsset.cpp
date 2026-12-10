@@ -14,6 +14,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "MeshBuffer_Dx9.h"
 
 namespace
 {
@@ -74,6 +75,15 @@ namespace
     //  references list (ptr, count +0x0C), +0x18 texture sets list
     //  (ptr, count +0x1C), +0x28 env-map coefficients (ptr, count +0x2C),
     //  +0x38 flags.
+    //  MeshBuffer sub-record (restools CompiledModelAsset::MeshBuffer):
+    //  +0x00 BaseMesh ptr, +0x0C VertexBuffer ptr, +0x10 IndexBuffer ptr.
+    //  VertexBuffer: count +0x00, FVF +0x08, length +0x0C, buffer ptr
+    //  +0x10, stride (u16) +0x14, FVFIndex +0x18. IndexBuffer: count +0x00,
+    //  primitive-type index +0x04, primitive type +0x08, buffer ptr +0x0C
+    //  (16-bit indices). In compiled files both BaseMesh pointers
+    //  (skinned +0x04 and MeshBuffer +0x00) are null: the vertex/index
+    //  buffers are the only serialized geometry (verified over all 337
+    //  skinned meshes of overdose.main; see BuildRecordMesh).
     //  The Linux engine object's std::vector members are 12 bytes while the
     //  file lists carry ptr+count+2 spare words (16 bytes), so engine and
     //  record offsets diverge after the first list (measured with the
@@ -121,6 +131,13 @@ namespace
     int32_t ReadI32(const uint8_t* field)
     {
         int32_t value = 0;
+        std::memcpy(&value, field, sizeof(value));
+        return value;
+    }
+
+    uint16_t ReadU16(const uint8_t* field)
+    {
+        uint16_t value = 0;
         std::memcpy(&value, field, sizeof(value));
         return value;
     }
@@ -188,6 +205,143 @@ namespace
         result.resize(count);
         std::memcpy(result.data(), list, static_cast<size_t>(count) * sizeof(float));
         return result;
+    }
+
+    //  BuildRecordMesh: builds a heap ::Mesh for one skinned-mesh record
+    //  from its serialized VertexBuffer/IndexBuffer sub-records, for the
+    //  consumers that take a live mesh (MeshBuffer::FillFromMesh via
+    //  MeshBuffer_Dx9(SkinnedMeshBuffer*, int) in Cloth::SetModelRes, and
+    //  ModelAsset::CalculateBounds). Runs at parse time (ZERO ApplyAssetData
+    //  call) over the record window; returns nullptr (geometry stays
+    //  deferred for this mesh) when any sub-record fails validation.
+    //
+    //  Evidence for the layout: restools CompiledModelAsset
+    //  MeshBuffer/VertexBuffer/IndexBuffer above, cross-checked against
+    //  overdose.main in /tmp/opencode/real_geo_probe2.py (198 models, 337
+    //  skinned meshes): skinned+0x04 and MeshBuffer+0x00 BaseMesh pointers
+    //  are null in every mesh, so there is no serialized BaseMesh face
+    //  list to copy; only the VB/IB pair exists. Every VB there is
+    //  declaration 6 (FVF 0x112, stride 32: XYZ|NORMAL|TEX1, 328 meshes)
+    //  or 9 (FVF 0x152, stride 36: XYZ|NORMAL|DIFFUSE|TEX1, 9 meshes),
+    //  its length field equals count*stride, and every IB is
+    //  TRIANGLESTRIP (335) or TRIANGLELIST (2) with all indices below the
+    //  vertex count. Declaration 7 (FVF 0x212, stride 40, TEX2) is the
+    //  third layout MeshBuffer::FillFromMesh can emit and is accepted;
+    //  any other FVF/stride pair is FillFromMesh-unrepresentable and the
+    //  mesh is left null rather than approximated.
+    //
+    //  Deferred sub-fields, precisely: the MeshBuffer+0x44 skin arrays
+    //  (per-vertex bone indices/weights that follow the index data in the
+    //  file) are not copied - MeshBuffer_Dx9's ctor leaves its skinning
+    //  arrays null in this tree and the Linux SWSkin pass is a no-op;
+    //  BaseMesh Flags/IsTrianglesList words do not exist in the file
+    //  (see above), so HasDiffuse/TexCoordsLevel and the triangles flag
+    //  are derived from the VB FVF/stride and the IB primitive type
+    //  instead of the undocumented Flags word. ::Mesh's IsBGRColor bit
+    //  has no setter (the ctor sets only HasDiffuse/TexCoordsLevel) and
+    //  stays whatever the allocator memory holds, as for every other
+    //  ctor-created mesh in this tree.
+    ::Mesh* BuildRecordMesh(const uint8_t* skinned, const BlockWindow& window)
+    {
+        const uint8_t* const meshBuffer = ResolveSelfRelative(skinned, window);
+        if (!meshBuffer || !window.Contains(meshBuffer, 0x14))
+            return nullptr;
+        const uint8_t* const vertexBuffer = ResolveSelfRelative(meshBuffer + 0x0C, window);
+        const uint8_t* const indexBuffer = ResolveSelfRelative(meshBuffer + 0x10, window);
+        if (!vertexBuffer || !window.Contains(vertexBuffer, 0x16) ||
+            !indexBuffer || !window.Contains(indexBuffer, 0x10))
+            return nullptr;
+
+        const uint32_t vertexCount = ReadU32(vertexBuffer);
+        const uint32_t fvf = ReadU32(vertexBuffer + 0x08);
+        const uint16_t stride = ReadU16(vertexBuffer + 0x14);
+        const uint8_t* const vertices = ResolveSelfRelative(vertexBuffer + 0x10, window);
+        if (!vertices || !vertexCount || vertexCount > 2000000 ||
+            !window.Contains(vertices, static_cast<size_t>(vertexCount) * stride))
+            return nullptr;
+
+        //  VertexDeclarations has 12 entries (VertexBuffer.cpp); only
+        //  6/7/9 are layouts FillFromMesh generates (see header comment).
+        int declaration = -1;
+        for (int i = 0; i < 12; ++i)
+        {
+            if (VertexBuffer::VertexDeclarations[i].m_FVF == fvf &&
+                VertexBuffer::VertexDeclarations[i].m_Stride == stride)
+            {
+                declaration = i;
+                break;
+            }
+        }
+        if (declaration != 6 && declaration != 7 && declaration != 9)
+            return nullptr;
+
+        const uint32_t indexCount = ReadU32(indexBuffer);
+        const uint32_t primitiveType = ReadU32(indexBuffer + 0x08);
+        const uint8_t* const indices = ResolveSelfRelative(indexBuffer + 0x0C, window);
+        if (!indices || indexCount < 3 || indexCount > 10000000 ||
+            !window.Contains(indices, static_cast<size_t>(indexCount) * sizeof(uint16_t)))
+            return nullptr;
+        //  D3DPT_TRIANGLELIST=4, D3DPT_TRIANGLESTRIP=5 (the only primitive
+        //  types in compiled model files, per the probe above).
+        if (primitiveType != 4 && primitiveType != 5)
+            return nullptr;
+        for (uint32_t i = 0; i < indexCount; ++i)
+        {
+            if (ReadU16(indices + static_cast<size_t>(i) * sizeof(uint16_t)) >= vertexCount)
+                return nullptr;
+        }
+
+        const bool hasDiffuse = declaration == 9;
+        const char texCoordsLevel = declaration == 7 ? 2 : 1;
+        ::Mesh* mesh = new ::Mesh(primitiveType == 4 ? 1u : 0u, hasDiffuse, texCoordsLevel);
+
+        //  Per-vertex layout by declaration (XYZ,NORMAL always first):
+        //  6/32: uv+24. 9/36: diffuse dword+24, uv+28. 7/40: uv0+24, uv1+32.
+        for (uint32_t i = 0; i < vertexCount; ++i)
+        {
+            const uint8_t* const vertex = vertices + static_cast<size_t>(i) * stride;
+            Vector3f position{};
+            Vector3f normal{};
+            Vector2f texCoord{};
+            std::memcpy(&position, vertex, sizeof(position));
+            std::memcpy(&normal, vertex + 12, sizeof(normal));
+            const uint8_t* const uv = vertex + (hasDiffuse ? 28 : 24);
+            std::memcpy(&texCoord, uv, sizeof(texCoord));
+            mesh->AddVertex(i, position, normal, texCoord);
+        }
+        for (uint32_t i = 0; i < indexCount; ++i)
+            mesh->SetVertexIndex(i, ReadU16(indices + static_cast<size_t>(i) * sizeof(uint16_t)));
+
+        //  ::Mesh's public API cannot set the diffuse colour or the
+        //  second UV set. Fill them through the faces vector the same
+        //  layout cast CalculateBounds already uses to read it (first
+        //  member; MeshFace itself is the engine's own struct).
+        if (hasDiffuse || declaration == 7)
+        {
+            std::vector<MeshFace>& faces =
+                *reinterpret_cast<std::vector<MeshFace>*>(mesh);
+            if (faces.size() == vertexCount)
+            {
+                for (uint32_t i = 0; i < vertexCount; ++i)
+                {
+                    const uint8_t* const vertex = vertices + static_cast<size_t>(i) * stride;
+                    if (hasDiffuse)
+                    {
+                        uint32_t color = 0;
+                        std::memcpy(&color, vertex + 24, sizeof(color));
+                        faces[i].m_Color = {
+                            ((color >> 16) & 0xFF) / 255.f,
+                            ((color >> 8) & 0xFF) / 255.f,
+                            (color & 0xFF) / 255.f,
+                            ((color >> 24) & 0xFF) / 255.f,
+                        };
+                    }
+                    if (declaration == 7)
+                        std::memcpy(&faces[i].m_TexCoord[1], vertex + 32, sizeof(Vector2f));
+                }
+            }
+        }
+        return mesh;
     }
 
     //  Fills the ModelAsset side tables from the compiled record. Returns
@@ -285,20 +439,30 @@ namespace
                     {
                         const uint8_t* const skinned = skinnedList + static_cast<size_t>(s) * 0x3C;
                         SkinnedMeshBuffer* skinnedMesh = new SkinnedMeshBuffer();
-                        //  Geometry sub-records (MeshBuffer at +0x00 with its
-                        //  VertexBuffer/IndexBuffer, BaseMesh at +0x04) are
-                        //  deferred: this tree has no off-record
-                        //  MeshBuffer(VertexBuffer*, IndexBuffer*) ctor
-                        //  (the sibling port added one) and building a
-                        //  ::Mesh from BaseMesh faces needs the Flags ->
-                        //  HasDiffuse/TexCoordsLevel mapping, which the
-                        //  layout documents do not establish. Null (not the
-                        //  ctor's (Mesh*)1 sentinel) so CalculateBounds and
-                        //  render-side null checks skip geometry instead
-                        //  of dereferencing address 1. Known gap: Cloth's
-                        //  MeshBuffer_Dx9 path still dereferences m_Mesh.
-                        skinnedMesh->m_Mesh = nullptr;
+                        //  Skinned geometry: build the heap ::Mesh from the
+                        //  record's VertexBuffer/IndexBuffer (see
+                        //  BuildRecordMesh; the BaseMesh pointer at +0x04
+                        //  is null in compiled files). Null (not the ctor's
+                        //  (Mesh*)1 sentinel) when the sub-records do not
+                        //  validate, so CalculateBounds skips the mesh
+                        //  instead of dereferencing address 1; Cloth's
+                        //  MeshBuffer_Dx9 path still needs a valid mesh
+                        //  and remains the known consumer risk for any
+                        //  mesh BuildRecordMesh rejects. With a mesh in
+                        //  place, also build m_MeshBuffer through the
+                        //  existing MeshBuffer_Dx9(SkinnedMeshBuffer*, int)
+                        //  ctor (the one Cloth uses), gated on the VB/IB
+                        //  registries existing - they are created at
+                        //  engine init, before block loading; without them
+                        //  VertexBuffer/IndexBuffer ctors would deref null
+                        //  maps, so the buffer stays null (no current
+                        //  consumer reads it) while m_Mesh still serves
+                        //  CalculateBounds and a later Cloth construction.
+                        skinnedMesh->m_Mesh = BuildRecordMesh(skinned, window);
                         skinnedMesh->m_MeshBuffer = nullptr;
+                        if (skinnedMesh->m_Mesh && VertexBuffer::VertexBufferMap &&
+                            IndexBuffer::IndexBufferMap)
+                            skinnedMesh->m_MeshBuffer = new MeshBuffer_Dx9(skinnedMesh, 1);
 
                         //  Texture references (+0x08): TextureReference
                         //  entries whose Name resolves against the
