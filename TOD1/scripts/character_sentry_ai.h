@@ -11812,13 +11812,16 @@ class character_sentry_ai : public Scriptbaked
     // function-local LoadScripts()::CharacterPlaceHolder with a
     // distinct mangled name. Declare the global method's symbol
     // directly instead (first argument is the member 'this').
-    static void SetUsingModifiedFaction_5A1E00(Node* self, bool use)
+    //  Real member declaration (thiscall via cast-receiver calls);
+    //  a static declaration does not set ECX for the asm-labelled
+    //  member symbol (see master_control.h shims).
+    void SetUsingModifiedFaction_5A1E00(bool use)
         asm("_ZN20CharacterPlaceHolder23SetUsingModifiedFactionEb");
 
     // CharacterPlaceHolder::SetUsingSecretFaction (0x51D250,
     // TOD1/CharacterPlaceholder.cpp): same asm-shim situation as
     // SetUsingModifiedFaction_5A1E00 above.
-    static void SetUsingSecretFaction_51D250(Node* self, bool use)
+    void SetUsingSecretFaction_51D250(bool use)
         asm("_ZN20CharacterPlaceHolder21SetUsingSecretFactionEb");
 
     // Native 0x5CAEA0-0x5CB011 (method id 0x5E7, handler
@@ -11877,7 +11880,7 @@ class character_sentry_ai : public Scriptbaked
         }
         Node* const factionNode = ParamNode(node, 0xd0);
         if (factionNode)
-            SetUsingModifiedFaction_5A1E00(factionNode, true);
+            ((character_sentry_ai*)(void*)factionNode)->SetUsingModifiedFaction_5A1E00(true);
         Node* const parent = node ? node->m_Parent : nullptr;
         if (parent)
         {
@@ -12922,11 +12925,11 @@ class character_sentry_ai : public Scriptbaked
             v = readProp5();
             Node* const secretNode = (Node*)(uintptr_t)(uint32_t)v;
             if (secretNode)
-                SetUsingSecretFaction_51D250(secretNode, true);
+                ((character_sentry_ai*)(void*)secretNode)->SetUsingSecretFaction_51D250(true);
             v = readProp5();
             Node* const factionNode = (Node*)(uintptr_t)(uint32_t)v;
             if (factionNode)
-                SetUsingModifiedFaction_5A1E00(factionNode, true);
+                ((character_sentry_ai*)(void*)factionNode)->SetUsingModifiedFaction_5A1E00(true);
             uint32_t buf13[2] = { 0, 0xe };
             SendScript(dst244, -13, buf13);
             t->CurrentLocalSlot(2) = (int)buf13[0];
