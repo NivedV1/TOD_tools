@@ -9,6 +9,7 @@
 #include "Math.h"
 #include "MemoryCard.h"
 #include "AuxQuadTree.h"
+#include "Folder.h"
 #include "QuadTree.h"
 #include "QuaternionType.h"
 #include "Scene.h"
@@ -491,6 +492,33 @@ int main()
               "GetGlobalCommandListChecksum invalidated by new registration");
     }
 
+    //  GlobalCommand::GetReturnTypeString (@871A90) must be idempotent:
+    //  the ported body appended ":<return>" to the member
+    //  m_ArgumentsString on every call (while returning the pre-append
+    //  value), so recomputing the command checksum over the same list
+    //  yielded a different CRC each time ("name", then "name:number",
+    //  then "name:number:number"). Mirror
+    //  GlobalProperty::GetNameAndType: build "name:return" in the
+    //  output without mutating the entry.
+    {
+        GetCommand("step8_cmd_ret:number", false);
+        GlobalCommand& cmd = GlobalCommandsList.back();
+
+        String firstText;
+        cmd.GetReturnTypeString(firstText);
+        String secondText;
+        cmd.GetReturnTypeString(secondText);
+        check(std::strcmp(firstText.m_Str, "step8_cmd_ret:number") == 0 &&
+                  std::strcmp(secondText.m_Str, "step8_cmd_ret:number") == 0,
+              "GetReturnTypeString is idempotent and returns name:return (@871A90)");
+
+        const unsigned int firstChecksum = GetGlobalCommandListChecksum();
+        GlobalCommandListChecksumObtained = false;
+        const unsigned int secondChecksum = GetGlobalCommandListChecksum();
+        check(firstChecksum == secondChecksum,
+              "GetGlobalCommandListChecksum is stable across recomputation");
+    }
+
     //  QuadTree traversal (@488880 GetFirstNode / @488360 GetNextNode,
     //  observed): walks packed entry words over the 88-byte AuxQuadTree
     //  entries (stamp +0x18, UserType mask +0x1C, bucket links +0x20..),
@@ -726,6 +754,148 @@ int main()
 
         delete[] cells;
         Scene::MainQuadTreeNodes = nullptr;
+    }
+
+    //  ScriptThread::ClearNodePairIfTaggedForUnload (@629490, observed):
+    //  pair[0] = pair[1] node, or null when Node::GetIsTaggedForUnload
+    //  (@88D490) holds for it; pair[1] untouched, thread arg ignored.
+    //  Raw storage avoids the Node/Folder ctors; the tagged case puts
+    //  the node in a parent folder with the tagged bit of the flags
+    //  word at folder+0x50 set. Native @88D490 reads bit 30 there,
+    //  while this tree's Folder_ bitfield places m_TaggedForUnload
+    //  at bit 29 (block id declared :28, native @87E630 extracts 29
+    //  bits), so the fixture sets both bits.
+    {
+        //  Folder_-sized storage: FindParentFolder casts the node to
+        //  Folder_* and reads the block-id word at +80 even on the
+        //  climb to the parent folder.
+        alignas(Folder_) static uint8_t nodeStorage[sizeof(Folder_)] = {};
+        Node* node = (Node*)nodeStorage;
+
+        uint32_t pair[2] = { 0xdeadbeefu, (uint32_t)(uintptr_t)node };
+        ScriptThread::ClearNodePairIfTaggedForUnload(nullptr, pair);
+        check(pair[0] == (uint32_t)(uintptr_t)node &&
+                  pair[1] == (uint32_t)(uintptr_t)node,
+              "ClearNodePairIfTaggedForUnload keeps untagged node (@629490)");
+
+        pair[0] = 0xdeadbeefu;
+        pair[1] = 0;
+        ScriptThread::ClearNodePairIfTaggedForUnload(nullptr, pair);
+        check(pair[0] == 0 && pair[1] == 0,
+              "ClearNodePairIfTaggedForUnload nulls empty source (@629490)");
+
+        alignas(Folder_) static uint8_t folderStorage[sizeof(Folder_)] = {};
+        Folder_* folder = (Folder_*)folderStorage;
+        EntityType* const savedTFolder = tFolder;
+        tFolder = (EntityType*)folderStorage; // pointer-equality sentinel only
+        node->m_ScriptEntity = tFolder;
+        node->m_Parent = (Node*)folder;
+        *(uint32_t*)((char*)folder + 0x50) |= (1u << 29) | (1u << 30);
+        pair[0] = 0xdeadbeefu;
+        pair[1] = (uint32_t)(uintptr_t)node;
+        ScriptThread::ClearNodePairIfTaggedForUnload(nullptr, pair);
+        check(pair[0] == 0 && pair[1] == (uint32_t)(uintptr_t)node,
+              "ClearNodePairIfTaggedForUnload clears node tagged for unload (@629490)");
+        *(uint32_t*)((char*)folder + 0x50) &= ~((1u << 29) | (1u << 30));
+        node->m_Parent = nullptr;
+        node->m_ScriptEntity = nullptr;
+        tFolder = savedTFolder;
+    }
+
+    //  ScriptThread::FilterListPairEraseTaggedForUnload (@62F310, observed):
+    //  pair[0] receives a clone of the list(entity) in pair[1] with
+    //  tagged-for-unload elements erased (null elements kept, order
+    //  preserved); pair[1] is untouched and the list originally in
+    //  pair[0] is deleted (0 here, as in sentry State_5C9160, whose
+    //  caller then deletes the input params slot -- mirrored below).
+    //  Crafted repo storage: a stack ListType installed in
+    //  GlobalScriptsArray[65] which the helper reads. The element type
+    //  is integer rather than entity on purpose: on Linux
+    //  EntityType::CopyAndAllocate remaps element words as entity-id
+    //  references (EntityType.cpp, PLATFORM_LINUX), so live Node*
+    //  fixtures cannot survive the public list(entity) ops in this
+    //  binary (no AssetManager); integer elements hold the same
+    //  pointer-valued words and exercise the identical word-level
+    //  helper logic (fetch, tagged check, erase, clone). Node fixtures
+    //  are Folder_-sized raw storage as in the @629490 test above
+    //  (tagged case sets both bits 29/30 of the folder flags word).
+    {
+        alignas(Folder_) static uint8_t keepStorage[sizeof(Folder_)] = {};
+        alignas(Folder_) static uint8_t keep2Storage[sizeof(Folder_)] = {};
+        alignas(Folder_) static uint8_t taggedStorage[sizeof(Folder_)] = {};
+        alignas(Folder_) static uint8_t folderStorage[sizeof(Folder_)] = {};
+        Node* const keepNode = (Node*)keepStorage;
+        Node* const keep2Node = (Node*)keep2Storage;
+        Node* const taggedNode = (Node*)taggedStorage;
+        Folder_* const folder = (Folder_*)folderStorage;
+        EntityType* const savedTFolder = tFolder;
+        tFolder = (EntityType*)folderStorage; // pointer-equality sentinel only
+        taggedNode->m_ScriptEntity = tFolder;
+        taggedNode->m_Parent = (Node*)folder;
+        *(uint32_t*)((char*)folder + 0x50) |= (1u << 29) | (1u << 30);
+
+        ListType listEntity(tINTEGER);
+        void* const savedList65 = GlobalScriptsArray[65];
+        GlobalScriptsArray[65] = &listEntity;
+
+        uint32_t input = 0;
+        listEntity.ReturnNew(&input);
+        Node* const elems[4] = { keepNode, taggedNode, nullptr, keep2Node };
+        for (int i = 0; i < 4; ++i)
+        {
+            int* pushParams[2] = { (int*)(intptr_t)elems[i], (int*)&input };
+            listEntity.PerformOperation(9, pushParams);
+        }
+
+        uint32_t pair[2] = { 0, input };
+        ScriptThread::FilterListPairEraseTaggedForUnload(nullptr, pair);
+        check(pair[1] == input,
+              "FilterListPairEraseTaggedForUnload leaves pair[1] untouched (@62F310)");
+        check(pair[0] != 0 && pair[0] != input,
+              "FilterListPairEraseTaggedForUnload installs filtered clone in pair[0] (@62F310)");
+
+        //  Mirror the sentry caller: delete the input params slot.
+        listEntity.Delete((char*)&input);
+
+        int count = -1;
+        int* sizeParams[2] = { &count, (int*)&pair[0] };
+        listEntity.PerformOperation(5, sizeParams);
+        check(count == 3,
+              "FilterListPairEraseTaggedForUnload erases tagged element, keeps null (@62F310)");
+
+        uint32_t e0 = 0, e1 = 0xffffffffu, e2 = 0;
+        int idx0 = 0, idx1 = 1, idx2 = 2;
+        int* get0[3] = { (int*)&e0, &idx0, (int*)&pair[0] };
+        int* get1[3] = { (int*)&e1, &idx1, (int*)&pair[0] };
+        int* get2[3] = { (int*)&e2, &idx2, (int*)&pair[0] };
+        listEntity.PerformOperation(10, get0);
+        listEntity.PerformOperation(10, get1);
+        listEntity.PerformOperation(10, get2);
+        check(e0 == (uint32_t)(uintptr_t)keepNode && e1 == 0 &&
+                  e2 == (uint32_t)(uintptr_t)keep2Node,
+              "FilterListPairEraseTaggedForUnload preserves surviving order (@62F310)");
+        listEntity.Delete((char*)&pair[0]);
+
+        uint32_t emptyInput = 0;
+        listEntity.ReturnNew(&emptyInput);
+        uint32_t pair2[2] = { 0, emptyInput };
+        ScriptThread::FilterListPairEraseTaggedForUnload(nullptr, pair2);
+        int count2 = -1;
+        int* sizeParams2[2] = { &count2, (int*)&pair2[0] };
+        listEntity.PerformOperation(5, sizeParams2);
+        check(count2 == 0 && pair2[0] != emptyInput,
+              "FilterListPairEraseTaggedForUnload clones empty list empty (@62F310)");
+        listEntity.Delete((char*)&emptyInput);
+        listEntity.Delete((char*)&pair2[0]);
+
+        ScriptThread::FilterListPairEraseTaggedForUnload(nullptr, nullptr);
+        check(true, "FilterListPairEraseTaggedForUnload null pair guard (@62F310)");
+
+        GlobalScriptsArray[65] = savedList65;
+        *(uint32_t*)((char*)folder + 0x50) &= ~((1u << 29) | (1u << 30));
+        taggedNode->m_Parent = nullptr;
+        taggedNode->m_ScriptEntity = nullptr;
+        tFolder = savedTFolder;
     }
 
     //  Script re-registration (@48CAA0/@863320, observed): clearing must
