@@ -1,5 +1,45 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-11 (title->main-menu handoff diagnosed; fade + walk fixed,
+> Sprite::Render is the remaining blocker)**: reproduced: Enter on the title
+> loads Overdose.scene, scene instantiates, screen stays black (user captures
+> showed a few HUD elements; local Xvfb captures are pure black). Five stacked
+> blockers, four fixed and pushed: (1) init_cache start-walk crashes on
+> template nodes whose Node-valued slots still hold serialized ids
+> (0x10/0x60/0x90/0x102195) -- registered-node guards in character_physic_ctrl,
+> camera_basic_ai, bird_movectrl, bird_aictrl, Node::TriggerGlobalScript;
+> m_SessionVariables was never allocated and GetSessionVariableTruth had a
+> char* signature bug (native @485350 is int* {out,name}). (2)
+> Trigger_Root_Menu was an empty stub -- ported ctor @0x7FF830 (31 members,
+> 5 methods, handlers @0x7FE2B0/@0x7FE3B0/@0x7FE900, helpers @0x7FE420/
+> @0x7FE7E0/@0x7FECB0/@0x7FF5F0); gdb confirms State_0x13A + mirror run.
+> (3) master_control_object_fade_ctrl states 0x281/0x283/0x3FD + helpers
+> @0x74D590/@0x74D799 were stubs, so init_cache Case16's
+> {UberBlackScreen, 0.5, 0.3} fade-out dispatch did nothing; ported
+> (FadeStateScan + both helpers) plus animator @0x74E220 (State_74EB30,
+> method 0x3FC) driven by a Scene::Update bridge (native sender is
+> VM-virtualized). Sprite::m_Opacity was signed char: native zero-extends
+> (&0xff @664C57), so full opacity read back as -1/255 and fades computed
+> garbage; now unsigned char, fade verified progressing 1.0->0 in traces.
+> (4) Scene::Render never called the per-node walk (native @8965A3 calls
+> Node::_88C310 per top-level child); added with depth/sibling caps and
+> FrameBuffer layer-list cycle guards (double-submit self-loop in layer 23
+> spun _41F950 forever). (5) REMAINING: Sprite has no Render override at
+> all in the port (also TextBox), so sprites submit nothing. Native
+> Sprite::Render is at 0x8EEF50 (REA/Ghidra pseudocode retrieved 2026-12-11;
+> entry inferred, ~27.8k chars): early-out frees both framebuffers when
+> texture/alpha invalid, mode (flags+0x94>>8)&0xF: 0 = 3D billboard with
+> distance fade + quaternion orientation + shadow pass (_436040(5)),
+> 1 = screen-relative via FUN_008EE770 corner computation + FUN_008EC520
+> quad submit, other = submit-only. Port it next (map native offsets to
+> repo Sprite members; FUN_004842c0 camera matrix, FUN_008ee770/FUN_008ec520
+> helpers to identify in repo terms), then the menu should draw.
+> Also done this session: the four method-0x208 mission-index states
+> (writers of params+0x5C) ported via MissionIndexState_208. Verified per
+> slice: build + step8_tests PASS, Xvfb runs load both scenes and run
+> stably (no start-walk crash).
+>
+
 > **Update 2026-12-11 (native Win10 runtime capture confirms the mission
 > port)**: a 32-bit Python Win32-DebugAPI harness ran the unpacked EXE natively
 > on Windows 10 x64 (loaded base `0x400000`, no ASLR). `0x790E48` hit once:
