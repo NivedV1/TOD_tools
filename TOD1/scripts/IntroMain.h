@@ -551,10 +551,15 @@ public:
 	//  (@725830) -> *outResult=1. Every HasCallStackRef check bails to the
 	//  single epilogue @72586F (string cleanup + ret; *outResult stays 0).
 	//  Remaining gaps: @722810/@7227F0 side effects (SecuROM stubs below)
-	//  and the native float-init slice (@724CCE-724D6E: IntroCommon[1]=800,
-	//  [2]=600, params+0x40=[2]*0.07, params+0x44=[1]*0.1) feeding the
-	//  per-entry/FlagSelectionSprite vectors - ported code still reads the
-	//  +0x40/+0x44 fragment defaults there. The leading _87AE70 call on the
+	//  only. The native float-init slice (@724CCE-724D6E: IntroCommon[1]=
+	//  800, [2]=600, params+0x40=[2]*0.07, params+0x44=[1]*0.1, each store
+	//  preceded by its _86B4B0 notification) is now ported between the
+	//  matching loop and the per-entry setup loop below, together with
+	//  the preceding @724C9A GetScene/GetScreenSize probe (@88C570/@88C7B0;
+	//  its result lands in stack locals the native code never reads) and
+	//  the HasCallStackRef bail that separates the probe from the stores,
+	//  so the per-entry/FlagSelectionSprite vectors read the freshly
+	//  written +0x40/+0x44 values. The leading _87AE70 call on the
 	//  [A3BB80] global (String-shaped local) has no observable effect and
 	//  is omitted.
 	//  VM-thunk helper @722810 (jmp *[0x12AF6AC]; slot [0x12AF6AC]=
@@ -842,6 +847,44 @@ public:
 				parameters[0x28 / sizeof(uint32_t)] = (uint32_t)(matchedIndex >= 0 ? matchedIndex : 0);
 			}
 
+			//  Screen-size probe + float-init slice (@724C9A-724D6E,
+			//  objdump observed; .rdata @9B6B4C=800.0, @9B6B44=600.0,
+			//  @9BE2AC=0.07, @9B38F4=0.1), run after the matching loop
+			//  above and before the per-entry setup loop below (native
+			//  order). The @88C570 GetScene result feeds @88C7B0
+			//  Node::GetScreenSize; native copies the returned Vector3f
+			//  to stack locals (@esp+0x5C) that are never read again,
+			//  and bails to the epilogue when the thread has gained a
+			//  callstack ref, before any store below. Each store is
+			//  preceded by its _86B4B0 notification (IntroCommon slots
+			//  0/1, builder slots 0xD/0xE), with the IntroCommon value
+			//  staged across the builder notification exactly as the
+			//  native stack stores do.
+			{
+				Vector3f screenSize = {};
+				static_cast<Node*>(scriptNode->GetScene())->GetScreenSize(screenSize);
+
+				if (thread->HasCallStackRef())
+					return;
+
+				Node* introCommon = IntroCommonScriptNode;
+				float* introCommonParams = (float*)introCommon->m_Parameters;
+
+				introCommon->_86B4B0(0);
+				introCommonParams[1] = 800.0f;
+
+				introCommon->_86B4B0(1);
+				introCommonParams[2] = 600.0f;
+
+				const float introCommonHeight = introCommonParams[2];
+				scriptNode->_86B4B0(0xD);
+				((float*)parameters)[0x40 / sizeof(uint32_t)] = introCommonHeight * 0.07f;
+
+				const float introCommonWidth = introCommonParams[1];
+				scriptNode->_86B4B0(0xE);
+				((float*)parameters)[0x44 / sizeof(uint32_t)] = introCommonWidth * 0.1f;
+			}
+
 			//  Per-entry setup loop (@724DF2-724FA9, observed): flag sprite
 			//  size/pos from this script's float params (+0x44/+0x40),
 			//  textbox pos offset by IntroCommon[1]*0.12 / params[0x40]*0.2,
@@ -892,11 +935,10 @@ public:
 		//  and position it via SetPos {IntroCommon[1]*0.35-5,
 		//  IntroCommon[2]*0.3-5, 0, 0}, with the native early-exit when
 		//  the thread gains a callstack ref. Native runs this AFTER the
-		//  language loop above (order now matches). Residual gap:
-		//  params+0x40/+0x44 are set by the float-init slice @724CCE
-		//  (IntroCommon[2]*0.07 / [1]*0.1, incl. 800/600 writes), still
-		//  unported, so sizes here (and per-entry vectors above) still
-		//  read the +0x40/+0x44 fragment defaults.
+		//  language loop above (order now matches), and sizes here (and
+		//  the per-entry vectors above) read params+0x40/+0x44 as set by
+		//  the float-init slice ported above (@724CCE: IntroCommon[2]*
+		//  0.07 / [1]*0.1, incl. the 800/600 writes to IntroCommon).
 		{
 			int flagArgs[2] = {0, (int)"FlagSelectionSprite"};
 			static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(flagArgs);
