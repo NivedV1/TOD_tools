@@ -594,6 +594,21 @@ void Scene::Render()
             MoviePlayer::Instance->Render();
     }
 
+    //  Per-node render walk (@8965A3): copy the active camera's
+    //  matrix (@896500 rows from [scene+0x6C]) and call
+    //  Node::_88C310 on every top-level child (linked via
+    //  +0x34 next-sibling; the walk recurses). This was missing
+    //  entirely, so Overdose.scene rendered nothing at all
+    //  (pure black) while the intro movie -- drawn directly by
+    //  MoviePlayer::Render above -- still appeared.
+    {
+        CameraMatrix cammat = {};
+        if (m_ActiveCamera)
+            cammat = m_ActiveCamera->m_CameraMatrix;
+        for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
+            child->_88C310(&cammat);
+    }
+
     for (uint32_t i = 30; i; i--)
         m_FrameBuffers[i]->_436BF0();
 

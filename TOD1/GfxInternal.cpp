@@ -368,6 +368,14 @@ void GfxInternal::ExecuteRenderBuffer(int a1, int a2, int a3)
 FrameBuffer* GfxInternal::_41F8F0(FrameBuffer* fb, unsigned int index)
 {
     FrameBuffer* ret = (FrameBuffer*)m_RenderLayers[index]._f10;
+    //  Port-side self-loop guard: resubmitting the current head
+    //  would link it to itself (field_58 = fb) and spin the
+    //  _41F950 cleanup forever (observed on layer 23 during the
+    //  intro). Native callers avoid this via the _5 flag; the
+    //  swap is a no-op in that case, so return nullptr (list
+    //  unchanged, fb.next cleared by the caller assignment).
+    if (ret == fb)
+        return nullptr;
     m_RenderLayers[index]._f10 = fb;
 
     return ret;

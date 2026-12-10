@@ -288,10 +288,15 @@ void GfxInternal::_41F950()
     for (unsigned int i = 0; i < m_RenderBufferTotal; ++i)
     {
         FrameBuffer* buffer = m_RenderLayers[i]._f10;
-        while (buffer)
+        //  Port-side cycle cap (ExecuteRenderBuffer chainGuard
+        //  precedent): a malformed fragment-tree double-submit
+        //  can self-loop a layer list; never spin forever here.
+        unsigned int chainGuard = 0;
+        while (buffer && chainGuard < 100000)
         {
             buffer->m_Flags.m_FlagBits._5 = false;
             buffer = buffer->field_58;
+            ++chainGuard;
         }
         m_RenderLayers[i]._f10 = nullptr;
     }
