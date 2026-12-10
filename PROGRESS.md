@@ -1,5 +1,21 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-10 (sub-controllers registered; mission load next)**:
+> `master_control_resource_ctrl` (18 methods/13 locals),
+> `master_control_object_fade_ctrl` (6/3), `master_control_load_ctrl`
+> (14/33) and `master_mission_ctrl` (26/33) registrations extracted
+> from native ctors and registered in native order; field_60 park
+> handlers and clean states ported, the rest stubbed with censuses.
+> `Scene::UpdateLoadedBlocks_Impl` selection ported (`@8986E0` itself
+> is a SecuROM dispatcher; recorded-desired-folder selection with the
+> native `m_LoadBlocks` gate replaces the Linux env gate — Mission
+> slot 2 now reachable). `camera_root` SetCurrentCamera arg-order bug
+> fixed (sound-emitter node was installed as game camera). Engine
+> run: clean 420 s, MM092 holder still deferred (no LoadFragment yet —
+> load_ctrl dispatch chain is the next link). Teardown heap
+> corruption still unlocalized (Defragmentator slot value-init and
+> bird_root flat slot write fixed meanwhile). `step8_tests` 115 PASS.
+>
 > **Update 2026-12-10 (Start executes; teardown heap-corruption known issue)**:
 > Fixed `Node::_88D230` sibling-loop bug (`child = m_NextSibling` spun
 > forever in bone hierarchies, exposed once ModelAsset pivots parse):
