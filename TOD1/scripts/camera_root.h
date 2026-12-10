@@ -150,6 +150,68 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
+	//  Paired state handler for method 0x13A (@0x4B8A10, objdump):
+	//  _86B4B0(0), params+4 = 7, then four FindNode_Impl lookups by name
+	//  ("MoveCtrl", "AICtrl", "GfxCtrl", "CameraSoundEmitter"), each
+	//  followed by _86B4B0(id) and storing the found node into
+	//  params+0xC/+0x14/+0x10/+0x18, gated on thread+0x3C between steps;
+	//  finally SetCurrentCamera (args[0] = last found node, args[1] =
+	//  current node), SetFov(64.0f), SetNearClip(0.125f) - the two float
+	//  immediates 0x42800000/0x3E000000 pushed at @4B8AFE/@4B8B0A - and
+	//  DecreaseStateMessageCount @48CD50 (regular call, not tail-jump).
+	static void State_4B8A10(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		int found[2] = {0, 0};
+
+		node->_86B4B0(0);
+		parameters[0x04 / sizeof(uint32_t)] = 7;
+
+		found[1] = (int)"MoveCtrl";
+		node->FindNode_Impl(found);
+		node->_86B4B0(2);
+		parameters[0x0C / sizeof(uint32_t)] = (uint32_t)found[0];
+
+		if (!thread->HasCallStackRef())
+		{
+			found[1] = (int)"AICtrl";
+			node->FindNode_Impl(found);
+			node->_86B4B0(4);
+			parameters[0x14 / sizeof(uint32_t)] = (uint32_t)found[0];
+
+			if (!thread->HasCallStackRef())
+			{
+				found[1] = (int)"GfxCtrl";
+				node->FindNode_Impl(found);
+				node->_86B4B0(3);
+				parameters[0x10 / sizeof(uint32_t)] = (uint32_t)found[0];
+
+				if (!thread->HasCallStackRef())
+				{
+					found[1] = (int)"CameraSoundEmitter";
+					node->FindNode_Impl(found);
+					node->_86B4B0(5);
+					parameters[0x18 / sizeof(uint32_t)] = (uint32_t)found[0];
+
+					if (!thread->HasCallStackRef())
+					{
+						int camArgs[2] = { found[0], (int)node };
+						node->SetCurrentCamera((Camera**)camArgs);
+
+						if (!thread->HasCallStackRef())
+						{
+							((Camera*)node)->SetFov(64.0f);
+							((Camera*)node)->SetNearClip(0.125f);
+						}
+					}
+				}
+			}
+		}
+
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("camera_root", "Camera", false, true);
@@ -174,17 +236,11 @@ public:
 
 		//  Method registrations in @0x4B8D60 (observed): 0x13A (thread
 		//  @4B89A0, state @4B8A10), 0x161 (thread @4B89A0, state @4B8B30),
-		//  0x2A1 (thread @4B89A0, state @4B8CF0). 0x161 and 0x2A1 are
-		//  registered (both halves ported):
+		//  0x2A1 (thread @4B89A0, state @4B8CF0). All three registered
+		//  (both halves ported):
+		inst->AddMethod(0x13a, &Handler_4B89A0, &State_4B8A10);
 		inst->AddMethod(0x161, &Handler_4B89A0, &State_4B8B30);
 		inst->AddMethod(0x2a1, &Handler_4B89A0, &State_4B8CF0);
-		//  Deferred, with exact blockers:
-		//  - 0x13A state @4B8A10 (REA observed): member-space writes via
-		//    Node::_86B4B0 + FindNode_Impl @88EB60 results stored into
-		//    CurrentScriptNode params +4/+0xC/+0x10/+0x14/+0x18, gated on
-		//    thread+0x3C, plus VM-thunk float helpers (thunk_01318470,
-		//    thunk_0047A1B6, thunk_00631632) - needs FindNode args-layout
-		//    recovery from disassembly before faithful port.
 
 		//  Local registrations in @0x4B8D60 (observed): (@4B89A0, null) and
 		//  (@4B8B60, tNUMBER) x4.
