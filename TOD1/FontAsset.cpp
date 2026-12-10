@@ -64,6 +64,8 @@ FontAsset::~FontAsset()
 {
     MESSAGE_CLASS_DESTROYED(FontAsset);
 
+    //  Record-cast assets never reach here (see Asset::Destroy /
+    //  CtorCreatedAssets in BaseAsset.cpp).
     delete m_Font;
     delete field_20;
 }

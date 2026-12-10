@@ -58,6 +58,9 @@ TextureAsset::~TextureAsset()
 {
     MESSAGE_CLASS_DESTROYED(TextureAsset);
 
+    //  Record-cast assets (ctor never ran) never reach here:
+    //  Asset::Destroy skips the dtor for unregistered assets
+    //  (see CtorCreatedAssets in BaseAsset.cpp).
     delete m_Texture_1;
     delete m_Texture;
 }

@@ -1,12 +1,35 @@
 #include "Platform_Linux.h"
 
+#include <csignal>
 #include <cstdlib>
 #include <cstring>
+
+namespace
+{
+    //  Set from SIGINT/SIGTERM handlers; polled in ProcessEvents so the
+    //  engine loop exits through the normal teardown path instead of the
+    //  process being killed mid-heap (previously `timeout` produced a
+    //  "double free or corruption" abort, or the signal was swallowed
+    //  by SDL's own handler and the loop spun forever).
+    volatile sig_atomic_t g_SignalQuit = 0;
+
+    void HandleQuitSignal(int)
+    {
+        g_SignalQuit = 1;
+    }
+
+    void InstallQuitHandlers()
+    {
+        std::signal(SIGINT, HandleQuitSignal);
+        std::signal(SIGTERM, HandleQuitSignal);
+    }
+}
 
 Platform_Linux::Platform_Linux(const char* title, int width, int height)
     : m_Window(nullptr), m_GLContext(nullptr), m_Title(title ? title : "Total Overdose"),
       m_Width(width), m_Height(height), m_QuitRequested(false)
 {
+    InstallQuitHandlers();
 }
 
 Platform_Linux::~Platform_Linux()
@@ -21,6 +44,10 @@ bool Platform_Linux::CreateWindow()
 {
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO) != 0)
         return false;
+
+    //  SDL_Init may install its own SIGINT/SIGTERM handlers; reinstall
+    //  ours so the flag below is what ProcessEvents observes.
+    InstallQuitHandlers();
 
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
@@ -44,6 +71,9 @@ bool Platform_Linux::CreateWindow()
 
 bool Platform_Linux::ProcessEvents()
 {
+    if (g_SignalQuit)
+        m_QuitRequested = true;
+
     SDL_Event event;
     while (SDL_PollEvent(&event))
     {
