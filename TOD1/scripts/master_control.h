@@ -34,10 +34,10 @@
 // State_72D5F0, State_72DBE0, State_72D730, State_72DA90,
 // State_72DC80, State_72D9E0, State_72D910, State_72DB30,
 // State_72DFE0, State_72E020, State_72D4D0, State_72E070,
-// State_72DD20. Remaining stubbed Proc_72C650 states are the
-// SecuROM-thunk wrappers (72D5D0/72D560/72D540/72D500/72D520),
-// the medium helper wrapper State_72D580 (helper 0x72AA80) and
-// the large-helper wrappers State_72EE10/State_72EE40 (helpers
+// State_72DD20, State_72D580 (helper 0x72AA80). Remaining
+// stubbed Proc_72C650 states are the SecuROM-thunk wrappers
+// (72D5D0/72D560/72D540/72D500/72D520) and the large-helper
+// wrappers State_72EE10/State_72EE40 (helpers
 // 0x72E350/0x72E0A0); see their comments. Every other
 // handler/body below is an
 // env-gated (TOD_SCRIPT_TRACE) stub preserving native registration
@@ -1297,8 +1297,15 @@ public:
 	// bails), vtable+0x44 PerformOperation(3) x2 on Global[146]
 	// list(s_waiting_decal) params[0xC4] and Global[242]
 	// list(s_waiting_particle) params[0xC8], and helper 0x72ADB0
-	// (thread, 0) -- a SecuROM VM thunk (jmp *0x12AFB24, body not
-	// recoverable from the static image), called when local slot
+	// (thread, 0) -- a SecuROM VM thunk (entry jmp *[0x12AFB24] =
+	// 0x01319BE0, a .securom VM block; the following block
+	// @0x72ADC0-0x72ADFC ret begins mov esi,ecx with ecx set by
+	// neither caller (@0x72C0E5 here, @0x72D5D8 in State_72D5D0;
+	// both push cdecl (0, thread)) and push-ret calls the
+	// mid-function blocks [0x9B3148]=0x00607396 /
+	// [0x9B30E4]=0x006073AE of the function at 0x607360 -- not a
+	// decodable (thread, 0) continuation; see State_72D5D0),
+	// called when local slot
 	// [stack+CurrentLocalOffset] is nonzero and params[0x168]==0.
 	// Stub runs the native DecreaseStateMessageCount tail.
 	static void State_72BEC0(ScriptThread* t, void*)
@@ -1429,10 +1436,18 @@ public:
 	// Native 0x72D5D0-0x72D5E3 (thr jmp tail; method id 0x183,
 	// thread Proc_72C650): SKIPPED. Wrapper only: calls helper
 	// 0x72ADB0 (thread, 0) then tails to DecreaseStateMessageCount
-	// (0x48CD50); the helper entry is jmp *[0x12AFB24] -- a
-	// .securom VM thunk with no plaintext body (same thunk as
-	// State_72BEC0's helper). Stub runs the native
-	// DecreaseStateMessageCount tail.
+	// (0x48CD50); the helper entry is jmp *[0x12AFB24] =
+	// 0x01319BE0 -- a .securom VM block (push-ret trampoline
+	// chain through 0xCB86D0). Census of the following block
+	// @0x72ADC0-0x72ADFC ret: mov esi,ecx (ecx is set by neither
+	// caller -- here @0x72D5D8 and State_72BEC0 @0x72C0E5 both
+	// push cdecl (0, thread)), then push-ret calls to
+	// [0x9B3148]=0x00607396 and [0x9B30E4]=0x006073AE, both
+	// mid-function blocks of the function at 0x607360 (the first
+	// lands mid-instruction there), with a [esi+0x4C] test /
+	// [esi+0x18]=0 store between -- not a decodable (thread, 0)
+	// continuation (contrast Helper_72B2D0). Stub runs the
+	// native DecreaseStateMessageCount tail.
 	static void State_72D5D0(ScriptThread* t, void*)
 	{
 		Trace("[master_control] state 0x72D5D0 stub\n");
@@ -1442,9 +1457,20 @@ public:
 
 	// Native 0x72D560-0x72D573 (thr jmp tail; method id 0x194,
 	// thread Proc_72C650): SKIPPED. Wrapper only: calls helper
-	// 0x72BB70 (thread, 0) then tails to DecreaseStateMessageCount;
-	// the helper entry is jmp *[0x12B0754] -- a .securom VM thunk
-	// with no plaintext body. Stub runs the native
+	// 0x72BB70 (thread, 0) then tails to DecreaseStateMessageCount
+	// (0x48CD50); the helper entry is jmp *[0x12B0754] =
+	// 0x01315320 -- a .securom VM block. Census of the following
+	// block @0x72BB80-0x72BCC9 ret $0xC: a generic container
+	// insert (ecx -> ebp this, binary search on keys at
+	// [edi+idx*12+4], count [ebp+8], ebx loaded from
+	// [esp+0x18]) -- ret $0xC (three stack dwords) and the
+	// ecx/ebx live-ins do not fit the wrapper's cdecl
+	// (thread, 0) + add $8 shape; callees are push-ret 0x47B7B0
+	// (container grow, no repo idiom), jmp/push-ret 0x9521A0
+	// (memmove-like, no repo idiom) and a SecuROM
+	// computed-target block at 0x72BBAA (mov edx,[0x12ADD20];
+	// add edx,[0x950669]; xchg edx,[esp]). Not a decodable
+	// continuation. Stub runs the native
 	// DecreaseStateMessageCount tail.
 	static void State_72D560(ScriptThread* t, void*)
 	{
@@ -1560,21 +1586,104 @@ public:
 		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72D580-0x72D5C2 (thr jmp tail; method id 0x21B,
-	// thread Proc_72C650): SKIPPED (helper not small/clean).
-	// Wrapper: params[0x2C] node _86B4B0(0x52), its params[0x168]=
-	// *(uint32_t*)args, CurrentScriptNode=node, helper 0x72AA80
-	// (thread, 0), then DecreaseStateMessageCount. The helper is
-	// 0x72AA80-0x72ADA7 (~0x327; sends to Cache params[0x260],
-	// property-0xA poll (0x869E80), world-pos/direction converts
-	// (0x88CA80/0x88C9C0), setter/trigger calls, Helper_72A870) --
-	// left for a dedicated census. Stub runs the native
-	// DecreaseStateMessageCount tail.
-	static void State_72D580(ScriptThread* t, void*)
+	// Native 0x72AA80-0x72ADAB ret, int3 pad to 0x72ADB0
+	// (script-local helper called only from State_72D580 with
+	// (thread, 0); the 0 argument is never read -- the buffer
+	// for the Helper_72A870 call reuses the thread-arg stack
+	// slot). Callees (all repo methods): 869E60 send x2, 869E80
+	// property-0xA poll, 88CA80 GetWorldPos, 88C9C0
+	// ConvertDirectionToWorldSpace, 86A6C0 setter, 86A340
+	// TriggerGlobalScript x2, Helper_72A870. Logic: let N =
+	// CurrentScriptNode params[0x2C] node and A = N params[0x168]
+	// word (re-read after the send). Send -11 with buf={A} to
+	// Cache params[0x260] node params[0xC]; bail on saved
+	// callstack. Poll property 0xA on the A node -> W (the poll
+	// out slot is initialised with A); world pos P of the W
+	// node; dir D = ConvertDirectionToWorldSpace of the Common
+	// params[0x84] node with in {0, 0, 1} (the {0,0,1,0} vector
+	// constant at [0x9B70C4]); A-node CallPropertySetter(0xA67,
+	// {P + D * 20.0f ([0x9B3BA0])} component-wise -- the SSE
+	// shuffle block multiplies each dir component by 20.0f and
+	// adds the corresponding world-pos component); bail if
+	// saved. A node (re-read) TriggerGlobalScript(0x43C,
+	// nullptr); bail if saved; same node
+	// TriggerGlobalScript(0x420, nullptr); bail if saved;
+	// CurrentScriptNode = node, Helper_72A870(thread, {A
+	// re-read}); bail if saved; send -15 to N. Nodes are
+	// re-read from params at each use, as native does; null
+	// guards are port-side (native dereferences unchecked).
+	static void Helper_72AA80(ScriptThread* t)
 	{
-		Trace("[master_control] state 0x72D580 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control] helper 0x72AA80\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		{
+			uint32_t buf[1] = { ParamWord(ParamNode(node, 0x2c), 0x168) };
+			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x260), 0xc), -11, buf);
+		}
+		if (t && t->HasSavedCallStack())
+			return;
+		Node* const n2c = ParamNode(node, 0x2c);
+		Node* const target = ParamNode(n2c, 0x168);
+		uint32_t propWord = ParamWord(n2c, 0x168);
+		if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
+			target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 0xa, (int*)&propWord);
+		Vector4f worldPos(0.0f, 0.0f, 0.0f, 0.0f);
+		Node* const propNode = (Node*)(uintptr_t)propWord;
+		if (IsRegisteredNode(propNode))
+			propNode->GetWorldPos(worldPos);
+		uint32_t convBuf[6] = { 0, 0, 0, 0, 0, 0 };
+		{
+			const float one = 1.0f;
+			convBuf[5] = *reinterpret_cast<const uint32_t*>(&one);
+		}
+		if (Node* const common84 = ParamNode(CommonScriptNode, 0x84))
+			common84->ConvertDirectionToWorldSpace((int*)convBuf);
+		const float scale = 20.0f;
+		float vec[3];
+		vec[0] = worldPos.x + *reinterpret_cast<const float*>(&convBuf[0]) * scale;
+		vec[1] = worldPos.y + *reinterpret_cast<const float*>(&convBuf[1]) * scale;
+		vec[2] = worldPos.z + *reinterpret_cast<const float*>(&convBuf[2]) * scale;
+		if (target)
+			target->CallPropertySetter(0xa67, vec);
+		if (t && t->HasSavedCallStack())
+			return;
+		if (Node* const trig = ParamNode(ParamNode(node, 0x2c), 0x168))
+			trig->TriggerGlobalScript(0x43c, nullptr);
+		if (t && t->HasSavedCallStack())
+			return;
+		if (Node* const trig = ParamNode(ParamNode(node, 0x2c), 0x168))
+			trig->TriggerGlobalScript(0x420, nullptr);
+		if (t && t->HasSavedCallStack())
+			return;
+		{
+			uint32_t buf[1] = { ParamWord(ParamNode(node, 0x2c), 0x168) };
+			ScriptThread::CurrentScriptNode = node;
+			Helper_72A870(t, buf);
+		}
+		if (t && t->HasSavedCallStack())
+			return;
+		SendScript(ParamNode(node, 0x2c), -15, nullptr);
+	}
+
+	// Native 0x72D580-0x72D5C2 (thr jmp tail; method id 0x21B,
+	// thread Proc_72C650): params[0x2C] node _86B4B0(0x52), its
+	// params[0x168] = *(uint32_t*)args, CurrentScriptNode = node,
+	// Helper_72AA80(thread, 0) (ported above), then the native
+	// DecreaseStateMessageCount tail.
+	static void State_72D580(ScriptThread* t, void* args)
+	{
+		Trace("[master_control] state 0x72D580\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (Node* const n2c = ParamNode(node, 0x2c))
+		{
+			n2c->_86B4B0(0x52);
+			SetParamWord(n2c, 0x168, ArgWord(args));
+		}
+		ScriptThread::CurrentScriptNode = node;
+		Helper_72AA80(t);
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x72DD20-0x72DFD9 ret (method id 0x24E, thread
@@ -1802,11 +1911,36 @@ public:
 
 	// Native 0x72EE10-0x72EE30 (thr jmp tail; method id 0x304,
 	// thread Proc_72C650): SKIPPED (helper large). Wrapper only:
-	// calls helper 0x72E350 (thread, {*(uint32_t*)args}) then tails
-	// to DecreaseStateMessageCount; the helper is a large body
-	// (struct ReturnNew/Delete/Clone + property polls, cf. the
-	// 0x72E070..0x72EE10 region census) -- left for a dedicated
-	// census. Stub runs the native DecreaseStateMessageCount tail.
+	// calls helper 0x72E350 (thread, &{*(uint32_t*)args}) then
+	// tails to DecreaseStateMessageCount (0x48CD50). Helper
+	// census: 0x72E350-0x72EDD2 ret, int3 pad to State_72EDE0
+	// @0x72EDE0 (~0xA82), plaintext entry with no mid-body
+	// jmp *slot. Callees all have repo idioms (struct
+	// ReturnNew x4 / Delete x6 / Clone x2 on Global[251]
+	// s_AIPassenger {Entity, vector} and Global[255]
+	// s_genericres {Entity, Entity, number, truth, truth}
+	// (ScriptDatabase.cpp) -- plain fields, so WaitingStruct-
+	// style zero-init/memcpy modelling would be exact;
+	// 869E80 polls x20, 86A6A0 polls x16, 86A6C0 setters x16,
+	// 869EA0 AddScriptProperty x11, 869E60 sends x2, 86A340
+	// TriggerGlobalScript x2, 88CA80 GetWorldPos /
+	// 88E600 SetWorldPos / 88CAE0 GetWorldOrient /
+	// 88E660 SetWorldOrient, _86B4B0 markers x10,
+	// PerformOperation(7) index-of on Global[65]
+	// list(entity) @0x72E5C5, Helper_62E140 x2 (@0x72E537 /
+	// @0x72ED0F; modelled in character_sentry_ai.h /
+	// Lever_Root.h, not in this file) and VM body 62E110 x2
+	// (@0x72ED1C / @0x72ED73; cf. Helper_72B2D0)) -- but the
+	// loops walk three lists with raw [[list+4]+4] element
+	// buffers and [type+0x24] Size idiv counts (@0x72E41D /
+	// @0x72E57C / @0x72E67A / @0x72E832 / @0x72E942), including
+	// a Cache params[0x58C] counter-wrap block
+	// (@0x72E5F8-0x72E6A8), and copy ~60 properties between
+	// the two struct locals' field-0 nodes. Raw-list and
+	// counter-wrap semantics have no established modelling in
+	// this file (contrast the PerformOperation adaptations in
+	// Proc_72C650), so the port is not certain in this pass.
+	// Stub runs the native DecreaseStateMessageCount tail.
 	static void State_72EE10(ScriptThread* t, void*)
 	{
 		Trace("[master_control] state 0x72EE10 stub\n");
@@ -1936,10 +2070,19 @@ public:
 
 	// Native 0x72D540-0x72D553 (thr jmp tail; method id 0x40A,
 	// thread Proc_72C650): SKIPPED. Wrapper only: calls helper
-	// 0x72AE10 (thread, 0) then tails to DecreaseStateMessageCount;
-	// the helper entry is jmp *[0x12AFB8C] -- a .securom VM thunk
-	// with no plaintext body. Stub runs the native
-	// DecreaseStateMessageCount tail.
+	// 0x72AE10 (thread, 0) then tails to DecreaseStateMessageCount
+	// (0x48CD50); the helper entry is jmp *[0x12AFB8C] =
+	// 0x01319BC0 -- a .securom VM block. Census of the following
+	// block @0x72AE20-0x72AE7E ret $4: a thiscall setter on ecx
+	// (esi=ecx; StoreProperty 0x86A3C0 via push-ret with
+	// index 0x13, &out initialised from bit 0x17 of [esi+0x94]
+	// and tTRUTH [0xA3CEC4]; continuation @0x72AE5F writes the
+	// result byte back into bit 0x17 of [esi+0x94]) -- the
+	// ret $4 thiscall shape and the VM-side derivation of ecx
+	// from the wrapper's cdecl (thread, 0) stack args (wrapper
+	// adds $8 after the call) are not recoverable statically,
+	// unlike Helper_72B2D0's stack-arg continuation. Stub runs
+	// the native DecreaseStateMessageCount tail.
 	static void State_72D540(ScriptThread* t, void*)
 	{
 		Trace("[master_control] state 0x72D540 stub\n");
@@ -2054,9 +2197,17 @@ public:
 
 	// Native 0x72D500-0x72D513 (thr jmp tail; method id 0x449,
 	// thread Proc_72C650): SKIPPED. Wrapper only: calls helper
-	// 0x72A690 (thread, 0) then tails to DecreaseStateMessageCount;
-	// the helper entry is jmp *[0x12B023C] -- a .securom VM thunk
-	// with no plaintext body. Stub runs the native
+	// 0x72A690 (thread, 0) then tails to DecreaseStateMessageCount
+	// (0x48CD50); the helper entry is jmp *[0x12B023C] =
+	// 0x01315340 -- a .securom VM block. Census of the following
+	// block @0x72A6A0-0x72A776 ret $4: a thiscall tagged-word
+	// compare/release (ecx -> ebx this, stack arg ptr -> esi;
+	// dereferences *ebx/*esi, masks *ecx with [0x12B0D44],
+	// branches on the tagged words' bit 0; callees push-ret
+	// 0x42FA40 (tagged release), jmp 0x4778D0 ReleaseMemory and
+	// jmp 0x40E7A1 tail block) -- the ret $4 thiscall shape
+	// does not fit the wrapper's cdecl (thread, 0) + add $8, and
+	// the this derivation is VM-side only. Stub runs the native
 	// DecreaseStateMessageCount tail.
 	static void State_72D500(ScriptThread* t, void*)
 	{
@@ -2067,10 +2218,18 @@ public:
 
 	// Native 0x72D520-0x72D533 (thr jmp tail; method id 0x44A,
 	// thread Proc_72C650): SKIPPED. Wrapper only: calls helper
-	// 0x72A780 (thread, 0) then tails to DecreaseStateMessageCount;
-	// the helper entry is jmp *[0x12B090C] -- a .securom VM thunk
-	// with no plaintext body. Stub runs the native
-	// DecreaseStateMessageCount tail.
+	// 0x72A780 (thread, 0) then tails to DecreaseStateMessageCount
+	// (0x48CD50); the helper entry is jmp *[0x12B090C] =
+	// 0x01317280 -- a .securom VM block. Census of the following
+	// block @0x72A790-0x72A867 (pad to Helper_72A870
+	// @0x72A870): starts mov eax,[ebx+4] with ebx never set in
+	// the block (the wrapper does not set ebx either), then
+	// min([ebx+4], ecx) / [ebx+4] -= that, a SecuROM
+	// self-push/computed-xchg block at 0x72A7CF (mov
+	// ebx,[0x12ADD58]; rol ebx by [0x12C20EE]; xchg ebx,[esp];
+	// addl $0x1D,4(%esp); ret) and jmp tails 0x891E8B /
+	// 0x401BFF -- no decodable (thread, 0) entry state. Stub
+	// runs the native DecreaseStateMessageCount tail.
 	static void State_72D520(ScriptThread* t, void*)
 	{
 		Trace("[master_control] state 0x72D520 stub\n");
@@ -2079,12 +2238,42 @@ public:
 	}
 
 	// Native 0x72EE40-0x72EE60 (thr jmp tail; method id 0x44B,
-	// thread Proc_72C650): SKIPPED (helper large). Wrapper only:
-	// calls helper 0x72E0A0 (thread, {*(uint32_t*)args}) then tails
-	// to DecreaseStateMessageCount; the helper is a large body
-	// (struct ReturnNew/Delete/Clone + property polls, cf. the
-	// 0x72E070..0x72EE10 region census) -- left for a dedicated
-	// census. Stub runs the native DecreaseStateMessageCount tail.
+	// thread Proc_72C650): SKIPPED (struct/string ops beyond
+	// repo support). Wrapper only: calls helper 0x72E0A0
+	// (thread, &{*(uint32_t*)args}) then tails to
+	// DecreaseStateMessageCount (0x48CD50). Helper census:
+	// 0x72E0A0-0x72E34E ret, int3 pad to 0x72E350 (~0x2AE).
+	// s_blockload struct local via Global[95] ReturnNew
+	// @0x72E0C8 / Delete @0x72E344 ({Entity pBlock, string
+	// sTeleportName}); poll property 5 (869E80) on the *args
+	// node (zero -> exit); GetScene TriggerScript(0x49, 0x4E,
+	// {4}) with a saved-callstack bail ([thread+0x3C]); polls
+	// 0xA9F / 0x2AF (86A6A0); then a raw Cache params[0x468]
+	// list(entity) (Global[65]) walk -- [[list+4]+4] buffer
+	// with [type+0x24] Size*idx at @0x72E1A4 / @0x72E204 /
+	// @0x72E267 / @0x72E2B5, _86B4B0(0xFA) x5, HasPropertyId
+	// (86A130) against Cache params[0x140], Folder::GetBlockId
+	// (87E630) on the element (zero -> exit; no ported idiom
+	// in any script file -- every other use sits in a SKIPPED
+	// stub and init_cache.h models it as unresolved = 0).
+	// The element is stored to struct field 0, field 1 is
+	// released via 4014B0 (ReleaseMemory wrapper over
+	// 0x4778D0), then a mid-body jmp *[0x12AEC58] =
+	// 0x012F8110 (.securom VM block) with plaintext
+	// continuation @0x72E2E1 (mov eax,[esp+0x38]; mov
+	// ecx,[0xA3CEB0] tSTRING; add esp,4; add eax,4; push eax
+	// x2; call 0x5145F0 StringType::Clone) -- i.e.
+	// Clone(&field1, &field1) on the just-released,
+	// ReturnNew-nulled string field, StringType::Clone's own
+	// entry being jmp *[0x12AFA4C] = 0x01312880 with a
+	// computed-pointer trampoline to block 0x640B29 (the repo
+	// StringType::Clone body is a placeholder). Finally
+	// PerformOperation(9) pushes the struct into the Cache
+	// params[0x25C] node params[0xA8] list via Global[83]
+	// list(s_blockload) @0x72E336. GetBlockId modelling and
+	// the clone-self sequence semantics are not certain, so
+	// skipped. Stub runs the native DecreaseStateMessageCount
+	// tail.
 	static void State_72EE40(ScriptThread* t, void*)
 	{
 		Trace("[master_control] state 0x72EE40 stub\n");
@@ -2305,10 +2494,13 @@ public:
 		//	native order). Proc_72BCE0 and its clean paired states
 		//	(72C160/72C410/72C5A0/72BD60/72BD70/72BDE0/72BE50/72EDE0)
 		//	are ported above; Proc_72C650 is ported above with
-		//	each of its clean paired states, and the remaining
-		//	Proc_72BCE0-paired states remain stubs (see header
-		//	summary) preserving registration indices and
-		//	dispatch shape.
+		//	each of its clean paired states (including State_72D580
+		//	/ helper 72AA80), and the remaining Proc_72BCE0-paired
+		//	states (72BEC0/72C100/72C250/72C630) and the remaining
+		//	Proc_72C650-paired states (72D5D0/72D560/72D540/
+		//	72D500/72D520/72EE10/72EE40) remain stubs (see header
+		//	summary and their comments) preserving registration
+		//	indices and dispatch shape.
 		inst->AddMethod(0x125, &Proc_72C650, &State_72D7D0);
 		inst->AddMethod(0x13A, &Proc_72BCE0, &State_72C580);
 		inst->AddMethod(0x13C, &Proc_72BCE0, &State_72BEC0);
