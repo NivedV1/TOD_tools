@@ -10,51 +10,13 @@
 
 namespace
 {
-    //  A single probe-contact record, linked from ProbeContactNode::_f10.  Its layout is
-    //  recovered from the native walkers AuxQuadTree::Contacts (@8A0CA0),
-    //  AuxQuadTree::GetRealNode (@8A0F40) and the shared record finder @8A1210.
-    struct ContactRecord
-    {
-        Vector4f            m_ContactPoint;     //  0x00 -- point on m_NodeA
-        Vector4f            m_PeerContactPoint; //  0x10 -- point on m_NodeB
-        Vector4f            m_Normal;           //  0x20 -- normal, stored towards m_NodeA
-        uint32_t            field_30;           //  0x30
-        uint8_t             m_Flags;            //  0x34 -- record is valid when non-zero
-        uint8_t             _pad35[3];          //  0x35
-        ContactRecord*      m_Next;             //  0x38
-        struct CollisionVolumeInfo* m_SurfaceA;  //  0x3c
-        struct CollisionVolumeInfo* m_SurfaceB;  //  0x40
-        Node*               m_NodeA;            //  0x44
-        Node*               m_NodeB;            //  0x48
-    };
-
-    //  The collision volume referenced by a contact record.  Only the fields the native
-    //  accessors touch are described: the packed flags word at +0x24 (@8A0CA0 reads it as
-    //  ((x >> 23) & 0xf) << 4 | ((x >> 10) & 0xf), the same packing as
-    //  CollisionProbe::GetCollisionFlags @8B5A80) and the material table at +0x3c/+0x40
-    //  (@8A2BE0).
-    struct CollisionVolumeInfo
-    {
-        uint8_t             _pad00[0x24];
-        uint32_t            m_TypeMask;         //  0x24
-        uint8_t             _pad28[0x14];
-        const char*         m_MaterialTable;     //  0x3c
-        const void*         m_Materials;         //  0x40
-    };
-
-    static_assert(offsetof(ContactRecord, m_Flags) == 0x34, "contact record layout");
-    static_assert(offsetof(ContactRecord, m_Next) == 0x38, "contact record layout");
-    static_assert(offsetof(ContactRecord, m_SurfaceA) == 0x3c, "contact record layout");
-    static_assert(offsetof(ContactRecord, m_SurfaceB) == 0x40, "contact record layout");
-    static_assert(offsetof(ContactRecord, m_NodeA) == 0x44, "contact record layout");
-    static_assert(offsetof(ContactRecord, m_NodeB) == 0x48, "contact record layout");
+    //  ProbeContactRecord and CollisionVolumeInfo now live in AuxQuadTree.h
+    //  (shared with the contact-record pool below); only the ProbeContactNode
+    //  offsets are asserted here.
     static_assert(offsetof(ProbeContactNode, _f0) == 0x00, "probe contact tree layout");
     static_assert(offsetof(ProbeContactNode, _f8) == 0x08, "probe contact tree layout");
     static_assert(offsetof(ProbeContactNode, _fC) == 0x0c, "probe contact tree layout");
     static_assert(offsetof(ProbeContactNode, _f10) == 0x10, "probe contact tree layout");
-    static_assert(offsetof(CollisionVolumeInfo, m_TypeMask) == 0x24, "contact surface layout");
-    static_assert(offsetof(CollisionVolumeInfo, m_MaterialTable) == 0x3c, "contact surface layout");
-    static_assert(offsetof(CollisionVolumeInfo, m_Materials) == 0x40, "contact surface layout");
 
     //  Native @8A1210 tests the 8-bit contact-type mask against m_ContactFilter.
     uint8_t ContactTypeMask(const CollisionVolumeInfo* surface)
@@ -99,7 +61,7 @@ namespace
     }
 
     //  Record-level family test: is the quad tree of the record's m_NodeA related to us?
-    bool IsRecordRelated(const AuxQuadTree* self, const ContactRecord* record)
+    bool IsRecordRelated(const AuxQuadTree* self, const ProbeContactRecord* record)
     {
         AuxQuadTree* quadTree = FindQuadTreeForNode(record->m_NodeA);
         return quadTree && IsInQuadTreeChain(self, quadTree);
@@ -107,7 +69,7 @@ namespace
 
     //  Shared record finder @8A1210: returns the index-th record (of this contact tree)
     //  whose type mask passes m_ContactFilter.
-    const ContactRecord* FindContactRecord(const AuxQuadTree* self, const int index)
+    const ProbeContactRecord* FindProbeContactRecord(const AuxQuadTree* self, const int index)
     {
         const ProbeContactNode* tree = (const ProbeContactNode*)self->m_ContactNode;
         const uint8_t filter = (uint8_t)self->m_ContactFilter;
@@ -115,7 +77,7 @@ namespace
 
         while (tree)
         {
-            for (const ContactRecord* record = (const ContactRecord*)tree->_f10; record; record = record->m_Next)
+            for (const ProbeContactRecord* record = (const ProbeContactRecord*)tree->_f10; record; record = record->m_Next)
             {
                 if (!record->m_Flags)
                     continue;
@@ -595,7 +557,7 @@ const int AuxQuadTree::GetContactMaterialID(const int a1) const
     //  surface material table.  The collision-volume lookup (@8B11E0) and the
     //  material table accessor (@8AFBF0) are not ported, so only the record
     //  validation is performed and the native "no material" value (-1) returned.
-    const ContactRecord* record = FindContactRecord(this, a1);
+    const ProbeContactRecord* record = FindProbeContactRecord(this, a1);
     if (!record)
         return -1;
 
@@ -615,7 +577,7 @@ const int AuxQuadTree::GetContactSurfacePropFields(const int a1) const
     //  @8A2AF0.  Same record/side selection as GetContactMaterialID; the native
     //  returns ModelAsset::DefaultSurfacePropFields (@A11090) when the surface
     //  lookup fails.  The lookup itself needs the unported @8B11E0/@8AFBF0 pair.
-    const ContactRecord* record = FindContactRecord(this, a1);
+    const ProbeContactRecord* record = FindProbeContactRecord(this, a1);
     if (!record)
         return ModelAsset::DefaultSurfacePropFields;
 
@@ -635,7 +597,7 @@ const int AuxQuadTree::GetContactFlags(const int index) const
     //  Native @8A2A80 is a SecuROM thunk.  Its result is used as a bit mask
     //  (Node::HasContactFlags does `(mask & GetContactFlags(index)) != 0`), which is
     //  exactly the 8-bit type mask the walkers derive from the surface at +0x24.
-    const ContactRecord* record = FindContactRecord(this, index);
+    const ProbeContactRecord* record = FindProbeContactRecord(this, index);
     if (!record)
         return 0;
 
@@ -659,7 +621,7 @@ Node* AuxQuadTree::GetRealNode(const int index) const
 
     while (tree)
     {
-        for (const ContactRecord* record = (const ContactRecord*)tree->_f10; record; record = record->m_Next)
+        for (const ProbeContactRecord* record = (const ProbeContactRecord*)tree->_f10; record; record = record->m_Next)
         {
             if (!record->m_Flags)
                 continue;
@@ -696,7 +658,7 @@ Vector4f* AuxQuadTree::GetPeerContactPoint(const int index) const
     //  Native @8A2A10 is a SecuROM thunk.  By symmetry with GetContactPoint and the
     //  record layout (0x00 is the point on m_NodeA, 0x10 the point on m_NodeB), the
     //  peer point is the second one.
-    const ContactRecord* record = FindContactRecord(this, index);
+    const ProbeContactRecord* record = FindProbeContactRecord(this, index);
     if (!record)
         return nullptr;
 
@@ -706,7 +668,7 @@ Vector4f* AuxQuadTree::GetPeerContactPoint(const int index) const
 Vector4f* AuxQuadTree::GetContactPoint(const int index) const
 {
     //  Native @8A29C0 is a SecuROM thunk; see GetPeerContactPoint.
-    const ContactRecord* record = FindContactRecord(this, index);
+    const ProbeContactRecord* record = FindProbeContactRecord(this, index);
     if (!record)
         return nullptr;
 
@@ -717,7 +679,7 @@ Vector4f* AuxQuadTree::GetContactNormal(Vector4f& outNormal, const int index) co
 {
     //  @8A2840.  Native negates the stored normal's xyz, normalizes them (unless the
     //  squared length is zero) and keeps the stored w component.
-    const ContactRecord* record = FindContactRecord(this, index);
+    const ProbeContactRecord* record = FindProbeContactRecord(this, index);
     if (!record)
         return nullptr;
 
@@ -751,7 +713,7 @@ int AuxQuadTree::Contacts() const
 
     while (tree)
     {
-        for (const ContactRecord* record = (const ContactRecord*)tree->_f10; record; record = record->m_Next)
+        for (const ProbeContactRecord* record = (const ProbeContactRecord*)tree->_f10; record; record = record->m_Next)
         {
             if (!record->m_Flags)
                 continue;
@@ -816,4 +778,157 @@ AuxQuadTree* AuxQuadTree::GetForNode(Node* node)
     }
 
     return nullptr;
+}
+
+ProbeContactRecord* AuxQuadTree::ContactRecordFreeList;
+ProbeContactNode* AuxQuadTree::DeadContactNodeList;
+
+ProbeContactRecord* AuxQuadTree::PopContactRecord()
+{
+    //  @8C5F00: pop the @A3DF9C free-list head and clear its link.  The native
+    //  code dereferences the head unchecked (the pool is seeded before any
+    //  resolve runs), so an empty pool is a hard fault there, not a null here.
+    ProbeContactRecord* record = ContactRecordFreeList;
+    ContactRecordFreeList = record->m_Next;
+    record->m_Next = nullptr;
+    return record;
+}
+
+void AuxQuadTree::PushContactRecord(ProbeContactRecord* record)
+{
+    //  @8C5F20: push one record onto the @A3DF9C free list.
+    record->m_Next = ContactRecordFreeList;
+    ContactRecordFreeList = record;
+}
+
+void AuxQuadTree::SpliceContactRecords(ProbeContactRecord* list)
+{
+    //  @8C5F40: splice a whole +0x38-linked list onto the @A3DF9C free list,
+    //  one record at a time (the list is reversed in the process).
+    while (list)
+    {
+        ProbeContactRecord* next = list->m_Next;
+        list->m_Next = ContactRecordFreeList;
+        ContactRecordFreeList = list;
+        list = next;
+    }
+}
+
+int AuxQuadTree::CountFreeContactRecords()
+{
+    //  @8C5520: count the @A3DF9C free-list records.
+    int count = 0;
+    for (const ProbeContactRecord* record = ContactRecordFreeList; record; record = record->m_Next)
+        ++count;
+    return count;
+}
+
+void AuxQuadTree::ReleaseContactRecords()
+{
+    //  @8C5F70 (this = the AuxQuadTree, arrived as the first argument): walk
+    //  the probe-contact tree at m_ContactNode (+0x34) exactly like the
+    //  record finders (descend to _f8 when the tree node's owner is this
+    //  tree, else _fC), splice every node's _f10 record list onto the
+    //  @A3DF9C free list and clear _f10/_f14.
+    ProbeContactNode* tree = (ProbeContactNode*)m_ContactNode;
+    while (tree)
+    {
+        const bool ownerIsSelf = ((const AuxQuadTree*)tree->_f0) == this;
+        if (tree->_f10)
+            SpliceContactRecords((ProbeContactRecord*)tree->_f10);
+        tree->_f10 = nullptr;
+        tree->_f14 = 0;
+        tree = ownerIsSelf ? tree->_f8 : tree->_fC;
+    }
+}
+
+void AuxQuadTree::ReleaseContactNode(ProbeContactNode* node)
+{
+    //  @8C6000: release one ProbeContactNode's records exactly like
+    //  ReleaseContactRecords, then recycle the shell itself onto the
+    //  @A3DF98 dead-node list (linked through _f8/+0x08).
+    if (node->_f10)
+        SpliceContactRecords((ProbeContactRecord*)node->_f10);
+    node->_f10 = nullptr;
+    PushDeadContactNode(node);
+}
+
+ProbeContactNode* AuxQuadTree::PopDeadContactNode()
+{
+    //  @8C54C0: pop the @A3DF98 dead-node head, clear its _f8 link and _fC.
+    ProbeContactNode* node = DeadContactNodeList;
+    DeadContactNodeList = node->_f8;
+    node->_f8 = nullptr;
+    node->_fC = nullptr;
+    return node;
+}
+
+void AuxQuadTree::PushDeadContactNode(ProbeContactNode* node)
+{
+    //  @8C54E0: push one shell onto the @A3DF98 dead-node list.
+    node->_f8 = DeadContactNodeList;
+    DeadContactNodeList = node;
+}
+
+int AuxQuadTree::CountDeadContactNodes()
+{
+    //  @8C5500: count the @A3DF98 dead shells.
+    int count = 0;
+    for (const ProbeContactNode* node = DeadContactNodeList; node; node = node->_f8)
+        ++count;
+    return count;
+}
+
+bool AuxQuadTree::IsUnrelatedCandidate(AuxQuadTree* selfTree, AuxQuadTree* candidateTree, Node* const* nodes, const int count)
+{
+    //  @8C5E70: is candidateTree unrelated to selfTree for collision
+    //  purposes?  (Resolve bodies @8C73C0/@8C7C30 call this per candidate;
+    //  the second argument is the candidate tree, the first is our tree.)
+    //   - identical trees are related;
+    //   - a candidate whose UserType bit 27 (0x8000000, the >= 30-radius LOD
+    //     class) is set is always related;
+    //   - the candidate owner must not be disabled (flags bit 0 or bit 16),
+    //     must not be cutscene-disabled, and must not have CollisionDisabled
+    //     (bit 6) set;
+    //   - walking the candidate owner's parent chain, no ancestor may be
+    //     selfTree's owner or appear in nodes[0..count); a zero count skips
+    //     the ancestor walk entirely (native returns true at once).
+    //  The @A3D891 cutscene-active byte is not declared in this port (see
+    //  Navigator.cpp), so only the @A3D892 (Script::CutsceneDisableAware)
+    //  half of the native cutscene gate is reproduced.
+    if (selfTree == candidateTree)
+        return false;
+
+    if (candidateTree->m_UserType & 0x8000000)
+        return false;
+
+    Node* const owner = candidateTree->m_Owner;
+    const unsigned int flags = owner->m_Flags.m_Flags;
+
+    if (((flags >> 0x10) | flags) & 1)
+        return false;
+
+    if ((flags & (1u << 0x1c)) && Script::CutsceneDisableAware)
+        return false;
+
+    if (flags & 0x40)
+        return false;
+
+    if (count <= 0)
+        return true;
+
+    Node* const selfOwner = selfTree->m_Owner;
+    for (Node* node = owner; node; node = node->m_Parent)
+    {
+        if (node == selfOwner)
+            return false;
+
+        for (int i = 0; i < count; ++i)
+        {
+            if (nodes[i] == node)
+                return false;
+        }
+    }
+
+    return true;
 }
