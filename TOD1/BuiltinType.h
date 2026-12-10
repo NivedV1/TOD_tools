@@ -140,7 +140,7 @@ public:
     void GetConfigTruth(int*); // @485310
     void GetSessionVariableString(int*); // @4857F0
     void SetSessionVariableString(int*); // @485390
-    void GetSessionVariableTruth(char*); // @485350
+    void GetSessionVariableTruth(int*); // @485350
     void SetSessionVariableTruth(int*); // @4853B0
     void SetCurrentCountryCode(char*); // @487E10
     void GetCurrentCountryCode(char*); // @4882F0

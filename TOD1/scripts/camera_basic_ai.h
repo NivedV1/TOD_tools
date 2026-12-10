@@ -82,9 +82,27 @@ public:
 
 	//  Purpose: read the Node* stored at a node's parameters
 	//  byteOffset (null-guarded; native dereferences directly).
+	//  Purpose: true when the pointer is a node currently in the
+	//  asset manager's node lists. Guards Node-valued slot reads:
+	//  template nodes hit by init_cache's start walk still carry
+	//  serialized ids/small ints in Node slots (observed 0x60,
+	//  0x102195) where native holds resolved pointers;
+	//  master_mission_ctrl IsRegisteredNode precedent.
+	static bool IsRegisteredNode(Node* node)
+	{
+		if (!node || !g_AssetManager)
+			return false;
+		for (int b = 0; b < 6; ++b)
+			for (Entity* e : g_AssetManager->m_NodesList[b])
+				if ((Node*)e == node)
+					return true;
+		return false;
+	}
+
 	static Node* ParamNode(Node* node, int byteOffset)
 	{
-		return (Node*)(uintptr_t)ParamWord(node, byteOffset);
+		Node* result = (Node*)(uintptr_t)ParamWord(node, byteOffset);
+		return IsRegisteredNode(result) ? result : nullptr;
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
@@ -93,7 +111,7 @@ public:
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
-		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+		if (IsRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
 	}
 
@@ -102,9 +120,10 @@ public:
 	static Node* PollPropNode_86A6A0(Node* node, int propertyId)
 	{
 		uint32_t word = 0;
-		if (node)
+		if (IsRegisteredNode(node))
 			node->GetScriptEntityPropertyValue(propertyId, (uint8_t*)&word);
-		return (Node*)(uintptr_t)word;
+		Node* result = (Node*)(uintptr_t)word;
+		return IsRegisteredNode(result) ? result : nullptr;
 	}
 
 	//  Purpose: direct script send (@0x869E60 thunk): forwards to
@@ -112,7 +131,7 @@ public:
 	//  null guards are port-side (camera_system SendScript).
 	static void SendScript(Node* node, int scriptId, void* args)
 	{
-		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+		if (IsRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
 	}
 

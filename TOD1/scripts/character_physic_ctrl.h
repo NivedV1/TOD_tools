@@ -10,6 +10,24 @@ public:
 			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
 	}
 
+	//  Purpose: true when the pointer is a node currently in the
+	//  asset manager's node lists. Guards raw param-slot targets:
+	//  template nodes (e.g. EnemyResources/AICharacter1/PhysicCtrl
+	//  hit by init_cache's start walk) still carry serialized ids
+	//  in Node-valued slots (observed 0x102195) where native holds
+	//  an already-resolved pointer; master_mission_ctrl
+	//  IsRegisteredNode precedent.
+	static bool IsRegisteredNode(Node* node)
+	{
+		if (!node || !g_AssetManager)
+			return false;
+		for (int b = 0; b < 6; ++b)
+			for (Entity* e : g_AssetManager->m_NodesList[b])
+				if ((Node*)e == node)
+					return true;
+		return false;
+	}
+
 	//  Purpose: read a Node* stored at a node's parameters
 	//  byteOffset (null-guarded; native dereferences directly).
 	static Node* ParamNode(Node* node, int byteOffset)
@@ -211,6 +229,8 @@ public:
 
 		Node* parent = node->m_Parent;
 		Node* physNode = ParamNode(parent, 0x78);
+		if (!IsRegisteredNode(physNode))
+			physNode = nullptr; //  unresolved serialized id (template)
 		node->_86B4B0(0x3B);
 		parameters[0x1F0 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)physNode;
 		if (physNode)

@@ -9,6 +9,23 @@ public:
 	//  callstack, 1 returns. No AdjustStackSize on state 0 and no
 	//  stack-size decrement on the pop paths (Lever_Root
 	//  Handler_728D10 shape).
+	//  Purpose: true when the pointer is a node currently in the
+	//  asset manager's node lists. Guards Node-valued slot reads:
+	//  template nodes hit by init_cache's start walk still carry
+	//  serialized ids/small ints in Node slots (observed 0x10)
+	//  where native holds resolved pointers; master_mission_ctrl
+	//  IsRegisteredNode precedent.
+	static bool IsRegisteredNode(Node* node)
+	{
+		if (!node || !g_AssetManager)
+			return false;
+		for (int b = 0; b < 6; ++b)
+			for (Entity* e : g_AssetManager->m_NodesList[b])
+				if ((Node*)e == node)
+					return true;
+		return false;
+	}
+
 	static void ParkHandler(ScriptThread* thread)
 	{
 		switch (thread->GetCurrentStackElement()->m_Current)
@@ -228,7 +245,8 @@ public:
 		};
 		auto targetNode = [&]() -> Node*
 		{
-			return (Node*)(uintptr_t)parameters[0x34 / sizeof(uint32_t)];
+			Node* target = (Node*)(uintptr_t)parameters[0x34 / sizeof(uint32_t)];
+			return IsRegisteredNode(target) ? target : nullptr;
 		};
 		auto f2w = [](float f) -> int { return *(int*)&f; };
 		auto w2f = [](int w) -> float { return *(float*)&w; };

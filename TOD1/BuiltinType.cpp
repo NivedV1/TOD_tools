@@ -508,9 +508,18 @@ void BuiltinType::SetSessionVariableString(int* arg)
     g_KapowEngine->m_SessionVariables->SetParamValue((const char*)arg[0], (const char*)arg[1]);
 }
 
-void BuiltinType::GetSessionVariableTruth(char* arg)
+//  Purpose: "get_session_variable_truth(string):truth" builtin
+//  (@485350): args are {out, name}; named session variable's truth
+//  value into out, or 0 when unset. Native dereferences the session
+//  store unchecked; the null guards are port-side (the store is
+//  allocated by KapowEngineClass::Init).
+void BuiltinType::GetSessionVariableTruth(int* arg)
 {
-    *arg = g_KapowEngine->m_SessionVariables->IsVariableSet((const char*)arg[1]) ? g_KapowEngine->m_SessionVariables->GetParamValueBool((const char*)arg[1]) : *arg = false;
+    ConfigVariables* session = g_KapowEngine ? g_KapowEngine->m_SessionVariables : nullptr;
+    const char* name = arg ? (const char*)(uintptr_t)arg[1] : nullptr;
+    *arg = (session && name && session->IsVariableSet(name))
+               ? session->GetParamValueBool(name)
+               : 0;
 }
 
 void BuiltinType::SetSessionVariableTruth(int* arg)

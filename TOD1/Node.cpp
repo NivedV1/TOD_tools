@@ -2711,6 +2711,14 @@ void Node::TriggerGlobalScript(int scriptId, void* args)
     //  @48A7E0 handles it, return; otherwise resolve the ScriptInfo from the base
     //  or own ScriptsList and invoke it on this+_f4 (or the vtable path via
     //  VirtualFunctionOffset).
+    //  Port-side invalid-target guard: script sends whose target
+    //  Node slot still holds a serialized id/small int (template
+    //  nodes in the start walk; observed 0x10/0x60/0x90/0x102195)
+    //  crash on the m_ScriptEntity deref below. Real node objects
+    //  live in the process heap far above 16MB and 4-aligned;
+    //  native holds resolved pointers in these slots.
+    if ((uintptr_t)this < 0x1000000 || ((uintptr_t)this & 3) != 0 || !m_ScriptEntity)
+        return;
     if (!m_ScriptEntity->Script || !m_ScriptEntity->Script->_48A7E0(this, scriptId, args))
     {
         EntityType::ScriptInfo* scriptinfo = m_ScriptEntity->IsBaseEntity ? m_ScriptEntity->Parent->ScriptsList[scriptId] : m_ScriptEntity->ScriptsList[scriptId];
