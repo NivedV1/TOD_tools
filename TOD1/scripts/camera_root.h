@@ -155,8 +155,11 @@ public:
 	//  ("MoveCtrl", "AICtrl", "GfxCtrl", "CameraSoundEmitter"), each
 	//  followed by _86B4B0(id) and storing the found node into
 	//  params+0xC/+0x14/+0x10/+0x18, gated on thread+0x3C between steps;
-	//  finally SetCurrentCamera (args[0] = last found node, args[1] =
-	//  current node), SetFov(64.0f), SetNearClip(0.125f) - the two float
+	//  finally SetCurrentCamera (native direct call: this = current
+	//  node, arg = &buffer with buffer[1] = current node stored by the
+	//  caller and the callee writing this into buffer[0]; the scene
+	//  game camera becomes the current node), SetFov(64.0f),
+	//  SetNearClip(0.125f) - the two float
 	//  immediates 0x42800000/0x3E000000 pushed at @4B8AFE/@4B8B0A - and
 	//  DecreaseStateMessageCount @48CD50 (regular call, not tail-jump).
 	static void State_4B8A10(ScriptThread* thread, void*)
@@ -196,7 +199,7 @@ public:
 
 					if (!thread->HasCallStackRef())
 					{
-						int camArgs[2] = { found[0], (int)node };
+						int camArgs[2] = { (int)node, found[0] };
 						node->SetCurrentCamera((Camera**)camArgs);
 
 						if (!thread->HasCallStackRef())
