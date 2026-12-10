@@ -1462,6 +1462,27 @@ public:
 	// bytes; cmp state,0x21 jump table @0x78E824; _86B4B0 x47,
 	// gates x30, sends x14, property get x26, TriggerGlobalScript
 	// x14, helpers 0x78BF60 / 0x62E140). Stub pops its own frame.
+	// Census (objdump, partial): 33 states (0..0x20); callee
+	// counts _86B4B0 x47, 0x48E8F0 x30, 0x869E80 x26,
+	// 0x86A340 x14, 0x869E60 x14, 0x5145F0 x7, 0x4014B0 x6
+	// (ReleaseMemory wrapper), 0x62E140/0x4778D0 x2, 0x78BF60,
+	// 0x48F2E0, 0x48E6A0, 0x48E470, 0x488290 x1 each. Decoded
+	// early states: 0 AdjustStackSize(4), marker 0x26,
+	// params[0xA4]=0, send -32 to Cache254 params[0x3C]; 1
+	// Helper_78BF60(thread, &params[0x38]) when >= 0, then marker
+	// 0xC / params[0x3C]=old 0x38, marker 0xB / params[0x38] =
+	// params[0x5C], marker 4, poll 0x1B on list290[params[0x5C]]
+	// entity: ==1 -> marker 0x1B, params[0x78]=1, send -11 to
+	// Cache params[0x2B0]; !=1 -> params[0x78]=0. Then marker 4
+	// and s_mission_data[Mission_Entity] checks: word8==1 ->
+	// send -4 {0xD, node} to Cache254 params[0x1C]; word8==2 ->
+	// send -4 {0xC, node}; then marker 4, stack[0] =
+	// list290[params[0x5C]][0x10], marker 0x21, params[0x90]=1,
+	// params[0x64] != 0 -> 0x78E22F, params[0x3C]==0x46 ->
+	// 0x78E0D1, ==-1 -> 0x78DE86; else marker 4 and a per-entry
+	// entity 0xA poll with Cache params[0x460] push and
+	// TriggerGlobalScript(0x273, {entity}) @0x78D903. Remaining
+	// states 2..0x20 still needed for a full port.
 	static void Proc_78D3F0(ScriptThread* t)
 	{
 		Trace("[master_mission_ctrl] thread 0x78D3F0 stub\n");
