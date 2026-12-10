@@ -1,10 +1,489 @@
 class camera_system : public Scriptbaked
 {
 public:
+	//  Script-local helper @0x4C99A0 (cdecl (thread, vec4); called by
+	//  State_4CE000): _86B4B0(3), params+0x30..0x3C = vec[0..3]; local copy
+	//  -> SetOrient (@88DB20); GetWorldOrient (@88CAE0) overwrites the
+	//  local; _86B4B0(0x1F) (disasm-verified: all four params+0x10C..0x118
+	//  words come from the GetWorldOrient output).
+	static void Helper_4C99A0(ScriptThread*, const int* vec4)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+
+		node->_86B4B0(3);
+		for (int i = 0; i < 4; ++i)
+			parameters[(0x30 + i * 4) / sizeof(uint32_t)] = (uint32_t)vec4[i];
+
+		int local[4] = {vec4[0], vec4[1], vec4[2], vec4[3]};
+		node->SetOrient(*reinterpret_cast<Orientation*>(local));
+
+		int quat[4] = {0, 0, 0, 0};
+		node->GetWorldOrient(quat);
+
+		node->_86B4B0(0x1F);
+		for (int i = 0; i < 4; ++i)
+			parameters[(0x10C + i * 4) / sizeof(uint32_t)] = (uint32_t)quat[i];
+	}
+
+	//  Park thread handler @0x4CD2E0 (field_60; thread handler for method
+	//  0x13A; REA observed FUN_004cd2e0): AdjustStackSize(3) on state 0,
+	//  states 1/2 pop via @48E8F0(2), stack size decremented by 3 on the
+	//  pop paths, park epilogue.
+	static void Handler_4CD2E0(ScriptThread* thread)
+	{
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(3);
+			break;
+
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+
+		default:
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+			return;
+		}
+
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Main thread handler @0x4CD360 (20 methods; REA + objdump):
+	//  state 0 AdjustStackSize(5), snapshots world orientation into
+	//  params+0x10C..0x118 (_86B4B0(0x1F), GetWorldOrient @88CAE0) and
+	//  world position into params+0x12C..0x134 (_86B4B0(0x21),
+	//  GetWorldPos @88CA80), gated pop(1)/pop(2) into the state=3
+	//  frame-wait epilogue. States 3/4 (gate pop(4)): chases position
+	//  params+0x58..0x60 toward target params+0x64..0x6C at
+	//  Scene::TimePassed (@A3DCC4) * 5.0 ([0x9BBEC8])/frame -- normalized
+	//  step while step <= distance (slots 1..3 delta, slot 4 length),
+	//  snap otherwise; slot 0 zeroed, _86B4B0(6) journaled. Default:
+	//  stack size -= 5 + pop.
+	static void Handler_4CD360(ScriptThread* thread)
+	{
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* parameters = node->m_Parameters;
+		auto slotF = [&](int index) -> float&
+		{
+			return *reinterpret_cast<float*>(&thread->CurrentLocalSlot(index));
+		};
+		auto paramF = [&](int byteOffset) -> float&
+		{
+			return *reinterpret_cast<float*>(&parameters[byteOffset / sizeof(uint32_t)]);
+		};
+
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+		{
+			thread->AdjustStackSize(5);
+			int quat[4] = {0, 0, 0, 0};
+			node->GetWorldOrient(quat);
+			node->_86B4B0(0x1F);
+			for (int i = 0; i < 4; ++i)
+				parameters[(0x10C + i * 4) / sizeof(uint32_t)] = (uint32_t)quat[i];
+			goto GATE1;
+		}
+
+		case 1:
+			goto GATE1;
+
+		case 2:
+			goto GATE2;
+
+		case 3:
+		case 4:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(4);
+				if (result == -1)
+					goto POP_EXIT;
+				if (result == 1)
+					return;
+			}
+			break;
+
+		default:
+			goto POP_EXIT;
+		}
+
+		{
+			slotF(0) = 0.0f;
+			const float cur0 = paramF(0x58), cur1 = paramF(0x5C), cur2 = paramF(0x60);
+			const float tgt0 = paramF(0x64), tgt1 = paramF(0x68), tgt2 = paramF(0x6C);
+			if (cur0 != tgt0 || cur1 != tgt1 || cur2 != tgt2)
+			{
+				slotF(1) = tgt0 - cur0;
+				slotF(2) = tgt1 - cur1;
+				slotF(3) = tgt2 - cur2;
+				const float length = sqrtf(slotF(1) * slotF(1) + slotF(2) * slotF(2) + slotF(3) * slotF(3));
+				slotF(4) = length;
+				const float step = Scene::TimePassed * 5.0f;
+				if (step <= length)
+				{
+					const float inv = 1.0f / length;
+					slotF(1) *= inv;
+					slotF(2) *= inv;
+					slotF(3) *= inv;
+					node->_86B4B0(6);
+					paramF(0x58) = cur0 + slotF(1) * step;
+					paramF(0x5C) = cur1 + slotF(2) * step;
+					paramF(0x60) = cur2 + slotF(3) * step;
+				}
+				else
+				{
+					node->_86B4B0(6);
+					paramF(0x58) = tgt0;
+					paramF(0x5C) = tgt1;
+					paramF(0x60) = tgt2;
+				}
+			}
+		}
+		goto EPILOGUE;
+
+	GATE1:
+		if (thread->HasCallStackRef())
+		{
+			const int result = thread->PopFromStackAndSetCurrent(1);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+		{
+			Vector4f wp;
+			node->GetWorldPos(wp);
+			node->_86B4B0(0x21);
+			const float* wf = (const float*)&wp;
+			parameters[0x12C / sizeof(uint32_t)] = *(uint32_t*)&wf[0];
+			parameters[0x130 / sizeof(uint32_t)] = *(uint32_t*)&wf[1];
+			parameters[0x134 / sizeof(uint32_t)] = *(uint32_t*)&wf[2];
+		}
+
+	GATE2:
+		if (thread->HasCallStackRef())
+		{
+			const int result = thread->PopFromStackAndSetCurrent(2);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+
+	EPILOGUE:
+		thread->GetCurrentStackElement()->m_Current = 3;
+		thread->SetFrameWait(thread->IsSceneTimeSynced()
+			? Scene::TotalFrames + 1
+			: Scene::NewFrameNumber + 1);
+		return;
+
+	POP_EXIT:
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->PopFromCallstack();
+	}
+
+	//  Dispatcher local @0x4CE240 (null local; REA + objdump): state 0
+	//  sets state=1 and PushToCallStack(@48E700) @4CD360 with dummy
+	//  [0xA3BC80] (GlobalScriptsArray[311]); states 1/2 gate pop(2),
+	//  3/4 gate pop(4), default pops; epilogue state=3 +
+	//  SetSleepTime(-1.0f, false) @48F2E0 (imm 0xBF800000).
+	static void Local_4CE240(ScriptThread* thread)
+	{
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->GetCurrentStackElement()->m_Current = 1;
+			thread->PushToCallStack(&Handler_4CD360, 0,
+			                        thread->GetCurrentStackElement()->m_NodePtr,
+			                        (void*)GlobalScriptsArray[311]);
+			return;
+
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+
+		case 3:
+		case 4:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(4);
+				if (result == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+
+		default:
+			thread->PopFromCallstack();
+			return;
+		}
+
+		thread->GetCurrentStackElement()->m_Current = 3;
+		thread->SetSleepTime(-1.0f, false);
+	}
+
+	//  Shared A-template (objdump): args = {value, timestamp} vs
+	//  params+0xCC (signed): greater -> _86B4B0(0x13) + params+0xCC =
+	//  timestamp, then the equal-path body; equal -> body only; less ->
+	//  nothing. Body: optional scalar store params[scalarByteOffset] =
+	//  args[0] (else params[vecByteOffset] = args[0]), then an identity
+	//  vec3 read-back at vecByteOffset journaled by _86B4B0(vecJournalId)
+	//  between read and store (rewind journaling, values unchanged).
+	//  Ends with DecreaseStateMessageCount.
+	static void ApplyTimestampVecA(ScriptThread* thread, const int* args,
+	                               int vecByteOffset, int scalarByteOffset, int vecJournalId)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		const int timestamp = (int)parameters[0xCC / sizeof(uint32_t)];
+
+		if (args[1] > timestamp)
+		{
+			node->_86B4B0(0x13);
+			parameters[0xCC / sizeof(uint32_t)] = (uint32_t)args[1];
+		}
+		if (args[1] >= timestamp)
+		{
+			if (scalarByteOffset >= 0)
+				parameters[scalarByteOffset / sizeof(uint32_t)] = (uint32_t)args[0];
+			else
+				parameters[vecByteOffset / sizeof(uint32_t)] = (uint32_t)args[0];
+
+			uint32_t v[3] = {parameters[vecByteOffset / sizeof(uint32_t)],
+			                 parameters[(vecByteOffset + 4) / sizeof(uint32_t)],
+			                 parameters[(vecByteOffset + 8) / sizeof(uint32_t)]};
+			node->_86B4B0(vecJournalId);
+			parameters[vecByteOffset / sizeof(uint32_t)] = v[0];
+			parameters[(vecByteOffset + 4) / sizeof(uint32_t)] = v[1];
+			parameters[(vecByteOffset + 8) / sizeof(uint32_t)] = v[2];
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Shared B-template (objdump): args = {vec[0..words-1], timestamp}
+	//  vs params[tsByteOffset] (signed): greater -> _86B4B0(tsJournalId)
+	//  + store timestamp, then vec store; equal -> vec store only; less
+	//  -> nothing. Vec store is journaled by _86B4B0(vecJournalId) first.
+	//  Ends with DecreaseStateMessageCount.
+	static void ApplyTimestampVecB(ScriptThread* thread, const int* args,
+	                               int vecByteOffset, int vecWords, int vecJournalId,
+	                               int tsByteOffset, int tsJournalId)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		const int timestamp = (int)parameters[tsByteOffset / sizeof(uint32_t)];
+
+		if (args[vecWords] < timestamp)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		if (args[vecWords] > timestamp)
+		{
+			node->_86B4B0(tsJournalId);
+			parameters[tsByteOffset / sizeof(uint32_t)] = (uint32_t)args[vecWords];
+		}
+		node->_86B4B0(vecJournalId);
+		for (int i = 0; i < vecWords; ++i)
+			parameters[(vecByteOffset + i * 4) / sizeof(uint32_t)] = (uint32_t)args[i];
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Paired state for method 0x5B8 (@0x4CD970, objdump): A-template,
+	//  vec at params+0x7C (word0 = args[0]), journal _86B4B0(9).
+	static void State_4CD970(ScriptThread* thread, void* args)
+	{
+		ApplyTimestampVecA(thread, (const int*)args, 0x7C, -1, 9);
+	}
+
+	//  Paired state for method 0x627 (@0x4CDA20, objdump): A-template,
+	//  scalar params+0x80 = args[0], identity vec at params+0x7C.
+	static void State_4CDA20(ScriptThread* thread, void* args)
+	{
+		ApplyTimestampVecA(thread, (const int*)args, 0x7C, 0x80, 9);
+	}
+
+	//  Paired state for method 0x1BD (@0x4CDAE0, objdump): A-template,
+	//  scalar params+0x84 = args[0], identity vec at params+0x7C.
+	static void State_4CDAE0(ScriptThread* thread, void* args)
+	{
+		ApplyTimestampVecA(thread, (const int*)args, 0x7C, 0x84, 9);
+	}
+
+	//  Paired state for method 0x1BE (@0x4CDC40, objdump): A-template,
+	//  scalar params+0x54 = args[0], identity vec at params+0x4C,
+	//  journal _86B4B0(5).
+	static void State_4CDC40(ScriptThread* thread, void* args)
+	{
+		ApplyTimestampVecA(thread, (const int*)args, 0x4C, 0x54, 5);
+	}
+
+	//  Paired state for method 0x1BF (@0x4CDBA0, objdump): _86B4B0(5),
+	//  then vec3 at params+0x4C = vec3 at params+0x40.
+	static void State_4CDBA0(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		node->_86B4B0(5);
+		for (int i = 0; i < 3; ++i)
+			parameters[(0x4C + i * 4) / sizeof(uint32_t)] =
+				parameters[(0x40 + i * 4) / sizeof(uint32_t)];
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Paired state for method 0x1BA (@0x4CDBE0, objdump): B-template,
+	//  vec3 at params+0x64, journal _86B4B0(7).
+	static void State_4CDBE0(ScriptThread* thread, void* args)
+	{
+		ApplyTimestampVecB(thread, (const int*)args, 0x64, 3, 7, 0xCC, 0x13);
+	}
+
+	//  Paired state for method 0x617 (@0x4CDCF0, objdump): B-template,
+	//  vec3 at params+0x7C, journal _86B4B0(9).
+	static void State_4CDCF0(ScriptThread* thread, void* args)
+	{
+		ApplyTimestampVecB(thread, (const int*)args, 0x7C, 3, 9, 0xCC, 0x13);
+	}
+
+	//  Paired state for method 0x643 (@0x4CDD50, objdump): B-template,
+	//  vec3 at params+0xA4, journal _86B4B0(13).
+	static void State_4CDD50(ScriptThread* thread, void* args)
+	{
+		ApplyTimestampVecB(thread, (const int*)args, 0xA4, 3, 13, 0xCC, 0x13);
+	}
+
+	//  Paired state for method 0x1BC (@0x4CDE40, objdump): B-template,
+	//  vec3 at params+0xB4, journal _86B4B0(15).
+	static void State_4CDE40(ScriptThread* thread, void* args)
+	{
+		ApplyTimestampVecB(thread, (const int*)args, 0xB4, 3, 15, 0xCC, 0x13);
+	}
+
+	//  Paired state for method 0x1C1 (@0x4CDDB0, objdump): B-template
+	//  with vec4 at params+0x20, timestamp params+0xC8 (args[4]),
+	//  journals _86B4B0(2) (vec) / _86B4B0(0x12) (timestamp).
+	static void State_4CDDB0(ScriptThread* thread, void* args)
+	{
+		ApplyTimestampVecB(thread, (const int*)args, 0x20, 4, 2, 0xC8, 0x12);
+	}
+
+	//  Paired state for method 0x1C0 (@0x4CDEA0, objdump): scalar
+	//  B-template: args = {value, timestamp} vs params+0xC8 (signed):
+	//  greater -> _86B4B0(0x12) + params+0xC8 = timestamp; then (greater
+	//  or equal) _86B4B0(0x0E) + params+0xB0 = args[0].
+	static void State_4CDEA0(ScriptThread* thread, void* args)
+	{
+		const int* data = (const int*)args;
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		const int timestamp = (int)parameters[0xC8 / sizeof(uint32_t)];
+
+		if (data[1] > timestamp)
+		{
+			node->_86B4B0(0x12);
+			parameters[0xC8 / sizeof(uint32_t)] = (uint32_t)data[1];
+		}
+		if (data[1] >= timestamp)
+		{
+			node->_86B4B0(0x0E);
+			parameters[0xB0 / sizeof(uint32_t)] = (uint32_t)data[0];
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Paired state for method 0x68A (@0x4CDF10, objdump): _86B4B0(0x13),
+	//  params+0xCC = 0xFFFFFFFF (timestamp invalidation).
+	static void State_4CDF10(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		node->_86B4B0(0x13);
+		node->m_Parameters[0xCC / sizeof(uint32_t)] = 0xFFFFFFFF;
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Paired state for method 0x5B4 (@0x4CDF40, objdump): _86B4B0(0x12),
+	//  params+0xC8 = 0xFFFFFFFF.
+	static void State_4CDF40(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		node->_86B4B0(0x12);
+		node->m_Parameters[0xC8 / sizeof(uint32_t)] = 0xFFFFFFFF;
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Paired state for method 0x1BB (@0x4CDF70, objdump): _86B4B0(0x13) +
+	//  params+0xCC = -1, _86B4B0(0x12) + params+0xC8 = -1 (both
+	//  timestamps invalidated).
+	static void State_4CDF70(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		node->_86B4B0(0x13);
+		parameters[0xCC / sizeof(uint32_t)] = 0xFFFFFFFF;
+		node->_86B4B0(0x12);
+		parameters[0xC8 / sizeof(uint32_t)] = 0xFFFFFFFF;
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Paired state for method 0x39A (@0x4CE000, objdump): copies args
+	//  vec4 to a stack buffer, calls Helper_4C99A0(thread, &buf), then
+	//  DecreaseStateMessageCount.
+	static void State_4CE000(ScriptThread* thread, void* args)
+	{
+		const int* data = (const int*)args;
+		int buf[4] = {data[0], data[1], data[2], data[3]};
+		Helper_4C99A0(thread, buf);
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("camera_system", "Node", false, true);
-		
+
+		//  *(inst+0x60) = FUN_004CD2E0 (REA @0x4CE8C0, observed).
+		inst->SetField60(&Handler_4CD2E0);
+
 		inst->AddMember(0x373, (char*)"15", 0);
 		inst->AddMember(0xbee, nullptr, 0);
 		inst->AddMember(0xbeb, nullptr, 0);
@@ -51,10 +530,65 @@ public:
 		inst->AddMember(0x16d6, nullptr, 0);
 		inst->AddMember(0x16d7, nullptr, 0);
 		inst->AddMember(0x16d8, (char*)"false", 0);
-		//	TODO: unported 21 method handler(s) and 5 local(s) and field_60 handler (binary-only function addresses).
-		
+
+		//  Method registrations in @0x4CE8C0 (observed; AddMethod @48A690):
+		//  0x13A (@4CD2E0/@4CE320), 0x164 (@4CD360/@4CDFB0),
+		//  0x1BA (@4CD360/@4CDBE0), 0x1BB (@4CD360/@4CDF70),
+		//  0x1BC (@4CD360/@4CDE40), 0x1BD (@4CD360/@4CDAE0),
+		//  0x1BE (@4CD360/@4CDC40), 0x1BF (@4CD360/@4CDBA0),
+		//  0x1C0 (@4CD360/@4CDEA0), 0x1C1 (@4CD360/@4CDDB0),
+		//  0x1CB (@4CD360/@4CE080), 0x395 (@4CD360/@4CDFD0),
+		//  0x39A (@4CD360/@4CE000), 0x5B4 (@4CD360/@4CDF40),
+		//  0x5B8 (@4CD360/@4CD970), 0x617 (@4CD360/@4CDCF0),
+		//  0x61F (@4CD360/@4CE040), 0x626 (@4CD360/@4CE2F0),
+		//  0x627 (@4CD360/@4CDA20), 0x643 (@4CD360/@4CDD50),
+		//  0x68A (@4CD360/@4CDF10).
+		//  Registered here (15): 0x1BA, 0x1BB, 0x1BC, 0x1BD, 0x1BE, 0x1BF,
+		//  0x1C0, 0x1C1, 0x39A, 0x5B4, 0x5B8, 0x617, 0x627, 0x643, 0x68A.
+		//  Deferred with exact blockers:
+		//  - 0x13A state @4CE320: 405-insn pivot-init state (FindNode
+		//    CameraPos/AdjustedPivot/CollisionAdjustedPivot/VertigoPivot
+		//    + GetPos @483620/GetOrient @483680 vector copies) - needs a
+		//    dedicated disasm port pass.
+		//  - 0x164 state @4CDFB0: calls helper @4C9770 (0x164 reset:
+		//    SetOrient/SetPos/GetWorldOrient/GetWorldPos snapshot) -
+		//    helper REA is register-garbled, needs disasm port.
+		//  - 0x395 state @4CDFD0: calls helper @4C9DE0 (~25k-char REA
+		//    camera-math body) - needs disasm port.
+		//  - 0x61F state @4CE040: calls helper @4C9A70 (quat normalize +
+		//    SetWorldOrient @88E660) - needs disasm verification.
+		//  - 0x1CB state @4CE080: calls helper @4C9C50 (GetPos/GetOrient
+		//    snapshot stores) - REA register-garbled, needs disasm port.
+		//  - 0x626 state @4CE2F0: calls helper @4CE0B0 (Cache-list index
+		//    + property reads into params+0x140..) - needs disasm port.
+		inst->AddMethod(0x1ba, &Handler_4CD360, &State_4CDBE0);
+		inst->AddMethod(0x1bb, &Handler_4CD360, &State_4CDF70);
+		inst->AddMethod(0x1bc, &Handler_4CD360, &State_4CDE40);
+		inst->AddMethod(0x1bd, &Handler_4CD360, &State_4CDAE0);
+		inst->AddMethod(0x1be, &Handler_4CD360, &State_4CDC40);
+		inst->AddMethod(0x1bf, &Handler_4CD360, &State_4CDBA0);
+		inst->AddMethod(0x1c0, &Handler_4CD360, &State_4CDEA0);
+		inst->AddMethod(0x1c1, &Handler_4CD360, &State_4CDDB0);
+		inst->AddMethod(0x39a, &Handler_4CD360, &State_4CE000);
+		inst->AddMethod(0x5b4, &Handler_4CD360, &State_4CDF40);
+		inst->AddMethod(0x5b8, &Handler_4CD360, &State_4CD970);
+		inst->AddMethod(0x617, &Handler_4CD360, &State_4CDCF0);
+		inst->AddMethod(0x627, &Handler_4CD360, &State_4CDA20);
+		inst->AddMethod(0x643, &Handler_4CD360, &State_4CDD50);
+		inst->AddMethod(0x68a, &Handler_4CD360, &State_4CDF10);
+
+		//  Local registrations in @0x4CE8C0 (observed): (@4CD2E0, tVECTOR)
+		//  (DAT_00A3CEB4), (@4CE240, null), (@4CD360, tTRUTH)
+		//  (DAT_00A3CEC4), (@4CD360, tVECTOR), (@4CD360, tNUMBER)
+		//  (DAT_00A3CEC0).
+		inst->AddLocal(&Handler_4CD2E0, tVECTOR);
+		inst->AddLocal(&Local_4CE240, nullptr);
+		inst->AddLocal(&Handler_4CD360, tTRUTH);
+		inst->AddLocal(&Handler_4CD360, tVECTOR);
+		inst->AddLocal(&Handler_4CD360, tNUMBER);
+
 		inst->CalculateSize();
-		
+
 		return inst;
 	};
 };
