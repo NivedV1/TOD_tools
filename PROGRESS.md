@@ -76,6 +76,17 @@
 > 0.2 s sleep) precedes the trailing 0x11F/0x45/0x4A/0x46/0x4B/
 > 0x47/0x4C triggers and the params+0x54/local0 clear. All 16
 > gates and the two out==0 branch gate-skips preserved.
+>
+> **Update 2026-12-10 (mission score helper ported)**: `Helper_78BF60`
+> (@0x78BF60-0x78C2EC, called from `Proc_78D3F0` state 1) refreshes
+> one `s_mission_data` entry at a given index: Current_Score =
+> params+0x4C, Highest_Score clamp, Award_achived ladder 2→5/4/3
+> from the Cache params+0x450 entity's 0xF/0x13/0x16 polls, then
+> L_Combo/Best_Move_string/Best_Move update when params+0x20 is not
+> below the listed combo; tail journals markers 7/8 and zeroes
+> params+0x28/+0x2C. Exact native marker order (4 / 0xF4) preserved;
+> list290 access through the mission op10/op11 helpers. Next link:
+> `Proc_78D3F0` (33-state dispatcher, ~0x14C0 bytes) still stubbed.
 > `step8_tests` 116 PASS.
 >
 > **Update 2026-12-10 (Proc_790180 ported; VM-sender gap identified)**:
