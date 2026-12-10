@@ -988,10 +988,15 @@ int32_t GetCommand(const char* const commandname, bool existing)
         {
             char cmdname[256] = {};
             strncpy(cmdname, commandname, ddotpos - commandname);
+            String::ToLowerCase(cmdname);
             GlobalCommandsMap[cmdname] = commandind;
         }
         else
-            GlobalCommandsMap[commandname] = commandind;
+        {
+            String cmdkey = commandname;
+            cmdkey.ToLowerCase();
+            GlobalCommandsMap[cmdkey] = commandind;
+        }
 
 #if defined INCLUDE_FIXES && defined VERBOSELOG
         LogDump::LogA("Command \"%s\" has been registered with id=%d!\n", commandname, commandind);
