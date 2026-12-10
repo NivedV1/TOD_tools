@@ -559,7 +559,14 @@ public:
 	//  its result lands in stack locals the native code never reads) and
 	//  the HasCallStackRef bail that separates the probe from the stores,
 	//  so the per-entry/FlagSelectionSprite vectors read the freshly
-	//  written +0x40/+0x44 values. The leading _87AE70 call on the
+	//  written +0x40/+0x44 values. Immediately after the float-init
+	//  slice, the pre-loop locals slice (@724D73-724DD1: esp+0x68 =
+	//  IntroCommon[1]*0.35, esp+0x6C = IntroCommon[2]*0.3, esp+0x70 =
+	//  IntroCommon[2]*0.09, then _86B4B0(0x28) / params+0xAC=0 /
+	//  _86B4B0(0x11)) is likewise ported at its native position: the
+	//  esp+0x68/+0x6C locals are the per-entry flag/textbox position
+	//  addends (the esp+0x70 local only accumulates += esp+0x6C per
+	//  entry and is never observably read). The leading _87AE70 call on the
 	//  [A3BB80] global (String-shaped local) has no observable effect and
 	//  is omitted.
 	//  VM-thunk helper @722810 (jmp *[0x12AF6AC]; slot [0x12AF6AC]=
@@ -885,10 +892,39 @@ public:
 				((float*)parameters)[0x44 / sizeof(uint32_t)] = introCommonWidth * 0.1f;
 			}
 
+			//  Pre-loop locals slice (@724D73-724DD1, objdump observed;
+			//  .rdata @9BE2A0=0.35, @9B74EC=0.3, @9C6080=0.09), run
+			//  immediately after the float-init slice above and before
+			//  the per-entry loop head (@724DD6): esp+0x68 =
+			//  IntroCommon[1]*0.35, esp+0x6C = IntroCommon[2]*0.3,
+			//  esp+0x70 = IntroCommon[2]*0.09 (stored under the
+			//  pending push $0x28 at @724DB8 as esp+0x74), then
+			//  _86B4B0(0x28), params+0xAC=0, _86B4B0(0x11). The
+			//  esp+0x68/+0x6C locals are consumed per entry below
+			//  (flag SetPos @724E59/@724E6B, textbox SetPos addends
+			//  @724EC7/@724EDF); the esp+0x70 local is only
+			//  accumulated (+= esp+0x6C @724F5C-724F6C) and never
+			//  observably read (FlagSelectionSprite below recomputes
+			//  its own 0.35/0.3 products inline @724FE7-725084).
+			//  Plain C++ locals match this builder's existing idiom
+			//  (no GetStackSlotContents use in MenuBuilder_723E70).
+			const float* preLoopIntroCommonParams = (const float*)IntroCommonScriptNode->m_Parameters;
+			const float flagPosX = preLoopIntroCommonParams[1] * 0.35f;
+			const float flagPosY = preLoopIntroCommonParams[2] * 0.3f;
+			float posY09Accum = preLoopIntroCommonParams[2] * 0.09f;
+
+			scriptNode->_86B4B0(0x28);
+			parameters[0xAC / sizeof(uint32_t)] = 0;
+			scriptNode->_86B4B0(0x11);
+
 			//  Per-entry setup loop (@724DF2-724FA9, observed): flag sprite
-			//  size/pos from this script's float params (+0x44/+0x40),
-			//  textbox pos offset by IntroCommon[1]*0.12 / params[0x40]*0.2,
-			//  textbox text = entry name. Counter in params +0xAC.
+			//  size from this script's float params (+0x44/+0x40), flag
+			//  sprite pos from the pre-loop locals above
+			//  (IntroCommon[1]*0.35 / IntroCommon[2]*0.3), textbox pos
+			//  offset by IntroCommon[1]*0.12 + esp+0x68 /
+			//  params[0x40]*0.2 + esp+0x6C, textbox text = entry name.
+			//  Counter in params +0xAC (zeroed by the pre-loop slice
+			//  above, incremented at the end of each entry).
 			{
 				const float* introCommonParams = (const float*)IntroCommonScriptNode->m_Parameters;
 				const float posX = ((const float*)parameters)[0x44 / sizeof(uint32_t)];
@@ -908,17 +944,23 @@ public:
 
 					scriptNode->_86B4B0(0x11);
 					if (flagNode)
-						flagNode->SetPos(Vector4f(posX, posY, 0.0f, 0.0f));
+						flagNode->SetPos(Vector4f(flagPosX, flagPosY, 0.0f, 0.0f));
 
 					scriptNode->_86B4B0(0x11);
 					if (textboxNode)
-						textboxNode->SetPos(Vector4f(introCommonParams[1] * 0.12f + posX,
-						                             posY * 0.2f + posY, 0.0f, 0.0f));
+						textboxNode->SetPos(Vector4f(introCommonParams[1] * 0.12f + flagPosX,
+						                             posY * 0.2f + flagPosY, 0.0f, 0.0f));
 
 					scriptNode->_86B4B0(0x11);
 					scriptNode->_86B4B0(0x11);
 					if (textboxNode)
 						static_cast<TextBox*>(textboxNode)->SetText((const char*)(uintptr_t)entry[0]);
+
+					//  Native esp+0x70 accumulator (@724F5C-724F6C:
+					//  xmm0 = esp+0x70 + esp+0x6C, stored back before
+					//  the _86B4B0(0x28) counter notification); never
+					//  observably read again.
+					posY09Accum += flagPosY;
 
 					scriptNode->_86B4B0(0x28);
 					parameters[0xAC / sizeof(uint32_t)] = (uint32_t)(i + 1);
@@ -935,10 +977,12 @@ public:
 		//  and position it via SetPos {IntroCommon[1]*0.35-5,
 		//  IntroCommon[2]*0.3-5, 0, 0}, with the native early-exit when
 		//  the thread gains a callstack ref. Native runs this AFTER the
-		//  language loop above (order now matches), and sizes here (and
-		//  the per-entry vectors above) read params+0x40/+0x44 as set by
-		//  the float-init slice ported above (@724CCE: IntroCommon[2]*
-		//  0.07 / [1]*0.1, incl. the 800/600 writes to IntroCommon).
+		//  language loop above (order now matches) and recomputes the
+		//  0.3/0.35 products inline here (@724FE7-725084) rather than
+		//  reusing the per-entry pre-loop locals; only the size z reads
+		//  params+0x40 as set by the float-init slice ported above
+		//  (@724CCE: IntroCommon[2]*0.07 / [1]*0.1, incl. the 800/600
+		//  writes to IntroCommon).
 		{
 			int flagArgs[2] = {0, (int)"FlagSelectionSprite"};
 			static_cast<Node*>(scriptNode->GetScene())->FindNode_Impl(flagArgs);
