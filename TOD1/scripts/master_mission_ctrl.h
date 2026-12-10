@@ -28,12 +28,14 @@
 // per proc (native order below) are preserved exactly.
 //
 // Ported below: Proc_789900 (field_60), Proc_788520, Proc_788590,
+// State_78CDA0 (0x13B entry gate) with Helper_78C720,
 // State_790120 (the -13 target, registration index 11),
 // State_7899C0 (0x360, pure Decrease tail), State_789B20 (0x223),
 // State_789B70 (0x1A0), State_78ED50 (0x363), State_788670
 // (0x364), State_790730 (0x365), State_790770 (0x366),
-// State_7907D0 (0x367), State_78FFE0 (0x368a), State_78E900
-// (0x36A) -- the last group being StoreMethodInformation
+// State_7907D0 (0x367), State_78FFE0 (0x368a), State_78FE50
+// (0x368b), State_78E8B0 (0x369), State_78E900 (0x36A) -- the
+// last group being StoreMethodInformation
 // (0x48CDF0 phase -1) install states, most passing
 // GlobalScriptsArray[194] ([0xA3BAAC]) as the script argument
 // (GetGlobalScriptById(116), preserved not nulled). Native code
@@ -102,30 +104,33 @@ public:
 
 	// Script-local modelling of the native StructType ops on the
 	// s_mission_data local (GlobalScriptsArray[277]; fields in
-	// ScriptDatabase.cpp order: Mission_Valid(truth) word0,
-	// Mission(int) 1, Mission_type(int) 2, Award_achived(int) 3,
-	// Mission_Entity(Entity) 4, Mission_complete(truth) 5,
-	// Mission_open(truth) 6, Mission_start_submap(int) 7,
-	// Highest_Score(int) 8, Current_Score(int) 9, L_Combo(number)
-	// 10, Best_Move_string(string) 11, FollowUpMission(int) 12,
-	// MissionConditions(list(Entity)) 13, ObjectiveList(list) 14;
-	// Size=15 dwords). ReturnNew (0x87AE70) allocates a zeroed
+	// ScriptDatabase.cpp/the builtin-structures order (17 words,
+	// corroborated by Helper_78C720's byte offsets): Mission_Valid
+	// (truth) word0, Mission(int) 1, Mission_type(int) 2,
+	// Award_achived(int) 3, Mission_Entity(Entity) 4,
+	// Mission_complete(truth) 5, Mission_open(truth) 6,
+	// Mission_name(int) 7, Mission_start_submap(int) 8,
+	// Highest_Score(int) 9, Current_Score(int) 10,
+	// L_Combo(number) 11, Best_Move_string(string) 12,
+	// Best_Move(int) 13, FollowUpMission(int) 14,
+	// MissionConditions(list(Entity)) 15, ObjectiveList(list) 16;
+	// Size=17 dwords). ReturnNew (0x87AE70) allocates a zeroed
 	// buffer and per-field ReturnNew's (null string; empty lists
 	// for the two list fields); Delete (0x87AE10) per-field
-	// Deletes then frees. The repo StructType has no such
-	// overrides, so they are modelled here (master_control's
-	// WaitingStruct* precedent; ListType::ReturnNew/Delete and
-	// StringType::Delete exist in-repo).
+	// Deletes then frees (the slot itself is not nulled, as
+	// native). The repo StructType has no such overrides, so
+	// they are modelled here (master_control's WaitingStruct*
+	// precedent; ListType::ReturnNew/Delete exist in-repo).
 	static uint32_t* MissionDataNew(int& slot)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[277];
 		const unsigned int size = type ? type->Size : 0;
 		uint32_t* const buf = new uint32_t[size]();
 		DataType* const listType = (DataType*)GlobalScriptsArray[65];
-		if (listType && size > 14)
+		if (listType && size > 16)
 		{
-			listType->ReturnNew(&buf[13]);
-			listType->ReturnNew(&buf[14]);
+			listType->ReturnNew(&buf[15]);
+			listType->ReturnNew(&buf[16]);
 		}
 		slot = (int)(uintptr_t)buf;
 		return buf;
@@ -138,15 +143,15 @@ public:
 		DataType* const type = (DataType*)GlobalScriptsArray[277];
 		const unsigned int size = type ? type->Size : 0;
 		DataType* const listType = (DataType*)GlobalScriptsArray[65];
-		if (listType && size > 14)
+		if (listType && size > 16)
 		{
-			listType->Delete((char*)&buf[13]);
-			listType->Delete((char*)&buf[14]);
+			listType->Delete((char*)&buf[15]);
+			listType->Delete((char*)&buf[16]);
 		}
-		if (size > 11 && buf[11])
+		if (size > 12 && buf[12])
 		{
-			delete[] (char*)(uintptr_t)buf[11];
-			buf[11] = 0;
+			delete[] (char*)(uintptr_t)buf[12];
+			buf[12] = 0;
 		}
 		delete[] buf;
 	}
@@ -160,8 +165,243 @@ public:
 		DataType* const listType = (DataType*)GlobalScriptsArray[290];
 		if (!listType)
 			return;
-		int* pp[3] = { (int*)out, (int*)(intptr_t)index, (int*)&listWord };
+		int idx = index;
+		int* pp[3] = { (int*)out, &idx, (int*)&listWord };
 		listType->PerformOperation(10, pp);
+	}
+
+	// Native 0x488290 pool strdup ((str, 0x2D, allocIndex) cdecl;
+	// Helper_78C720 inlines this pattern for the word12 "" reset):
+	// AllocatorsList[allocIndex] ([0xA3AFC0]) vtable+8
+	// Allocate(len+1, "" @0x9B3356, 0) under the Released gate
+	// ([0xA3AFBC]), then a strcpy loop. Script-local model (the
+	// master_control_load_ctrl PoolStrdup_488290 precedent):
+	// new char[len+1] + strcpy, paired with delete[] in
+	// ReleaseStringWord_4778D0 / MissionDataDelete.
+	static uint32_t PoolStrdup_488290(const char* src)
+	{
+		if (!src)
+			return 0;
+		char* const copy = new char[std::strlen(src) + 1];
+		std::strcpy(copy, src);
+		return (uint32_t)(uintptr_t)copy;
+	}
+
+	// Native 0x4778D0 ReleaseMemory (cdecl (ptr, 0, 0) at the
+	// Helper_78C720 Loop-A site @0x78C806): frees the owned
+	// word12 string copy before it is replaced (the slot itself
+	// is overwritten by the caller, as native). Model as in
+	// load_ctrl.
+	static void ReleaseStringWord_4778D0(uint32_t& word)
+	{
+		if (word)
+		{
+			delete[] (char*)(uintptr_t)word;
+			word = 0;
+		}
+	}
+
+	// list(s_mission_data) (GlobalScriptsArray[290]) ops in repo
+	// PerformOperation conventions (5 size, 3 clear, 11 assign)
+	// for Helper_78C720's list290 writes, as in load_ctrl's
+	// BlockList* helpers. Native writes the list elements
+	// in place with raw [[list+4]+4] indexing; the port clones
+	// an element with op10, mutates the words, and assigns it
+	// back with op11 (repo op11's StructType Delete is the
+	// no-op base and its Clone is the shallow CopyValue, so
+	// the string/list pointers cloned by op10 are transferred
+	// intact and the stack word buffer owns nothing).
+	static int MissionListCount(const uint32_t listWord)
+	{
+		if (!listWord)
+			return 0;
+		DataType* const listType = (DataType*)GlobalScriptsArray[290];
+		if (!listType)
+			return 0;
+		int count = 0;
+		uint32_t word = listWord;
+		int* pp[2] = { &count, (int*)&word };
+		listType->PerformOperation(5, pp);
+		return count;
+	}
+	static void MissionListClear(const uint32_t listWord)
+	{
+		if (!listWord)
+			return;
+		DataType* const listType = (DataType*)GlobalScriptsArray[290];
+		if (!listType)
+			return;
+		uint32_t word = listWord;
+		int* pp[1] = { (int*)&word };
+		listType->PerformOperation(3, pp);
+	}
+	static void MissionListAssignWords(const uint32_t listWord, const int index, const uint32_t* srcWords)
+	{
+		if (!listWord || !srcWords)
+			return;
+		DataType* const listType = (DataType*)GlobalScriptsArray[290];
+		if (!listType)
+			return;
+		uint32_t word = listWord;
+		int idx = index;
+		int* pp[3] = { &idx, (int*)srcWords, (int*)&word };
+		listType->PerformOperation(11, pp);
+	}
+
+	// Deep clone of one s_mission_data word buffer, modelling
+	// native StructType::Clone @0x87AD80 (entry setup
+	// @87AD80-87AD90: eax=[this+0x40]=Size, ecx=*src saved at
+	// [esp+8], then jmp *[0x12AEB20]=0x012F9730; plaintext
+	// continuation @87AD96 allocates Size*4, stores it into
+	// *to, then per-field Clones via field-type vtable+0x10
+	// over the field table at [this+0x30]/count [this+0x34],
+	// 0x18-byte entries with the dword offset at +0x14 -- see
+	// master_control's WaitingStructClone comment): memcpy the
+	// 17 words, deep-copy the word12 string (StringType field
+	// Clone), and deep-clone the word15/16 list(Entity) fields
+	// through the repo ListType::Clone (which is a real deep
+	// clone: new ListStorage + per-element Clone; entity
+	// elements clone shallow). Adapted from load_ctrl's
+	// BlockLoadCloneWords (s_blockload's string field) to this
+	// struct's string + two nested-list fields.
+	static uint32_t* MissionDataCloneWords(const uint32_t* src)
+	{
+		DataType* const type = (DataType*)GlobalScriptsArray[277];
+		const unsigned int size = type ? type->Size : 0;
+		uint32_t* const buf = new uint32_t[size]();
+		if (src && size)
+			std::memcpy(buf, src, size * sizeof(uint32_t));
+		if (src && size > 12 && src[12])
+			buf[12] = PoolStrdup_488290((const char*)(uintptr_t)src[12]);
+		DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
+		if (entityListType)
+		{
+			for (unsigned int field = 15; field <= 16; ++field)
+			{
+				if (size <= field)
+					break;
+				if (src && src[field])
+					entityListType->Clone((const int*)&src[field], (int*)&buf[field]);
+				else
+					entityListType->ReturnNew(&buf[field]);
+			}
+		}
+		return buf;
+	}
+
+	// Script-local modelling of the native list(s_mission_data)
+	// op9 push in Helper_78C720 Loop A (@0x78C8E6; params buf =
+	// {p struct word, list290 word}). Native ListType op9
+	// appends a deep clone of the pointed-to struct (element
+	// StructType::Clone per-field-clones *params[0]). The repo
+	// op9 shallow-Clones from the params array itself
+	// (DataType::Clone memcpy over Size words -- for this
+	// 17-word struct the params array is over-sized to 17
+	// slots here so the placeholder copy stays in bounds), so
+	// the push is modelled as in load_ctrl's
+	// BlockLoadListPushClone: op9-push a placeholder element,
+	// then op11-assign the MissionDataCloneWords deep clone
+	// into it (the clone buffer array is freed afterwards; the
+	// element owns the cloned string and lists). Native
+	// Helper_78C720 has no op11 site; the fixup is repo-only.
+	static void MissionListPushClone(const uint32_t listWord, const uint32_t* srcWords)
+	{
+		if (!listWord || !srcWords)
+			return;
+		DataType* const listType = (DataType*)GlobalScriptsArray[290];
+		if (!listType)
+			return;
+		uint32_t* const clone = MissionDataCloneWords(srcWords);
+		uint32_t word = listWord;
+		int* pp[17] = {};
+		pp[0] = (int*)(uintptr_t)clone[0];
+		pp[1] = (int*)&word;
+		listType->PerformOperation(9, pp);
+		MissionListAssignWords(listWord, MissionListCount(listWord) - 1, clone);
+		delete[] clone;
+	}
+
+	// list(entity) (GlobalScriptsArray[65]) ops in repo
+	// PerformOperation conventions (3 clear, 9 push, 5 size,
+	// 10 index) plus the native direct ListType::Delete
+	// (0x8718D0) / Clone (0x8717D0) calls on a list slot --
+	// load_ctrl's EntityList* precedents adapted. Repo
+	// ListType::Delete frees the ListStorage and nulls the
+	// slot (native frees the list object without nulling;
+	// every native call site immediately overwrites the slot).
+	static void MissionEntityListClear(const uint32_t listWord)
+	{
+		if (!listWord)
+			return;
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listType)
+			return;
+		uint32_t word = listWord;
+		int* pp[1] = { (int*)&word };
+		listType->PerformOperation(3, pp);
+	}
+	static void MissionEntityListPushWord(const uint32_t listWord, const uint32_t valueWord)
+	{
+		if (!listWord)
+			return;
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listType)
+			return;
+		uint32_t word = listWord;
+		int* pp[2] = { (int*)(intptr_t)valueWord, (int*)&word };
+		listType->PerformOperation(9, pp);
+	}
+	static int MissionEntityListCount(const uint32_t listWord)
+	{
+		if (!listWord)
+			return 0;
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listType)
+			return 0;
+		int count = 0;
+		uint32_t word = listWord;
+		int* pp[2] = { &count, (int*)&word };
+		listType->PerformOperation(5, pp);
+		return count;
+	}
+	static uint32_t MissionEntityListIndexWord(const uint32_t listWord, const int index)
+	{
+		if (!listWord)
+			return 0;
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listType)
+			return 0;
+		uint32_t word = listWord;
+		uint32_t out = 0;
+		int idx = index;
+		int* pp[3] = { (int*)&out, &idx, (int*)&word };
+		listType->PerformOperation(10, pp);
+		return out;
+	}
+	static void MissionEntityListDeleteWord(uint32_t& word)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (listType)
+			listType->Delete((char*)&word);
+	}
+	static void MissionEntityListCloneSelf(uint32_t& word)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (listType)
+			listType->Clone((const int*)&word, (int*)&word);
+	}
+
+	// Native 0x869E80 thunk: m_ScriptEntity->Script ([entity+0x28]
+	// via [node+4]) GetEntityPropertyValue(entity, propertyindex,
+	// out) (0x489E50) -- script-entity property poll (load_ctrl's
+	// PollEntityProp precedent). Out is zeroed first (native
+	// passes an uninitialized stack slot; missing properties
+	// leave the zero here, as in the other script ports).
+	static void PollEntityProp_869E80(Node* node, const uint32_t propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
 	}
 
 	// Native 0x789900 (field_60; thread handler for methods
@@ -439,21 +679,293 @@ public:
 			t->PopFromCallstack();
 	}
 
-	// Native 0x78CDA0 (method id 0x13B, thread Proc_789900):
-	// SKIPPED. Census: 0x78CDA0-0x78CDF8 (tail jmp), int3 pad to
-	// 0x78CE00. Body: CurrentScriptNode _86B4B0(0xC),
-	// params[0x3C]=-1; Helper_78C720(thread, &out) -- a large
-	// script-local helper (~0x5A0 bytes: Global[277] ReturnNew,
-	// list(Global[65]) ReturnNew, list[290] clear/push loops,
-	// _86B4B0 markers, Zeroed struct-word fills); if out!=0:
-	// StoreMethodInformation via 0x48CE10 (Proc_789900, 0,
-	// Proc_788520, CurrentScriptNode, GlobalScriptsArray[194]);
-	// DecreaseStateMessageCount tail. Stub runs the Decrease tail.
+	// Native 0x78C720-0x78CD9E ret, int3 pad to 0x78CDA0
+	// (helper called only from State_78CDA0 below with
+	// (thread, &out); edi = CurrentScriptNode ([0xA3B75C]) kept
+	// in a register throughout, esi = its params, ebp+8 =
+	// thread, ebp+0xC = out). Purpose: build the s_mission_data
+	// list in CurrentScriptNode params[0x1C] from Common
+	// params[0x2C4] / Cache params[0x450], then signal the
+	// install in the caller. Fresh census (objdump): _86B4B0
+	// x28 (markers on edi except the three 0xF4 sites on
+	// CacheScriptNode [0xA3B58C]: pre-LoopB, body top, after
+	// each increment), PerformOperation (vtable+0x44) x5
+	// (op3 clear x3: list290 params[0x1C] via Global[290]
+	// @0x78C786, p word16 via Global[65] @0x78C8BC, tmp via
+	// Global[65] @0x78CBF2; op9 push x2: Loop-A clone into
+	// list290 @0x78C8E6, Loop-B child into tmp @0x78CB43),
+	// 0x869E80 polls x5, 0x8718D0 ListDelete x2 (dest word15
+	// @0x78CB8E, tmp epilogue @0x78CD93), and x1 each:
+	// 0x87AE70 Global[277] ReturnNew (p), 0x4C8A50 Global[65]
+	// ReturnNew (tmp), 0x4778D0 ReleaseMemory (p word12),
+	// 0x86A0E0 HasProperty, 0x86A6A0 property 0xB43 poll,
+	// 0x8717D0 ListClone (dest word15 self-clone), 0x88C570
+	// GetScene, 0x88EB60 FindNode_Impl, 0x87AE10 Global[277]
+	// Delete (p epilogue). No saved-callstack bails inside:
+	// *out=1 is written only at the very end, when
+	// [thread+0x3C] == 0.
+	// 0x86A0E0 verdict: entry is jmp *[0x12B085C] (6 bytes);
+	// the slot dword read from the image is 0x01313AF0 (a
+	// .securom VM block). The @+6 continuation @0x86A0E6 is
+	// NOT a plaintext body (unlike StructType::Clone @87AD80
+	// -> @87AD96): it decodes as the SecuROM sled
+	// movl $0x27D,[0x131BA7D]; jmp 0x12C423C (.securom), so
+	// there is no decodable continuation. The repo equivalent
+	// is used instead, exactly as load_ctrl's Helper_747FA0
+	// uses it for the same thunk ("Sub_Map"): Entity::
+	// HasProperty @0x86A0E0 (Entity.h:57, Entity.cpp:190:
+	// *args = m_ScriptEntity->HasPropertyId(
+	// GetPropertyIdByName(args[1]))). Arg setup verified at
+	// @0x78CAF0-78CAFD: ecx = the child node ([E+0x44] walk,
+	// sibling [child+0x34]), the single stack arg points at
+	// {out, "m_condition" @0x9C73D8} (buf[1] written at
+	// 0x78CAF5, out tested at 0x78CB06) -- the repo method's
+	// {out, name} shape on the child receiver.
+	// Loops (params[0x50] is the loop index i throughout;
+	// list element reads/writes are raw [[list+4]+4] +
+	// i*[type+0x24] in native and go through the MissionList*/
+	// MissionEntityList* op10/op11/op5 modelling above):
+	//  Loop A (i <= CommonScriptNode params[0x2C4], count
+	//  reloaded per iteration; entered only when count >= 0):
+	//  p words 3=1, 4=0, 5=0, 6=0, 7=0, 8=0, 9=-1, 10=0,
+	//  11=0.0f (xorps), 13=0, 14=-1 (words 0/1/2/15 stay as
+	//  ReturnNew'd: zero / empty list); word12 string =
+	//  ReleaseMemory(old) then an owned copy of ""
+	//  ([0x9B3356] literal + the inline 0x488290-pattern
+	//  allocator strdup @0x78C82B-78C882); clear p word16;
+	//  marker(4); op9 deep-clone push of p; marker(0x11); i++.
+	//  Loop B over CacheScriptNode params[0x450]
+	//  list(entity) elements E (count = [list+8]/elemSize,
+	//  recomputed after each increment): when E != 0, dest
+	//  word4=E and polls 0x869E80 on E for props
+	//  0/4/0xC/8/0x1A -> dest words 0/7/8/2/14 (each fill
+	//  preceded by marker(4)); then walk E's children
+	//  (first-child +0x44, sibling +0x34): HasProperty
+	//  ("m_condition") and, on a hit, prop 0xB43 poll
+	//  (0x86A6A0) != -1 -> op9 push the child into tmp.
+	//  Every iteration (including E == 0, which jumps
+	//  straight to @0x78CB63) then runs: marker(4);
+	//  ListDelete(&dest word15); dest word15 = tmp;
+	//  ListClone(&dest word15, &dest word15) (the new list
+	//  replaces the slot, leaving tmp's old list object
+	//  solely in tmp); op3 clear tmp; marker(0x11); i++.
+	//  Loop C scans list290 for the first i with word2==2,
+	//  word0==1 and i != 2 (marker(4) before each word read,
+	//  marker(0x11)+increment+marker(4) on a miss) ->
+	//  marker(0x17), params[0x68] = i.
+	//  Tail: marker(0x13)/params[0x58]=0, marker(0xC)/
+	//  params[0x3C]=-1, marker(0xB)/params[0x38]=-1,
+	//  marker(0x1F)/params[0x88]=0; GetScene + FindNode_Impl
+	//  ("SubtitleHud" @0x9C4D50) on edi -> marker(0x23) ->
+	//  params[0x98]; if [thread+0x3C] == 0: *out = 1; Struct
+	//  Delete p, ListDelete tmp.
+	static void Helper_78C720(ScriptThread* t, uint32_t* out)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!t || !node || !node->m_Parameters)
+			return;
+		auto marker = [&](const uint32_t mark) {
+			node->_86B4B0(mark);
+		};
+		auto cacheMarkerF4 = [&]() {
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(0xf4);
+		};
+		int pSlot = 0;
+		uint32_t* const p = MissionDataNew(pSlot);
+		uint32_t tmpWord = 0;
+		{
+			DataType* const listType = (DataType*)GlobalScriptsArray[65];
+			if (listType)
+				listType->ReturnNew(&tmpWord);
+		}
+		marker(4);
+		MissionListClear(ParamWord(node, 0x1c));
+		marker(0x11);
+		SetParamWord(node, 0x50, 0);
+		if ((int32_t)ParamWord(CommonScriptNode, 0x2c4) >= 0)
+		{
+			do
+			{
+				if (p)
+				{
+					p[3] = 1;
+					p[4] = 0;
+					p[5] = 0;
+					p[6] = 0;
+					p[7] = 0;
+					p[8] = 0;
+					p[9] = 0xffffffff;
+					p[10] = 0;
+					const float zero = 0.0f;
+					p[11] = *reinterpret_cast<const uint32_t*>(&zero);
+					ReleaseStringWord_4778D0(p[12]);
+					p[12] = PoolStrdup_488290("");
+					p[13] = 0;
+					p[14] = 0xffffffff;
+					MissionEntityListClear(p[16]);
+				}
+				marker(4);
+				MissionListPushClone(ParamWord(node, 0x1c), p);
+				marker(0x11);
+				SetParamWord(node, 0x50, ParamWord(node, 0x50) + 1);
+			} while ((int32_t)ParamWord(node, 0x50) <= (int32_t)ParamWord(CommonScriptNode, 0x2c4));
+		}
+		marker(0x11);
+		SetParamWord(node, 0x50, 0);
+		cacheMarkerF4();
+		if ((int32_t)ParamWord(node, 0x50) <= MissionEntityListCount(ParamWord(CacheScriptNode, 0x450)) - 1)
+		{
+			do
+			{
+				cacheMarkerF4();
+				const int index = (int)ParamWord(node, 0x50);
+				const uint32_t eWord = MissionEntityListIndexWord(ParamWord(CacheScriptNode, 0x450), index);
+				uint32_t dest[17] = {};
+				MissionListIndexWords(ParamWord(node, 0x1c), index, dest);
+				if (eWord != 0)
+				{
+					Node* const eNode = (Node*)(uintptr_t)eWord;
+					marker(4);
+					dest[4] = eWord;
+					uint32_t outWord = 0;
+					marker(4);
+					PollEntityProp_869E80(eNode, 0, outWord);
+					dest[0] = outWord;
+					marker(4);
+					PollEntityProp_869E80(eNode, 4, outWord);
+					dest[7] = outWord;
+					marker(4);
+					PollEntityProp_869E80(eNode, 0xc, outWord);
+					dest[8] = outWord;
+					marker(4);
+					PollEntityProp_869E80(eNode, 8, outWord);
+					dest[2] = outWord;
+					marker(4);
+					PollEntityProp_869E80(eNode, 0x1a, outWord);
+					dest[14] = outWord;
+					for (Node* child = eNode->m_FirstChild; child; child = child->m_NextSibling)
+					{
+						int ga[2] = { 0, (int)(uintptr_t)"m_condition" };
+						if (child->m_ScriptEntity)
+							child->HasProperty(ga);
+						if (ga[0] == 0)
+							continue;
+						uint32_t pollWord = 0xffffffff;
+						if (child->m_ScriptEntity)
+							child->GetScriptEntityPropertyValue(0xb43, (uint8_t*)&pollWord);
+						if ((int32_t)pollWord != -1)
+							MissionEntityListPushWord(tmpWord, (uint32_t)(uintptr_t)child);
+					}
+				}
+				marker(4);
+				MissionEntityListDeleteWord(dest[15]);
+				dest[15] = tmpWord;
+				MissionEntityListCloneSelf(dest[15]);
+				MissionEntityListClear(tmpWord);
+				MissionListAssignWords(ParamWord(node, 0x1c), index, dest);
+				marker(0x11);
+				SetParamWord(node, 0x50, ParamWord(node, 0x50) + 1);
+				cacheMarkerF4();
+			} while ((int32_t)ParamWord(node, 0x50) <= MissionEntityListCount(ParamWord(CacheScriptNode, 0x450)) - 1);
+		}
+		marker(0x11);
+		SetParamWord(node, 0x50, 0);
+		marker(4);
+		if ((int32_t)ParamWord(node, 0x50) <= MissionListCount(ParamWord(node, 0x1c)) - 1)
+		{
+			for (;;)
+			{
+				const int index = (int)ParamWord(node, 0x50);
+				marker(4);
+				uint32_t elem[17] = {};
+				MissionListIndexWords(ParamWord(node, 0x1c), index, elem);
+				bool found = false;
+				if (elem[2] == 2)
+				{
+					marker(4);
+					uint32_t elemAgain[17] = {};
+					MissionListIndexWords(ParamWord(node, 0x1c), index, elemAgain);
+					if (elemAgain[0] == 1 && index != 2)
+					{
+						marker(0x17);
+						SetParamWord(node, 0x68, (uint32_t)index);
+						found = true;
+					}
+				}
+				if (found)
+					break;
+				marker(0x11);
+				SetParamWord(node, 0x50, ParamWord(node, 0x50) + 1);
+				marker(4);
+				if ((int32_t)ParamWord(node, 0x50) > MissionListCount(ParamWord(node, 0x1c)) - 1)
+					break;
+			}
+		}
+		marker(0x13);
+		SetParamWord(node, 0x58, 0);
+		marker(0xc);
+		SetParamWord(node, 0x3c, 0xffffffff);
+		marker(0xb);
+		SetParamWord(node, 0x38, 0xffffffff);
+		marker(0x1f);
+		SetParamWord(node, 0x88, 0);
+		uint32_t foundWord = 0;
+		if (Node* const scene = SceneNode(node))
+		{
+			int fa[2] = { 0, (int)(uintptr_t)"SubtitleHud" };
+			scene->FindNode_Impl(fa);
+			foundWord = (uint32_t)fa[0];
+		}
+		marker(0x23);
+		SetParamWord(node, 0x98, foundWord);
+		if (!t->HasSavedCallStack() && out)
+			*out = 1;
+		MissionDataDelete(pSlot);
+		MissionEntityListDeleteWord(tmpWord);
+	}
+
+	// Native 0x78CDA0 (method id 0x13B, thread Proc_789900),
+	// 0x78CDA0-0x78CDF8 (tail jmp), int3 pad to 0x78CE00.
+	// Pushes re-verified @0x78CDA0-0x78CDF8: esi =
+	// CurrentScriptNode ([0xA3B75C]), edi = its params
+	// ([esi+0x18]); push 0xC, ecx=esi, call _86B4B0;
+	// [edi+0x3C] = -1; edi = thread (reloaded from the stack
+	// slot); lea of that same thread-argument slot pushed as
+	// Helper_78C720's &out (the slot-aliasing trick of
+	// master_control's State_72C580 / load_ctrl's State_74C2A0:
+	// the tested word holds the thread pointer on every path
+	// the helper does not write 1 over it, so it is seeded
+	// with the thread word below); CurrentScriptNode
+	// re-stored (mov [0xA3B75C],esi @0x78CDC5) before the
+	// helper call; if the out word != 0: pushes at
+	// @0x78CDDB-0x78CDED are GlobalScriptsArray[194]
+	// ([0xA3BAAC]), esi (the entry CurrentScriptNode),
+	// $0x788520, $0x789900 with ecx=edi (thread) ->
+	// StoreMethodInformation via the 0x48CE10 phase-0 wrapper:
+	// (Proc_789900, 0, Proc_788520, CurrentScriptNode,
+	// GlobalScriptsArray[194]); DecreaseStateMessageCount
+	// (0x48CD50) tail jmp either way.
 	static void State_78CDA0(ScriptThread* t, void*)
 	{
-		Trace("[master_mission_ctrl] state 0x78CDA0 stub\n");
+		Trace("[master_mission_ctrl] state 0x78CDA0\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+			node->_86B4B0(0xc);
+		SetParamWord(node, 0x3c, 0xffffffff);
+		uint32_t outWord = (uint32_t)(uintptr_t)t;
+		ScriptThread::CurrentScriptNode = node;
+		Helper_78C720(t, &outWord);
 		if (t)
+		{
+			if (outWord != 0)
+			{
+				t->StoreMethodInformation(&Proc_789900, 0, &Proc_788520,
+				                          node,
+				                          (Scriptbaked*)GlobalScriptsArray[194]);
+			}
 			t->DecreaseStateMessageCount();
+		}
 	}
 
 	// Native 0x789B70 (method id 0x1A0, thread Proc_789900),
@@ -672,10 +1184,22 @@ public:
 
 	// Native 0x789C10 (method id 0x362, thread Proc_788520):
 	// SKIPPED. Census: 0x789C10-0x789CFC (tail jmp), int3 pad to
-	// 0x789D10. Body: list[290] element field writes
-	// ([params+0x38] index decrement, elem fields +0x14=1,
-	// +0x18=0, +0xC=2, _86B4B0 journalled x6) via raw
-	// [[params+0x1C]+4] elem addressing. Stub runs Decrease tail.
+	// 0x789D10. Purpose: mark every mission before the current
+	// one (params[0x38] index) complete-but-not-open with award
+	// 2. Logic: node _86B4B0(4); elem=list290[params[0x38]]
+	// (raw [[params+0x1C]+4] indexing scaled by [Global[290]
+	// +0x24]); if elem word2 (+8 Mission_type) != 0 -> Decrease
+	// tail. Else _86B4B0(0x11), params[0x50](i)=0, and if
+	// params[0x38]-1 < 0 -> tail; else loop i=0..params[0x38]-1:
+	// _86B4B0(4), elem[i] word5 (+0x14 Mission_complete)=1,
+	// _86B4B0(4) [store precedes its marker], elem[i] word6
+	// (+0x18 Mission_open)=0, _86B4B0(4), elem[i] word3 (+0xC
+	// Award_achived)=2, _86B4B0(0x11), i++. Callees are only
+	// _86B4B0 x6 and the Decrease tail, but the in-place struct
+	// element writes use raw native-layout list addressing with
+	// no repo-safe write-back precedent in this file
+	// (MissionListIndexWords above is clone-read only).
+	// Stub runs the Decrease tail.
 	static void State_789C10(ScriptThread* t, void*)
 	{
 		Trace("[master_mission_ctrl] state 0x789C10 stub\n");
@@ -771,7 +1295,7 @@ public:
 		Node* const node = ScriptThread::CurrentScriptNode;
 		if (node)
 			node->_86B4B0(0x4);
-		uint32_t elem[15] = {};
+		uint32_t elem[17] = {};
 		MissionListIndexWords(ParamWord(node, 0x1c), (int)ParamWord(node, 0x38), elem);
 		if (elem[5] != 0)
 		{
@@ -820,28 +1344,53 @@ public:
 		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x78FE50 (method id 0x368, thread Proc_78ED80):
-	// SKIPPED. Census: 0x78FE50-0x78FED0 (next function), _86B4B0
-	// x3 + 0x48CDF0 Store tail. Stub runs the Decrease tail.
+	// Native 0x78FE50 (method id 0x368, thread Proc_78ED80),
+	// 0x78FE50-0x78FEC1 (tail jmp), int3 pad to 0x78FED0.
+	// Purpose: record whether the current mission (index
+	// params[0x3C]) is type 1 in params[0x64], then hand off to
+	// the -13 thread. Logic: node _86B4B0(4); mission =
+	// list[290] elem at params[0x3C] (op10 words); _86B4B0(0x16);
+	// params[0x64] = (elem word2 (+8 Mission_type) == 1);
+	// StoreMethodInformation via 0x48CDF0 (Proc_78ED80, -1,
+	// Proc_78D0E0, CurrentScriptNode, GlobalScriptsArray[194]);
+	// DecreaseStateMessageCount tail jmp.
 	static void State_78FE50(ScriptThread* t, void*)
 	{
-		Trace("[master_mission_ctrl] state 0x78FE50 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_mission_ctrl] state 0x78FE50\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+			node->_86B4B0(0x4);
+		uint32_t elem[17] = {};
+		MissionListIndexWords(ParamWord(node, 0x1c), (int)ParamWord(node, 0x3c), elem);
+		if (node)
+			node->_86B4B0(0x16);
+		SetParamWord(node, 0x64, elem[2] == 1 ? 1 : 0);
+		t->StoreMethodInformation(&Proc_78ED80, -1, &Proc_78D0E0,
+		                          node,
+		                          (Scriptbaked*)GlobalScriptsArray[194]);
+		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x78E8B0 (method id 0x369, thread Proc_78D3F0):
-	// SKIPPED. Census: 0x78E8B0-0x78E8EE (tail jmp), int3 pad to
-	// 0x78E900. Body (from the 78D3F0-region dump): node
-	// _86B4B0(0x21), params[0x90]=0; StoreMethodInformation via
-	// 0x48CDF0 (Proc_78D3F0, -1, Proc_78A540, CurrentScriptNode,
+	// Native 0x78E8B0 (method id 0x369, thread Proc_78D3F0),
+	// 0x78E8B0-0x78E8EE (tail jmp), int3 pad to 0x78E900.
+	// Purpose: clear the phase flag at params[0x90] and hand off
+	// to the 0x36A thread. Logic: node _86B4B0(0x21),
+	// params[0x90]=0; StoreMethodInformation via 0x48CDF0
+	// (Proc_78D3F0, -1, Proc_78A540, CurrentScriptNode,
 	// GlobalScriptsArray[194]); DecreaseStateMessageCount tail.
-	// Stub runs the Decrease tail.
 	static void State_78E8B0(ScriptThread* t, void*)
 	{
-		Trace("[master_mission_ctrl] state 0x78E8B0 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_mission_ctrl] state 0x78E8B0\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+		{
+			node->_86B4B0(0x21);
+			SetParamWord(node, 0x90, 0);
+		}
+		t->StoreMethodInformation(&Proc_78D3F0, -1, &Proc_78A540,
+		                          node,
+		                          (Scriptbaked*)GlobalScriptsArray[194]);
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x78E900 (method id 0x36A, thread Proc_78A540),
