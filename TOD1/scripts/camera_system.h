@@ -26,6 +26,148 @@ public:
 			parameters[(0x10C + i * 4) / sizeof(uint32_t)] = (uint32_t)quat[i];
 	}
 
+	//  Script-local helper @0x4C9A70 (cdecl (thread, vec4); called by
+	//  State_4CE040, objdump): local copy -> SetWorldOrient (@88E660
+	//  wrapper copies vec to a stack temp, calls @87F240); bails when
+	//  thread+0x3C set. Then GetOrient (@483680), normalize the quat
+	//  (x87 length order w|z|y|x, 1.0f/len), SetOrient (@88DB20),
+	//  _86B4B0(0x1F) + params+0x10C..0x118 = input vec[0..3], second
+	//  GetOrient, _86B4B0(3) + params+0x30..0x3C = that orientation.
+	static void Helper_4C9A70(ScriptThread* thread, const int* vec4)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+
+		int buf[4] = {vec4[0], vec4[1], vec4[2], vec4[3]};
+		node->SetWorldOrient(*reinterpret_cast<Orientation*>(buf));
+
+		if (thread->HasCallStackRef())
+			return;
+
+		Orientation orient;
+		node->GetOrient(orient);
+		const float* of = (const float*)&orient;
+		const float o0 = of[0], o1 = of[1], o2 = of[2], o3 = of[3];
+		const float length = sqrtf(o3 * o3 + o2 * o2 + o1 * o1 + o0 * o0);
+		const float inv = 1.0f / length;
+		const float n0 = o0 * inv, n1 = o1 * inv, n2 = o2 * inv, n3 = o3 * inv;
+		buf[0] = *(int*)&n0;
+		buf[1] = *(int*)&n1;
+		buf[2] = *(int*)&n2;
+		buf[3] = *(int*)&n3;
+
+		node->SetOrient(*reinterpret_cast<Orientation*>(buf));
+
+		node->_86B4B0(0x1F);
+		for (int i = 0; i < 4; ++i)
+			parameters[(0x10C + i * 4) / sizeof(uint32_t)] = (uint32_t)vec4[i];
+
+		Orientation orient2;
+		node->GetOrient(orient2);
+		node->_86B4B0(3);
+		const float* of2 = (const float*)&orient2;
+		for (int i = 0; i < 4; ++i)
+			parameters[(0x30 + i * 4) / sizeof(uint32_t)] = *(uint32_t*)&of2[i];
+	}
+
+	//  Script-local helper @0x4C9C50 (cdecl (thread, buf); buf[0] = target
+	//  node; called by State_4CE080, objdump): copies target GetPos
+	//  (@483620) into the camera node at params+0xFC via SetPos
+	//  (@88D6C0, w zeroed) and target GetOrient (@483680) via SetOrient
+	//  (@88DB20); then three times re-reads target GetPos and stores it
+	//  journaled into vec3 slots params+0x70 (_86B4B0(8)), params+0x94
+	//  (_86B4B0(0xB)), params+0x7C (_86B4B0(9)).
+	static void Helper_4C9C50(ScriptThread*, const int* buf)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		Node* target = (Node*)(uintptr_t)(uint32_t)buf[0];
+		Node* camera = (Node*)(uintptr_t)parameters[0xFC / sizeof(uint32_t)];
+
+		Vector4f outPos;
+		target->GetPos(outPos);
+		Vector4f pos = outPos;
+		((float*)&pos)[3] = 0.0f;
+		camera->SetPos(pos);
+
+		Orientation orient;
+		target->GetOrient(orient);
+		camera->SetOrient(orient);
+
+		const int journals[3] = {8, 0xB, 9};
+		const int offsets[3] = {0x70, 0x94, 0x7C};
+		for (int k = 0; k < 3; ++k)
+		{
+			Vector4f p;
+			target->GetPos(p);
+			node->_86B4B0(journals[k]);
+			const float* pf = (const float*)&p;
+			for (int i = 0; i < 3; ++i)
+				parameters[(offsets[k] + i * 4) / sizeof(uint32_t)] = *(uint32_t*)&pf[i];
+		}
+	}
+
+	//  Script-local helper @0x4CE0B0 (cdecl (thread, buf); buf[0] =
+	//  index; called by State_4CE2F0, objdump): list node =
+	//  CacheScriptNode params[0x3E4]; CacheScriptNode->_86B4B0(0xD9);
+	//  count = *(int*)(list+8) / *(int*)(GlobalScriptsArray[65]+0x24)
+	//  (signed idiv); index >= count -> return. Element node =
+	//  *(*(int**)(*(char**)(list+4)+4) + elemSize*index*4 bytes) after a
+	//  second _86B4B0(0xD9); null -> return. Then reads float properties
+	//  0x7B3..0x7B8 (@86A6A0 GetScriptEntityPropertyValue) off the element
+	//  into params+0x140..0x154, each journaled _86B4B0(0x24..0x29) before
+	//  its store; params+0x14C additionally gets _86B4B0(0x27) twice and
+	//  is overwritten with 0.3f ([0x9B74EC]) after the 0x7B6 value.
+	static void Helper_4CE0B0(ScriptThread*, const int* buf)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		const int index = buf[0];
+
+		char* type65 = (char*)GlobalScriptsArray[65];
+		const int elemSize = *(int*)(type65 + 0x24);
+
+		Node* listNode = (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x3E4 / sizeof(uint32_t)];
+		CacheScriptNode->_86B4B0(0xD9);
+		const int count = *(int*)((char*)listNode + 8) / elemSize;
+		if (index >= count)
+			return;
+
+		CacheScriptNode->_86B4B0(0xD9);
+		char* buffer = *(char**)(*(char**)((char*)listNode + 4) + 4);
+		Node* element = *(Node**)(buffer + elemSize * index * 4);
+		if (!element)
+			return;
+
+		float value = 0.0f;
+		element->GetScriptEntityPropertyValue(0x7B3, (uint8_t*)&value);
+
+		node->_86B4B0(0x24);
+		*(float*)&parameters[0x140 / sizeof(uint32_t)] = value;
+		element->GetScriptEntityPropertyValue(0x7B4, (uint8_t*)&value);
+
+		node->_86B4B0(0x25);
+		*(float*)&parameters[0x144 / sizeof(uint32_t)] = value;
+		element->GetScriptEntityPropertyValue(0x7B5, (uint8_t*)&value);
+
+		node->_86B4B0(0x26);
+		*(float*)&parameters[0x148 / sizeof(uint32_t)] = value;
+		element->GetScriptEntityPropertyValue(0x7B6, (uint8_t*)&value);
+
+		node->_86B4B0(0x27);
+		*(float*)&parameters[0x14C / sizeof(uint32_t)] = value;
+		node->_86B4B0(0x27);
+		*(float*)&parameters[0x14C / sizeof(uint32_t)] = 0.3f;
+		element->GetScriptEntityPropertyValue(0x7B7, (uint8_t*)&value);
+
+		node->_86B4B0(0x28);
+		*(float*)&parameters[0x150 / sizeof(uint32_t)] = value;
+		element->GetScriptEntityPropertyValue(0x7B8, (uint8_t*)&value);
+
+		node->_86B4B0(0x29);
+		*(float*)&parameters[0x154 / sizeof(uint32_t)] = value;
+	}
+
 	//  Park thread handler @0x4CD2E0 (field_60; thread handler for method
 	//  0x13A; REA observed FUN_004cd2e0): AdjustStackSize(3) on state 0,
 	//  states 1/2 pop via @48E8F0(2), stack size decremented by 3 on the
@@ -477,6 +619,37 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
+	//  Paired state for method 0x61F (@0x4CE040, objdump): copies args
+	//  vec4 to a stack buffer, calls Helper_4C9A70(thread, &buf), then
+	//  DecreaseStateMessageCount.
+	static void State_4CE040(ScriptThread* thread, void* args)
+	{
+		const int* data = (const int*)args;
+		int buf[4] = {data[0], data[1], data[2], data[3]};
+		Helper_4C9A70(thread, buf);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Paired state for method 0x1CB (@0x4CE080, objdump): buf =
+	//  {args[0]}; calls Helper_4C9C50(thread, &buf), then tail
+	//  DecreaseStateMessageCount.
+	static void State_4CE080(ScriptThread* thread, void* args)
+	{
+		int buf[1] = {*(const int*)args};
+		Helper_4C9C50(thread, buf);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Paired state for method 0x626 (@0x4CE2F0, objdump): buf =
+	//  {args[0]}; calls Helper_4CE0B0(thread, &buf), then tail
+	//  DecreaseStateMessageCount.
+	static void State_4CE2F0(ScriptThread* thread, void* args)
+	{
+		int buf[1] = {*(const int*)args};
+		Helper_4CE0B0(thread, buf);
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("camera_system", "Node", false, true);
@@ -543,8 +716,8 @@ public:
 		//  0x61F (@4CD360/@4CE040), 0x626 (@4CD360/@4CE2F0),
 		//  0x627 (@4CD360/@4CDA20), 0x643 (@4CD360/@4CDD50),
 		//  0x68A (@4CD360/@4CDF10).
-		//  Registered here (15): 0x1BA, 0x1BB, 0x1BC, 0x1BD, 0x1BE, 0x1BF,
-		//  0x1C0, 0x1C1, 0x39A, 0x5B4, 0x5B8, 0x617, 0x627, 0x643, 0x68A.
+		//  Registered here (18): 0x1BA, 0x1BB, 0x1BC, 0x1BD, 0x1BE, 0x1BF,
+		//  0x1C0, 0x1C1, 0x1CB, 0x39A, 0x5B4, 0x5B8, 0x617, 0x61F, 0x626, 0x627, 0x643, 0x68A.
 		//  Deferred with exact blockers:
 		//  - 0x13A state @4CE320: 405-insn pivot-init state (FindNode
 		//    CameraPos/AdjustedPivot/CollisionAdjustedPivot/VertigoPivot
@@ -555,12 +728,6 @@ public:
 		//    helper REA is register-garbled, needs disasm port.
 		//  - 0x395 state @4CDFD0: calls helper @4C9DE0 (~25k-char REA
 		//    camera-math body) - needs disasm port.
-		//  - 0x61F state @4CE040: calls helper @4C9A70 (quat normalize +
-		//    SetWorldOrient @88E660) - needs disasm verification.
-		//  - 0x1CB state @4CE080: calls helper @4C9C50 (GetPos/GetOrient
-		//    snapshot stores) - REA register-garbled, needs disasm port.
-		//  - 0x626 state @4CE2F0: calls helper @4CE0B0 (Cache-list index
-		//    + property reads into params+0x140..) - needs disasm port.
 		inst->AddMethod(0x1ba, &Handler_4CD360, &State_4CDBE0);
 		inst->AddMethod(0x1bb, &Handler_4CD360, &State_4CDF70);
 		inst->AddMethod(0x1bc, &Handler_4CD360, &State_4CDE40);
@@ -569,10 +736,13 @@ public:
 		inst->AddMethod(0x1bf, &Handler_4CD360, &State_4CDBA0);
 		inst->AddMethod(0x1c0, &Handler_4CD360, &State_4CDEA0);
 		inst->AddMethod(0x1c1, &Handler_4CD360, &State_4CDDB0);
+		inst->AddMethod(0x1cb, &Handler_4CD360, &State_4CE080);
 		inst->AddMethod(0x39a, &Handler_4CD360, &State_4CE000);
 		inst->AddMethod(0x5b4, &Handler_4CD360, &State_4CDF40);
 		inst->AddMethod(0x5b8, &Handler_4CD360, &State_4CD970);
 		inst->AddMethod(0x617, &Handler_4CD360, &State_4CDCF0);
+		inst->AddMethod(0x61f, &Handler_4CD360, &State_4CE040);
+		inst->AddMethod(0x626, &Handler_4CD360, &State_4CE2F0);
 		inst->AddMethod(0x627, &Handler_4CD360, &State_4CDA20);
 		inst->AddMethod(0x643, &Handler_4CD360, &State_4CDD50);
 		inst->AddMethod(0x68a, &Handler_4CD360, &State_4CDF10);
