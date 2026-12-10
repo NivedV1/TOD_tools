@@ -49,6 +49,24 @@
 > PC/Linux). Note: this tree's `String::Empty()` is inverted
 > (true = non-empty) — callers ported against it accordingly.
 >
+> **Update 2026-12-10 (Wine @722810 capture attempted; derived stub accepted)**:
+> Runtime capture of the VM-thunk helpers (`@722810`/`@7227F0`) via Wine was
+> attempted and is blocked at D3D9 bring-up: after fixing wineboot
+> (setupapi spin = missing `windows.applicationmodel.winmd`, placeholder
+> file completes boot) and the sound dialog (incomplete-prefix COM
+> registrations), the game crashes dereferencing the still-null D3D device
+> in `Texture::CreateDirect3DTexture` (@4635E1) before any `CreateDevice` —
+> identical under wined3d and DXVK (llvmpipe/RADV), i.e. a texture-creation
+> race/order issue in early init exposed by slow Wine timing, not a backend
+> failure. Seven entry-guard patches (script retained at
+> `/home/Development/tmp_temp/patch_tod_wine.py`; prefix at
+> `/tmp/wine-tod2`) each advance init one step, but the crash moves
+> downstream and gdb attachment itself perturbs SecuROM timing (no hits in
+> 60 s). Decision: accept the derived `VmCall722810`/`VmCall7227F0` stubs
+> in IntroMain for now; resuming needs a QEMU Windows guest or a ctor
+> early-device patch. (Wine capture did succeed for checksums — see below:
+> commands CRC `E5AE7722` verified, `240d08c`.)
+>
 > **Update 2026-12-10 (command-checksum idempotence; IntroMain locals complete)**:
 > `GlobalCommand::GetReturnTypeString` (@871A90) no longer mutates
 > `m_ArgumentsString`: it now builds `name:return` in the output buffer
