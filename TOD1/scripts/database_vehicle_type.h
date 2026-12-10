@@ -2,9 +2,10 @@ class database_vehicle_type : public Scriptbaked
 {
 public:
 	//  Purpose: park thread handler for the database_vehicle_type
-	//  data script (vehicle type record; its paired state accumulates
-	//  parent vehicle properties into the record). Handler @0x657190
-	//  (field_60; thread handler for method 0x53A; objdump): no
+	//  data script (vehicle type record; its paired state rebuilds
+	//  the record's vehicle-part list from the Cache record's parts).
+	//  Handler @0x657190 (field_60; thread handler for method
+	//  0x53A; objdump): no
 	//  AdjustStackSize on state 0, states 1/2 pop via @48E8F0(2), no
 	//  decrement on pops, park epilogue.
 	static void Handler_657190(ScriptThread* thread)
@@ -40,138 +41,165 @@ public:
 		thread->SetSleepUntil(-1);
 	}
 
-	//  Purpose: paired state for method 0x53A (@0x658170, objdump):
-	//  accumulates this record's parent vehicle properties
-	//  (@86A6A0 polls on m_Parent) onto its stored base values into
-	//  effective parameter fields, each journaled _86B4B0(id) between
-	//  poll and store; property 0 (@869E80) seeds params+0x18, the
-	//  0x1DD poll lands in local slot 0. Tail: re-polls property 0 --
-	//  value 6 or params+0x1C == 0x11 ends early -- else resolves
-	//  "BulletManager", stores it at params+0x98 (_86B4B0(0x20)), and
-	//  CallPropertySetter(0x1A1, &slotValue) (@86A6C0) on it with the
-	//  slot-0 accumulated value. Ends DecreaseStateMessageCount.
-	//  (Null guards on the parent chain are port-side.)
-	static void State_658170(ScriptThread* thread, void*)
+	//  Purpose: script-local list builder (@0x657200, cdecl
+	//  (thread, 0); sole caller State_657C10 @0x657C48): rebuilds
+	//  this record's vehicle-part integer list at params+0xB8
+	//  (type GlobalScriptsArray[216] list(integer), [0xA3BB04])
+	//  from the part nodes of the Cache record selected by
+	//  params+0x0C. Runs when State_657C10 finds the list empty.
+	//  node->_86B4B0(0x2B) precedes every operation on the list;
+	//  CacheScriptNode->_86B4B0(0xEE), taken after reading Cache
+	//  params[0x438], precedes the element fetch:
+	//  element = buffer[elemSize65 * params[0x0C]] where
+	//  buffer = *(*(cacheListWord+4)+4) and elemSize65 =
+	//  *(int*)(GlobalScriptsArray[65]+0x24); a null element
+	//  returns straight to the epilogue. Then, while the signed
+	//  CommonScriptNode params[0x1B0] bound (re-read after each
+	//  push) allows, PerformOperation(9) pushes 0 onto the list
+	//  (bound+1 pushes; none when bound < 0). Finally, for each
+	//  of the 27 part names below (indices 0..26) in order:
+	//  node->_86B4B0(0x2B), element->TriggerScript(0x44, 0x45,
+	//  {out, name}) (@86A2B0; the script fills out word 0), then
+	//  PerformOperation(0xB) sets list[index] = out; after each
+	//  set, a set thread+0x3C saved-callstack word
+	//  (HasCallStackRef) returns to the epilogue early.
+	//  ListType::PerformOperation takes pointer arrays (repo
+	//  convention, bd807ca): op3 gets {&handleWord}, op9 gets
+	//  {&value, &handle}, op0xB gets {&index, &value, &handle};
+	//  all three are gated on a non-zero handle word port-side
+	//  (native passes the handle word value inline and would
+	//  dereference a null list). The trigger buffer's out word
+	//  is zeroed once before the loop port-side (native leaves
+	//  its first-iteration stack slot uninitialized and carries
+	//  the previous part's out value into a part whose script
+	//  does not fire; the carry-over between iterations is kept).
+	static void Helper_657200(ScriptThread* thread, int)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* parameters = node->m_Parameters;
+		uint32_t& handleWord = parameters[0xB8 / sizeof(uint32_t)];
+
+		node->_86B4B0(0x2B);
+		{
+			DataType* list216 = (DataType*)GlobalScriptsArray[216];
+			if (list216 && handleWord)
+			{
+				int* pp[1] = {(int*)&handleWord};
+				list216->PerformOperation(3, pp);
+			}
+		}
+
+		if (!CacheScriptNode || !CacheScriptNode->m_Parameters)
+			return;
+		const uint32_t cacheListWord =
+			CacheScriptNode->m_Parameters[0x438 / sizeof(uint32_t)];
+		CacheScriptNode->_86B4B0(0xEE);
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+		if (!list65 || !cacheListWord)
+			return;
+		const int elemSize65 = *(int*)((char*)list65 + 0x24);
+		const int index = (int)parameters[0x0C / sizeof(uint32_t)];
+		char* const cacheList = (char*)(uintptr_t)cacheListWord;
+		char* const listInner = *(char**)(cacheList + 4);
+		if (!listInner)
+			return;
+		char* const buffer = *(char**)(listInner + 4);
+		if (!buffer)
+			return;
+		Node* element = *(Node**)(buffer + elemSize65 * index * 4);
+		if (!element)
+			return;
+
+		if (CommonScriptNode && CommonScriptNode->m_Parameters)
+		{
+			int bound = (int)CommonScriptNode->m_Parameters[0x1B0 / sizeof(uint32_t)];
+			int i = 0;
+			if (bound >= 0)
+			{
+				do
+				{
+					node->_86B4B0(0x2B);
+					{
+						DataType* list216 = (DataType*)GlobalScriptsArray[216];
+						if (list216 && handleWord)
+						{
+							int value = 0;
+							int* pp[2] = {&value, (int*)&handleWord};
+							list216->PerformOperation(9, pp);
+						}
+					}
+					bound = (int)CommonScriptNode->m_Parameters[0x1B0 / sizeof(uint32_t)];
+					++i;
+				} while (i <= bound);
+			}
+		}
+
+		const char* const partNames[27] = {
+			"SpecialPivot_01", "SpecialPivot_02", "SpecialPivot_03",
+			"SpecialPivot_04", "Window_Side_Left_01", "Window_Side_Right_01",
+			"Window_Front", "Door_Back_01", "Door_Back_02",
+			"CM_Bumper_Front", "CM_Bumper_Back", "Siren",
+			"Light_Head_Right", "Light_Head_Left", "Light_Tail_Right",
+			"Light_Tail_Left", "Exhaust_Emitter_01", "Exhaust_Emitter_02",
+			"CM_Door_Back_01", "CM_Door_Back_02", "CM_Door_Left_01",
+			"CM_Door_Right_01", "CM_EngineHood", "CM_Door_Left_02",
+			"CM_Door_Right_02", "Physics_01_ForPlaceholder", "Driver_Player",
+		};
+		uint32_t trigBuf[2] = {0, 0};
+		for (int i = 0; i < 27; ++i)
+		{
+			node->_86B4B0(0x2B);
+			trigBuf[1] = (uint32_t)(uintptr_t)partNames[i];
+			if (element->m_ScriptEntity)
+				element->TriggerScript(0x44, 0x45, (const uint8_t*)trigBuf);
+			{
+				DataType* list216 = (DataType*)GlobalScriptsArray[216];
+				if (list216 && handleWord)
+				{
+					int partIndex = i;
+					const uint32_t value = trigBuf[0];
+					int* pp[3] = {&partIndex, (int*)&value, (int*)&handleWord};
+					list216->PerformOperation(0xB, pp);
+				}
+			}
+			if (thread && thread->HasCallStackRef())
+				return;
+		}
+	}
+
+	//  Purpose: paired state for method 0x53A (@0x657C10, objdump):
+	//  when this record's integer list at params+0xB8 (type
+	//  GlobalScriptsArray[216] list(integer)) is empty, rebuilds
+	//  it from the Cache record's part nodes via Helper_657200;
+	//  a non-empty list skips the helper. node->_86B4B0(0x2B)
+	//  first; count = *(int*)(params[0xB8]+8) /
+	//  *(int*)(GlobalScriptsArray[216]+0x24) (signed idiv);
+	//  count == 0 sets CurrentScriptNode = node, calls
+	//  Helper_657200(thread, 0), then tail
+	//  DecreaseStateMessageCount (@48CD50). The count division
+	//  is gated port-side on a non-zero handle word and element
+	//  size (native idiv faults on a zero divisor).
+	static void State_657C10(ScriptThread* thread, void*)
 	{
 		Node* node = ScriptThread::CurrentScriptNode;
 		uint32_t* parameters = node->m_Parameters;
-		Node* parent = node->m_Parent;
 
-		auto pollF = [&](int propertyId) -> float
+		node->_86B4B0(0x2B);
+		const uint32_t handleWord = parameters[0xB8 / sizeof(uint32_t)];
+		DataType* const list216 = (DataType*)GlobalScriptsArray[216];
+		const int elemSize = list216 ? *(int*)((char*)list216 + 0x24) : 0;
+		const int count = (handleWord && elemSize != 0)
+			? *(const int*)((const char*)(uintptr_t)handleWord + 8) / elemSize
+			: 0;
+		if (count == 0)
 		{
-			float value = 0.0f;
-			parent->GetScriptEntityPropertyValue(propertyId, (uint8_t*)&value);
-			return value;
-		};
-		auto pollI = [&](int propertyId) -> int
-		{
-			int value = 0;
-			parent->GetScriptEntityPropertyValue(propertyId, (uint8_t*)&value);
-			return value;
-		};
-		auto poll0 = [&]() -> int
-		{
-			int value = 0;
-			if (parent->m_ScriptEntity && parent->m_ScriptEntity->Script)
-				parent->m_ScriptEntity->Script->GetEntityPropertyValue(parent, 0, &value);
-			return value;
-		};
-		auto paramF = [&](int byteOffset) -> float&
-		{
-			return *reinterpret_cast<float*>(&parameters[byteOffset / sizeof(uint32_t)]);
-		};
-
-		{
-			const int prop0 = poll0();
-			node->_86B4B0(0);
-			parameters[0x18 / sizeof(uint32_t)] = (uint32_t)prop0;
+			ScriptThread::CurrentScriptNode = node;
+			Helper_657200(thread, 0);
 		}
-
-		struct Accum { int journal; int dest; int src; int prop; };
-		const Accum accumF[] = {
-			{0xC, 0x48, 0xD0, 0x1152}, {0xD, 0x4C, 0xD4, 0x111F},
-			{0xE, 0x50, 0xD8, 0x1153}, {0xF, 0x54, 0xDC, 0xF5D},
-			{0x10, 0x58, 0xE0, 0xC7C}, {0x11, 0x5C, 0xE4, 0xA2C},
-		};
-		for (const Accum& a : accumF)
-		{
-			const float value = pollF(a.prop);
-			node->_86B4B0(a.journal);
-			paramF(a.dest) = paramF(a.src) + value;
-		}
-
-		float slotValue = paramF(0xE8) + pollF(0x1DD);
-		thread->CurrentLocalSlot(0) = *(int*)&slotValue;
-
-		const Accum accumF2[] = {
-			{0x12, 0x60, 0xF0, 0x1253}, {0x13, 0x64, 0xF4, 0x1254},
-			{0x14, 0x68, 0x15C, 0xAEE}, {0x15, 0x6C, 0x160, 0xAF0},
-			{3, 0x24, 0xA8, 0x78},
-		};
-		for (const Accum& a : accumF2)
-		{
-			const float value = pollF(a.prop);
-			node->_86B4B0(a.journal);
-			paramF(a.dest) = paramF(a.src) + value;
-		}
-
-		const Accum accumI[] = {
-			{4, 0x28, 0xAC, 0x1134}, {5, 0x2C, 0xB0, 0xA76},
-		};
-		for (const Accum& a : accumI)
-		{
-			const int value = pollI(a.prop);
-			node->_86B4B0(a.journal);
-			parameters[a.dest / sizeof(uint32_t)] =
-				parameters[a.src / sizeof(uint32_t)] + (uint32_t)value;
-		}
-
-		const Accum accumF3b[] = {
-			{6, 0x30, 0xB4, 0x114C}, {7, 0x34, 0xB8, 0x114D},
-			{8, 0x38, 0xBC, 0x114E}, {9, 0x3C, 0xC0, 0x115B},
-			{0x19, 0x7C, 0xFC, 0x1255}, {0x18, 0x78, 0x100, 0x1256},
-			{0x1A, 0x80, 0x104, 0x1257}, {0x1B, 0x84, 0x108, 0x112C},
-			{0x1C, 0x88, 0x10C, 0x1258}, {0x1D, 0x8C, 0x110, 0x1130},
-			{0x1E, 0x90, 0x114, 0x1259}, {0x1F, 0x94, 0x118, 0x125A},
-		};
-		for (const Accum& a : accumF3b)
-		{
-			const float value = pollF(a.prop);
-			node->_86B4B0(a.journal);
-			paramF(a.dest) = paramF(a.src) + value;
-		}
-		{
-			const float v1 = pollF(0x1236);
-			node->_86B4B0(0xA);
-			paramF(0x40) = paramF(0xC4) + v1;
-			const float v2 = pollF(0x1238);
-			node->_86B4B0(0xB);
-			paramF(0x44) = paramF(0xC8) + v2;
-		}
-		{
-			const int v1 = pollI(0x1242);
-			node->_86B4B0(0x21);
-			parameters[0x9C / sizeof(uint32_t)] =
-				parameters[0x138 / sizeof(uint32_t)] + (uint32_t)v1;
-			const int v2 = pollI(0x1355);
-			node->_86B4B0(0x22);
-			parameters[0xA0 / sizeof(uint32_t)] =
-				parameters[0x13C / sizeof(uint32_t)] + (uint32_t)v2;
-		}
-
-		if (poll0() != 6 && parameters[0x1C / sizeof(uint32_t)] != 0x11)
-		{
-			int args[2] = {0, (int)"BulletManager"};
-			node->FindNode_Impl(args);
-			node->_86B4B0(0x20);
-			parameters[0x98 / sizeof(uint32_t)] = (uint32_t)args[0];
-			if (!thread->HasCallStackRef() && args[0] != 0)
-			{
-				float value = *(float*)&thread->CurrentLocalSlot(0);
-				((Node*)(uintptr_t)(uint32_t)args[0])->CallPropertySetter(0x1A1, &value);
-			}
-		}
-		thread->DecreaseStateMessageCount();
+		if (thread)
+			thread->DecreaseStateMessageCount();
 	}
 
 	static Scriptbaked* Create()
@@ -225,8 +253,8 @@ public:
 		inst->AddMember(0x883, (char*)"5", 0);
 
 		//  Method registration in @0x657C60 (observed): 0x53A (thread
-		//  @657190, state @658170).
-		inst->AddMethod(0x53a, &Handler_657190, &State_658170);
+		//  @657190, state @657C10).
+		inst->AddMethod(0x53a, &Handler_657190, &State_657C10);
 
 		//  Local registration in @0x657C60 (observed): (@657190, null).
 		inst->AddLocal(&Handler_657190, nullptr);
