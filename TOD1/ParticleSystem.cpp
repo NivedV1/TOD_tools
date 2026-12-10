@@ -586,6 +586,27 @@ ParticleSystemInfo::ParticleSystemInfo()
 
 void ParticleSystemInfo::CalculateEmitterLength()
 {
+    //  Native @4250C0 (objdump; entry is a SecuROM thunk jmp *[0x12AE8EC]
+    //  with the plaintext body at @4250CD): when the +0x10 char-field
+    //  dwords (bits 8..19) are all zero, the emitter is not 3D, or it
+    //  has a 2D emitter, the length is FLT_MAX (0x7F7FFFFF @0x9B3B78);
+    //  otherwise length = (radius / (fadeThreshold * (0.8/255)))^2 with
+    //  the scale constant bits 0x3B4D9A67 @0x9B3B7C.
+    uint32_t fieldWord = 0;
+    memcpy(&fieldWord, (const char*)this + 0x10, sizeof(fieldWord));
+
+    if ((fieldWord & 0xFFF00) == 0 || !m_Flags.Is3D || m_Flags.Has2DEmitter)
+    {
+        const uint32_t fltMaxBits = 0x7F7FFFFF;
+        memcpy(&m_EmitterLength, &fltMaxBits, sizeof(m_EmitterLength));
+        return;
+    }
+
+    static const uint32_t fadeScaleBits = 0x3B4D9A67;
+    const float fadeScale = *reinterpret_cast<const float*>(&fadeScaleBits);
+    const float ratio = ParticleSystem::CharToFloatLimited(m_EmitterRadius, 100.f) /
+        ((float)m_EmitterFadeThreshold * fadeScale);
+    m_EmitterLength = ratio * ratio;
 }
 
 ParticleA* ParticleSystemInfo::CreateNewParticle()
