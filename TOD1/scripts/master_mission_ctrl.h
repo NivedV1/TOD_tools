@@ -192,10 +192,10 @@ public:
 	}
 
 	// Native 0x4778D0 ReleaseMemory (cdecl (ptr, 0, 0) at the
-	// Helper_78C720 Loop-A site @0x78C806): frees the owned
-	// word12 string copy before it is replaced (the slot itself
-	// is overwritten by the caller, as native). Model as in
-	// load_ctrl.
+	// Helper_78C720 Loop-A site @0x78C806 and at the Proc_78D3F0
+	// string-replace sites): frees the owned string copy before
+	// it is replaced (the slot itself is overwritten by the
+	// caller, as native). Model as in load_ctrl.
 	static void ReleaseStringWord_4778D0(uint32_t& word)
 	{
 		if (word)
@@ -203,6 +203,21 @@ public:
 			delete[] (char*)(uintptr_t)word;
 			word = 0;
 		}
+	}
+
+	// Native 0x5145F0 StringType::Clone (cdecl (dstSlot, srcSlot)
+	// pushes -- the self-assign form &word/&word at the Proc_78D3F0
+	// sites). Same undecodable SecuROM VM entry as load_ctrl's
+	// StringCloneSelf_5145F0: the repo StringType::Clone is a
+	// placeholder that cannot be called, so the observable effect
+	// is modelled instead -- a non-null word is replaced by its own
+	// owned PoolStrdup_488290 copy (the source is often a borrowed
+	// property string or an EXE literal, so the struct must own a
+	// copy).
+	static void StringCloneSelf_5145F0(uint32_t& word)
+	{
+		if (word)
+			word = PoolStrdup_488290((const char*)(uintptr_t)word);
 	}
 
 	// list(s_mission_data) (GlobalScriptsArray[290]) ops in repo
@@ -1457,37 +1472,635 @@ public:
 		tail();
 	}
 
-	// Proc_78D3F0 (methods 0x369 and the Store target of
-	// State_790120; AddLocal x4: tEntity x4): SKIPPED (~0x14C0
-	// bytes; cmp state,0x21 jump table @0x78E824; _86B4B0 x47,
-	// gates x30, sends x14, property get x26, TriggerGlobalScript
-	// x14, helpers 0x78BF60 / 0x62E140). Stub pops its own frame.
-	// Census (objdump, partial): 33 states (0..0x20); callee
-	// counts _86B4B0 x47, 0x48E8F0 x30, 0x869E80 x26,
-	// 0x86A340 x14, 0x869E60 x14, 0x5145F0 x7, 0x4014B0 x6
-	// (ReleaseMemory wrapper), 0x62E140/0x4778D0 x2, 0x78BF60,
-	// 0x48F2E0, 0x48E6A0, 0x48E470, 0x488290 x1 each. Decoded
-	// early states: 0 AdjustStackSize(4), marker 0x26,
-	// params[0xA4]=0, send -32 to Cache254 params[0x3C]; 1
-	// Helper_78BF60(thread, &params[0x38]) when >= 0, then marker
-	// 0xC / params[0x3C]=old 0x38, marker 0xB / params[0x38] =
-	// params[0x5C], marker 4, poll 0x1B on list290[params[0x5C]]
-	// entity: ==1 -> marker 0x1B, params[0x78]=1, send -11 to
-	// Cache params[0x2B0]; !=1 -> params[0x78]=0. Then marker 4
-	// and s_mission_data[Mission_Entity] checks: word8==1 ->
-	// send -4 {0xD, node} to Cache254 params[0x1C]; word8==2 ->
-	// send -4 {0xC, node}; then marker 4, stack[0] =
-	// list290[params[0x5C]][0x10], marker 0x21, params[0x90]=1,
-	// params[0x64] != 0 -> 0x78E22F, params[0x3C]==0x46 ->
-	// 0x78E0D1, ==-1 -> 0x78DE86; else marker 4 and a per-entry
-	// entity 0xA poll with Cache params[0x460] push and
-	// TriggerGlobalScript(0x273, {entity}) @0x78D903. Remaining
-	// states 2..0x20 still needed for a full port.
+	// Native 0x78D3F0-0x78E80C ret (int3 pad to 0x78E819), thread
+	// handler of method 0x369 and the Store target installed by
+	// State_790120 for the -13 thread; AddLocal x4: tEntity x4.
+	// Purpose: the mission scoring / completion phase machine. Each
+	// state gate-checks and then advances the current mission entry
+	// of the s_mission_data list at params[0x1C]: it polls the
+	// Mission_Entity node, fires TriggerGlobalScript(0x273)
+	// notifications carrying the polled entity word at
+	// Cache254 params[0x4C], updates the score strings at
+	// params[0x30]/[0x34], and drives the mission nodes
+	// (Cache params[0x254] children, [0x258], [0x2B0], [0x460],
+	// [0x464]) with script sends before parking or sleeping.
+	// Structure: entry loads node = current stack node, params =
+	// node params, locals = [thread+8]->[4] + localIndex*4 and
+	// state = stack state; state > 0x21 -> pop tail
+	// (StackSize -= 4 on the 16-bit [+0x34] half, PopFromCallstack).
+	// The 33-state jump table @0x78E824 (read from the table
+	// dwords) enters each state at its gate; every gate is
+	// `if [thread+0x3C] { r = PopFromStackAndSetCurrent(N);
+	// r == -1 -> pop tail; r == 1 -> plain ret; }` followed by the
+	// state body, and bodies fall through into the next state's
+	// gate in native address order (the port keeps the native
+	// block order with labels; a few branches jump past a gate into
+	// a body, preserved exactly).
+	// Callee census (objdump, verified): _86B4B0 x47, gates
+	// 0x48E8F0 x30, polls 0x869E80 x26, TriggerGlobalScript
+	// 0x86A340 x14, sends 0x869E60 x14, 0x5145F0 x7, 0x4014B0 x6
+	// (ReleaseMemory wrapper), 0x62E140 x2, 0x4778D0 x2, and
+	// 0x78BF60, 0x48F2E0, 0x48E6A0, 0x48E470, 0x488290 x1 each.
+	// List element reads are the native raw [[params+0x1C]+4] /
+	// [[Cache+0x460 or 0x464]+4] indexing (Global[290] /
+	// Global[65]) modelled with MissionListIndexWords /
+	// MissionEntityListIndexWord.
 	static void Proc_78D3F0(ScriptThread* t)
 	{
-		Trace("[master_mission_ctrl] thread 0x78D3F0 stub\n");
-		if (t)
+		Trace("[master_mission_ctrl] thread 0x78D3F0\n");
+		if (!t)
+			return;
+		Node* const node = t->CurrentCallStackNode();
+		const int state = t->CurrentStackState();
+
+		//  Native frame registers: ebp = stack node, ebx = its
+		//  params, edi = locals base ([thread+8]->[4] + index*4).
+		//  The native reloads edi after calls that can change the
+		//  frame; the port re-reads the slots through
+		//  CurrentLocalSlot at each use for the same reason.
+		uint32_t out = 0;      //  poll/scratch word ([esp+0x10..0x18])
+		uint32_t strWord = 0;  //  string scratch ([esp+0x10])
+		uint32_t listWord = 0;
+		Node* receiver = nullptr; //  [esp+0x44] scratch
+		int target = 0;
+
+		auto slot = [&](const int index) -> int& { return t->CurrentLocalSlot(index); };
+		auto marker = [&](const uint32_t mark) {
+			if (node)
+				node->_86B4B0(mark);
+		};
+		auto cacheMarker = [&](const uint32_t mark) {
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(mark);
+		};
+		auto cache254 = [&]() -> Node* { return ParamNode(CacheScriptNode, 0x254); };
+		auto receiver254 = [&]() -> Node* { return ParamNode(cache254(), 0x4c); };
+		auto missionWord = [&](const int index, const int word) -> uint32_t {
+			uint32_t elem[17] = {};
+			MissionListIndexWords(ParamWord(node, 0x1c), index, elem);
+			return elem[word];
+		};
+		auto missionNode = [&](const int index, const int word) -> Node* {
+			return (Node*)(uintptr_t)missionWord(index, word);
+		};
+		auto popTail = [&]() {
+			for (int i = 0; i < 4; ++i)
+				t->DecrementStackSize();
 			t->PopFromCallstack();
+		};
+		//  Gate @0x48E8F0: returns false when the frame was popped
+		//  (-1) or a new frame became current (1, native plain
+		//  ret); true to continue the body chain.
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!t->HasSavedCallStack())
+				return true;
+			const int result = t->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
+			{
+				popTail();
+				return false;
+			}
+			return result != 1;
+		};
+		//  Owned-string replace (0x4014B0 release + slot store).
+		auto replaceParamString = [&](const int offset, const uint32_t value) {
+			uint32_t old = ParamWord(node, offset);
+			ReleaseStringWord_4778D0(old);
+			SetParamWord(node, offset, value);
+		};
+		//  Recurring notification: Cache marker, Entity property poll,
+		//  then TriggerGlobalScript(0x273, {list[index]}) on the
+		//  receiver (native re-polls between marker and index read).
+		auto triggerElem = [&](Node* const rcv, Node* const src, const uint32_t prop,
+		                       const uint32_t mark, const uint32_t list) {
+			cacheMarker(mark);
+			PollEntityProp_869E80(src, prop, out);
+			uint32_t args[1] = { MissionEntityListIndexWord(list, (int)out) };
+			if (rcv)
+				rcv->TriggerGlobalScript(0x273, args);
+		};
+
+		if (state < 0 || state > 0x21)
+		{
+			popTail();
+			return;
+		}
+		//  Jump table @0x78E824: state -> block address.
+		switch (state)
+		{
+		case 0x00: goto L78D427;
+		case 0x01: goto L78D474;
+		case 0x02: goto L78D4B5;
+		case 0x03: goto L78D56C;
+		case 0x04: goto L78D5FE;
+		case 0x05: goto L78D661;
+		case 0x06: goto L78D6EA;
+		case 0x07: goto L78D781;
+		case 0x08: goto L78E125;
+		case 0x09: goto L78E19B;
+		case 0x0a: goto L78E1D8;
+		case 0x0b: goto L78D91C;
+		case 0x0c: goto L78DA18;
+		case 0x0d: goto L78E568;
+		case 0x0e: goto L78E5B5;
+		case 0x0f: goto L78E615;
+		case 0x10: goto L78E658;
+		case 0x11: goto L78E6A5;
+		case 0x12: goto L78DB55;
+		case 0x13: goto L78DC50;
+		case 0x14: goto L78DD1B;
+		case 0x15: goto L78DD68;
+		case 0x16: goto L78DDC8;
+		case 0x17: goto L78DE0B;
+		case 0x18: goto L78DE58;
+		case 0x19: goto L78DF68;
+		case 0x1a: goto L78E060;
+		case 0x1b: goto L78E28F;
+		case 0x1c: goto L78E305;
+		case 0x1d: goto L78E37C;
+		case 0x1e: goto L78E763;
+		case 0x1f: goto L78E7B0;
+		case 0x20: goto L78E7D2;
+		}
+
+	L78D427: //  state 0: arm the frame and reset the mission flags.
+		t->AdjustStackSize(4);
+		marker(0x26);
+		SetParamWord(node, 0xa4, 0);
+		SendScript(ParamNode(cache254(), 0x3c), -0x20, nullptr);
+
+	L78D474: //  gate 1, then refresh the previous mission entry.
+		if (!gate(1))
+			return;
+		if ((int32_t)ParamWord(node, 0x38) >= 0)
+		{
+			uint32_t indexWord = ParamWord(node, 0x38);
+			ScriptThread::CurrentScriptNode = node;
+			Helper_78BF60(t, &indexWord);
+		}
+
+	L78D4B5: //  gate 2: select the mission at params[0x5C].
+		if (!gate(2))
+			return;
+		marker(0xc);
+		SetParamWord(node, 0x3c, ParamWord(node, 0x38));
+		marker(0xb);
+		SetParamWord(node, 0x38, ParamWord(node, 0x5c));
+		marker(4);
+		PollEntityProp_869E80(missionNode((int)ParamWord(node, 0x5c), 4), 0x1b, out);
+		marker(0x1b);
+		if (out != 1)
+		{
+			SetParamWord(node, 0x78, 0);
+			goto L78D58E; //  native jmp @0x78D67F, past gate 3
+		}
+		SetParamWord(node, 0x78, 1);
+		SendScript(ParamNode(CacheScriptNode, 0x2b0), -0xb, nullptr);
+
+	L78D56C: //  gate 3
+		if (!gate(3))
+			return;
+	L78D58E:
+		marker(4);
+		if (missionWord((int)ParamWord(node, 0x38), 2) != 0)
+			goto L78D684;
+		marker(0xd);
+		SetParamWord(node, 0x40, ParamWord(node, 0x38));
+		if (ParamWord(node, 0x38) != 1 || ParamWord(node, 0x88) != 0)
+			goto L78D620; //  native jne @0x78D5CD/@0x78D5D7, past gate 4
+		SendScript(ParamNode(ParamNode(CommonScriptNode, 0x84), 0x8c), -0x11, nullptr);
+
+	L78D5FE: //  gate 4
+		if (!gate(4))
+			return;
+
+	L78D620:
+		{
+			uint32_t args[2] = { 0xd, (uint32_t)(uintptr_t)node };
+			SendScript(ParamNode(cache254(), 0x1c), -4, args);
+		}
+
+	L78D661: //  gate 5
+		if (!gate(5))
+			return;
+		goto L78D7A3;
+
+	L78D684:
+		marker(4);
+		if (missionWord((int)ParamWord(node, 0x38), 2) != 1)
+			goto L78D718;
+		{
+			uint32_t args[2] = { 0xd, (uint32_t)(uintptr_t)node };
+			SendScript(ParamNode(cache254(), 0x1c), -4, args);
+		}
+
+	L78D6EA: //  gate 6
+		if (!gate(6))
+			return;
+		goto L78D7A3;
+
+	L78D718:
+		marker(4);
+		if (missionWord((int)ParamWord(node, 0x38), 2) != 2)
+			goto L78D7A3; //  native jne @0x78D73E, past gate 7
+		{
+			uint32_t args[2] = { 0xc, (uint32_t)(uintptr_t)node };
+			SendScript(ParamNode(cache254(), 0x1c), -4, args);
+		}
+
+	L78D781: //  gate 7
+		if (!gate(7))
+			return;
+
+	L78D7A3: //  common mission block: record the mission and
+		//  dispatch on its flags.
+		marker(4);
+		slot(0) = (int)missionWord((int)ParamWord(node, 0x5c), 4);
+		marker(0x21);
+		SetParamWord(node, 0x90, 1);
+		if (ParamWord(node, 0x64) != 0)
+			goto L78E22F;
+		if ((int32_t)ParamWord(node, 0x3c) == 0x46)
+			goto L78E0D1;
+		if ((int32_t)ParamWord(node, 0x3c) == -1)
+			goto L78DE86;
+
+	L78D7FD:
+		marker(4);
+		if (missionWord((int)ParamWord(node, 0x3c), 2) == 1 && ParamWord(node, 0x88) != 1)
+			goto L78DA43;
+
+	L78D832: //  watch the Mission_Entity at params[0x5C] (property
+		//  0xA) against Cache params[0x460].
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(0), 0xa, out);
+		if ((int32_t)out == -1)
+			goto L78D93E;
+		listWord = ParamWord(CacheScriptNode, 0x460);
+		cacheMarker(0xf8);
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(0), 0xa, out);
+		if (MissionEntityListIndexWord(listWord, (int)out) == 0)
+			goto L78D93E;
+		receiver = receiver254();
+		triggerElem(receiver, (Node*)(uintptr_t)slot(0), 0xa, 0xf8, listWord);
+
+	L78D91C: //  gate 11
+		if (!gate(0xb))
+			return;
+
+	L78D93E: //  same watch for property 0xB against Cache params[0x464].
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(0), 0xb, out);
+		if ((int32_t)out == -1)
+			goto L78E49A;
+		listWord = ParamWord(CacheScriptNode, 0x464);
+		cacheMarker(0xf9);
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(0), 0xb, out);
+		if (MissionEntityListIndexWord(listWord, (int)out) == 0)
+			goto L78E49A; //  native @0x78E496 -> @0x78E49A
+		receiver = receiver254();
+		triggerElem(receiver, (Node*)(uintptr_t)slot(0), 0xb, 0xf9, listWord);
+
+	L78DA18: //  gate 12
+		if (!gate(0xc))
+			return;
+		goto L78E49A;
+
+	L78DA43: //  Mission_type 1 + params[0x88] set: same watch on
+		//  local3 = Mission_Entity of the current mission.
+		marker(4);
+		slot(3) = (int)missionWord((int)ParamWord(node, 0x3c), 4);
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(3), 0xa, out);
+		if ((int32_t)out == -1)
+			goto L78DB77;
+		listWord = ParamWord(CacheScriptNode, 0x460);
+		cacheMarker(0xf8);
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(3), 0xa, out);
+		if (MissionEntityListIndexWord(listWord, (int)out) == 0)
+			goto L78DB77;
+		receiver = receiver254();
+		triggerElem(receiver, (Node*)(uintptr_t)slot(3), 0xa, 0xf8, listWord);
+
+	L78DB55: //  gate 18
+		if (!gate(0x12))
+			return;
+
+	L78DB77:
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(3), 0xb, out);
+		if ((int32_t)out == -1)
+			goto L78DC76;
+		listWord = ParamWord(CacheScriptNode, 0x464);
+		cacheMarker(0xf9);
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(3), 0xb, out);
+		if (MissionEntityListIndexWord(listWord, (int)out) == 0)
+			goto L78DC72;
+		receiver = receiver254();
+		triggerElem(receiver, (Node*)(uintptr_t)slot(3), 0xb, 0xf9, listWord);
+
+	L78DC50: //  gate 19
+		if (!gate(0x13))
+			return;
+
+	L78DC72:
+	L78DC76: //  replace the params[0x34] string with the polled
+		//  property 9 of local3.
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(3), 9, strWord);
+		if (Node* const n = (Node*)(uintptr_t)slot(3))
+			n->_86B4B0(9);
+		StringCloneSelf_5145F0(strWord);
+		marker(0xa);
+		replaceParamString(0x34, strWord);
+		//  VM boundary @0x78DCBB (jmp *[0x12AE708]); the plaintext
+		//  continuation @0x78DCC1 is entered with ecx =
+		//  CacheScriptNode (the only reading consistent with the
+		//  identical @0x78E50C sequence; the VM's register effects
+		//  are not statically decodable).
+		{
+			Node* const cache258 = ParamNode(CacheScriptNode, 0x258);
+			if (ParamWord(cache258, 0x24) == 0)
+				goto L78E420;
+			slot(1) = (int)ParamWord(cache258, 0x24);
+			uint32_t args[1] = { 1 };
+			SendScript(cache258, -7, args);
+		}
+
+	L78DD1B: //  gate 20
+		if (!gate(0x14))
+			return;
+		SendScript(cache254(), -8, nullptr);
+
+	L78DD68: //  gate 21, then feed local1's property 5 to local2.
+		if (!gate(0x15))
+			return;
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(1), 5, out);
+		slot(2) = (int)out;
+		if (out == 0)
+			goto L78DE2D; //  native je @0x78DDA6, past gates 22/23
+		if (Node* const n = (Node*)(uintptr_t)out)
+			n->TriggerGlobalScript(0x2ab, nullptr);
+
+	L78DDC8: //  gate 22
+		if (!gate(0x16))
+			return;
+		target = slot(2);
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E140(t, &target);
+
+	L78DE0B: //  gate 23
+		if (!gate(0x17))
+			return;
+
+	L78DE2D:
+		{
+			uint32_t args[1] = { (uint32_t)slot(1) };
+			SendScript(ParamNode(cache254(), 0x40), -0xa, args);
+		}
+
+	L78DE58: //  gate 24
+		if (!gate(0x18))
+			return;
+		goto L78E420;
+
+	L78DE86: //  params[0x3C] == -1: watch local0 property 0xA
+		//  against Cache params[0x460].
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(0), 0xa, out);
+		if ((int32_t)out == -1)
+			goto L78DF8A;
+		listWord = ParamWord(CacheScriptNode, 0x460);
+		cacheMarker(0xf8);
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(0), 0xa, out);
+		if (MissionEntityListIndexWord(listWord, (int)out) == 0)
+			goto L78DF8A;
+		receiver = receiver254();
+		triggerElem(receiver, (Node*)(uintptr_t)slot(0), 0xa, 0xf8, listWord);
+
+	L78DF68: //  gate 25
+		if (!gate(0x19))
+			return;
+
+	L78DF8A: //  same for property 0xB against Cache params[0x464].
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(0), 0xb, out);
+		if ((int32_t)out == -1)
+			goto L78E086;
+		listWord = ParamWord(CacheScriptNode, 0x464);
+		cacheMarker(0xf9);
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(0), 0xb, out);
+		if (MissionEntityListIndexWord(listWord, (int)out) == 0)
+			goto L78E082;
+		receiver = receiver254();
+		triggerElem(receiver, (Node*)(uintptr_t)slot(0), 0xb, 0xf9, listWord);
+
+	L78E060: //  gate 26
+		if (!gate(0x1a))
+			return;
+
+	L78E082:
+	L78E086: //  replace params[0x34] with polled property 9 of local0.
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(0), 9, strWord);
+		if (Node* const n = (Node*)(uintptr_t)slot(0))
+			n->_86B4B0(9);
+		StringCloneSelf_5145F0(strWord);
+		marker(0xa);
+		replaceParamString(0x34, strWord);
+		goto L78E420;
+
+	L78E0D1: //  params[0x3C] == 0x46: notify the first entries of both
+		//  entity lists. (The native addresses list element k as
+		//  [[list+4]+4] + [Global[65]+0x24]*k dwords, so the
+		//  [type+0x24]*4 / *8 scaling at these sites is k = 1 / 2.)
+		receiver = receiver254();
+		cacheMarker(0xf8);
+		{
+			uint32_t args[1] = { MissionEntityListIndexWord(ParamWord(CacheScriptNode, 0x460), 1) };
+			if (receiver)
+				receiver->TriggerGlobalScript(0x273, args);
+		}
+
+	L78E125: //  gate 8
+		if (!gate(8))
+			return;
+		receiver = receiver254();
+		cacheMarker(0xf9);
+		{
+			uint32_t args[1] = { MissionEntityListIndexWord(ParamWord(CacheScriptNode, 0x464), 2) };
+			if (receiver)
+				receiver->TriggerGlobalScript(0x273, args);
+		}
+
+	L78E19B: //  gate 9
+		if (!gate(9))
+			return;
+		SendScript(ParamNode(cache254(), 0x2b0), -0xc, nullptr);
+
+	L78E1D8: //  gate 10
+		if (!gate(10))
+			return;
+		//  Native clones the borrowed EXE literal @0x9C73E4
+		//  ("Teleport_After_Tutorial") into the params[0x34] slot.
+		strWord = PoolStrdup_488290("Teleport_After_Tutorial");
+		marker(0xa);
+		replaceParamString(0x34, strWord);
+		goto L78E420;
+
+	L78E22F: //  params[0x64] != 0 (current mission is type 1).
+		if ((int32_t)ParamWord(node, 0x3c) != 0)
+			goto L78E35D;
+		receiver = receiver254();
+		cacheMarker(0xf8);
+		{
+			uint32_t args[1] = { MissionEntityListIndexWord(ParamWord(CacheScriptNode, 0x460), 1) };
+			if (receiver)
+				receiver->TriggerGlobalScript(0x273, args);
+		}
+
+	L78E28F: //  gate 27
+		if (!gate(0x1b))
+			return;
+		receiver = receiver254();
+		cacheMarker(0xf9);
+		{
+			uint32_t args[1] = { MissionEntityListIndexWord(ParamWord(CacheScriptNode, 0x464), 2) };
+			if (receiver)
+				receiver->TriggerGlobalScript(0x273, args);
+		}
+
+	L78E305: //  gate 28
+		if (!gate(0x1c))
+			return;
+		strWord = PoolStrdup_488290("Teleport_After_Tutorial");
+		marker(0xa);
+		replaceParamString(0x34, strWord);
+		goto L78E3D2;
+
+	L78E35D:
+		receiver = receiver254();
+		if (receiver)
+			receiver->TriggerGlobalScript(0x354, nullptr);
+
+	L78E37C: //  gate 29
+		if (!gate(0x1d))
+			return;
+		strWord = PoolStrdup_488290("");
+		marker(0xa);
+		replaceParamString(0x34, strWord);
+
+	L78E3D2:
+		marker(0x16);
+		//  VM boundary @0x78E3E2 (jmp *[0x12AED44]); continuation
+		//  @0x78E3E8 (junk pop esp) clones "" into params[0x34]
+		//  (edx = &slot survives the VM block).
+		strWord = PoolStrdup_488290("");
+		marker(0xa);
+		replaceParamString(0x34, strWord);
+		goto L78E420;
+
+	L78E420: //  score string from the current mission's entity, then
+		//  notify Cache254 params[0x3C] (native splits this block
+		//  around the 0x78E49A chain: @0x78E491 jmp 0x78E6BF).
+		marker(4);
+		{
+			Node* const e4 = missionNode((int)ParamWord(node, 0x38), 4);
+			PollEntityProp_869E80(e4, 7, out);
+			if (e4)
+				e4->_86B4B0(7);
+		}
+		if (out != 0)
+			out = PoolStrdup_488290((const char*)(uintptr_t)out);
+		goto L78E6BF;
+
+	L78E49A: //  replace params[0x34] with polled property 9 of local0,
+		//  then (mission type 1 only) notify Cache params[0x258].
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(0), 9, strWord);
+		if (Node* const n = (Node*)(uintptr_t)slot(0))
+			n->_86B4B0(9);
+		StringCloneSelf_5145F0(strWord);
+		marker(0xa);
+		replaceParamString(0x34, strWord);
+		marker(4);
+		if (missionWord((int)ParamWord(node, 0x3c), 2) != 1)
+			goto L78E420;
+		{
+			Node* const cache258 = ParamNode(CacheScriptNode, 0x258);
+			if (ParamWord(cache258, 0x24) == 0)
+				goto L78E420;
+			slot(1) = (int)ParamWord(cache258, 0x24);
+			uint32_t args[1] = { 1 };
+			SendScript(cache258, -9, args);
+		}
+
+	L78E568: //  gate 13
+		if (!gate(0xd))
+			return;
+		SendScript(cache254(), -8, nullptr);
+
+	L78E5B5: //  gate 14: feed local1's property 5 to local2.
+		if (!gate(0xe))
+			return;
+		PollEntityProp_869E80((Node*)(uintptr_t)slot(1), 5, out);
+		slot(2) = (int)out;
+		if (out == 0)
+			goto L78E67A; //  native je @0x78E5F3, past gates 15/16
+		if (Node* const n = (Node*)(uintptr_t)out)
+			n->TriggerGlobalScript(0x2ab, nullptr);
+
+	L78E615: //  gate 15
+		if (!gate(0xf))
+			return;
+
+	L78E637:
+		target = slot(2);
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E140(t, &target);
+
+	L78E658: //  gate 16
+		if (!gate(0x10))
+			return;
+
+	L78E67A:
+		{
+			uint32_t args[1] = { (uint32_t)slot(1) };
+			SendScript(ParamNode(cache254(), 0x40), -0xa, args);
+		}
+
+	L78E6A5: //  gate 17
+		if (!gate(0x11))
+			return;
+		goto L78E420;
+
+	L78E6BF:
+		marker(9);
+		replaceParamString(0x30, out);
+		{
+			Node* const rcv = ParamNode(cache254(), 0x3c);
+			marker(4);
+			Node* const e4 = missionNode((int)ParamWord(node, 0x38), 4);
+			PollEntityProp_869E80(e4, 0x19, out);
+			if (e4)
+				e4->_86B4B0(0x19);
+			uint32_t args[1] = { out };
+			SendScript(rcv, -0x21, args);
+		}
+
+	L78E763: //  gate 30
+		if (!gate(0x1e))
+			return;
+		{
+			Node* const rcv = receiver254();
+			uint32_t args[1] = { (uint32_t)(uintptr_t)node };
+			if (rcv)
+				rcv->TriggerGlobalScript(0x273, args);
+		}
+
+	L78E7B0: //  gate 31
+		if (!gate(0x1f))
+			return;
+		goto L78E7EC;
+
+	L78E7D2: //  gate 32
+		if (!gate(0x21))
+			return;
+
+	L78E7EC: //  sleep tail: park at state 0x20 with no frame wait.
+		t->SetCurrentStackState(0x20);
+		t->SetSleepTime(-1.0f, false);
 	}
 
 	// Proc_78A540 (method 0x36A; AddLocal x1 null type): SKIPPED
