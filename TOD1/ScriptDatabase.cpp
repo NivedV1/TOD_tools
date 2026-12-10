@@ -2452,6 +2452,12 @@ void GlobalCommand::AddArgumentType(DataType* argtype)
 
 void GlobalCommand::GetReturnTypeString(String& outStr)
 {
+    //  Derived non-mutating form: the previous body returned the
+    //  pre-append m_ArgumentsString while rewriting the member to the
+    //  appended form, making the result depend on how many times it had
+    //  been called before (dump diffs: first call 'getpropertyid',
+    //  second 'getpropertyid:integer'). Return the appended form
+    //  directly and leave the member untouched.
     outStr = m_ArgumentsString;
 
     if (m_Arguments.m_ArgumentsList[0].m_ScriptType->Size)
@@ -2462,12 +2468,7 @@ void GlobalCommand::GetReturnTypeString(String& outStr)
         strcat(buf, ":");
         strcat(buf, m_Arguments.m_ArgumentsList[0].m_ScriptType->TypeName.m_Str);
 
-        size_t buflen = strlen(buf);
-
-        delete[] m_ArgumentsString;
-        m_ArgumentsString = new char[buflen + 1];
-
-        strcpy(m_ArgumentsString, buf);
+        outStr = buf;
     }
 }
 
@@ -2499,6 +2500,13 @@ GlobalCommand::GlobalCommand(const char* const commandname, const unsigned int c
         AddArgumentType(DataType::GetTypeByName(strchr(commandname, ':') + 1));
         *strchr(cmdname, ':') = NULL;
     }
+
+    //  m_ArgumentsString is documented as "full name with arguments"
+    //  (ScriptDatabase.h): capture it here, after the ':return' strip but
+    //  before the '(' truncation below that produces m_CommandName.
+    //  Assigning it after the truncation (previous body) lost the
+    //  argument list from every command's checksum entry.
+    m_ArgumentsString = _strdup(cmdname);
 
     char* const brcktopenpos = strchr(cmdname, '(');
     const char* const brcktclospos = strrchr(cmdname, ')');
@@ -2536,8 +2544,6 @@ GlobalCommand::GlobalCommand(const char* const commandname, const unsigned int c
         *brcktopenpos = NULL;
         m_CommandName = _strdup(cmdname);
     }
-
-    m_ArgumentsString = _strdup(cmdname);
 }
 
 GlobalCommand::~GlobalCommand()
