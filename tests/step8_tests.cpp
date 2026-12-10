@@ -11,6 +11,7 @@
 #include "MoviePlayer.h"
 #include "ParticleSystem.h"
 #include "AuxQuadTree.h"
+#include "CollisionProbe.h"
 #include "Folder.h"
 #include "QuadTree.h"
 #include "QuaternionType.h"
@@ -1059,6 +1060,81 @@ int main()
                   probe->m_MethodsList[0].m_PropertyBlockId == 2 &&
                   probe->m_MethodsList[2].m_PropertyBlockId == 1,
               "CalculateSize groups consecutive method ids (@48AA60)");
+    }
+
+    //  Contact-record pool (@8C5F00 Pop / @8C5F20 Push / @8C5F40 Splice /
+    //  @8C5520 Count, and the @A3DF98 dead-node siblings @8C54C0/@8C54E0/
+    //  @8C5500, all observed): pure +0x38-record / +0x08-shell list upkeep.
+    //  Runs last so the process-global lists start empty.
+    {
+        ProbeContactRecord records[3] = {};
+        records[0].m_Next = &records[1];
+        records[1].m_Next = &records[2];
+        records[2].m_Next = nullptr;
+
+        check(AuxQuadTree::ContactRecordFreeList == nullptr && AuxQuadTree::CountFreeContactRecords() == 0,
+              "contact-record free list starts empty (@A3DF9C)");
+
+        AuxQuadTree::SpliceContactRecords(&records[0]);
+        check(AuxQuadTree::CountFreeContactRecords() == 3 && AuxQuadTree::ContactRecordFreeList == &records[2],
+              "SpliceContactRecords pushes the whole list, reversed (@8C5F40)");
+
+        check(AuxQuadTree::PopContactRecord() == &records[2] && records[2].m_Next == nullptr &&
+                  AuxQuadTree::CountFreeContactRecords() == 2,
+              "PopContactRecord unlinks the head and clears its link (@8C5F00)");
+
+        AuxQuadTree::PushContactRecord(&records[2]);
+        check(AuxQuadTree::ContactRecordFreeList == &records[2] && AuxQuadTree::CountFreeContactRecords() == 3,
+              "PushContactRecord restores the head (@8C5F20)");
+
+        while (AuxQuadTree::ContactRecordFreeList)
+            AuxQuadTree::PopContactRecord();
+
+        ProbeContactNode shells[2] = {};
+        AuxQuadTree::PushDeadContactNode(&shells[0]);
+        AuxQuadTree::PushDeadContactNode(&shells[1]);
+        check(AuxQuadTree::CountDeadContactNodes() == 2 &&
+                  AuxQuadTree::PopDeadContactNode() == &shells[1] && shells[1]._f8 == nullptr && shells[1]._fC == nullptr,
+              "dead-node pool push/pop/count (@8C54C0/@8C54E0/@8C5500)");
+        AuxQuadTree::PopDeadContactNode();
+
+        //  ReleaseContactRecords (@8C5F70): root owner == this descends _f8,
+        //  a foreign owner descends _fC (null here); both lists are spliced
+        //  onto the free list and their heads/flags cleared.
+        alignas(AuxQuadTree) static uint8_t auxStorage[sizeof(AuxQuadTree)] = {};
+        AuxQuadTree* aux = (AuxQuadTree*)auxStorage;
+        ProbeContactNode root = {};
+        ProbeContactNode next = {};
+        ProbeContactRecord extra[2] = {};
+        ProbeContactRecord extra2[1] = {};
+        extra[0].m_Next = &extra[1];
+        root._f0 = (QuadTreeNode*)aux;
+        root._f10 = (uint32_t*)&extra[0];
+        root._f14 = 7;
+        root._f8 = &next;
+        next._f0 = (QuadTreeNode*)(uintptr_t)0x10;
+        next._f10 = (uint32_t*)&extra2[0];
+        next._f14 = 9;
+        aux->m_ContactNode = (int*)&root;
+        aux->ReleaseContactRecords();
+        check(root._f10 == nullptr && root._f14 == 0 && next._f10 == nullptr && next._f14 == 0 &&
+                  AuxQuadTree::CountFreeContactRecords() == 3,
+              "ReleaseContactRecords splices both tree lists and clears heads/flags (@8C5F70)");
+
+        while (AuxQuadTree::ContactRecordFreeList)
+            AuxQuadTree::PopContactRecord();
+    }
+
+    //  TransposeBasisMatrix34 (@4684E0, observed): transposed 3x3 basis with
+    //  a zeroed w column, row 3 = basis-transformed point with w = 1.
+    {
+        BasisMatrix34 matrix = { { { 1, 2, 3, 9 }, { 4, 5, 6, 9 }, { 7, 8, 9, 9 }, { 10, 20, 30, 9 } } };
+        TransposeBasisMatrix34(matrix);
+        check(matrix.m_Rows[0].x == 1 && matrix.m_Rows[0].y == 4 && matrix.m_Rows[0].z == 7 && matrix.m_Rows[0].a == 0 &&
+                  matrix.m_Rows[1].x == 2 && matrix.m_Rows[1].y == 5 && matrix.m_Rows[1].z == 8 && matrix.m_Rows[1].a == 0 &&
+                  matrix.m_Rows[2].x == 3 && matrix.m_Rows[2].y == 6 && matrix.m_Rows[2].z == 9 && matrix.m_Rows[2].a == 0 &&
+                  matrix.m_Rows[3].x == 102 && matrix.m_Rows[3].y == 225 && matrix.m_Rows[3].z == 348 && matrix.m_Rows[3].a == 1,
+              "TransposeBasisMatrix34 transposes basis and transforms point (@4684E0)");
     }
 
     std::printf("step8_tests: %d failure(s)\n", failures);
