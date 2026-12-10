@@ -171,12 +171,54 @@ public:
     virtual bool            SetPlaceholder() override
     {
         const auto isPlaceholderTexture = strstr(Name, "pinkyellowcheckers.bmp") == 0;
-        //  TODO: then, get this texture pointer from GfxInternal 'CheckerboardTextures' list and set it to 'Texture_1' member.
+        //  OPEN: cannot assign the checkerboard pointer here as-is. The
+        //  engine (TextureAsset::SetResourcePlaceholder @8537B0,
+        //  TOD1/TextureAsset.cpp:127-135) sets TextureData_1 to
+        //  GfxInternal CheckerboardTextures[0]->m_Mutable when the name
+        //  lacks "pinkyellowcheckers.bmp" (the == 0 branch above), else
+        //  CheckerboardTextures[0]->m_Texture. restools has no
+        //  GfxInternal/'CheckerboardTextures' list, its Texture_1 above
+        //  is an empty struct with no m_Mutable/m_Texture members, and
+        //  CreateCheckerboardTextures (TOD1/GfxInternal.cpp:376-404) is
+        //  never run on this file-dump path; porting all of that would
+        //  be invention, not a mechanical analogue.
+        (void)isPlaceholderTexture;
         return true;
     }
-    virtual void            GetName(std::string& name, uint32_t) const override
+    virtual void            GetName(std::string& name, uint32_t originalVersionPath) const override
     {
-        //  TODO: lots of stuff here. Don't care right now.
+        //  Engine has a single implementation (Asset::GetResourceName
+        //  @851DB0 + GetInfoFilePath @851800, TOD1/BaseAsset.cpp:145-152
+        //  and 213-235) and none of the Texture/Font/Text/Model/Fragment
+        //  assets override it, so every asset type shares this body.
+        if (!Name)
+        {
+            name.clear();
+            return;
+        }
+
+        if (!originalVersionPath)
+        {
+            name = Name;
+            return;
+        }
+
+        //  originalVersionPath != 0: "<directory><stem>.info". Called
+        //  with flags (0,0), GetInfoFilePath does not resolve through
+        //  the asset manager; ExtractFilePath (TOD1/File.cpp:873-891)
+        //  returns early when there is no '/' or '\\', leaving ".info".
+        const std::string path(Name);
+        const size_t slashPos = path.find_last_of("/\\");
+        if (slashPos == std::string::npos)
+        {
+            name = ".info";
+            return;
+        }
+
+        const size_t dotPos = path.rfind('.');
+        name = (dotPos != std::string::npos && dotPos > slashPos)
+            ? path.substr(0, dotPos) + ".info"
+            : path + ".info";
     }
     virtual uint32_t        Load(const char* const) override { return 0; };
     virtual void            Delete() override
@@ -239,9 +281,40 @@ public:
     {
         return true;
     }
-    virtual void            GetName(std::string& name, uint32_t) const override
+    virtual void            GetName(std::string& name, uint32_t originalVersionPath) const override
     {
-        //  TODO: lots of stuff here. Don't care right now.
+        //  Engine has a single implementation (Asset::GetResourceName
+        //  @851DB0 + GetInfoFilePath @851800, TOD1/BaseAsset.cpp:145-152
+        //  and 213-235) and none of the Texture/Font/Text/Model/Fragment
+        //  assets override it, so every asset type shares this body.
+        if (!Name)
+        {
+            name.clear();
+            return;
+        }
+
+        if (!originalVersionPath)
+        {
+            name = Name;
+            return;
+        }
+
+        //  originalVersionPath != 0: "<directory><stem>.info". Called
+        //  with flags (0,0), GetInfoFilePath does not resolve through
+        //  the asset manager; ExtractFilePath (TOD1/File.cpp:873-891)
+        //  returns early when there is no '/' or '\\', leaving ".info".
+        const std::string path(Name);
+        const size_t slashPos = path.find_last_of("/\\");
+        if (slashPos == std::string::npos)
+        {
+            name = ".info";
+            return;
+        }
+
+        const size_t dotPos = path.rfind('.');
+        name = (dotPos != std::string::npos && dotPos > slashPos)
+            ? path.substr(0, dotPos) + ".info"
+            : path + ".info";
     }
     virtual uint32_t        Load(const char* const) override { return 0; };
     virtual void            Delete() override
@@ -302,9 +375,40 @@ public:
     {
         return true;
     }
-    virtual void            GetName(std::string& name, uint32_t) const override
+    virtual void            GetName(std::string& name, uint32_t originalVersionPath) const override
     {
-        //  TODO: lots of stuff here. Don't care right now.
+        //  Engine has a single implementation (Asset::GetResourceName
+        //  @851DB0 + GetInfoFilePath @851800, TOD1/BaseAsset.cpp:145-152
+        //  and 213-235) and none of the Texture/Font/Text/Model/Fragment
+        //  assets override it, so every asset type shares this body.
+        if (!Name)
+        {
+            name.clear();
+            return;
+        }
+
+        if (!originalVersionPath)
+        {
+            name = Name;
+            return;
+        }
+
+        //  originalVersionPath != 0: "<directory><stem>.info". Called
+        //  with flags (0,0), GetInfoFilePath does not resolve through
+        //  the asset manager; ExtractFilePath (TOD1/File.cpp:873-891)
+        //  returns early when there is no '/' or '\\', leaving ".info".
+        const std::string path(Name);
+        const size_t slashPos = path.find_last_of("/\\");
+        if (slashPos == std::string::npos)
+        {
+            name = ".info";
+            return;
+        }
+
+        const size_t dotPos = path.rfind('.');
+        name = (dotPos != std::string::npos && dotPos > slashPos)
+            ? path.substr(0, dotPos) + ".info"
+            : path + ".info";
     }
     virtual uint32_t        Load(const char* const) override { return 0; };
     virtual void            Delete() override
@@ -381,9 +485,40 @@ public:
     {
         return true;
     }
-    virtual void            GetName(std::string& name, uint32_t) const override
+    virtual void            GetName(std::string& name, uint32_t originalVersionPath) const override
     {
-        //  TODO: lots of stuff here. Don't care right now.
+        //  Engine has a single implementation (Asset::GetResourceName
+        //  @851DB0 + GetInfoFilePath @851800, TOD1/BaseAsset.cpp:145-152
+        //  and 213-235) and none of the Texture/Font/Text/Model/Fragment
+        //  assets override it, so every asset type shares this body.
+        if (!Name)
+        {
+            name.clear();
+            return;
+        }
+
+        if (!originalVersionPath)
+        {
+            name = Name;
+            return;
+        }
+
+        //  originalVersionPath != 0: "<directory><stem>.info". Called
+        //  with flags (0,0), GetInfoFilePath does not resolve through
+        //  the asset manager; ExtractFilePath (TOD1/File.cpp:873-891)
+        //  returns early when there is no '/' or '\\', leaving ".info".
+        const std::string path(Name);
+        const size_t slashPos = path.find_last_of("/\\");
+        if (slashPos == std::string::npos)
+        {
+            name = ".info";
+            return;
+        }
+
+        const size_t dotPos = path.rfind('.');
+        name = (dotPos != std::string::npos && dotPos > slashPos)
+            ? path.substr(0, dotPos) + ".info"
+            : path + ".info";
     }
     virtual uint32_t        Load(const char* const) override { return 0; };
     virtual void            Delete() override
@@ -447,9 +582,40 @@ public:
     {
         return true;
     }
-    virtual void            GetName(std::string& name, uint32_t) const override
+    virtual void            GetName(std::string& name, uint32_t originalVersionPath) const override
     {
-        //  TODO: lots of stuff here. Don't care right now.
+        //  Engine has a single implementation (Asset::GetResourceName
+        //  @851DB0 + GetInfoFilePath @851800, TOD1/BaseAsset.cpp:145-152
+        //  and 213-235) and none of the Texture/Font/Text/Model/Fragment
+        //  assets override it, so every asset type shares this body.
+        if (!Name)
+        {
+            name.clear();
+            return;
+        }
+
+        if (!originalVersionPath)
+        {
+            name = Name;
+            return;
+        }
+
+        //  originalVersionPath != 0: "<directory><stem>.info". Called
+        //  with flags (0,0), GetInfoFilePath does not resolve through
+        //  the asset manager; ExtractFilePath (TOD1/File.cpp:873-891)
+        //  returns early when there is no '/' or '\\', leaving ".info".
+        const std::string path(Name);
+        const size_t slashPos = path.find_last_of("/\\");
+        if (slashPos == std::string::npos)
+        {
+            name = ".info";
+            return;
+        }
+
+        const size_t dotPos = path.rfind('.');
+        name = (dotPos != std::string::npos && dotPos > slashPos)
+            ? path.substr(0, dotPos) + ".info"
+            : path + ".info";
     }
     virtual uint32_t        Load(const char* const) override { return 0; };
     virtual void            Delete() override

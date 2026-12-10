@@ -274,13 +274,19 @@ void AssetBlockReader::CompiledAsset::SkipNameRead(unsigned char** infobuffer)
 
 void AssetBlockReader::CompiledAsset::SkipEndAlignment(uint8_t** infobuffer)
 {
-    const uint32_t alignment = ~(AssetTypeAlignment[AssetType][0] - 1) & ((uint32_t)*infobuffer + AssetTypeAlignment[AssetType][0]);
+    //  Round up to the next record boundary: alignment - 1, not
+    //  alignment. With "+ alignment" an already-aligned pointer
+    //  advanced a further full block, and IsAligned below could
+    //  never return true. The engine walks .main records the same
+    //  align_up way (AssetManager.cpp:806-807 advance, and
+    //  CompiledAssetInfo::AlignDataOrSize using alignment - 1).
+    const uint32_t alignment = ~(AssetTypeAlignment[AssetType][0] - 1) & ((uint32_t)*infobuffer + AssetTypeAlignment[AssetType][0] - 1);
     *infobuffer = (uint8_t*)alignment;
 }
 
 const bool AssetBlockReader::CompiledAsset::IsAligned(uint8_t** infobuffer) const
 {
-    const uint32_t alignment = ~(AssetTypeAlignment[AssetType][0] - 1) & ((uint32_t)*infobuffer + AssetTypeAlignment[AssetType][0]);
+    const uint32_t alignment = ~(AssetTypeAlignment[AssetType][0] - 1) & ((uint32_t)*infobuffer + AssetTypeAlignment[AssetType][0] - 1);
     return (uint32_t)*infobuffer == alignment;
 }
 
@@ -430,7 +436,9 @@ AssetBlockReader::CompiledStreamedSoundInfoAsset::CompiledStreamedSoundInfoAsset
     SkipNameRead(infobuffer);
     SkipSpecificData(infobuffer);
 
-    //  TODO: alignment?
+    //  Next record starts on the 16-byte boundary: STREAMEDSOUNDINFO
+    //  alignment[0] is 16 in the table above, matching the engine
+    //  (StreamedSoundInfoAsset::CreateInstance SetAlignment(16, 0)).
     if (!IsAligned(infobuffer))
         SkipEndAlignment(infobuffer);
 }
@@ -514,7 +522,13 @@ void AssetBlockReader::CompiledFontAsset::SkipSpecificData(unsigned char** infob
     *infobuffer += 20;
 }
 
-//  TODO: this is exactly same as Texture asset, maybe remove redundancy?
+//  NOTE: near-copy of CompiledTextureAsset::DumpData, but not identical:
+//  DDS width/height come from m_FontTexture->m_Resolution here, while
+//  the texture version uses m_GfxTexture->m_SurfaceSize, and the
+//  messages/filenames differ. Not deduped: no sample .main is available
+//  here to prove Resolution == SurfaceSize for font textures, so a
+//  shared helper would have to take the width/height source as a
+//  parameter anyway, for no behavioural gain.
 void AssetBlockReader::CompiledFontAsset::DumpData(const AssetBlockReader* reader)
 {
     CompiledTextureAsset::DDS_HEADER ddsheader;
@@ -582,8 +596,7 @@ AssetBlockReader::CompiledTextAsset::CompiledTextAsset(unsigned char** infobuffe
     SkipNameRead(infobuffer);
     SkipSpecificData(infobuffer);
 
-    //  TODO: replace this absurd.
-    if ((uint32_t)*infobuffer % 16 != 0)
+    if (!IsAligned(infobuffer))
         SkipEndAlignment(infobuffer);
 }
 
