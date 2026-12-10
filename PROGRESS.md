@@ -1,5 +1,24 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-10 (Start executes; teardown heap-corruption known issue)**:
+> Fixed `Node::_88D230` sibling-loop bug (`child = m_NextSibling` spun
+> forever in bone hierarchies, exposed once ModelAsset pivots parse):
+> overdose `InstantiateAllChildren` now completes and `Scene::Start`
+> fires (`init_cache` F1/@720C80/`Handler_713440` execute,
+> MasterControl thread created and ticking). `master_control`
+> `State_72C580` + `Helper_72B530` ported (controller slot fills;
+> `Helper_72B2D0` via securom-continuation precedent — the one
+> judgment call). Asm-shim calling convention fixed properly:
+> member declarations + cast-receiver calls (static + thiscall
+> attribute was ignored by GCC; crashed with garbage ECX).
+> `ParamNode` validates registered entities (unfilled slots hold
+> member-default words, not nodes). Known issue: clean SIGTERM
+> teardown aborts in `malloc_consolidate` while destroying
+> `AssetManager`'s entity vectors — latent heap corruption from an
+> unidentified overflow during the run (not localized by
+> `MALLOC_CHECK_=3`; runtime itself is unaffected). `step8_tests`
+> 115 PASS.
+>
 > **Update 2026-12-10 (Proc_72C650 ported; sentry LARGE complete)**:
 > `master_control` `Proc_72C650` fully ported (+16 paired states;
 > ControlSetup via asm shims, `Helper_72A870`, script-local struct
