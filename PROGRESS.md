@@ -1,5 +1,16 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-10 (Proc_790180 ported; VM-sender gap identified)**:
+> `Proc_790180` fully ported plus `Helper_78C2F0`/`Helper_788740` —
+> the SecuROM thunk `0x501050` is modelled as a documented no-op wake
+> (Lever_Root precedent: fire-and-forget thread nudge, return
+> discarded at every site). Mission chain status: entry gates and
+> install edges are live (`78CDA0`→788520, `790A20`→790180), but no
+> ported code sends `0x26A`/`0x365`/`0x366` — native senders are VM
+> scene bytecode, and the ScriptThread VM tick itself remains
+> unported (the deep blocker for mission progression). `step8_tests`
+> 115 PASS.
+>
 > **Update 2026-12-10 (checklist regenerated against source)**: the summary
 > tables and the full checklist below were regenerated from the tree at
 > `1f779d1`: **332 TODO lines in 323 files**, **0 `TODO_IMPLEMENTATION` pragmas**.
