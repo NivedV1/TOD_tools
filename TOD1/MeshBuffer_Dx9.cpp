@@ -151,24 +151,28 @@ void MeshBuffer_Dx9::UnlockBuffers()
 
 void MeshBuffer_Dx9::GetPositionFromVertexBuffer(Vector4f& outPos, const unsigned int vertexindex) const
 {
-    char* vb = m_VertexBuffer->GetBufferPtr();
-    outPos = { *((float*)vb + (m_VertexBuffer->m_Stride * vertexindex)), *((float*)vb + (m_VertexBuffer->m_Stride * vertexindex) + 4), *((float*)vb + (m_VertexBuffer->m_Stride * vertexindex) + 8), 0 };
+    //  m_Stride is in bytes; index the vertex in bytes, then read
+    //  float components at byte offsets 0/4/8 (previous code scaled
+    //  by stride as float count and used float-unit component offsets).
+    const char* const vertex = m_VertexBuffer->GetBufferPtr() +
+        (size_t)m_VertexBuffer->m_Stride * vertexindex;
+    outPos = { *(const float*)(vertex + 0), *(const float*)(vertex + 4), *(const float*)(vertex + 8), 0 };
 }
 
 void MeshBuffer_Dx9::GetNormalFromVertexBuffer(Vector4f& outNormal, const unsigned int vertexindex) const
 {
-    char* vb = m_VertexBuffer->GetBufferPtr();
-    outNormal = { *((float*)vb + (m_VertexBuffer->m_Stride * vertexindex) + 12), *((float*)vb + (m_VertexBuffer->m_Stride * vertexindex) + 16), *((float*)vb + (m_VertexBuffer->m_Stride * vertexindex) + 20), 0 };
+    const char* const vertex = m_VertexBuffer->GetBufferPtr() +
+        (size_t)m_VertexBuffer->m_Stride * vertexindex;
+    outNormal = { *(const float*)(vertex + 12), *(const float*)(vertex + 16), *(const float*)(vertex + 20), 0 };
 }
 
 void MeshBuffer_Dx9::SetPositionAndNormal(const unsigned int vertexindex, const Vector3f& pos, const Vector3f& norm)
 {
-    float* vb = (float*)m_VertexBuffer->GetBufferPtr() + (vertexindex * m_VertexBuffer->m_Stride);
+    char* const vertex = m_VertexBuffer->GetBufferPtr() +
+        (size_t)m_VertexBuffer->m_Stride * vertexindex;
 
-    *(Vector3f*)vb = pos;
-    vb += sizeof(Vector3f) / sizeof(float); // NOTE: this is in case I f'd up the argument types.
-
-    *(Vector3f*)vb = norm;
+    *(Vector3f*)vertex = pos;
+    *(Vector3f*)(vertex + sizeof(Vector3f)) = norm;
 }
 
 const unsigned short MeshBuffer_Dx9::GetFaceIndex(const unsigned int vertexindex) const
