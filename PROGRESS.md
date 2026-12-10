@@ -5,7 +5,10 @@
 > `m_ArgumentsString`: it now builds `name:return` in the output buffer
 > (mirroring `GlobalProperty::GetNameAndType`) instead of returning the
 > pre-append value while appending `:<return>` to the member on every
-> call. Recomputing `GetGlobalCommandListChecksum()` over the same list
+> call. (`7f906c2` additionally retains `(args)` in
+> `m_ArgumentsString`, giving full registration forms and a
+> deterministic commands CRC `0x8EF01FFD`; the remaining delta vs asset
+> `E5AE7722` is per-position builtin registration spellings.) Recomputing `GetGlobalCommandListChecksum()` over the same list
 > is now stable (previously call-count-dependent, and it `delete[]`'d the
 > `_strdup`'d member); two regression checks added (`step8_tests` 73 PASS).
 > The engine commands CRC will therefore differ from the `8B36C95E`
