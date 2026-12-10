@@ -77,6 +77,20 @@
 > 0x47/0x4C triggers and the params+0x54/local0 clear. All 16
 > gates and the two out==0 branch gate-skips preserved.
 >
+> **Update 2026-12-10 (load_ctrl Proc_748840 ported)**: the largest loader
+> proc (~0x20B0 bytes, jump table @0x74A85C, 37 states 0..0x24) is
+> ported: load-screen triggers (0x45/0x4A, 0x46/0x4B), the blockload
+> walk over params+0xC (deep clone per element, pBlock property/block-id
+> branches), the dynamic and static HUD layouts (polled props
+> 0x21..0x24 -> setter 0x10E, SetPos, text colour/scale/spacing), text-slot
+> application (0x1E/0x1F/0x20 -> SetTextSlotIndex), 62E110 helpers, the
+> random-entry shared body with the Helper_745BB0 tail, and all 32
+> gates including the four special gates and the pop tail
+> (BlockLoadDelete(L1), StackSize -= 6). One undecided item is
+> documented: the object behind params[0x30] at @0x749AEE (kept as the
+> literal first-word load; BlockIdOf/property gates make a non-node a
+> safe no-op).
+>
 > **Update 2026-12-10 (mission score helper ported)**: `Helper_78BF60`
 > (@0x78BF60-0x78C2EC, called from `Proc_78D3F0` state 1) refreshes
 > one `s_mission_data` entry at a given index: Current_Score =
