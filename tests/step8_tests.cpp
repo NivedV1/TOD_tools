@@ -317,6 +317,16 @@ int main()
         check(std::strcmp(listText.m_Str, "[1, 2, 3, 42]") == 0,
             "ListType copy preserves values");
 
+        //  Script ports must pass the ADDRESS of the word holding the
+        //  list handle (p[0] is dereferenced by PerformOperation(3));
+        //  passing the handle word itself crashed combo/barrel states.
+        int* clearParams[1] = { (int*)&listValue };
+        listInt.PerformOperation(3, clearParams);
+        int clearedSize = -1;
+        int* clearedSizeParams[2] = { &clearedSize, (int*)&listValue };
+        listInt.PerformOperation(5, clearedSizeParams);
+        check(clearedSize == 0, "ListType::PerformOperation(3) clears via &handle-word");
+
         listInt.Delete((char*)&listValue);
         listInt.Delete((char*)&listCopy);
     }

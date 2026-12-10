@@ -11539,18 +11539,24 @@ class character_sentry_ai : public Scriptbaked
             if (!t->HasSavedCallStack())
             {
                 DataType* const listType = (DataType*)GlobalScriptsArray[216];
-                if (node)
+                if (node && node->m_Parameters)
                 {
-                    uint32_t buf1[1] = { ParamWord(node, 0x21c) };
+                    //  Repo ListType::PerformOperation dereferences
+                    //  p[0]/p[1] (native uses the handle word
+                    //  directly), so pass the address of the
+                    //  params+0x21C handle word, as in the other
+                    //  script ports -- not the handle word itself.
+                    uint32_t* const handle = &node->m_Parameters[0x21c / sizeof(uint32_t)];
+                    int* pp1[1] = { (int*)handle };
                     node->_86B4B0(0x72);
-                    if (listType)
-                        listType->PerformOperation(3, buf1);
+                    if (listType && *handle)
+                        listType->PerformOperation(3, pp1);
                     for (int i = 0; i < 5; ++i)
                     {
-                        uint32_t buf2[2] = { 0, ParamWord(node, 0x21c) };
+                        int* pp2[2] = { nullptr, (int*)handle };
                         node->_86B4B0(0x72);
-                        if (listType)
-                            listType->PerformOperation(9, buf2);
+                        if (listType && *handle)
+                            listType->PerformOperation(9, pp2);
                     }
                 }
             }

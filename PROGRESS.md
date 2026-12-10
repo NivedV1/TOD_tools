@@ -6,6 +6,44 @@
 > The 2026-12-05 baseline (`1f779d1:PROGRESS.md`) supplies the historical entries;
 > this snapshot scans source at `1592063`. Open TODOs: **332 in 323 files**, 0 pragma stubs.
 >
+> **Update 2026-12-10 (combo-list call convention fixed; teardown clean;
+> VM-sender census)**: `database_combo_type::State_6422B0` crashed run44
+> in `ListType::PerformOperation(3)` (`vector<char>::clear(this=0x0)`):
+> native `@6422D6` stores the list handle word (`params+0x24`) on the
+> stack and passes its address; repo `ListType` dereferences `p[0]`,
+> so callers pass `int* pp[] = {&word}`. The parallel-session port
+> copied the word into `key` and passed `&key` as the params buffer,
+> making `p[0]` the handle itself (one dereference short).
+> Rewritten with the established `int* pp[]` convention for both op3
+> (clear) and op9 (push), with a zero-handle guard. Added a
+> `step8_tests` regression for the `PerformOperation(3, {&handle})`
+> convention (116 PASS). The same one-dereference bug fixed in
+> `barrel_respawn_manager`
+> (`@496991/@4969B3/@4969D5`) and `character_sentry_ai` (params+0x21C
+> on Global[216]); native `@0x496AC4/@0x496B2E` also reveals a
+> separate, wider mismatch: case 9's list handle lives at
+> `params[elemSize]` (3 for vector, 4 for quaternion), while repo
+> `ListType::PerformOperation` reads `p[1]` and all ported callers
+> follow that convention, so multi-dword pushes in
+> `State_496960` are skipped with a precise census comment pending
+> a case-9/all-callers refactor. Teardown confirmed clean: run43
+> (240 s) and run45 (300 s, exit status 0) exit within the 15/30 s
+> TERM grace, no `malloc_consolidate` abort;
+> the earlier "hang after allocator destruction" is resolved.
+> Mission-chain sender census (objdump, whole-image immediate scan):
+> `push 0x26A` occurs exactly once — the ctor registration at `0x790E48`;
+> the `0x365`/`0x366`/`0x367` hits at `0x62EEE6`/`0x62EEF9`/`0x62EF0C`
+> are all `AddMethod` registrations (`call 0x48AF10`), not sends. No
+> plaintext C++ sender for the mission methods exists in the image:
+> sends come from SecuROM-virtualized code (dispatcher `0xCB86D0`),
+> so a faithful chain needs either VM emulation/runtime capture or a
+> gameplay-driven trigger; porting the "VM tick" is not an option —
+> `@48E390` is pure baked `FuncPtr` dispatch. Status: mission-data
+> build (`0x13B` → `Helper_78C720`) and waiter install
+> (`Proc_789900` → `Proc_788520`) fire at Scene::Start; no `0x26A`/
+> `0x365`/`0x366` send is observed, `Proc_790180` never installs,
+> MM092 stays unloaded.
+>
 > **Update 2026-12-10 (Proc_790180 ported; VM-sender gap identified)**:
 > `Proc_790180` fully ported plus `Helper_78C2F0`/`Helper_788740` —
 > the SecuROM thunk `0x501050` is modelled as a documented no-op wake
