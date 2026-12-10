@@ -1,5 +1,26 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-10 (TODO sweep: 371 -> 346 lines)**:
+> Five subagent slices over the heaviest TODO files
+> (`240d08c` baseline 371 TODO lines / 342 files, 0 stub pragmas;
+> worktree now 346). Resolved: Node.cpp 4/7 (TriggerScript byte
+> offset, `GetPlatform` unconditional-0, `m_Id._3` OR-mask semantics,
+> SetPos bone-rewind branch); restools all 9 (five `GetName`
+> implementations, alignment-helper off-by-one fix); IntroMain all 4
+> (MenuBuilder native order restored; `@722810`/`@7227F0` slots are
+> `.securom` trampolines `[0x12AF6AC]=0x01319BF0` /
+> `[0x12B0910]=0x01317290`); KapowEngineClass config curly-brace
+> scopes implemented + tested; ParticleSystem quaternion ctor and
+> `FloatToChar`/`CharToFloatLimited` encoding bugs fixed + tested
+> (`step8_tests` 94 PASS). Still blocked with precise comments:
+> Scene `@892B10`/`@894BF0` (SecuROM `FUN_CB86D0` VM blocks, slots
+> `0x013162B0`/`0x013162A0`), `@893B30` ModelsList (needs tagged
+> storage + `@894850/@894860`), Node collision query (needs
+> `CollisionProbe` query loop + 0xA0-byte contact-record type),
+> AssetManager PS2-region branch (SecuROM `@876500`, dead on
+> PC/Linux). Note: this tree's `String::Empty()` is inverted
+> (true = non-empty) — callers ported against it accordingly.
+>
 > **Update 2026-12-10 (command-checksum idempotence; IntroMain locals complete)**:
 > `GlobalCommand::GetReturnTypeString` (@871A90) no longer mutates
 > `m_ArgumentsString`: it now builds `name:return` in the output buffer
