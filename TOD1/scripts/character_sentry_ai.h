@@ -40,7 +40,42 @@
 // GetWorldPos), the parent SetWorldOrient bodies (0x88E660 wrapper),
 // property-poll bodies (0x86A6A0/0x869E80), and the rand/list body
 // (tBuiltin Rand_number/Rand_integer, list(entity) GlobalScriptsArray
-// [65]) and list(integer) PerformOperation body ([216]).
+// [65]) and list(integer) PerformOperation body ([216]), and
+// State_5C9160 (method 0x13C): 18 ClearNodePairIfTaggedForUnload
+// blocks plus 3 list-filter blocks (0x62F310) over the entry node's
+// params, leaving CurrentScriptNode = CommonScriptNode on return
+// as native does (no restore in the 0x5C9160 epilogue), plus
+// State_5D5C00 (method 0x331) via the script-local helper
+// Helper_5D5910 (0x5D5910): Cache-list target select by the
+// [params[0xD0] node +0x6C] bit, float property polls into the
+// entry node's params, and the property-2/[+0x114] tail setting
+// params[0xAC] (and clearing params[0x48] when set), plus
+// State_5DC2E0/State_5E7CA0/State_5CAEA0/State_5DD5F0 and the
+// method-0x609 bodies State_5DD870/State_5DDF00/State_5D5C40/
+// State_5D69A0 via the script-local helpers Helper_5C98C6
+// (0x5C98C6, behind the 0x5C98C0 trampoline: Rand_number mode
+// check on params[0xD8]) and Helper_5C9950 (0x5C9950:
+// GetWorldPos-distance check, 2.5f), plus the leaf SSE helpers
+// Helper_4659A0 (0x4659A0: sinf(x + pi/2), i.e. cosf) and
+// Helper_465AA0 (0x465AA0: sinf polynomial) used by State_5CFA80/
+// State_5D0350 below, those two method-0x587 bodies (Rand_number
+// angle, params[0x23C] quaternion rotated about Y via the helpers),
+// and the thin Proc dispatchers Proc_5C9D30/Proc_5C9EC0/Proc_5CA6E0/
+// Proc_5CA840/Proc_5E3210/Proc_5E5A20/Proc_5E79B0/Proc_5CCF40/
+// Proc_5E5B70/Proc_5CAA40/Proc_5CCC60/Proc_5CFF40 (saved-callstack
+// gates, sends/triggers, sleep/frame-wait tails),
+// State_5E7D50 (method 0x609: parent-params gate, slot3 list loop
+// over parent params[0x28] params[0x58] (list [65]), property
+// 0x2AB/0x372 polls, Cache params[0x25C] list [290] index check,
+// SetUsingSecretFaction/SetUsingModifiedFaction, sends -13/-14/-12
+// on params[0x244]), State_5CB180 (method 0x524: HasPropertyId
+// ancestor walk on arg0's parent, TriggerScript(0x49,0x4E) on the
+// scene, Cache params[0x460] list [65] membership, rand/list send
+// -15, or direction-convert sends -39..-42 on params[0x230]), and
+// State_5E63E0/State_5E5D80 (method 0x5E2: worldpos/entity-flag
+// vector math in thread locals, Node::_86A250 index-0x47 dispatch
+// on params[0x23C] params[0x1F0] node, Helper_62E140 Disable-bit
+// set with CurrentScriptNode=CommonScriptNode).
 // Native code dereferences the current node and params unchecked;
 // null guards in this file are port-side. Every other handler/body is an
 // env-gated (TOD_SCRIPT_TRACE) stub preserving registration indices and
@@ -207,22 +242,228 @@ class character_sentry_ai : public Scriptbaked
         t->PopFromCallstack();
     }
 
-    // Native 0x5C9D30 (registered handler, AddLocal x1): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5C9D30 (registered handler, AddLocal x1): jump table
+    // 0x5C9E74, states 0..5: [0]=0x5C9D51, [1]=0x5C9D6D gate1,
+    // [2]=0x5C9DA2 gate2, [3]=0x5C9DD7 gate3, [4]=[5]=0x5C9E33 gate5;
+    // state >5 -> pop (0x48E470).
+    // state 0: CurrentScriptNode = frame node; node _86B4B0(0x62);
+    //   params[0x1D4] = 3; fall through to gate1 (idx 1).
+    // gate1, then if params[0x234] node != 0: send -2 to it (0x869E60)
+    //   and gate2 (idx 2; state 2 enters at gate2 regardless). If
+    //   params[0x230] == 0 -> sleep tail. Else send -3 to params[0x230],
+    //   gate3 (idx 3; state 3 enters at gate3), then params[0x230] node
+    //   _86B4B0(0x19), its params[0xA4] = 0, _86B4B0(0x1A),
+    //   its params[0xA8] = 0. Sleep tail: state = 4,
+    //   SetSleepTime(-1.0f, false) (0x48F2E0). States 4/5 enter gate5
+    //   (idx 5) and fall through to the sleep tail. Gates: -1 -> pop,
+    //   1 -> return.
     static void Proc_5C9D30(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5C9D30 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5C9D30\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 5)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        if (state == 0)
+        {
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 3;
+            }
+        }
+        if (state <= 1)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(1);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            if (ParamNode(node, 0x234))
+            {
+                SendScript(ParamNode(node, 0x234), -2, nullptr);
+                if (t->HasSavedCallStack())
+                {
+                    const int result = t->PopFromStackAndSetCurrent(2);
+                    if (result == -1)
+                    {
+                        t->PopFromCallstack();
+                        return;
+                    }
+                    if (result == 1)
+                        return;
+                }
+            }
+        }
+        else if (state == 2)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(2);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+        }
+        if (state <= 2)
+        {
+            if (!ParamNode(node, 0x230))
+            {
+                t->SetCurrentStackState(4);
+                t->SetSleepTime(-1.0f, false);
+                return;
+            }
+            SendScript(ParamNode(node, 0x230), -3, nullptr);
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(3);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+        }
+        if (state == 3)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(3);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+        }
+        if (state <= 3)
+        {
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x19);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa4 / 4] = 0;
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+            }
+        }
+        if (state >= 4)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(5);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+        }
+        t->SetCurrentStackState(4);
+        t->SetSleepTime(-1.0f, false);
     }
 
-    // Native 0x5C9EC0 (saved-method target (AddLocal only), AddLocal x1): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5C9EC0 (saved-method target (AddLocal only), AddLocal x1):
+    // jump table 0x5C9FC4, states 0..4: [0]=0x5C9EE5, [1]=0x5C9F03 gate1,
+    // [2]=0x5C9F60 gate2, [3]=[4]=0x5C9F99 gate4; state >4 -> pop.
+    // state 0: CurrentScriptNode = frame node; node _86B4B0(0x62);
+    //   params[0x1D4] = 5; fall through to gate1 (idx 1).
+    // gate1, then node _86B4B0(0x50); buf = {params[0x18C],
+    //   CacheScriptNode ([0xA3B58C]) params[0x1DC]}; params[0x22C] node
+    //   TriggerGlobalScript(0x5DC, buf) (0x86A340). gate2 (idx 2;
+    //   state 2 enters at gate2), then sleep tail: state = 3,
+    //   SetSleepTime(-1.0f, false) (0x48F2E0). States 3/4 enter gate4
+    //   (idx 4; 1 -> return) and otherwise pop. Gates: -1 -> pop.
     static void Proc_5C9EC0(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5C9EC0 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5C9EC0\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 4)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        if (state == 0)
+        {
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 5;
+            }
+        }
+        if (state <= 1)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(1);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x50);
+                uint32_t buf[2] = { ParamWord(node, 0x18c),
+                                    ParamWord(CacheScriptNode, 0x1dc) };
+                Node* const target = ParamNode(node, 0x22c);
+                if (target)
+                    target->TriggerGlobalScript(0x5dc, buf);
+            }
+        }
+        if (state <= 2)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(2);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            t->SetCurrentStackState(3);
+            t->SetSleepTime(-1.0f, false);
+            return;
+        }
+        if (t->HasSavedCallStack())
+        {
+            const int result = t->PopFromStackAndSetCurrent(4);
+            if (result == 1)
+                return;
+        }
+        t->PopFromCallstack();
     }
 
     // Native 0x5C9FE0 (saved-method target (AddLocal only), AddLocal x1): thread
@@ -234,31 +475,409 @@ class character_sentry_ai : public Scriptbaked
             t->PopFromCallstack();
     }
 
-    // Native 0x5CA6E0 (registered handler, AddLocal x1): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5CA6E0 (registered handler, AddLocal x1): jump table
+    // 0x5CA824, states 0..5: [0]=0x5CA702, [1]=0x5CA71C gate1,
+    // [2]=0x5CA750 gate2, [3]=0x5CA7C5 gate3, [4]=[5]=0x5CA7E3 gate5;
+    // state >5 -> pop.
+    // state 0: CurrentScriptNode = frame node; node _86B4B0(0x62);
+    //   params[0x1D4] = 0xC; fall through to gate1 (idx 1).
+    // gate1, then params[0x22C] node TriggerGlobalScript(0x93, nullptr)
+    //   (0x86A340); gate2 (idx 2; state 2 enters at gate2), then:
+    //   v = params[0x234] node params[0x40]; params[0x230] node
+    //   _86B4B0(0x1A), its params[0xA8] = v, _86B4B0(0x19), its
+    //   params[0xA4] = 0, params[0x230] send -5 (0x869E60); gate3
+    //   (idx 3; state 3 enters at gate3). Sleep tail: state = 4,
+    //   SetSleepTime(-1.0f, false) (0x48F2E0). States 4/5 enter gate5
+    //   (idx 5) and fall through to the sleep tail. Gates: -1 -> pop,
+    //   1 -> return.
     static void Proc_5CA6E0(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5CA6E0 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5CA6E0\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 5)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        if (state == 0)
+        {
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 0xc;
+            }
+        }
+        if (state <= 1)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(1);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            Node* const target = ParamNode(node, 0x22c);
+            if (target)
+                target->TriggerGlobalScript(0x93, nullptr);
+        }
+        if (state <= 2)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(2);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            const uint32_t v = ParamWord(ParamNode(node, 0x234), 0x40);
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = v;
+                dst->_86B4B0(0x19);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa4 / 4] = 0;
+                SendScript(dst, -5, nullptr);
+            }
+        }
+        if (state <= 3)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(3);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+        }
+        if (state >= 4)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(5);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+        }
+        t->SetCurrentStackState(4);
+        t->SetSleepTime(-1.0f, false);
     }
 
-    // Native 0x5CA840 (registered handler, AddLocal x1): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5CA840 (registered handler, AddLocal x1): jump table
+    // 0x5CA970, states 0..5: [0]=0x5CA863, [1]=0x5CA87F gate1,
+    // [2]=0x5CA8B0 gate2, [3]=0x5CA90D gate3, [4]=[5]=0x5CA92C gate5;
+    // state >5 -> pop.
+    // state 0: CurrentScriptNode = frame node; node _86B4B0(0x62);
+    //   params[0x1D4] = 0x13; fall through to gate1 (idx 1).
+    // gate1, then params[0x230] send -5 (0x869E60); gate2 (idx 2;
+    //   state 2 enters at gate2), then: v = params[0x234] node
+    //   params[0x8]; params[0x230] node _86B4B0(0x1A), its
+    //   params[0xA8] = v; parent ([node+0x40]) send -14 with buf = {0}
+    //   (0x869E60); gate3 (idx 3; state 3 enters at gate3). Sleep tail:
+    //   state = 4, SetSleepTime(-1.0f, false) (0x48F2E0). States 4/5
+    //   enter gate5 (idx 5) and fall through to the sleep tail.
+    // Gates: -1 -> pop, 1 -> return.
     static void Proc_5CA840(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5CA840 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5CA840\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 5)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        if (state == 0)
+        {
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 0x13;
+            }
+        }
+        if (state <= 1)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(1);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            SendScript(ParamNode(node, 0x230), -5, nullptr);
+        }
+        if (state <= 2)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(2);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            const uint32_t v = ParamWord(ParamNode(node, 0x234), 0x8);
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = v;
+            }
+            uint32_t buf[1] = { 0 };
+            Node* const parent = node ? node->m_Parent : nullptr;
+            SendScript(parent, -14, buf);
+        }
+        if (state <= 3)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(3);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+        }
+        if (state >= 4)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(5);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+        }
+        t->SetCurrentStackState(4);
+        t->SetSleepTime(-1.0f, false);
     }
 
-    // Native 0x5CAA40 (registered handler, AddLocal x1): thread
-    // handler not ported yet; stub pops its own frame.
+    // Port-side helper for Proc_5CAA40's cross-thread wake: native
+    // clears bits 26/27 (Suspended/MarkedForSuspend) of the flags word
+    // at [thread+0x34] on another node's ScriptThread. No public
+    // accessor exposes those bits and the port object layout differs
+    // from the native offsets, so locate the flags byte via offsetof
+    // on a derived probe (byte bit2=Suspended, bit3=MarkedForSuspend,
+    // matching native word bits 26/27 in both layout variants).
+    static void ClearOtherThreadSuspendFlags(ScriptThread* other)
+    {
+        struct FlagsProbe : ScriptThread
+        {
+            static size_t FlagsOffset()
+            {
+                return offsetof(FlagsProbe, m_ThreadFlags);
+            }
+        };
+        unsigned char& flags = *reinterpret_cast<unsigned char*>(
+            reinterpret_cast<char*>(other) + FlagsProbe::FlagsOffset());
+        flags &= (unsigned char)~0x0C;
+    }
+
+    // Native 0x5CAA40 (registered handler, AddLocal x1): jump table
+    // 0x5CACBC, states 0..8: [0]=0x5CAA65, [1]=0x5CAA81 gate1,
+    // [2]=0x5CAAD5 gate2, [3]=0x5CAB3B gate3, [4]=[5]=0x5CAB87 gate5,
+    // [6]=0x5CABE9 gate6, [7]=[8]=0x5CAC0A gate8; state >8 -> pop.
+    // state 0: CurrentScriptNode = frame node; node _86B4B0(0x62);
+    //   params[0x1D4] = 2; fall through to gate1 (idx 1). No
+    //   AdjustStackSize. gate1, then: clear Suspended/MarkedForSuspend
+    //   ([other+0x34] &= 0xF3FFFFFF) on the ScriptThread at
+    //   params[0x234] node m_ScriptData+4 (when present), and
+    //   params[0x234] send -2 (0x869E60); gate2 (idx 2; state 2 enters
+    //   at gate2), then the params[0x230] journal block (_86B4B0(0x19),
+    //   params[0xA4]=0, _86B4B0(0x1A), params[0xA8]=0, send -3);
+    //   gate3 (idx 3; state 3 enters at gate3), then frame-wait tail:
+    //   state = 4, [thread+0x30] = frame+1. States 4/5 enter gate5
+    //   (idx 5) and repeat the journal block; gate6 (idx 6; state 6
+    //   enters at gate6) and states 7/8 (gate8, idx 8) fall through to
+    //   the timer tail: if params[0x264] (float) > 0.0f: node
+    //   _86B4B0(0x84), params[0x264] -= Scene::TimePassed ([0xA3DCC4]),
+    //   journaled again and clamped to 0.0f when negative. Final tail:
+    //   state = 7, frame-wait. Gates: -1 -> pop, 1 -> return.
     static void Proc_5CAA40(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5CAA40 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5CAA40\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 8)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        if (state == 0)
+        {
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 2;
+            }
+        }
+        auto journal230 = [&]() {
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x19);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa4 / 4] = 0;
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+                SendScript(dst, -3, nullptr);
+            }
+        };
+        if (state <= 1)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(1);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            Node* const p234 = ParamNode(node, 0x234);
+            EntityScriptData* const scriptData = p234 ? p234->m_ScriptData : nullptr;
+            ScriptThread* const other = scriptData ? scriptData->m_ScriptThread : nullptr;
+            if (other)
+                ClearOtherThreadSuspendFlags(other);
+            SendScript(p234, -2, nullptr);
+        }
+        if (state <= 2)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(2);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            journal230();
+        }
+        if (state <= 3)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(3);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            t->SetCurrentStackState(4);
+            t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+            return;
+        }
+        if (state <= 5)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(5);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            journal230();
+        }
+        if (state <= 6)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(6);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+        }
+        else
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(8);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+        }
+        float f = ParamFloat(node, 0x264);
+        if (f > 0.0f)
+        {
+            if (node)
+                node->_86B4B0(0x84);
+            f -= Scene::TimePassed;
+            if (node && node->m_Parameters)
+                node->m_Parameters[0x264 / 4] = *reinterpret_cast<uint32_t*>(&f);
+            if (f < 0.0f)
+            {
+                if (node)
+                    node->_86B4B0(0x84);
+                if (node && node->m_Parameters)
+                    node->m_Parameters[0x264 / 4] = 0;
+            }
+        }
+        t->SetCurrentStackState(7);
+        t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
     }
 
     // Native 0x5CB960 (registered handler, AddLocal x10): thread
@@ -270,22 +889,321 @@ class character_sentry_ai : public Scriptbaked
             t->PopFromCallstack();
     }
 
-    // Native 0x5CCC60 (registered handler, AddLocal x1): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5CCC60 (registered handler, AddLocal x1): jump table
+    // 0x5CCF0C, states 0..10: [0]=0x5CCC94, [1]=0x5CCCCD gate1,
+    // [2]=0x5CCD74 gate2, [3]=0x5CCDA5 gate3, [4]=[5]=0x5CCDD8 gate5,
+    // [6]=[7]=0x5CCE35 gate7, [8]=[9]=0x5CCEA6 gate9,
+    // [10]=0x5CCEDC gate10; state >10 -> pop.
+    // state 0: AdjustStackSize(1) (0x48E6A0); CurrentScriptNode =
+    //   frame node; node _86B4B0(0x62); params[0x1D4] = 0x1E;
+    //   fall through to gate1 (idx 1).
+    // gate1, then: rf = Rand_number (0x484FA0 on tBuiltin [0xA3B578]);
+    //   slot0 = (0.5f ([0x9B37C8]) > rf) ? 1 : 0 (comiss/jbe). If the
+    //   params[0xD0] node's params[0x94] has bit 22 or 23 set, slot0=1;
+    //   when neither holds and the rand flag is 0 -> frame-wait tail
+    //   state 8. Otherwise: buf = {parent node}; the node at
+    //   CacheScriptNode ([0xA3B58C]) params[0x254] -> its params[0x3C]
+    //   node send -66 (0x869E60, args=&buf); gate2 (idx 2; state 2
+    //   enters at gate2), then params[0x230] send -77; gate3 (idx 3;
+    //   state 3 enters at gate3), then: params[0x230] node
+    //   params[0x108] != 0 -> check32 below, else check23. States 4/5
+    //   enter gate5 (idx 5) -> check23; states 6/7 enter gate7 (idx 7)
+    //   -> check32. check23: params[0x230] node params[0x6C] == 0x23 ->
+    //   frame-wait tail state 4, else state 8. check32: == 0x32 ->
+    //   frame-wait tail state 6, else state 8. Frame-wait tails:
+    //   [thread+0x30] = frame+1. States 8/9 enter gate9 (idx 9), then
+    //   StoreMethodInformation(Proc_5CCC60, -1, &Proc_5DE530, node,
+    //   nullptr) (0x48CDF0); gate10 (idx 10; state 10 enters at gate10)
+    //   and otherwise pop. Gates: -1 -> pop, 1 -> return.
     static void Proc_5CCC60(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5CCC60 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5CCC60\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 10)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        if (state == 0)
+        {
+            t->AdjustStackSize(1);
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 0x1e;
+            }
+        }
+        auto frameWaitTail = [&](int tailState) {
+            t->SetCurrentStackState(tailState);
+            t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+        };
+        auto check23Tail = [&]() {
+            if (ParamWord(ParamNode(node, 0x230), 0x6c) == 0x23)
+                frameWaitTail(4);
+            else
+                frameWaitTail(8);
+        };
+        auto check32Tail = [&]() {
+            if (ParamWord(ParamNode(node, 0x230), 0x6c) == 0x32)
+                frameWaitTail(6);
+            else
+                frameWaitTail(8);
+        };
+        if (state <= 1)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(1);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            float rf = 0.0f;
+            if (tBuiltin)
+                tBuiltin->Rand_number(&rf);
+            const uint32_t flag = (0.5f > rf) ? 1 : 0;
+            t->CurrentLocalSlot(0) = (int)flag;
+            bool send66 = false;
+            Node* const pD0 = ParamNode(node, 0xd0);
+            if (pD0)
+            {
+                const uint32_t w = ParamWord(pD0, 0x94);
+                if (((w >> 0x16) & 1) || ((w >> 0x17) & 1))
+                {
+                    t->CurrentLocalSlot(0) = 1;
+                    send66 = true;
+                }
+            }
+            if (!send66 && flag == 0)
+            {
+                frameWaitTail(8);
+                return;
+            }
+            uint32_t buf = (uint32_t)(uintptr_t)(node ? node->m_Parent : nullptr);
+            Node* const cacheChild = ParamNode(CacheScriptNode, 0x254);
+            Node* const target = (Node*)(uintptr_t)ParamWord(cacheChild, 0x3c);
+            SendScript(target, -66, &buf);
+        }
+        if (state <= 2)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(2);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            SendScript(ParamNode(node, 0x230), -77, nullptr);
+        }
+        if (state <= 3)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(3);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            if (ParamWord(ParamNode(node, 0x230), 0x108) != 0)
+                check32Tail();
+            else
+                check23Tail();
+            return;
+        }
+        if (state <= 5)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(5);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            check23Tail();
+            return;
+        }
+        if (state <= 7)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(7);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            check32Tail();
+            return;
+        }
+        if (state <= 9)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(9);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            t->StoreMethodInformation(&Proc_5CCC60, -1, &Proc_5DE530, node, nullptr);
+        }
+        if (t->HasSavedCallStack())
+        {
+            const int result = t->PopFromStackAndSetCurrent(10);
+            if (result == -1)
+            {
+                t->PopFromCallstack();
+                return;
+            }
+            if (result == 1)
+                return;
+        }
+        t->PopFromCallstack();
     }
 
-    // Native 0x5CCF40 (registered handler, AddLocal x2): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5CCF40 (registered handler, AddLocal x2): jump table
+    // 0x5CD0B4, states 0..4: [0]=0x5CCF74, [1]=0x5CCFAD gate1,
+    // [2]=0x5CD067 gate2, [3]=[4]=0x5CCFED gate4; state >4 -> pop.
+    // Local slot 0 (at CurrentLocalOffset+0) is a float flag; slot 1
+    // is the deadline. state 0: AdjustStackSize(2) (0x48E6A0);
+    //   CurrentScriptNode = frame node; node _86B4B0(0x62);
+    //   params[0x1D4] = 0xE; fall through to gate1 (idx 1).
+    // gate1, then: slot1 = GetSceneTime() (0x48CD00) -
+    //   (int)(params[0xCC] float * -1000.0f ([0x9BDD70]; cvttss2si).
+    //   Compare block (also entered from states 3/4 via gate4):
+    //   slot1 (unsigned) > GetSceneTime() -> timer block, else
+    //   slot0 = 0.0f and pop. Timer block: when params[0x234] node's
+    //   params[0x8] != 0 and 64.0f ([0x9BF250]) > that node's
+    //   params[0x10] (float; comiss/jbe): slot0 = 0.0f;
+    //   StoreMethodInformation(Proc_5CCF40, -1, nullptr, node, nullptr)
+    //   (0x48CDF0); gate2 (idx 2; state 2 enters at gate2). Frame-wait
+    //   tail: state = 3, [thread+0x30] = frame+1. Gates: -1 -> pop,
+    //   1 -> return.
     static void Proc_5CCF40(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5CCF40 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5CCF40\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 4)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        if (state == 0)
+        {
+            t->AdjustStackSize(2);
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 0xe;
+            }
+        }
+        bool doCompare = false;
+        if (state <= 1)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(1);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            const float f = ParamFloat(node, 0xcc);
+            t->CurrentLocalSlot(1) = (int)t->GetSceneTime() - (int)(f * -1000.0f);
+            doCompare = true;
+        }
+        else if (state == 2)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(2);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            t->SetCurrentStackState(3);
+            t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+            return;
+        }
+        else
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(4);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            doCompare = true;
+        }
+        if (doCompare)
+        {
+            if ((uint32_t)t->CurrentLocalSlot(1) > (uint32_t)t->GetSceneTime())
+            {
+                Node* const other = ParamNode(node, 0x234);
+                if (other && ParamWord(other, 0x8) != 0 &&
+                    64.0f > ParamFloat(other, 0x10))
+                {
+                    *reinterpret_cast<float*>(&t->CurrentLocalSlot(0)) = 0.0f;
+                    t->StoreMethodInformation(&Proc_5CCF40, -1, nullptr, node, nullptr);
+                    if (t->HasSavedCallStack())
+                    {
+                        const int result = t->PopFromStackAndSetCurrent(2);
+                        if (result == -1)
+                        {
+                            t->PopFromCallstack();
+                            return;
+                        }
+                        if (result == 1)
+                            return;
+                    }
+                }
+                t->SetCurrentStackState(3);
+                t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+                return;
+            }
+            *reinterpret_cast<float*>(&t->CurrentLocalSlot(0)) = 0.0f;
+        }
+        t->PopFromCallstack();
     }
 
     // Native 0x5CD150 (registered handler, AddLocal x10): thread
@@ -306,13 +1224,182 @@ class character_sentry_ai : public Scriptbaked
             t->PopFromCallstack();
     }
 
-    // Native 0x5CFF40 (registered handler, AddLocal x8): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5CFF40 (registered handler, AddLocal x8): jump table
+    // 0x5D025C, states 0..7: [0]=0x5CFF73, [1]=0x5D0056 gate1,
+    // [2]=[3]=0x5D00AC gate3, [4]=0x5D0143 gate4, [5]=0x5D016B gate5,
+    // [6]=[7]=0x5D0209 gate7; state >7 -> pop.
+    // state 0: AdjustStackSize(0xE) (0x48E6A0); slots 1..8 =
+    //   {0.0f, 0.0f, 0.0f, 1.0f} x2 from [0x9B70D4..0x9B70E0];
+    //   CurrentScriptNode = frame node; node _86B4B0(0x62);
+    //   params[0x1D4] = 0x15; fall through to gate1 (idx 1).
+    // gate1, then: slot0 = 0; slots 1..4 = params[0x23C] node
+    //   params[0xB0..0xBC]; frame-wait tail: state = 2,
+    //   [thread+0x30] = frame+1. States 2/3 enter gate3 (idx 3):
+    //   slot0 != 1 -> the same state-2 frame-wait tail. Else slot0=0;
+    //   f = params[0xFC] (float); g = params[0x234] node params[0x10]
+    //   (float); when g > f*f (comiss/jbe): v = that node's
+    //   params[0x8]; params[0x230] node _86B4B0(0x1A), its
+    //   params[0xA8] = v; params[0xD8] == 2 ->
+    //   StoreMethodInformation(Proc_5CFF40, -1, &Proc_5CA840, node,
+    //   nullptr) (0x48CDF0) + gate5, else the same with &Proc_5DCBD0 +
+    //   gate4 (states 4/5 enter at gates 4/5). Sleep tail: state = 6,
+    //   SetSleepTime(-1.0f, false) (0x48F2E0). When g <= f*f (or NaN):
+    //   params[0x230] node _86B4B0(0x1A), params[0xA8]=0, _86B4B0(0x19),
+    //   params[0xA4]=0; slot13 = 2; state-2 frame-wait tail. States 6/7
+    //   enter gate7 (idx 7) and fall through to the sleep tail.
+    // Gates: -1 -> pop, 1 -> return.
     static void Proc_5CFF40(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5CFF40 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5CFF40\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 7)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        if (state == 0)
+        {
+            t->AdjustStackSize(0xe);
+            const float init4[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+            for (int i = 0; i < 4; ++i)
+            {
+                const uint32_t bits = *reinterpret_cast<const uint32_t*>(&init4[i]);
+                t->CurrentLocalSlot(1 + i) = (int)bits;
+                t->CurrentLocalSlot(5 + i) = (int)bits;
+            }
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 0x15;
+            }
+        }
+        if (state <= 1)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(1);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            t->CurrentLocalSlot(0) = 0;
+            Node* const src = ParamNode(node, 0x23c);
+            for (int i = 0; i < 4; ++i)
+                t->CurrentLocalSlot(1 + i) = (int)ParamWord(src, 0xb0 + 4 * i);
+            t->SetCurrentStackState(2);
+            t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+            return;
+        }
+        if (state <= 3)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(3);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            if (t->CurrentLocalSlot(0) != 1)
+            {
+                t->SetCurrentStackState(2);
+                t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+                return;
+            }
+            t->CurrentLocalSlot(0) = 0;
+            const float f = ParamFloat(node, 0xfc);
+            Node* const p234 = ParamNode(node, 0x234);
+            Node* const p230 = ParamNode(node, 0x230);
+            const float g = ParamFloat(p234, 0x10);
+            if (g > f * f)
+            {
+                const uint32_t v = ParamWord(p234, 0x8);
+                if (p230)
+                {
+                    p230->_86B4B0(0x1a);
+                    if (p230->m_Parameters)
+                        p230->m_Parameters[0xa8 / 4] = v;
+                }
+                int gateIndex;
+                if (ParamWord(node, 0xd8) == 2)
+                {
+                    t->StoreMethodInformation(&Proc_5CFF40, -1, &Proc_5CA840, node, nullptr);
+                    gateIndex = 5;
+                }
+                else
+                {
+                    t->StoreMethodInformation(&Proc_5CFF40, -1, &Proc_5DCBD0, node, nullptr);
+                    gateIndex = 4;
+                }
+                if (t->HasSavedCallStack())
+                {
+                    const int result = t->PopFromStackAndSetCurrent(gateIndex);
+                    if (result == -1)
+                    {
+                        t->PopFromCallstack();
+                        return;
+                    }
+                    if (result == 1)
+                        return;
+                }
+                t->SetCurrentStackState(6);
+                t->SetSleepTime(-1.0f, false);
+                return;
+            }
+            if (p230)
+            {
+                p230->_86B4B0(0x1a);
+                if (p230->m_Parameters)
+                    p230->m_Parameters[0xa8 / 4] = 0;
+                p230->_86B4B0(0x19);
+                if (p230->m_Parameters)
+                    p230->m_Parameters[0xa4 / 4] = 0;
+            }
+            t->CurrentLocalSlot(13) = 2;
+            t->SetCurrentStackState(2);
+            t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+            return;
+        }
+        if (state <= 5)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(state);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            t->SetCurrentStackState(6);
+            t->SetSleepTime(-1.0f, false);
+            return;
+        }
+        if (t->HasSavedCallStack())
+        {
+            const int result = t->PopFromStackAndSetCurrent(7);
+            if (result == -1)
+            {
+                t->PopFromCallstack();
+                return;
+            }
+            if (result == 1)
+                return;
+        }
+        t->SetCurrentStackState(6);
+        t->SetSleepTime(-1.0f, false);
     }
 
     // Native 0x5D0890 (registered handler, AddLocal x5): thread
@@ -441,31 +1528,389 @@ class character_sentry_ai : public Scriptbaked
             t->PopFromCallstack();
     }
 
-    // Native 0x5E3210 (registered handler, AddLocal x28): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5E3210 (registered handler, AddLocal x28): jump table
+    // 0x5E3350, states 0..6: [0]=0x5E3232, [1]=0x5E3259 gate1,
+    // [2]=0x5E32AE gate2, [3]=[4]=0x5E32EC gate4, [5]=[6]=0x5E330A
+    // gate6; state >6 -> pop.
+    // state 0: AdjustStackSize(0x22) (0x48E6A0); CurrentScriptNode =
+    //   frame node; node _86B4B0(0x62); params[0x1D4] = 1;
+    //   fall through to gate1 (idx 1).
+    // gate1, then: params[0x23C] node _86B4B0(0x63), its
+    //   params[0x2B4] = 1 (no second journal); parent ([node+0x40])
+    //   send -14 with buf = {0} (0x869E60); gate2 (idx 2; state 2
+    //   enters at gate2), then state = 3 and
+    //   PushToCallStack(Proc_5DC360, 0, node, dummy) (0x48E700).
+    // States 3/4 enter gate4 (idx 4) and states 5/6 gate6 (idx 6),
+    //   then the sleep tail directly. Sleep tail: state = 5,
+    //   SetSleepTime(-1.0f, false) (0x48F2E0). Gates: -1 -> pop,
+    //   1 -> return.
     static void Proc_5E3210(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5E3210 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5E3210\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 6)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        if (state == 0)
+        {
+            t->AdjustStackSize(0x22);
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 1;
+            }
+        }
+        if (state <= 1)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(1);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            Node* const dst = ParamNode(node, 0x23c);
+            if (dst)
+            {
+                dst->_86B4B0(0x63);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0x2b4 / 4] = 1;
+            }
+            uint32_t buf[1] = { 0 };
+            SendScript(node ? node->m_Parent : nullptr, -14, buf);
+        }
+        if (state <= 2)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(2);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            t->SetCurrentStackState(3);
+            t->PushToCallStack(&Proc_5DC360, 0, node, nullptr);
+            return;
+        }
+        if (state <= 4)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(4);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+        }
+        else
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(6);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+        }
+        t->SetCurrentStackState(5);
+        t->SetSleepTime(-1.0f, false);
     }
 
-    // Native 0x5E5A20 (saved-method target (AddLocal only), AddLocal x1): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5E5A20 (saved-method target (AddLocal only), AddLocal x1):
+    // jump table 0x5E5B54, states 0..6: [0]=0x5E5A42, [1]=0x5E5A54
+    // gate1, [2]=0x5E5A98 gate2, [3]=0x5E5AC5 gate3,
+    // [4]=[5]=0x5E5AFB gate5, [6]=0x5E5B2E gate6; state >6 -> pop.
+    // No AdjustStackSize and no CurrentScriptNode store in any state.
+    // state 0: params[0x22C] node TriggerGlobalScript(0x93, nullptr)
+    //   (0x86A340); fall through to gate1 (idx 1).
+    // gate1, then: buf = {params[0x23C] node params[0x38]};
+    //   params[0x230] send -73 (0x869E60, args=&buf); gate2 (idx 2;
+    //   state 2 enters at gate2), then params[0x230] send -69; gate3
+    //   (idx 3; state 3 enters at gate3). Sleep tail: state = 4,
+    //   SetSleepTime(1.0f, false) (0x48F2E0). States 4/5 enter gate5
+    //   (idx 5), then StoreMethodInformation(Proc_5E5A20, -1,
+    //   &Proc_5D8E20, node, nullptr) (0x48CDF0); gate6 (idx 6; state 6
+    //   enters at gate6) and otherwise pop. Gates: -1 -> pop,
+    //   1 -> return.
     static void Proc_5E5A20(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5E5A20 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5E5A20\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 6)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        if (state <= 0)
+        {
+            Node* const target = ParamNode(node, 0x22c);
+            if (target)
+                target->TriggerGlobalScript(0x93, nullptr);
+        }
+        if (state <= 1)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(1);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            uint32_t buf[1] = { ParamWord(ParamNode(node, 0x23c), 0x38) };
+            SendScript(ParamNode(node, 0x230), -73, buf);
+        }
+        if (state <= 2)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(2);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            SendScript(ParamNode(node, 0x230), -69, nullptr);
+        }
+        if (state <= 3)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(3);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            t->SetCurrentStackState(4);
+            t->SetSleepTime(1.0f, false);
+            return;
+        }
+        if (state <= 5)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(5);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            t->StoreMethodInformation(&Proc_5E5A20, -1, &Proc_5D8E20, node, nullptr);
+        }
+        if (t->HasSavedCallStack())
+        {
+            const int result = t->PopFromStackAndSetCurrent(6);
+            if (result == -1)
+            {
+                t->PopFromCallstack();
+                return;
+            }
+            if (result == 1)
+                return;
+        }
+        t->PopFromCallstack();
     }
 
-    // Native 0x5E5B70 (registered handler, AddLocal x4): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5E5B70 (registered handler, AddLocal x4): jump table
+    // 0x5E5D4C, states 0..10: [0]=0x5E5B92, [1]=0x5E5BB9 gate1,
+    // [2]=0x5E5BED gate2, [3]=0x5E5C1A gate3, [4]=0x5E5C47 gate4,
+    // [5]=[6]=0x5E5C81 gate6, [7]=0x5E5CAE gate7,
+    // [8]=[9]=0x5E5CE4 gate9, [10]=0x5E5D1B gate10; state >10 -> pop.
+    // state 0: AdjustStackSize(0xA) (0x48E6A0); CurrentScriptNode =
+    //   frame node; node _86B4B0(0x62); params[0x1D4] = 8;
+    //   fall through to gate1 (idx 1).
+    // gate1, then params[0x22C] node TriggerGlobalScript(0x93, nullptr)
+    //   (0x86A340); gate2 (idx 2; state 2 enters at gate2), then
+    //   params[0x230] send -3 (0x869E60); gate3 (idx 3; state 3 enters
+    //   at gate3), then params[0x230] send -75; gate4 (idx 4; state 4
+    //   enters at gate4). Sleep tail A: state = 5,
+    //   SetSleepTime(-1.0f, false) (0x48F2E0). States 5/6 enter gate6
+    //   (idx 6), then params[0x230] send -69; gate7 (idx 7; state 7
+    //   enters at gate7). Sleep tail B: state = 8,
+    //   SetSleepTime(1.0f, false) (0x48F2E0). States 8/9 enter gate9
+    //   (idx 9), then StoreMethodInformation(Proc_5E5B70, -1,
+    //   &Proc_5D8E20, node, nullptr) (0x48CDF0); gate10 (idx 10;
+    //   state 10 enters at gate10) and otherwise pop. Gates: -1 ->
+    //   pop, 1 -> return.
     static void Proc_5E5B70(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5E5B70 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5E5B70\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 10)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        if (state == 0)
+        {
+            t->AdjustStackSize(0xa);
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 8;
+            }
+        }
+        if (state <= 1)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(1);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            Node* const target = ParamNode(node, 0x22c);
+            if (target)
+                target->TriggerGlobalScript(0x93, nullptr);
+        }
+        if (state <= 2)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(2);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            SendScript(ParamNode(node, 0x230), -3, nullptr);
+        }
+        if (state <= 3)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(3);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            SendScript(ParamNode(node, 0x230), -75, nullptr);
+        }
+        if (state <= 4)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(4);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            t->SetCurrentStackState(5);
+            t->SetSleepTime(-1.0f, false);
+            return;
+        }
+        if (state <= 6)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(6);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            SendScript(ParamNode(node, 0x230), -69, nullptr);
+        }
+        if (state <= 7)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(7);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            t->SetCurrentStackState(8);
+            t->SetSleepTime(1.0f, false);
+            return;
+        }
+        if (state <= 9)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(9);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            t->StoreMethodInformation(&Proc_5E5B70, -1, &Proc_5D8E20, node, nullptr);
+        }
+        if (t->HasSavedCallStack())
+        {
+            const int result = t->PopFromStackAndSetCurrent(10);
+            if (result == -1)
+            {
+                t->PopFromCallstack();
+                return;
+            }
+            if (result == 1)
+                return;
+        }
+        t->PopFromCallstack();
     }
 
     // Native 0x5E6E30 (registered handler, AddLocal x2): thread
@@ -477,13 +1922,112 @@ class character_sentry_ai : public Scriptbaked
             t->PopFromCallstack();
     }
 
-    // Native 0x5E79B0 (registered handler, AddLocal x4): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5E79B0 (registered handler, AddLocal x4): jump table
+    // 0x5E7B4C, states 0..9: [0]=0x5E79CE, [1]=0x5E79F5 gate1,
+    // [2]=[3]=0x5E7A49 gate3, [4]=[5]=0x5E7A72 gate5,
+    // [6]=[7]=0x5E7AAB gate7, [8]=[9]=0x5E7AF1 gate9; state >9 -> pop.
+    // state 0: AdjustStackSize(4) (0x48E6A0); CurrentScriptNode =
+    //   frame node; node _86B4B0(0x62); params[0x1D4] = 0;
+    //   fall through to gate1 (idx 1).
+    // gate1, then node SetScriptPriority(1) (0x4A0C40); frame-wait
+    //   tail: state = 2, [thread+0x30] = frame+1. States 2/3 enter
+    //   gate3 (idx 3) and states 8/9 gate9 (idx 9); both fall through
+    //   to: node SetScriptPriority(2), state = 4,
+    //   PushToCallStack(Proc_5E3210, 0, node, dummy) (0x48E700).
+    // States 4/5 enter gate5 (idx 5). Sleep tail: state = 6,
+    //   SetSleepTime(-1.0f, false) (0x48F2E0). States 6/7 enter gate7
+    //   (idx 7). Frame-wait tail: state = 8. Gates: -1 -> pop,
+    //   1 -> return.
     static void Proc_5E79B0(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5E79B0 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5E79B0\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 9)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        if (state == 0)
+        {
+            t->AdjustStackSize(4);
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 0;
+            }
+        }
+        if (state <= 1)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(1);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            if (node)
+                node->SetScriptPriority(1);
+            t->SetCurrentStackState(2);
+            t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+            return;
+        }
+        if (state == 2 || state == 3 || state == 8 || state == 9)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int gateIndex = (state <= 3) ? 3 : 9;
+                const int result = t->PopFromStackAndSetCurrent(gateIndex);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            if (node)
+                node->SetScriptPriority(2);
+            t->SetCurrentStackState(4);
+            t->PushToCallStack(&Proc_5E3210, 0, node, nullptr);
+            return;
+        }
+        if (state <= 5)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(5);
+                if (result == -1)
+                {
+                    t->PopFromCallstack();
+                    return;
+                }
+                if (result == 1)
+                    return;
+            }
+            t->SetCurrentStackState(6);
+            t->SetSleepTime(-1.0f, false);
+            return;
+        }
+        if (t->HasSavedCallStack())
+        {
+            const int result = t->PopFromStackAndSetCurrent(7);
+            if (result == -1)
+            {
+                t->PopFromCallstack();
+                return;
+            }
+            if (result == 1)
+                return;
+        }
+        t->SetCurrentStackState(8);
+        t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
     }
 
     // Native 0x5E8270: StoreMethodInformation(Proc_5C9C90, -1, &Proc_5E79B0,
@@ -529,19 +2073,114 @@ class character_sentry_ai : public Scriptbaked
         t->DecreaseStateMessageCount();
     }
 
-    // Native 0x5C9160 (method id 0x13C, handler Proc_5C90F0): body not
-    // ported yet; stub runs the native DecreaseStateMessageCount tail.
+    // Native 0x5C9160 (method id 0x13C, handler Proc_5C90F0; objdump
+    // 0x5C9160-0x5C9732, observed): ebx = CurrentScriptNode at entry
+    // (old node), edi = its params. 18 per-word blocks in native
+    // order -- tmp[1] = params[off]; CurrentScriptNode =
+    // CommonScriptNode ([0xA3B590]); ClearNodePairIfTaggedForUnload
+    // (0x629490); old node _86B4B0(marker); params[off] = tmp[0];
+    // bail to the tail when [thread+0x3C] != 0 -- then 3 list blocks
+    // at 0x188/0x18C/0x190 (markers 0x4F/0x50/0x51 journaled before
+    // and after the helper, tmp[0] = 0 first):
+    // FilterListPairEraseTaggedForUnload (0x62F310);
+    // ListType::Delete (0x8718D0) on the params slot;
+    // params[off] = tmp[0]; same bail except after the last block.
+    // Every store to [0xA3B75C] writes CommonScriptNode and the
+    // epilogue is only the DecreaseStateMessageCount (0x48CD50)
+    // tail: native never restores the old node, so
+    // CurrentScriptNode is left as CommonScriptNode here too.
+    // Null guards are port-side.
     static void State_5C9160(ScriptThread* t, void*)
     {
-        Trace("[character_sentry_ai] state 0x5C9160 stub\n");
+        Trace("[character_sentry_ai] state 0x5C9160\n");
+        Node* const node = ScriptThread::CurrentScriptNode;
+        auto clearWord = [&](int byteOffset, const uint32_t marker) -> bool
+        {
+            uint32_t tmp[2] = { 0, ParamWord(node, byteOffset) };
+            ScriptThread::CurrentScriptNode = CommonScriptNode;
+            ScriptThread::ClearNodePairIfTaggedForUnload(t, tmp);
+            if (node)
+                node->_86B4B0(marker);
+            if (node && node->m_Parameters)
+                node->m_Parameters[byteOffset / 4] = tmp[0];
+            return !t->HasSavedCallStack();
+        };
+        auto clearList = [&](int byteOffset, const uint32_t marker) -> bool
+        {
+            uint32_t tmp[2] = { 0, ParamWord(node, byteOffset) };
+            if (node)
+                node->_86B4B0(marker);
+            ScriptThread::CurrentScriptNode = CommonScriptNode;
+            ScriptThread::FilterListPairEraseTaggedForUnload(t, tmp);
+            if (node)
+                node->_86B4B0(marker);
+            DataType* const listType = (DataType*)GlobalScriptsArray[65];
+            if (listType && node && node->m_Parameters)
+                listType->Delete((char*)&node->m_Parameters[byteOffset / 4]);
+            if (node && node->m_Parameters)
+                node->m_Parameters[byteOffset / 4] = tmp[0];
+            return !t->HasSavedCallStack();
+        };
+
+        if (!clearWord(0x194, 0x52)) goto tail;
+        if (!clearWord(0x1a0, 0x55)) goto tail;
+        if (!clearWord(0x14c, 0x44)) goto tail;
+        if (!clearWord(0x150, 0x45)) goto tail;
+        if (!clearWord(0x154, 0x46)) goto tail;
+        if (!clearWord(0x174, 0x4a)) goto tail;
+        if (!clearWord(0x178, 0x4b)) goto tail;
+        if (!clearWord(0xd0, 0x2b)) goto tail;
+        if (!clearWord(0x1c8, 0x5f)) goto tail;
+        if (!clearWord(0x1c4, 0x5e)) goto tail;
+        if (!clearWord(0x200, 0x6b)) goto tail;
+        if (!clearWord(0x34, 0x4)) goto tail;
+        if (!clearWord(0x1f0, 0x69)) goto tail;
+        if (!clearWord(0x1a4, 0x56)) goto tail;
+        if (!clearWord(0x1a8, 0x57)) goto tail;
+        if (!clearWord(0x1ac, 0x58)) goto tail;
+        if (!clearWord(0x1b8, 0x5b)) goto tail;
+        if (!clearWord(0x1c0, 0x5d)) goto tail;
+        if (!clearList(0x188, 0x4f)) goto tail;
+        if (!clearList(0x18c, 0x50)) goto tail;
+        clearList(0x190, 0x51);
+    tail:
         t->DecreaseStateMessageCount();
     }
 
-    // Native 0x5E7CA0 (method id 0x17A, handler Proc_5DC360): body not
-    // ported yet; stub runs the native DecreaseStateMessageCount tail.
-    static void State_5E7CA0(ScriptThread* t, void*)
+    // Native 0x5E7CA0-0x5E7D50 (method id 0x17A, handler
+    // Proc_5DC360): if parent params[0x14]==9: node _86B4B0(0x7F),
+    // params[0x250]=1, StoreMethodInformation(Proc_5DC360, -1,
+    // &Proc_5E6E30, node, nullptr) via 0x48CDF0. Else:
+    // pos=worldpos(*args node) (0x88CA80); node _86B4B0(0x3B),
+    // params[0x110..0x118]=pos; if [thread+0x3C]==0 and parent
+    // params[0x14]!=8, StoreMethodInformation(Proc_5DC360, -1,
+    // &Proc_5DE530, node, nullptr) via 0x48CDF0; then
+    // DecreaseStateMessageCount. No CurrentScriptNode store.
+    static void State_5E7CA0(ScriptThread* t, void* args)
     {
-        Trace("[character_sentry_ai] state 0x5E7CA0 stub\n");
+        Trace("[character_sentry_ai] state 0x5E7CA0\n");
+        Node* const node = ScriptThread::CurrentScriptNode;
+        if (node && ParentParamWord(node, 0x14) == 9)
+        {
+            node->_86B4B0(0x7f);
+            if (node->m_Parameters)
+                node->m_Parameters[0x250 / 4] = 1;
+            t->StoreMethodInformation(&Proc_5DC360, -1, &Proc_5E6E30, node, nullptr);
+        }
+        else
+        {
+            uint32_t pos[3] = { 0, 0, 0 };
+            WorldPos3((Node*)(uintptr_t)ArgWord(args), pos);
+            if (node)
+            {
+                node->_86B4B0(0x3b);
+                if (node->m_Parameters)
+                    for (int i = 0; i < 3; ++i)
+                        node->m_Parameters[(0x110 / 4) + i] = pos[i];
+            }
+            if (!t->HasSavedCallStack() && node && ParentParamWord(node, 0x14) != 8)
+                t->StoreMethodInformation(&Proc_5DC360, -1, &Proc_5DE530, node, nullptr);
+        }
         t->DecreaseStateMessageCount();
     }
 
@@ -820,11 +2459,138 @@ class character_sentry_ai : public Scriptbaked
         t->DecreaseStateMessageCount();
     }
 
-    // Native 0x5D5C00 (method id 0x331, handler Proc_5E79B0): body not
-    // ported yet; stub runs the native DecreaseStateMessageCount tail.
-    static void State_5D5C00(ScriptThread* t, void*)
+    // Native 0x5D5910-0x5D5BF8 (script-local helper, not registered;
+    // called by State_5D5C00 with (thread, 0); the second argument
+    // is unused native): node = CurrentScriptNode at entry (never
+    // re-stored here), src = its params[0xD0] node. Bit 1 of the
+    // raw word at [src+0x6C] selects the Cache list: set -> Cache
+    // params[0x3A8] (Cache _86B4B0(0xCA), index = params[0x28]);
+    // clear -> Cache params[0x470] (Cache _86B4B0(0xFC), index =
+    // src property 0x285 via 0x86A6A0). target = list[index] via
+    // [[list+4]+4 + index*elemSize] (list(entity) type [0xA3B8A8],
+    // State_5D0730 idiom); a null target returns at once. Then
+    // float polls 0x1444/45/46/4D/4E/4F/50/51/52/56/57/58 on target
+    // (0x86A6A0) are stored to node params[0x48/4C/50/70/74/78/7C/
+    // 80/84/94/98/9C], each store preceded by its node _86B4B0
+    // marker (9/A/B/13/14/15/16/17/18/1C/1D/1E). Tail: src property
+    // 2 via 0x869E80 (GetEntityPropertyValue); if that word is
+    // zero, node _86B4B0(0x22) and params[0xAC]=1, else the word
+    // is re-read and params[0xAC] is set to 1 iff
+    // ([word+0x114] & 0xF8)==0x70, else 0 (journal 0x22 either
+    // way, before the store). If params[0xAC] is then nonzero,
+    // node _86B4B0(9) and params[0x48]=0.0f. The raw
+    // [ptr+0x6C]/[ptr+0x114] reads and null guards are port-side
+    // (native dereferences unchecked).
+    static void Helper_5D5910(ScriptThread*, int)
     {
-        Trace("[character_sentry_ai] state 0x5D5C00 stub\n");
+        Trace("[character_sentry_ai] helper 0x5D5910\n");
+        Node* const node = ScriptThread::CurrentScriptNode;
+        Node* const src = ParamNode(node, 0xd0);
+        Node* const cache = CacheScriptNode;
+        DataType* const listType = (DataType*)GlobalScriptsArray[65];
+        const int elemSize = listType ? (int)listType->Size : 0;
+        auto listElem = [&](uint32_t listWord, int index) -> uint32_t
+        {
+            if (!listWord || elemSize <= 0)
+                return 0;
+            const char* const base = (const char*)(uintptr_t)listWord;
+            const int* const inner = *(const int* const*)(base + 4);
+            const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+            if (!data)
+                return 0;
+            return *(const uint32_t*)((const char*)data + elemSize * index);
+        };
+        const uint32_t srcField6C = src ? *(const uint32_t*)((const char*)src + 0x6c) : 0;
+        uint32_t targetWord = 0;
+        if ((srcField6C >> 1) & 1)
+        {
+            const uint32_t listWord = ParamWord(cache, 0x3a8);
+            if (cache)
+                cache->_86B4B0(0xca);
+            targetWord = listElem(listWord, (int)ParamWord(node, 0x28));
+        }
+        else
+        {
+            const uint32_t listWord = ParamWord(cache, 0x470);
+            if (cache)
+                cache->_86B4B0(0xfc);
+            int index = 0;
+            if (src)
+                src->GetScriptEntityPropertyValue(0x285, (uint8_t*)&index);
+            targetWord = listElem(listWord, index);
+        }
+        Node* const target = (Node*)(uintptr_t)targetWord;
+        if (!target)
+            return;
+        struct PollRow { int prop; uint32_t marker; int off; };
+        static const PollRow rows[] = {
+            { 0x1444, 0x9, 0x48 }, { 0x1445, 0xa, 0x4c },
+            { 0x1446, 0xb, 0x50 }, { 0x144d, 0x13, 0x70 },
+            { 0x144e, 0x14, 0x74 }, { 0x144f, 0x15, 0x78 },
+            { 0x1450, 0x16, 0x7c }, { 0x1451, 0x17, 0x80 },
+            { 0x1452, 0x18, 0x84 }, { 0x1456, 0x1c, 0x94 },
+            { 0x1457, 0x1d, 0x98 }, { 0x1458, 0x1e, 0x9c },
+        };
+        float temp = 0.0f;
+        for (const PollRow& row : rows)
+        {
+            target->GetScriptEntityPropertyValue(row.prop, (uint8_t*)&temp);
+            if (node)
+            {
+                node->_86B4B0(row.marker);
+                if (node->m_Parameters)
+                    *reinterpret_cast<float*>(&node->m_Parameters[row.off / 4]) = temp;
+            }
+        }
+        int prop2 = 0;
+        auto readProp2 = [&]()
+        {
+            if (src && src->m_ScriptEntity && src->m_ScriptEntity->Script)
+                src->m_ScriptEntity->Script->GetEntityPropertyValue(src, 2, &prop2);
+        };
+        readProp2();
+        uint32_t acValue = 0;
+        if (prop2 == 0)
+        {
+            acValue = 1;
+        }
+        else
+        {
+            readProp2();
+            Node* const prop2Node = (Node*)(uintptr_t)(uint32_t)prop2;
+            const uint32_t field114 = prop2Node ? *(const uint32_t*)((const char*)prop2Node + 0x114) : 0;
+            acValue = ((field114 & 0xf8) == 0x70) ? 1 : 0;
+        }
+        if (node)
+        {
+            node->_86B4B0(0x22);
+            if (node->m_Parameters)
+                node->m_Parameters[0xac / 4] = acValue;
+            if (ParamWord(node, 0xac) != 0)
+            {
+                node->_86B4B0(0x9);
+                if (node->m_Parameters)
+                    *reinterpret_cast<float*>(&node->m_Parameters[0x48 / 4]) = 0.0f;
+            }
+        }
+    }
+
+    // Native 0x5D5C00 (method id 0x331, handler Proc_5E79B0):
+    // node _86B4B0(0x2B); params[0xD0]=*args; CurrentScriptNode
+    // re-stored to the entry node; Helper_5D5910(thread, 0); then
+    // tail DecreaseStateMessageCount (0x48CD50).
+    static void State_5D5C00(ScriptThread* t, void* args)
+    {
+        Trace("[character_sentry_ai] state 0x5D5C00\n");
+        Node* const node = ScriptThread::CurrentScriptNode;
+        if (node)
+        {
+            node->_86B4B0(0x2b);
+            if (node->m_Parameters)
+                node->m_Parameters[0xd0 / 4] = ArgWord(args);
+        }
+        ScriptThread::CurrentScriptNode = node;
+        Helper_5D5910(t, 0);
         t->DecreaseStateMessageCount();
     }
 
@@ -887,11 +2653,255 @@ class character_sentry_ai : public Scriptbaked
         t->DecreaseStateMessageCount();
     }
 
-    // Native 0x5CB180 (method id 0x524, handler Proc_5E3210): body not
-    // ported yet; stub runs the native DecreaseStateMessageCount tail.
-    static void State_5CB180(ScriptThread* t, void*)
+    // Native 0x5CB180-0x5CB7A1 (method id 0x524, handler
+    // Proc_5E3210): if params[0xE4]!=0 -> Decrease tail. slot25=0,
+    // slot26=parent of the *args node. Ancestor walk (3 tries):
+    // HasPropertyId (0x86A130, ga={out,Cache params[0xCC]}) on
+    // slot26; on a nonzero result slot25=slot26, else slot26 moves
+    // to its parent. If slot25!=0, property 0 (0x869E80) on it: !=1
+    // clears slot25. args+4 float < 0.7f ([0x9B3B98], comiss/jb
+    // incl. unordered) -> lower branch below. Main branch:
+    // scene=GetScene (0x88C570) on node; scene
+    // TriggerScript(0x49,0x4E,trigBuf={0,0}) (0x86A2B0);
+    // slot27=trigBuf[0]; gate [thread+0x3C]. Cache _86B4B0(0xF8)
+    // + list ([65]) Cache params[0x460] membership of slot27 at
+    // indices 1,2,3 (marker repeats per miss; all miss -> tail).
+    // slot25==0 -> tail; slot25 == Cache params[0x258] node
+    // params[0x24] -> tail. Poll 0x372 (0x86A6A0) on slot25 node;
+    // that node TriggerGlobalScript(0x123, buf={0}) (0x86A340,
+    // buf0 callee-filled); buf0==0 -> tail. params[0x230] node
+    // _86B4B0(6); property 4 on params[0x230] params[0x28]
+    // list[4] (0x869E80); ==slot25 -> tail. Rand_number
+    // (0x484FA0): !(0.06f ([0x9BF984]) > rf) -> tail (comiss/jbe).
+    // Cache _86B4B0(0x115); slot28=count of Cache params[0x4D4]
+    // list ([list+8]/elemSize [65]); <=0 -> tail.
+    // Rand_integer (0x484F80); slot29=ri. Cache _86B4B0(0x115)
+    // again; send -15 (0x869E60) to Cache params[0x254] node
+    // params[0x3C] with buf={list[ri], *args}; Decrease.
+    // Lower branch (args+4 float < 0.7f incl. unordered):
+    // Rand_number: !(0.5f ([0x9B37C8]) > rf) -> tail (comiss/jbe).
+    // slot30=(args+8 float>0.0f ? 1.0f : -1.0f ([0x9B3364])),
+    // slot31=slot32=0.0f. arg node ConvertDirectionToWorldSpace
+    // (0x88C9C0, buf in=slots30..32) -> slots30..32; gate.
+    // parent ConvertDirectionFromWorldSpace (0x88CA20) likewise;
+    // gate. On slots30(x)..32(z): z > 0.707107f ([0x9BE92C],
+    // comiss/jbe incl.) -> send -39 on params[0x230]; else
+    // -0.707107f ([0x9BE930]) > z -> -40; else !(x > 0.0f)
+    // (comiss/jbe incl.) -> -41; else -42 (all 0x869E60, args
+    // null; the pre-pushed 0/recycled buf slot is the null arg).
+    // Then Decrease. No CurrentScriptNode store.
+    static void State_5CB180(ScriptThread* t, void* args)
     {
-        Trace("[character_sentry_ai] state 0x5CB180 stub\n");
+        Trace("[character_sentry_ai] state 0x5CB180\n");
+        Node* const node = ScriptThread::CurrentScriptNode;
+        auto argFloat = [&](int off) -> float {
+            if (!args)
+                return 0.0f;
+            const uint32_t bits = *reinterpret_cast<const uint32_t*>((const char*)args + off);
+            return *reinterpret_cast<const float*>(&bits);
+        };
+        if (ParamWord(node, 0xe4) != 0)
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        Node* const argNode = (Node*)(uintptr_t)ArgWord(args);
+        Node* cur = argNode ? argNode->m_Parent : nullptr;
+        t->CurrentLocalSlot(25) = 0;
+        t->CurrentLocalSlot(26) = (int)(uintptr_t)cur;
+        const uint32_t propId = ParamWord(CacheScriptNode, 0xcc);
+        for (int attempt = 0; attempt < 3; ++attempt)
+        {
+            int ga[2] = { 0, (int)propId };
+            if (cur && cur->m_ScriptEntity)
+                cur->HasPropertyId(ga);
+            if (ga[0] != 0)
+            {
+                t->CurrentLocalSlot(25) = (int)(uintptr_t)cur;
+                break;
+            }
+            if (attempt < 2)
+            {
+                cur = cur ? cur->m_Parent : nullptr;
+                t->CurrentLocalSlot(26) = (int)(uintptr_t)cur;
+            }
+        }
+        Node* slot25Node = (Node*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(25);
+        if (slot25Node)
+        {
+            int prop0 = 0;
+            if (slot25Node->m_ScriptEntity && slot25Node->m_ScriptEntity->Script)
+                slot25Node->m_ScriptEntity->Script->GetEntityPropertyValue(slot25Node, 0, &prop0);
+            if (prop0 != 1)
+            {
+                t->CurrentLocalSlot(25) = 0;
+                slot25Node = nullptr;
+            }
+        }
+        const float argF1 = argFloat(4);
+        if (!(argF1 >= 0.7f))
+        {
+            float rf = 0.0f;
+            if (tBuiltin)
+                tBuiltin->Rand_number(&rf);
+            if (!(0.5f > rf))
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            auto slotF = [&](int i) -> float& {
+                return *reinterpret_cast<float*>(&t->CurrentLocalSlot(i));
+            };
+            slotF(30) = (argFloat(8) > 0.0f) ? 1.0f : -1.0f;
+            slotF(31) = 0.0f;
+            slotF(32) = 0.0f;
+            uint32_t conv[6] = { 0, 0, 0,
+                                 *reinterpret_cast<uint32_t*>(&t->CurrentLocalSlot(30)),
+                                 *reinterpret_cast<uint32_t*>(&t->CurrentLocalSlot(31)),
+                                 *reinterpret_cast<uint32_t*>(&t->CurrentLocalSlot(32)) };
+            if (argNode)
+                argNode->ConvertDirectionToWorldSpace((int*)conv);
+            for (int i = 0; i < 3; ++i)
+                t->CurrentLocalSlot(30 + i) = (int)conv[i];
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            Node* const parent = node ? node->m_Parent : nullptr;
+            uint32_t conv2[6] = { 0, 0, 0,
+                                  *reinterpret_cast<uint32_t*>(&t->CurrentLocalSlot(30)),
+                                  *reinterpret_cast<uint32_t*>(&t->CurrentLocalSlot(31)),
+                                  *reinterpret_cast<uint32_t*>(&t->CurrentLocalSlot(32)) };
+            if (parent)
+                parent->ConvertDirectionFromWorldSpace((int*)conv2);
+            for (int i = 0; i < 3; ++i)
+                t->CurrentLocalSlot(30 + i) = (int)conv2[i];
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            const float dx = slotF(30);
+            const float dz = slotF(32);
+            int sendId;
+            if (dz > 0.707107f)
+                sendId = -39;
+            else if (-0.707107f > dz)
+                sendId = -40;
+            else if (!(dx > 0.0f))
+                sendId = -41;
+            else
+                sendId = -42;
+            SendScript(ParamNode(node, 0x230), sendId, nullptr);
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        Node* const sceneNode = node ? static_cast<Node*>(node->GetScene()) : nullptr;
+        uint32_t trigBuf[2] = { 0, 0 };
+        if (sceneNode)
+            sceneNode->TriggerScript(0x49, 0x4e, (const uint8_t*)trigBuf);
+        t->CurrentLocalSlot(27) = (int)trigBuf[0];
+        if (t->HasSavedCallStack())
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        Node* const cache = CacheScriptNode;
+        DataType* const listType = (DataType*)GlobalScriptsArray[65];
+        const int elemSize = listType ? (int)listType->Size : 0;
+        auto listElem = [&](uint32_t listWord, int index) -> uint32_t {
+            if (!listWord || elemSize <= 0 || index < 0)
+                return 0;
+            const char* const base = (const char*)(uintptr_t)listWord;
+            const int* const inner = *(const int* const*)(base + 4);
+            const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+            if (!data)
+                return 0;
+            return *(const uint32_t*)((const char*)data + elemSize * index);
+        };
+        const uint32_t list460 = ParamWord(cache, 0x460);
+        if (cache)
+            cache->_86B4B0(0xf8);
+        if (listElem(list460, 1) != trigBuf[0])
+        {
+            if (cache)
+                cache->_86B4B0(0xf8);
+            if (listElem(list460, 2) != trigBuf[0])
+            {
+                if (cache)
+                    cache->_86B4B0(0xf8);
+                if (listElem(list460, 3) != trigBuf[0])
+                {
+                    t->DecreaseStateMessageCount();
+                    return;
+                }
+            }
+        }
+        slot25Node = (Node*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(25);
+        if (!slot25Node)
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        if ((uint32_t)(uintptr_t)slot25Node == ParamWord(ParamNode(cache, 0x258), 0x24))
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        int poll372 = 0;
+        if (slot25Node->m_ScriptEntity)
+            slot25Node->GetScriptEntityPropertyValue(0x372, (uint8_t*)&poll372);
+        Node* const pollNode = (Node*)(uintptr_t)(uint32_t)poll372;
+        uint32_t trigBuf2[1] = { 0 };
+        if (pollNode)
+            pollNode->TriggerGlobalScript(0x123, trigBuf2);
+        if (trigBuf2[0] == 0)
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        Node* const p230 = ParamNode(node, 0x230);
+        if (p230)
+            p230->_86B4B0(6);
+        Node* const elem4 = (Node*)(uintptr_t)listElem(ParamWord(p230, 0x28), 4);
+        int prop4 = 0;
+        if (elem4 && elem4->m_ScriptEntity && elem4->m_ScriptEntity->Script)
+            elem4->m_ScriptEntity->Script->GetEntityPropertyValue(elem4, 4, &prop4);
+        if ((uint32_t)(uintptr_t)slot25Node == (uint32_t)prop4)
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        float rf = 0.0f;
+        if (tBuiltin)
+            tBuiltin->Rand_number(&rf);
+        if (!(0.06f > rf))
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        if (cache)
+            cache->_86B4B0(0x115);
+        const uint32_t list4D4 = ParamWord(cache, 0x4d4);
+        int count = 0;
+        if (list4D4 && elemSize > 0)
+            count = *(const int*)(uintptr_t)(list4D4 + 8) / elemSize;
+        t->CurrentLocalSlot(28) = count;
+        if (count <= 0)
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        int ri = 0;
+        if (tBuiltin)
+            tBuiltin->Rand_integer(&ri);
+        t->CurrentLocalSlot(29) = ri;
+        Node* const sendTarget = ParamNode(ParamNode(cache, 0x254), 0x3c);
+        if (cache)
+            cache->_86B4B0(0x115);
+        uint32_t sendBuf[2] = { listElem(list4D4, ri), ArgWord(args) };
+        SendScript(sendTarget, -15, sendBuf);
         t->DecreaseStateMessageCount();
     }
 
@@ -999,19 +3009,176 @@ class character_sentry_ai : public Scriptbaked
         t->DecreaseStateMessageCount();
     }
 
-    // Native 0x5CFA80 (method id 0x587, handler Proc_5D5E00): body not
-    // ported yet; stub runs the native DecreaseStateMessageCount tail.
+    // Native 0x465AA0 (callee-free leaf, float arg -> float in ST0;
+    // script-local per file convention -- TOD1/Math.h has no sin/cos
+    // and BuiltinType::Sin/Cos (@487C10/@487C30) are double libm, not
+    // this float polynomial): sinf. sign = (0 <= x) ? 1 : -1 via
+    // comiss/jbe (NaN -> 1); ax = fabs(x) (x87); ax > [0x9B6FC0]
+    // (210828720.0f) -> return 0.0f. q = trunc(ax * [0xA0ACE8]
+    // (1/pi) + [0x9B37C8] (0.5f)) via cvttss2si; q odd flips sign.
+    // r = ax - q * [0x9B6F88] (pi); |r| < [0x9B6F9C] (0.0001726...f,
+    // lower bound [0x9B6FBC]) -> sign * r. Else sign * r * poly(r^2)
+    // with coefficients [0x9B6FB8]/[0x9B6FB4]/[0x9B6FB0]/[0x9B6FAC]/
+    // [0x9B33EC] (1.0f) in the order coded.
+    static float Helper_465AA0(float x)
+    {
+        int sign = (x < 0.0f) ? -1 : 1;
+        const float ax = (x < 0.0f) ? -x : x;
+        if (ax > 210828720.0f)
+            return 0.0f;
+        const float scaled = ax * 0.31830987334251404f + 0.5f;
+        const int q = (scaled == scaled) ? (int)scaled : (-2147483647 - 1);
+        if (q & 1)
+            sign = -sign;
+        const float r = ax - (float)q * 3.1415927410125732f;
+        if (r > -0.0001726334885461256f && r < 0.0001726334885461256f)
+            return (float)sign * r;
+        const float r2 = r * r;
+        float p = r2 * 2.6019031338364584e-06f;
+        p = p - 0.00019807417993433774f;
+        p = p * r2;
+        p = p + 0.008333025500178337f;
+        p = p * r2;
+        p = p - 0.16666656732559204f;
+        p = p * r2;
+        p = p + 1.0f;
+        p = p * r;
+        return (float)sign * p;
+    }
+
+    // Native 0x4659A0 (callee-free leaf): identical to 0x465AA0 except
+    // xmm0 starts as [0xA0ACE0] (pi/2) + x, i.e. cosf(x).
+    static float Helper_4659A0(float x)
+    {
+        return Helper_465AA0(x + 1.5707963705062866f);
+    }
+
+    // Native 0x5CFA80-0x5CFE2C (method id 0x587, handler Proc_5D5E00):
+    // locals[0..3] = params[0x23C] node params[0xB0..0xBC] (no journal,
+    // copied before the gate). If 4.0f ([0x9B355C]) > params[0x234]
+    // node params[0x10] (float; comiss/jbe to the Decrease tail, NaN
+    // skips): theta = (Rand_number (0x484FA0 on tBuiltin [0xA3B578])
+    // - 0.5f ([0x9B37C8])) * pi ([0x9BFB94]) * 1.3f ([0x9B4A84]);
+    // slot9 = theta; h = theta * -0.5f ([0x9B3B50]); C = Helper_4659A0(h),
+    // S = Helper_465AA0(h); q = params[0x23C] params[0xDC..0xEC];
+    // out = q * (0, S, 0, C) component-wise (q0*C - q2*S,
+    // q1*C + q3*S, q2*C + q0*S, q3*C - q1*S); params[0x23C] node
+    // _86B4B0(0x1E), its params[0xDC..] = out; reload; _86B4B0(0x1B),
+    // its params[0xB0..] = reload; reload params[0xDC..]; parent
+    // SetWorldOrient(Orientation(reload)) via 0x88E660 wrapper; then
+    // DecreaseStateMessageCount. No CurrentScriptNode store.
     static void State_5CFA80(ScriptThread* t, void*)
     {
-        Trace("[character_sentry_ai] state 0x5CFA80 stub\n");
+        Trace("[character_sentry_ai] state 0x5CFA80\n");
+        Node* const node = ScriptThread::CurrentScriptNode;
+        Node* const dst = ParamNode(node, 0x23c);
+        for (int i = 0; i < 4; ++i)
+            t->CurrentLocalSlot(i) = (int)ParamWord(dst, 0xb0 + 4 * i);
+        if (4.0f > ParamFloat(ParamNode(node, 0x234), 0x10))
+        {
+            float rf = 0.0f;
+            if (tBuiltin)
+                tBuiltin->Rand_number(&rf);
+            const float theta = (rf - 0.5f) * 3.1415927f * 1.3f;
+            *reinterpret_cast<float*>(&t->CurrentLocalSlot(9)) = theta;
+            const float h = theta * -0.5f;
+            const float c = Helper_4659A0(h);
+            const float s = Helper_465AA0(h);
+            float q[4];
+            for (int i = 0; i < 4; ++i)
+                q[i] = ParamFloat(dst, 0xdc + 4 * i);
+            float outF[4] = { q[0] * c - q[2] * s, q[1] * c + q[3] * s,
+                              q[2] * c + q[0] * s, q[3] * c - q[1] * s };
+            uint32_t out[4];
+            for (int i = 0; i < 4; ++i)
+                out[i] = *reinterpret_cast<uint32_t*>(&outF[i]);
+            if (dst)
+            {
+                dst->_86B4B0(0x1e);
+                if (dst->m_Parameters)
+                    for (int i = 0; i < 4; ++i)
+                        dst->m_Parameters[(0xdc / 4) + i] = out[i];
+                if (dst->m_Parameters)
+                    for (int i = 0; i < 4; ++i)
+                        out[i] = dst->m_Parameters[(0xdc / 4) + i];
+                dst->_86B4B0(0x1b);
+                if (dst->m_Parameters)
+                    for (int i = 0; i < 4; ++i)
+                        dst->m_Parameters[(0xb0 / 4) + i] = out[i];
+                if (dst->m_Parameters)
+                    for (int i = 0; i < 4; ++i)
+                        out[i] = dst->m_Parameters[(0xdc / 4) + i];
+            }
+            Node* const parent = node ? node->m_Parent : nullptr;
+            if (parent)
+            {
+                float f[4];
+                for (int i = 0; i < 4; ++i)
+                    f[i] = *reinterpret_cast<float*>(&out[i]);
+                Orientation orient(f[0], f[1], f[2], f[3]);
+                parent->SetWorldOrient(orient);
+            }
+        }
         t->DecreaseStateMessageCount();
     }
 
-    // Native 0x5D0350 (method id 0x587, handler Proc_5CFF40): body not
-    // ported yet; stub runs the native DecreaseStateMessageCount tail.
+    // Native 0x5D0350-0x5D06FD (method id 0x587, handler Proc_5CFF40):
+    // identical to State_5CFA80 except the opening copy targets
+    // locals[1..4] (lea slot1) instead of locals[0..3]; slot9,
+    // markers, gate and quaternion tail are unchanged. No
+    // CurrentScriptNode store.
     static void State_5D0350(ScriptThread* t, void*)
     {
-        Trace("[character_sentry_ai] state 0x5D0350 stub\n");
+        Trace("[character_sentry_ai] state 0x5D0350\n");
+        Node* const node = ScriptThread::CurrentScriptNode;
+        Node* const dst = ParamNode(node, 0x23c);
+        for (int i = 0; i < 4; ++i)
+            t->CurrentLocalSlot(1 + i) = (int)ParamWord(dst, 0xb0 + 4 * i);
+        if (4.0f > ParamFloat(ParamNode(node, 0x234), 0x10))
+        {
+            float rf = 0.0f;
+            if (tBuiltin)
+                tBuiltin->Rand_number(&rf);
+            const float theta = (rf - 0.5f) * 3.1415927f * 1.3f;
+            *reinterpret_cast<float*>(&t->CurrentLocalSlot(9)) = theta;
+            const float h = theta * -0.5f;
+            const float c = Helper_4659A0(h);
+            const float s = Helper_465AA0(h);
+            float q[4];
+            for (int i = 0; i < 4; ++i)
+                q[i] = ParamFloat(dst, 0xdc + 4 * i);
+            float outF[4] = { q[0] * c - q[2] * s, q[1] * c + q[3] * s,
+                              q[2] * c + q[0] * s, q[3] * c - q[1] * s };
+            uint32_t out[4];
+            for (int i = 0; i < 4; ++i)
+                out[i] = *reinterpret_cast<uint32_t*>(&outF[i]);
+            if (dst)
+            {
+                dst->_86B4B0(0x1e);
+                if (dst->m_Parameters)
+                    for (int i = 0; i < 4; ++i)
+                        dst->m_Parameters[(0xdc / 4) + i] = out[i];
+                if (dst->m_Parameters)
+                    for (int i = 0; i < 4; ++i)
+                        out[i] = dst->m_Parameters[(0xdc / 4) + i];
+                dst->_86B4B0(0x1b);
+                if (dst->m_Parameters)
+                    for (int i = 0; i < 4; ++i)
+                        dst->m_Parameters[(0xb0 / 4) + i] = out[i];
+                if (dst->m_Parameters)
+                    for (int i = 0; i < 4; ++i)
+                        out[i] = dst->m_Parameters[(0xdc / 4) + i];
+            }
+            Node* const parent = node ? node->m_Parent : nullptr;
+            if (parent)
+            {
+                float f[4];
+                for (int i = 0; i < 4; ++i)
+                    f[i] = *reinterpret_cast<float*>(&out[i]);
+                Orientation orient(f[0], f[1], f[2], f[3]);
+                parent->SetWorldOrient(orient);
+            }
+        }
         t->DecreaseStateMessageCount();
     }
 
@@ -1292,20 +3459,191 @@ class character_sentry_ai : public Scriptbaked
         t->DecreaseStateMessageCount();
     }
 
-    // Native 0x5E63E0 (method id 0x5E2, handler Proc_5D8E20): body not
-    // ported yet; stub runs the native DecreaseStateMessageCount tail.
-    static void State_5E63E0(ScriptThread* t, void*)
+    // Native 0x62E140-0x62E176 (script-local helper, (thread,
+    // targetSlot) cdecl; thread arg unused): node =
+    // CurrentScriptNode ([0xA3B75C]); target = *targetSlot (Node*).
+    // If target == node params[0x84] return; if node params[0x88]
+    // !=0 return; if target==0 return. Else target
+    // SetFlags((flags & 0xFFE)|1) via the 0x500BE0 thunk
+    // (mov eax,[ecx]; jmp [eax+0x10] -- Node vtable slot 4,
+    // SetFlags @88EC20; the +0x28 word read is m_Flags). Pair of
+    // the @62E115 helper in init_cache.h (VmCall44F946, clears
+    // Disable via flags & 0xFFE through the same thunk); this one
+    // sets Disable (bit 0) and adds the params[0x84] equality bail.
+    static void Helper_62E140(ScriptThread*, int* targetSlot)
     {
-        Trace("[character_sentry_ai] state 0x5E63E0 stub\n");
+        Trace("[character_sentry_ai] helper 0x62E140\n");
+        Node* const node = ScriptThread::CurrentScriptNode;
+        if (!node || !node->m_Parameters)
+            return;
+        Node* const target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+        if ((uint32_t)(uintptr_t)target == ParamWord(node, 0x84))
+            return;
+        if (ParamWord(node, 0x88) != 0)
+            return;
+        if (!target)
+            return;
+        target->SetFlags((int)((target->m_Flags.m_Flags & 0xffe) | 1));
+    }
+
+    // Shared body of State_5E63E0/State_5E5D80 (native 0x5E63E0 /
+    // 0x5E5D80, method id 0x5E2; identical except the thread-local
+    // base: L0 at slots 7..9 vs 0..2): dst=params[0x23C] node;
+    // v38=dst params[0x38] node; v38==0 -> Decrease tail.
+    // flags=[v38+0x28]&0xFFF (m_Flags); bit1 (Dynamic) set ->
+    // StoreMethodInformation(proc, -1, handler, node, nullptr)
+    // via 0x48CDF0; Decrease. L0=slots[base..base+2] =
+    // dst params[0x3C..0x44]. wp=worldpos(parent params[0x50]
+    // node) (0x88CA80). L1=slots[base+3..base+5] =
+    // wp + (0,1,0) ([0x9B70B4..BC]) * 0.3f ([0x9B74EC]);
+    // gate [thread+0x3C] -> Decrease. slot[base+1]=slot[base+4]
+    // (L0y=L1y); obj=dst params[0x1F0] node: float[obj+0xF0]=0.0f
+    // (raw derived-object field, port-side guard); gate.
+    // D=slots[base+6..base+8] = L0-L1 (component-wise; L0y was
+    // overwritten above). buf (stack, callee-filled word0):
+    // {0.0f-bits,-1,L1[0..2],D*1.5f ([0x9B74F4])+L1}; obj
+    // _86A250(0x47,buf) (Node method @86A250, unchecked
+    // ScriptsList index dispatch -- see Node.h). buf0==0 ->
+    // tail StoreMethodInformation(proc,-1,handler,...), Decrease.
+    // float[obj+0x8C]!=0.0f (ucomiss/lahf idiom, NaN counts as
+    // !=) -> StoreMethodInformation(proc,0,&Proc_5D8B80,node,
+    // nullptr) via 0x48CE10; Decrease. slot[base+9]=1.
+    // p24node=parent params[0x24] node: if !=0, poll 0x289
+    // (0x86A6A0) on it; ==1 -> slot[base+9]=0,
+    // CurrentScriptNode=CommonScriptNode ([0xA3B590]),
+    // Helper_62E140(t,&p24word), gate -> Decrease. slot==0 ->
+    // Decrease, else tail StoreMethodInformation(proc,-1,
+    // handler,node,nullptr) via 0x48CDF0; Decrease.
+    // CurrentScriptNode is left as CommonScriptNode after the
+    // helper call, as native (no restore in either epilogue).
+    static void State_5E5D80Impl(ScriptThread* t, int base,
+                                 void (*proc)(ScriptThread*),
+                                 void (*handler)(ScriptThread*))
+    {
+        Node* const node = ScriptThread::CurrentScriptNode;
+        Node* const dst = ParamNode(node, 0x23c);
+        Node* const v38 = ParamNode(dst, 0x38);
+        if (!v38)
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        if ((v38->m_Flags.m_Flags & 0xfff) & 0x2)
+        {
+            t->StoreMethodInformation(proc, -1, handler, node, nullptr);
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        for (int i = 0; i < 3; ++i)
+            t->CurrentLocalSlot(base + i) = (int)ParamWord(dst, 0x3c + 4 * i);
+        Node* const parent = node ? node->m_Parent : nullptr;
+        uint32_t wpBits[3] = { 0, 0, 0 };
+        WorldPos3(ParamNode(parent, 0x50), wpBits);
+        float l1[3];
+        for (int i = 0; i < 3; ++i)
+        {
+            const float unit = (i == 1) ? 1.0f : 0.0f;
+            float v = *reinterpret_cast<float*>(&wpBits[i]) + unit * 0.3f;
+            l1[i] = v;
+            *reinterpret_cast<float*>(&t->CurrentLocalSlot(base + 3 + i)) = v;
+        }
+        if (t->HasSavedCallStack())
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        t->CurrentLocalSlot(base + 1) = t->CurrentLocalSlot(base + 4);
+        Node* const obj = ParamNode(dst, 0x1f0);
+        if (obj)
+            *reinterpret_cast<float*>((char*)obj + 0xf0) = 0.0f;
+        if (t->HasSavedCallStack())
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        auto slotFloat = [&](int i) -> float {
+            const uint32_t bits = (uint32_t)t->CurrentLocalSlot(i);
+            return *reinterpret_cast<const float*>(&bits);
+        };
+        auto setSlotFloat = [&](int i, float v) {
+            t->CurrentLocalSlot(i) = (int)*reinterpret_cast<uint32_t*>(&v);
+        };
+        float diff[3];
+        for (int i = 0; i < 3; ++i)
+        {
+            diff[i] = slotFloat(base + i) - l1[i];
+            setSlotFloat(base + 6 + i, diff[i]);
+        }
+        uint32_t buf[8];
+        buf[0] = 0;
+        buf[1] = 0xffffffff;
+        for (int i = 0; i < 3; ++i)
+            buf[2 + i] = (uint32_t)t->CurrentLocalSlot(base + 3 + i);
+        for (int i = 0; i < 3; ++i)
+        {
+            float v = diff[i] * 1.5f + l1[i];
+            buf[5 + i] = *reinterpret_cast<uint32_t*>(&v);
+        }
+        if (obj)
+            obj->_86A250(0x47, buf);
+        if (buf[0] == 0)
+        {
+            t->StoreMethodInformation(proc, -1, handler, node, nullptr);
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        const float field8c = obj ? *reinterpret_cast<const float*>((const char*)obj + 0x8c) : 0.0f;
+        if (field8c != 0.0f)
+        {
+            t->StoreMethodInformation(proc, 0, &Proc_5D8B80, node, nullptr);
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        t->CurrentLocalSlot(base + 9) = 1;
+        Node* const p24 = ParamNode(parent, 0x24);
+        if (p24)
+        {
+            int poll = 0;
+            if (p24->m_ScriptEntity)
+                p24->GetScriptEntityPropertyValue(0x289, (uint8_t*)&poll);
+            if (poll == 1)
+            {
+                t->CurrentLocalSlot(base + 9) = 0;
+                int targetWord = (int)(uintptr_t)p24;
+                ScriptThread::CurrentScriptNode = CommonScriptNode;
+                Helper_62E140(t, &targetWord);
+                if (t->HasSavedCallStack())
+                {
+                    t->DecreaseStateMessageCount();
+                    return;
+                }
+            }
+        }
+        if (t->CurrentLocalSlot(base + 9) == 0)
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        t->StoreMethodInformation(proc, -1, handler, node, nullptr);
         t->DecreaseStateMessageCount();
     }
 
-    // Native 0x5E5D80 (method id 0x5E2, handler Proc_5E5B70): body not
-    // ported yet; stub runs the native DecreaseStateMessageCount tail.
+    // Native 0x5E63E0-0x5E6A4E (method id 0x5E2, handler
+    // Proc_5D8E20): State_5E5D80Impl with L0 at slots 7..9,
+    // proc=Proc_5D8E20, tail handler=Proc_5E5B70.
+    static void State_5E63E0(ScriptThread* t, void*)
+    {
+        Trace("[character_sentry_ai] state 0x5E63E0\n");
+        State_5E5D80Impl(t, 7, &Proc_5D8E20, &Proc_5E5B70);
+    }
+
+    // Native 0x5E5D80-0x5E63DC (method id 0x5E2, handler
+    // Proc_5E5B70): State_5E5D80Impl with L0 at slots 0..2,
+    // proc=handler=Proc_5E5B70.
     static void State_5E5D80(ScriptThread* t, void*)
     {
-        Trace("[character_sentry_ai] state 0x5E5D80 stub\n");
-        t->DecreaseStateMessageCount();
+        Trace("[character_sentry_ai] state 0x5E5D80\n");
+        State_5E5D80Impl(t, 0, &Proc_5E5B70, &Proc_5E5B70);
     }
 
     // Native 0x5CCB10: local slot 1 = 0.0f; params[0x230] send -5
@@ -1435,11 +3773,113 @@ class character_sentry_ai : public Scriptbaked
         t->DecreaseStateMessageCount();
     }
 
-    // Native 0x5DD5F0 (method id 0x5E2, handler Proc_5DCBD0): body not
-    // ported yet; stub runs the native DecreaseStateMessageCount tail.
+    // Native 0x5DD5F0-0x5DD865 (method id 0x5E2, handler
+    // Proc_5DCBD0): f=params[0xFC] (float); if f*f >
+    // params[0x234]-node params[0x10] (float, comiss/jbe):
+    // params[0x22C] TriggerGlobalScript(0x93) (0x86A340); if
+    // [thread+0x3C]==0, params[0x230] send -5 (0x869E60); if still
+    // none, StoreMethodInformation(Proc_5DCBD0, -1, saved, node,
+    // nullptr) via 0x48CDF0 with saved = params[0xAC]==0 ?
+    // Proc_5D5E00 : Proc_5CFF40; bail to the tail if the store set
+    // [thread+0x3C]. Then (slot2 incremented in both sub-branches):
+    // if parent params[0x18]==0xD: slot2<=1 and params[0x23C]node
+    // params[0x98] (float) != 0.0f ([0x9B3490] ucomiss/lahf idiom;
+    // NaN counts as !=) and params[0x284]!=0: marker 0x18,
+    // params[0x9C]=1; else marker 0x59, params[0x284]=1, send -40
+    // to params[0x230]. Else: same slot2/float/0x284 test: true ->
+    // marker 0x18, params[0x9C]=1, slot5=0; false -> trigger 0x93,
+    // gated send -5, then marker 0x18/params[0x9C]=0, marker
+    // 0x59/params[0x284]=1, StoreMethodInformation(Proc_5DCBD0,
+    // -1, nullptr, node, nullptr). Then DecreaseStateMessageCount.
+    // No CurrentScriptNode store.
     static void State_5DD5F0(ScriptThread* t, void*)
     {
-        Trace("[character_sentry_ai] state 0x5DD5F0 stub\n");
+        Trace("[character_sentry_ai] state 0x5DD5F0\n");
+        Node* const node = ScriptThread::CurrentScriptNode;
+        const float f = ParamFloat(node, 0xfc);
+        if (f * f > ParamFloat(ParamNode(node, 0x234), 0x10))
+        {
+            Node* const target = ParamNode(node, 0x22c);
+            if (target)
+                target->TriggerGlobalScript(0x93, nullptr);
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            SendScript(ParamNode(node, 0x230), -5, nullptr);
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            void (*savedProc)(ScriptThread*) =
+                (node && ParamWord(node, 0xac) == 0) ? &Proc_5D5E00 : &Proc_5CFF40;
+            t->StoreMethodInformation(&Proc_5DCBD0, -1, savedProc, node, nullptr);
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+        }
+        Node* const dst = ParamNode(node, 0x23c);
+        const int count = t->CurrentLocalSlot(2) + 1;
+        t->CurrentLocalSlot(2) = count;
+        const bool dstReady = count <= 1 && dst && ParamFloat(dst, 0x98) != 0.0f &&
+                              ParamWord(dst, 0x284) != 0;
+        if (node && ParentParamWord(node, 0x18) == 0xd)
+        {
+            if (dstReady)
+            {
+                dst->_86B4B0(0x18);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0x9c / 4] = 1;
+            }
+            else
+            {
+                if (dst)
+                {
+                    dst->_86B4B0(0x59);
+                    if (dst->m_Parameters)
+                        dst->m_Parameters[0x284 / 4] = 1;
+                }
+                SendScript(ParamNode(node, 0x230), -40, nullptr);
+            }
+        }
+        else if (dstReady)
+        {
+            dst->_86B4B0(0x18);
+            if (dst->m_Parameters)
+                dst->m_Parameters[0x9c / 4] = 1;
+            t->CurrentLocalSlot(5) = 0;
+        }
+        else
+        {
+            Node* const target = ParamNode(node, 0x22c);
+            if (target)
+                target->TriggerGlobalScript(0x93, nullptr);
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            SendScript(ParamNode(node, 0x230), -5, nullptr);
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            if (dst)
+            {
+                dst->_86B4B0(0x18);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0x9c / 4] = 0;
+                dst->_86B4B0(0x59);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0x284 / 4] = 1;
+            }
+            t->StoreMethodInformation(&Proc_5DCBD0, -1, nullptr, node, nullptr);
+        }
         t->DecreaseStateMessageCount();
     }
 
@@ -1773,11 +4213,86 @@ class character_sentry_ai : public Scriptbaked
         t->DecreaseStateMessageCount();
     }
 
-    // Native 0x5CAEA0 (method id 0x5E7, handler Proc_5E79B0): body not
-    // ported yet; stub runs the native DecreaseStateMessageCount tail.
-    static void State_5CAEA0(ScriptThread* t, void*)
+    // CharacterPlaceHolder::SetUsingModifiedFaction (0x5A1E00,
+    // TOD1/CharacterPlaceholder.cpp) is not reachable by name
+    // here: this header is included inside LoadScripts(), so
+    // including CharacterPlaceholder.h would define a
+    // function-local LoadScripts()::CharacterPlaceHolder with a
+    // distinct mangled name. Declare the global method's symbol
+    // directly instead (first argument is the member 'this').
+    static void SetUsingModifiedFaction_5A1E00(Node* self, bool use)
+        asm("_ZN20CharacterPlaceHolder23SetUsingModifiedFactionEb");
+
+    // CharacterPlaceHolder::SetUsingSecretFaction (0x51D250,
+    // TOD1/CharacterPlaceholder.cpp): same asm-shim situation as
+    // SetUsingModifiedFaction_5A1E00 above.
+    static void SetUsingSecretFaction_51D250(Node* self, bool use)
+        asm("_ZN20CharacterPlaceHolder21SetUsingSecretFactionEb");
+
+    // Native 0x5CAEA0-0x5CB011 (method id 0x5E7, handler
+    // Proc_5E79B0): buf={callee-filled word0, parent params[0x18]}
+    // (native word0 is an uninitialized stack slot the send -13
+    // target fills; port zero-inits it); params[0x244] send -13
+    // (0x869E60); slot2=buf[0]; bail to the tail when
+    // [thread+0x3C]!=0 after each send. params[0x244] send -14
+    // with buf2={buf[0]}. Poll property 0x2A8 (0x86A6A0) on the
+    // *args node; params[0x244] send -12 with {slot2, poll, 4}.
+    // If CommonScriptNode params[0x84]==*args, params[0x244] send
+    // -12 again with {0, slot2, 4}. Then params[0xD0] node
+    // SetUsingModifiedFaction(true) (0x5A1E00); parent _86B4B0(2),
+    // parent params[0x18]=slot2; then DecreaseStateMessageCount.
+    // No CurrentScriptNode store.
+    static void State_5CAEA0(ScriptThread* t, void* args)
     {
-        Trace("[character_sentry_ai] state 0x5CAEA0 stub\n");
+        Trace("[character_sentry_ai] state 0x5CAEA0\n");
+        Node* const node = ScriptThread::CurrentScriptNode;
+        Node* const dst = ParamNode(node, 0x244);
+        uint32_t buf[2] = { 0, ParentParamWord(node, 0x18) };
+        SendScript(dst, -13, buf);
+        t->CurrentLocalSlot(2) = (int)buf[0];
+        if (t->HasSavedCallStack())
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        uint32_t buf2[1] = { buf[0] };
+        SendScript(dst, -14, buf2);
+        if (t->HasSavedCallStack())
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        int poll = 0;
+        Node* const pollTarget = (Node*)(uintptr_t)ArgWord(args);
+        if (pollTarget)
+            pollTarget->GetScriptEntityPropertyValue(0x2a8, (uint8_t*)&poll);
+        uint32_t buf3[3] = { buf[0], (uint32_t)poll, 4 };
+        SendScript(dst, -12, buf3);
+        if (t->HasSavedCallStack())
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        if (ParamWord(CommonScriptNode, 0x84) == ArgWord(args))
+        {
+            uint32_t buf4[3] = { 0, (uint32_t)t->CurrentLocalSlot(2), 4 };
+            SendScript(dst, -12, buf4);
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+        }
+        Node* const factionNode = ParamNode(node, 0xd0);
+        if (factionNode)
+            SetUsingModifiedFaction_5A1E00(factionNode, true);
+        Node* const parent = node ? node->m_Parent : nullptr;
+        if (parent)
+        {
+            parent->_86B4B0(2);
+            if (parent->m_Parameters)
+                parent->m_Parameters[0x18 / 4] = (uint32_t)t->CurrentLocalSlot(2);
+        }
         t->DecreaseStateMessageCount();
     }
 
@@ -2487,11 +5002,36 @@ class character_sentry_ai : public Scriptbaked
         t->DecreaseStateMessageCount();
     }
 
-    // Native 0x5DC2E0 (method id 0x607, handler Proc_5D8E20): body not
-    // ported yet; stub runs the native DecreaseStateMessageCount tail.
+    // Native 0x5DC2E0-0x5DC360 (method id 0x607, handler
+    // Proc_5D8E20): node _86B4B0(0x60); params[0x1CC]++ (signed
+    // cmp vs 5 after the increment); if <5,
+    // StoreMethodInformation(Proc_5D8E20, -1, &Proc_5D8E20, node,
+    // nullptr) via 0x48CDF0 and Decrease. Else params[0x230] send
+    // -5 (0x869E60); if [thread+0x3C]==0, params[0x230] send -3;
+    // then DecreaseStateMessageCount. No CurrentScriptNode store.
     static void State_5DC2E0(ScriptThread* t, void*)
     {
-        Trace("[character_sentry_ai] state 0x5DC2E0 stub\n");
+        Trace("[character_sentry_ai] state 0x5DC2E0\n");
+        Node* const node = ScriptThread::CurrentScriptNode;
+        int32_t count = 0;
+        if (node)
+        {
+            node->_86B4B0(0x60);
+            if (node->m_Parameters)
+            {
+                count = (int32_t)(node->m_Parameters[0x1cc / 4] + 1);
+                node->m_Parameters[0x1cc / 4] = (uint32_t)count;
+            }
+        }
+        if (count < 5)
+        {
+            t->StoreMethodInformation(&Proc_5D8E20, -1, &Proc_5D8E20, node, nullptr);
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        SendScript(ParamNode(node, 0x230), -5, nullptr);
+        if (!t->HasSavedCallStack())
+            SendScript(ParamNode(node, 0x230), -3, nullptr);
         t->DecreaseStateMessageCount();
     }
 
@@ -2595,11 +5135,253 @@ class character_sentry_ai : public Scriptbaked
         t->DecreaseStateMessageCount();
     }
 
-    // Native 0x5E7D50 (method id 0x609, handler Proc_5DC360): body not
-    // ported yet; stub runs the native DecreaseStateMessageCount tail.
+    // Native 0x5E7D50-0x5E8269 (method id 0x609, handler
+    // Proc_5DC360): params[0x1DC]!=0 or params[0x14C]==0 -> Decrease
+    // tail. If parent params[0x18]!=6 or parent params[0x14]==8 ->
+    // world branch: pos=worldpos(params[0x14C] node) (0x88CA80);
+    // node _86B4B0(0x3B), params[0x110..0x118]=pos; gate
+    // [thread+0x3C]; params[0x230] node _86B4B0(0x1A), its
+    // params[0xA8]=params[0x14C]; if parent params[0x14]!=8,
+    // StoreMethodInformation(Proc_5DC360, -1, &Proc_5DE530, node,
+    // nullptr) via 0x48CDF0; Decrease. Else: send -16 (0x869E60)
+    // to parent params[0x28] node with buf={10.0f ([0x9B3BA8])};
+    // gate; slot3=-1. Loop: thatNode=parent params[0x28] node,
+    // _86B4B0(0x14); listWord=thatNode params[0x58]; slot3++;
+    // count=[listWord+8]/elemSize (list [65]); slot3>=count ->
+    // node _86B4B0(0x7F), params[0x250]=1,
+    // StoreMethodInformation(Proc_5DC360, -1, &Proc_5E6E30, node,
+    // nullptr) via 0x48CDF0, Decrease. slot0=list[slot3] (list
+    // [65] idiom). v=property 5 (0x869E80) on slot0; v==0 -> loop.
+    // v re-read; poll 0x2AB (0x86A6A0) on v-node: ==6 -> poll
+    // 0x372 on slot0, that node TriggerGlobalScript(0x17A,
+    // buf={node}) (0x86A340); gate -> loop. Else v re-read, poll
+    // 0x2AB again: !=0xE -> loop. slot1=0. Cache params[0x25C]
+    // node: idx=params[0x38]; if idx>-1: that node _86B4B0(4),
+    // list=its params[0x1C] (list type [0xA3BC2C]=
+    // GlobalScriptsArray[290]); elem=[elem+8]; ==0 -> slot1=1;
+    // else marker 4 again, re-read elem field: ==1 -> slot1=1.
+    // (ebp=1 on every path through this block.) If slot1!=0 and
+    // params[0x14C]==CommonScriptNode params[0x84] -> loop.
+    // v=property 5 on slot0 re-read: SetUsingSecretFaction(true)
+    // (0x51D250); v re-read: SetUsingModifiedFaction(true)
+    // (0x5A1E00). params[0x244] send -13 buf={0(word0 filled by
+    // callee),0xE} (0x869E60); slot2=buf[0]; gate. v re-read
+    // (property 5); v CallPropertySetter(0x2A8,{slot2})
+    // (0x86A6C0); slot0 CallPropertySetter(0x2A8,{slot2});
+    // params[0x244] send -14 buf={slot2}; gate. Poll 0x2A8 on
+    // params[0x14C] node; params[0x244] send -12
+    // buf={slot2,poll,4}; gate. params[0x14C]!=Common params[0x84]
+    // -> loop. Poll 0x2A8 again; params[0x244] send -12
+    // buf={poll,slot2,4}; gate -> loop. No CurrentScriptNode
+    // store. Null guards are port-side.
     static void State_5E7D50(ScriptThread* t, void*)
     {
-        Trace("[character_sentry_ai] state 0x5E7D50 stub\n");
+        Trace("[character_sentry_ai] state 0x5E7D50\n");
+        Node* const node = ScriptThread::CurrentScriptNode;
+        if (!node || ParamWord(node, 0x1dc) != 0 || ParamWord(node, 0x14c) == 0)
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        Node* const parent = node->m_Parent;
+        if (ParentParamWord(node, 0x18) != 6 || ParentParamWord(node, 0x14) == 8)
+        {
+            uint32_t pos[3] = { 0, 0, 0 };
+            WorldPos3(ParamNode(node, 0x14c), pos);
+            if (node)
+            {
+                node->_86B4B0(0x3b);
+                if (node->m_Parameters)
+                    for (int i = 0; i < 3; ++i)
+                        node->m_Parameters[(0x110 / 4) + i] = pos[i];
+            }
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = ParamWord(node, 0x14c);
+            }
+            if (ParentParamWord(node, 0x14) != 8)
+                t->StoreMethodInformation(&Proc_5DC360, -1, &Proc_5DE530, node, nullptr);
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        {
+            float ten = 10.0f;
+            uint32_t buf[1] = { *reinterpret_cast<uint32_t*>(&ten) };
+            SendScript(ParamNode(parent, 0x28), -16, buf);
+        }
+        if (t->HasSavedCallStack())
+        {
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        DataType* const listType65 = (DataType*)GlobalScriptsArray[65];
+        const int elemSize65 = listType65 ? (int)listType65->Size : 0;
+        DataType* const listType290 = (DataType*)GlobalScriptsArray[290];
+        const int elemSize290 = listType290 ? (int)listType290->Size : 0;
+        auto listElem = [&](uint32_t listWord, int index, int elemSize) -> uint32_t {
+            if (!listWord || elemSize <= 0 || index < 0)
+                return 0;
+            const char* const base = (const char*)(uintptr_t)listWord;
+            const int* const inner = *(const int* const*)(base + 4);
+            const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+            if (!data)
+                return 0;
+            return *(const uint32_t*)((const char*)data + elemSize * index);
+        };
+        auto readProp5 = [&]() -> int {
+            int v = 0;
+            Node* const src = (Node*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(0);
+            if (src && src->m_ScriptEntity && src->m_ScriptEntity->Script)
+                src->m_ScriptEntity->Script->GetEntityPropertyValue(src, 5, &v);
+            return v;
+        };
+        t->CurrentLocalSlot(3) = -1;
+        while (true)
+        {
+            Node* const thatNode = ParamNode(parent, 0x28);
+            if (thatNode)
+                thatNode->_86B4B0(0x14);
+            const uint32_t listWord = ParamWord(thatNode, 0x58);
+            const int idx = t->CurrentLocalSlot(3) + 1;
+            t->CurrentLocalSlot(3) = idx;
+            int count = 0;
+            if (listWord && elemSize65 > 0)
+                count = *(const int*)(uintptr_t)(listWord + 8) / elemSize65;
+            if (idx >= count)
+            {
+                if (node)
+                {
+                    node->_86B4B0(0x7f);
+                    if (node->m_Parameters)
+                        node->m_Parameters[0x250 / 4] = 1;
+                }
+                t->StoreMethodInformation(&Proc_5DC360, -1, &Proc_5E6E30, node, nullptr);
+                break;
+            }
+            t->CurrentLocalSlot(0) = (int)listElem(listWord, idx, elemSize65);
+            Node* const slot0Node = (Node*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(0);
+            int v = readProp5();
+            if (v == 0)
+                continue;
+            v = readProp5();
+            Node* const vNode = (Node*)(uintptr_t)(uint32_t)v;
+            int poll2ab = 0;
+            if (vNode && vNode->m_ScriptEntity)
+                vNode->GetScriptEntityPropertyValue(0x2ab, (uint8_t*)&poll2ab);
+            if (poll2ab == 6)
+            {
+                int poll372 = 0;
+                if (slot0Node && slot0Node->m_ScriptEntity)
+                    slot0Node->GetScriptEntityPropertyValue(0x372, (uint8_t*)&poll372);
+                Node* const trigTarget = (Node*)(uintptr_t)(uint32_t)poll372;
+                uint32_t buf[1] = { (uint32_t)(uintptr_t)node };
+                if (trigTarget)
+                    trigTarget->TriggerGlobalScript(0x17a, buf);
+                if (t->HasSavedCallStack())
+                {
+                    t->DecreaseStateMessageCount();
+                    return;
+                }
+                continue;
+            }
+            v = readProp5();
+            Node* const vNode2 = (Node*)(uintptr_t)(uint32_t)v;
+            poll2ab = 0;
+            if (vNode2 && vNode2->m_ScriptEntity)
+                vNode2->GetScriptEntityPropertyValue(0x2ab, (uint8_t*)&poll2ab);
+            if (poll2ab != 0xe)
+                continue;
+            t->CurrentLocalSlot(1) = 0;
+            Node* const cacheChild = ParamNode(CacheScriptNode, 0x25c);
+            const int cacheIdx = (int)ParamWord(cacheChild, 0x38);
+            if (cacheIdx > -1)
+            {
+                const uint32_t cacheList = ParamWord(cacheChild, 0x1c);
+                if (cacheChild)
+                    cacheChild->_86B4B0(4);
+                const uint32_t elemWord = listElem(cacheList, cacheIdx, elemSize290);
+                const uint32_t field8 = elemWord ? *(const uint32_t*)(uintptr_t)(elemWord + 8) : 0;
+                if (field8 == 0)
+                {
+                    t->CurrentLocalSlot(1) = 1;
+                }
+                else
+                {
+                    if (cacheChild)
+                        cacheChild->_86B4B0(4);
+                    const uint32_t elemWord2 = listElem(ParamWord(cacheChild, 0x1c), cacheIdx, elemSize290);
+                    const uint32_t field8b = elemWord2 ? *(const uint32_t*)(uintptr_t)(elemWord2 + 8) : 0;
+                    if (field8b == 1)
+                        t->CurrentLocalSlot(1) = 1;
+                }
+            }
+            if (t->CurrentLocalSlot(1) != 0 &&
+                ParamWord(node, 0x14c) == ParamWord(CommonScriptNode, 0x84))
+                continue;
+            Node* const dst244 = ParamNode(node, 0x244);
+            v = readProp5();
+            Node* const secretNode = (Node*)(uintptr_t)(uint32_t)v;
+            if (secretNode)
+                SetUsingSecretFaction_51D250(secretNode, true);
+            v = readProp5();
+            Node* const factionNode = (Node*)(uintptr_t)(uint32_t)v;
+            if (factionNode)
+                SetUsingModifiedFaction_5A1E00(factionNode, true);
+            uint32_t buf13[2] = { 0, 0xe };
+            SendScript(dst244, -13, buf13);
+            t->CurrentLocalSlot(2) = (int)buf13[0];
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            v = readProp5();
+            Node* const setterNode = (Node*)(uintptr_t)(uint32_t)v;
+            uint32_t setterData = (uint32_t)t->CurrentLocalSlot(2);
+            if (setterNode)
+                setterNode->CallPropertySetter(0x2a8, &setterData);
+            setterData = (uint32_t)t->CurrentLocalSlot(2);
+            if (slot0Node)
+                slot0Node->CallPropertySetter(0x2a8, &setterData);
+            uint32_t buf14[1] = { (uint32_t)t->CurrentLocalSlot(2) };
+            SendScript(dst244, -14, buf14);
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            int poll = 0;
+            Node* const pollTarget = ParamNode(node, 0x14c);
+            if (pollTarget && pollTarget->m_ScriptEntity)
+                pollTarget->GetScriptEntityPropertyValue(0x2a8, (uint8_t*)&poll);
+            uint32_t buf12[3] = { (uint32_t)t->CurrentLocalSlot(2), (uint32_t)poll, 4 };
+            SendScript(dst244, -12, buf12);
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            if (ParamWord(node, 0x14c) != ParamWord(CommonScriptNode, 0x84))
+                continue;
+            poll = 0;
+            if (pollTarget && pollTarget->m_ScriptEntity)
+                pollTarget->GetScriptEntityPropertyValue(0x2a8, (uint8_t*)&poll);
+            uint32_t buf12b[3] = { (uint32_t)poll, (uint32_t)t->CurrentLocalSlot(2), 4 };
+            SendScript(dst244, -12, buf12b);
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+        }
         t->DecreaseStateMessageCount();
     }
 
@@ -2635,35 +5417,465 @@ class character_sentry_ai : public Scriptbaked
         t->DecreaseStateMessageCount();
     }
 
-    // Native 0x5DD870 (method id 0x609, handler Proc_5DCBD0): body not
-    // ported yet; stub runs the native DecreaseStateMessageCount tail.
+    // Native 0x5C98C6-0x5C994C (script-local helper behind the
+    // 0x5C98C0 thunk: push ecx; jmp 0x6C58CC, whose decoder loads
+    // eax = *[ror11 [0x12AE5BC]] = [0xA3B75C] CurrentScriptNode and
+    // jumps here; called with (thread, out) on the stack): mode =
+    // node params[0xD8]; mode 0 -> *out=1; mode 1 ->
+    // rf=Rand_number (0x484FA0 on tBuiltin [0xA3B578]); *out=0
+    // when params[0x68]*0.01f <= 1.0f - params[0x30]/params[0x2C]
+    // (comiss/jbe, unordered incl.) or params[0x6C]*0.01f < rf
+    // (comiss/jb, unordered incl.), else *out=1; any other mode ->
+    // *out=0. (0.01f is [0x9B342C], 1.0f is [0x9B33EC].)
+    static void Helper_5C98C6(ScriptThread*, uint32_t* out)
+    {
+        Trace("[character_sentry_ai] helper 0x5C98C6\n");
+        if (!out)
+            return;
+        Node* const node = ScriptThread::CurrentScriptNode;
+        const uint32_t mode = ParamWord(node, 0xd8);
+        if (mode == 0)
+        {
+            *out = 1;
+            return;
+        }
+        if (mode != 1)
+        {
+            *out = 0;
+            return;
+        }
+        float rf = 0.0f;
+        if (tBuiltin)
+            tBuiltin->Rand_number(&rf);
+        const float ratio = ParamFloat(node, 0x30) / ParamFloat(node, 0x2c);
+        if (!(ParamFloat(node, 0x68) * 0.01f > 1.0f - ratio))
+        {
+            *out = 0;
+            return;
+        }
+        *out = (ParamFloat(node, 0x6c) * 0.01f >= rf) ? 1 : 0;
+    }
+
+    // Native 0x5C9950-0x5C9B52 (script-local helper called with
+    // (thread, out); node is CurrentScriptNode at entry):
+    // posA=worldpos(node params[0x1AC] node) (0x88CA80); if
+    // [thread+0x3C]!=0 return without writing *out;
+    // posB=worldpos(parent node); same gate; dist=|posA-posB|
+    // (x87 sqrt of the squared float diffs); *out=(2.5f>dist)
+    // ?1:0 ([0x9B3794]=2.5f, fcomip/jbe incl. equality and
+    // unordered, hence the squared comparison below).
+    static void Helper_5C9950(ScriptThread* t, uint32_t* out)
+    {
+        Trace("[character_sentry_ai] helper 0x5C9950\n");
+        if (!out)
+            return;
+        Node* const node = ScriptThread::CurrentScriptNode;
+        uint32_t posA[3] = { 0, 0, 0 };
+        WorldPos3(ParamNode(node, 0x1ac), posA);
+        if (t->HasSavedCallStack())
+            return;
+        uint32_t posB[3] = { 0, 0, 0 };
+        WorldPos3(node ? node->m_Parent : nullptr, posB);
+        if (t->HasSavedCallStack())
+            return;
+        float d[3];
+        for (int i = 0; i < 3; ++i)
+            d[i] = *reinterpret_cast<float*>(&posA[i]) - *reinterpret_cast<float*>(&posB[i]);
+        const float distSq = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        *out = (distSq < 6.25f) ? 1 : 0;
+    }
+
+    // Native 0x5DD870-0x5DDA2D (method id 0x609, handler
+    // Proc_5DCBD0): Helper_5C98C6(thread, &out); if out==1,
+    // StoreMethodInformation(Proc_5DCBD0, 0, &Proc_5D1170, node,
+    // nullptr) via 0x48CE10 and Decrease. Else if
+    // params[0x100] (float) >= params[0x2C]-params[0x30] (floats,
+    // comiss/jb incl. unordered) and params[0x1B0]==0:
+    // params[0x1AC]==0 -> Decrease; CurrentScriptNode re-stored
+    // to the entry node; Helper_5C9950(thread, &out); out!=0 ->
+    // Decrease; params[0x28]==4: node _86B4B0(0x87),
+    // params[0x270]=0.0f, StoreMethodInformation(Proc_5DCBD0, -1,
+    // &Proc_5CDE40, node, nullptr) via 0x48CDF0; else Cache
+    // params[0x254] node params[0x1C] send -4 (0x869E60) with
+    // {11, params[0xD0]}, gated StoreMethodInformation(
+    // Proc_5DCBD0, -1, &Proc_5CD150, node, nullptr); then
+    // Decrease. Else: params[0x14C]==0 -> Decrease; pos=
+    // worldpos(params[0x14C] node) (0x88CA80); node _86B4B0(0x3B),
+    // params[0x110..0x118]=pos; gated params[0x230] _86B4B0(0x1A),
+    // params[0x230]-node params[0xA8]=params[0x14C]; then
+    // DecreaseStateMessageCount.
     static void State_5DD870(ScriptThread* t, void*)
     {
-        Trace("[character_sentry_ai] state 0x5DD870 stub\n");
+        Trace("[character_sentry_ai] state 0x5DD870\n");
+        Node* const node = ScriptThread::CurrentScriptNode;
+        uint32_t out1 = 0;
+        Helper_5C98C6(t, &out1);
+        if (out1 == 1)
+        {
+            t->StoreMethodInformation(&Proc_5DCBD0, 0, &Proc_5D1170, node, nullptr);
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        const float diff = ParamFloat(node, 0x2c) - ParamFloat(node, 0x30);
+        if (ParamFloat(node, 0x100) >= diff && ParamWord(node, 0x1b0) == 0)
+        {
+            if (ParamWord(node, 0x1ac) == 0)
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            ScriptThread::CurrentScriptNode = node;
+            uint32_t out2 = 1;
+            Helper_5C9950(t, &out2);
+            if (out2 != 0)
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            if (ParamWord(node, 0x28) == 4)
+            {
+                if (node)
+                {
+                    node->_86B4B0(0x87);
+                    if (node->m_Parameters)
+                        *reinterpret_cast<float*>(&node->m_Parameters[0x270 / 4]) = 0.0f;
+                }
+                t->StoreMethodInformation(&Proc_5DCBD0, -1, &Proc_5CDE40, node, nullptr);
+            }
+            else
+            {
+                uint32_t buf[2] = { 0xb, ParamWord(node, 0xd0) };
+                SendScript((Node*)(uintptr_t)ParamWord(ParamNode(CacheScriptNode, 0x254), 0x1c), -4, buf);
+                if (t->HasSavedCallStack())
+                {
+                    t->DecreaseStateMessageCount();
+                    return;
+                }
+                t->StoreMethodInformation(&Proc_5DCBD0, -1, &Proc_5CD150, node, nullptr);
+            }
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        Node* const src = ParamNode(node, 0x14c);
+        if (src)
+        {
+            uint32_t pos[3] = { 0, 0, 0 };
+            WorldPos3(src, pos);
+            if (node)
+            {
+                node->_86B4B0(0x3b);
+                if (node->m_Parameters)
+                    for (int i = 0; i < 3; ++i)
+                        node->m_Parameters[(0x110 / 4) + i] = pos[i];
+            }
+            if (!t->HasSavedCallStack())
+            {
+                Node* const dst = ParamNode(node, 0x230);
+                if (dst)
+                {
+                    dst->_86B4B0(0x1a);
+                    if (dst->m_Parameters)
+                        dst->m_Parameters[0xa8 / 4] = ParamWord(node, 0x14c);
+                }
+            }
+        }
         t->DecreaseStateMessageCount();
     }
 
-    // Native 0x5DDF00 (method id 0x609, handler Proc_5DDA80): body not
-    // ported yet; stub runs the native DecreaseStateMessageCount tail.
+    // Native 0x5DDF00-0x5DE0BD (method id 0x609, handler
+    // Proc_5DDA80): identical shape to State_5DD870 (verified
+    // per-body from disasm; only the handler constant and stack
+    // slots differ): Helper_5C98C6(thread, &out); if out==1,
+    // StoreMethodInformation(Proc_5DDA80, 0, &Proc_5D1170, node,
+    // nullptr) via 0x48CE10 and Decrease. Else if
+    // params[0x100] (float) >= params[0x2C]-params[0x30] and
+    // params[0x1B0]==0: params[0x1AC]==0 -> Decrease;
+    // CurrentScriptNode re-stored; Helper_5C9950(thread, &out);
+    // out!=0 -> Decrease; params[0x28]==4: node _86B4B0(0x87),
+    // params[0x270]=0.0f, StoreMethodInformation(Proc_5DDA80, -1,
+    // &Proc_5CDE40, node, nullptr) via 0x48CDF0; else Cache
+    // params[0x254] node params[0x1C] send -4 with {11,
+    // params[0xD0]}, gated StoreMethodInformation(Proc_5DDA80,
+    // -1, &Proc_5CD150, node, nullptr); then Decrease. Else:
+    // params[0x14C]==0 -> Decrease; pos=worldpos(params[0x14C]
+    // node); node _86B4B0(0x3B), params[0x110..0x118]=pos; gated
+    // params[0x230] _86B4B0(0x1A), its params[0xA8]=params[0x14C];
+    // then DecreaseStateMessageCount.
     static void State_5DDF00(ScriptThread* t, void*)
     {
-        Trace("[character_sentry_ai] state 0x5DDF00 stub\n");
+        Trace("[character_sentry_ai] state 0x5DDF00\n");
+        Node* const node = ScriptThread::CurrentScriptNode;
+        uint32_t out1 = 0;
+        Helper_5C98C6(t, &out1);
+        if (out1 == 1)
+        {
+            t->StoreMethodInformation(&Proc_5DDA80, 0, &Proc_5D1170, node, nullptr);
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        const float diff = ParamFloat(node, 0x2c) - ParamFloat(node, 0x30);
+        if (ParamFloat(node, 0x100) >= diff && ParamWord(node, 0x1b0) == 0)
+        {
+            if (ParamWord(node, 0x1ac) == 0)
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            ScriptThread::CurrentScriptNode = node;
+            uint32_t out2 = 1;
+            Helper_5C9950(t, &out2);
+            if (out2 != 0)
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            if (ParamWord(node, 0x28) == 4)
+            {
+                if (node)
+                {
+                    node->_86B4B0(0x87);
+                    if (node->m_Parameters)
+                        *reinterpret_cast<float*>(&node->m_Parameters[0x270 / 4]) = 0.0f;
+                }
+                t->StoreMethodInformation(&Proc_5DDA80, -1, &Proc_5CDE40, node, nullptr);
+            }
+            else
+            {
+                uint32_t buf[2] = { 0xb, ParamWord(node, 0xd0) };
+                SendScript((Node*)(uintptr_t)ParamWord(ParamNode(CacheScriptNode, 0x254), 0x1c), -4, buf);
+                if (t->HasSavedCallStack())
+                {
+                    t->DecreaseStateMessageCount();
+                    return;
+                }
+                t->StoreMethodInformation(&Proc_5DDA80, -1, &Proc_5CD150, node, nullptr);
+            }
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        Node* const src = ParamNode(node, 0x14c);
+        if (src)
+        {
+            uint32_t pos[3] = { 0, 0, 0 };
+            WorldPos3(src, pos);
+            if (node)
+            {
+                node->_86B4B0(0x3b);
+                if (node->m_Parameters)
+                    for (int i = 0; i < 3; ++i)
+                        node->m_Parameters[(0x110 / 4) + i] = pos[i];
+            }
+            if (!t->HasSavedCallStack())
+            {
+                Node* const dst = ParamNode(node, 0x230);
+                if (dst)
+                {
+                    dst->_86B4B0(0x1a);
+                    if (dst->m_Parameters)
+                        dst->m_Parameters[0xa8 / 4] = ParamWord(node, 0x14c);
+                }
+            }
+        }
         t->DecreaseStateMessageCount();
     }
 
-    // Native 0x5D5C40 (method id 0x609, handler Proc_5CA840): body not
-    // ported yet; stub runs the native DecreaseStateMessageCount tail.
+    // Native 0x5D5C40-0x5D5DFD (method id 0x609, handler
+    // Proc_5CA840): identical shape to State_5DD870 (verified
+    // per-body from disasm; only the handler constant and stack
+    // slots differ): Helper_5C98C6(thread, &out); if out==1,
+    // StoreMethodInformation(Proc_5CA840, 0, &Proc_5D1170, node,
+    // nullptr) via 0x48CE10 and Decrease. Else if
+    // params[0x100] (float) >= params[0x2C]-params[0x30] and
+    // params[0x1B0]==0: params[0x1AC]==0 -> Decrease;
+    // CurrentScriptNode re-stored; Helper_5C9950(thread, &out);
+    // out!=0 -> Decrease; params[0x28]==4: node _86B4B0(0x87),
+    // params[0x270]=0.0f, StoreMethodInformation(Proc_5CA840, -1,
+    // &Proc_5CDE40, node, nullptr) via 0x48CDF0; else Cache
+    // params[0x254] node params[0x1C] send -4 with {11,
+    // params[0xD0]}, gated StoreMethodInformation(Proc_5CA840,
+    // -1, &Proc_5CD150, node, nullptr); then Decrease. Else:
+    // params[0x14C]==0 -> Decrease; pos=worldpos(params[0x14C]
+    // node); node _86B4B0(0x3B), params[0x110..0x118]=pos; gated
+    // params[0x230] _86B4B0(0x1A), its params[0xA8]=params[0x14C];
+    // then DecreaseStateMessageCount.
     static void State_5D5C40(ScriptThread* t, void*)
     {
-        Trace("[character_sentry_ai] state 0x5D5C40 stub\n");
+        Trace("[character_sentry_ai] state 0x5D5C40\n");
+        Node* const node = ScriptThread::CurrentScriptNode;
+        uint32_t out1 = 0;
+        Helper_5C98C6(t, &out1);
+        if (out1 == 1)
+        {
+            t->StoreMethodInformation(&Proc_5CA840, 0, &Proc_5D1170, node, nullptr);
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        const float diff = ParamFloat(node, 0x2c) - ParamFloat(node, 0x30);
+        if (ParamFloat(node, 0x100) >= diff && ParamWord(node, 0x1b0) == 0)
+        {
+            if (ParamWord(node, 0x1ac) == 0)
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            ScriptThread::CurrentScriptNode = node;
+            uint32_t out2 = 1;
+            Helper_5C9950(t, &out2);
+            if (out2 != 0)
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            if (ParamWord(node, 0x28) == 4)
+            {
+                if (node)
+                {
+                    node->_86B4B0(0x87);
+                    if (node->m_Parameters)
+                        *reinterpret_cast<float*>(&node->m_Parameters[0x270 / 4]) = 0.0f;
+                }
+                t->StoreMethodInformation(&Proc_5CA840, -1, &Proc_5CDE40, node, nullptr);
+            }
+            else
+            {
+                uint32_t buf[2] = { 0xb, ParamWord(node, 0xd0) };
+                SendScript((Node*)(uintptr_t)ParamWord(ParamNode(CacheScriptNode, 0x254), 0x1c), -4, buf);
+                if (t->HasSavedCallStack())
+                {
+                    t->DecreaseStateMessageCount();
+                    return;
+                }
+                t->StoreMethodInformation(&Proc_5CA840, -1, &Proc_5CD150, node, nullptr);
+            }
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        Node* const src = ParamNode(node, 0x14c);
+        if (src)
+        {
+            uint32_t pos[3] = { 0, 0, 0 };
+            WorldPos3(src, pos);
+            if (node)
+            {
+                node->_86B4B0(0x3b);
+                if (node->m_Parameters)
+                    for (int i = 0; i < 3; ++i)
+                        node->m_Parameters[(0x110 / 4) + i] = pos[i];
+            }
+            if (!t->HasSavedCallStack())
+            {
+                Node* const dst = ParamNode(node, 0x230);
+                if (dst)
+                {
+                    dst->_86B4B0(0x1a);
+                    if (dst->m_Parameters)
+                        dst->m_Parameters[0xa8 / 4] = ParamWord(node, 0x14c);
+                }
+            }
+        }
         t->DecreaseStateMessageCount();
     }
 
-    // Native 0x5D69A0 (method id 0x609, handler Proc_5D5E00): body not
-    // ported yet; stub runs the native DecreaseStateMessageCount tail.
+    // Native 0x5D69A0-0x5D6B4B (method id 0x609, handler
+    // Proc_5D5E00): Helper_5C98C6(thread, &out); if out==1,
+    // StoreMethodInformation(Proc_5D5E00, 0, &Proc_5D1170, node,
+    // nullptr) via 0x48CE10 and Decrease. Else if
+    // params[0x100] (float) >= params[0x2C]-params[0x30] (floats,
+    // comiss/jb incl. unordered) and params[0x1B0]==0:
+    // params[0x1AC]==0 -> Decrease; CurrentScriptNode re-stored
+    // to the entry node; Helper_5C9950(thread, &out); out!=0 ->
+    // Decrease; params[0x22C] TriggerGlobalScript(0x93)
+    // (0x86A340), gated params[0x230] send -5 (0x869E60);
+    // params[0x28]==4: node _86B4B0(0x87), params[0x270]=0.0f,
+    // StoreMethodInformation(Proc_5D5E00, -1, &Proc_5CDE40, node,
+    // nullptr) via 0x48CDF0; else Cache params[0x254] node
+    // params[0x1C] send -4 with {11, params[0xD0]}, gated
+    // StoreMethodInformation(Proc_5D5E00, -1, &Proc_5CD150, node,
+    // nullptr). Else: trigger 0x93, gated send -5, gated
+    // StoreMethodInformation(Proc_5D5E00, -1, &Proc_5D5E00, node,
+    // nullptr). Then DecreaseStateMessageCount.
     static void State_5D69A0(ScriptThread* t, void*)
     {
-        Trace("[character_sentry_ai] state 0x5D69A0 stub\n");
+        Trace("[character_sentry_ai] state 0x5D69A0\n");
+        Node* const node = ScriptThread::CurrentScriptNode;
+        uint32_t out1 = 0;
+        Helper_5C98C6(t, &out1);
+        if (out1 == 1)
+        {
+            t->StoreMethodInformation(&Proc_5D5E00, 0, &Proc_5D1170, node, nullptr);
+            t->DecreaseStateMessageCount();
+            return;
+        }
+        const float diff = ParamFloat(node, 0x2c) - ParamFloat(node, 0x30);
+        if (ParamFloat(node, 0x100) >= diff && ParamWord(node, 0x1b0) == 0)
+        {
+            if (ParamWord(node, 0x1ac) == 0)
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            ScriptThread::CurrentScriptNode = node;
+            uint32_t out2 = 1;
+            Helper_5C9950(t, &out2);
+            if (out2 != 0)
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            Node* const target = ParamNode(node, 0x22c);
+            if (target)
+                target->TriggerGlobalScript(0x93, nullptr);
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            SendScript(ParamNode(node, 0x230), -5, nullptr);
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            if (ParamWord(node, 0x28) == 4)
+            {
+                if (node)
+                {
+                    node->_86B4B0(0x87);
+                    if (node->m_Parameters)
+                        *reinterpret_cast<float*>(&node->m_Parameters[0x270 / 4]) = 0.0f;
+                }
+                t->StoreMethodInformation(&Proc_5D5E00, -1, &Proc_5CDE40, node, nullptr);
+            }
+            else
+            {
+                uint32_t buf[2] = { 0xb, ParamWord(node, 0xd0) };
+                SendScript((Node*)(uintptr_t)ParamWord(ParamNode(CacheScriptNode, 0x254), 0x1c), -4, buf);
+                if (t->HasSavedCallStack())
+                {
+                    t->DecreaseStateMessageCount();
+                    return;
+                }
+                t->StoreMethodInformation(&Proc_5D5E00, -1, &Proc_5CD150, node, nullptr);
+            }
+        }
+        else
+        {
+            Node* const target = ParamNode(node, 0x22c);
+            if (target)
+                target->TriggerGlobalScript(0x93, nullptr);
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            SendScript(ParamNode(node, 0x230), -5, nullptr);
+            if (t->HasSavedCallStack())
+            {
+                t->DecreaseStateMessageCount();
+                return;
+            }
+            t->StoreMethodInformation(&Proc_5D5E00, -1, &Proc_5D5E00, node, nullptr);
+        }
         t->DecreaseStateMessageCount();
     }
 
