@@ -1,5 +1,18 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-10 (geometry fill; producer chain live)**:
+> `ModelAsset` skinned geometry now parsed from records (heap `::Mesh`
+> from serialized VB/IB bytes — BaseMesh pointers are null in all real
+> records — plus `MeshBuffer_Dx9` when registries exist; skin arrays
+> deferred). `State_72C580`/`Helper_72B530` ported: MasterControl
+> controller slots now filled from the real subtree finds. Fixed
+> `Node::GetWorldOrient` aligned store (`movaps` on 4-byte buffers)
+> via `XMStoreFloat4`. Engine runs clean to TERM (teardown heap
+> corruption still unlocalized; watchpoint hunt found no writer in
+> 285 s of ticking — see hunt notes). MM092 load chain next:
+> load_ctrl loader procs (`74A8F0`/`747090`) still stubbed.
+> `step8_tests` 115 PASS.
+>
 > **Update 2026-12-10 (sub-controllers registered; mission load next)**:
 > `master_control_resource_ctrl` (18 methods/13 locals),
 > `master_control_object_fade_ctrl` (6/3), `master_control_load_ctrl`
