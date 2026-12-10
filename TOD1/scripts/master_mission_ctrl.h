@@ -28,6 +28,8 @@
 // per proc (native order below) are preserved exactly.
 //
 // Ported below: Proc_789900 (field_60), Proc_788520, Proc_788590,
+// Proc_790180 with Helper_78C2F0 / Helper_788740 (the 0x501050 VM
+// thunk modelled as the Lever_Root no-op wake; see VmCall_501050),
 // State_78CDA0 (0x13B entry gate) with Helper_78C720,
 // State_790120 (the -13 target, registration index 11),
 // State_7899C0 (0x360, pure Decrease tail), State_789B20 (0x223),
@@ -406,6 +408,103 @@ public:
 			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
 	}
 
+	// Node-returning variants of the native polls used by
+	// Helper_788740/Helper_78C2F0: 0x86A6A0
+	// GetScriptEntityPropertyValue and 0x869E80 both write a node
+	// word that the callers then use as the receiver for
+	// TriggerGlobalScript / VM wake / suspend-flag clears.
+	static Node* PollPropNode_86A6A0(Node* node, const uint32_t propertyId)
+	{
+		uint32_t word = 0;
+		if (node)
+			node->GetScriptEntityPropertyValue((int)propertyId, (uint8_t*)&word);
+		return (Node*)(uintptr_t)word;
+	}
+	static Node* PollPropNode_869E80(Node* node, const uint32_t propertyIndex)
+	{
+		uint32_t word = 0;
+		PollEntityProp_869E80(node, propertyIndex, word);
+		return (Node*)(uintptr_t)word;
+	}
+
+	// VM-thunk wake call @0x501050 -> @13126A0: entry is
+	// jmp *[0x12AF840] (slot dword read from the image is
+	// 0x013126A0, a .securom VM block); the bytes after the entry
+	// @0x501056 (pushf/clc/mov ecx,[0x12AE4B8]; sbb ecx,[0x78A944];
+	// mov ecx,[ecx]; popf; jmp 0x653507) are NOT a plaintext
+	// continuation of this thunk -- that sled resolves
+	// ecx := CacheScriptNode ([0xA3B58C] = [0x12AE4B8] - [0x78A944]
+	// dereferenced) and falls into a shuffled TriggerGlobalScript
+	// (0x273) fragment, inconsistent with every 0x501050 call
+	// site; the @0x13126A0 target itself is a SecuROM dispatcher
+	// (push/push/pushf/subl/popf/ret obfuscation), so the body is
+	// not statically recoverable (contrast StructType::Clone
+	// @87AD80 -> plaintext continuation @87AD96). Semantics from
+	// all 36 in-image call sites, and the 10 in
+	// Helper_788740/Helper_78C2F0 censused here: ecx is the sole
+	// argument (a ScriptThread*), there are no stack args, and
+	// the return is discarded at every site -- no control flow
+	// depends on it. Identical in shape to Lever_Root's
+	// VmCall_13126A0 (same thunk, ecx = child
+	// m_ScriptData->m_ScriptThread, no-op stub accepted pending
+	// a runtime capture); the same documented no-op wake model
+	// is justified here: every site is a fire-and-forget nudge
+	// of that node's script thread after a property poll,
+	// before independent subsequent logic. What would resolve
+	// it: a runtime capture of the thread state before/after
+	// (e.g. its sleep/frame-wait/suspend flags) at one site.
+	// Purpose: model the native VM wake on the given thread.
+	static void VmCall_501050(ScriptThread*)
+	{
+	}
+
+	// The shared native walk behind every 0x501050 site in the
+	// helpers below: sd = [node+0x20] (m_ScriptData); when sd and
+	// thr = [sd+4] (m_ScriptThread) are both non-null, call
+	// 0x501050 with ecx = thr (setne-tested). Purpose: wake the
+	// node's script thread via the VM thunk.
+	static void WakeNodeThread501050(Node* node)
+	{
+		if (node && node->m_ScriptData && node->m_ScriptData->m_ScriptThread)
+			VmCall_501050(node->m_ScriptData->m_ScriptThread);
+	}
+
+	// The shared native flag clear in the helpers below:
+	// [thr+0x34] &= 0xF3FFFFFF on the node's script thread
+	// (clears the Suspended/MarkedForSuspend flag bits 26/27;
+	// direct-offset write per ScriptThread.h's porting note).
+	// Purpose: unsuspend the node's script thread in place.
+	static void ClearNodeThreadSuspendFlags(Node* node)
+	{
+		if (node && node->m_ScriptData && node->m_ScriptData->m_ScriptThread)
+		{
+			ScriptThread* const thr = node->m_ScriptData->m_ScriptThread;
+			*reinterpret_cast<uint32_t*>(reinterpret_cast<char*>(thr) + 0x34) &= 0xF3FFFFFFu;
+		}
+	}
+
+	// Script-local copy of the native 0x62E140 helper (Lever_Root
+	// precedent): bail when target == CurrentScriptNode
+	// params[0x84], params[0x88] != 0, or target == 0; else
+	// target SetFlags((flags & 0xFFE) | 1). Purpose: disable the
+	// target node unless it is the registered child slot.
+	// Runs under whatever CurrentScriptNode the caller set
+	// (Helper_788740 sets CommonScriptNode first, as native).
+	static void Helper_62E140(ScriptThread*, int* targetSlot)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		Node* target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if ((uint32_t)(uintptr_t)target == node->m_Parameters[0x84 / sizeof(uint32_t)])
+			return;
+		if (node->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
+			return;
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xffe) | 1));
+	}
+
 	// Native 0x789900 (field_60; thread handler for methods
 	// 0x13B/0x1A0/0x206/0x223/0x2BE/0x360/0x361, AddLocal x5:
 	// local0 s_mission_data, locals1-4 tINTEGER),
@@ -577,48 +676,639 @@ public:
 			t->PopFromCallstack();
 	}
 
-	// Proc_790180 (methods 0x208d/0x365/0x366/0x367; AddLocal x2:
-	// tEntity, tTRUTH): SKIPPED, pop stub retained. Full census
-	// (objdump): 0x790180-0x790701 ret (plain-ret epilogue
-	// @0x7906FA), cmp state,0xA with dword jump table @0x790704
-	// states 0..10 -> 7901B3, 79029C, 7902D6, 790510, 79053A,
-	// 79062A, 79062A, 79066B, 79068D, 7906B3, 7906B3 (table runs
-	// to 0x790730, State_790730; any state >10 -> pop tail).
-	// Callees x36: _86B4B0 x10, gates 0x48E8F0 x8 (1,2,3,4,6,7,8,
-	// 0xA), sends 0x869E60 x2 (-4 @790287 with Cache314/0.3f args,
-	// -13 @790666), polls 0x869E80 x3 (0x1B/0x16/0x17), property
-	// get 0x86A6A0 x1 (0x28), setter 0x86A6C0 x1 (0x28=1.0f),
-	// set 0x869EA0 x1 (0x47=1), GetScene 0x88C570 x2, IsDisabled
-	// 0x88C8D0 x1 (Cache params[0x314]), AdjustStackSize(2) state
-	// 0, SetSleepTime 0x48F2E0 x1, PopFromCallstack 0x48E470 x1.
-	// Store sites 0x48CDF0 x3: (Proc_790180,-1,Proc_788520,node,
-	// Global[194]) @790483 (params[0x48]==1 and mission elem
-	// word2==2) and @7904FF (params[0x38]==-1), (Proc_790180,-1,
-	// Proc_78ED80,node,Global[194]) @7904E5 (poll 0x17==1 and
-	// params[0x48]==1). Terminal paths (no spin in native): gate
-	// result -1 -> pop tail @7906ED (StackSize-=2, pop), result 1
-	// -> plain ret @7906FA (Enqueue has pushed the next frame),
-	// other -> fallthrough; sleep tail @7906CD (state=9,
-	// SetSleepTime(-1.0f,false)); frame-wait tail @7905F4
-	// (state=5, [thread+0x30]=++[0xA3DCE0]/[0xA3DCE4] by flag
-	// bit 0x10000000). Every path pops, sleeps, frame-waits or
-	// returns on a newly pushed top -- no return on the same
-	// top/state unslept. BLOCKER: Helper_78C2F0 x1 @7902CE is
-	// unported anywhere in-repo (0x78C2F0-0x78C713 ret, pad to
-	// 0x78C720; callees send x4, _86B4B0 x9, poll x5, Trigger x3,
-	// VM thunk 0x501050 x2, Helper_788740 x1). 0x501050 is
-	// jmp *[0x12AF840]=0x13126A0 (SecuROM VM; behavior not
-	// statically recoverable -- Lever_Root carries only a no-op
-	// stub precedent pending runtime capture) and Helper_788740
-	// (0x788740-0x78902B ret) is likewise unported (it calls
-	// 0x501050 x8 itself). With the pop stub, a frame installed
-	// for Proc_790180 (e.g. by State_790A20 below) is popped on
-	// its first RunRestAndReset call before any 0x366 dispatch.
+	// Native 0x788740-0x78902B ret, int3 pad to 0x789030
+	// (helper called from Helper_78C2F0 below with (thread, 0);
+	// arg2 is never read). Purpose: a fixed cascade over the
+	// Cache264 node's slots (0xC/0x10/0x14/0x20/0x40), polling
+	// each working node, clearing its script thread's suspend
+	// bits while IsSuspended, firing TriggerGlobalScript ids,
+	// and VM-waking the thread when the suspend flag was set.
+	// Every TriggerGlobalScript/TriggerScript/Helper_62E140
+	// site is followed by the [thread+0x3C] bail (HasSaved-
+	// CallStack -> return); the working node W is re-polled
+	// before each use (native reloads the poll result from its
+	// stack slot each time, so the repeated polls below are
+	// faithful, not redundant). Callees: IsSuspended (0x88E430)
+	// x8, TriggerGlobalScript (0x86A340) x13, property get
+	// 0x86A6A0 (0xB3D) x7, polls 0x869E80 (1/2/0xC/0) x17,
+	// VM wake 0x501050 x8 (identical guard/walk/arg shape at
+	// every site), TriggerScript (0x86A2B0) x1, Helper_62E140
+	// x1. Float bufs are dedicated locals in the port (native
+	// stores them into the reused arg1 stack home slot).
+	static void Helper_788740(ScriptThread* t)
+	{
+		Node* const cache264 = ParamNode(CacheScriptNode, 0x264);
+		auto srcC = [&]() { return ParamNode(cache264, 0xC); };
+		auto bail = [&]() { return t && t->HasSavedCallStack(); };
+		auto suspended = [](Node* n) {
+			bool out = false;
+			if (n)
+				n->IsSuspended(&out);
+			return out;
+		};
+		bool flag = false;
+		// Block 1 (@788740): IsSuspended(nodeC); while
+		// suspended, set flag and clear nodeC's thread suspend
+		// bits; then Trigger(0x341) on nodeC.
+		{
+			Node* const n = srcC();
+			if (suspended(n))
+			{
+				flag = true;
+				ClearNodeThreadSuspendFlags(n);
+			}
+			if (n)
+				n->TriggerGlobalScript(0x341, nullptr);
+		}
+		if (bail())
+			return;
+		// Block 2: Trigger(0x342, &0.0f) on nodeC; wake nodeC
+		// when flag was set, then clear flag.
+		{
+			Node* const n = srcC();
+			float zero = 0.0f;
+			if (n)
+				n->TriggerGlobalScript(0x342, &zero);
+		}
+		if (bail())
+			return;
+		if (flag)
+		{
+			WakeNodeThread501050(srcC());
+			flag = false;
+		}
+		// Block 3: W = prop 0xB3D(nodeC); if IsSuspended(W):
+		// flag = 1, clear bits on a fresh prop poll; then
+		// Trigger(0x343, &Cache268params[0x2C] float) on a
+		// fresh prop poll.
+		{
+			if (suspended(PollPropNode_86A6A0(srcC(), 0xb3d)))
+			{
+				flag = true;
+				ClearNodeThreadSuspendFlags(PollPropNode_86A6A0(srcC(), 0xb3d));
+			}
+			Node* const w = PollPropNode_86A6A0(srcC(), 0xb3d);
+			const uint32_t fbits = ParamWord(ParamNode(CacheScriptNode, 0x268), 0x2c);
+			float f;
+			std::memcpy(&f, &fbits, sizeof(f));
+			if (w)
+				w->TriggerGlobalScript(0x343, &f);
+		}
+		if (bail())
+			return;
+		// Block 4: Trigger(0x344) on prop poll; wake prop poll
+		// when flag set, then clear flag.
+		{
+			Node* const w = PollPropNode_86A6A0(srcC(), 0xb3d);
+			if (w)
+				w->TriggerGlobalScript(0x344, nullptr);
+		}
+		if (bail())
+			return;
+		if (flag)
+		{
+			WakeNodeThread501050(PollPropNode_86A6A0(srcC(), 0xb3d));
+			flag = false;
+		}
+		// Block 5 (poll 1): suspend-clear on fresh poll;
+		// Trigger(0x341), Trigger(0x344) on fresh polls; wake
+		// on fresh poll when flag set, then clear flag.
+		{
+			if (suspended(PollPropNode_869E80(srcC(), 1)))
+			{
+				flag = true;
+				ClearNodeThreadSuspendFlags(PollPropNode_869E80(srcC(), 1));
+			}
+			Node* const w1 = PollPropNode_869E80(srcC(), 1);
+			if (w1)
+				w1->TriggerGlobalScript(0x341, nullptr);
+		}
+		if (bail())
+			return;
+		{
+			Node* const w = PollPropNode_869E80(srcC(), 1);
+			if (w)
+				w->TriggerGlobalScript(0x344, nullptr);
+		}
+		if (bail())
+			return;
+		if (flag)
+		{
+			WakeNodeThread501050(PollPropNode_869E80(srcC(), 1));
+			flag = false;
+		}
+		// Block 6 (slot 0x10): W = poll 0xC; TriggerScript
+		// (0x4F, 0x102, &1.0f) on W; Helper_62E140 on a fresh
+		// poll under CommonScriptNode (left set, as native).
+		{
+			Node* const src10 = ParamNode(cache264, 0x10);
+			Node* const w = PollPropNode_869E80(src10, 0xc);
+			const float one = 1.0f;
+			if (w)
+				w->TriggerScript(0x4f, 0x102, (const uint8_t*)&one);
+			if (bail())
+				return;
+			Node* const w2 = PollPropNode_869E80(src10, 0xc);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			int targetWord = (int)(uintptr_t)w2;
+			Helper_62E140(t, &targetWord);
+		}
+		if (bail())
+			return;
+		// Block 7 (slot 0x10, poll 0): suspend-clear; then
+		// Trigger(0x344) on fresh poll; wake on fresh poll
+		// when flag set, then clear flag.
+		{
+			Node* const src10 = ParamNode(cache264, 0x10);
+			if (suspended(PollPropNode_869E80(src10, 0)))
+			{
+				flag = true;
+				ClearNodeThreadSuspendFlags(PollPropNode_869E80(src10, 0));
+			}
+			Node* const w = PollPropNode_869E80(src10, 0);
+			if (w)
+				w->TriggerGlobalScript(0x344, nullptr);
+		}
+		if (bail())
+			return;
+		if (flag)
+		{
+			WakeNodeThread501050(PollPropNode_869E80(ParamNode(cache264, 0x10), 0));
+			flag = false;
+		}
+		// Blocks 8-10: IsSuspended(slot node) -> flag + clear;
+		// Trigger on the slot node; wake it when flag set.
+		{
+			Node* const src14 = ParamNode(cache264, 0x14);
+			if (suspended(src14))
+			{
+				flag = true;
+				ClearNodeThreadSuspendFlags(src14);
+			}
+			if (src14)
+				src14->TriggerGlobalScript(0x345, nullptr);
+		}
+		if (bail())
+			return;
+		if (flag)
+		{
+			WakeNodeThread501050(ParamNode(cache264, 0x14));
+			flag = false;
+		}
+		{
+			Node* const src40 = ParamNode(cache264, 0x40);
+			if (suspended(src40))
+			{
+				flag = true;
+				ClearNodeThreadSuspendFlags(src40);
+			}
+			if (src40)
+				src40->TriggerGlobalScript(0x341, nullptr);
+		}
+		if (bail())
+			return;
+		if (flag)
+		{
+			WakeNodeThread501050(ParamNode(cache264, 0x40));
+			flag = false;
+		}
+		{
+			Node* const src20 = ParamNode(cache264, 0x20);
+			if (suspended(src20))
+			{
+				flag = true;
+				ClearNodeThreadSuspendFlags(src20);
+			}
+			if (src20)
+				src20->TriggerGlobalScript(0x341, nullptr);
+		}
+		if (bail())
+			return;
+		if (flag)
+		{
+			WakeNodeThread501050(ParamNode(cache264, 0x20));
+			flag = false;
+		}
+		// Block 11 (poll 2 on nodeC): suspend-clear; then
+		// Trigger(0x346) on fresh poll; wake on fresh poll
+		// when flag set (native does not reset the flag here;
+		// it is dead afterwards).
+		{
+			if (suspended(PollPropNode_869E80(srcC(), 2)))
+			{
+				flag = true;
+				ClearNodeThreadSuspendFlags(PollPropNode_869E80(srcC(), 2));
+			}
+			Node* const w = PollPropNode_869E80(srcC(), 2);
+			if (w)
+				w->TriggerGlobalScript(0x346, nullptr);
+		}
+		if (bail())
+			return;
+		if (flag)
+			WakeNodeThread501050(PollPropNode_869E80(srcC(), 2));
+		// Block 12: clear suspend bits on slot 0x18 node's
+		// thread, then Trigger(0x29E) on it (no bail after).
+		{
+			Node* const src18 = ParamNode(cache264, 0x18);
+			ClearNodeThreadSuspendFlags(src18);
+			if (src18)
+				src18->TriggerGlobalScript(0x29e, nullptr);
+		}
+	}
+
+	// Native 0x78C2F0-0x78C713 ret, int3 pad to 0x78C720
+	// (helper called from Proc_790180 @7902CE with (thread, 0)
+	// and CurrentScriptNode = the thread handler's node; also
+	// from Proc_78D0E0, still stubbed). Purpose: drive the
+	// Common84 node's 0x8C child (sends -12/-16, marker/journal
+	// and zeroing on its 0x88 sibling), the Cache264/268/258
+	// working nodes (triggers 0x22D/0x269/0x247, suspend-bit
+	// clears, VM wakes), copy Cache268 params[0xC4]/[0xD0] into
+	// the current node's params[0x20]/[0x24], resolve the
+	// current mission's params[0x4C] (entity-list poll 0xF or
+	// Cache268 params[0x40]), send -9, VM-wake Cache268, then
+	// hand off to Helper_788740. Bails (HasSavedCallStack ->
+	// return) follow sends/triggers only, as native; the
+	// marker/poll/wake middle section has none. Callees
+	// (re-verified): sends 0x869E60 x4 (-12/-16/-22/-9),
+	// _86B4B0 x9, polls 0x869E80 x5 (slotC 1 x3, slot10 1,
+	// entity 0xF), TriggerGlobalScript x3, VM wake x2,
+	// Helper_788740 x1.
+	static void Helper_78C2F0(ScriptThread* t, void*)
+	{
+		Node* const csn = ScriptThread::CurrentScriptNode;
+		auto bail = [&]() { return t && t->HasSavedCallStack(); };
+		Node* const common84 = ParamNode(CommonScriptNode, 0x84);
+		Node* const sw = ParamNode(common84, 0x8c);
+		{
+			const uint32_t v = ParamWord(sw, 0x1c);
+			uint32_t buf[2] = { v, v };
+			SendScript(sw, -12, buf);
+		}
+		if (bail())
+			return;
+		SendScript(sw, -16, nullptr);
+		if (bail())
+			return;
+		if (Node* const sw2 = ParamNode(common84, 0x88))
+		{
+			sw2->_86B4B0(3);
+			SetParamWord(sw2, 0x10, 0);
+		}
+		SendScript(common84, -22, nullptr);
+		if (bail())
+			return;
+		if (Node* const cache258 = ParamNode(CacheScriptNode, 0x258))
+		{
+			cache258->_86B4B0(3);
+			SetParamWord(cache258, 0x20, 0);
+		}
+		Node* const cache264 = ParamNode(CacheScriptNode, 0x264);
+		Node* const node10 = ParamNode(cache264, 0x10);
+		{
+			Node* const w = PollPropNode_869E80(node10, 1);
+			if (w)
+				w->TriggerGlobalScript(0x22d, nullptr);
+		}
+		if (bail())
+			return;
+		Node* const cache268 = ParamNode(CacheScriptNode, 0x268);
+		ClearNodeThreadSuspendFlags(cache268);
+		{
+			Node* const rcv = ParamNode(cache268, 0x20);
+			uint32_t buf[1] = { 1 };
+			if (rcv)
+				rcv->TriggerGlobalScript(0x269, buf);
+		}
+		if (bail())
+			return;
+		Node* const nodeC = ParamNode(cache264, 0xC);
+		ClearNodeThreadSuspendFlags(PollPropNode_869E80(nodeC, 1));
+		{
+			Node* const w = PollPropNode_869E80(nodeC, 1);
+			uint32_t buf[1] = { ParamWord(csn, 0x94) };
+			if (w)
+				w->TriggerGlobalScript(0x247, buf);
+		}
+		if (bail())
+			return;
+		WakeNodeThread501050(PollPropNode_869E80(nodeC, 1));
+		if (csn)
+			csn->_86B4B0(5);
+		SetParamWord(csn, 0x20, ParamWord(cache268, 0xc4));
+		if (csn)
+			csn->_86B4B0(6);
+		SetParamWord(csn, 0x24, ParamWord(cache268, 0xd0));
+		if ((int32_t)ParamWord(csn, 0x38) != -1)
+		{
+			if (csn)
+				csn->_86B4B0(4);
+			uint32_t elem[17] = {};
+			MissionListIndexWords(ParamWord(csn, 0x1c), (int)ParamWord(csn, 0x38), elem);
+			if (elem[2] != 2)
+			{
+				if (ParamWord(csn, 0x74) != 0)
+				{
+					if (csn)
+						csn->_86B4B0(0x1a);
+					SetParamWord(csn, 0x74, 0);
+					if (CacheScriptNode)
+						CacheScriptNode->_86B4B0(0xf4);
+					Node* const elem450 = (Node*)(uintptr_t)MissionEntityListIndexWord(ParamWord(CacheScriptNode, 0x450), (int)ParamWord(csn, 0x38));
+					uint32_t pollWord = 0;
+					PollEntityProp_869E80(elem450, 0xf, pollWord);
+					if (csn)
+						csn->_86B4B0(0x10);
+					SetParamWord(csn, 0x4c, pollWord);
+				}
+				else
+				{
+					if (csn)
+						csn->_86B4B0(0x10);
+					SetParamWord(csn, 0x4c, ParamWord(cache268, 0x40));
+				}
+			}
+		}
+		{
+			uint32_t buf[1] = { 1 };
+			SendScript(cache268, -9, buf);
+		}
+		if (bail())
+			return;
+		WakeNodeThread501050(cache268);
+		ScriptThread::CurrentScriptNode = csn;
+		Helper_788740(t);
+	}
+
+	// Native 0x790180 (thread handler for methods
+	// 0x208d/0x365/0x366/0x367; AddLocal x2: tEntity, tTRUTH),
+	// 0x790180-0x790701 ret (plain-ret epilogue @0x7906FA),
+	// cmp state,0xA with dword jump table @0x790704 states
+	// 0..10 -> 7901B3, 79029C, 7902D6, 790510, 79053A, 79062A,
+	// 79062A, 79066B, 79068D, 7906B3, 7906B3 (any state >10 ->
+	// pop tail). Purpose: per-frame mission watchdog -- state
+	// 0 arms the Cache314 node (IsDisabled / property 0x28
+	// float check, setter 0x28=1.0f + send -4 with
+	// {Cache314 word, 0.3f} args when disabled or float == 0),
+	// states 0/1 run Helper_78C2F0 once, state 2 records
+	// params[0xAC]=1 and evaluates the mission stores
+	// (params[0x38]==-1 -> (790180,-1,788520) @7904FF;
+	// params[0x48]==1 and elem word2==2 -> (790180,-1,788520)
+	// @790483; poll 0x17==1 and params[0x48]==1 ->
+	// (790180,-1,78ED80) @7904E5), states 3/4 gate onward,
+	// the @790560 block stamps Cache264 params[0x50] with the
+	// state-0 spill word (its 28/params[0x48] branch differs
+	// only in a dead stack spill) and frame-waits (state=5,
+	// [thread+0x30] = frame counter +1 by the SceneTimeSynced
+	// bit) unless the scene word at +0x5C == 2 or its float at
+	// +0x114 <= 0.0, states 5/6 gate 6, the @79064c tail sends
+	// -13 to Cache254 (skipped on state-7 entry) and gates 7,
+	// states 8/9/10 gate 8/0xA onto the sleep tail @7906CD
+	// (state=9, SetSleepTime(-1.0f,false)). Terminal paths
+	// (verified, no spin): every gate result -1 -> pop tail
+	// @7906ED (StackSize -= 2, PopFromCallstack), result 1 ->
+	// plain ret (a new frame is on top), other/no-saved ->
+	// fallthrough; every other exit sleeps, frame-waits or
+	// pops. The state-0 spill word v (native stack slot
+	// mirrored to local1) is 1 on the setter path and 0 on the
+	// property-nonzero path; the gate-1 local store does not
+	// touch the spill, as native.
 	static void Proc_790180(ScriptThread* t)
 	{
-		Trace("[master_mission_ctrl] thread 0x790180 stub\n");
-		if (t)
+		Trace("[master_mission_ctrl] thread 0x790180\n");
+		Node* const node = t->CurrentCallStackNode();
+		const int state = t->CurrentStackState();
+		int v = 0;
+		auto popTail = [&]() {
+			t->DecrementStackSize();
+			t->DecrementStackSize();
 			t->PopFromCallstack();
+		};
+		// Gate helper: 0 = continue, 1 = popped, 2 = plain ret.
+		auto gate = [&](const int gateIndex) -> int {
+			if (!t->HasSavedCallStack())
+				return 0;
+			const int result = t->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
+			{
+				popTail();
+				return 1;
+			}
+			return result == 1 ? 2 : 0;
+		};
+		auto sleepTail = [&]() {
+			t->SetCurrentStackState(9);
+			t->SetSleepTime(-1.0f, false);
+		};
+		if (state < 0 || state > 10)
+		{
+			popTail();
+			return;
+		}
+		bool helperDone = false;
+		if (state == 0)
+		{
+			t->AdjustStackSize(2);
+			t->CurrentLocalSlot(1) = 0;
+			Node* const node314 = ParamNode(CacheScriptNode, 0x314);
+			bool disabled = false;
+			if (node314)
+				node314->IsDisabled(&disabled);
+			bool propertyNonzero = false;
+			if (!disabled && node314)
+			{
+				uint32_t fbits = 0;
+				node314->GetScriptEntityPropertyValue(0x28, (uint8_t*)&fbits);
+				float f;
+				std::memcpy(&f, &fbits, sizeof(f));
+				propertyNonzero = f != 0.0f;
+			}
+			if (propertyNonzero)
+			{
+				ScriptThread::CurrentScriptNode = node;
+				Helper_78C2F0(t, nullptr);
+				helperDone = true;
+			}
+			else
+			{
+				v = 1;
+				const float one = 1.0f;
+				if (node314)
+					node314->CallPropertySetter(0x28, &one);
+				const float f03 = 0.3f;
+				uint32_t buf[2] = { (uint32_t)(uintptr_t)node314,
+				                    *reinterpret_cast<const uint32_t*>(&f03) };
+				SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x60), -4, buf);
+			}
+		}
+		if (state <= 2)
+		{
+			if (!helperDone)
+			{
+				if (gate(1))
+					return;
+				t->CurrentLocalSlot(1) = 1;
+				ScriptThread::CurrentScriptNode = node;
+				Helper_78C2F0(t, nullptr);
+			}
+			if (gate(2))
+				return;
+			if (node)
+				node->_86B4B0(0x28);
+			SetParamWord(node, 0xac, 1);
+			if ((int32_t)ParamWord(node, 0x38) == -1)
+			{
+				t->StoreMethodInformation(&Proc_790180, -1, &Proc_788520,
+				                          node,
+				                          (Scriptbaked*)GlobalScriptsArray[194]);
+				if (gate(8))
+					return;
+				sleepTail();
+				return;
+			}
+			if (node)
+			{
+				node->_86B4B0(4);
+				node->_86B4B0(4);
+			}
+			uint32_t poll1B = 0;
+			{
+				uint32_t elem[17] = {};
+				MissionListIndexWords(ParamWord(node, 0x1c), (int)ParamWord(node, 0x38), elem);
+				PollEntityProp_869E80((Node*)(uintptr_t)elem[4], 0x1b, poll1B);
+			}
+			if (ParamWord(node, 0x48) == 1)
+			{
+				uint32_t elem[17] = {};
+				MissionListIndexWords(ParamWord(node, 0x1c), (int)ParamWord(node, 0x38), elem);
+				if (elem[2] == 1 && ParamWord(node, 0x74) == 0 && poll1B == 0)
+				{
+					if (CacheScriptNode)
+						CacheScriptNode->_86B4B0(0xf4);
+					Node* const elem450 = (Node*)(uintptr_t)MissionEntityListIndexWord(ParamWord(CacheScriptNode, 0x450), (int)ParamWord(node, 0x38));
+					uint32_t poll16 = 0;
+					PollEntityProp_869E80(elem450, 0x16, poll16);
+					if ((int32_t)ParamWord(node, 0x4c) < (int32_t)poll16)
+					{
+						uint32_t one = 1;
+						if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x30))
+							target->AddScriptProperty(0x47, &one);
+						if (node)
+							node->_86B4B0(0xf);
+						SetParamWord(node, 0x48, 0);
+					}
+				}
+			}
+			if (ParamWord(node, 0x48) == 1)
+			{
+				if (node)
+					node->_86B4B0(4);
+				uint32_t elem[17] = {};
+				MissionListIndexWords(ParamWord(node, 0x1c), (int)ParamWord(node, 0x38), elem);
+				elem[5] = 1;
+				MissionListAssignWords(ParamWord(node, 0x1c), (int)ParamWord(node, 0x38), elem);
+			}
+			if (node)
+				node->_86B4B0(4);
+			if (ParamWord(node, 0x48) == 1)
+			{
+				uint32_t elem[17] = {};
+				MissionListIndexWords(ParamWord(node, 0x1c), (int)ParamWord(node, 0x38), elem);
+				if (elem[2] == 2)
+				{
+					t->StoreMethodInformation(&Proc_790180, -1, &Proc_788520,
+					                          node,
+					                          (Scriptbaked*)GlobalScriptsArray[194]);
+					if (gate(3))
+						return;
+					goto tail560;
+				}
+			}
+			if (node)
+				node->_86B4B0(4);
+			{
+				uint32_t elem[17] = {};
+				MissionListIndexWords(ParamWord(node, 0x1c), (int)ParamWord(node, 0x38), elem);
+				uint32_t poll17 = 0;
+				PollEntityProp_869E80((Node*)(uintptr_t)elem[4], 0x17, poll17);
+				if (poll17 == 1 && ParamWord(node, 0x48) == 1)
+				{
+					t->StoreMethodInformation(&Proc_790180, -1, &Proc_78ED80,
+					                          node,
+					                          (Scriptbaked*)GlobalScriptsArray[194]);
+					if (gate(4))
+						return;
+				}
+			}
+			goto tail560;
+		}
+		if (state == 3)
+		{
+			if (gate(3))
+				return;
+			goto tail560;
+		}
+		if (state == 4)
+		{
+			if (gate(4))
+				return;
+			goto tail560;
+		}
+		if (state == 5 || state == 6)
+		{
+			if (gate(6))
+				return;
+			goto tail64c;
+		}
+		if (state == 8)
+		{
+			if (gate(8))
+				return;
+			sleepTail();
+			return;
+		}
+		if (state >= 9)
+		{
+			if (gate(10))
+				return;
+			sleepTail();
+			return;
+		}
+	tail560:
+		if (Node* const node264 = ParamNode(CacheScriptNode, 0x264))
+		{
+			node264->_86B4B0(0x12);
+			SetParamWord(node264, 0x50, (uint32_t)v);
+		}
+		{
+			Node* const scene = SceneNode(node);
+			uint32_t sceneWord = 0;
+			float sceneFloat = 0.0f;
+			if (scene)
+			{
+				sceneWord = *reinterpret_cast<const uint32_t*>(reinterpret_cast<const char*>(scene) + 0x5c);
+				std::memcpy(&sceneFloat, reinterpret_cast<const char*>(scene) + 0x114, sizeof(sceneFloat));
+			}
+			if (sceneWord == 2 || !(sceneFloat > 0.0f))
+				goto tail64c;
+			t->SetCurrentStackState(5);
+			t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+			return;
+		}
+	tail64c:
+		if (state != 7)
+		{
+			if (ParamWord(node, 0x74) != 0)
+			{
+				sleepTail();
+				return;
+			}
+			SendScript(ParamNode(CacheScriptNode, 0x254), -13, nullptr);
+		}
+		if (gate(7))
+			return;
+		sleepTail();
 	}
 
 	// Proc_7886A0 (method 0x285; AddLocal x1 null type): SKIPPED
