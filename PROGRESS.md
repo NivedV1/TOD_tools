@@ -53,6 +53,15 @@
 > `BlockLoadListPushClone` for the deep string clone, op9 and the
 > repo-only op11 fixup). `step8_tests` 116 PASS.
 >
+> **Update 2026-12-10 (load_ctrl State_7469C0 ported)**: method 0x406
+> now sends -51 to Cache254 params+0x3C, stores CurrentScriptNode's
+> params pointer there, and stages two blockload entries (arg node's
+> owned name via property poll 3 / Cache params+0x460, then an owned
+> empty string via poll 2 / params+0x464), gated by
+> GetBlockId(pBlock) != 0; native @0x7469C0 objdump. Tail: marker
+> 0x25, params+0xA8=1, ClearSleepingAndFrameWait, decrease count.
+> `step8_tests` 116 PASS.
+>
 > **Update 2026-12-10 (Proc_790180 ported; VM-sender gap identified)**:
 > `Proc_790180` fully ported plus `Helper_78C2F0`/`Helper_788740` —
 > the SecuROM thunk `0x501050` is modelled as a documented no-op wake

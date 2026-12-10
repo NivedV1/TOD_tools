@@ -2402,21 +2402,82 @@ public:
 			t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x7469C0 (method id 0x406, thread Proc_74BE10):
-	// SKIPPED. Census: 0x7469C0-0x746C3A ret, int3 pad to
-	// 0x746C40. Callees: send -51 (0x869E60) to Cache254
-	// params[0x3C] node (gated on Cache254 params[0x128]==0 and
-	// args word!=0), Node::GetName (0x48C3E0), ReleaseMemory
-	// (0x4778D0) x2, StringType::Clone (0x5145F0) x2, property
-	// polls 3/2 (0x869E80) with list(Global... [65]) index reads
-	// from Cache params[0x460]/[0x464], GetBlockId (0x87E630) x2,
-	// PerformOperation(9) pushes x2, _86B4B0(0x25) +
-	// params[0xA8]=1 tail. Stub runs the Decrease tail.
-	static void State_7469C0(ScriptThread* t, void*)
+	//  Purpose: paired state for method 0x406 (@0x7469C0, objdump):
+	//  when Cache params+0x254 params+0x128 is clear and the
+	//  argument node is set, sends -51 to the Cache254 params+0x3C
+	//  node, stores CurrentScriptNode's params pointer at that
+	//  node's params+0x114, then stages two s_blockload entries
+	//  on the load node's params+0xC list: the argument node's
+	//  name (property-poll 3 / Cache params+0x460 entity list,
+	//  marker 0xF8) and an empty string (poll 2 / params+0x464,
+	//  marker 0xF9); each entry's pBlock must have a nonzero
+	//  GetBlockId. Tail: marker 0x25, params+0xA8 = 1, clear
+	//  Sleeping/frame-wait, DecreaseStateMessageCount.
+	//  Native @0x746A6F/@0x746A9A takes an owned copy of the
+	//  arg node's GetName result; @0x746B41/@0x746B5F resets the
+	//  second entry's name to an owned copy of "". The port
+	//  builds both word buffers locally and uses
+	//  BlockLoadListPushClone (deep string clone + op9 + repo-only
+	//  op11 fixup) rather than mutating the native L0 local.
+	static void State_7469C0(ScriptThread* t, void* args)
 	{
-		Trace("[master_control_load_ctrl] state 0x7469C0 stub\n");
-		if (t)
+		Trace("[master_control_load_ctrl] state 0x7469C0\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const cache254 = ParamNode(CacheScriptNode, 0x254);
+		if (ParamWord(cache254, 0x128) != 0 || ArgWord(args) == 0)
+		{
+			if (t)
+				t->DecreaseStateMessageCount();
+			return;
+		}
+		SendScript(ParamNode(cache254, 0x3c), -51, nullptr);
+		if (t && t->HasSavedCallStack())
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		if (Node* const markerNode = ParamNode(cache254, 0x3c))
+		{
+			markerNode->_86B4B0(0x40);
+			SetParamWord(markerNode, 0x114, (uint32_t)(uintptr_t)(node ? node->m_Parameters : nullptr));
+		}
+		Node* const argNode = (Node*)(uintptr_t)ArgWord(args);
+		uint32_t nameWord = (uint32_t)(uintptr_t)PoolStrdup_488290(argNode ? argNode->GetName() : nullptr);
+		auto stageEntry = [&](const uint32_t propertyId, const uint32_t markerId, const uint32_t listOffset, uint32_t stringWord) {
+			uint32_t prop = 0;
+			PollEntityProp(argNode, propertyId, prop);
+			if ((int32_t)prop == -1)
+				return;
+			if (cache254)
+				cache254->_86B4B0(markerId);
+			uint32_t index = 0;
+			PollEntityProp(argNode, propertyId, index);
+			//  Native multiplies by list(entity) element size
+			//  (1 dword) to index the raw list buffer; repo op10
+			//  already takes the element index.
+			const uint32_t elem = EntityListIndexWord(ParamWord(CacheScriptNode, listOffset), (int)index);
+			if (!elem || !BlockIdOf((Node*)(uintptr_t)elem))
+				return;
+			if (node)
+				node->_86B4B0(0);
+			uint32_t src[2] = { elem, stringWord };
+			BlockLoadListPushClone(ParamWord(node, 0xc), src);
+		};
+		stageEntry(3, 0xf8, 0x460, nameWord);
+		uint32_t emptyWord = (uint32_t)(uintptr_t)PoolStrdup_488290("");
+		stageEntry(2, 0xf9, 0x464, emptyWord);
+		ReleaseStringWord_4778D0(nameWord);
+		ReleaseStringWord_4778D0(emptyWord);
+		if (node)
+		{
+			node->_86B4B0(0x25);
+			SetParamWord(node, 0xa8, 1);
+		}
+		if (t)
+		{
+			t->ClearSleepingAndFrameWait();
+			t->DecreaseStateMessageCount();
+		}
 	}
 
 	// Native 0x74C240 (method id 0x407, thread Proc_74BE10),
