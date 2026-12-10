@@ -20,7 +20,8 @@
 // is ported below (AdjustStackSize(5) park; verified by disasm: its
 // body has no _86B4B0 markers and no params-slot stores -- the
 // params-slot writes for its methods are in the paired State_*
-// bodies). Proc_72C650 (0x72C650-0x72D45D ret, jump table @0x72D460
+// bodies, plus State_72C580/helper 72B530 which fills the
+// controller slots). Proc_72C650 (0x72C650-0x72D45D ret, jump table @0x72D460
 // states 0..26, int3 pad to 0x72D4D0) is now ported below (see its
 // comment for the full decode; the three earlier blockers --
 // ControlSetup queries, script-local helper 0x72A870, struct-local
@@ -62,11 +63,30 @@ public:
 		}
 	}
 
+	//  Port-side validation: slots whose producer has not run
+	//  yet (State_72C580/helper 72B530, ported below, fills
+	//  MasterControl's controller slots when it runs) hold
+	//  member-default words, not nodes — dereferencing them
+	//  crashes (observed State_72C5A0 sending to
+	//  params[0x2C] == 2). Only live registered entities pass.
+	static bool IsRegisteredNode(Node* node)
+	{
+		if (!node)
+			return false;
+		for (int b = 0; b < 6; ++b)
+			for (Entity* e : g_AssetManager->m_NodesList[b])
+				if ((Node*)e == node)
+					return true;
+		return false;
+	}
+
 	static Node* ParamNode(Node* node, int byteOffset)
 	{
 		if (!node || !node->m_Parameters)
 			return nullptr;
-		return (Node*)(uintptr_t)node->m_Parameters[byteOffset / 4];
+
+		Node* const result = (Node*)(uintptr_t)node->m_Parameters[byteOffset / 4];
+		return IsRegisteredNode(result) ? result : nullptr;
 	}
 	static uint32_t ParamWord(Node* node, int byteOffset)
 	{
@@ -158,11 +178,14 @@ public:
 	// instead (first argument is the member 'this'; same
 	// asm-shim device as character_sentry_ai's
 	// SetUsingModifiedFaction_5A1E00).
-	static void IsControlDown_610000(Node* self, int* args)
+	//  Real member declarations (thiscall: this in ECX, cast-receiver
+	//  calls below): a static/free declaration with an asm label does
+	//  NOT set ECX (observed crash: IsControlDown with garbage this).
+	void IsControlDown_610000(int* args)
 		asm("_ZNK12ControlSetup13IsControlDownEPi");
-	static void IsControlPressed_7231F0(Node* self, int* args)
+	void IsControlPressed_7231F0(int* args)
 		asm("_ZNK12ControlSetup16IsControlPressedEPi");
-	static bool IsControlPressed_Impl_925370(Node* self, float control)
+	bool IsControlPressed_Impl_925370(float control)
 		asm("_ZNK12ControlSetup21IsControlPressed_ImplEf");
 
 	// Native 0x72A870-0x72AA76 ret (script-local helper called only
@@ -206,6 +229,11 @@ public:
 				n150->GetScriptEntityPropertyValue(0x69f, (uint8_t*)&outWord);
 				setterNode = (Node*)(uintptr_t)outWord;
 			}
+			//  Port-side validation: the property-0x69F word may be a
+			//  tagged/non-node word in this tree (observed crash in
+			//  CallPropertySetter with an odd garbage pointer).
+			if (!IsRegisteredNode(setterNode))
+				setterNode = nullptr;
 			if (setterNode)
 			{
 				const float value = ParamFloat(n2c, 0x154);
@@ -227,7 +255,7 @@ public:
 				if (n150)
 					n150->GetScriptEntityPropertyValue(0x69f, (uint8_t*)&outWord);
 				Node* const pollNode = (Node*)(uintptr_t)outWord;
-				if (pollNode)
+				if (IsRegisteredNode(pollNode))
 					pollNode->GetScriptEntityPropertyValue(0x28, (uint8_t*)&outFloat);
 			}
 			else if (n150)
@@ -713,7 +741,7 @@ public:
 		{
 			uint32_t buf[2] = { 0, ParamWord(node, 0x100) };
 			if (Node* const ctrl = ctrlNode())
-				IsControlDown_610000(ctrl, reinterpret_cast<int*>(buf));
+				((master_control*)(void*)ctrl)->IsControlDown_610000(reinterpret_cast<int*>(buf));
 			if (buf[0] != 0)
 			{
 				Entity* const sceneEnt = node ? node->GetScene() : nullptr;
@@ -763,7 +791,7 @@ public:
 		{
 			bool pressed = false;
 			if (Node* const ctrl = ctrlNode())
-				pressed = IsControlPressed_Impl_925370(ctrl,
+				pressed = ((master_control*)(void*)ctrl)->IsControlPressed_Impl_925370(
 					(float)(int32_t)ParamWord(node, 0xd4));
 			if (!pressed || t->CurrentLocalSlot(3) != 0)
 				goto block_72CCE0;
@@ -790,7 +818,7 @@ public:
 		{
 			uint32_t buf[2] = { 0, ParamWord(node, 0xd8) };
 			if (Node* const ctrl = ctrlNode())
-				IsControlPressed_7231F0(ctrl, reinterpret_cast<int*>(buf));
+				((master_control*)(void*)ctrl)->IsControlPressed_7231F0(reinterpret_cast<int*>(buf));
 			if (buf[0] == 0)
 				goto block_72CE93;
 			SendScript(ParamNode(node, 0x28), -4, nullptr);
@@ -812,10 +840,10 @@ public:
 		{
 			uint32_t buf2[2] = { 0, ParamWord(node, 0xd8) };
 			if (Node* const ctrl = ctrlNode())
-				IsControlPressed_7231F0(ctrl, reinterpret_cast<int*>(buf2));
+				((master_control*)(void*)ctrl)->IsControlPressed_7231F0(reinterpret_cast<int*>(buf2));
 			uint32_t buf[2] = { 0, ParamWord(node, 0xf0) };
 			if (Node* const ctrl = ctrlNode())
-				IsControlDown_610000(ctrl, reinterpret_cast<int*>(buf));
+				((master_control*)(void*)ctrl)->IsControlDown_610000(reinterpret_cast<int*>(buf));
 			const int cond = (buf[0] != 0 || ParamWord(CacheScriptNode, 0xa8) == 2) ? 1 : 0;
 			if (buf2[0] != 0 && cond != 0 && ParamWord(node, 0x12c) != 0)
 			{
@@ -840,7 +868,7 @@ public:
 		{
 			uint32_t buf2[2] = { 0, ParamWord(node, 0xf8) };
 			if (Node* const ctrl = ctrlNode())
-				IsControlPressed_7231F0(ctrl, reinterpret_cast<int*>(buf2));
+				((master_control*)(void*)ctrl)->IsControlPressed_7231F0(reinterpret_cast<int*>(buf2));
 			if (buf2[0] != 0 && ParamWord(CacheScriptNode, 0x848) == 0 &&
 			    t->CurrentLocalSlot(3) == 0 && ParamWord(node, 0x120) == 0)
 			{
@@ -857,7 +885,7 @@ public:
 		{
 			bool pressed = false;
 			if (Node* const ctrl = ctrlNode())
-				pressed = IsControlPressed_Impl_925370(ctrl,
+				pressed = ((master_control*)(void*)ctrl)->IsControlPressed_Impl_925370(
 					(float)(int32_t)ParamWord(node, 0x104));
 			if (pressed)
 			{
@@ -1021,18 +1049,243 @@ public:
 		t->DecreaseStateMessageCount();
 	}
 
+	// Native 0x72B2D0 (script-local helper called only from
+	// Helper_72B530 below, with (thread, 0); the 0 argument is
+	// never read): entry is jmp *0x12AFAA0 (.securom), but the
+	// plaintext continuation @72B2E0 (resumed at every pushed
+	// return address 72B317/72B34C/72B386/72B3BC/72B3F6/72B430/
+	// 72B46A/72B4A3/72B4D8, each `mov eax,[thread+0x3C]; add
+	// $8,esp; test eax,eax; jne exit`) is a clean 9-slot loop
+	// over the CurrentScriptNode params words 0x0C..0x2C: set
+	// CurrentScriptNode = CommonScriptNode ([0xA3B590]), call
+	// the @62E110/@44F946 VM body @62E115 (VmCall44F946 in
+	// init_cache.h: unless Common params[0x88] != 0, the target
+	// node *targetSlot gets SetFlags(flags & 0xFFE) via the
+	// 0x500BE0 vtable+0x10 thunk), then bail out -- leaving
+	// CurrentScriptNode = CommonScriptNode -- if [thread+0x3C]
+	// (saved callstack) is set; no gate after the last slot.
+	// Targets are read raw like native ([edi+off]) but passed
+	// through ParamNode here, so unfilled/default slots (null
+	// in native, where VmCall bails on *targetSlot == 0) are
+	// skipped instead of dereferenced.
+	static void Helper_72B2D0(ScriptThread* t)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		for (int off = 0x0c; off <= 0x2c; off += 4)
+		{
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			if (CommonScriptNode && ParamWord(CommonScriptNode, 0x88) == 0)
+			{
+				if (Node* const target = ParamNode(node, off))
+					target->SetFlags((int)(target->m_Flags.m_Flags & 0xFFE));
+			}
+			if (off != 0x2c && t && t->HasSavedCallStack())
+				return;
+		}
+	}
+
+	// Native 0x72B530-0x72BB68 ret, int3 pad to 0x72BB70
+	// (script-local helper called only from State_72C580 with
+	// (thread, &out); edi = CurrentScriptNode ([0xA3B75C]) kept
+	// in a register throughout, esi = its params, ebx = thread).
+	// Callees (all repo methods): 88C570 GetScene, 88EB60
+	// FindNode_Impl, 86B4B0 markers, 485310
+	// tBuiltin->GetConfigTruth, vtable+0x44 PerformOperation(3)
+	// on GlobalScriptsArray[18] list(number) / [216]
+	// list(integer), 72B2D0 above, 86A2B0 TriggerScript.
+	// Census (base, name -> slot, marker on edi unless noted;
+	// every store is followed by a [thread+0x3C] saved-stack
+	// gate bailing to the epilogue -- out untouched -- except
+	// where noted): scene MasterCtrlAux -> 0x24 (m4);
+	// aux GameTimeCtrl -> 0x14 (m0); aux InputCtrl -> 0x2C (m6);
+	// edi RealTimeInputCtrl -> 0x30 (m7); edi RewindCtrl ->
+	// 0x34 (m8); edi SelectPowerupCtrl -> 0x38 (m9); edi
+	// AmbientSoundCtrl -> 0x3C (m0xA); aux TimeCtrl -> 0x44
+	// (m0xC); aux ResourceCtrl -> 0x40 (m0xB); aux CheatCtrl ->
+	// 0x28 (m5); aux particle_dam_ctrl -> 0x18 (m1); aux
+	// LODCtrl -> 0x48 (m0xD); config IsCutsceneMaker == 1 ->
+	// edi CutsceneLoadCtrl else edi LoadCtrl -> 0x4C (m0xE both
+	// branches); aux DelayedMsgCtrl -> 0x50 (m0xF); aux
+	// OnMovableObjectCtrl -> 0x54 (m0x10); aux DecalCtrl ->
+	// 0x58 (m0x11); aux PulseCtrl -> 0x20 (m3); aux
+	// TriggerCtrl -> 0x1C (m2); edi SaveCtrl -> 0x5C (m0x12);
+	// aux ObjectFadeCtrl -> 0x60 (m0x13); edi RumbleCtrl ->
+	// 0x64 (m0x14). Then, with NO gate: InputCtrl node (params
+	// [0x2C]) _86B4B0(0x4D), its params float[0x154] = 1.0f
+	// ([0x9B33EC]). Then scene MemoryDict -> 0x74 (m0x18, gate);
+	// aux Probe_Update_Ctrl -> 0x70 (m0x17, gate). Then, with
+	// NO gates: edi _86B4B0(0x1B), PerformOperation(3) clear on
+	// the params[0x80] word via Global[18]; edi _86B4B0(0x1C),
+	// PerformOperation(3) clear on params[0x84] via Global[216];
+	// edi _86B4B0(0x1D), params float[0x88] = 0.0f. Then:
+	// InputCtrl node _86B4B0(0x4C), its params[0x150] = raw
+	// CommonScriptNode params[0x84] word; CurrentScriptNode =
+	// edi; Helper_72B2D0(thread, 0); gate. Then edi
+	// ControllerMessage -> 0x68 (m0x15, gate); edi
+	// Controller_Text -> 0x6C (m0x16, gate); params[0x68] node
+	// TriggerScript(0x48, 0xD3, {CacheScriptNode params[0x2E0]
+	// word}); gate. Tail (no gate): GetConfigTruth(
+	// "CheatModeEnabled"), edi _86B4B0(0x46), params[0x12C] =
+	// the truth word, *out = 1. Found words are stored raw
+	// (FindNode_Impl yields a live node or 0); later reads go
+	// through ParamNode. Null bases are port-side guards
+	// (native dereferences unchecked).
+	static void Helper_72B530(ScriptThread* t, uint32_t* out)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!t || !node || !node->m_Parameters)
+			return;
+		auto saved = [&]() -> bool { return t->HasSavedCallStack(); };
+		auto sceneNode = [&]() -> Node* {
+			Entity* const sceneEnt = node->GetScene();
+			return sceneEnt ? static_cast<Node*>(sceneEnt) : nullptr;
+		};
+		auto auxNode = [&]() -> Node* {
+			return (Node*)(uintptr_t)ParamWord(node, 0x24);
+		};
+		auto findOn = [&](Node* base, const char* name) -> uint32_t {
+			if (!base)
+				return 0;
+			int fa[2] = { 0, (int)(uintptr_t)name };
+			base->FindNode_Impl(fa);
+			return (uint32_t)fa[0];
+		};
+		auto storeSlot = [&](Node* base, const char* name, const uint32_t marker,
+		                     const int slotOff) -> bool {
+			const uint32_t found = findOn(base, name);
+			node->_86B4B0(marker);
+			SetParamWord(node, slotOff, found);
+			return saved();
+		};
+
+		if (storeSlot(sceneNode(), "MasterCtrlAux", 0x04, 0x24))
+			return;
+		if (storeSlot(auxNode(), "GameTimeCtrl", 0x00, 0x14))
+			return;
+		if (storeSlot(auxNode(), "InputCtrl", 0x06, 0x2c))
+			return;
+		if (storeSlot(node, "RealTimeInputCtrl", 0x07, 0x30))
+			return;
+		if (storeSlot(node, "RewindCtrl", 0x08, 0x34))
+			return;
+		if (storeSlot(node, "SelectPowerupCtrl", 0x09, 0x38))
+			return;
+		if (storeSlot(node, "AmbientSoundCtrl", 0x0a, 0x3c))
+			return;
+		if (storeSlot(auxNode(), "TimeCtrl", 0x0c, 0x44))
+			return;
+		if (storeSlot(auxNode(), "ResourceCtrl", 0x0b, 0x40))
+			return;
+		if (storeSlot(auxNode(), "CheatCtrl", 0x05, 0x28))
+			return;
+		if (storeSlot(auxNode(), "particle_dam_ctrl", 0x01, 0x18))
+			return;
+		if (storeSlot(auxNode(), "LODCtrl", 0x0d, 0x48))
+			return;
+		{
+			uint32_t ga[2] = { 0, (uint32_t)(uintptr_t)"IsCutsceneMaker" };
+			if (tBuiltin)
+				tBuiltin->GetConfigTruth(reinterpret_cast<int*>(ga));
+			const uint32_t found = findOn(node, ga[0] == 1 ? "CutsceneLoadCtrl" : "LoadCtrl");
+			node->_86B4B0(0x0e);
+			SetParamWord(node, 0x4c, found);
+			if (saved())
+				return;
+		}
+		if (storeSlot(auxNode(), "DelayedMsgCtrl", 0x0f, 0x50))
+			return;
+		if (storeSlot(auxNode(), "OnMovableObjectCtrl", 0x10, 0x54))
+			return;
+		if (storeSlot(auxNode(), "DecalCtrl", 0x11, 0x58))
+			return;
+		if (storeSlot(auxNode(), "PulseCtrl", 0x03, 0x20))
+			return;
+		if (storeSlot(auxNode(), "TriggerCtrl", 0x02, 0x1c))
+			return;
+		if (storeSlot(node, "SaveCtrl", 0x12, 0x5c))
+			return;
+		if (storeSlot(auxNode(), "ObjectFadeCtrl", 0x13, 0x60))
+			return;
+		if (storeSlot(node, "RumbleCtrl", 0x14, 0x64))
+			return;
+		if (Node* const input = ParamNode(node, 0x2c))
+		{
+			input->_86B4B0(0x4d);
+			const float one = 1.0f;
+			SetParamWord(input, 0x154, *reinterpret_cast<const uint32_t*>(&one));
+		}
+		if (storeSlot(sceneNode(), "MemoryDict", 0x18, 0x74))
+			return;
+		if (storeSlot(auxNode(), "Probe_Update_Ctrl", 0x17, 0x70))
+			return;
+		{
+			uint32_t word = ParamWord(node, 0x80);
+			DataType* const listType = (DataType*)GlobalScriptsArray[18];
+			node->_86B4B0(0x1b);
+			if (listType && word)
+			{
+				int* pp[1] = { (int*)&word };
+				listType->PerformOperation(3, pp);
+			}
+		}
+		{
+			uint32_t word = ParamWord(node, 0x84);
+			DataType* const listType = (DataType*)GlobalScriptsArray[216];
+			node->_86B4B0(0x1c);
+			if (listType && word)
+			{
+				int* pp[1] = { (int*)&word };
+				listType->PerformOperation(3, pp);
+			}
+		}
+		node->_86B4B0(0x1d);
+		SetParamWord(node, 0x88, 0);
+		if (Node* const input = ParamNode(node, 0x2c))
+		{
+			input->_86B4B0(0x4c);
+			SetParamWord(input, 0x150, ParamWord(CommonScriptNode, 0x84));
+		}
+		ScriptThread::CurrentScriptNode = node;
+		Helper_72B2D0(t);
+		if (saved())
+			return;
+		if (storeSlot(node, "ControllerMessage", 0x15, 0x68))
+			return;
+		if (storeSlot(node, "Controller_Text", 0x16, 0x6c))
+			return;
+		{
+			uint32_t buf[1] = { ParamWord(CacheScriptNode, 0x2e0) };
+			if (Node* const target = ParamNode(node, 0x68))
+				target->TriggerScript(0x48, 0xd3, (const uint8_t*)buf);
+			if (saved())
+				return;
+		}
+		{
+			uint32_t ga[2] = { 0, (uint32_t)(uintptr_t)"CheatModeEnabled" };
+			if (tBuiltin)
+				tBuiltin->GetConfigTruth(reinterpret_cast<int*>(ga));
+			node->_86B4B0(0x46);
+			SetParamWord(node, 0x12c, ga[0]);
+			if (out)
+				*out = 1;
+		}
+	}
+
 	// Native 0x72C580 (method id 0x13A, thread Proc_72BCE0),
-	// 0x72C580-0x72C596 (tail jmp), int3 pad to 0x72C5A0: SKIPPED.
-	// Wrapper only: calls helper 0x72B530 (thread, &local-out)
-	// then tails to DecreaseStateMessageCount; the helper is
-	// 0x72B530-0x72BB69 (~0x639, 26x FindNode_Impl 0x88EB60,
-	// GetScene 0x88C570, 86A2B0) -- not small/clean. Stub runs the
-	// native DecreaseStateMessageCount tail.
+	// 0x72C580-0x72C596 (tail jmp), int3 pad to 0x72C5A0:
+	// Helper_72B530(thread, &local-out) (the native lea points
+	// at the caller's thread-argument slot, overwritten with 1
+	// on the helper's success path and never read back -- the
+	// thread is kept in esi), then the
+	// DecreaseStateMessageCount (0x48CD50) tail jmp.
 	static void State_72C580(ScriptThread* t, void*)
 	{
-		Trace("[master_control] state 0x72C580 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control] state 0x72C580\n");
+		uint32_t outWord = 0;
+		Helper_72B530(t, &outWord);
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x72BEC0 (method id 0x13C, thread Proc_72BCE0),
