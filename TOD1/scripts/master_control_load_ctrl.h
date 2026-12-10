@@ -1991,19 +1991,741 @@ public:
 		finish();
 	}
 
-	// Native 0x748840 (local-only proc; AddLocal x6: tINTEGER,
-	// s_blockload, tEntity, tINTEGER x3): SKIPPED (largest proc,
-	// ~0x20B0 bytes). Callees: 30 gates, sends x4, property
-	// get x18/set x9, TriggerScript x11, TriggerGlobalScript x7,
-	// TextBox SetTextSlotIndex (0x60FA50) x24 / SetTextColor
-	// (0x8FCFE0) x10 / SetTextScale (0x8FD200) x8 / (0x8FD270) x4,
-	// Node::SetPos (0x88D6C0) x12, Helper_62E110 x4. Stub pops
-	// its own frame.
+	// Native 0x748840-0x74A859 ret, int3 pad to 0x74A85C, jump table
+	// @0x74A85C states 0..0x24 (37 entries, dwords read from the file;
+	// 3/4, 7/8, 9/10 and 11/12 share targets). AddLocal x6: tINTEGER,
+	// s_blockload, tEntity, tINTEGER x3 -- six one-word locals L0..L5
+	// (the s_blockload slot holds the StructType::ReturnNew buffer
+	// pointer, as in Proc_746410; the pop tail releases it and does
+	// StackSize -= 6).
+	//
+	// Purpose: the master load-screen driver, run as a resumable script
+	// thread. It is a state dispatcher: early states show the loading
+	// screen (scene TriggerScript 0x45/0x4A then 0x46/0x4B), park on frame
+	// waits, then walk the blockload list in params[0xC] to pick the block
+	// being loaded; the middle states lay out the load-screen text boxes
+	// (params[0x60..0x74]) from an entity selected out of the
+	// Cache[0x450] / params[0x34] / params[0x38] entity lists, driving
+	// positions, colours, scales and text-slot indices, and the tail
+	// states trigger the per-entity 0x46/0x47/0x11E scripts before
+	// releasing the frame. Every state ends in one of the shared tails:
+	// the normal gate continuation, the 0x74A6B6 shared body, or the
+	// 0x74A836 pop tail (BlockLoadDelete(L1), StackSize -= 6,
+	// PopFromCallstack).
+	//
+	// Notes:
+	//  - edi is the local base and esi node->m_Parameters; native
+	//    reloads edi after every call, which CurrentLocalSlot() makes
+	//    implicit here.
+	//  - L0 indexes the params[0x34] entity list (a block id-3
+	//    property 0xB43 result); L2 is the pBlock of a cloned
+	//    params[0xC] blockload element; L3 is the params[0xC] loop
+	//    index; L4 is the random params[0x40] index; L5 is written but
+	//    never read (kept for fidelity).
+	//  - The 0xF4 journals go to CacheScriptNode, the others to the
+	//    frame node.
+	//  - @0x749AEE dereferences params[0x30] to get L2. It is not
+	//    established what object params[0x30] points at (an
+	//    s_blockload struct, a slot, or a list whose first word is the
+	//    element base); the literal first-word load is kept, and
+	//    BlockIdOf()/the property gates make a non-node value a safe
+	//    no-op in the port.
 	static void Proc_748840(ScriptThread* t)
 	{
-		Trace("[master_control_load_ctrl] thread 0x748840 stub\n");
-		if (t)
+		Trace("[master_control_load_ctrl] thread 0x748840\n");
+		if (!t)
+			return;
+		Node* const node = t->CurrentCallStackNode();
+		const int state = t->CurrentStackState();
+
+		auto popTail = [&]() {
+			BlockLoadDelete(t->CurrentLocalSlot(1));
+			for (int i = 0; i < 6; ++i)
+				t->DecrementStackSize();
 			t->PopFromCallstack();
+		};
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!t->HasSavedCallStack())
+				return true;
+			const int result = t->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
+			{
+				popTail();
+				return false;
+			}
+			return result != 1;
+		};
+		auto marker = [&](const uint32_t id) {
+			if (node)
+				node->_86B4B0(id);
+		};
+		auto cacheMarker = [&](const uint32_t id) {
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(id);
+		};
+		auto sceneTrigger = [&](const uint16_t id, const uint16_t idA, uint32_t* buf) {
+			if (Node* const scene = SceneNode(node))
+				scene->TriggerScript(id, idA, (const uint8_t*)buf);
+		};
+		auto fbits = [](const uint32_t word) {
+			float f;
+			std::memcpy(&f, &word, sizeof(f));
+			return f;
+		};
+		auto entAt = [&](const int listOffset, const int index) -> Node* {
+			return (Node*)(uintptr_t)EntityListIndexWord(ParamWord(node, listOffset), index);
+		};
+		auto list450Entity = [&]() -> Node* {
+			return (Node*)(uintptr_t)EntityListIndexWord(ParamWord(CacheScriptNode, 0x450), t->CurrentLocalSlot(0));
+		};
+		auto hasPropertyId = [&](Node* const target, const uint32_t propertyId, uint32_t& out) {
+			out = 0;
+			int args[2] = { 0, (int)propertyId };
+			if (target && target->m_ScriptEntity)
+				target->HasPropertyId(args);
+			out = (uint32_t)args[0];
+		};
+		auto pollVec = [&](Node* const target, const uint32_t propertyId, uint32_t out[4]) {
+			out[0] = out[1] = out[2] = out[3] = 0;
+			if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
+				target->m_ScriptEntity->Script->GetEntityPropertyValue(target, propertyId, (int*)out);
+		};
+		auto frameWait = [&]() {
+			t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+		};
+		auto tb = [&](const int paramOffset) -> TextBox* {
+			return static_cast<TextBox*>(ParamNode(node, paramOffset));
+		};
+		auto setProp = [&](const int paramOffset, const uint32_t propertyId, const float value) {
+			if (Node* const target = ParamNode(node, paramOffset))
+				target->CallPropertySetter((unsigned short)propertyId, &value);
+		};
+		auto setPos = [&](const int paramOffset, const float x, const float y, const float z, const float w) {
+			if (Node* const target = ParamNode(node, paramOffset))
+				target->SetPos(Vector4f(x, y, z, w));
+		};
+		auto setColor = [&](const int paramOffset, const float r, const float g, const float b, const float a) {
+			if (TextBox* const target = tb(paramOffset))
+				target->SetTextColor(ColorRGB(r, g, b, a));
+		};
+		auto setScale = [&](const int paramOffset, const float x, const float y, const float z, const float w) {
+			float args[4] = { x, y, z, w };
+			if (TextBox* const target = tb(paramOffset))
+				target->SetTextScale(args);
+		};
+		auto setSlot = [&](const int paramOffset, const int index) {
+			if (TextBox* const target = tb(paramOffset))
+				target->SetTextSlotIndex(index);
+		};
+		auto setSpacing = [&](const int paramOffset, const float spacing) {
+			if (TextBox* const target = tb(paramOffset))
+				target->SetHorizontalSpacing(spacing);
+		};
+		auto resetTextSlots = [&]() {
+			setSlot(0x60, 0);
+			setSlot(0x64, 0);
+			setSlot(0x68, 0);
+			setSlot(0x6c, 0);
+			setSlot(0x70, 0x50);
+			setSlot(0x74, 0x50);
+			int slot = (int)ParamWord(node, 0x5c);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110(t, &slot);
+		};
+		auto applyTextSlots = [&]() {
+			uint32_t value = 0;
+			cacheMarker(0xf4);
+			PollEntityProp(list450Entity(), 0x1e, value);
+			setSlot(0x60, (int)value);
+			cacheMarker(0xf4);
+			PollEntityProp(list450Entity(), 0x1e, value);
+			setSlot(0x64, (int)value);
+			cacheMarker(0xf4);
+			PollEntityProp(list450Entity(), 0x1f, value);
+			setSlot(0x68, (int)value);
+			cacheMarker(0xf4);
+			PollEntityProp(list450Entity(), 0x20, value);
+			setSlot(0x6c, (int)value);
+			setSlot(0x70, 0x50);
+			setSlot(0x74, 0x50);
+			int slot = (int)ParamWord(node, 0x5c);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110(t, &slot);
+		};
+		auto layoutDynamic = [&](const float scaleX) {
+			uint32_t value[4];
+			cacheMarker(0xf4);
+			pollVec(list450Entity(), 0x22, value);
+			setProp(0x60, 0x10e, fbits(value[0]));
+			cacheMarker(0xf4);
+			pollVec(list450Entity(), 0x21, value);
+			setPos(0x60, fbits(value[0]), fbits(value[1]), fbits(value[2]), 0.0f);
+			cacheMarker(0xf4);
+			pollVec(list450Entity(), 0x22, value);
+			setProp(0x64, 0x10e, fbits(value[0]));
+			cacheMarker(0xf4);
+			pollVec(list450Entity(), 0x24, value);
+			setPos(0x64, fbits(value[0]), fbits(value[1]), fbits(value[2]), 0.0f);
+			cacheMarker(0xf4);
+			pollVec(list450Entity(), 0x23, value);
+			setColor(0x60, fbits(value[0]), fbits(value[1]), fbits(value[2]), 0.0f);
+			setSpacing(0x60, -0.5f);
+			setSpacing(0x64, -0.5f);
+			setScale(0x60, scaleX, 0.6f, 1.0f, 0.0f);
+			setScale(0x64, scaleX, 0.6f, 1.0f, 0.0f);
+		};
+		auto layoutStatic = [&](const bool withScale) {
+			setProp(0x60, 0x10e, 0.0f);
+			setPos(0x60, 58.0f, 93.0f, 0.0f, 0.0f);
+			setColor(0x60, 1.0f, 1.0f, 1.0f, 0.0f);
+			setProp(0x64, 0x10e, 0.0f);
+			setPos(0x64, 60.0f, 95.0f, 0.0f, 0.0f);
+			setColor(0x64, 0.0f, 0.0f, 0.0f, 0.0f);
+			setColor(0x60, 1.0f, 1.0f, 1.0f, 0.0f);
+			setColor(0x64, 0.0f, 0.0f, 0.0f, 0.0f);
+			if (withScale)
+			{
+				setScale(0x60, 0.7f, 0.5f, 1.0f, 0.0f);
+				setScale(0x64, 0.7f, 0.5f, 1.0f, 0.0f);
+				setScale(0x68, 0.5f, 0.4f, 1.0f, 0.0f);
+				setScale(0x6c, 0.7f, 0.7f, 1.0f, 0.0f);
+			}
+			setPos(0x68, 64.0f, 445.0f, 0.0f, 0.0f);
+			setPos(0x6c, 120.0f, 483.0f, 0.0f, 0.0f);
+		};
+
+		if (state < 0 || state > 0x24)
+		{
+			popTail();
+			return;
+		}
+		switch (state)
+		{
+		case 0: goto S748873;
+		case 1: goto S7488D5;
+		case 2: goto S748926;
+		case 3: case 4: goto S74897F;
+		case 5: goto S7489B7;
+		case 6: goto S748A84;
+		case 7: case 8: goto S748AC6;
+		case 9: case 10: goto S748AF4;
+		case 11: case 12: goto S748B4C;
+		case 13: goto S748BA5;
+		case 14: goto S748BF7;
+		case 15: goto S748C41;
+		case 16: goto S748C91;
+		case 17: goto S748CEC;
+		case 18: goto S749767;
+		case 19: goto S7497D1;
+		case 20: goto S74983B;
+		case 21: goto S74989A;
+		case 22: goto S749998;
+		case 23: goto S749A04;
+		case 24: goto S749A70;
+		case 25: goto S749AD0;
+		case 26: goto S74A310;
+		case 27: goto S74A37B;
+		case 28: goto S74A3E6;
+		case 29: goto S74A444;
+		case 30: goto S74A55E;
+		case 31: goto S74A5C9;
+		case 32: goto S74A634;
+		case 33: goto S74A694;
+		case 34: goto S74A7AA;
+		case 35: goto S74A7E7;
+		case 36: goto S74A81C;
+		}
+
+	S748873:
+	{
+		t->AdjustStackSize(6);
+		BlockLoadNew(t->CurrentLocalSlot(1));
+		marker(0x12);
+		SetParamWord(node, 0x54, 1);
+		uint32_t buf[1] = { 1 };
+		sceneTrigger(0x45, 0x4a, buf);
+	}
+	S7488D5:
+	if (!gate(1))
+		return;
+	{
+		uint32_t buf[1] = { 1 };
+		sceneTrigger(0x46, 0x4b, buf);
+	}
+	S748926:
+	if (!gate(2))
+		return;
+	t->SetCurrentStackState(3);
+	frameWait();
+	return;
+	S74897F:
+	if (!gate(4))
+		return;
+	if (ParamWord(CacheScriptNode, 0x314) == 0)
+		goto S748B6E;
+	S7489B7:
+	if (!gate(5))
+		return;
+	{
+		bool disabled = false;
+		if (Node* const common = ParamNode(CacheScriptNode, 0x314))
+			common->IsDisabled(&disabled);
+		if (disabled)
+			goto S748B6E;
+		const float one = 1.0f;
+		if (Node* const common = ParamNode(CacheScriptNode, 0x314))
+			common->CallPropertySetter(0x28, &one);
+	}
+	{
+		const float f = 0.6f;
+		uint32_t buf[2] = { (uint32_t)(uintptr_t)ParamNode(CacheScriptNode, 0x314), 0 };
+		std::memcpy(&buf[1], &f, sizeof(f));
+		SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x60), -4, buf);
+	}
+	S748A84:
+	if (!gate(6))
+		return;
+	t->SetCurrentStackState(7);
+	t->SetSleepTime(0.3f, true);
+	return;
+	S748AC6:
+	if (!gate(8))
+		return;
+	t->SetCurrentStackState(9);
+	goto S748B20;
+	S748AF4:
+	if (!gate(10))
+		return;
+	t->SetCurrentStackState(0xb);
+	S748B20:
+	frameWait();
+	return;
+	S748B4C:
+	if (!gate(12))
+		return;
+	S748B6E:
+	t->CurrentLocalSlot(0) = -1;
+	if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x20))
+		target->TriggerGlobalScript(0x1ee, nullptr);
+	S748BA5:
+	if (!gate(13))
+		return;
+	if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x24))
+		target->TriggerGlobalScript(0x1ee, nullptr);
+	S748BF7:
+	if (!gate(14))
+		return;
+	SendScript(ParamNode(CacheScriptNode, 0x264), -5, nullptr);
+	S748C41:
+	if (!gate(15))
+		return;
+	SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x64), -3, nullptr);
+	S748C91:
+	if (!gate(16))
+		return;
+	{
+		uint32_t one = 1;
+		SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x3c), -0x2f, &one);
+	}
+	S748CEC:
+	if (!gate(17))
+		return;
+	marker(0);
+	if (BlockListCount(ParamWord(node, 0xc)) <= 0)
+		goto S749AE2;
+	t->CurrentLocalSlot(3) = -1;
+	BlockLoadDelete(t->CurrentLocalSlot(1));
+	BlockLoadNew(t->CurrentLocalSlot(1));
+	marker(0);
+	for (;;)
+	{
+		++t->CurrentLocalSlot(3);
+		if (t->CurrentLocalSlot(3) >= BlockListCount(ParamWord(node, 0xc)))
+			break;
+		BlockLoadDelete(t->CurrentLocalSlot(1));
+		{
+			uint32_t elem[4] = { 0, 0, 0, 0 };
+			BlockListIndexWords(ParamWord(node, 0xc), t->CurrentLocalSlot(3), elem);
+			t->CurrentLocalSlot(1) = (int)(uintptr_t)BlockLoadCloneWords(elem);
+		}
+		t->CurrentLocalSlot(2) = (int)*(uint32_t*)(uintptr_t)t->CurrentLocalSlot(1);
+		if (t->CurrentLocalSlot(2) != 0)
+		{
+			uint32_t has = 0;
+			hasPropertyId((Node*)(uintptr_t)t->CurrentLocalSlot(2), ParamWord(CacheScriptNode, 0x140), has);
+			if (has != 0)
+			{
+				const int blockId = BlockIdOf((Node*)(uintptr_t)t->CurrentLocalSlot(2));
+				if (blockId == 2)
+				{
+					uint32_t hasSpecific = 0;
+					int args[2] = { 0, (int)(uintptr_t)"Specific_Id" };
+					if (Node* const target = (Node*)(uintptr_t)t->CurrentLocalSlot(2))
+					{
+						if (target->m_ScriptEntity)
+							target->HasProperty(args);
+					}
+					hasSpecific = (uint32_t)args[0];
+					if (hasSpecific != 0)
+					{
+						uint32_t value = 0;
+						if (Node* const target = (Node*)(uintptr_t)t->CurrentLocalSlot(2))
+							target->GetScriptEntityPropertyValue(0xa9f, (uint8_t*)&value);
+						marker(0x13);
+						SetParamWord(node, 0x58, value);
+					}
+				}
+				else if (blockId == 3)
+				{
+					uint32_t hasBlock = 0;
+					hasPropertyId((Node*)(uintptr_t)t->CurrentLocalSlot(2), ParamWord(CacheScriptNode, 0x15c), hasBlock);
+					if (hasBlock != 0)
+					{
+						uint32_t value = 0;
+						if (Node* const target = (Node*)(uintptr_t)t->CurrentLocalSlot(2))
+							target->GetScriptEntityPropertyValue(0xb43, (uint8_t*)&value);
+						t->CurrentLocalSlot(0) = (int)value;
+					}
+				}
+			}
+		}
+		marker(0);
+	}
+	S748EF1:
+	if (t->CurrentLocalSlot(0) == -1)
+		goto S7498AC;
+	marker(0xa);
+	if (!entAt(0x34, t->CurrentLocalSlot(0)))
+		goto S74A6B6;
+	marker(0xa);
+	marker(0xe);
+	SetParamWord(node, 0x44, (uint32_t)(uintptr_t)entAt(0x34, t->CurrentLocalSlot(0)));
+	if (t->CurrentLocalSlot(0) > (int)ParamWord(CommonScriptNode, 0x2c0))
+		goto S749250;
+	S748F65:
+	layoutDynamic(1.0f);
+	goto S7495E6;
+	S749250:
+	layoutStatic(true);
+	S7495E6:
+	applyTextSlots();
+	S749767:
+	if (!gate(0x12))
+		return;
+	marker(0xa);
+	{
+		Node* const ent = entAt(0x34, t->CurrentLocalSlot(0));
+		uint32_t buf[1] = { ParamWord(node, 0x5c) };
+		if (ent)
+			ent->TriggerScript(0x46, 0x120, (const uint8_t*)buf);
+	}
+	S7497D1:
+	if (!gate(0x13))
+		return;
+	marker(0xa);
+	{
+		Node* const ent = entAt(0x34, t->CurrentLocalSlot(0));
+		uint32_t buf[1] = { ParamWord(node, 0x78) };
+		if (ent)
+			ent->TriggerScript(0x47, 0x121, (const uint8_t*)buf);
+	}
+	S74983B:
+	if (!gate(0x14))
+		return;
+	marker(0xa);
+	{
+		Node* const ent = entAt(0x34, t->CurrentLocalSlot(0));
+		if (ent)
+			ent->TriggerGlobalScript(0x11e, nullptr);
+	}
+	S74989A:
+	if (!t->HasSavedCallStack())
+		goto S74A6B6;
+	{
+		const int result = t->PopFromStackAndSetCurrent(0x15);
+		if (result == -1)
+		{
+			popTail();
+			return;
+		}
+		if (result == 1)
+			return;
+	}
+	goto S74A6B6;
+
+	S7498AC:
+	if ((int)ParamWord(node, 0x58) == -1)
+		goto S74A6B6;
+	marker(0xb);
+	if (!entAt(0x38, (int)ParamWord(node, 0x58)))
+		goto S74A6B6;
+	marker(0xb);
+	marker(0xe);
+	SetParamWord(node, 0x44, (uint32_t)(uintptr_t)entAt(0x38, (int)ParamWord(node, 0x58)));
+	resetTextSlots();
+	S749998:
+	if (!gate(0x16))
+		return;
+	marker(0xb);
+	{
+		Node* const ent = entAt(0x38, (int)ParamWord(node, 0x58));
+		uint32_t buf[1] = { ParamWord(node, 0x5c) };
+		if (ent)
+			ent->TriggerScript(0x46, 0x120, (const uint8_t*)buf);
+	}
+	S749A04:
+	if (!gate(0x17))
+		return;
+	marker(0xb);
+	{
+		Node* const ent = entAt(0x38, (int)ParamWord(node, 0x58));
+		uint32_t buf[1] = { ParamWord(node, 0x78) };
+		if (ent)
+			ent->TriggerScript(0x47, 0x121, (const uint8_t*)buf);
+	}
+	S749A70:
+	if (!gate(0x18))
+		return;
+	marker(0xb);
+	{
+		Node* const ent = entAt(0x38, (int)ParamWord(node, 0x58));
+		if (ent)
+			ent->TriggerGlobalScript(0x11e, nullptr);
+	}
+	S749AD0:
+	if (!t->HasSavedCallStack())
+		goto S74A6B6;
+	{
+		const int result = t->PopFromStackAndSetCurrent(0x19);
+		if (result == -1)
+		{
+			popTail();
+			return;
+		}
+		if (result == 1)
+			return;
+	}
+	goto S74A6B6;
+
+	S749AE2:
+	{
+		marker(9);
+		const uint32_t word = ParamWord(node, 0x30);
+		const uint32_t l2 = word ? *(uint32_t*)(uintptr_t)word : 0;
+		t->CurrentLocalSlot(2) = (int)l2;
+		if (l2 != 0)
+		{
+			Node* const target = (Node*)(uintptr_t)l2;
+			const int blockId = BlockIdOf(target);
+			if (blockId == 2)
+			{
+				uint32_t has = 0;
+				hasPropertyId(target, ParamWord(CacheScriptNode, 0x12c), has);
+				if (has != 0)
+				{
+					uint32_t value = 0;
+					target->GetScriptEntityPropertyValue(0xa9f, (uint8_t*)&value);
+					marker(0x13);
+					SetParamWord(node, 0x58, value);
+				}
+			}
+			else if (blockId == 3)
+			{
+				uint32_t has = 0;
+				hasPropertyId(target, ParamWord(CacheScriptNode, 0x15c), has);
+				if (has != 0)
+				{
+					uint32_t value = 0;
+					target->GetScriptEntityPropertyValue(0xb43, (uint8_t*)&value);
+					t->CurrentLocalSlot(0) = (int)value;
+				}
+			}
+		}
+	}
+	S749BC9:
+	if (t->CurrentLocalSlot(0) == -1)
+		goto S74A472;
+	marker(0xa);
+	if (!entAt(0x34, t->CurrentLocalSlot(0)))
+		goto S74A6B6;
+	marker(0xa);
+	marker(0xe);
+	SetParamWord(node, 0x44, (uint32_t)(uintptr_t)entAt(0x34, t->CurrentLocalSlot(0)));
+	if (t->CurrentLocalSlot(0) > (int)ParamWord(CommonScriptNode, 0x2c0))
+		goto S749F39;
+	S749C3E:
+	layoutDynamic(1.6f);
+	goto S74A18F;
+	S749F39:
+	layoutStatic(false);
+	S74A18F:
+	applyTextSlots();
+	S74A310:
+	if (!gate(0x1a))
+		return;
+	marker(0xa);
+	{
+		Node* const ent = entAt(0x34, t->CurrentLocalSlot(0));
+		uint32_t buf[1] = { ParamWord(node, 0x5c) };
+		if (ent)
+			ent->TriggerScript(0x46, 0x120, (const uint8_t*)buf);
+	}
+	S74A37B:
+	if (!gate(0x1b))
+		return;
+	marker(0xa);
+	{
+		Node* const ent = entAt(0x34, t->CurrentLocalSlot(0));
+		uint32_t buf[1] = { ParamWord(node, 0x78) };
+		if (ent)
+			ent->TriggerScript(0x47, 0x121, (const uint8_t*)buf);
+	}
+	S74A3E6:
+	if (!gate(0x1c))
+		return;
+	marker(0xa);
+	{
+		Node* const ent = entAt(0x34, t->CurrentLocalSlot(0));
+		if (ent)
+			ent->TriggerGlobalScript(0x11e, nullptr);
+	}
+	S74A444:
+	if (!t->HasSavedCallStack())
+		goto S74A6B6;
+	{
+		const int result = t->PopFromStackAndSetCurrent(0x1d);
+		if (result == -1)
+		{
+			popTail();
+			return;
+		}
+		if (result == 1)
+			return;
+	}
+	goto S74A6B6;
+
+	S74A472:
+	if ((int)ParamWord(node, 0x58) == -1)
+		goto S74A6B6;
+	marker(0xb);
+	if (!entAt(0x38, (int)ParamWord(node, 0x58)))
+		goto S74A6B6;
+	marker(0xb);
+	marker(0xe);
+	SetParamWord(node, 0x44, (uint32_t)(uintptr_t)entAt(0x38, (int)ParamWord(node, 0x58)));
+	resetTextSlots();
+	S74A55E:
+	if (!gate(0x1e))
+		return;
+	marker(0xb);
+	{
+		Node* const ent = entAt(0x38, (int)ParamWord(node, 0x58));
+		uint32_t buf[1] = { ParamWord(node, 0x5c) };
+		if (ent)
+			ent->TriggerScript(0x46, 0x120, (const uint8_t*)buf);
+	}
+	S74A5C9:
+	if (!gate(0x1f))
+		return;
+	marker(0xb);
+	{
+		Node* const ent = entAt(0x38, (int)ParamWord(node, 0x58));
+		uint32_t buf[1] = { ParamWord(node, 0x78) };
+		if (ent)
+			ent->TriggerScript(0x47, 0x121, (const uint8_t*)buf);
+	}
+	S74A634:
+	if (!gate(0x20))
+		return;
+	marker(0xb);
+	{
+		Node* const ent = entAt(0x38, (int)ParamWord(node, 0x58));
+		if (ent)
+			ent->TriggerGlobalScript(0x11e, nullptr);
+	}
+	S74A694:
+	if (!t->HasSavedCallStack())
+		goto S74A6B6;
+	{
+		const int result = t->PopFromStackAndSetCurrent(0x21);
+		if (result == -1)
+		{
+			popTail();
+			return;
+		}
+		if (result == 1)
+			return;
+	}
+
+	S74A6B6:
+	if (ParamWord(node, 0x44) != 0)
+		goto S74A801;
+	marker(0xd);
+	if (EntityListCount(ParamWord(node, 0x40)) <= 0)
+		goto S74A801;
+	marker(0xd);
+	{
+		int randArgs[2] = { 0, EntityListCount(ParamWord(node, 0x40)) };
+		if (tBuiltin)
+			tBuiltin->Rand_integer(randArgs);
+		t->CurrentLocalSlot(4) = randArgs[0];
+	}
+	marker(0xd);
+	marker(0xe);
+	{
+		Node* const ent = entAt(0x40, t->CurrentLocalSlot(4));
+		SetParamWord(node, 0x44, (uint32_t)(uintptr_t)ent);
+		if (ent)
+			t->CurrentLocalSlot(5) = 0;
+		else
+		{
+			marker(0xa);
+			t->CurrentLocalSlot(4) = 0;
+			marker(0xe);
+			SetParamWord(node, 0x44, (uint32_t)(uintptr_t)entAt(0x34, 0));
+		}
+	}
+	if (ParamWord(node, 0x44) == 0)
+		goto S74A801;
+	{
+		Node* const ent = ParamNode(node, 0x44);
+		uint32_t buf[1] = { ParamWord(node, 0x5c) };
+		if (ent)
+			ent->TriggerScript(0x46, 0x120, (const uint8_t*)buf);
+	}
+	S74A7AA:
+	if (!gate(0x22))
+		return;
+	{
+		Node* const ent = ParamNode(node, 0x44);
+		if (ent)
+			ent->TriggerGlobalScript(0x11e, nullptr);
+	}
+	S74A7E7:
+	if (!gate(0x23))
+		return;
+	S74A801:
+	if (ParamWord(node, 0x84) == 0)
+	{
+		popTail();
+		return;
+	}
+	{
+		ScriptThread::CurrentScriptNode = node;
+		Helper_745BB0(t);
+	}
+	S74A81C:
+	if (!t->HasSavedCallStack())
+	{
+		popTail();
+		return;
+	}
+	{
+		const int result = t->PopFromStackAndSetCurrent(0x24);
+		if (result == 1)
+			return;
+	}
+	popTail();
 	}
 
 	// Native 0x74A8F0 (local-only proc, pushed by Proc_74BE10 /
