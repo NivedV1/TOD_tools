@@ -10,6 +10,10 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <new>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -53,6 +57,337 @@ namespace
 
         return end;
     }
+
+    //  Compiled model record layout (restools/AssetBlockReader.h
+    //  CompiledModelAsset; the sibling port's ModelAsset::ApplyAssetData
+    //  @0x857960 walk, PORT_NOTES section 48). All list/string links are
+    //  self-relative int32 fields: target = field address + value.
+    //  Header: +0x20 texture-reference list (ptr, count +0x24; entries are
+    //  8-byte TextureReference {TextureAsset* slot, Name}), +0x30 pivot list
+    //  (ptr, count +0x34; pivots are 0x7C bytes), +0x40 phys-attachments
+    //  pointer, +0x44 bounding radius (vec4), +0x5C phys lists total (u8).
+    //  Pivot: +0x00 position (vec3), +0x0C orientation (vec4), +0x1C name,
+    //  +0x20 field_20, +0x24 skinned list (ptr, count +0x28; entries 0x3C),
+    //  +0x34 surface properties, +0x44 field_44 pointer, +0x48 faces to
+    //  split, +0x58 parent index, then scalars to +0x78.
+    //  Skinned mesh: +0x00 MeshBuffer ptr, +0x04 Mesh ptr, +0x08 texture
+    //  references list (ptr, count +0x0C), +0x18 texture sets list
+    //  (ptr, count +0x1C), +0x28 env-map coefficients (ptr, count +0x2C),
+    //  +0x38 flags.
+    //  The Linux engine object's std::vector members are 12 bytes while the
+    //  file lists carry ptr+count+2 spare words (16 bytes), so engine and
+    //  record offsets diverge after the first list (measured with the
+    //  step8 build flags: m_PivotsList at engine +0x2C vs file +0x30).
+    //  The parse therefore snapshots every header field it needs and builds
+    //  the side tables in heap locals first, then placement-constructs the
+    //  engine vectors over the header words. Nothing in the record beyond
+    //  the header is written; the block bytes that follow stay intact for
+    //  the AssetManager record walk (whose extent is computed before the
+    //  commit, in ApplyAssetData).
+    struct BlockWindow
+    {
+        const uint8_t* base;
+        size_t         size;
+
+        bool Contains(const void* pointer, size_t bytes) const
+        {
+            if (!pointer || !base)
+                return false;
+            const uintptr_t p = reinterpret_cast<uintptr_t>(pointer);
+            const uintptr_t begin = reinterpret_cast<uintptr_t>(base);
+            return p >= begin && p - begin <= size && bytes <= size - (p - begin);
+        }
+    };
+
+    const uint8_t* ResolveSelfRelative(const uint8_t* field, const BlockWindow& window)
+    {
+        int32_t relative = 0;
+        if (!window.Contains(field, sizeof(relative)))
+            return nullptr;
+        std::memcpy(&relative, field, sizeof(relative));
+        if (relative <= 0 || static_cast<size_t>(relative) > window.size)
+            return nullptr;
+        const uint8_t* target = field + relative;
+        return window.Contains(target, 1) ? target : nullptr;
+    }
+
+    uint32_t ReadU32(const uint8_t* field)
+    {
+        uint32_t value = 0;
+        std::memcpy(&value, field, sizeof(value));
+        return value;
+    }
+
+    int32_t ReadI32(const uint8_t* field)
+    {
+        int32_t value = 0;
+        std::memcpy(&value, field, sizeof(value));
+        return value;
+    }
+
+    //  Bounded in-window string read; empty when the pointer does not
+    //  resolve or no terminator fits inside the record window.
+    std::string ReadRecordString(const uint8_t* str, const BlockWindow& window)
+    {
+        if (!window.Contains(str, 1))
+            return {};
+        const size_t remaining = window.size - static_cast<size_t>(str - window.base);
+        const size_t length = strnlen(reinterpret_cast<const char*>(str), remaining);
+        if (length >= remaining)
+            return {};
+        return std::string(reinterpret_cast<const char*>(str), length);
+    }
+
+    char* CopyRecordString(const uint8_t* str, const BlockWindow& window)
+    {
+        const std::string value = ReadRecordString(str, window);
+        char* copy = new char[value.size() + 1];
+        std::memcpy(copy, value.c_str(), value.size() + 1);
+        return copy;
+    }
+
+    bool IsInvisibleTextureName(const std::string& name)
+    {
+        //  LoadTexture's own rule (ModelAsset.cpp below): an invisible
+        //  texture resolves to index -1 and is never added.
+        return name.find("nvisible") != std::string::npos ||
+               name.find("NVISIBLE") != std::string::npos;
+    }
+
+    TextureAsset* ResolveTextureAsset(const std::string& name)
+    {
+        if (name.empty() || IsInvisibleTextureName(name) || !g_AssetManager)
+            return nullptr;
+        AssetLoader loader(name.c_str());
+        TextureAsset* texture = static_cast<TextureAsset*>(loader.m_AssetPtr);
+        if (texture)
+            g_AssetManager->IncreaseResourceReferenceCount(texture);
+        return texture;
+    }
+
+    std::vector<int> ReadIntList(const uint8_t* listField, const uint32_t count, const BlockWindow& window)
+    {
+        std::vector<int> result;
+        const uint8_t* list = ResolveSelfRelative(listField, window);
+        if (!list || !count || count > window.size / sizeof(uint32_t) ||
+            !window.Contains(list, static_cast<size_t>(count) * sizeof(uint32_t)))
+            return result;
+        result.reserve(count);
+        for (uint32_t i = 0; i < count; ++i)
+            result.push_back(static_cast<int>(ReadI32(list + static_cast<size_t>(i) * sizeof(int32_t))));
+        return result;
+    }
+
+    std::vector<float> ReadFloatList(const uint8_t* listField, const uint32_t count, const BlockWindow& window)
+    {
+        std::vector<float> result;
+        const uint8_t* list = ResolveSelfRelative(listField, window);
+        if (!list || !count || count > window.size / sizeof(float) ||
+            !window.Contains(list, static_cast<size_t>(count) * sizeof(float)))
+            return result;
+        result.resize(count);
+        std::memcpy(result.data(), list, static_cast<size_t>(count) * sizeof(float));
+        return result;
+    }
+
+    //  Fills the ModelAsset side tables from the compiled record. Returns
+    //  false (record untouched) when the header/pivot array do not validate
+    //  against the record window; individual bad sub-lists degrade to
+    //  empty/-1 entries instead of aborting the whole model.
+    bool ParseModelRecord(ModelAsset* asset, const size_t extent)
+    {
+        const BlockWindow window{ reinterpret_cast<const uint8_t*>(asset), extent };
+        const uint8_t* const base = window.base;
+
+        //  Snapshot the header before anything overwrites it. The pivot
+        //  array must validate up front: it is what distinguishes a real
+        //  compiled record from a ctor-created placeholder asset, whose
+        //  heap object holds live vectors where the header words sit.
+        if (!window.Contains(base + 0x30, 8))
+            return false;
+        const uint32_t pivotCount = ReadU32(base + 0x34);
+        if (!pivotCount || pivotCount > 4096 || pivotCount > window.size / 0x7C)
+            return false;
+        const uint8_t* const pivots = ResolveSelfRelative(base + 0x30, window);
+        if (!pivots || !window.Contains(pivots, static_cast<size_t>(pivotCount) * 0x7C))
+            return false;
+
+        const uint32_t texRefCount = window.Contains(base + 0x24, 4) ? ReadU32(base + 0x24) : 0;
+        Vector4f boundingRadius{};
+        if (window.Contains(base + 0x44, sizeof(boundingRadius)))
+            std::memcpy(&boundingRadius, base + 0x44, sizeof(boundingRadius));
+        const uint8_t physListsTotal = window.Contains(base + 0x5C, 1) ? base[0x5C] : 47;
+
+        //  Top-level texture references, in record order. Order matters:
+        //  per-skinned texture-set indices address this table, so an
+        //  unresolved (or invisible) entry still occupies its slot.
+        std::vector<ModelAsset::TextureSet> textures;
+        std::vector<std::string> textureNames;
+        if (texRefCount && texRefCount <= 4096 && texRefCount <= window.size / 8)
+        {
+            const uint8_t* const texRefs = ResolveSelfRelative(base + 0x20, window);
+            if (texRefs && window.Contains(texRefs, static_cast<size_t>(texRefCount) * 8))
+            {
+                textures.reserve(texRefCount);
+                textureNames.reserve(texRefCount);
+                for (uint32_t t = 0; t < texRefCount; ++t)
+                {
+                    const uint8_t* const entry = texRefs + static_cast<size_t>(t) * 8;
+                    std::string name = ReadRecordString(ResolveSelfRelative(entry + 4, window), window);
+                    textures.push_back({ ResolveTextureAsset(name), 0 });
+                    textureNames.push_back(std::move(name));
+                }
+            }
+        }
+
+        std::vector<ModelAsset::Mesh> parsedPivots;
+        parsedPivots.reserve(pivotCount);
+        for (uint32_t p = 0; p < pivotCount; ++p)
+        {
+            const uint8_t* const pivot = pivots + static_cast<size_t>(p) * 0x7C;
+            ModelAsset::Mesh mesh;
+            std::memcpy(&mesh.m_Position, pivot, sizeof(mesh.m_Position));
+            std::memcpy(&mesh.m_Orientation, pivot + 0x0C, sizeof(mesh.m_Orientation));
+            mesh.m_Name = CopyRecordString(ResolveSelfRelative(pivot + 0x1C, window), window);
+            mesh.field_20 = CopyRecordString(ResolveSelfRelative(pivot + 0x20, window), window);
+            mesh.m_SurfaceProperties = ReadIntList(pivot + 0x34,
+                                                   window.Contains(pivot + 0x38, 4) ? ReadU32(pivot + 0x38) : 0,
+                                                   window);
+            mesh.m_FacesToSplit = ReadIntList(pivot + 0x48,
+                                              window.Contains(pivot + 0x4C, 4) ? ReadU32(pivot + 0x4C) : 0,
+                                              window);
+            //  field_44 (engine vector<int>*): the record carries a bare
+            //  int32* at +0x44 with no adjacent count, so its length and
+            //  semantics cannot be recovered from the layout documents.
+            //  Left null (the ctor default); no port consumer reads it.
+            mesh.field_44 = nullptr;
+
+            const int32_t parentIndex = ReadI32(pivot + 0x58);
+            mesh.m_ParentIndex = (parentIndex >= 0 && static_cast<uint32_t>(parentIndex) < pivotCount)
+                                     ? parentIndex
+                                     : -1;
+            mesh.field_5C = ReadI32(pivot + 0x5C);
+            mesh.field_60 = ReadI32(pivot + 0x60);
+            std::memcpy(&mesh.field_64, pivot + 0x64, sizeof(mesh.field_64));
+            std::memcpy(&mesh.field_68, pivot + 0x68, sizeof(mesh.field_68));
+            std::memcpy(&mesh.field_6C, pivot + 0x6C, sizeof(mesh.field_6C));
+            mesh.field_70 = ReadI32(pivot + 0x70);
+            mesh.field_74 = ReadI32(pivot + 0x74);
+            mesh.field_78 = ReadI32(pivot + 0x78);
+
+            const uint32_t skinnedCount = window.Contains(pivot + 0x28, 4) ? ReadU32(pivot + 0x28) : 0;
+            if (skinnedCount && skinnedCount <= 4096 && skinnedCount <= window.size / 0x3C)
+            {
+                const uint8_t* const skinnedList = ResolveSelfRelative(pivot + 0x24, window);
+                if (skinnedList && window.Contains(skinnedList, static_cast<size_t>(skinnedCount) * 0x3C))
+                {
+                    for (uint32_t s = 0; s < skinnedCount; ++s)
+                    {
+                        const uint8_t* const skinned = skinnedList + static_cast<size_t>(s) * 0x3C;
+                        SkinnedMeshBuffer* skinnedMesh = new SkinnedMeshBuffer();
+                        //  Geometry sub-records (MeshBuffer at +0x00 with its
+                        //  VertexBuffer/IndexBuffer, BaseMesh at +0x04) are
+                        //  deferred: this tree has no off-record
+                        //  MeshBuffer(VertexBuffer*, IndexBuffer*) ctor
+                        //  (the sibling port added one) and building a
+                        //  ::Mesh from BaseMesh faces needs the Flags ->
+                        //  HasDiffuse/TexCoordsLevel mapping, which the
+                        //  layout documents do not establish. Null (not the
+                        //  ctor's (Mesh*)1 sentinel) so CalculateBounds and
+                        //  render-side null checks skip geometry instead
+                        //  of dereferencing address 1. Known gap: Cloth's
+                        //  MeshBuffer_Dx9 path still dereferences m_Mesh.
+                        skinnedMesh->m_Mesh = nullptr;
+                        skinnedMesh->m_MeshBuffer = nullptr;
+
+                        //  Texture references (+0x08): TextureReference
+                        //  entries whose Name resolves against the
+                        //  top-level table (appended when absent).
+                        //  Consumers only take this vector's size
+                        //  (Model::GetNumberOfTextureSets), so every
+                        //  entry pushes, with -1 for invisible/unreadable.
+                        const uint32_t refCount = window.Contains(skinned + 0x0C, 4) ? ReadU32(skinned + 0x0C) : 0;
+                        if (refCount && refCount <= 4096 && refCount <= window.size / 8)
+                        {
+                            const uint8_t* const refs = ResolveSelfRelative(skinned + 0x08, window);
+                            if (refs && window.Contains(refs, static_cast<size_t>(refCount) * 8))
+                            {
+                                for (uint32_t r = 0; r < refCount; ++r)
+                                {
+                                    const uint8_t* const entry = refs + static_cast<size_t>(r) * 8;
+                                    const std::string name = ReadRecordString(ResolveSelfRelative(entry + 4, window), window);
+                                    int index = -1;
+                                    if (!name.empty() && !IsInvisibleTextureName(name))
+                                    {
+                                        const auto it = std::find(textureNames.begin(), textureNames.end(), name);
+                                        if (it != textureNames.end())
+                                            index = static_cast<int>(it - textureNames.begin());
+                                        else if (textures.size() < 4096)
+                                        {
+                                            textures.push_back({ ResolveTextureAsset(name), 0 });
+                                            textureNames.push_back(name);
+                                            index = static_cast<int>(textures.size() - 1);
+                                        }
+                                    }
+                                    skinnedMesh->m_TextureReferences.push_back({ index });
+                                }
+                            }
+                        }
+
+                        //  Texture sets (+0x18): uint32 indices into
+                        //  m_TextureResources. Out-of-range values become
+                        //  -1, which GetPivotMeshTexture already treats
+                        //  as "no texture".
+                        const uint32_t setCount = window.Contains(skinned + 0x1C, 4) ? ReadU32(skinned + 0x1C) : 0;
+                        if (setCount && setCount <= 4096 && setCount <= window.size / sizeof(uint32_t))
+                        {
+                            const uint8_t* const sets = ResolveSelfRelative(skinned + 0x18, window);
+                            if (sets && window.Contains(sets, static_cast<size_t>(setCount) * sizeof(uint32_t)))
+                            {
+                                for (uint32_t t = 0; t < setCount; ++t)
+                                {
+                                    const int32_t raw = ReadI32(sets + static_cast<size_t>(t) * sizeof(int32_t));
+                                    const bool valid = raw >= 0 && static_cast<size_t>(raw) < textures.size();
+                                    skinnedMesh->m_TextureSets.push_back(valid ? raw : -1);
+                                }
+                            }
+                        }
+
+                        skinnedMesh->m_EnvMapCoefficients = ReadFloatList(skinned + 0x28,
+                            window.Contains(skinned + 0x2C, 4) ? ReadU32(skinned + 0x2C) : 0, window);
+                        //  Skinned Flags at +0x38 stay at the ctor defaults:
+                        //  the file word's bit semantics are undocumented
+                        //  and no port consumer reads them.
+
+                        mesh.m_SkinnedMeshesList.push_back(skinnedMesh);
+                    }
+                }
+            }
+
+            parsedPivots.push_back(std::move(mesh));
+        }
+
+        //  Commit: placement-construct the engine vectors over the header
+        //  words (their previous contents were raw record bytes, never
+        //  live objects, so no destructor runs on them). The phys
+        //  attachment vector is a fresh heap object (the file's +0x40
+        //  uint32* has no adjacent count; its contents are deferred) so
+        //  Character::Instantiate's AddPhysAttachmentRef path operates on
+        //  a real vector. field_54/field_58 return to their ctor values:
+        //  the file words are record-relative quad-tree tail pointers,
+        //  which this port never fixes up (see _856E60). Side tables are
+        //  leaked at teardown for record-cast assets (Asset::Destroy
+        //  skips derived dtors for assets whose ctor never ran), matching
+        //  the existing CtorCreatedAssets policy in BaseAsset.cpp.
+        new (&asset->m_TextureResources) std::vector<ModelAsset::TextureSet>(std::move(textures));
+        new (&asset->m_PivotsList) std::vector<ModelAsset::Mesh>(std::move(parsedPivots));
+        asset->m_PhysAttachmentsList = new std::vector<ModelAsset::PhysAttachmentRef>();
+        asset->m_BoundingRadius = boundingRadius;
+        asset->field_54 = nullptr;
+        asset->field_58 = (int*)1;
+        asset->m_PhysAttachmentsListsTotal = physListsTotal;
+        return true;
+    }
 }
 #endif
 
@@ -64,7 +399,7 @@ int ModelAsset::PivotIndexByName(const char* const pivotname) const
         return -1;
 
     for (unsigned int i = 0; i < m_PivotsList.size(); ++i)
-        if (_stricmp(m_PivotsList[i].m_Name, pivotname) == NULL)
+        if (m_PivotsList[i].m_Name && _stricmp(m_PivotsList[i].m_Name, pivotname) == NULL)
             return i;
 
     return -1;
@@ -195,20 +530,36 @@ void ModelAsset::AddPhysAttachmentRef(const int listIndex, const int physAttachm
 
 Texture* ModelAsset::GetPivotMeshTexture(const unsigned int pivotIndex, const unsigned int skinnedMeshIndex, const unsigned int textureSetIndex) const
 {
-    const SkinnedMeshBuffer* skMesh = m_PivotsList[pivotIndex].m_SkinnedMeshesList[skinnedMeshIndex];
+    //  Bounds/null guards: record-parsed texture slots can hold a null
+    //  TextureAsset* when the named texture record had not been
+    //  instantiated yet at parse time (AssetLoader then returns null);
+    //  previously this dereferenced it unchecked.
+    if (pivotIndex >= m_PivotsList.size())
+        return nullptr;
+    const auto& skinnedMeshes = m_PivotsList[pivotIndex].m_SkinnedMeshesList;
+    if (skinnedMeshIndex >= skinnedMeshes.size() || !skinnedMeshes[skinnedMeshIndex])
+        return nullptr;
+    const SkinnedMeshBuffer* skMesh = skinnedMeshes[skinnedMeshIndex];
 
     if (!skMesh->m_TextureSets.size() || textureSetIndex >= skMesh->m_TextureSets.size())
         return nullptr;
 
-    if (skMesh->m_TextureSets[textureSetIndex] < 0)
+    const int textureIndex = skMesh->m_TextureSets[textureSetIndex];
+    if (textureIndex < 0 || static_cast<size_t>(textureIndex) >= m_TextureResources.size())
         return nullptr;
 
-    return m_TextureResources[skMesh->m_TextureSets[textureSetIndex]].m_TextureResource->m_Texture_1;
+    const TextureAsset* textureResource = m_TextureResources[textureIndex].m_TextureResource;
+    return textureResource ? textureResource->m_Texture_1 : nullptr;
 }
 
 const float ModelAsset::GetPivotMeshEnvMapCoefficient(const unsigned int pivotIndex, const unsigned int skinnedMeshIndex, const unsigned int textureSetIndex) const
 {
-    const SkinnedMeshBuffer* skMesh = m_PivotsList[pivotIndex].m_SkinnedMeshesList[skinnedMeshIndex];
+    if (pivotIndex >= m_PivotsList.size())
+        return 0.5f;
+    const auto& skinnedMeshes = m_PivotsList[pivotIndex].m_SkinnedMeshesList;
+    if (skinnedMeshIndex >= skinnedMeshes.size() || !skinnedMeshes[skinnedMeshIndex])
+        return 0.5f;
+    const SkinnedMeshBuffer* skMesh = skinnedMeshes[skinnedMeshIndex];
     if (textureSetIndex >= skMesh->m_EnvMapCoefficients.size())
         return 0.5f;
     else
@@ -281,6 +632,15 @@ AssetInstance* ModelAsset::GetInstancePtr() const
 void ModelAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)
 {
 #ifdef PLATFORM_LINUX
+    //  Asset::Instantiate calls this with the THREE info first and
+    //  AssetManager::LoadResourceBlock then calls it once more with a
+    //  ZERO info to size the record; the later FOUR call from
+    //  InstantiateAssetsAndClearAssetsList is a no-op here. Parsing is
+    //  therefore gated to the ZERO call (as the extent computation
+    //  already was): the extent must be read from the pristine record
+    //  header before the parse placement-constructs the engine vectors
+    //  over it, and the ZERO call is the single parse point for
+    //  block-loaded models in this flow.
     if (assetInfoPtr && assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::ZERO)
     {
         const size_t extent = ModelRecordEnd(this);
@@ -290,6 +650,8 @@ void ModelAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)
         const size_t alignedExtent = (extent + alignment - 1) & ~(alignment - 1);
         assetInfoPtr->InstanceDataSize = std::max(assetInfoPtr->InstanceDataSize,
                                                   static_cast<int>(alignedExtent));
+
+        ParseModelRecord(this, extent);
     }
 #else
     (void)assetInfoPtr;
