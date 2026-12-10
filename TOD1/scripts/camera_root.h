@@ -63,27 +63,38 @@ public:
 	{
 		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
 		uint32_t* parameters = node->m_Parameters;
-		auto slots = [&]() -> float*
+		//  Per-slot contents (port stack is per-slot int[1] buffers,
+		//  not the native flat array): flat slotBase[i] indexing would
+		//  write past the 4-byte allocation into the next chunk header.
+		auto slotPtr = [&](const int i) -> float*
 		{
-			return (float*)thread->GetStackSlotContents(
-				(unsigned int)thread->GetCurrentStackElement()->m_LocalOffset);
+			int* const c = thread->GetStackSlotContents(
+				(unsigned int)thread->GetCurrentStackElement()->m_LocalOffset + (unsigned int)i);
+			return c ? (float*)c : nullptr;
 		};
 		const float duration = *(float*)&parameters[0x20 / sizeof(uint32_t)];
 
 		if (thread->GetCurrentStackElement()->m_Current == 0)
 		{
 			thread->AdjustStackSize(4);
-			float* s = slots();
-			s[0] = ((Camera*)node)->m_Fov;
+			float* const s0 = slotPtr(0);
+			float* const s1 = slotPtr(1);
+			float* const s2 = slotPtr(2);
+			if (s0)
+				*s0 = ((Camera*)node)->m_Fov;
 			if (duration <= 0.0f)
 			{
-				s[1] = 0.0f;
-				s[2] = 0.0f;
+				if (s1)
+					*s1 = 0.0f;
+				if (s2)
+					*s2 = 0.0f;
 			}
 			else
 			{
-				s[1] = 1.0f / duration;
-				s[2] = 0.0f;
+				if (s1)
+					*s1 = 1.0f / duration;
+				if (s2)
+					*s2 = 0.0f;
 			}
 		}
 		else
@@ -102,14 +113,16 @@ public:
 		}
 
 		{
-			float* s = slots();
+			float* const s1 = slotPtr(1);
+			float* const s2 = slotPtr(2);
+			float* const s3 = slotPtr(3);
 			const float target = *(float*)&parameters[0x1C / sizeof(uint32_t)];
-			if (s[2] <= duration && duration != s[2])
+			if (s1 && s2 && s3 && *s2 <= duration && duration != *s2)
 			{
-				s[3] = s[1] * s[2];
+				*s3 = *s1 * *s2;
 				node->StoreProperty(0xB, &((Camera*)node)->m_Fov, tNUMBER);
-				((Camera*)node)->m_Fov = s[3];
-				s[2] = Scene::RealTimePassed + s[2];
+				((Camera*)node)->m_Fov = *s3;
+				*s2 = Scene::RealTimePassed + *s2;
 				thread->GetCurrentStackElement()->m_Current = 1;
 				thread->SetFrameWait(thread->IsSceneTimeSynced()
 					? Scene::TotalFrames + 1
