@@ -65,7 +65,17 @@
 // Proc_5E5B70/Proc_5CAA40/Proc_5CCC60/Proc_5CFF40/Proc_5DDA80/
 // Proc_5C9FE0/Proc_5D1E00/Proc_5DC360/Proc_5D0890/Proc_5D1170/
 // Proc_5D5E00/Proc_5DCBD0 (saved-callstack gates, sends/triggers,
-// sleep/frame-wait tails),
+// sleep/frame-wait tails), and the remaining large Proc dispatchers
+// Proc_5CB960 (Common-params[0x84]/parent worldpos distance states,
+// ConvertToWorldSpace tail), Proc_5CD150 (list[65] element/HasProperty
+// cascade, sleep tails), Proc_5DF660 (slot0 list(entity) built by
+// PerformOperation(9) pushes, Cache-list switch, Delete-on-pop tail),
+// Proc_5DE530 (PushToCallStack(CA840/CDE40/CD150/DCBD0/D1170) tails,
+// Helper_5C98C6/Helper_5C9950), Proc_5E1CE0 (4659A0/465AA0 theta
+// ConvertToWorldSpace, Cache-list switch, PerformOperation(9) push
+// loop), Proc_5CDE40 (GetLod gate, ConvertFromWorldSpace wrapper,
+// timer slots), and Proc_5E0430 (poll-0xE shortcut, theta convert,
+// Cache-list switch, PerformOperation(9) loop, distance tail),
 // State_5E7D50 (method 0x609: parent-params gate, slot3 list loop
 // over parent params[0x28] params[0x58] (list [65]), property
 // 0x2AB/0x372 polls, Cache params[0x25C] list [290] index check,
@@ -1145,13 +1155,436 @@ class character_sentry_ai : public Scriptbaked
         t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
     }
 
-    // Native 0x5CB960 (registered handler, AddLocal x10): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5CB960 (registered handler, AddLocal x10): jump table
+    // 0x5CCACC, states 0..15: [0]=0x5CB993 init, [1]=0x5CB9D0 gate1,
+    // [2]=0x5CBBA2 gate2, [3]=0x5CBCA8 gate3, [4]=0x5CBE66 gate4,
+    // [5]=[6]=0x5CBC46 gate6, [7]=0x5CC0E0 gate7 (xorps xmm2 entry),
+    // [8]=0x5CC2EC gate8 (je slot10=1 tail else push 8 jmp shared gate
+    // 0x5CC8F0), [9]=0x5CC4C7 gate9 (xorps xmm0 entry), [10]=0x5CC81C
+    // gate10, [11]=0x5CC8E7 gate11 (je slot10=1 tail else shared gate),
+    // [12]=0x5CC971 gate12 (xor esi,esi entry), [13]=0x5CCA35 gate13,
+    // [14]=[15]=0x5CBF33 gate15; state >15 -> pop.
+    // Slots (AdjustStackSize(0xE) in state 0): 0 flag, 1 timer float,
+    // 2 float (25.0f), 3 float (9.0f), 4..6 vec, 7 distSq, 8 prevDistSq,
+    // 9 flag, 10 flag, 11..13 vec.
+    // state 0: AdjustStackSize(0xE) (0x48E6A0); CurrentScriptNode =
+    //   frame node; node _86B4B0(0x62); params[0x1D4] = 0x1F;
+    //   fall through to gate1 (idx 1).
+    // gate1, then slot1 = 0.0f, slot2 = 25.0f ([0x9BDF00]), slot3 =
+    //   9.0f ([0x9BF0C8]), slot9 = slot10 = 0, slot0 = 1; slots 4..6 =
+    //   worldpos(CommonScriptNode params[0x84] node) (0x88CA80) -
+    //   worldpos(parent) (0x88CA80) (first call minus second).
+    // gate2 (idx 2; state 2 enters at gate2): slot7 = slot8 =
+    //   ((slot6*slot6 + slot5*slot5) + slot4*slot4) (SSE order).
+    // Slot9 check (states 5/6 enter at gate6 (idx 6) first): slot9 != 0
+    //   -> main block below; else CacheScriptNode params[0x27C] node
+    //   send -6 (0x869E60) with buf = {parent, Common params[0x84]};
+    //   gate3 (idx 3; state 3 enters at gate3). That node's
+    //   params[0x34] == 0 -> sleep tail state 5, SetSleepTime(0.2f,
+    //   false) (0x48F2E0, bits 0x3E4CCCCD). Else slots 4..6 recomputed
+    //   as above; gate4 (idx 4; state 4 enters at gate4): slot7 =
+    //   ((slot4*slot4 + slot6*slot6) + slot5*slot5); slot7 > 16.0f
+    //   ([0x9BF7E8]; comiss/jbe incl. unordered to sleep) -> slot9 = 1;
+    //   sleep tail state 5. States 14/15 enter gate15 (idx 15) -> main.
+    // Main block (0x5CBF55): slot0 == 0 -> timer: slot1 +=
+    //   Scene::TimePassed ([0xA3DCC4]); slot1 >= 0.5f ([0x9B37C8];
+    //   comiss/jb incl. unordered otherwise) -> slot0 = 1, slot10 = 0;
+    //   frame-wait tail state 14. Else slots 4..6 recomputed; jmp gate7.
+    // gate7 (idx 7; state 7 enters at gate7): slot8 = slot7; slot7 =
+    //   ((slot4*slot4 + slot6*slot6) + slot5*slot5). !(slot7 > slot2)
+    //   (comiss/jbe incl. unordered) -> slot3 block: !(slot3 > slot7)
+    //   -> slot10 block below, else params[0x230] journal block
+    //   (_86B4B0(0x19), params[0xA4] = 0, _86B4B0(0x1A), params[0xA8] = 0),
+    //   slots 4..6 recomputed, gate9 norm block (see below).
+    //   Else !(slot7 <= slot2 * 4.0f ([0x9B355C])) and slot8 > slot7
+    //   (comiss/jbe incl. unordered) -> params[0x230] block:
+    //   _86B4B0(0x19)/params[0xA4] = 0, _86B4B0(0x1A)/params[0xA8] =
+    //   Common params[0x84] node, _86B4B0(0x1C)/params[0xB8] = 0,
+    //   _86B4B0(0x1D)/params[0xBC] = 0. Otherwise (slot7 <= slot2*4 or
+    //   !(slot8 > slot7)): same journals with params[0xA8] = 0,
+    //   params[0xB8] = 1, params[0xBC] = Common params[0x84].
+    //   Slot10 tail: slot10 != 0 -> frame-wait tail state 14; else
+    //   params[0x230] send -4; gate8 (idx 8; state 8 enters at gate8);
+    //   slot10 = 1; frame-wait tail.
+    // Slot10 block (0x5CC915): slot10 == 0 -> convert block below.
+    //   Else slot10 = 0; params[0x230] _86B4B0(0x1C)/params[0xB8] = 0,
+    //   _86B4B0(0x1D)/params[0xBC] = 0, send -5; gate12 (idx 12; state
+    //   12 enters at gate12 with esi = 0); params[0x230] _86B4B0(0x1A)/
+    //   params[0xA8] = 0, _86B4B0(0x19)/params[0xA4] = 1; convert block.
+    // Gate9 norm block (states 9/10 paths): gate9 (idx 9), then vec =
+    //   slots 4..6, sq = ((v0*v0 + v2*v2) + v1*v1); sq != 0.0f
+    //   (ucomiss/lahf/test 0x44/jnp: equal only skips) -> vec = vec *
+    //   (1.0f [0x9B33EC] / sqrt(sq)) in the x87; slots 4..6 = vec.
+    //   slots 11..13 = worldpos(Common params[0x84]) - vec * 4.0f
+    //   ([0x9B355C]). gate10 (idx 10); params[0x230] _86B4B0(0x1D)/
+    //   params[0xBC] = 0, _86B4B0(0x1E)/params[0xC0..0xC8] = slots 11..13,
+    //   _86B4B0(0x1C)/params[0xB8] = 1; slot10 != 0 -> frame tail, else
+    //   params[0x230] send -4; gate11 (idx 11; state 11 enters at
+    //   gate11); slot10 = 1; frame tail.
+    // Convert block (0x5CC9D2; state 13 enters at gate13 after it):
+    //   out = Common params[0x84] node ConvertToWorldSpace (0x88C900
+    //   wrapper -> 0x88BDE0, in = {0.0f, 0.0f, 4.0f ([0x9B355C])});
+    //   params[0x230] _86B4B0(0x1B), params[0xAC..0xB4] = out xyz;
+    //   gate13 (idx 13). Frame-wait tails: state = 14,
+    //   [thread+0x30] = frame+1. Gates: -1 -> pop, 1 -> return.
     static void Proc_5CB960(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5CB960 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5CB960\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 15)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        Node* const parent = node ? node->m_Parent : nullptr;
+        auto gate = [&](int gateIndex) -> bool {
+            if (!t->HasSavedCallStack())
+                return true;
+            const int result = t->PopFromStackAndSetCurrent(gateIndex);
+            if (result == -1)
+            {
+                t->PopFromCallstack();
+                return false;
+            }
+            return result != 1;
+        };
+        auto slotFloat = [&](int i) -> float& {
+            return *reinterpret_cast<float*>(&t->CurrentLocalSlot(i));
+        };
+        auto frameTail = [&]() {
+            t->SetCurrentStackState(14);
+            t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+        };
+        auto sleepTail = [&]() {
+            t->SetCurrentStackState(5);
+            t->SetSleepTime(0.2f, false);
+        };
+        auto diffCalc = [&]() {
+            uint32_t posA[3] = { 0, 0, 0 };
+            WorldPos3(ParamNode(CommonScriptNode, 0x84), posA);
+            uint32_t posB[3] = { 0, 0, 0 };
+            WorldPos3(parent, posB);
+            for (int i = 0; i < 3; ++i)
+                slotFloat(4 + i) = *reinterpret_cast<float*>(&posA[i]) - *reinterpret_cast<float*>(&posB[i]);
+        };
+        auto distSqGate2 = [&]() -> float {
+            const float v0 = slotFloat(4), v1 = slotFloat(5), v2 = slotFloat(6);
+            return v2 * v2 + v1 * v1 + v0 * v0;
+        };
+        auto distSqNormOrder = [&]() -> float {
+            const float v0 = slotFloat(4), v1 = slotFloat(5), v2 = slotFloat(6);
+            return v0 * v0 + v2 * v2 + v1 * v1;
+        };
+        auto convertBlock = [&]() {
+            Node* const target = ParamNode(CommonScriptNode, 0x84);
+            Vector4f inPos(0.0f, 0.0f, 4.0f, 0.0f);
+            Vector4f outPos;
+            if (target)
+                target->ConvertToWorldSpace(outPos, inPos);
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1b);
+                if (dst->m_Parameters)
+                {
+                    dst->m_Parameters[0xac / 4] = *reinterpret_cast<uint32_t*>(&outPos.x);
+                    dst->m_Parameters[0xb0 / 4] = *reinterpret_cast<uint32_t*>(&outPos.y);
+                    dst->m_Parameters[0xb4 / 4] = *reinterpret_cast<uint32_t*>(&outPos.z);
+                }
+            }
+            if (!gate(13))
+                return;
+            frameTail();
+        };
+        auto gate10Tail = [&]() -> bool {
+            if (!gate(10))
+                return false;
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1d);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xbc / 4] = 0;
+                dst->_86B4B0(0x1e);
+                if (dst->m_Parameters)
+                    for (int i = 0; i < 3; ++i)
+                        dst->m_Parameters[(0xc0 / 4) + i] = (uint32_t)t->CurrentLocalSlot(11 + i);
+                dst->_86B4B0(0x1c);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xb8 / 4] = 1;
+            }
+            if (t->CurrentLocalSlot(10) != 0)
+            {
+                frameTail();
+                return true;
+            }
+            SendScript(ParamNode(node, 0x230), -4, nullptr);
+            if (!gate(11))
+                return false;
+            t->CurrentLocalSlot(10) = 1;
+            frameTail();
+            return true;
+        };
+        auto normBlock = [&]() -> bool {
+            if (!gate(9))
+                return false;
+            float vec[3] = { slotFloat(4), slotFloat(5), slotFloat(6) };
+            const float sq = vec[0] * vec[0] + vec[2] * vec[2] + vec[1] * vec[1];
+            if (sq != 0.0f)
+            {
+                const double d0 = vec[0], d1 = vec[1], d2 = vec[2];
+                const double sqd = d0 * d0 + d2 * d2 + d1 * d1;
+                const double inv = 1.0 / std::sqrt(sqd);
+                vec[0] = (float)(d0 * inv);
+                vec[1] = (float)(d1 * inv);
+                vec[2] = (float)(d2 * inv);
+            }
+            for (int i = 0; i < 3; ++i)
+                slotFloat(4 + i) = vec[i];
+            uint32_t posC[3] = { 0, 0, 0 };
+            WorldPos3(ParamNode(CommonScriptNode, 0x84), posC);
+            for (int i = 0; i < 3; ++i)
+                slotFloat(11 + i) = *reinterpret_cast<float*>(&posC[i]) - vec[i] * 4.0f;
+            return gate10Tail();
+        };
+        auto gate7Block = [&]() -> bool {
+            if (!gate(7))
+                return false;
+            t->CurrentLocalSlot(8) = t->CurrentLocalSlot(7);
+            const float distSq = distSqNormOrder();
+            slotFloat(7) = distSq;
+            if (!(distSq > slotFloat(2)))
+            {
+                if (!(slotFloat(3) > distSq))
+                {
+                    if (t->CurrentLocalSlot(10) == 0)
+                    {
+                        convertBlock();
+                        return true;
+                    }
+                    t->CurrentLocalSlot(10) = 0;
+                    Node* const dst = ParamNode(node, 0x230);
+                    if (dst)
+                    {
+                        dst->_86B4B0(0x1c);
+                        if (dst->m_Parameters)
+                            dst->m_Parameters[0xb8 / 4] = 0;
+                        dst->_86B4B0(0x1d);
+                        if (dst->m_Parameters)
+                            dst->m_Parameters[0xbc / 4] = 0;
+                    }
+                    SendScript(dst, -5, nullptr);
+                    if (!gate(12))
+                        return false;
+                    if (dst)
+                    {
+                        dst->_86B4B0(0x1a);
+                        if (dst->m_Parameters)
+                            dst->m_Parameters[0xa8 / 4] = 0;
+                        dst->_86B4B0(0x19);
+                        if (dst->m_Parameters)
+                            dst->m_Parameters[0xa4 / 4] = 1;
+                    }
+                    convertBlock();
+                    return true;
+                }
+                Node* const dst = ParamNode(node, 0x230);
+                if (dst)
+                {
+                    dst->_86B4B0(0x19);
+                    if (dst->m_Parameters)
+                        dst->m_Parameters[0xa4 / 4] = 0;
+                    dst->_86B4B0(0x1a);
+                    if (dst->m_Parameters)
+                        dst->m_Parameters[0xa8 / 4] = 0;
+                }
+                diffCalc();
+                return normBlock();
+            }
+            const bool farBlock = (distSq > slotFloat(2) * 4.0f) && (slotFloat(8) > distSq);
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x19);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa4 / 4] = 0;
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = farBlock ? ParamWord(CommonScriptNode, 0x84) : 0;
+                dst->_86B4B0(0x1c);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xb8 / 4] = farBlock ? 0 : 1;
+                dst->_86B4B0(0x1d);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xbc / 4] = farBlock ? 0 : ParamWord(CommonScriptNode, 0x84);
+            }
+            if (t->CurrentLocalSlot(10) != 0)
+            {
+                frameTail();
+                return true;
+            }
+            SendScript(dst, -4, nullptr);
+            if (!gate(8))
+                return false;
+            t->CurrentLocalSlot(10) = 1;
+            frameTail();
+            return true;
+        };
+        auto mainBlock = [&]() {
+            if (t->CurrentLocalSlot(0) == 0)
+            {
+                slotFloat(1) = slotFloat(1) + Scene::TimePassed;
+                if (slotFloat(1) >= 0.5f)
+                {
+                    t->CurrentLocalSlot(0) = 1;
+                    t->CurrentLocalSlot(10) = 0;
+                }
+                frameTail();
+                return;
+            }
+            diffCalc();
+            gate7Block();
+        };
+        auto gate4Block = [&]() -> bool {
+            if (!gate(4))
+                return false;
+            const float distSq = distSqNormOrder();
+            slotFloat(7) = distSq;
+            if (distSq > 16.0f)
+                t->CurrentLocalSlot(9) = 1;
+            sleepTail();
+            return true;
+        };
+        auto gate3Block = [&]() -> bool {
+            if (!gate(3))
+                return false;
+            if (ParamWord(ParamNode(CacheScriptNode, 0x27c), 0x34) == 0)
+            {
+                sleepTail();
+                return true;
+            }
+            diffCalc();
+            return gate4Block();
+        };
+        auto slot9Check = [&]() -> bool {
+            if (t->CurrentLocalSlot(9) != 0)
+            {
+                mainBlock();
+                return true;
+            }
+            uint32_t buf[2] = { (uint32_t)(uintptr_t)parent, ParamWord(CommonScriptNode, 0x84) };
+            SendScript(ParamNode(CacheScriptNode, 0x27c), -6, buf);
+            return gate3Block();
+        };
+        if (state >= 14)
+        {
+            if (!gate(15))
+                return;
+            mainBlock();
+            return;
+        }
+        if (state == 13)
+        {
+            convertBlock();
+            return;
+        }
+        if (state == 12)
+        {
+            if (!gate(12))
+                return;
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+                dst->_86B4B0(0x19);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa4 / 4] = 1;
+            }
+            convertBlock();
+            return;
+        }
+        if (state == 11)
+        {
+            if (!gate(11))
+                return;
+            t->CurrentLocalSlot(10) = 1;
+            frameTail();
+            return;
+        }
+        if (state == 10)
+        {
+            gate10Tail();
+            return;
+        }
+        if (state == 9)
+        {
+            normBlock();
+            return;
+        }
+        if (state == 8)
+        {
+            if (!gate(8))
+                return;
+            t->CurrentLocalSlot(10) = 1;
+            frameTail();
+            return;
+        }
+        if (state == 7)
+        {
+            gate7Block();
+            return;
+        }
+        if (state == 4)
+        {
+            gate4Block();
+            return;
+        }
+        if (state == 3)
+        {
+            gate3Block();
+            return;
+        }
+        if (state == 5 || state == 6)
+        {
+            if (!gate(6))
+                return;
+            slot9Check();
+            return;
+        }
+        if (state == 0)
+        {
+            t->AdjustStackSize(0xe);
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 0x1f;
+            }
+        }
+        if (state <= 1)
+        {
+            if (!gate(1))
+                return;
+            slotFloat(1) = 0.0f;
+            slotFloat(2) = 25.0f;
+            slotFloat(3) = 9.0f;
+            t->CurrentLocalSlot(9) = 0;
+            t->CurrentLocalSlot(10) = 0;
+            t->CurrentLocalSlot(0) = 1;
+            diffCalc();
+        }
+        if (!gate(2))
+            return;
+        {
+            const float distSq = distSqGate2();
+            slotFloat(7) = distSq;
+            slotFloat(8) = distSq;
+        }
+        slot9Check();
     }
 
     // Native 0x5CCC60 (registered handler, AddLocal x1): jump table
@@ -1471,22 +1904,1792 @@ class character_sentry_ai : public Scriptbaked
         t->PopFromCallstack();
     }
 
-    // Native 0x5CD150 (registered handler, AddLocal x10): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5CD150 (registered handler, AddLocal x10): jump table
+    // 0x5CDBF8, states 0..25: [0]=0x5CD183 init, [1]=0x5CD1C0 gate1,
+    // [2]=0x5CD24D gate2, [3]=[4]=0x5CD3CB gate4, [5]=0x5CD50A,
+    // [6]=0x5CD4E9, [7]=0x5CD4C8, [8]=0x5CD5B6, [9]=0x5CD5DC,
+    // [10]=0x5CD5F2, [11]=0x5CD58A, [12]=0x5CD569, [13]=0x5CD548,
+    // [14]=0x5CD612 (all shared-gate entries: no saved callstack ->
+    // tail 0x5CD759, else push idx jmp shared gate 0x5CD61F),
+    // [15]=0x5CD7AC gate15, [16]=0x5CD974 gate16 (xorps xmm0 entry),
+    // [17]=0x5CDA65 gate17, [18]=0x5CDAA2 gate18, [19]=0x5CDAD3 gate19,
+    // [20]=0x5CDB44 gate20, [21]=0x5CDBA9 gate21, [22]=[23]=0x5CD676
+    // gate23, [24]=0x5CD6DB gate24, [25]=0x5CD737 gate25; state >25 ->
+    // pop. Slots (AdjustStackSize(0xC)): 0, 1 float, 2, 3 Rand_number
+    // float, 4/5/6 floats, 7 list-elem node, 8..10 vec, 11 length.
+    // state 0: AdjustStackSize(0xC) (0x48E6A0); CurrentScriptNode =
+    //   frame node; node _86B4B0(0x62); params[0x1D4] = 0xF;
+    //   fall through to gate1 (idx 1).
+    // gate1, then slot0 = 0, slot1 = 0.0f; node _86B4B0(0x51) and
+    //   _86B4B0(0x52); params[0x194] = list [65] element
+    //   params[0x198] of params[0x190] list (elemSize*index idiom);
+    //   parent send -14 with buf = {0} (0x869E60). gate2 (idx 2;
+    //   state 2 enters at gate2): slot3 = Rand_number (0x484FA0 on
+    //   tBuiltin); sum = params[0x74] + params[0x78] (floats);
+    //   sum > 100.0f ([0x9B39C0]; comiss/jbe incl. unordered to the
+    //   else) -> slot4 = params[0x74]/sum, slot5 = params[0x78]/sum;
+    //   else slot4 = params[0x74] * 0.01f ([0x9B342C]), slot5 =
+    //   params[0x78] * 0.01f, slot6 = 1.0f ([0x9B33EC]) - (slot5+slot4).
+    //   Node _86B4B0(0x51); slot7 = the list element again;
+    //   HasPropertyId (0x86A130, ga={out, Cache params[0x134]}) on
+    //   slot7 node: out != 0 -> poll = property 0x12C0 (0x86A6A0) on
+    //   slot7, node _86B4B0(0x54), params[0x19C] = poll, and
+    //   0.5f ([0x9B37C8]) > poll (comiss/jbe) -> node _86B4B0(0x54),
+    //   params[0x19C] = 0.5f. Raw bit 0 of [[slot7]+0x28] != 0 ->
+    //   flag block; else params[0x1AC] block below.
+    // Flag block (states 3/4 enter at gate4 (idx 4)): node _86B4B0(0x51);
+    //   bit 0 of [[list element]+0x28] != 0 -> frame-wait tail state 3;
+    //   else params[0x1AC] block.
+    // params[0x1AC] block: == 0 -> StoreMethodInformation(&Proc_5CD150,
+    //   -1, nullptr, node, nullptr) (0x48CDF0); gate14 -> tail block.
+    //   Else HasPropertyId (ga prop = Cache params[0xC0]) on slot7:
+    //   out != 0 -> property 1 polls (0x869E80 GetEntityPropertyValue
+    //   thunk, re-read per test) on slot7: ==1 -> params[0x230] send -4,
+    //   gate5; ==2 -> send -4, gate6; ==3 -> send -70 (0xFFFFFFBA),
+    //   gate7; other -> tail block (each gate passes -> tail block).
+    //   out == 0 -> params[0x104]: 3 -> send -70 gate13; 2 -> send -4
+    //   gate12; 1 -> send -5 (0xFFFFFFBB) gate11; 0 -> slot4 > slot3
+    //   (comiss/jbe) -> send -70 gate8, else slot5+slot4 > slot3 ->
+    //   send -5 gate9, else send -4 gate10; other -> tail block.
+    //   Shared gate tail (0x5CD61F): result 1 -> return, else tail.
+    // Tail block (0x5CD759): node _86B4B0(0x51); params[0x230] node
+    //   _86B4B0(0x1A), its params[0xA8] = list element; params[0x23C]
+    //   send -19 (0x869E60); gate15 (idx 15; state 15 enters at gate15);
+    //   slots 8..10 = worldpos(node) (0x88CA80) - worldpos(list elem)
+    //   (0x88CA80). gate16 (idx 16; state 16 enters at gate16): slot9 =
+    //   0.0f; slot11 = sqrt(slot8^2 + slot10^2 + slot9^2) (x87);
+    //   !(params[0x19C] > slot11) (fcomip/jbe incl. unordered) -> end
+    //   block. Else node _86B4B0(0x51); count = [params[0x190] list +8]
+    //   / elemSize [65]; params[0x198]+1 < count (idiv/jge) ->
+    //   node _86B4B0(0x53), params[0x198]++, StoreMethodInformation(
+    //   &Proc_5CD150, -1, &Proc_5CD150, node, nullptr); gate17 (idx 17;
+    //   state 17 enters at gate17) -> end block. Else params[0x230]
+    //   send -5; gate18 (idx 18); send -3 (0xFFFFFFFD); gate19 (idx 19);
+    //   params[0x230] _86B4B0(0x1A)/params[0xA8] = 0, node _86B4B0(0x58),
+    //   params[0x1AC] = 0, node _86B4B0(0x59), params[0x1B0] = 1,
+    //   StoreMethodInformation(&Proc_5CD150, -1, nullptr, node, nullptr);
+    //   gate20 (idx 20; state 20 enters at gate20) -> end block.
+    // End block (0x5CDB66): params[0x108] != 0 -> sleep tail. Else
+    //   params[0x230] node params[0x8] == 0 -> sleep tail. Else
+    //   !(16.0f ([0x9BF7E8]) > params[0x230] params[0x10] float)
+    //   (comiss/jbe incl. unordered) -> sleep tail. Else
+    //   StoreMethodInformation(&Proc_5CD150, -1, nullptr, node, nullptr);
+    //   gate21 (idx 21; state 21 enters at gate21) -> sleep tail:
+    //   state = 22, SetSleepTime(0.01f (bits 0x3DA3D70A), false)
+    //   (0x48F2E0).
+    // Gate23 block (states 22/23): gate23 (idx 23); slot0 = 0;
+    //   slot2 (float) > 0.0f (comiss/jbe) -> slot2 -= 0.15f ([0x9BE2A4])
+    //   (stored first); !(0.0f >= slot2) (comiss/jb incl. unordered) ->
+    //   params[0x230] params[0x6C] block. Else slot2 = 0.0f,
+    //   StoreMethodInformation(&Proc_5CD150, -1, &Proc_5CD150, node,
+    //   nullptr); gate24 (idx 24; state 24 enters at gate24) ->
+    //   params[0x6C] block. Slot2 not > 0 also -> that block.
+    // params[0x6C] block (0x5CD6FD): params[0x230] node params[0x6C]
+    //   == 0 or == 0x37 -> StoreMethodInformation(&Proc_5CD150, -1,
+    //   &Proc_5CD150, node, nullptr); gate25 (idx 25; state 25 enters
+    //   at gate25) -> tail block; other -> tail block directly.
+    // Gates: -1 -> pop, 1 -> return.
     static void Proc_5CD150(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5CD150 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5CD150\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 25)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        Node* const parent = node ? node->m_Parent : nullptr;
+        auto gate = [&](int gateIndex) -> bool {
+            if (!t->HasSavedCallStack())
+                return true;
+            const int result = t->PopFromStackAndSetCurrent(gateIndex);
+            if (result == -1)
+            {
+                t->PopFromCallstack();
+                return false;
+            }
+            return result != 1;
+        };
+        auto slotFloat = [&](int i) -> float& {
+            return *reinterpret_cast<float*>(&t->CurrentLocalSlot(i));
+        };
+        auto slotNode = [&](int i) -> Node* {
+            return (Node*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(i);
+        };
+        auto listElem = [&]() -> uint32_t {
+            DataType* const listType = (DataType*)GlobalScriptsArray[65];
+            const int elemSize = listType ? (int)listType->Size : 0;
+            const uint32_t listWord = ParamWord(node, 0x190);
+            const int index = (int)ParamWord(node, 0x198);
+            if (!listWord || elemSize <= 0)
+                return 0;
+            const char* const base = (const char*)(uintptr_t)listWord;
+            const int* const inner = *(const int* const*)(base + 4);
+            const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+            if (!data)
+                return 0;
+            return *(const uint32_t*)((const char*)data + elemSize * index * 4);
+        };
+        auto hasProperty = [&](Node* target, uint32_t propWord) -> int {
+            int ga[2] = { 0, (int)propWord };
+            if (target && target->m_ScriptEntity)
+                target->HasPropertyId(ga);
+            return ga[0];
+        };
+        auto pollEntityProp1 = [&]() -> int {
+            Node* const target = slotNode(7);
+            int v = 0;
+            if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
+                target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 1, &v);
+            return v;
+        };
+        auto raw28Bit0 = [&](Node* target) -> uint32_t {
+            return target ? (*(const uint32_t*)((const char*)target + 0x28) & 1) : 0;
+        };
+        auto sleepTail = [&]() {
+            t->SetCurrentStackState(22);
+            t->SetSleepTime(0.01f, false);
+        };
+        auto endBlock = [&]() {
+            if (ParamWord(node, 0x108) != 0)
+            {
+                sleepTail();
+                return;
+            }
+            Node* const p230 = ParamNode(node, 0x230);
+            if (ParamWord(p230, 0x8) == 0 || !(16.0f > ParamFloat(p230, 0x10)))
+            {
+                sleepTail();
+                return;
+            }
+            t->StoreMethodInformation(&Proc_5CD150, -1, nullptr, node, nullptr);
+            if (!gate(21))
+                return;
+            sleepTail();
+        };
+        auto tailBlock = [&]() -> bool {
+            if (node)
+                node->_86B4B0(0x51);
+            const uint32_t elemWord = listElem();
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = elemWord;
+            }
+            SendScript(ParamNode(node, 0x23c), -19, nullptr);
+            if (!gate(15))
+                return false;
+            uint32_t posA[3] = { 0, 0, 0 };
+            WorldPos3(node, posA);
+            uint32_t posB[3] = { 0, 0, 0 };
+            WorldPos3((Node*)(uintptr_t)elemWord, posB);
+            for (int i = 0; i < 3; ++i)
+                slotFloat(8 + i) = *reinterpret_cast<float*>(&posA[i]) - *reinterpret_cast<float*>(&posB[i]);
+            if (!gate(16))
+                return false;
+            slotFloat(9) = 0.0f;
+            {
+                const double d0 = slotFloat(8), d1 = slotFloat(9), d2 = slotFloat(10);
+                slotFloat(11) = (float)std::sqrt(d0 * d0 + d2 * d2 + d1 * d1);
+            }
+            if (!(ParamFloat(node, 0x19c) > slotFloat(11)))
+            {
+                endBlock();
+                return true;
+            }
+            if (node)
+                node->_86B4B0(0x51);
+            DataType* const listType = (DataType*)GlobalScriptsArray[65];
+            const int elemSize = listType ? (int)listType->Size : 0;
+            const uint32_t listWord = ParamWord(node, 0x190);
+            int count = 0;
+            if (listWord && elemSize > 0)
+                count = *(const int*)(uintptr_t)(listWord + 8) / elemSize;
+            if ((int)ParamWord(node, 0x198) + 1 < count)
+            {
+                if (node)
+                {
+                    node->_86B4B0(0x53);
+                    if (node->m_Parameters)
+                        node->m_Parameters[0x198 / 4] += 1;
+                }
+                t->StoreMethodInformation(&Proc_5CD150, -1, &Proc_5CD150, node, nullptr);
+                if (!gate(17))
+                    return false;
+                endBlock();
+                return true;
+            }
+            SendScript(dst, -5, nullptr);
+            if (!gate(18))
+                return false;
+            SendScript(dst, -3, nullptr);
+            if (!gate(19))
+                return false;
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x58);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1ac / 4] = 0;
+                node->_86B4B0(0x59);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1b0 / 4] = 1;
+            }
+            t->StoreMethodInformation(&Proc_5CD150, -1, nullptr, node, nullptr);
+            if (!gate(20))
+                return false;
+            endBlock();
+            return true;
+        };
+        auto sendGateTail = [&](int sendId, int gateIndex) -> bool {
+            SendScript(ParamNode(node, 0x230), sendId, nullptr);
+            if (!gate(gateIndex))
+                return false;
+            return tailBlock();
+        };
+        auto params1ACBlock = [&]() {
+            if (ParamWord(node, 0x1ac) == 0)
+            {
+                t->StoreMethodInformation(&Proc_5CD150, -1, nullptr, node, nullptr);
+                if (!gate(14))
+                    return;
+                tailBlock();
+                return;
+            }
+            if (hasProperty(slotNode(7), ParamWord(CacheScriptNode, 0xc0)) != 0)
+            {
+                if (pollEntityProp1() == 1)
+                {
+                    sendGateTail(-4, 5);
+                    return;
+                }
+                if (pollEntityProp1() == 2)
+                {
+                    sendGateTail(-4, 6);
+                    return;
+                }
+                if (pollEntityProp1() == 3)
+                {
+                    sendGateTail(-70, 7);
+                    return;
+                }
+                tailBlock();
+                return;
+            }
+            const uint32_t p104 = ParamWord(node, 0x104);
+            if (p104 == 3)
+            {
+                sendGateTail(-70, 13);
+                return;
+            }
+            if (p104 == 2)
+            {
+                sendGateTail(-4, 12);
+                return;
+            }
+            if (p104 == 1)
+            {
+                sendGateTail(-5, 11);
+                return;
+            }
+            if (p104 != 0)
+            {
+                tailBlock();
+                return;
+            }
+            if (slotFloat(4) > slotFloat(3))
+            {
+                sendGateTail(-70, 8);
+                return;
+            }
+            if (slotFloat(5) + slotFloat(4) > slotFloat(3))
+            {
+                sendGateTail(-5, 9);
+                return;
+            }
+            sendGateTail(-4, 10);
+        };
+        auto flagBlock = [&]() {
+            if (node)
+                node->_86B4B0(0x51);
+            if (raw28Bit0((Node*)(uintptr_t)listElem()) != 0)
+            {
+                t->SetCurrentStackState(3);
+                t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+                return;
+            }
+            params1ACBlock();
+        };
+        auto block6FD = [&]() {
+            const uint32_t w6c = ParamWord(ParamNode(node, 0x230), 0x6c);
+            if (w6c == 0 || w6c == 0x37)
+            {
+                t->StoreMethodInformation(&Proc_5CD150, -1, &Proc_5CD150, node, nullptr);
+                if (!gate(25))
+                    return;
+            }
+            tailBlock();
+        };
+        if (state >= 22 && state <= 23)
+        {
+            if (!gate(23))
+                return;
+            t->CurrentLocalSlot(0) = 0;
+            if (slotFloat(2) > 0.0f)
+            {
+                slotFloat(2) = slotFloat(2) - 0.15f;
+                if (!(0.0f >= slotFloat(2)))
+                {
+                    block6FD();
+                    return;
+                }
+                slotFloat(2) = 0.0f;
+                t->StoreMethodInformation(&Proc_5CD150, -1, &Proc_5CD150, node, nullptr);
+                if (!gate(24))
+                    return;
+            }
+            block6FD();
+            return;
+        }
+        if (state == 24)
+        {
+            if (!gate(24))
+                return;
+            block6FD();
+            return;
+        }
+        if (state == 25)
+        {
+            if (!gate(25))
+                return;
+            tailBlock();
+            return;
+        }
+        if (state == 21)
+        {
+            if (!gate(21))
+                return;
+            sleepTail();
+            return;
+        }
+        if (state == 20)
+        {
+            if (!gate(20))
+                return;
+            endBlock();
+            return;
+        }
+        if (state == 19)
+        {
+            if (!gate(19))
+                return;
+            if (ParamNode(node, 0x230))
+            {
+                Node* const dst = ParamNode(node, 0x230);
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x58);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1ac / 4] = 0;
+                node->_86B4B0(0x59);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1b0 / 4] = 1;
+            }
+            t->StoreMethodInformation(&Proc_5CD150, -1, nullptr, node, nullptr);
+            if (!gate(20))
+                return;
+            endBlock();
+            return;
+        }
+        if (state == 18)
+        {
+            if (!gate(18))
+                return;
+            if (!gate(19))
+                return;
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x58);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1ac / 4] = 0;
+                node->_86B4B0(0x59);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1b0 / 4] = 1;
+            }
+            t->StoreMethodInformation(&Proc_5CD150, -1, nullptr, node, nullptr);
+            if (!gate(20))
+                return;
+            endBlock();
+            return;
+        }
+        if (state == 17)
+        {
+            if (gate(17))
+                endBlock();
+            return;
+        }
+        if (state == 16)
+        {
+            if (!gate(16))
+                return;
+            slotFloat(9) = 0.0f;
+            {
+                const double d0 = slotFloat(8), d1 = slotFloat(9), d2 = slotFloat(10);
+                slotFloat(11) = (float)std::sqrt(d0 * d0 + d2 * d2 + d1 * d1);
+            }
+            if (!(ParamFloat(node, 0x19c) > slotFloat(11)))
+            {
+                endBlock();
+                return;
+            }
+            if (node)
+                node->_86B4B0(0x51);
+            DataType* const listType = (DataType*)GlobalScriptsArray[65];
+            const int elemSize = listType ? (int)listType->Size : 0;
+            const uint32_t listWord = ParamWord(node, 0x190);
+            int count = 0;
+            if (listWord && elemSize > 0)
+                count = *(const int*)(uintptr_t)(listWord + 8) / elemSize;
+            if ((int)ParamWord(node, 0x198) + 1 < count)
+            {
+                if (node)
+                {
+                    node->_86B4B0(0x53);
+                    if (node->m_Parameters)
+                        node->m_Parameters[0x198 / 4] += 1;
+                }
+                t->StoreMethodInformation(&Proc_5CD150, -1, &Proc_5CD150, node, nullptr);
+                if (gate(17))
+                    endBlock();
+                return;
+            }
+            SendScript(ParamNode(node, 0x230), -5, nullptr);
+            if (!gate(18))
+                return;
+            SendScript(ParamNode(node, 0x230), -3, nullptr);
+            if (!gate(19))
+                return;
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x58);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1ac / 4] = 0;
+                node->_86B4B0(0x59);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1b0 / 4] = 1;
+            }
+            t->StoreMethodInformation(&Proc_5CD150, -1, nullptr, node, nullptr);
+            if (!gate(20))
+                return;
+            endBlock();
+            return;
+        }
+        if (state == 15)
+        {
+            if (!gate(15))
+                return;
+            const uint32_t elemWord = listElem();
+            uint32_t posA[3] = { 0, 0, 0 };
+            WorldPos3(node, posA);
+            uint32_t posB[3] = { 0, 0, 0 };
+            WorldPos3((Node*)(uintptr_t)elemWord, posB);
+            for (int i = 0; i < 3; ++i)
+                slotFloat(8 + i) = *reinterpret_cast<float*>(&posA[i]) - *reinterpret_cast<float*>(&posB[i]);
+            if (!gate(16))
+                return;
+            slotFloat(9) = 0.0f;
+            {
+                const double d0 = slotFloat(8), d1 = slotFloat(9), d2 = slotFloat(10);
+                slotFloat(11) = (float)std::sqrt(d0 * d0 + d2 * d2 + d1 * d1);
+            }
+            if (!(ParamFloat(node, 0x19c) > slotFloat(11)))
+            {
+                endBlock();
+                return;
+            }
+            if (node)
+                node->_86B4B0(0x51);
+            DataType* const listType = (DataType*)GlobalScriptsArray[65];
+            const int elemSize = listType ? (int)listType->Size : 0;
+            const uint32_t listWord = ParamWord(node, 0x190);
+            int count = 0;
+            if (listWord && elemSize > 0)
+                count = *(const int*)(uintptr_t)(listWord + 8) / elemSize;
+            if ((int)ParamWord(node, 0x198) + 1 < count)
+            {
+                if (node)
+                {
+                    node->_86B4B0(0x53);
+                    if (node->m_Parameters)
+                        node->m_Parameters[0x198 / 4] += 1;
+                }
+                t->StoreMethodInformation(&Proc_5CD150, -1, &Proc_5CD150, node, nullptr);
+                if (gate(17))
+                    endBlock();
+                return;
+            }
+            SendScript(ParamNode(node, 0x230), -5, nullptr);
+            if (!gate(18))
+                return;
+            SendScript(ParamNode(node, 0x230), -3, nullptr);
+            if (!gate(19))
+                return;
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x58);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1ac / 4] = 0;
+                node->_86B4B0(0x59);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1b0 / 4] = 1;
+            }
+            t->StoreMethodInformation(&Proc_5CD150, -1, nullptr, node, nullptr);
+            if (!gate(20))
+                return;
+            endBlock();
+            return;
+        }
+        if (state >= 5 && state <= 14)
+        {
+            if (!gate(state))
+                return;
+            tailBlock();
+            return;
+        }
+        if (state == 3 || state == 4)
+        {
+            if (!gate(4))
+                return;
+            flagBlock();
+            return;
+        }
+        if (state == 0)
+        {
+            t->AdjustStackSize(0xc);
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 0xf;
+            }
+        }
+        if (state <= 1)
+        {
+            if (!gate(1))
+                return;
+            t->CurrentLocalSlot(0) = 0;
+            slotFloat(1) = 0.0f;
+            if (node)
+            {
+                node->_86B4B0(0x51);
+                node->_86B4B0(0x52);
+            }
+            if (node && node->m_Parameters)
+                node->m_Parameters[0x194 / 4] = listElem();
+            uint32_t buf[1] = { 0 };
+            SendScript(parent, -14, buf);
+        }
+        if (!gate(2))
+            return;
+        {
+            float rf = 0.0f;
+            if (tBuiltin)
+                tBuiltin->Rand_number(&rf);
+            slotFloat(3) = rf;
+            const float p74 = ParamFloat(node, 0x74);
+            const float p78 = ParamFloat(node, 0x78);
+            const float sum = p74 + p78;
+            if (sum > 100.0f)
+            {
+                slotFloat(4) = p74 / sum;
+                slotFloat(5) = p78 / sum;
+            }
+            else
+            {
+                slotFloat(4) = p74 * 0.01f;
+                slotFloat(5) = p78 * 0.01f;
+                slotFloat(6) = 1.0f - (slotFloat(5) + slotFloat(4));
+            }
+        }
+        if (node)
+            node->_86B4B0(0x51);
+        t->CurrentLocalSlot(7) = (int)listElem();
+        {
+            const int out = hasProperty(slotNode(7), ParamWord(CacheScriptNode, 0x134));
+            bool useDefault = (out == 0);
+            if (!useDefault)
+            {
+                int pollBits = 0;
+                Node* const target = slotNode(7);
+                if (target && target->m_ScriptEntity)
+                    target->GetScriptEntityPropertyValue(0x12c0, (uint8_t*)&pollBits);
+                const float poll = *reinterpret_cast<float*>(&pollBits);
+                if (node)
+                {
+                    node->_86B4B0(0x54);
+                    if (node->m_Parameters)
+                        *reinterpret_cast<float*>(&node->m_Parameters[0x19c / 4]) = poll;
+                }
+                if (!(0.5f > poll))
+                    useDefault = false;
+                else
+                    useDefault = true;
+            }
+            if (useDefault)
+            {
+                if (node)
+                {
+                    node->_86B4B0(0x54);
+                    if (node->m_Parameters)
+                        *reinterpret_cast<float*>(&node->m_Parameters[0x19c / 4]) = 0.5f;
+                }
+            }
+        }
+        if (raw28Bit0(slotNode(7)) != 0)
+        {
+            flagBlock();
+            return;
+        }
+        params1ACBlock();
     }
 
-    // Native 0x5CDE40 (registered handler, AddLocal x14): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5CDE40 (registered handler, AddLocal x14): jump table
+    // 0x5CF54C, states 0..32: [0]=0x5CDE79 init, [1]=0x5CDEB6 gate1,
+    // [2]=[3]=0x5CDFE5 gate3, [4]=0x5CE198 shared gate4,
+    // [5]=0x5CE16E shared gate5, [6]=0x5CE11E gate6,
+    // [7]=0x5CE1C2 gate7, [8]=0x5CE252 gate8, [9]=0x5CEBB8 gate9,
+    // [10]=0x5CEF1F gate10, [11]=0x5CEFA6 gate11, [12]=0x5CEFE6 gate12,
+    // [13]=0x5CF017 gate13, [14]=0x5CF07A gate14, [15]=0x5CF0AA gate15,
+    // [16]=0x5CF106 gate16, [17]=0x5CF2C9 gate17 (xorps entry),
+    // [18]=0x5CF3BA gate18, [19]=0x5CF41D gate19, [20]=0x5CF44E gate20,
+    // [21]=0x5CF47F gate21, [22]=0x5CF4DD gate22,
+    // [23]=[24]=0x5CE2BF gate24, [25]=0x5CE345 gate25,
+    // [26]=0x5CE71B gate26, [27]=0x5CE8C4 gate27, [28]=0x5CE93C gate28,
+    // [29]=0x5CE9C5 gate29, [30]=0x5CEA62 gate30, [31]=0x5CEAA3 gate31,
+    // [32]=0x5CEAFC gate32; state >32 -> pop. (Re-verified census: no
+    // 0x48F2E0 SetSleepTime calls in this range; frame-wait tails only.)
+    // Slots (AdjustStackSize(0x18)): 0, 1/2 timer floats, 3 float (8.0),
+    // 4 list-elem node, 5..7 vec, 8..10 vec, 11..13 vec, 14 length,
+    // 15 next-elem node, 16/17 distSq floats, 18..20 vec, 21..23 vec.
+    // state 0: AdjustStackSize(0x18) (0x48E6A0); CurrentScriptNode =
+    //   frame node; node _86B4B0(0x62); params[0x1D4] = 0x10;
+    //   fall through to gate1 (idx 1).
+    // gate1: slot1 = slot2 = 0.0f, slot3 = 8.0f ([0x9B5D9C]), slot0 = 0;
+    //   node _86B4B0(0x51) and _86B4B0(0x52); params[0x194] = list [65]
+    //   element params[0x198] of params[0x190]; node _86B4B0(0x51);
+    //   slot4 = same element; HasPropertyId (0x86A130, Cache
+    //   params[0x134]) on slot4: out != 0 -> poll property 0x12C0
+    //   (0x86A6A0) on slot4, journal 0x54, params[0x19C] = poll; == 0 ->
+    //   journal 0x54, params[0x19C] = 0.5f. Bit 0 of [[slot4]+0x28] != 0
+    //   -> flag block (states 2/3 enter at gate3 (idx 3)); else
+    //   params[0x1AC] block.
+    // Flag block (0x5CE007): node _86B4B0(0x51); bit 0 of
+    //   [[list element]+0x28] != 0 -> frame-wait tail state 2.
+    // params[0x1AC] block: == 0 -> pop tail (0x5CF534). Else
+    //   params[0x23C] node _86B4B0(0x58), its params[0x280] = 0;
+    //   HasPropertyId (Cache params[0xC0]) on slot4: out != 0 ->
+    //   property 1 polls (0x869E80, re-read) on slot4: ==1 -> params[0x230]
+    //   send -4, shared gate4 (0x5CE12B); ==2 -> send -5 (0xFFFFFFBB),
+    //   shared gate5; ==3 -> send -70 (0xFFFFFFBA), gate6; other ->
+    //   tail block. out == 0 -> send -4, gate7 (idx 7; state 7).
+    //   Shared gate tail: result 1 -> ret, else tail block (0x5CE1E4):
+    //   node _86B4B0(0x75); params[0x228] = 1; params[0x230] node
+    //   _86B4B0(0x1A), its params[0xA8] = slot4 word; slots 5..7 =
+    //   worldpos(parent) raw; gate8 (idx 8; state 8) -> EB1E block.
+    // EB1E block (0x5CEB1E): params[0x230] _86B4B0(0x1A)/params[0xA8] =
+    //   slot4; node _86B4B0(5); params[0x38] = 90.0f ([0x9BFBD0]);
+    //   lod = parent GetLod (0x501080, Node::GetLod); !(params[0x270] >=
+    //   slot3) (comiss/jb incl. unordered) -> F0CC block; lod <= 6
+    //   (signed jle) -> F0CC block. Else slots 8..10 = worldpos(slot4
+    //   node); gate9 (idx 9; state 9) -> EBDA block: fresh parent pos;
+    //   dist1 = |slots8..10 - slots5..7|^2 ((dx^2+dz^2)+dy^2);
+    //   dist2 = |slots8..10 - freshParent|^2 ((dz^2+dy^2)+dx^2);
+    //   !(dist2 >= dist1) (comiss/jb) -> F0CC block. Else node
+    //   _86B4B0(0x87); params[0x270] = 0.0f; node _86B4B0(0x51);
+    //   params[0x198]+1 >= count ([params[0x190]+8]/elemSize [65]) ->
+    //   F0CC block; else params[0x230] send -19 (0xFFFFFFED) buf =
+    //   {worldpos(slot4 node)}; gate10 (idx 10; state 10); node
+    //   _86B4B0(0x51); count check again: >= -> send230-5 block below;
+    //   else _86B4B0(0x53), params[0x198]++, _86B4B0(0x87),
+    //   params[0x270] = 0.0f, StoreMethodInformation(&Proc_5CDE40, -1,
+    //   &Proc_5CDE40, node, nullptr); gate11 (idx 11; state 11) ->
+    //   F0CC block.
+    // send230-5 block (0x5CEFD7): params[0x230] send -5; gate12 (idx 12;
+    //   state 12); send -3 (0xFFFFFFFD); gate13 (idx 13; state 13);
+    //   params[0x230] _86B4B0(0x1A)/params[0xA8] = 0; node _86B4B0(0x58);
+    //   params[0x1AC] = 0; params[0x22C] TriggerGlobalScript(0x93,
+    //   nullptr); gate14 (idx 14; state 14); StoreMethodInformation(
+    //   &Proc_5CDE40, -1, nullptr, node, nullptr); gate15 (idx 15;
+    //   state 15) -> F0CC block.
+    // F0CC block (0x5CF0CC): slots 5..7 = worldpos(parent); gate16
+    //   (idx 16; state 16); slots 11..13 = worldpos(node) -
+    //   worldpos(slot4 node); gate17 (idx 17; state 17): slot12 = 0.0f;
+    //   slot14 = sqrt(slot11^2 + slot13^2 + slot12^2) (x87);
+    //   !(params[0x19C] > slot14) (fcomip/jbe) -> frame-wait tail
+    //   state 23. Else node _86B4B0(0x51); params[0x198]+1 < count ->
+    //   _86B4B0(0x53), params[0x198]++, Store(&Proc_5CDE40, -1,
+    //   &Proc_5CDE40, node, nullptr); gate18 (idx 18; state 18) ->
+    //   frame tail. Else Cache params[0x254] node params[0x1C] send -4
+    //   buf = {10, params[0xD0]}; gate19 (idx 19; state 19);
+    //   params[0x230] send -5; gate20 (idx 20; state 20); send -3;
+    //   gate21 (idx 21; state 21); params[0x230] _86B4B0(0x1A)/
+    //   params[0xA8] = 0; node _86B4B0(0x58); params[0x1AC] = 0;
+    //   Store(&Proc_5CDE40, -1, nullptr, node, nullptr); gate22 (idx 22;
+    //   state 22) -> frame tail state 23.
+    // gate24 block (states 23/24): gate24 (idx 24); slot1 (float) > 0 ->
+    //   slot1 -= Scene::TimePassed ([0xA3DCC4]) (stored first);
+    //   !(0.0f >= slot1) (comiss/jb) skips clamp, else slot1 = 0,
+    //   slot0 = 0. Slot2 likewise; clamp branch: slot2 = 0,
+    //   Store(&Proc_5CDE40, -1, &Proc_5CDE40, node, nullptr); gate25
+    //   (idx 25; state 25). Node _86B4B0(0x87); params[0x270] +=
+    //   TimePassed; params[0x228] == 0 -> EB1E block. Else
+    //   distSq = |worldpos(parent) - worldpos(Common params[0x84])|^2
+    //   ((dx^2+dy^2)+dz^2); !(distSq > params[0x224] float)
+    //   (comiss/jbe) -> EB1E block.
+    // Count block (0x5CE534): node _86B4B0(0x51); params[0x198]+1 >=
+    //   count -> EB1E block. Else _86B4B0(0x51); slot15 = list element
+    //   params[0x198]+1; slot16 = |worldpos(slot15) -
+    //   worldpos(Common params[0x84])|^2 ((dx^2+dz^2)+dy^2); gate26
+    //   (idx 26; state 26). Slot17 = |worldpos(slot15) -
+    //   worldpos(parent)|^2 (same order); gate27 (idx 27; state 27);
+    //   !(slot16 > slot17) (comiss/jbe) -> EB1E block. Else slots
+    //   18..20 = worldpos(Common params[0x84]); gate28 (idx 28);
+    //   slots 21..23 = node ConvertFromWorldSpace (0x88C960 wrapper ->
+    //   0x88BC90, in = slots 18..20); gate29 (idx 29; state 29);
+    //   !(-5.0f ([0x9BFBD4]) > slot23 (comiss/jbe)) -> EB1E block.
+    //   Else params[0x22C] TriggerGlobalScript(0x93, nullptr); gate30
+    //   (idx 30; state 30); params[0x230] send -5; gate31 (idx 31;
+    //   state 31); node _86B4B0(0x73), _86B4B0(0x75), params[0x220] = 0,
+    //   params[0x228] = 0; Store(&Proc_5CDE40, -1, nullptr, node,
+    //   nullptr); gate32 (idx 32; state 32) -> EB1E block.
+    // Gates: -1 -> pop, 1 -> return.
     static void Proc_5CDE40(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5CDE40 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5CDE40\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 32)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        Node* const parent = node ? node->m_Parent : nullptr;
+        auto gate = [&](int gateIndex) -> bool {
+            if (!t->HasSavedCallStack())
+                return true;
+            const int result = t->PopFromStackAndSetCurrent(gateIndex);
+            if (result == -1)
+            {
+                t->PopFromCallstack();
+                return false;
+            }
+            return result != 1;
+        };
+        auto slotFloat = [&](int i) -> float& {
+            return *reinterpret_cast<float*>(&t->CurrentLocalSlot(i));
+        };
+        auto slotNode = [&](int i) -> Node* {
+            return (Node*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(i);
+        };
+        auto frameTail = [&](int tailState) {
+            t->SetCurrentStackState(tailState);
+            t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+        };
+        DataType* const listType65 = (DataType*)GlobalScriptsArray[65];
+        const int elemSize65 = listType65 ? (int)listType65->Size : 0;
+        auto listElemFromWord = [&](uint32_t listWord, int index) -> uint32_t {
+            if (!listWord || elemSize65 <= 0)
+                return 0;
+            const char* const base = (const char*)(uintptr_t)listWord;
+            const int* const inner = *(const int* const*)(base + 4);
+            const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+            if (!data)
+                return 0;
+            return *(const uint32_t*)((const char*)data + elemSize65 * index * 4);
+        };
+        auto listElem = [&]() -> uint32_t {
+            return listElemFromWord(ParamWord(node, 0x190), (int)ParamWord(node, 0x198));
+        };
+        auto listCount = [&]() -> int {
+            const uint32_t listWord = ParamWord(node, 0x190);
+            if (!listWord || elemSize65 <= 0)
+                return 0;
+            return *(const int*)(uintptr_t)(listWord + 8) / elemSize65;
+        };
+        auto hasProperty = [&](Node* target, uint32_t propWord) -> int {
+            int ga[2] = { 0, (int)propWord };
+            if (target && target->m_ScriptEntity)
+                target->HasPropertyId(ga);
+            return ga[0];
+        };
+        auto pollEntityProp1 = [&]() -> int {
+            Node* const target = slotNode(4);
+            int v = 0;
+            if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
+                target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 1, &v);
+            return v;
+        };
+        auto raw28Bit0 = [&](Node* target) -> uint32_t {
+            return target ? (*(const uint32_t*)((const char*)target + 0x28) & 1) : 0;
+        };
+        auto blockF0CCAfter17 = [&]() {
+            slotFloat(12) = 0.0f;
+            {
+                const double d0 = slotFloat(11), d1 = slotFloat(12), d2 = slotFloat(13);
+                slotFloat(14) = (float)std::sqrt(d0 * d0 + d2 * d2 + d1 * d1);
+            }
+            if (!(ParamFloat(node, 0x19c) > slotFloat(14)))
+            {
+                frameTail(23);
+                return;
+            }
+            if (node)
+                node->_86B4B0(0x51);
+            if ((int)ParamWord(node, 0x198) + 1 < listCount())
+            {
+                if (node)
+                {
+                    node->_86B4B0(0x53);
+                    if (node->m_Parameters)
+                        node->m_Parameters[0x198 / 4] += 1;
+                }
+                t->StoreMethodInformation(&Proc_5CDE40, -1, &Proc_5CDE40, node, nullptr);
+                if (!gate(18))
+                    return;
+                frameTail(23);
+                return;
+            }
+            uint32_t buf[2] = { 10, ParamWord(node, 0xd0) };
+            SendScript((Node*)(uintptr_t)ParamWord(ParamNode(CacheScriptNode, 0x254), 0x1c), -4, buf);
+            if (!gate(19))
+                return;
+            SendScript(ParamNode(node, 0x230), -5, nullptr);
+            if (!gate(20))
+                return;
+            SendScript(ParamNode(node, 0x230), -3, nullptr);
+            if (!gate(21))
+                return;
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x58);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1ac / 4] = 0;
+            }
+            t->StoreMethodInformation(&Proc_5CDE40, -1, nullptr, node, nullptr);
+            if (!gate(22))
+                return;
+            frameTail(23);
+        };
+        auto blockF0CCAfter16 = [&]() {
+            uint32_t posA[3] = { 0, 0, 0 };
+            WorldPos3(node, posA);
+            uint32_t posB[3] = { 0, 0, 0 };
+            WorldPos3(slotNode(4), posB);
+            for (int i = 0; i < 3; ++i)
+                slotFloat(11 + i) = *reinterpret_cast<float*>(&posA[i]) - *reinterpret_cast<float*>(&posB[i]);
+            if (!gate(17))
+                return;
+            blockF0CCAfter17();
+        };
+        auto blockF0CC = [&]() {
+            uint32_t posP[3] = { 0, 0, 0 };
+            WorldPos3(parent, posP);
+            for (int i = 0; i < 3; ++i)
+                t->CurrentLocalSlot(5 + i) = (int)posP[i];
+            if (!gate(16))
+                return;
+            blockF0CCAfter16();
+        };
+        auto blockCEAC5 = [&]() -> bool {
+            if (node)
+            {
+                node->_86B4B0(0x73);
+                node->_86B4B0(0x75);
+                if (node->m_Parameters)
+                {
+                    node->m_Parameters[0x220 / 4] = 0;
+                    node->m_Parameters[0x228 / 4] = 0;
+                }
+            }
+            t->StoreMethodInformation(&Proc_5CDE40, -1, nullptr, node, nullptr);
+            return gate(32);
+        };
+        auto blockEB1E = [&]() {
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = (uint32_t)t->CurrentLocalSlot(4);
+            }
+            if (node)
+                node->_86B4B0(5);
+            if (node && node->m_Parameters)
+            {
+                float f90 = 90.0f;
+                node->m_Parameters[0x38 / 4] = *reinterpret_cast<uint32_t*>(&f90);
+            }
+            const char lod = parent ? parent->GetLod() : 0;
+            if (!(ParamFloat(node, 0x270) >= slotFloat(3)) || lod <= 6)
+            {
+                blockF0CC();
+                return;
+            }
+            {
+                uint32_t posS[3] = { 0, 0, 0 };
+                WorldPos3(slotNode(4), posS);
+                for (int i = 0; i < 3; ++i)
+                    t->CurrentLocalSlot(8 + i) = (int)posS[i];
+            }
+            if (!gate(9))
+                return;
+            uint32_t posFresh[3] = { 0, 0, 0 };
+            WorldPos3(parent, posFresh);
+            float d1[3], d2[3];
+            for (int i = 0; i < 3; ++i)
+            {
+                d1[i] = slotFloat(8 + i) - *reinterpret_cast<float*>(&t->CurrentLocalSlot(5 + i));
+                d2[i] = slotFloat(8 + i) - *reinterpret_cast<float*>(&posFresh[i]);
+            }
+            const float dist1 = d1[0] * d1[0] + d1[2] * d1[2] + d1[1] * d1[1];
+            const float dist2 = d2[2] * d2[2] + d2[1] * d2[1] + d2[0] * d2[0];
+            if (!(dist2 >= dist1))
+            {
+                blockF0CC();
+                return;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x87);
+                if (node->m_Parameters)
+                    *reinterpret_cast<float*>(&node->m_Parameters[0x270 / 4]) = 0.0f;
+                node->_86B4B0(0x51);
+            }
+            if ((int)ParamWord(node, 0x198) + 1 >= listCount())
+            {
+                blockF0CC();
+                return;
+            }
+            {
+                uint32_t posS[3] = { 0, 0, 0 };
+                WorldPos3(slotNode(4), posS);
+                SendScript(dst, -19, posS);
+            }
+            if (!gate(10))
+                return;
+            if (node)
+                node->_86B4B0(0x51);
+            if ((int)ParamWord(node, 0x198) + 1 >= listCount())
+            {
+                SendScript(dst, -5, nullptr);
+                if (!gate(12))
+                    return;
+                SendScript(dst, -3, nullptr);
+                if (!gate(13))
+                    return;
+                if (dst)
+                {
+                    dst->_86B4B0(0x1a);
+                    if (dst->m_Parameters)
+                        dst->m_Parameters[0xa8 / 4] = 0;
+                }
+                if (node)
+                {
+                    node->_86B4B0(0x58);
+                    if (node->m_Parameters)
+                        node->m_Parameters[0x1ac / 4] = 0;
+                }
+                Node* const trig = ParamNode(node, 0x22c);
+                if (trig)
+                    trig->TriggerGlobalScript(0x93, nullptr);
+                if (!gate(14))
+                    return;
+                t->StoreMethodInformation(&Proc_5CDE40, -1, nullptr, node, nullptr);
+                if (!gate(15))
+                    return;
+                blockF0CC();
+                return;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x53);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x198 / 4] += 1;
+                node->_86B4B0(0x87);
+                if (node->m_Parameters)
+                    *reinterpret_cast<float*>(&node->m_Parameters[0x270 / 4]) = 0.0f;
+            }
+            t->StoreMethodInformation(&Proc_5CDE40, -1, &Proc_5CDE40, node, nullptr);
+            if (!gate(11))
+                return;
+            blockF0CC();
+        };
+        auto blockCE73D = [&]() {
+            uint32_t posA[3] = { 0, 0, 0 };
+            WorldPos3(slotNode(15), posA);
+            uint32_t posB[3] = { 0, 0, 0 };
+            WorldPos3(parent, posB);
+            float d[3];
+            for (int i = 0; i < 3; ++i)
+                d[i] = *reinterpret_cast<float*>(&posA[i]) - *reinterpret_cast<float*>(&posB[i]);
+            slotFloat(17) = d[0] * d[0] + d[2] * d[2] + d[1] * d[1];
+            if (!gate(27))
+                return;
+            if (!(slotFloat(16) > slotFloat(17)))
+            {
+                blockEB1E();
+                return;
+            }
+            uint32_t posC[3] = { 0, 0, 0 };
+            WorldPos3(ParamNode(CommonScriptNode, 0x84), posC);
+            for (int i = 0; i < 3; ++i)
+                t->CurrentLocalSlot(18 + i) = (int)posC[i];
+            if (!gate(28))
+                return;
+            {
+                Vector4f inPos(slotFloat(18), slotFloat(19), slotFloat(20), 0.0f);
+                Vector4f outPos;
+                if (node)
+                    node->ConvertFromWorldSpace(outPos, inPos);
+                slotFloat(21) = outPos.x;
+                slotFloat(22) = outPos.y;
+                slotFloat(23) = outPos.z;
+            }
+            if (!gate(29))
+                return;
+            if (!(-5.0f > slotFloat(23)))
+            {
+                blockEB1E();
+                return;
+            }
+            Node* const target = ParamNode(node, 0x22c);
+            if (target)
+                target->TriggerGlobalScript(0x93, nullptr);
+            if (!gate(30))
+                return;
+            SendScript(ParamNode(node, 0x230), -5, nullptr);
+            if (!gate(31))
+                return;
+            if (blockCEAC5())
+                blockEB1E();
+        };
+        auto blockCE534 = [&]() {
+            if (node)
+                node->_86B4B0(0x51);
+            if ((int)ParamWord(node, 0x198) + 1 >= listCount())
+            {
+                blockEB1E();
+                return;
+            }
+            if (node)
+                node->_86B4B0(0x51);
+            t->CurrentLocalSlot(15) = (int)listElemFromWord(ParamWord(node, 0x190), (int)ParamWord(node, 0x198) + 1);
+            uint32_t posA[3] = { 0, 0, 0 };
+            WorldPos3(slotNode(15), posA);
+            uint32_t posB[3] = { 0, 0, 0 };
+            WorldPos3(ParamNode(CommonScriptNode, 0x84), posB);
+            float d[3];
+            for (int i = 0; i < 3; ++i)
+                d[i] = *reinterpret_cast<float*>(&posA[i]) - *reinterpret_cast<float*>(&posB[i]);
+            slotFloat(16) = d[0] * d[0] + d[2] * d[2] + d[1] * d[1];
+            if (!gate(26))
+                return;
+            blockCE73D();
+        };
+        auto blockCE367 = [&]() {
+            if (node)
+                node->_86B4B0(0x87);
+            if (node && node->m_Parameters)
+            {
+                float v = *reinterpret_cast<float*>(&node->m_Parameters[0x270 / 4]) + Scene::TimePassed;
+                node->m_Parameters[0x270 / 4] = *reinterpret_cast<uint32_t*>(&v);
+            }
+            if (ParamWord(node, 0x228) == 0)
+            {
+                blockEB1E();
+                return;
+            }
+            uint32_t posA[3] = { 0, 0, 0 };
+            WorldPos3(parent, posA);
+            uint32_t posB[3] = { 0, 0, 0 };
+            WorldPos3(ParamNode(CommonScriptNode, 0x84), posB);
+            float d[3];
+            for (int i = 0; i < 3; ++i)
+                d[i] = *reinterpret_cast<float*>(&posA[i]) - *reinterpret_cast<float*>(&posB[i]);
+            const float distSq = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+            if (!(distSq > ParamFloat(node, 0x224)))
+            {
+                blockEB1E();
+                return;
+            }
+            blockCE534();
+        };
+        auto blockTail1E4 = [&]() {
+            if (node)
+                node->_86B4B0(0x75);
+            if (node && node->m_Parameters)
+                node->m_Parameters[0x228 / 4] = 1;
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = (uint32_t)t->CurrentLocalSlot(4);
+            }
+            uint32_t posP[3] = { 0, 0, 0 };
+            WorldPos3(parent, posP);
+            for (int i = 0; i < 3; ++i)
+                t->CurrentLocalSlot(5 + i) = (int)posP[i];
+            if (!gate(8))
+                return;
+            blockEB1E();
+        };
+        auto blockParam1AC = [&]() {
+            if (ParamWord(node, 0x1ac) == 0)
+            {
+                t->PopFromCallstack();
+                return;
+            }
+            Node* const dst23C = ParamNode(node, 0x23c);
+            if (dst23C)
+            {
+                dst23C->_86B4B0(0x58);
+                if (dst23C->m_Parameters)
+                    dst23C->m_Parameters[0x280 / 4] = 0;
+            }
+            auto sendGateTail = [&](int sendId, int gateIndex) -> bool {
+                SendScript(ParamNode(node, 0x230), sendId, nullptr);
+                if (!gate(gateIndex))
+                    return false;
+                blockTail1E4();
+                return true;
+            };
+            if (hasProperty(slotNode(4), ParamWord(CacheScriptNode, 0xc0)) != 0)
+            {
+                if (pollEntityProp1() == 1)
+                {
+                    sendGateTail(-4, 4);
+                    return;
+                }
+                if (pollEntityProp1() == 2)
+                {
+                    sendGateTail(-5, 5);
+                    return;
+                }
+                if (pollEntityProp1() == 3)
+                {
+                    sendGateTail(-70, 6);
+                    return;
+                }
+                blockTail1E4();
+                return;
+            }
+            sendGateTail(-4, 7);
+        };
+        auto blockFlag = [&]() {
+            if (node)
+                node->_86B4B0(0x51);
+            if (raw28Bit0((Node*)(uintptr_t)listElem()) != 0)
+            {
+                frameTail(2);
+                return;
+            }
+            blockParam1AC();
+        };
+        if (state == 32)
+        {
+            if (!gate(32))
+                return;
+            blockEB1E();
+            return;
+        }
+        if (state == 30 || state == 31)
+        {
+            if (state == 30)
+            {
+                if (!gate(30))
+                    return;
+                if (blockCEAC5())
+                    blockEB1E();
+                return;
+            }
+            if (!gate(31))
+                return;
+            if (blockCEAC5())
+                blockEB1E();
+            return;
+        }
+        if (state == 29)
+        {
+            if (!gate(29))
+                return;
+            if (!(-5.0f > slotFloat(23)))
+            {
+                blockEB1E();
+                return;
+            }
+            Node* const target = ParamNode(node, 0x22c);
+            if (target)
+                target->TriggerGlobalScript(0x93, nullptr);
+            if (!gate(30))
+                return;
+            SendScript(ParamNode(node, 0x230), -5, nullptr);
+            if (!gate(31))
+                return;
+            if (blockCEAC5())
+                blockEB1E();
+            return;
+        }
+        if (state == 28)
+        {
+            if (!gate(28))
+                return;
+            {
+                Vector4f inPos(slotFloat(18), slotFloat(19), slotFloat(20), 0.0f);
+                Vector4f outPos;
+                if (node)
+                    node->ConvertFromWorldSpace(outPos, inPos);
+                slotFloat(21) = outPos.x;
+                slotFloat(22) = outPos.y;
+                slotFloat(23) = outPos.z;
+            }
+            if (!gate(29))
+                return;
+            if (!(-5.0f > slotFloat(23)))
+            {
+                blockEB1E();
+                return;
+            }
+            Node* const target = ParamNode(node, 0x22c);
+            if (target)
+                target->TriggerGlobalScript(0x93, nullptr);
+            if (!gate(30))
+                return;
+            SendScript(ParamNode(node, 0x230), -5, nullptr);
+            if (!gate(31))
+                return;
+            if (blockCEAC5())
+                blockEB1E();
+            return;
+        }
+        if (state == 27)
+        {
+            if (!gate(27))
+                return;
+            blockCE73D();
+            return;
+        }
+        if (state == 26)
+        {
+            if (!gate(26))
+                return;
+            blockCE73D();
+            return;
+        }
+        if (state == 25)
+        {
+            if (!gate(25))
+                return;
+            blockCE367();
+            return;
+        }
+        if (state == 23 || state == 24)
+        {
+            if (!gate(24))
+                return;
+            if (slotFloat(1) > 0.0f)
+            {
+                slotFloat(1) = slotFloat(1) - Scene::TimePassed;
+                if (!(0.0f >= slotFloat(1)))
+                {
+                    // jb taken: skip clamp
+                }
+                else
+                {
+                    slotFloat(1) = 0.0f;
+                    t->CurrentLocalSlot(0) = 0;
+                }
+            }
+            if (slotFloat(2) > 0.0f)
+            {
+                slotFloat(2) = slotFloat(2) - Scene::TimePassed;
+                if (!(0.0f >= slotFloat(2)))
+                {
+                    blockCE367();
+                    return;
+                }
+                slotFloat(2) = 0.0f;
+                t->StoreMethodInformation(&Proc_5CDE40, -1, &Proc_5CDE40, node, nullptr);
+                if (!gate(25))
+                    return;
+            }
+            blockCE367();
+            return;
+        }
+        if (state == 22)
+        {
+            if (!gate(22))
+                return;
+            frameTail(23);
+            return;
+        }
+        if (state == 21)
+        {
+            if (!gate(21))
+                return;
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x58);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1ac / 4] = 0;
+            }
+            t->StoreMethodInformation(&Proc_5CDE40, -1, nullptr, node, nullptr);
+            if (!gate(22))
+                return;
+            frameTail(23);
+            return;
+        }
+        if (state == 20)
+        {
+            if (!gate(20))
+                return;
+            SendScript(ParamNode(node, 0x230), -3, nullptr);
+            if (!gate(21))
+                return;
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x58);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1ac / 4] = 0;
+            }
+            t->StoreMethodInformation(&Proc_5CDE40, -1, nullptr, node, nullptr);
+            if (!gate(22))
+                return;
+            frameTail(23);
+            return;
+        }
+        if (state == 19)
+        {
+            if (!gate(19))
+                return;
+            SendScript(ParamNode(node, 0x230), -5, nullptr);
+            if (!gate(20))
+                return;
+            SendScript(ParamNode(node, 0x230), -3, nullptr);
+            if (!gate(21))
+                return;
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x58);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1ac / 4] = 0;
+            }
+            t->StoreMethodInformation(&Proc_5CDE40, -1, nullptr, node, nullptr);
+            if (!gate(22))
+                return;
+            frameTail(23);
+            return;
+        }
+        if (state == 18)
+        {
+            if (!gate(18))
+                return;
+            frameTail(23);
+            return;
+        }
+        if (state == 17)
+        {
+            if (!gate(17))
+                return;
+            blockF0CCAfter17();
+            return;
+        }
+        if (state == 16)
+        {
+            if (!gate(16))
+                return;
+            blockF0CCAfter16();
+            return;
+        }
+        if (state == 15)
+        {
+            if (!gate(15))
+                return;
+            blockF0CC();
+            return;
+        }
+        if (state == 14)
+        {
+            if (!gate(14))
+                return;
+            t->StoreMethodInformation(&Proc_5CDE40, -1, nullptr, node, nullptr);
+            if (!gate(15))
+                return;
+            blockF0CC();
+            return;
+        }
+        if (state == 13)
+        {
+            if (!gate(13))
+                return;
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x58);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1ac / 4] = 0;
+            }
+            Node* const trig = ParamNode(node, 0x22c);
+            if (trig)
+                trig->TriggerGlobalScript(0x93, nullptr);
+            if (!gate(14))
+                return;
+            t->StoreMethodInformation(&Proc_5CDE40, -1, nullptr, node, nullptr);
+            if (!gate(15))
+                return;
+            blockF0CC();
+            return;
+        }
+        if (state == 12)
+        {
+            if (!gate(12))
+                return;
+            SendScript(ParamNode(node, 0x230), -3, nullptr);
+            if (!gate(13))
+                return;
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x58);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1ac / 4] = 0;
+            }
+            Node* const trig = ParamNode(node, 0x22c);
+            if (trig)
+                trig->TriggerGlobalScript(0x93, nullptr);
+            if (!gate(14))
+                return;
+            t->StoreMethodInformation(&Proc_5CDE40, -1, nullptr, node, nullptr);
+            if (!gate(15))
+                return;
+            blockF0CC();
+            return;
+        }
+        if (state == 11)
+        {
+            if (!gate(11))
+                return;
+            blockF0CC();
+            return;
+        }
+        if (state == 10)
+        {
+            if (!gate(10))
+                return;
+            if (node)
+                node->_86B4B0(0x51);
+            if ((int)ParamWord(node, 0x198) + 1 >= listCount())
+            {
+                Node* const dst = ParamNode(node, 0x230);
+                SendScript(dst, -5, nullptr);
+                if (!gate(12))
+                    return;
+                SendScript(dst, -3, nullptr);
+                if (!gate(13))
+                    return;
+                if (dst)
+                {
+                    dst->_86B4B0(0x1a);
+                    if (dst->m_Parameters)
+                        dst->m_Parameters[0xa8 / 4] = 0;
+                }
+                if (node)
+                {
+                    node->_86B4B0(0x58);
+                    if (node->m_Parameters)
+                        node->m_Parameters[0x1ac / 4] = 0;
+                }
+                Node* const trig = ParamNode(node, 0x22c);
+                if (trig)
+                    trig->TriggerGlobalScript(0x93, nullptr);
+                if (!gate(14))
+                    return;
+                t->StoreMethodInformation(&Proc_5CDE40, -1, nullptr, node, nullptr);
+                if (!gate(15))
+                    return;
+                blockF0CC();
+                return;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x53);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x198 / 4] += 1;
+                node->_86B4B0(0x87);
+                if (node->m_Parameters)
+                    *reinterpret_cast<float*>(&node->m_Parameters[0x270 / 4]) = 0.0f;
+            }
+            t->StoreMethodInformation(&Proc_5CDE40, -1, &Proc_5CDE40, node, nullptr);
+            if (!gate(11))
+                return;
+            blockF0CC();
+            return;
+        }
+        if (state == 9)
+        {
+            if (!gate(9))
+                return;
+            uint32_t posFresh[3] = { 0, 0, 0 };
+            WorldPos3(parent, posFresh);
+            float d1[3], d2[3];
+            for (int i = 0; i < 3; ++i)
+            {
+                d1[i] = slotFloat(8 + i) - *reinterpret_cast<float*>(&t->CurrentLocalSlot(5 + i));
+                d2[i] = slotFloat(8 + i) - *reinterpret_cast<float*>(&posFresh[i]);
+            }
+            const float dist1 = d1[0] * d1[0] + d1[2] * d1[2] + d1[1] * d1[1];
+            const float dist2 = d2[2] * d2[2] + d2[1] * d2[1] + d2[0] * d2[0];
+            if (!(dist2 >= dist1))
+            {
+                blockF0CC();
+                return;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x87);
+                if (node->m_Parameters)
+                    *reinterpret_cast<float*>(&node->m_Parameters[0x270 / 4]) = 0.0f;
+                node->_86B4B0(0x51);
+            }
+            if ((int)ParamWord(node, 0x198) + 1 >= listCount())
+            {
+                blockF0CC();
+                return;
+            }
+            {
+                uint32_t posS[3] = { 0, 0, 0 };
+                WorldPos3(slotNode(4), posS);
+                SendScript(ParamNode(node, 0x230), -19, posS);
+            }
+            if (!gate(10))
+                return;
+            if (node)
+                node->_86B4B0(0x51);
+            if ((int)ParamWord(node, 0x198) + 1 >= listCount())
+            {
+                Node* const dst = ParamNode(node, 0x230);
+                SendScript(dst, -5, nullptr);
+                if (!gate(12))
+                    return;
+                SendScript(dst, -3, nullptr);
+                if (!gate(13))
+                    return;
+                if (dst)
+                {
+                    dst->_86B4B0(0x1a);
+                    if (dst->m_Parameters)
+                        dst->m_Parameters[0xa8 / 4] = 0;
+                }
+                if (node)
+                {
+                    node->_86B4B0(0x58);
+                    if (node->m_Parameters)
+                        node->m_Parameters[0x1ac / 4] = 0;
+                }
+                Node* const trig = ParamNode(node, 0x22c);
+                if (trig)
+                    trig->TriggerGlobalScript(0x93, nullptr);
+                if (!gate(14))
+                    return;
+                t->StoreMethodInformation(&Proc_5CDE40, -1, nullptr, node, nullptr);
+                if (!gate(15))
+                    return;
+                blockF0CC();
+                return;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x53);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x198 / 4] += 1;
+                node->_86B4B0(0x87);
+                if (node->m_Parameters)
+                    *reinterpret_cast<float*>(&node->m_Parameters[0x270 / 4]) = 0.0f;
+            }
+            t->StoreMethodInformation(&Proc_5CDE40, -1, &Proc_5CDE40, node, nullptr);
+            if (!gate(11))
+                return;
+            blockF0CC();
+            return;
+        }
+        if (state == 8)
+        {
+            if (!gate(8))
+                return;
+            blockEB1E();
+            return;
+        }
+        if (state == 7)
+        {
+            if (!gate(7))
+                return;
+            blockTail1E4();
+            return;
+        }
+        if (state == 6)
+        {
+            if (!gate(6))
+                return;
+            blockTail1E4();
+            return;
+        }
+        if (state == 5)
+        {
+            if (!gate(5))
+                return;
+            blockTail1E4();
+            return;
+        }
+        if (state == 4)
+        {
+            if (!gate(4))
+                return;
+            blockTail1E4();
+            return;
+        }
+        if (state == 2 || state == 3)
+        {
+            if (!gate(3))
+                return;
+            blockFlag();
+            return;
+        }
+        if (state == 0)
+        {
+            t->AdjustStackSize(0x18);
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 0x10;
+            }
+        }
+        if (!gate(1))
+            return;
+        slotFloat(1) = 0.0f;
+        slotFloat(2) = 0.0f;
+        slotFloat(3) = 8.0f;
+        t->CurrentLocalSlot(0) = 0;
+        if (node)
+        {
+            node->_86B4B0(0x51);
+            node->_86B4B0(0x52);
+        }
+        if (node && node->m_Parameters)
+            node->m_Parameters[0x194 / 4] = listElem();
+        if (node)
+            node->_86B4B0(0x51);
+        t->CurrentLocalSlot(4) = (int)listElem();
+        {
+            float pollF = 0.5f;
+            if (hasProperty(slotNode(4), ParamWord(CacheScriptNode, 0x134)) != 0)
+            {
+                int pollBits = 0;
+                Node* const target = slotNode(4);
+                if (target && target->m_ScriptEntity)
+                    target->GetScriptEntityPropertyValue(0x12c0, (uint8_t*)&pollBits);
+                pollF = *reinterpret_cast<float*>(&pollBits);
+                if (node)
+                    node->_86B4B0(0x54);
+            }
+            else if (node)
+            {
+                node->_86B4B0(0x54);
+            }
+            if (node && node->m_Parameters)
+                *reinterpret_cast<float*>(&node->m_Parameters[0x19c / 4]) = pollF;
+        }
+        if (raw28Bit0(slotNode(4)) != 0)
+        {
+            blockFlag();
+            return;
+        }
+        blockParam1AC();
     }
 
     // Native 0x5CFF40 (registered handler, AddLocal x8): jump table
@@ -4085,40 +6288,2836 @@ class character_sentry_ai : public Scriptbaked
         }
     }
 
-    // Native 0x5DE530 (registered handler, AddLocal x3): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5DE530 (registered handler, AddLocal x3): jump table
+    // 0x5DF3F4, states 0..56: [0]=0x5DE567 init, [1]=0x5DE5A4 gate1,
+    // [2]=[3]=0x5DE630 gate3, [4]=0x5DE66B gate4, [5]=0x5DE6E2 gate5,
+    // [6]=0x5DE83F gate6, [7]=0x5DE897 gate7, [8]=0x5DE8E0 gate8,
+    // [9]=[10]=0x5DE971 gate10, [11]=0x5DE9A6 gate11,
+    // [12]=0x5DE9D7 gate12, [13]=pop tail, [14]=0x5DEB1D gate14,
+    // [15]=[16]=0x5DEB84 gate16, [17]=0x5DEBC2 gate17,
+    // [18]=[19]=0x5DEC17 gate19, [20]=0x5DED10 gate20,
+    // [21]=[22]=0x5DEEBE gate22, [23]=0x5DED86 gate23,
+    // [24]=[25]=0x5DEEEC gate25, [26]=0x5DEF43 gate26,
+    // [27]=0x5DEF8E gate27, [28]=[29]=0x5DEFBC gate29,
+    // [30]=0x5DEE75 gate30, [31]=[32]=0x5DEFEA gate32,
+    // [33]=0x5DF041 gate33, [34]=0x5DF088 gate34, [35]=pop tail,
+    // [36]=[37]=0x5DF1E5 gate37, [38]=pop tail,
+    // [39]=[40]=0x5DF1F4 gate40, [41]=pop tail,
+    // [42]=[43]=0x5DF203 gate43, [44]=pop tail,
+    // [45]=[46]=0x5DF212 gate46, [47]=[48]=0x5DF265 gate48,
+    // [49]=pop tail, [50]=[51]=0x5DF28B gate51,
+    // [52]=[53]=0x5DF2F3 gate53, [54]=0x5DF340 gate54,
+    // [55]=0x5DF392 gate55, [56]=0x5DF3C4 gate56 terminal; state >56
+    // -> pop. Slots (AdjustStackSize(3)): 0, 1, 2.
+    // state 0: AdjustStackSize(3) (0x48E6A0); CurrentScriptNode =
+    //   frame node; node _86B4B0(0x62); params[0x1D4] = 0xD;
+    //   fall through to gate1 (idx 1).
+    // gate1: Cache params[0x254] node params[0xCC] == 0 -> slot0 block;
+    //   parent params[0x18] == 0xD -> slot0 block; else frame-wait
+    //   tail state 2 ([thread+0x30] = frame+1).
+    // Slot0 block (0x5DE68D; states 2/3 enter at gate3, then
+    //   StoreMethodInformation(&Proc_5DE530, -1, &Proc_5DC360, node,
+    //   nullptr) (0x48CDF0) and gate4 (idx 4)): slot0 = 1;
+    //   params[0x238] node params[0x20] == 0 -> slot0 = 0, jmp slot0
+    //   check below. Else that node send -20 (0x869E60) with buf = {0}
+    //   (callee-filled); slot0 = (buf[0] == 0 && params[0xAC] == 0).
+    // gate5 (idx 5; state 5 enters at gate5). Slot0 check (0x5DE704):
+    //   slot0 != 0 -> parent params[0x28] node _86B4B0(0x1C), its
+    //   params[0x78] = Cache params[0x274] node params[0x4]. Then
+    //   params[0x230] journals _86B4B0(0x19)/params[0xA4] = 0,
+    //   _86B4B0(0x1A)/params[0xA8] = 0, _86B4B0(0x1C)/params[0xB8] = 0,
+    //   _86B4B0(0x1D)/params[0xBC] = 0. Parent params[0x18] == 0xD or
+    //   params[0x28] == 4 -> params[0x1E8] block. Else Cache params[0x4]
+    //   compare: < params[0x25C] (signed jl) -> that block (ebp = 0).
+    //   Else node _86B4B0(0x82), params[0x25C] = value + 0xBB8;
+    //   params[0x1E8] != 0 -> node _86B4B0(0x67), params[0x1E8] = 0,
+    //   params[0x238] send -37 (0xFFFFFFDB); gate6 (idx 6; state 6
+    //   enters at gate6). params[0x234] node params[0x8] != 0 and its
+    //   params[0x10] (float) > 64.0f ([0x9BF250]; comiss/jbe) ->
+    //   StoreMethodInformation(&Proc_5DE530, -1, &Proc_5CCC60, node,
+    //   nullptr); gate7 (idx 7; state 7 enters at gate7). -> 1E8 block.
+    // params[0x1E8] block (0x5DE8BB): params[0x1E8] != 0 -> node
+    //   _86B4B0(0x67), params[0x238] send -37 (args null),
+    //   params[0x1E8] = 0; gate8 (idx 8; state 8 enters at gate8).
+    //   Node _86B4B0(0x50); PerformOperation(3) clear (vtable+0x44 on
+    //   GlobalScriptsArray[65], native params &temp{params[0x18C]}
+    //   adapted to repo pointer-array {&listWord}); params[0xCC] (float)
+    //   != 0.0f (ucomiss/lahf/test 0x44/jnp: equal only skips) ->
+    //   state = 9, PushToCallStack(Proc_5CCF40, 0, node, nullptr)
+    //   (0x48E700), return.
+    // gate10 block (states 9/10): gate10 (idx 10). params[0x22C]
+    //   TriggerGlobalScript(0x93, nullptr) (0x86A340); gate11 (idx 11);
+    //   params[0x230] send -81 (0xFFFFFFAF); gate12 (idx 12; state 12
+    //   enters at gate12). params[0x238] node params[0x20] == 0 ->
+    //   defaults: node _86B4B0(0x22)/params[0xAC] = 1, _86B4B0(0x9)/
+    //   params[0x48] = 0.0f, _86B4B0(0xA)/params[0x4C] = 0.5f
+    //   ([0x9B37C8]), _86B4B0(0x1C)/params[0x50] = 1.5f ([0x9B74F4]),
+    //   _86B4B0(0x1D)/params[0x94] = 0.0f, _86B4B0(0x1E)/params[0x98] =
+    //   0.0f, _86B4B0(0x14)/params[0x9C] = 0.0f, _86B4B0(0x15)/
+    //   params[0x74] = 25.0f ([0x9BDF00]), _86B4B0(0x16)/params[0x78] =
+    //   0.0f, _86B4B0(0x36)/params[0x7C] = 0.0f, _86B4B0(0x17)/
+    //   params[0xFC] = 1.5f, params[0x80] = 0.0f (no journal).
+    // params[0x234] send -24 (0xFFFFFFE8); gate14 (idx 14; state 14
+    //   enters at gate14); CurrentScriptNode = node;
+    //   Helper_5C98C0 trampoline (0x5C98C0 -> Helper_5C98C6) out == 1 ->
+    //   state = 15, PushToCallStack(Proc_5D1170, 0, node, nullptr), ret.
+    // gate16 block (states 15/16): gate16 (idx 16). Params[0x120] == 1
+    //   -> params[0x230] send -45 (0xFFFFFFD3); gate17 (idx 17; state 17
+    //   enters at gate17); node _86B4B0(0x3D), params[0x120] = 0;
+    //   sleep tail state = 18, SetSleepTime(1.0f (bits 0x3F800000),
+    //   false) (0x48F2E0). Else (gate19 idx 19; states 18/19 enter at
+    //   gate19) compare block: !(params[0x100] >= params[0x2C] -
+    //   params[0x30]) (comiss/jb incl. unordered) -> F0AA block below;
+    //   params[0x1B0] != 0 -> F0AA; params[0x220] == 0 -> F0AA.
+    //   Params[0x234] node params[0x8] == 0 -> word0 block: params[0x1AC]
+    //   == 0 -> F0AA; CurrentScriptNode = node; Helper_5C9950 out != 0
+    //   -> F0AA; params[0x28] == 4 -> node _86B4B0(0x87),
+    //   params[0x270] = 0.0f, state = 28, PushToCallStack(Proc_5CDE40,
+    //   0, node, nullptr), ret; else Cache params[0x254] node
+    //   params[0x1C] send -4 with buf = {11, params[0xD0]}; gate30
+    //   (idx 30; state 30 enters at gate30); state = 31, Push(CD150), ret.
+    //   Word != 0: its params[0x10] (float) > 25.0f ([0x9BDF00]; comiss/ja,
+    //   incl. at equality via the params[0x10C] check) or params[0x10C]
+    //   == 1 -> params[0x1AC] check / Helper_5C9950 as above, then
+    //   params[0x28] == 4 -> send -4 block + gate20 (idx 20; state 20),
+    //   node _86B4B0(0x87), params[0x270] = 0.0f, state = 21, Push(CDE40);
+    //   else send -4, gate23 (idx 23; state 23), state = 24, Push(CD150).
+    //   Params[0x10C] != 1 (and float not > 25) -> slot1 = 1 -> F0AA.
+    // gate22 block (states 21/22): gate22 (idx 22) -> EF65 block:
+    //   parent params[0x18] == 0xD -> F0AA; else
+    //   StoreMethodInformation(&Proc_5DE530, -1, &Proc_5DC360, node,
+    //   nullptr); gate27 (idx 27; state 27) -> F0AA.
+    // gate25 block (states 24/25): gate25 (idx 25); node _86B4B0(0x59),
+    //   params[0x1B0] = 1, params[0x22C] TriggerGlobalScript(0x93,
+    //   nullptr); gate26 (idx 26; state 26) -> EF65 block.
+    // gate29 block (states 28/29): gate29 (idx 29) -> DF063 block:
+    //   parent params[0x18] == 0xD -> F0AA; else Store DC360 above;
+    //   gate34 (idx 34; state 34) -> F0AA. Gate32 block (states 31/32):
+    //   gate32 (idx 32); same _86B4B0(0x59)/Trigger93 block; gate33
+    //   (idx 33; state 33) -> DF063 block.
+    // F0AA block (0x5DF0AA): slot2 = 0; parent params[0x24] node != 0 ->
+    //   property 0x283 (0x86A6A0) on it != 0 -> slot2 = 1. Flag =
+    //   (params[0xAC] == 0 || slot2 != 0). Params[0xF0] != 0 && flag ->
+    //   state = 36, PushToCallStack(Proc_5CA840, 0, node, nullptr), ret.
+    //   Params[0xD8] == 2 -> state = 50, Push(CA840), ret. Else
+    //   params[0x234] node params[0x10] (float) > params[0xFC]^2
+    //   (comiss/jbe) -> state = 39, PushToCallStack(Proc_5DCBD0, 0, node,
+    //   nullptr), ret. Else params[0xAC] == 0 -> state = 45, Push(CA840),
+    //   ret; else state = 42, Push(DCBD0), ret.
+    // gate46 block (states 45/46): gate46 (idx 46); params[0x1D4] ==
+    //   0x11 -> F2AD block; else state = 47, Push(DCBD0), ret.
+    // F2AD block (gate37/40/43/48/51 entries): parent params[0x18] ==
+    //   0xD -> frame-wait tail state 52; else final store block.
+    // gate53 block (states 52/53): gate53 (idx 53); parent params[0x28]
+    //   send -10 with buf = {params[0x38], params[0x3C]} (floats);
+    //   gate54 (idx 54; state 54); that node's params[0x28] == 0 ->
+    //   final store; else StoreMethodInformation(&Proc_5DE530, -1,
+    //   &Proc_5DE530, node, nullptr); gate55 (idx 55; state 55) ->
+    //   final store block: Store DC360 above; gate56 terminal
+    //   (result 1 -> ret, otherwise incl. no saved -> pop).
+    // Gates: -1 -> pop, 1 -> return.
     static void Proc_5DE530(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5DE530 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5DE530\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 56)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        Node* const parent = node ? node->m_Parent : nullptr;
+        auto gate = [&](int gateIndex) -> bool {
+            if (!t->HasSavedCallStack())
+                return true;
+            const int result = t->PopFromStackAndSetCurrent(gateIndex);
+            if (result == -1)
+            {
+                t->PopFromCallstack();
+                return false;
+            }
+            return result != 1;
+        };
+        auto frameTail = [&](int tailState) {
+            t->SetCurrentStackState(tailState);
+            t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+        };
+        auto pushProc = [&](void (*proc)(ScriptThread*), int tailState) {
+            t->SetCurrentStackState(tailState);
+            t->PushToCallStack(proc, 0, node, nullptr);
+        };
+        auto storeDC360 = [&]() {
+            t->StoreMethodInformation(&Proc_5DE530, -1, &Proc_5DC360, node, nullptr);
+        };
+        auto finalStore = [&]() {
+            storeDC360();
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(56);
+                if (result == 1)
+                    return;
+            }
+            t->PopFromCallstack();
+        };
+        auto blockF0AA = [&]() {
+            t->CurrentLocalSlot(2) = 0;
+            Node* const p24 = ParamNode(parent, 0x24);
+            if (p24)
+            {
+                int out283 = 0;
+                if (p24->m_ScriptEntity)
+                    p24->GetScriptEntityPropertyValue(0x283, (uint8_t*)&out283);
+                if (out283 != 0)
+                    t->CurrentLocalSlot(2) = 1;
+            }
+            const bool flag = (ParamWord(node, 0xac) == 0) || (t->CurrentLocalSlot(2) != 0);
+            if (ParamWord(node, 0xf0) != 0 && flag)
+            {
+                pushProc(&Proc_5CA840, 36);
+                return;
+            }
+            if (ParamWord(node, 0xd8) == 2)
+            {
+                pushProc(&Proc_5CA840, 50);
+                return;
+            }
+            const float fc = ParamFloat(node, 0xfc);
+            if (ParamFloat(ParamNode(node, 0x234), 0x10) > fc * fc)
+            {
+                pushProc(&Proc_5DCBD0, 39);
+                return;
+            }
+            if (ParamWord(node, 0xac) == 0)
+            {
+                pushProc(&Proc_5CA840, 45);
+                return;
+            }
+            pushProc(&Proc_5DCBD0, 42);
+        };
+        auto blockF2AD = [&]() {
+            if (ParentParamWord(node, 0x18) == 0xd)
+            {
+                frameTail(52);
+                return;
+            }
+            finalStore();
+        };
+        auto blockDF063 = [&]() {
+            if (ParentParamWord(node, 0x18) == 0xd)
+            {
+                blockF0AA();
+                return;
+            }
+            storeDC360();
+            if (!gate(34))
+                return;
+            blockF0AA();
+        };
+        auto blockEF65 = [&]() {
+            if (ParentParamWord(node, 0x18) == 0xd)
+            {
+                blockF0AA();
+                return;
+            }
+            storeDC360();
+            if (!gate(27))
+                return;
+            blockF0AA();
+        };
+        auto trigger93Block = [&](int gateIndex) -> bool {
+            if (node)
+            {
+                node->_86B4B0(0x59);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1b0 / 4] = 1;
+            }
+            Node* const target = ParamNode(node, 0x22c);
+            if (target)
+                target->TriggerGlobalScript(0x93, nullptr);
+            return gate(gateIndex);
+        };
+        auto blockDCA3 = [&]() {
+            if (ParamWord(node, 0x1ac) == 0)
+            {
+                blockF0AA();
+                return;
+            }
+            ScriptThread::CurrentScriptNode = node;
+            uint32_t out = 1;
+            Helper_5C9950(t, &out);
+            if (out != 0)
+            {
+                blockF0AA();
+                return;
+            }
+            uint32_t buf[2] = { 0xb, ParamWord(node, 0xd0) };
+            SendScript((Node*)(uintptr_t)ParamWord(ParamNode(CacheScriptNode, 0x254), 0x1c), -4, buf);
+            if (ParamWord(node, 0x28) == 4)
+            {
+                if (!gate(20))
+                    return;
+                if (node)
+                {
+                    node->_86B4B0(0x87);
+                    if (node->m_Parameters)
+                        *reinterpret_cast<float*>(&node->m_Parameters[0x270 / 4]) = 0.0f;
+                }
+                pushProc(&Proc_5CDE40, 21);
+                return;
+            }
+            if (!gate(23))
+                return;
+            pushProc(&Proc_5CD150, 24);
+        };
+        auto blockDEDCF = [&]() {
+            if (ParamWord(node, 0x1ac) == 0)
+            {
+                blockF0AA();
+                return;
+            }
+            ScriptThread::CurrentScriptNode = node;
+            uint32_t out = 1;
+            Helper_5C9950(t, &out);
+            if (out != 0)
+            {
+                blockF0AA();
+                return;
+            }
+            if (ParamWord(node, 0x28) == 4)
+            {
+                if (node)
+                {
+                    node->_86B4B0(0x87);
+                    if (node->m_Parameters)
+                        *reinterpret_cast<float*>(&node->m_Parameters[0x270 / 4]) = 0.0f;
+                }
+                pushProc(&Proc_5CDE40, 28);
+                return;
+            }
+            uint32_t buf[2] = { 0xb, ParamWord(node, 0xd0) };
+            SendScript((Node*)(uintptr_t)ParamWord(ParamNode(CacheScriptNode, 0x254), 0x1c), -4, buf);
+            if (!gate(30))
+                return;
+            pushProc(&Proc_5CD150, 31);
+        };
+        auto blockC39 = [&]() {
+            const float diff = ParamFloat(node, 0x2c) - ParamFloat(node, 0x30);
+            if (!(ParamFloat(node, 0x100) >= diff) || ParamWord(node, 0x1b0) != 0 || ParamWord(node, 0x220) == 0)
+            {
+                blockF0AA();
+                return;
+            }
+            Node* const p234 = ParamNode(node, 0x234);
+            if (ParamWord(p234, 0x8) == 0)
+            {
+                blockDEDCF();
+                return;
+            }
+            if (ParamFloat(p234, 0x10) > 25.0f)
+            {
+                blockDCA3();
+                return;
+            }
+            if (ParamWord(node, 0x10c) != 1)
+            {
+                t->CurrentLocalSlot(1) = 1;
+                blockF0AA();
+                return;
+            }
+            blockDCA3();
+        };
+        auto blockBA6 = [&]() {
+            if (ParamWord(node, 0x120) == 1)
+            {
+                SendScript(ParamNode(node, 0x230), -45, nullptr);
+                if (!gate(17))
+                    return;
+                if (node)
+                {
+                    node->_86B4B0(0x3d);
+                    if (node->m_Parameters)
+                        node->m_Parameters[0x120 / 4] = 0;
+                }
+                t->SetCurrentStackState(18);
+                t->SetSleepTime(1.0f, false);
+                return;
+            }
+            blockC39();
+        };
+        auto blockAFE = [&]() {
+            SendScript(ParamNode(node, 0x234), -24, nullptr);
+            if (!gate(14))
+                return;
+            ScriptThread::CurrentScriptNode = node;
+            uint32_t out = 0;
+            Helper_5C98C6(t, &out);
+            if (out == 1)
+            {
+                pushProc(&Proc_5D1170, 15);
+                return;
+            }
+            blockBA6();
+        };
+        auto block995 = [&]() {
+            Node* const target = ParamNode(node, 0x22c);
+            if (target)
+                target->TriggerGlobalScript(0x93, nullptr);
+            if (!gate(11))
+                return;
+            SendScript(ParamNode(node, 0x230), -81, nullptr);
+            if (!gate(12))
+                return;
+            if (ParamWord(ParamNode(node, 0x238), 0x20) == 0 && node)
+            {
+                struct DefRow { uint32_t marker; int off; uint32_t bits; };
+                float halfF = 0.5f, oneHalfF = 1.5f, f25 = 25.0f;
+                const DefRow rows[] = {
+                    { 0x22, 0xac, 1 }, { 0x9, 0x48, 0 }, { 0xa, 0x4c, *reinterpret_cast<uint32_t*>(&halfF) },
+                    { 0x1c, 0x50, *reinterpret_cast<uint32_t*>(&oneHalfF) }, { 0x1d, 0x94, 0 }, { 0x1e, 0x98, 0 },
+                    { 0x14, 0x9c, 0 }, { 0x15, 0x74, *reinterpret_cast<uint32_t*>(&f25) },
+                    { 0x16, 0x78, 0 }, { 0x36, 0x7c, 0 }, { 0x17, 0xfc, *reinterpret_cast<uint32_t*>(&oneHalfF) },
+                };
+                for (const DefRow& row : rows)
+                {
+                    node->_86B4B0(row.marker);
+                    if (node->m_Parameters)
+                        node->m_Parameters[row.off / 4] = row.bits;
+                }
+                if (node->m_Parameters)
+                    *reinterpret_cast<float*>(&node->m_Parameters[0x80 / 4]) = 0.0f;
+            }
+            blockAFE();
+        };
+        auto block904 = [&]() {
+            if (node)
+                node->_86B4B0(0x50);
+            {
+                uint32_t listWord = ParamWord(node, 0x18c);
+                int* pp[1] = { (int*)&listWord };
+                DataType* const listType = (DataType*)GlobalScriptsArray[65];
+                if (listType)
+                    listType->PerformOperation(3, pp);
+            }
+            if (ParamFloat(node, 0xcc) == 0.0f)
+            {
+                block995();
+                return;
+            }
+            pushProc(&Proc_5CCF40, 9);
+        };
+        auto block8BB = [&]() {
+            if (ParamWord(node, 0x1e8) != 0)
+            {
+                if (node)
+                    node->_86B4B0(0x67);
+                SendScript(ParamNode(node, 0x238), -37, nullptr);
+                if (node && node->m_Parameters)
+                    node->m_Parameters[0x1e8 / 4] = 0;
+                if (!gate(8))
+                    return;
+            }
+            block904();
+        };
+        auto block861 = [&]() {
+            Node* const p234 = ParamNode(node, 0x234);
+            if (ParamWord(p234, 0x8) != 0 && ParamFloat(p234, 0x10) > 64.0f)
+            {
+                t->StoreMethodInformation(&Proc_5DE530, -1, &Proc_5CCC60, node, nullptr);
+                if (!gate(7))
+                    return;
+            }
+            block8BB();
+        };
+        auto block704 = [&]() {
+            if (t->CurrentLocalSlot(0) != 0)
+            {
+                Node* const parent28 = ParamNode(parent, 0x28);
+                const uint32_t v = ParamWord(ParamNode(CacheScriptNode, 0x274), 0x4);
+                if (parent28)
+                {
+                    parent28->_86B4B0(0x1c);
+                    if (parent28->m_Parameters)
+                        parent28->m_Parameters[0x78 / 4] = v;
+                }
+            }
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x19);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa4 / 4] = 0;
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+                dst->_86B4B0(0x1c);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xb8 / 4] = 0;
+                dst->_86B4B0(0x1d);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xbc / 4] = 0;
+            }
+            if (ParentParamWord(node, 0x18) == 0xd || ParamWord(node, 0x28) == 4)
+            {
+                block8BB();
+                return;
+            }
+            const int cacheVal = (int)ParamWord(ParamNode(CacheScriptNode, 0x274), 0x4);
+            if (cacheVal < (int)ParamWord(node, 0x25c))
+            {
+                block8BB();
+                return;
+            }
+            if (node)
+            {
+                node->_86B4B0(0x82);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x25c / 4] = (uint32_t)(cacheVal + 0xbb8);
+            }
+            if (ParamWord(node, 0x1e8) != 0)
+            {
+                if (node)
+                    node->_86B4B0(0x67);
+                if (node && node->m_Parameters)
+                    node->m_Parameters[0x1e8 / 4] = 0;
+                SendScript(ParamNode(node, 0x238), -37, nullptr);
+                if (!gate(6))
+                    return;
+            }
+            block861();
+        };
+        auto block68D = [&]() {
+            t->CurrentLocalSlot(0) = 1;
+            Node* const target = ParamNode(ParamNode(node, 0x238), 0x20);
+            if (!target)
+            {
+                t->CurrentLocalSlot(0) = 0;
+                block704();
+                return;
+            }
+            uint32_t buf[1] = { 0 };
+            SendScript(target, -20, buf);
+            t->CurrentLocalSlot(0) = (buf[0] == 0 && ParamWord(node, 0xac) == 0) ? 1 : 0;
+            block704();
+        };
+        if (state == 56)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(56);
+                if (result == 1)
+                    return;
+            }
+            t->PopFromCallstack();
+            return;
+        }
+        if (state == 55)
+        {
+            if (!gate(55))
+                return;
+            finalStore();
+            return;
+        }
+        if (state == 54)
+        {
+            if (!gate(54))
+                return;
+            Node* const target = ParamNode(parent, 0x28);
+            if (ParamWord(target, 0x28) == 0)
+            {
+                finalStore();
+                return;
+            }
+            t->StoreMethodInformation(&Proc_5DE530, -1, &Proc_5DE530, node, nullptr);
+            if (!gate(55))
+                return;
+            finalStore();
+            return;
+        }
+        if (state == 52 || state == 53)
+        {
+            if (!gate(53))
+                return;
+            uint32_t buf[2] = { ParamWord(node, 0x38), ParamWord(node, 0x3c) };
+            SendScript(ParamNode(parent, 0x28), -10, buf);
+            if (!gate(54))
+                return;
+            if (ParamWord(ParamNode(parent, 0x28), 0x28) == 0)
+            {
+                finalStore();
+                return;
+            }
+            t->StoreMethodInformation(&Proc_5DE530, -1, &Proc_5DE530, node, nullptr);
+            if (!gate(55))
+                return;
+            finalStore();
+            return;
+        }
+        if (state == 50 || state == 51)
+        {
+            if (!gate(51))
+                return;
+            blockF2AD();
+            return;
+        }
+        if (state == 49 || state == 44 || state == 41 || state == 38 || state == 35 || state == 13)
+        {
+            t->PopFromCallstack();
+            return;
+        }
+        if (state == 47 || state == 48)
+        {
+            if (!gate(48))
+                return;
+            blockF2AD();
+            return;
+        }
+        if (state == 45 || state == 46)
+        {
+            if (!gate(46))
+                return;
+            if (ParamWord(node, 0x1d4) == 0x11)
+            {
+                blockF2AD();
+                return;
+            }
+            pushProc(&Proc_5DCBD0, 47);
+            return;
+        }
+        if (state == 42 || state == 43)
+        {
+            if (!gate(43))
+                return;
+            blockF2AD();
+            return;
+        }
+        if (state == 39 || state == 40)
+        {
+            if (!gate(40))
+                return;
+            blockF2AD();
+            return;
+        }
+        if (state == 36 || state == 37)
+        {
+            if (!gate(37))
+                return;
+            blockF2AD();
+            return;
+        }
+        if (state == 34)
+        {
+            if (!gate(34))
+                return;
+            blockF0AA();
+            return;
+        }
+        if (state == 33)
+        {
+            if (!gate(33))
+                return;
+            blockDF063();
+            return;
+        }
+        if (state == 31 || state == 32)
+        {
+            if (!gate(32))
+                return;
+            if (trigger93Block(33))
+                blockDF063();
+            return;
+        }
+        if (state == 30)
+        {
+            if (!gate(30))
+                return;
+            pushProc(&Proc_5CD150, 31);
+            return;
+        }
+        if (state == 28 || state == 29)
+        {
+            if (!gate(29))
+                return;
+            blockDF063();
+            return;
+        }
+        if (state == 27)
+        {
+            if (!gate(27))
+                return;
+            blockF0AA();
+            return;
+        }
+        if (state == 26)
+        {
+            if (!gate(26))
+                return;
+            blockEF65();
+            return;
+        }
+        if (state == 24 || state == 25)
+        {
+            if (!gate(25))
+                return;
+            if (trigger93Block(26))
+                blockEF65();
+            return;
+        }
+        if (state == 23)
+        {
+            if (!gate(23))
+                return;
+            pushProc(&Proc_5CD150, 24);
+            return;
+        }
+        if (state == 21 || state == 22)
+        {
+            if (!gate(22))
+                return;
+            blockEF65();
+            return;
+        }
+        if (state == 20)
+        {
+            if (!gate(20))
+                return;
+            if (node)
+            {
+                node->_86B4B0(0x87);
+                if (node->m_Parameters)
+                    *reinterpret_cast<float*>(&node->m_Parameters[0x270 / 4]) = 0.0f;
+            }
+            pushProc(&Proc_5CDE40, 21);
+            return;
+        }
+        if (state == 18 || state == 19)
+        {
+            if (!gate(19))
+                return;
+            blockC39();
+            return;
+        }
+        if (state == 17)
+        {
+            if (!gate(17))
+                return;
+            if (node)
+            {
+                node->_86B4B0(0x3d);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x120 / 4] = 0;
+            }
+            t->SetCurrentStackState(18);
+            t->SetSleepTime(1.0f, false);
+            return;
+        }
+        if (state == 15 || state == 16)
+        {
+            if (!gate(16))
+                return;
+            blockBA6();
+            return;
+        }
+        if (state == 14)
+        {
+            if (!gate(14))
+                return;
+            ScriptThread::CurrentScriptNode = node;
+            uint32_t out = 0;
+            Helper_5C98C6(t, &out);
+            if (out == 1)
+            {
+                pushProc(&Proc_5D1170, 15);
+                return;
+            }
+            blockBA6();
+            return;
+        }
+        if (state == 12)
+        {
+            if (!gate(12))
+                return;
+            if (ParamWord(ParamNode(node, 0x238), 0x20) == 0 && node)
+            {
+                struct DefRow { uint32_t marker; int off; uint32_t bits; };
+                float halfF = 0.5f, oneHalfF = 1.5f, f25 = 25.0f;
+                const DefRow rows[] = {
+                    { 0x22, 0xac, 1 }, { 0x9, 0x48, 0 }, { 0xa, 0x4c, *reinterpret_cast<uint32_t*>(&halfF) },
+                    { 0x1c, 0x50, *reinterpret_cast<uint32_t*>(&oneHalfF) }, { 0x1d, 0x94, 0 }, { 0x1e, 0x98, 0 },
+                    { 0x14, 0x9c, 0 }, { 0x15, 0x74, *reinterpret_cast<uint32_t*>(&f25) },
+                    { 0x16, 0x78, 0 }, { 0x36, 0x7c, 0 }, { 0x17, 0xfc, *reinterpret_cast<uint32_t*>(&oneHalfF) },
+                };
+                for (const DefRow& row : rows)
+                {
+                    node->_86B4B0(row.marker);
+                    if (node->m_Parameters)
+                        node->m_Parameters[row.off / 4] = row.bits;
+                }
+                if (node->m_Parameters)
+                    *reinterpret_cast<float*>(&node->m_Parameters[0x80 / 4]) = 0.0f;
+            }
+            blockAFE();
+            return;
+        }
+        if (state == 11)
+        {
+            if (!gate(11))
+                return;
+            SendScript(ParamNode(node, 0x230), -81, nullptr);
+            if (!gate(12))
+                return;
+            if (ParamWord(ParamNode(node, 0x238), 0x20) == 0 && node)
+            {
+                struct DefRow { uint32_t marker; int off; uint32_t bits; };
+                float halfF = 0.5f, oneHalfF = 1.5f, f25 = 25.0f;
+                const DefRow rows[] = {
+                    { 0x22, 0xac, 1 }, { 0x9, 0x48, 0 }, { 0xa, 0x4c, *reinterpret_cast<uint32_t*>(&halfF) },
+                    { 0x1c, 0x50, *reinterpret_cast<uint32_t*>(&oneHalfF) }, { 0x1d, 0x94, 0 }, { 0x1e, 0x98, 0 },
+                    { 0x14, 0x9c, 0 }, { 0x15, 0x74, *reinterpret_cast<uint32_t*>(&f25) },
+                    { 0x16, 0x78, 0 }, { 0x36, 0x7c, 0 }, { 0x17, 0xfc, *reinterpret_cast<uint32_t*>(&oneHalfF) },
+                };
+                for (const DefRow& row : rows)
+                {
+                    node->_86B4B0(row.marker);
+                    if (node->m_Parameters)
+                        node->m_Parameters[row.off / 4] = row.bits;
+                }
+                if (node->m_Parameters)
+                    *reinterpret_cast<float*>(&node->m_Parameters[0x80 / 4]) = 0.0f;
+            }
+            blockAFE();
+            return;
+        }
+        if (state == 9 || state == 10)
+        {
+            if (!gate(10))
+                return;
+            block995();
+            return;
+        }
+        if (state == 8)
+        {
+            if (!gate(8))
+                return;
+            block904();
+            return;
+        }
+        if (state == 7)
+        {
+            if (!gate(7))
+                return;
+            block8BB();
+            return;
+        }
+        if (state == 6)
+        {
+            if (!gate(6))
+                return;
+            block861();
+            return;
+        }
+        if (state == 5)
+        {
+            if (!gate(5))
+                return;
+            block704();
+            return;
+        }
+        if (state == 4)
+        {
+            if (!gate(4))
+                return;
+            block68D();
+            return;
+        }
+        if (state == 2 || state == 3)
+        {
+            if (!gate(3))
+                return;
+            storeDC360();
+            if (!gate(4))
+                return;
+            block68D();
+            return;
+        }
+        if (state == 0)
+        {
+            t->AdjustStackSize(3);
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 0xd;
+            }
+        }
+        if (!gate(1))
+            return;
+        if (ParamWord(ParamNode(CacheScriptNode, 0x254), 0xcc) == 0 || ParentParamWord(node, 0x18) == 0xd)
+        {
+            block68D();
+            return;
+        }
+        frameTail(2);
     }
 
-    // Native 0x5DF660 (saved-method target (AddLocal only), AddLocal x10): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5DF660 (saved-method target (AddLocal only), AddLocal
+    // x10): jump table 0x5E03BC, states 0..26: [0]=0x5DF69B init,
+    // [1]=0x5DF6DC gate1, [2]=0x5DF755 gate2, [3]=0x5DF881 gate3,
+    // [4]=0x5DF8C2 gate4, [5]=0x5DF903 gate5, [6]=0x5DF944 gate6,
+    // [7]=0x5DF99B gate7, [8]=[9]=0x5DF9F3 gate9, [10]=0x5DFA84 gate10,
+    // [11]=[12]=0x5DFAC6 gate12, [13]=0x5DFB32 gate13,
+    // [14]=0x5DFCA1, [15]=0x5DFD82, [16]=0x5DFE68, [17]=0x5DFF49
+    // (shared-gate entries: no saved callstack -> sendRand block
+    // 0x5E0083, else push idx jmp shared gate 0x5DFF56),
+    // [18]=0x5E0061 gate18, [19]=0x5E00EC gate19, [20]=0x5E01DD gate20,
+    // [21]=0x5E0228 gate21, [22]=0x5E0297 gate22, [23]=0x5E0117 gate23,
+    // [24]=[25]=0x5E034C gate25, [26]=0x5E037F gate26; state >26 ->
+    // pop tail. Slots (AdjustStackSize(0xA)): 0 list(entity) value,
+    // 1 elem node, 2 counter, 3 loop counter, 4 flag, 5 switch value,
+    // 6 count, 7 rand index, 8, 9 loop index. The pop tail
+    // (0x5E0399) is ListType::Delete (0x8718D0) on slot0 (ecx =
+    // GlobalScriptsArray[65] type, push locals base) then
+    // PopFromCallstack (0x48E470); gate result 1 -> plain ret tail.
+    // state 0: AdjustStackSize(0xA) (0x48E6A0); slot0 =
+    //   ReturnNew (0x4C8A50) on GlobalScriptsArray[65] list(entity);
+    //   CurrentScriptNode = frame node; node _86B4B0(0x62);
+    //   params[0x1D4] = 0x19; fall through to gate1 (idx 1).
+    // gate1, then PerformOperation(3) clear (vtable+0x44 on
+    //   GlobalScriptsArray[65], native params &temp{slot0} adapted to
+    //   repo pointer-array {&listWord}); slot1 = slot2 = 0; parent
+    //   send -16 (0x869E60) with buf = {15.0f ([0x9BEE9C])}.
+    // gate2 (idx 2; state 2 enters at gate2): parent params[0x28] node
+    //   params[0x28] == 0 -> Store block below. Else slot3 = -1 and
+    //   loop: that node _86B4B0(0x14); slot3++; count = [params[0x58]
+    //   list +8] / elemSize [65]; slot3 >= count -> exit; else
+    //   slot1 = list element slot3, PerformOperation(9) push (same
+    //   vcall idiom, native params {elem, slot0} adapted to
+    //   {(intptr)elem, &listWord}). Exit: node _86B4B0(0x5C),
+    //   params[0x1BC] = 1, params[0x230] _86B4B0(0x19)/params[0xA4] = 0,
+    //   _86B4B0(0x1A)/params[0xA8] = 0, params[0x230] send -5.
+    // gate3: params[0x238] send -2. gate4: params[0x234] send -2.
+    // gate5: params[0x240] send -56 (0xFFFFFFC7). gate6: params[0x240]
+    //   send -58 (0xFFFFFFC6) with buf = {parent params[0x28] node
+    //   params[0x2C]}. gate7: frame-wait tail state 8.
+    // gate9 (states 8/9): slot4 = Rand_number (0x484FA0 on tBuiltin)
+    //   > 0.7f ([0x9B3B98]; comiss/jbe) ? 1 : 0; parent params[0x9C]
+    //   send -3 with buf = {0, 0.5f ([0x9B37C8]), 0}. gate10: sleep
+    //   tail state 11, SetSleepTime(0.5f (bits 0x3F000000), false).
+    // gate12 (states 11/12): parent params[0x9C] send -3 with buf =
+    //   {5, 0.5f, 0}. gate13 (idx 13; state 13 enters at gate13):
+    //   poll0 = property 0 (0x869E80 GetEntityPropertyValue thunk) on
+    //   Cache params[0x278] node; that node's params[0x20] node
+    //   _86B4B0(0); index = property 0x2AB (0x86A6A0) on params[0xD0]
+    //   node; slot5 = first integer element of
+    //   list(list(integer)) (GlobalScriptsArray[58] type [0xA3B88C]
+    //   Size stride) element index of the poll0 list value; slot5 != 4
+    //   -> loop block below. Else params[0xD4] switch:
+    //   {0,1,0x1B} -> Cache params[0x490] list block (journal 0x104,
+    //   gate14); {2,3} -> Cache params[0x484] (0x101, gate15);
+    //   {5,0x18,0xF} -> Cache params[0x49C] (0x107, gate16);
+    //   {9,0x1E} -> Cache params[0x4A8] (0x10A, gate17); 0x16 -> Cache
+    //   params[0x4B4] (0x10D, gate18 inline); {4,0xB,0x1C,0x1D} ->
+    //   slot8 = 2 -> sendRand block; other -> sendRand block.
+    //   Cache list block: Cache _86B4B0(marker); slot6 = count of the
+    //   list ([list+8]/elemSize [65]); slot6 <= 0 -> sendRand block;
+    //   slot7 = Rand_integer (0x484F80, buf[1] = slot6); slot7 < 0 ->
+    //   sendRand block; target = Cache params[0x254] node params[0x3C];
+    //   Cache _86B4B0(marker) again; target send -15 (0x869E60) with
+    //   buf = {list[slot7], parent}; gate -> sendRand block.
+    // sendRand block (0x5E0083): ri = Rand_integer (buf[1] = 3) + 8;
+    //   parent params[0x9C] send -3 with buf = {ri, 1.0f ([0x9B33EC]), 0};
+    //   gate19 (idx 19; state 19 enters at gate19); slot9 = -1 -> loop.
+    // Loop (0x5E0157; states 20/21/22/23 loop gates below enter the
+    //   loopback): slot9++; count = [slot0 list +8]/elemSize [65];
+    //   slot9 >= count -> sleep exit. Else slot1 = slot0 list[slot9];
+    //   slot1 == 0 -> loopback. slot4 != 0: poll = property 0x372
+    //   (0x86A6A0) on slot1; poll node TriggerGlobalScript(0x4D9,
+    //   buf = {parent}) (0x86A340); gate20 (no saved -> loopback;
+    //   result 1 -> ret, -1 -> pop tail, else params[0x240] send -59
+    //   (0xFFFFFFC5) buf = {slot1}, gate21 likewise) -> loopback.
+    //   slot4 == 0: poll 0x372 on slot1; poll node
+    //   TriggerGlobalScript(0x5FB, buf = {parent}); gate22; params[0x240]
+    //   send -60 (0xFFFFFFC4) buf = {slot1}; gate23 (no saved ->
+    //   loopback) -> loopback.
+    // Loopback (0x5E0139): slot2++; slot2 > (slot4 == 0 ? 3 : 2) ->
+    //   sleep exit, else loop body.
+    // Sleep exit (0x5E02E7): PerformOperation(3) clear on slot0 (above
+    //   idiom); state = 24, sleep 1.5s inline (flags Sleeping set,
+    //   SleepRealTime clear, deadline GetSceneTime (0x48CD00) + 0x5DC;
+    //   ported as SetSleepTime(1.5f, false) (0x48F2E0)).
+    // Store block (0x5E0366; gate2 zero case and states 24/25 via
+    //   gate25): StoreMethodInformation(&Proc_5DF660, -1,
+    //   &Proc_5DC360, node, nullptr) (0x48CDF0); gate26 terminal:
+    //   result 1 -> plain ret, otherwise (incl. no saved) pop tail.
+    // Gates: -1 -> pop tail (Delete + pop), 1 -> return.
     static void Proc_5DF660(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5DF660 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5DF660\n");
+        auto popTail = [&]() {
+            DataType* const listType = (DataType*)GlobalScriptsArray[65];
+            if (listType)
+                listType->Delete((char*)&t->CurrentLocalSlot(0));
             t->PopFromCallstack();
+        };
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 26)
+        {
+            popTail();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        Node* const parent = node ? node->m_Parent : nullptr;
+        auto gate = [&](int gateIndex) -> bool {
+            if (!t->HasSavedCallStack())
+                return true;
+            const int result = t->PopFromStackAndSetCurrent(gateIndex);
+            if (result == -1)
+            {
+                popTail();
+                return false;
+            }
+            return result != 1;
+        };
+        // Loop gates 20/21/23: -1 = return (plain ret or pop tail done),
+        // 0 = no saved callstack (skip to loopback), 1 = saved result
+        // was neither -1 nor 1 (fall through).
+        auto loopGate = [&](int gateIndex) -> int {
+            if (!t->HasSavedCallStack())
+                return 0;
+            const int result = t->PopFromStackAndSetCurrent(gateIndex);
+            if (result == -1)
+            {
+                popTail();
+                return -1;
+            }
+            return (result == 1) ? -1 : 1;
+        };
+        auto slotFloat = [&](int i) -> float& {
+            return *reinterpret_cast<float*>(&t->CurrentLocalSlot(i));
+        };
+        DataType* const listType65 = (DataType*)GlobalScriptsArray[65];
+        const int elemSize65 = listType65 ? (int)listType65->Size : 0;
+        auto listElemFromWord = [&](uint32_t listWord, int index, int elemSize) -> uint32_t {
+            if (!listWord || elemSize <= 0)
+                return 0;
+            const char* const base = (const char*)(uintptr_t)listWord;
+            const int* const inner = *(const int* const*)(base + 4);
+            const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+            if (!data)
+                return 0;
+            return *(const uint32_t*)((const char*)data + elemSize * index * 4);
+        };
+        auto listCountFromWord = [&](uint32_t listWord, int elemSize) -> int {
+            if (!listWord || elemSize <= 0)
+                return 0;
+            return *(const int*)(uintptr_t)(listWord + 8) / elemSize;
+        };
+        auto clearSlot0 = [&]() {
+            uint32_t listWord = (uint32_t)t->CurrentLocalSlot(0);
+            int* pp[1] = { (int*)&listWord };
+            if (listType65)
+                listType65->PerformOperation(3, pp);
+        };
+        auto pushSlot0 = [&](uint32_t elemWord) {
+            uint32_t listWord = (uint32_t)t->CurrentLocalSlot(0);
+            int* pp[2] = { (int*)(intptr_t)elemWord, (int*)&listWord };
+            if (listType65)
+                listType65->PerformOperation(9, pp);
+        };
+        auto storeBlock = [&]() {
+            t->StoreMethodInformation(&Proc_5DF660, -1, &Proc_5DC360, node, nullptr);
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(26);
+                if (result == 1)
+                    return;
+            }
+            popTail();
+        };
+        // Sleep exit + loop, defined first for the lambdas below.
+        auto sleepExit = [&]() {
+            clearSlot0();
+            t->SetCurrentStackState(24);
+            t->SetSleepTime(1.5f, false);
+        };
+        auto loopBody = [&]() -> bool {
+            while (true)
+            {
+                t->CurrentLocalSlot(9) += 1;
+                const int count = listCountFromWord((uint32_t)t->CurrentLocalSlot(0), elemSize65);
+                if (t->CurrentLocalSlot(9) >= count)
+                {
+                    sleepExit();
+                    return true;
+                }
+                const uint32_t elem = listElemFromWord((uint32_t)t->CurrentLocalSlot(0), t->CurrentLocalSlot(9), elemSize65);
+                t->CurrentLocalSlot(1) = (int)elem;
+                Node* const elemNode = (Node*)(uintptr_t)elem;
+                if (elemNode && t->CurrentLocalSlot(4) != 0)
+                {
+                    int pollBits = 0;
+                    if (elemNode->m_ScriptEntity)
+                        elemNode->GetScriptEntityPropertyValue(0x372, (uint8_t*)&pollBits);
+                    Node* const pollNode = (Node*)(uintptr_t)(uint32_t)pollBits;
+                    uint32_t trigBuf[1] = { (uint32_t)(uintptr_t)parent };
+                    if (pollNode)
+                        pollNode->TriggerGlobalScript(0x4d9, trigBuf);
+                    const int g20 = loopGate(20);
+                    if (g20 < 0)
+                        return true;
+                    if (g20 == 1)
+                    {
+                        uint32_t sendBuf[1] = { elem };
+                        SendScript(ParamNode(node, 0x240), -59, sendBuf);
+                        if (loopGate(21) < 0)
+                            return true;
+                    }
+                }
+                else if (elemNode)
+                {
+                    int pollBits = 0;
+                    if (elemNode->m_ScriptEntity)
+                        elemNode->GetScriptEntityPropertyValue(0x372, (uint8_t*)&pollBits);
+                    Node* const pollNode = (Node*)(uintptr_t)(uint32_t)pollBits;
+                    uint32_t trigBuf[1] = { (uint32_t)(uintptr_t)parent };
+                    if (pollNode)
+                        pollNode->TriggerGlobalScript(0x5fb, trigBuf);
+                    if (!gate(22))
+                        return true;
+                    uint32_t sendBuf[1] = { elem };
+                    SendScript(ParamNode(node, 0x240), -60, sendBuf);
+                    if (loopGate(23) < 0)
+                        return true;
+                }
+                t->CurrentLocalSlot(2) += 1;
+                if (t->CurrentLocalSlot(2) > (t->CurrentLocalSlot(4) == 0 ? 3 : 2))
+                {
+                    sleepExit();
+                    return true;
+                }
+            }
+        };
+        auto sendRandBlock = [&]() -> bool {
+            int riBuf[2] = { 0, 3 };
+            if (tBuiltin)
+                tBuiltin->Rand_integer(riBuf);
+            float oneF = 1.0f;
+            uint32_t buf[3] = { (uint32_t)(riBuf[0] + 8), *reinterpret_cast<uint32_t*>(&oneF), 0 };
+            SendScript(ParamNode(parent, 0x9c), -3, buf);
+            if (!gate(19))
+                return false;
+            t->CurrentLocalSlot(9) = -1;
+            return loopBody();
+        };
+        auto cacheListBlock = [&](int listOff, uint32_t marker, int gateIndex) -> bool {
+            if (CacheScriptNode)
+                CacheScriptNode->_86B4B0(marker);
+            const uint32_t listWord = ParamWord(CacheScriptNode, listOff);
+            const int count = listCountFromWord(listWord, elemSize65);
+            t->CurrentLocalSlot(6) = count;
+            if (count <= 0)
+                return true;
+            int riBuf[2] = { 0, count };
+            if (tBuiltin)
+                tBuiltin->Rand_integer(riBuf);
+            const int ri = riBuf[0];
+            t->CurrentLocalSlot(7) = ri;
+            if (ri < 0)
+                return true;
+            Node* const target = (Node*)(uintptr_t)ParamWord(ParamNode(CacheScriptNode, 0x254), 0x3c);
+            if (CacheScriptNode)
+                CacheScriptNode->_86B4B0(marker);
+            const uint32_t elem = listElemFromWord(listWord, ri, elemSize65);
+            uint32_t buf[2] = { elem, (uint32_t)(uintptr_t)parent };
+            SendScript(target, -15, buf);
+            if (!gate(gateIndex))
+                return false;
+            return true;
+        };
+        auto gate13Block = [&]() {
+            Node* const target278 = ParamNode(CacheScriptNode, 0x278);
+            int poll0 = 0;
+            if (target278 && target278->m_ScriptEntity && target278->m_ScriptEntity->Script)
+                target278->m_ScriptEntity->Script->GetEntityPropertyValue(target278, 0, &poll0);
+            Node* const target2 = (Node*)(uintptr_t)ParamWord(target278, 0x20);
+            if (target2)
+                target2->_86B4B0(0);
+            int index = 0;
+            Node* const pD0 = ParamNode(node, 0xd0);
+            if (pD0 && pD0->m_ScriptEntity)
+                pD0->GetScriptEntityPropertyValue(0x2ab, (uint8_t*)&index);
+            DataType* const outerType = (DataType*)GlobalScriptsArray[58];
+            const int outerElemSize = outerType ? (int)outerType->Size : 0;
+            const uint32_t innerList = listElemFromWord((uint32_t)poll0, index, outerElemSize);
+            uint32_t first = 0;
+            if (innerList)
+            {
+                const char* const base = (const char*)(uintptr_t)innerList;
+                const int* const inner = *(const int* const*)(base + 4);
+                const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+                if (data)
+                    first = *(const uint32_t*)data;
+            }
+            t->CurrentLocalSlot(5) = (int)first;
+            if (first != 4)
+            {
+                t->CurrentLocalSlot(9) = -1;
+                loopBody();
+                return;
+            }
+            const uint32_t pD4 = ParamWord(node, 0xd4);
+            if (pD4 == 0 || pD4 == 1 || pD4 == 0x1b)
+            {
+                if (cacheListBlock(0x490, 0x104, 14))
+                    sendRandBlock();
+                return;
+            }
+            if (pD4 == 2 || pD4 == 3)
+            {
+                if (cacheListBlock(0x484, 0x101, 15))
+                    sendRandBlock();
+                return;
+            }
+            if (pD4 == 5 || pD4 == 0x18 || pD4 == 0xf)
+            {
+                if (cacheListBlock(0x49c, 0x107, 16))
+                    sendRandBlock();
+                return;
+            }
+            if (pD4 == 9 || pD4 == 0x1e)
+            {
+                if (cacheListBlock(0x4a8, 0x10a, 17))
+                    sendRandBlock();
+                return;
+            }
+            if (pD4 == 0x16)
+            {
+                if (cacheListBlock(0x4b4, 0x10d, 18))
+                    sendRandBlock();
+                return;
+            }
+            if (pD4 == 4 || pD4 == 0xb || pD4 == 0x1c || pD4 == 0x1d)
+                t->CurrentLocalSlot(8) = 2;
+            sendRandBlock();
+        };
+        auto gate12Block = [&]() {
+            if (!gate(12))
+                return;
+            float halfF = 0.5f;
+            uint32_t buf[3] = { 5, *reinterpret_cast<uint32_t*>(&halfF), 0 };
+            SendScript(ParamNode(parent, 0x9c), -3, buf);
+            if (!gate(13))
+                return;
+            gate13Block();
+        };
+        if (state == 26)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(26);
+                if (result == 1)
+                    return;
+            }
+            popTail();
+            return;
+        }
+        if (state == 24 || state == 25)
+        {
+            if (!gate(25))
+                return;
+            storeBlock();
+            return;
+        }
+        if (state == 23)
+        {
+            if (loopGate(23) < 0)
+                return;
+            t->CurrentLocalSlot(2) += 1;
+            if (t->CurrentLocalSlot(2) > (t->CurrentLocalSlot(4) == 0 ? 3 : 2))
+            {
+                sleepExit();
+                return;
+            }
+            loopBody();
+            return;
+        }
+        if (state == 22)
+        {
+            if (!gate(22))
+                return;
+            {
+                uint32_t sendBuf[1] = { (uint32_t)t->CurrentLocalSlot(1) };
+                SendScript(ParamNode(node, 0x240), -60, sendBuf);
+            }
+            if (loopGate(23) < 0)
+                return;
+            t->CurrentLocalSlot(2) += 1;
+            if (t->CurrentLocalSlot(2) > (t->CurrentLocalSlot(4) == 0 ? 3 : 2))
+            {
+                sleepExit();
+                return;
+            }
+            loopBody();
+            return;
+        }
+        if (state == 21)
+        {
+            if (loopGate(21) < 0)
+                return;
+            t->CurrentLocalSlot(2) += 1;
+            if (t->CurrentLocalSlot(2) > (t->CurrentLocalSlot(4) == 0 ? 3 : 2))
+            {
+                sleepExit();
+                return;
+            }
+            loopBody();
+            return;
+        }
+        if (state == 20)
+        {
+            const int g20 = loopGate(20);
+            if (g20 < 0)
+                return;
+            if (g20 == 1)
+            {
+                uint32_t sendBuf[1] = { (uint32_t)t->CurrentLocalSlot(1) };
+                SendScript(ParamNode(node, 0x240), -59, sendBuf);
+                if (loopGate(21) < 0)
+                    return;
+            }
+            t->CurrentLocalSlot(2) += 1;
+            if (t->CurrentLocalSlot(2) > (t->CurrentLocalSlot(4) == 0 ? 3 : 2))
+            {
+                sleepExit();
+                return;
+            }
+            loopBody();
+            return;
+        }
+        if (state == 19)
+        {
+            if (!gate(19))
+                return;
+            t->CurrentLocalSlot(9) = -1;
+            loopBody();
+            return;
+        }
+        if (state >= 14 && state <= 18)
+        {
+            if (!gate(state))
+                return;
+            sendRandBlock();
+            return;
+        }
+        if (state == 13)
+        {
+            if (!gate(13))
+                return;
+            gate13Block();
+            return;
+        }
+        if (state == 11 || state == 12)
+        {
+            gate12Block();
+            return;
+        }
+        if (state == 10)
+        {
+            if (!gate(10))
+                return;
+            t->SetCurrentStackState(11);
+            t->SetSleepTime(0.5f, false);
+            return;
+        }
+        if (state == 8 || state == 9)
+        {
+            if (!gate(9))
+                return;
+            float rf = 0.0f;
+            if (tBuiltin)
+                tBuiltin->Rand_number(&rf);
+            t->CurrentLocalSlot(4) = (rf > 0.7f) ? 1 : 0;
+            float halfF = 0.5f;
+            uint32_t buf[3] = { 0, *reinterpret_cast<uint32_t*>(&halfF), 0 };
+            SendScript(ParamNode(parent, 0x9c), -3, buf);
+            if (!gate(10))
+                return;
+            t->SetCurrentStackState(11);
+            t->SetSleepTime(0.5f, false);
+            return;
+        }
+        if (state == 7)
+        {
+            if (!gate(7))
+                return;
+            t->SetCurrentStackState(8);
+            t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+            return;
+        }
+        if (state == 0)
+        {
+            t->AdjustStackSize(0xa);
+            if (listType65)
+                listType65->ReturnNew(&t->CurrentLocalSlot(0));
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 0x19;
+            }
+        }
+        if (state <= 1)
+        {
+            if (!gate(1))
+                return;
+            clearSlot0();
+            t->CurrentLocalSlot(1) = 0;
+            t->CurrentLocalSlot(2) = 0;
+            float fifteenF = 15.0f;
+            uint32_t buf[1] = { *reinterpret_cast<uint32_t*>(&fifteenF) };
+            SendScript(parent, -16, buf);
+        }
+        if (!gate(2))
+            return;
+        if (ParamWord(ParamNode(parent, 0x28), 0x28) == 0)
+        {
+            storeBlock();
+            return;
+        }
+        t->CurrentLocalSlot(3) = -1;
+        while (true)
+        {
+            Node* const parent28 = ParamNode(parent, 0x28);
+            if (parent28)
+                parent28->_86B4B0(0x14);
+            t->CurrentLocalSlot(3) += 1;
+            const uint32_t listWord = ParamWord(parent28, 0x58);
+            const int count = listCountFromWord(listWord, elemSize65);
+            if (t->CurrentLocalSlot(3) >= count)
+                break;
+            const uint32_t elem = listElemFromWord(listWord, t->CurrentLocalSlot(3), elemSize65);
+            t->CurrentLocalSlot(1) = (int)elem;
+            pushSlot0(elem);
+        }
+        if (node)
+            node->_86B4B0(0x5c);
+        if (node && node->m_Parameters)
+            node->m_Parameters[0x1bc / 4] = 1;
+        {
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x19);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa4 / 4] = 0;
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+                SendScript(dst, -5, nullptr);
+            }
+        }
+        if (!gate(3))
+            return;
+        SendScript(ParamNode(node, 0x238), -2, nullptr);
+        if (!gate(4))
+            return;
+        SendScript(ParamNode(node, 0x234), -2, nullptr);
+        if (!gate(5))
+            return;
+        SendScript(ParamNode(node, 0x240), -56, nullptr);
+        if (!gate(6))
+            return;
+        {
+            uint32_t buf[1] = { ParamWord(ParamNode(parent, 0x28), 0x2c) };
+            SendScript(ParamNode(node, 0x240), -58, buf);
+        }
+        if (!gate(7))
+            return;
+        t->SetCurrentStackState(8);
+        t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
     }
 
-    // Native 0x5E0430 (registered handler, AddLocal x8): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5E0430 (registered handler, AddLocal x8): jump table
+    // 0x5E1B80, states 0..44: [0]=0x5E046B init, [1]=0x5E04A0 gate1,
+    // [2]=0x5E0643 gate2, [3]=0x5E0678 gate3, [4]=0x5E06AD gate4,
+    // [5]=0x5E06E2 gate5, [6]=0x5E0717 gate6, [7]=[8]=0x5E076F gate8,
+    // [9]=0x5E07E8 gate9, [10]=[11]=0x5E082A gate11,
+    // [12]=[13]=0x5E086F gate12, [14]=0x5E08B1 gate14,
+    // [15]=0x5E09EF gate15, [16]=0x5E0A9E shared gate16,
+    // [17]=0x5E0B2D gate17, [18]=0x5E0C70 gate19,
+    // [19]=0x5E0D1F shared gate20, [20]=[21]=0x5E0DAE gate21,
+    // [22]=0x5E0E5D gate21 (duplicate), [23]=0x5E0E68 shared gate22,
+    // [24]=0x5E0FD2 gate24, [25]=0x5E1047 gate25, [26]=0x5E108E gate26,
+    // [27]=0x5E1214 gate27, [28]=0x5E13AD gate28, [29]=0x5E13F2 gate29,
+    // [30]=[31]=0x5E14A1 gate31, [32]=0x5E14CF gate32,
+    // [33]=0x5E1537 gate33, [34]=0x5E16D0 gate34, [35]=0x5E1715 gate35,
+    // [36]=[37]=0x5E17C4 gate37, [38]=0x5E180B gate38,
+    // [39]=0x5E18EB shared gate39, [40]=0x5E1AA5 gate40,
+    // [41]=0x5E1ADA gate41, [42]=[43]=0x5E1B5C gate43 terminal,
+    // [44]=0x5E1B2D gate44 terminal; state >44 -> pop.
+    // Slots (AdjustStackSize(0xA)): 0 flag, 1..3 vec, 4 switch value,
+    // 5 count, 6 rand index, 7, 8 theta float, 9 push counter.
+    // state 0: AdjustStackSize(0xA) (0x48E6A0); CurrentScriptNode =
+    //   frame node; node _86B4B0(0x62); params[0x1D4] = 0x1A;
+    //   fall through to gate1 (idx 1).
+    // gate1: slot0 = 1; slots 1..3 = worldpos(params[0x1C0] node)
+    //   (0x88CA80) - worldpos(parent) (0x88CA80). gate2: params[0x230]
+    //   send -5. gate3: params[0x238] send -2. gate4: params[0x234]
+    //   send -2. gate5: params[0x240] send -56 (0xFFFFFFC7). gate6:
+    //   frame-wait tail state 7 ([thread+0x30] = frame+1).
+    // gate8 (states 7/8): poll0 = property 0 (0x869E80) on params[0x1C0]
+    //   node == 0xE -> send240 block below. Else parent params[0x9C]
+    //   send -3 buf = {5, 0.8f ([0x9B3B80]), 0}; gate9 (idx 9; state 9);
+    //   sleep tail state 10, SetSleepTime(0.25f, false) (0x48F2E0).
+    // gate11 (states 10/11): params[0x240] send -58 (0xFFFFFFC6) buf =
+    //   {params[0x1C0]}. gate12 (states 12/13): sleep tail state 13,
+    //   SetSleepTime(0.75f, false).
+    // gate14 (state 14): poll0 = property 0 (0x869E80) on Cache
+    //   params[0x278] node params[0x20] node (journal _86B4B0(0) on it);
+    //   slot4 = first integer of GlobalScriptsArray[58]
+    //   list(list(integer)) element index of property 0x2AB (0x86A6A0)
+    //   on params[0xD0] node (as in Proc_5DF660); slot4 != 4 ->
+    //   send240 block. Rand_number; !(0.5f > rf) (comiss/jbe) ->
+    //   send240 block. Else params[0xD4] switch (Cache-list blocks as
+    //   in Proc_5E1CE0 but gates/buf0: Cache _86B4B0(marker); slot5 =
+    //   count; parent params[0x9C] send -3 buf = {buf0, 2.0f, 0};
+    //   gateA; slot5 <= 0 -> sendRand; slot6 = Rand_integer(slot5);
+    //   < 0 -> sendRand; Cache _86B4B0(marker); Cache params[0x254]
+    //   node params[0x3C] send -15 buf = {list[slot6], parent}; gateB
+    //   -> sendRand block):
+    //   {0,1,0x1B}: 0x494/0x105/gate15/gate16(shared)/buf0=0.
+    //   {2,3}: 0x488/0x102/gate17/gate18(shared)/buf0=3.
+    //   {5,0x18,0xF}: 0x4A0/0x108/gate19/gate20(shared)/buf0=5.
+    //   {9,0x1E}: 0x4AC/0x10B/gate21/gate22(shared)/buf0=6.
+    //   0x16: 0x4B8/0x10E/gate23/gate24(inline)/buf0=6.
+    //   {4,0xB,0x1C,0x1D}: slot7 = 2 -> sendRand; other -> sendRand.
+    // sendRand block (0x5E0FF4): ri = Rand_integer(3); parent
+    //   params[0x9C] send -3 buf = {ri+8, 1.0f, 0}; gate25 (idx 25;
+    //   state 25) -> send240 block.
+    // send240 block (0x5E106D): params[0x240] send -22 (0xFFFFFFEA).
+    // gate26 (idx 26; state 26): params[0x230] _86B4B0(0x19)/
+    //   params[0xA4] = 1, _86B4B0(0x1A)/params[0xA8] = 0; poll0 =
+    //   property 0 on params[0x1C0] node == 0xE -> parent params[0x9C]
+    //   send -3 buf = {3, 3.0f ([0x9B3798]), 1}, jmp gate32 block.
+    //   Else slot8 = Rand_number * 2.0f * pi; params[0x1C0] node
+    //   ConvertToWorldSpace (0x88C900 wrapper -> 0x88BDE0, in =
+    //   {Helper_465AA0(slot8) * 10.0f, 0, Helper_4659A0(slot8) * 10.0f});
+    //   params[0x230] _86B4B0(0x1B)/params[0xAC..0xB4] = out.
+    // gate27 (idx 27; state 27): slots 1..3 = params[0x230]
+    //   params[0xAC..0xB4] - worldpos(parent). gate28 (idx 28; state
+    //   28): params[0x230] send -4. gate29 (idx 29; state 29): state =
+    //   30; SetSleepTime(sqrt(slot1^2 + slot3^2 + slot2^2) (x87)
+    //   * 0.15f ([0x9BE2A4]), false) (0x48F2E0).
+    // gate31 block (states 30/31): gate31 (idx 31) -> 17E6 block.
+    // gate32 block (0x5E14CF; poll==0xE path jumps here): gate32
+    //   (idx 32); params[0x230] _86B4B0(0x1B), params[0xAC..0xB4] =
+    //   worldpos(params[0x1C0] node). gate33 (idx 33; state 33):
+    //   slots 1..3 = params[0xAC..0xB4] - worldpos(parent). gate34:
+    //   params[0x230] send -70 (0xFFFFFFBA). gate35 (idx 35; state 35):
+    //   state = 36; SetSleepTime(sqrt(slot3^2 + slot2^2 + slot1^2)
+    //   (x87) * 0.25f ([0x9B6AE0]), false).
+    // 17E6 block (gate37 idx 37; states 36/37): params[0x238] send -2;
+    //   gate38 (idx 38; state 38); params[0x230] _86B4B0(0x1A)/
+    //   params[0xA8] = 0, _86B4B0(0x19)/params[0xA4] = 0; slot9 = 0;
+    //   11x loop: node _86B4B0(0x72); PerformOperation(9) push 0 onto
+    //   params[0x21C] list(integer) (GlobalScriptsArray[216] vcall,
+    //   repo pointer-array adaptation as in Proc_5E1CE0); poll0 =
+    //   property 0 on params[0x1C0] node != 0xE ->
+    //   StoreMethodInformation(&Proc_5E0430, -1, &Proc_5DC360, node,
+    //   nullptr); gate39 terminal (shared gate: result 1 -> ret,
+    //   otherwise incl. no saved -> pop).
+    // Dist block (0x5E18FD): posA = worldpos(params[0x1C0] node);
+    //   posB = worldpos(parent); poll16 = property 0x10 (0x869E80) on
+    //   params[0x1C0] node (float word at [esp+0x34]); len =
+    //   sqrt(((d2^2 + d1^2) + d0^2)) (x87) of d = posA - posB;
+    //   !(poll16 >= len) (fcomip/jb incl. unordered) -> store block;
+    //   slot0 == 0 -> store block. Else params[0x230] send -5; gate40
+    //   (idx 40; state 40); params[0x230] send -76 (0xFFFFFFB4);
+    //   gate41 (idx 41; state 41); sleep tail state = 42,
+    //   SetSleepTime(-1.0f (bits 0xBF800000), false).
+    // Store block (0x5E1B14): Store DC360 above; gate44 terminal
+    //   (result 1 -> ret, otherwise incl. no saved -> pop).
+    // Gates: -1 -> pop, 1 -> return.
     static void Proc_5E0430(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5E0430 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5E0430\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 44)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        Node* const parent = node ? node->m_Parent : nullptr;
+        auto gate = [&](int gateIndex) -> bool {
+            if (!t->HasSavedCallStack())
+                return true;
+            const int result = t->PopFromStackAndSetCurrent(gateIndex);
+            if (result == -1)
+            {
+                t->PopFromCallstack();
+                return false;
+            }
+            return result != 1;
+        };
+        auto terminalGate = [&](int gateIndex) {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(gateIndex);
+                if (result == 1)
+                    return;
+            }
+            t->PopFromCallstack();
+        };
+        auto slotFloat = [&](int i) -> float& {
+            return *reinterpret_cast<float*>(&t->CurrentLocalSlot(i));
+        };
+        auto frameTail = [&](int tailState) {
+            t->SetCurrentStackState(tailState);
+            t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+        };
+        auto sleepTail = [&](int tailState, float seconds) {
+            t->SetCurrentStackState(tailState);
+            t->SetSleepTime(seconds, false);
+        };
+        DataType* const listType65 = (DataType*)GlobalScriptsArray[65];
+        const int elemSize65 = listType65 ? (int)listType65->Size : 0;
+        auto listElemFromWord = [&](uint32_t listWord, int index, int elemSize) -> uint32_t {
+            if (!listWord || elemSize <= 0)
+                return 0;
+            const char* const base = (const char*)(uintptr_t)listWord;
+            const int* const inner = *(const int* const*)(base + 4);
+            const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+            if (!data)
+                return 0;
+            return *(const uint32_t*)((const char*)data + elemSize * index * 4);
+        };
+        auto listCountFromWord = [&](uint32_t listWord) -> int {
+            if (!listWord || elemSize65 <= 0)
+                return 0;
+            return *(const int*)(uintptr_t)(listWord + 8) / elemSize65;
+        };
+        auto pollEntityProp0 = [&](Node* target) -> int {
+            int v = 0;
+            if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
+                target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 0, &v);
+            return v;
+        };
+        auto block17E6 = [&]() {
+            SendScript(ParamNode(node, 0x238), -2, nullptr);
+            if (!gate(38))
+                return;
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+                dst->_86B4B0(0x19);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa4 / 4] = 0;
+            }
+            t->CurrentLocalSlot(9) = 0;
+            while (true)
+            {
+                if (node)
+                    node->_86B4B0(0x72);
+                uint32_t listWord = ParamWord(node, 0x21c);
+                int* pp[2] = { (int*)(intptr_t)0, (int*)&listWord };
+                DataType* const listType = (DataType*)GlobalScriptsArray[216];
+                if (listType)
+                    listType->PerformOperation(9, pp);
+                t->CurrentLocalSlot(9) += 1;
+                if (t->CurrentLocalSlot(9) > 10)
+                    break;
+            }
+            if (pollEntityProp0(ParamNode(node, 0x1c0)) != 0xe)
+            {
+                t->StoreMethodInformation(&Proc_5E0430, -1, &Proc_5DC360, node, nullptr);
+                terminalGate(39);
+                return;
+            }
+            uint32_t posA[3] = { 0, 0, 0 };
+            WorldPos3(ParamNode(node, 0x1c0), posA);
+            uint32_t posB[3] = { 0, 0, 0 };
+            WorldPos3(parent, posB);
+            int poll16 = 0;
+            Node* const p1C0 = ParamNode(node, 0x1c0);
+            if (p1C0 && p1C0->m_ScriptEntity && p1C0->m_ScriptEntity->Script)
+                p1C0->m_ScriptEntity->Script->GetEntityPropertyValue(p1C0, 0x10, &poll16);
+            float d[3];
+            for (int i = 0; i < 3; ++i)
+                d[i] = *reinterpret_cast<float*>(&posA[i]) - *reinterpret_cast<float*>(&posB[i]);
+            const double dd0 = d[0], dd1 = d[1], dd2 = d[2];
+            const double len = std::sqrt(dd2 * dd2 + dd1 * dd1 + dd0 * dd0);
+            const float pollF = *reinterpret_cast<float*>(&poll16);
+            if (!(pollF >= (float)len) || t->CurrentLocalSlot(0) == 0)
+            {
+                t->StoreMethodInformation(&Proc_5E0430, -1, &Proc_5DC360, node, nullptr);
+                terminalGate(44);
+                return;
+            }
+            SendScript(dst, -5, nullptr);
+            if (!gate(40))
+                return;
+            SendScript(dst, -76, nullptr);
+            if (!gate(41))
+                return;
+            sleepTail(42, -1.0f);
+        };
+        auto blockGate35Sleep = [&]() {
+            const double d1 = slotFloat(1), d2 = slotFloat(2), d3 = slotFloat(3);
+            const double len = std::sqrt(d3 * d3 + d2 * d2 + d1 * d1);
+            t->SetCurrentStackState(36);
+            t->SetSleepTime((float)(len * (double)0.25f), false);
+        };
+        auto blockGate33 = [&]() {
+            Node* const dst = ParamNode(node, 0x230);
+            uint32_t ac[3] = { ParamWord(dst, 0xac), ParamWord(dst, 0xb0), ParamWord(dst, 0xb4) };
+            uint32_t posP[3] = { 0, 0, 0 };
+            WorldPos3(parent, posP);
+            for (int i = 0; i < 3; ++i)
+                slotFloat(1 + i) = *reinterpret_cast<float*>(&ac[i]) - *reinterpret_cast<float*>(&posP[i]);
+            if (!gate(34))
+                return;
+            SendScript(dst, -70, nullptr);
+            if (!gate(35))
+                return;
+            blockGate35Sleep();
+        };
+        auto blockGate32 = [&]() {
+            if (!gate(32))
+                return;
+            uint32_t posA[3] = { 0, 0, 0 };
+            WorldPos3(ParamNode(node, 0x1c0), posA);
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1b);
+                if (dst->m_Parameters)
+                    for (int i = 0; i < 3; ++i)
+                        dst->m_Parameters[(0xac / 4) + i] = posA[i];
+            }
+            if (!gate(33))
+                return;
+            blockGate33();
+        };
+        auto blockGate29Sleep = [&]() {
+            const double d1 = slotFloat(1), d2 = slotFloat(2), d3 = slotFloat(3);
+            const double len = std::sqrt(d1 * d1 + d3 * d3 + d2 * d2);
+            t->SetCurrentStackState(30);
+            t->SetSleepTime((float)(len * (double)0.15f), false);
+        };
+        auto blockGate27 = [&]() {
+            Node* const dst = ParamNode(node, 0x230);
+            uint32_t ac[3] = { ParamWord(dst, 0xac), ParamWord(dst, 0xb0), ParamWord(dst, 0xb4) };
+            uint32_t posP[3] = { 0, 0, 0 };
+            WorldPos3(parent, posP);
+            for (int i = 0; i < 3; ++i)
+                slotFloat(1 + i) = *reinterpret_cast<float*>(&ac[i]) - *reinterpret_cast<float*>(&posP[i]);
+            if (!gate(28))
+                return;
+            SendScript(dst, -4, nullptr);
+            if (!gate(29))
+                return;
+            blockGate29Sleep();
+        };
+        auto blockAfterGate26 = [&]() {
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x19);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa4 / 4] = 1;
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+            }
+            Node* const p1C0 = ParamNode(node, 0x1c0);
+            if (pollEntityProp0(p1C0) == 0xe)
+            {
+                float threeF = 3.0f;
+                uint32_t buf[3] = { 3, *reinterpret_cast<uint32_t*>(&threeF), 1 };
+                SendScript(ParamNode(parent, 0x9c), -3, buf);
+                blockGate32();
+                return;
+            }
+            float rf = 0.0f;
+            if (tBuiltin)
+                tBuiltin->Rand_number(&rf);
+            const float theta = rf * 2.0f * 3.1415927f;
+            slotFloat(8) = theta;
+            const float sinV = Helper_465AA0(theta) * 10.0f;
+            const float cosV = Helper_4659A0(theta) * 10.0f;
+            Vector4f inPos(sinV, 0.0f, cosV, 0.0f);
+            Vector4f outPos;
+            if (p1C0)
+                p1C0->ConvertToWorldSpace(outPos, inPos);
+            if (dst)
+            {
+                dst->_86B4B0(0x1b);
+                if (dst->m_Parameters)
+                {
+                    dst->m_Parameters[0xac / 4] = *reinterpret_cast<uint32_t*>(&outPos.x);
+                    dst->m_Parameters[0xb0 / 4] = *reinterpret_cast<uint32_t*>(&outPos.y);
+                    dst->m_Parameters[0xb4 / 4] = *reinterpret_cast<uint32_t*>(&outPos.z);
+                }
+            }
+            if (!gate(27))
+                return;
+            blockGate27();
+        };
+        auto block1069 = [&]() {
+            SendScript(ParamNode(node, 0x240), -22, nullptr);
+            if (!gate(26))
+                return;
+            blockAfterGate26();
+        };
+        auto sendRandBlock = [&]() -> bool {
+            int riBuf[2] = { 0, 3 };
+            if (tBuiltin)
+                tBuiltin->Rand_integer(riBuf);
+            float oneF = 1.0f;
+            uint32_t buf[3] = { (uint32_t)(riBuf[0] + 8), *reinterpret_cast<uint32_t*>(&oneF), 0 };
+            SendScript(ParamNode(parent, 0x9c), -3, buf);
+            if (!gate(25))
+                return false;
+            block1069();
+            return true;
+        };
+        auto cacheTail = [&](int listOff, uint32_t marker, int gateAfter) {
+            if (t->CurrentLocalSlot(5) <= 0)
+            {
+                sendRandBlock();
+                return;
+            }
+            int riBuf[2] = { 0, t->CurrentLocalSlot(5) };
+            if (tBuiltin)
+                tBuiltin->Rand_integer(riBuf);
+            const int ri = riBuf[0];
+            t->CurrentLocalSlot(6) = ri;
+            if (ri < 0)
+            {
+                sendRandBlock();
+                return;
+            }
+            Node* const target = (Node*)(uintptr_t)ParamWord(ParamNode(CacheScriptNode, 0x254), 0x3c);
+            if (CacheScriptNode)
+                CacheScriptNode->_86B4B0(marker);
+            const uint32_t elem = listElemFromWord(ParamWord(CacheScriptNode, listOff), ri, elemSize65);
+            uint32_t buf[2] = { elem, (uint32_t)(uintptr_t)parent };
+            SendScript(target, -15, buf);
+            if (!gate(gateAfter))
+                return;
+            sendRandBlock();
+        };
+        auto cacheListBlock = [&](int listOff, uint32_t marker, uint32_t buf0, int gateIdx, int gateAfter) {
+            if (CacheScriptNode)
+                CacheScriptNode->_86B4B0(marker);
+            const int count = listCountFromWord(ParamWord(CacheScriptNode, listOff));
+            t->CurrentLocalSlot(5) = count;
+            float twoF = 2.0f;
+            uint32_t buf[3] = { buf0, *reinterpret_cast<uint32_t*>(&twoF), 0 };
+            SendScript(ParamNode(parent, 0x9c), -3, buf);
+            if (!gate(gateIdx))
+                return;
+            cacheTail(listOff, marker, gateAfter);
+        };
+        auto blockGate14 = [&]() {
+            Node* const target278 = ParamNode(CacheScriptNode, 0x278);
+            Node* const target2 = ParamNode(target278, 0x20);
+            const int poll0 = pollEntityProp0(target2);
+            if (target2)
+                target2->_86B4B0(0);
+            int index = 0;
+            Node* const pD0 = ParamNode(node, 0xd0);
+            if (pD0 && pD0->m_ScriptEntity)
+                pD0->GetScriptEntityPropertyValue(0x2ab, (uint8_t*)&index);
+            DataType* const outerType = (DataType*)GlobalScriptsArray[58];
+            const int outerElemSize = outerType ? (int)outerType->Size : 0;
+            const uint32_t innerList = listElemFromWord((uint32_t)poll0, index, outerElemSize);
+            uint32_t first = 0;
+            if (innerList)
+            {
+                const char* const base = (const char*)(uintptr_t)innerList;
+                const int* const inner = *(const int* const*)(base + 4);
+                const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+                if (data)
+                    first = *(const uint32_t*)data;
+            }
+            t->CurrentLocalSlot(4) = (int)first;
+            if (first != 4)
+            {
+                block1069();
+                return;
+            }
+            float rf = 0.0f;
+            if (tBuiltin)
+                tBuiltin->Rand_number(&rf);
+            if (!(0.5f > rf))
+            {
+                block1069();
+                return;
+            }
+            const uint32_t pD4 = ParamWord(node, 0xd4);
+            if (pD4 == 0 || pD4 == 1 || pD4 == 0x1b)
+            {
+                cacheListBlock(0x494, 0x105, 0, 15, 16);
+                return;
+            }
+            if (pD4 == 2 || pD4 == 3)
+            {
+                cacheListBlock(0x488, 0x102, 3, 17, 18);
+                return;
+            }
+            if (pD4 == 5 || pD4 == 0x18 || pD4 == 0xf)
+            {
+                cacheListBlock(0x4a0, 0x108, 5, 19, 20);
+                return;
+            }
+            if (pD4 == 9 || pD4 == 0x1e)
+            {
+                cacheListBlock(0x4ac, 0x10b, 6, 21, 22);
+                return;
+            }
+            if (pD4 == 0x16)
+            {
+                cacheListBlock(0x4b8, 0x10e, 6, 23, 24);
+                return;
+            }
+            if (pD4 == 4 || pD4 == 0xb || pD4 == 0x1c || pD4 == 0x1d)
+                t->CurrentLocalSlot(7) = 2;
+            sendRandBlock();
+        };
+        if (state == 44)
+        {
+            terminalGate(44);
+            return;
+        }
+        if (state == 42 || state == 43)
+        {
+            terminalGate(43);
+            return;
+        }
+        if (state == 41)
+        {
+            if (!gate(41))
+                return;
+            sleepTail(42, -1.0f);
+            return;
+        }
+        if (state == 40)
+        {
+            if (!gate(40))
+                return;
+            SendScript(ParamNode(node, 0x230), -76, nullptr);
+            if (!gate(41))
+                return;
+            sleepTail(42, -1.0f);
+            return;
+        }
+        if (state == 39)
+        {
+            terminalGate(39);
+            return;
+        }
+        if (state == 38)
+        {
+            if (!gate(38))
+                return;
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+                dst->_86B4B0(0x19);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa4 / 4] = 0;
+            }
+            t->CurrentLocalSlot(9) = 0;
+            while (true)
+            {
+                if (node)
+                    node->_86B4B0(0x72);
+                uint32_t listWord = ParamWord(node, 0x21c);
+                int* pp[2] = { (int*)(intptr_t)0, (int*)&listWord };
+                DataType* const listType = (DataType*)GlobalScriptsArray[216];
+                if (listType)
+                    listType->PerformOperation(9, pp);
+                t->CurrentLocalSlot(9) += 1;
+                if (t->CurrentLocalSlot(9) > 10)
+                    break;
+            }
+            if (pollEntityProp0(ParamNode(node, 0x1c0)) != 0xe)
+            {
+                t->StoreMethodInformation(&Proc_5E0430, -1, &Proc_5DC360, node, nullptr);
+                terminalGate(39);
+                return;
+            }
+            uint32_t posA[3] = { 0, 0, 0 };
+            WorldPos3(ParamNode(node, 0x1c0), posA);
+            uint32_t posB[3] = { 0, 0, 0 };
+            WorldPos3(parent, posB);
+            int poll16 = 0;
+            Node* const p1C0 = ParamNode(node, 0x1c0);
+            if (p1C0 && p1C0->m_ScriptEntity && p1C0->m_ScriptEntity->Script)
+                p1C0->m_ScriptEntity->Script->GetEntityPropertyValue(p1C0, 0x10, &poll16);
+            float d[3];
+            for (int i = 0; i < 3; ++i)
+                d[i] = *reinterpret_cast<float*>(&posA[i]) - *reinterpret_cast<float*>(&posB[i]);
+            const double dd0 = d[0], dd1 = d[1], dd2 = d[2];
+            const double len = std::sqrt(dd2 * dd2 + dd1 * dd1 + dd0 * dd0);
+            const float pollF = *reinterpret_cast<float*>(&poll16);
+            if (!(pollF >= (float)len) || t->CurrentLocalSlot(0) == 0)
+            {
+                t->StoreMethodInformation(&Proc_5E0430, -1, &Proc_5DC360, node, nullptr);
+                terminalGate(44);
+                return;
+            }
+            SendScript(dst, -5, nullptr);
+            if (!gate(40))
+                return;
+            SendScript(dst, -76, nullptr);
+            if (!gate(41))
+                return;
+            sleepTail(42, -1.0f);
+            return;
+        }
+        if (state == 36 || state == 37)
+        {
+            if (!gate(37))
+                return;
+            block17E6();
+            return;
+        }
+        if (state == 35)
+        {
+            if (!gate(35))
+                return;
+            blockGate35Sleep();
+            return;
+        }
+        if (state == 34)
+        {
+            if (!gate(34))
+                return;
+            SendScript(ParamNode(node, 0x230), -70, nullptr);
+            if (!gate(35))
+                return;
+            blockGate35Sleep();
+            return;
+        }
+        if (state == 33)
+        {
+            if (!gate(33))
+                return;
+            blockGate33();
+            return;
+        }
+        if (state == 32)
+        {
+            if (!gate(32))
+                return;
+            uint32_t posA[3] = { 0, 0, 0 };
+            WorldPos3(ParamNode(node, 0x1c0), posA);
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1b);
+                if (dst->m_Parameters)
+                    for (int i = 0; i < 3; ++i)
+                        dst->m_Parameters[(0xac / 4) + i] = posA[i];
+            }
+            if (!gate(33))
+                return;
+            blockGate33();
+            return;
+        }
+        if (state == 30 || state == 31)
+        {
+            if (!gate(31))
+                return;
+            block17E6();
+            return;
+        }
+        if (state == 29)
+        {
+            if (!gate(29))
+                return;
+            blockGate29Sleep();
+            return;
+        }
+        if (state == 28)
+        {
+            if (!gate(28))
+                return;
+            SendScript(ParamNode(node, 0x230), -4, nullptr);
+            if (!gate(29))
+                return;
+            blockGate29Sleep();
+            return;
+        }
+        if (state == 27)
+        {
+            if (!gate(27))
+                return;
+            blockGate27();
+            return;
+        }
+        if (state == 26)
+        {
+            if (!gate(26))
+                return;
+            blockAfterGate26();
+            return;
+        }
+        if (state == 25)
+        {
+            if (!gate(25))
+                return;
+            block1069();
+            return;
+        }
+        if (state == 24)
+        {
+            if (!gate(24))
+                return;
+            sendRandBlock();
+            return;
+        }
+        if (state == 23)
+        {
+            if (!gate(22))
+                return;
+            sendRandBlock();
+            return;
+        }
+        if (state == 20 || state == 21 || state == 22)
+        {
+            if (!gate(21))
+                return;
+            cacheTail(0x4ac, 0x10b, 22);
+            return;
+        }
+        if (state == 19)
+        {
+            if (!gate(20))
+                return;
+            sendRandBlock();
+            return;
+        }
+        if (state == 18)
+        {
+            if (!gate(19))
+                return;
+            cacheTail(0x4a0, 0x108, 20);
+            return;
+        }
+        if (state == 17)
+        {
+            if (!gate(17))
+                return;
+            cacheTail(0x488, 0x102, 18);
+            return;
+        }
+        if (state == 16)
+        {
+            if (!gate(16))
+                return;
+            sendRandBlock();
+            return;
+        }
+        if (state == 15)
+        {
+            if (!gate(15))
+                return;
+            cacheTail(0x494, 0x105, 16);
+            return;
+        }
+        if (state == 14)
+        {
+            if (!gate(14))
+                return;
+            blockGate14();
+            return;
+        }
+        if (state == 12 || state == 13)
+        {
+            if (!gate(12))
+                return;
+            sleepTail(13, 0.75f);
+            return;
+        }
+        if (state == 10 || state == 11)
+        {
+            if (!gate(11))
+                return;
+            uint32_t buf[1] = { ParamWord(node, 0x1c0) };
+            SendScript(ParamNode(node, 0x240), -58, buf);
+            if (!gate(12))
+                return;
+            sleepTail(13, 0.75f);
+            return;
+        }
+        if (state == 9)
+        {
+            if (!gate(9))
+                return;
+            sleepTail(10, 0.25f);
+            return;
+        }
+        if (state == 7 || state == 8)
+        {
+            if (!gate(8))
+                return;
+            if (pollEntityProp0(ParamNode(node, 0x1c0)) == 0xe)
+            {
+                block1069();
+                return;
+            }
+            float f08 = 0.8f;
+            uint32_t buf[3] = { 5, *reinterpret_cast<uint32_t*>(&f08), 0 };
+            SendScript(ParamNode(parent, 0x9c), -3, buf);
+            if (!gate(9))
+                return;
+            sleepTail(10, 0.25f);
+            return;
+        }
+        if (state == 0)
+        {
+            t->AdjustStackSize(0xa);
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 0x1a;
+            }
+        }
+        if (state <= 1)
+        {
+            if (!gate(1))
+                return;
+            t->CurrentLocalSlot(0) = 1;
+            uint32_t posA[3] = { 0, 0, 0 };
+            WorldPos3(ParamNode(node, 0x1c0), posA);
+            uint32_t posB[3] = { 0, 0, 0 };
+            WorldPos3(parent, posB);
+            for (int i = 0; i < 3; ++i)
+                slotFloat(1 + i) = *reinterpret_cast<float*>(&posA[i]) - *reinterpret_cast<float*>(&posB[i]);
+        }
+        if (state <= 2)
+        {
+            if (!gate(2))
+                return;
+            SendScript(ParamNode(node, 0x230), -5, nullptr);
+        }
+        if (state <= 3)
+        {
+            if (!gate(3))
+                return;
+            SendScript(ParamNode(node, 0x238), -2, nullptr);
+        }
+        if (state <= 4)
+        {
+            if (!gate(4))
+                return;
+            SendScript(ParamNode(node, 0x234), -2, nullptr);
+        }
+        if (state <= 5)
+        {
+            if (!gate(5))
+                return;
+            SendScript(ParamNode(node, 0x240), -56, nullptr);
+        }
+        if (!gate(6))
+            return;
+        frameTail(7);
     }
 
-    // Native 0x5E1CE0 (registered handler, AddLocal x7): thread
-    // handler not ported yet; stub pops its own frame.
+    // Native 0x5E1CE0 (registered handler, AddLocal x7): jump table
+    // 0x5E310C, states 0..36: [0]=0x5E1D17 init, [1]=0x5E1D3C gate1,
+    // [2]=0x5E1D8E gate2, [3]=0x5E1DBF gate3, [4]=0x5E1DF0 gate4,
+    // [5]=0x5E1E21 gate5, [6]=0x5E1E52 gate6, [7]=[8]=0x5E1EAB gate8,
+    // [9]=[10]=0x5E1EED gate10, [11]=0x5E1F2E gate11,
+    // [12]=[13]=0x5E1F70 gate13, [14]=0x5E2108 gate14,
+    // [15]=0x5E2149 gate15, [16]=0x5E2296 gate16,
+    // [17]=0x5E2428 gate17, [18]=0x5E2742 gate18, [19]=0x5E2783 gate19,
+    // [20]=[21]=0x5E2835 gate21, [22]=[24]=0x5E2A44 gate24,
+    // [23]=0x5E2AF6 shared gate25 entry, [25]=[26]=0x5E2B8E gate26,
+    // [27]=0x5E2C40 shared gate27 entry, [28]=0x5E2CD3 gate28,
+    // [29]=0x5E2D85 shared gate29 entry, [30]=[31]=0x5E2E4F gate30,
+    // [32]=0x5E2F86 gate32, [33]=[34]=0x5E2FEC gate34,
+    // [35]=0x5E302D gate35, [36]=0x5E30DA gate36 terminal; state >36
+    // -> pop. Slots (AdjustStackSize(9)): 0..2 vec, 3 theta float,
+    // 4 sleep-budget float, 5 count, 6 rand index, 7, 8 push counter.
+    // state 0: AdjustStackSize(9) (0x48E6A0); CurrentScriptNode =
+    //   frame node; node _86B4B0(0x62); params[0x1D4] = 0x1B;
+    //   fall through to gate1 (idx 1).
+    // gate1: parent params[0x9C] send -3 (0x869E60) buf = {0, 0.5f
+    //   ([0x9B37C8]), 0}. gate2: params[0x230] send -5. gate3:
+    //   params[0x238] send -2. gate4: params[0x234] send -2. gate5:
+    //   params[0x240] send -56 (0xFFFFFFC7). gate6: frame-wait tail
+    //   state 7. gate8 (states 7/8): sleep tail state 9,
+    //   SetSleepTime(0.25f (bits 0x3E800000), false) (0x48F2E0).
+    // gate10 (states 9/10): params[0x240] send -58 (0xFFFFFFC6) buf =
+    //   {params[0x1C0]}. gate11: sleep tail state 12,
+    //   SetSleepTime(0.75f (bits 0x3F400000), false).
+    // gate13 (states 12/13): slots 0..2 = worldpos(params[0x1C0] node)
+    //   (0x88CA80) - worldpos(parent) (0x88CA80). gate14: params[0x240]
+    //   send -22 (0xFFFFFFEA). gate15 (idx 15; state 15): params[0x230]
+    //   _86B4B0(0x19)/params[0xA4] = 1, _86B4B0(0x1A)/params[0xA8] = 0.
+    //   Params[0x234] node params[0x8] == 0 -> norm block below.
+    //   Else slot3 = Rand_number (0x484FA0 on tBuiltin) * 2.0f
+    //   ([0x9B363C]) * pi ([0x9BFB94]); out = that node's
+    //   params[0x8] node ConvertToWorldSpace (0x88C900 wrapper ->
+    //   0x88BDE0, in = {Helper_465AA0(slot3) * 10.0f ([0x9B3BA8]), 0,
+    //   Helper_4659A0(slot3) * 10.0f}); params[0x230] _86B4B0(0x1B),
+    //   params[0xAC..0xB4] = out. gate16 (idx 16; state 16): slots
+    //   0..2 = params[0x230] params[0xAC..0xB4] - worldpos(parent).
+    //   gate17 (idx 17; state 17; no saved -> send230 block below).
+    // Norm block (0x5E2456): vec = slots 0..2; sq = ((v0*v0 + v2*v2) +
+    //   v1*v1); sq != 0.0f (ucomiss/lahf/test 0x44/jp incl. NaN) ->
+    //   vec normalized in the x87. params[0x230] _86B4B0(0x1B),
+    //   params[0xAC..0xB4] = worldpos(parent) - vec * 10.0f. gate18
+    //   (idx 18; state 18) -> send230 block.
+    // Send230 block (0x5E2764): params[0x230] send -4. gate19 (idx 19;
+    //   state 19): slot4 = sqrt(slot0^2 + slot2^2 + slot1^2) (x87)
+    //   * 0.15f ([0x9BE2A4]); state = 20, SetSleepTime(2.0f (bits
+    //   0x40000000), false) (0x48F2E0) -- slot4 is the later budget.
+    // gate21 (states 20/21): Rand_number; !(0.5f ([0x9B37C8]) > rf)
+    //   (comiss/jbe) -> budget block below. Else params[0xD4] switch
+    //   (Cache-list blocks: Cache _86B4B0(marker); slot5 = count of
+    //   Cache list ([list+8]/elemSize [65]); parent params[0x9C] send
+    //   -3 buf = {buf0, 2.0f, 0}; gateA; slot5 <= 0 -> sendRand block;
+    //   slot6 = Rand_integer (0x484F80, buf[1] = slot5); < 0 -> sendRand;
+    //   Cache _86B4B0(marker) again; Cache params[0x254] node
+    //   params[0x3C] send -15 buf = {list[slot6], parent}; gateB ->
+    //   sendRand block):
+    //   {0,1,0x1B}: params[0x494], 0x105, gate22/gate23(shared), buf0=0.
+    //   {2,3}: params[0x488], 0x102, gate24/gate25(shared), buf0=3.
+    //   {5,0x18,0xF}: params[0x4A0], 0x108, gate26/gate27(shared), buf0=5.
+    //   {9,0x1E}: params[0x4AC], 0x10B, gate28/gate29(shared), buf0=6.
+    //   0x16: params[0x4B8], 0x10E, gate30/gate31, buf0=3.
+    //   {4,0xB,0x1C,0x1D}: slot7 = 2 -> sendRand block; other -> sendRand.
+    // sendRand block (0x5E2F23): ri = Rand_integer (buf[1] = 3); parent
+    //   params[0x9C] send -3 buf = {ri+8, 1.0f ([0x9B33EC]), 0}; gate32
+    //   (idx 32; state 32) -> budget block.
+    // Budget block (0x5E2FA8): slot4 - 2.0f > 0.0f (comiss/jbe) ->
+    //   state = 33, SetSleepTime(slot4 - 2.0f, false), ret. Else
+    //   (gate34 idx 34; states 33/34): params[0x238] send -2; gate35
+    //   (idx 35; state 35); slot8 = 0; loop 11x (slot8 0..10, inc then
+    //   compare <= 10): node _86B4B0(0x72); PerformOperation(9) push
+    //   (vtable+0x44 on GlobalScriptsArray[216] list(integer), native
+    //   params {0, params[0x21C]} adapted to repo pointer-array
+    //   {(intptr)0, &listWord}). Params[0x230] _86B4B0(0x19)/
+    //   params[0xA4] = 0; StoreMethodInformation(&Proc_5E1CE0, -1,
+    //   &Proc_5DC360, node, nullptr) (0x48CDF0); gate36 terminal:
+    //   result 1 -> ret, otherwise (incl. no saved) -> pop.
+    // Gates: -1 -> pop, 1 -> return.
     static void Proc_5E1CE0(ScriptThread* t)
     {
-        Trace("[character_sentry_ai] thread 0x5E1CE0 stub\n");
-        if (t)
+        Trace("[character_sentry_ai] thread 0x5E1CE0\n");
+        const int state = t->CurrentStackState();
+        if (state < 0 || state > 36)
+        {
             t->PopFromCallstack();
+            return;
+        }
+        Node* const node = t->CurrentCallStackNode();
+        Node* const parent = node ? node->m_Parent : nullptr;
+        auto gate = [&](int gateIndex) -> bool {
+            if (!t->HasSavedCallStack())
+                return true;
+            const int result = t->PopFromStackAndSetCurrent(gateIndex);
+            if (result == -1)
+            {
+                t->PopFromCallstack();
+                return false;
+            }
+            return result != 1;
+        };
+        auto slotFloat = [&](int i) -> float& {
+            return *reinterpret_cast<float*>(&t->CurrentLocalSlot(i));
+        };
+        auto frameTail = [&](int tailState) {
+            t->SetCurrentStackState(tailState);
+            t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+        };
+        auto sleepTail = [&](int tailState, float seconds) {
+            t->SetCurrentStackState(tailState);
+            t->SetSleepTime(seconds, false);
+        };
+        DataType* const listType65 = (DataType*)GlobalScriptsArray[65];
+        const int elemSize65 = listType65 ? (int)listType65->Size : 0;
+        auto listElemFromWord = [&](uint32_t listWord, int index) -> uint32_t {
+            if (!listWord || elemSize65 <= 0)
+                return 0;
+            const char* const base = (const char*)(uintptr_t)listWord;
+            const int* const inner = *(const int* const*)(base + 4);
+            const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+            if (!data)
+                return 0;
+            return *(const uint32_t*)((const char*)data + elemSize65 * index * 4);
+        };
+        auto listCountFromWord = [&](uint32_t listWord) -> int {
+            if (!listWord || elemSize65 <= 0)
+                return 0;
+            return *(const int*)(uintptr_t)(listWord + 8) / elemSize65;
+        };
+        auto loopPushBlock = [&]() {
+            t->CurrentLocalSlot(8) = 0;
+            while (true)
+            {
+                if (node)
+                    node->_86B4B0(0x72);
+                uint32_t listWord = ParamWord(node, 0x21c);
+                int* pp[2] = { (int*)(intptr_t)0, (int*)&listWord };
+                DataType* const listType = (DataType*)GlobalScriptsArray[216];
+                if (listType)
+                    listType->PerformOperation(9, pp);
+                t->CurrentLocalSlot(8) += 1;
+                if (t->CurrentLocalSlot(8) > 10)
+                    break;
+            }
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x19);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa4 / 4] = 0;
+            }
+            t->StoreMethodInformation(&Proc_5E1CE0, -1, &Proc_5DC360, node, nullptr);
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(36);
+                if (result == 1)
+                    return;
+            }
+            t->PopFromCallstack();
+        };
+        auto block300E = [&]() {
+            SendScript(ParamNode(node, 0x238), -2, nullptr);
+            if (!gate(35))
+                return;
+            loopPushBlock();
+        };
+        auto budgetBlock = [&]() {
+            if (slotFloat(4) - 2.0f > 0.0f)
+            {
+                t->SetCurrentStackState(33);
+                t->SetSleepTime(slotFloat(4) - 2.0f, false);
+                return;
+            }
+            block300E();
+        };
+        auto sendRandBlock = [&]() -> bool {
+            int riBuf[2] = { 0, 3 };
+            if (tBuiltin)
+                tBuiltin->Rand_integer(riBuf);
+            float oneF = 1.0f;
+            uint32_t buf[3] = { (uint32_t)(riBuf[0] + 8), *reinterpret_cast<uint32_t*>(&oneF), 0 };
+            SendScript(ParamNode(parent, 0x9c), -3, buf);
+            if (!gate(32))
+                return false;
+            budgetBlock();
+            return true;
+        };
+        auto cacheTail = [&](int listOff, uint32_t marker, int gateAfter) {
+            if (t->CurrentLocalSlot(5) <= 0)
+            {
+                sendRandBlock();
+                return;
+            }
+            int riBuf[2] = { 0, t->CurrentLocalSlot(5) };
+            if (tBuiltin)
+                tBuiltin->Rand_integer(riBuf);
+            const int ri = riBuf[0];
+            t->CurrentLocalSlot(6) = ri;
+            if (ri < 0)
+            {
+                sendRandBlock();
+                return;
+            }
+            Node* const target = (Node*)(uintptr_t)ParamWord(ParamNode(CacheScriptNode, 0x254), 0x3c);
+            if (CacheScriptNode)
+                CacheScriptNode->_86B4B0(marker);
+            const uint32_t elem = listElemFromWord(ParamWord(CacheScriptNode, listOff), ri);
+            uint32_t buf[2] = { elem, (uint32_t)(uintptr_t)parent };
+            SendScript(target, -15, buf);
+            if (!gate(gateAfter))
+                return;
+            sendRandBlock();
+        };
+        auto cacheListBlock = [&](int listOff, uint32_t marker, int gateIdx, uint32_t buf0, int gateAfter) {
+            if (CacheScriptNode)
+                CacheScriptNode->_86B4B0(marker);
+            const int count = listCountFromWord(ParamWord(CacheScriptNode, listOff));
+            t->CurrentLocalSlot(5) = count;
+            float twoF = 2.0f;
+            uint32_t buf[3] = { buf0, *reinterpret_cast<uint32_t*>(&twoF), 0 };
+            SendScript(ParamNode(parent, 0x9c), -3, buf);
+            if (!gate(gateIdx))
+                return;
+            cacheTail(listOff, marker, gateAfter);
+        };
+        auto block27A5 = [&]() {
+            const double d0 = slotFloat(0), d1 = slotFloat(1), d2 = slotFloat(2);
+            const double len = std::sqrt(d0 * d0 + d2 * d2 + d1 * d1);
+            slotFloat(4) = (float)(len * (double)0.15f);
+            sleepTail(20, 2.0f);
+        };
+        auto block2764 = [&]() {
+            SendScript(ParamNode(node, 0x230), -4, nullptr);
+            if (!gate(19))
+                return;
+            block27A5();
+        };
+        auto block22B8 = [&]() {
+            Node* const dst = ParamNode(node, 0x230);
+            uint32_t ac[3] = { ParamWord(dst, 0xac), ParamWord(dst, 0xb0), ParamWord(dst, 0xb4) };
+            uint32_t posP[3] = { 0, 0, 0 };
+            WorldPos3(parent, posP);
+            for (int i = 0; i < 3; ++i)
+                slotFloat(i) = *reinterpret_cast<float*>(&ac[i]) - *reinterpret_cast<float*>(&posP[i]);
+            if (!gate(17))
+                return;
+            block2764();
+        };
+        auto block2456 = [&]() {
+            uint32_t posP[3] = { 0, 0, 0 };
+            WorldPos3(parent, posP);
+            float vec[3] = { slotFloat(0), slotFloat(1), slotFloat(2) };
+            const float sq = vec[0] * vec[0] + vec[2] * vec[2] + vec[1] * vec[1];
+            if (sq != 0.0f)
+            {
+                const double d0 = vec[0], d1 = vec[1], d2 = vec[2];
+                const double sqd = d0 * d0 + d2 * d2 + d1 * d1;
+                const double inv = 1.0 / std::sqrt(sqd);
+                vec[0] = (float)(d0 * inv);
+                vec[1] = (float)(d1 * inv);
+                vec[2] = (float)(d2 * inv);
+            }
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x1b);
+                if (dst->m_Parameters)
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        float v = *reinterpret_cast<float*>(&posP[i]) - vec[i] * 10.0f;
+                        dst->m_Parameters[(0xac / 4) + i] = *reinterpret_cast<uint32_t*>(&v);
+                    }
+            }
+            if (!gate(18))
+                return;
+            block2764();
+        };
+        auto blockGate15 = [&]() {
+            Node* const dst = ParamNode(node, 0x230);
+            if (dst)
+            {
+                dst->_86B4B0(0x19);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa4 / 4] = 1;
+                dst->_86B4B0(0x1a);
+                if (dst->m_Parameters)
+                    dst->m_Parameters[0xa8 / 4] = 0;
+            }
+            Node* const p234 = ParamNode(node, 0x234);
+            Node* const target8 = ParamNode(p234, 0x8);
+            if (!target8)
+            {
+                block2456();
+                return;
+            }
+            float rf = 0.0f;
+            if (tBuiltin)
+                tBuiltin->Rand_number(&rf);
+            const float theta = rf * 2.0f * 3.1415927f;
+            slotFloat(3) = theta;
+            const float sinV = Helper_465AA0(theta) * 10.0f;
+            const float cosV = Helper_4659A0(theta) * 10.0f;
+            Vector4f inPos(sinV, 0.0f, cosV, 0.0f);
+            Vector4f outPos;
+            target8->ConvertToWorldSpace(outPos, inPos);
+            if (dst)
+            {
+                dst->_86B4B0(0x1b);
+                if (dst->m_Parameters)
+                {
+                    dst->m_Parameters[0xac / 4] = *reinterpret_cast<uint32_t*>(&outPos.x);
+                    dst->m_Parameters[0xb0 / 4] = *reinterpret_cast<uint32_t*>(&outPos.y);
+                    dst->m_Parameters[0xb4 / 4] = *reinterpret_cast<uint32_t*>(&outPos.z);
+                }
+            }
+            if (!gate(16))
+                return;
+            block22B8();
+        };
+        auto blockGate21 = [&]() {
+            float rf = 0.0f;
+            if (tBuiltin)
+                tBuiltin->Rand_number(&rf);
+            if (!(0.5f > rf))
+            {
+                budgetBlock();
+                return;
+            }
+            const uint32_t pD4 = ParamWord(node, 0xd4);
+            if (pD4 == 0 || pD4 == 1 || pD4 == 0x1b)
+            {
+                cacheListBlock(0x494, 0x105, 22, 0, 23);
+                return;
+            }
+            if (pD4 == 2 || pD4 == 3)
+            {
+                cacheListBlock(0x488, 0x102, 24, 3, 25);
+                return;
+            }
+            if (pD4 == 5 || pD4 == 0x18 || pD4 == 0xf)
+            {
+                cacheListBlock(0x4a0, 0x108, 26, 5, 27);
+                return;
+            }
+            if (pD4 == 9 || pD4 == 0x1e)
+            {
+                cacheListBlock(0x4ac, 0x10b, 28, 6, 29);
+                return;
+            }
+            if (pD4 == 0x16)
+            {
+                cacheListBlock(0x4b8, 0x10e, 30, 3, 31);
+                return;
+            }
+            if (pD4 == 4 || pD4 == 0xb || pD4 == 0x1c || pD4 == 0x1d)
+                t->CurrentLocalSlot(7) = 2;
+            sendRandBlock();
+        };
+        if (state == 36)
+        {
+            if (t->HasSavedCallStack())
+            {
+                const int result = t->PopFromStackAndSetCurrent(36);
+                if (result == 1)
+                    return;
+            }
+            t->PopFromCallstack();
+            return;
+        }
+        if (state == 35)
+        {
+            if (!gate(35))
+                return;
+            loopPushBlock();
+            return;
+        }
+        if (state == 33 || state == 34)
+        {
+            if (!gate(34))
+                return;
+            block300E();
+            return;
+        }
+        if (state == 32)
+        {
+            if (!gate(32))
+                return;
+            budgetBlock();
+            return;
+        }
+        if (state == 30 || state == 31)
+        {
+            if (!gate(30))
+                return;
+            cacheTail(0x4b8, 0x10e, 31);
+            return;
+        }
+        if (state == 29)
+        {
+            if (!gate(29))
+                return;
+            sendRandBlock();
+            return;
+        }
+        if (state == 28)
+        {
+            if (!gate(28))
+                return;
+            cacheTail(0x4ac, 0x10b, 29);
+            return;
+        }
+        if (state == 27)
+        {
+            if (!gate(27))
+                return;
+            sendRandBlock();
+            return;
+        }
+        if (state == 25 || state == 26)
+        {
+            if (!gate(26))
+                return;
+            cacheTail(0x4a0, 0x108, 27);
+            return;
+        }
+        if (state == 23)
+        {
+            if (!gate(25))
+                return;
+            sendRandBlock();
+            return;
+        }
+        if (state == 22 || state == 24)
+        {
+            if (!gate(24))
+                return;
+            cacheTail(0x488, 0x102, 25);
+            return;
+        }
+        if (state == 20 || state == 21)
+        {
+            if (!gate(21))
+                return;
+            blockGate21();
+            return;
+        }
+        if (state == 19)
+        {
+            if (!gate(19))
+                return;
+            block27A5();
+            return;
+        }
+        if (state == 18)
+        {
+            if (!gate(18))
+                return;
+            block2764();
+            return;
+        }
+        if (state == 17)
+        {
+            if (!gate(17))
+                return;
+            block2764();
+            return;
+        }
+        if (state == 16)
+        {
+            if (!gate(16))
+                return;
+            block22B8();
+            return;
+        }
+        if (state == 15)
+        {
+            if (!gate(15))
+                return;
+            blockGate15();
+            return;
+        }
+        if (state == 14)
+        {
+            if (!gate(14))
+                return;
+            SendScript(ParamNode(node, 0x240), -22, nullptr);
+            if (!gate(15))
+                return;
+            blockGate15();
+            return;
+        }
+        if (state == 12 || state == 13)
+        {
+            if (!gate(13))
+                return;
+            uint32_t posA[3] = { 0, 0, 0 };
+            WorldPos3(ParamNode(node, 0x1c0), posA);
+            uint32_t posB[3] = { 0, 0, 0 };
+            WorldPos3(parent, posB);
+            for (int i = 0; i < 3; ++i)
+                slotFloat(i) = *reinterpret_cast<float*>(&posA[i]) - *reinterpret_cast<float*>(&posB[i]);
+            if (!gate(14))
+                return;
+            SendScript(ParamNode(node, 0x240), -22, nullptr);
+            if (!gate(15))
+                return;
+            blockGate15();
+            return;
+        }
+        if (state == 11)
+        {
+            if (!gate(11))
+                return;
+            sleepTail(12, 0.75f);
+            return;
+        }
+        if (state == 9 || state == 10)
+        {
+            if (!gate(10))
+                return;
+            uint32_t buf[1] = { ParamWord(node, 0x1c0) };
+            SendScript(ParamNode(node, 0x240), -58, buf);
+            if (!gate(11))
+                return;
+            sleepTail(12, 0.75f);
+            return;
+        }
+        if (state == 7 || state == 8)
+        {
+            if (!gate(8))
+                return;
+            sleepTail(9, 0.25f);
+            return;
+        }
+        if (state == 0)
+        {
+            t->AdjustStackSize(9);
+            ScriptThread::CurrentScriptNode = node;
+            if (node)
+            {
+                node->_86B4B0(0x62);
+                if (node->m_Parameters)
+                    node->m_Parameters[0x1d4 / 4] = 0x1b;
+            }
+        }
+        if (state <= 1)
+        {
+            if (!gate(1))
+                return;
+            float halfF = 0.5f;
+            uint32_t buf[3] = { 0, *reinterpret_cast<uint32_t*>(&halfF), 0 };
+            SendScript(ParamNode(parent, 0x9c), -3, buf);
+        }
+        if (state <= 2)
+        {
+            if (!gate(2))
+                return;
+            SendScript(ParamNode(node, 0x230), -5, nullptr);
+        }
+        if (state <= 3)
+        {
+            if (!gate(3))
+                return;
+            SendScript(ParamNode(node, 0x238), -2, nullptr);
+        }
+        if (state <= 4)
+        {
+            if (!gate(4))
+                return;
+            SendScript(ParamNode(node, 0x234), -2, nullptr);
+        }
+        if (state <= 5)
+        {
+            if (!gate(5))
+                return;
+            SendScript(ParamNode(node, 0x240), -56, nullptr);
+        }
+        if (!gate(6))
+            return;
+        frameTail(7);
     }
 
     // Native 0x5E3210 (registered handler, AddLocal x28): jump table
