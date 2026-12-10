@@ -8,8 +8,10 @@
 > controller slots now filled from the real subtree finds. Fixed
 > `Node::GetWorldOrient` aligned store (`movaps` on 4-byte buffers)
 > via `XMStoreFloat4`. Engine runs clean to TERM (teardown heap
-> corruption still unlocalized; watchpoint hunt found no writer in
-> 285 s of ticking — see hunt notes). MM092 load chain next:
+> corruption still unlocalized; watchpoint hunts found no writer
+> touching watched headers in 285 s of ticking — victim chunk is
+> elsewhere in the heap; `camera_root` flat slot writes fixed
+> meanwhile). MM092 load chain next:
 > load_ctrl loader procs (`74A8F0`/`747090`) still stubbed.
 > `step8_tests` 115 PASS.
 >
