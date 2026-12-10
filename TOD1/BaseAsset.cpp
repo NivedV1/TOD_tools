@@ -26,6 +26,18 @@ namespace
         delete[] const_cast<char*>(path);
         return true;
     }
+
+    //  Port-side registry of assets whose ctor actually ran. Record-cast
+    //  assets (Asset::Instantiate over file buffers, and CreateInstance
+    //  allocations) never run derived ctors, so their member pointers
+    //  hold file-record data, not allocations; calling their derived
+    //  dtors dereferences garbage (observed in AssetManager teardown:
+    //  TextureAsset m_Texture=0x28, FontAsset m_Font=0x1c). Asset::Destroy
+    //  consults this registry and skips the dtor for unregistered
+    //  assets. When the side-table parse for record-cast assets lands,
+    //  Instantiate will need to register assets whose members it
+    //  initializes, and this guard can be narrowed.
+    std::unordered_set<Asset*> CtorCreatedAssets;
 }
 
 std::vector<String> Asset::OpenResourcesList;
@@ -90,6 +102,8 @@ AssetInstance* AssetInstance::GetAssetInstanceByName(const char* const asspath)
 Asset::~Asset()
 {
     MESSAGE_CLASS_DESTROYED(Asset);
+
+    CtorCreatedAssets.erase(this);
 
     if (g_AssetManager && m_GlobalResourceId >= 0 &&
         static_cast<size_t>(m_GlobalResourceId) < g_AssetManager->m_ResourcesInstancesList.size() &&
@@ -184,6 +198,8 @@ Asset::Asset(bool dontmakeglobal)
     m_Flags.HasPlaceHolder = true;
     m_Flags._18 = true;
     m_Flags._19 = 1;
+
+    CtorCreatedAssets.insert(this);
 }
 
 const char* Asset::GetName() const
@@ -236,7 +252,19 @@ void Asset::GetInfoFilePath(String& outstr, const char* inpath, bool a3, bool a4
 
 void Asset::Destroy(Asset* res)
 {
-    res->~Asset();
+    //  Skip the (virtual) destructor for assets whose ctor never ran
+    //  (record-cast / CreateInstance allocations): their derived member
+    //  pointers hold file-record data, and derived dtors dereference
+    //  them (see CtorCreatedAssets). Leaking at teardown is preferable
+    //  to crashing on garbage pointers.
+    if (CtorCreatedAssets.find(res) != CtorCreatedAssets.end())
+        res->~Asset();
+    else if (g_AssetManager && res->m_GlobalResourceId >= 0 &&
+             static_cast<size_t>(res->m_GlobalResourceId) < g_AssetManager->m_ResourcesInstancesList.size() &&
+             g_AssetManager->m_ResourcesInstancesList[res->m_GlobalResourceId] == res)
+        //  ~Asset would have nulled this slot; the AssetManager teardown
+        //  loop rescans it, so clear it here to avoid revisiting res.
+        g_AssetManager->m_ResourcesInstancesList[res->m_GlobalResourceId] = nullptr;
 
     if (res->m_Flags.NotUsed)
         MemoryManager::ReleaseMemory(res, false);
