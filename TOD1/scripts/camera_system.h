@@ -729,6 +729,177 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
+	//  Purpose: paired state for method 0x13A (@0x4CE320, objdump) --
+	//  camera_system initialization: resolves the CameraPos /
+	//  AdjustedPivot / CollisionAdjustedPivot / VertigoPivot child
+	//  nodes, snapshots this node's orientation/position (and
+	//  CameraPos's position) into parameters, seeds tuning constants,
+	//  finds the owning player/vehicle ancestor (params+0xE4) plus its
+	//  property 0 / 0x698 values, snapshots world orientation, and
+	//  transitions into the dispatcher local @4CE240 via
+	//  StoreMethodInformation (@48CE10). Runs once on script start.
+	static void State_4CE320(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+
+		auto findNode = [](Node* context, const char* name) -> Node*
+		{
+			if (!context)
+				return nullptr;
+			int args[2] = {0, (int)name};
+			context->FindNode_Impl(args);
+			return (Node*)(uintptr_t)(uint32_t)args[0];
+		};
+		auto paramWords = [&](int byteOffset, const float* values, int count)
+		{
+			for (int i = 0; i < count; ++i)
+				parameters[(byteOffset + i * 4) / sizeof(uint32_t)] = *(uint32_t*)&values[i];
+		};
+
+		Node* cameraPos = findNode(node, "CameraPos");
+		node->_86B4B0(0x1B);
+		parameters[0xFC / sizeof(uint32_t)] = (uint32_t)(uintptr_t)cameraPos;
+
+		if (!thread->HasCallStackRef())
+		{
+			Node* adjustedPivot = findNode(node, "AdjustedPivot");
+			node->_86B4B0(0x1C);
+			parameters[0x100 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)adjustedPivot;
+
+			if (!thread->HasCallStackRef())
+			{
+				if (adjustedPivot)
+				{
+					Node* collisionPivot = findNode(adjustedPivot, "CollisionAdjustedPivot");
+					node->_86B4B0(0x1D);
+					parameters[0x104 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)collisionPivot;
+
+					if (thread->HasCallStackRef())
+						goto END;
+				}
+
+				Node* vertigoPivot = findNode(node, "VertigoPivot");
+				node->_86B4B0(0x1E);
+				parameters[0x108 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)vertigoPivot;
+
+				if (!thread->HasCallStackRef())
+				{
+					node->_86B4B0(0x14);
+					parameters[0xD0 / sizeof(uint32_t)] = parameters[0xFC / sizeof(uint32_t)];
+
+					Orientation orient;
+					node->GetOrient(orient);
+					const float* of = (const float*)&orient;
+					node->_86B4B0(1);
+					paramWords(0x10, of, 4);
+					node->_86B4B0(3);
+					paramWords(0x30, of, 4);
+					node->_86B4B0(2);
+					paramWords(0x20, of, 4);
+
+					Vector4f pos;
+					node->GetPos(pos);
+					node->_86B4B0(4);
+					paramWords(0x40, (const float*)&pos, 3);
+
+					Vector4f camPos;
+					((Node*)(uintptr_t)parameters[0xD0 / sizeof(uint32_t)])->GetPos(camPos);
+					node->_86B4B0(8);
+					paramWords(0x70, (const float*)&camPos, 3);
+
+					node->_86B4B0(0xB);
+					for (int i = 0; i < 3; ++i)
+						parameters[(0x94 + i * 4) / sizeof(uint32_t)] =
+							parameters[(0x70 + i * 4) / sizeof(uint32_t)];
+
+					node->_86B4B0(9);
+					for (int i = 0; i < 3; ++i)
+						parameters[(0x7C + i * 4) / sizeof(uint32_t)] =
+							parameters[(0x70 + i * 4) / sizeof(uint32_t)];
+
+					node->_86B4B0(0xA);
+					for (int i = 0; i < 3; ++i)
+						parameters[(0x88 + i * 4) / sizeof(uint32_t)] =
+							parameters[(0x40 + i * 4) / sizeof(uint32_t)];
+
+					node->_86B4B0(5);
+					for (int i = 0; i < 3; ++i)
+						parameters[(0x4C + i * 4) / sizeof(uint32_t)] =
+							parameters[(0x40 + i * 4) / sizeof(uint32_t)];
+
+					node->_86B4B0(0xE);
+					*(float*)&parameters[0xB0 / sizeof(uint32_t)] = 5.0f;
+					node->_86B4B0(0xF);
+					*(float*)&parameters[0xB4 / sizeof(uint32_t)] = 2.0f;
+					*(float*)&parameters[0xB8 / sizeof(uint32_t)] = 10.0f;
+					*(float*)&parameters[0xBC / sizeof(uint32_t)] = 1.0f;
+
+					node->_86B4B0(0x23);
+					parameters[0x13C / sizeof(uint32_t)] = 0;
+
+					//  Native also materializes the (0,1,0,0) constant
+					//  vec4 ([0x9B70B4..C0]) into a dead stack buffer
+					//  through a pointer here; only the parameter
+					//  stores below are observable.
+					node->_86B4B0(0x2B);
+					*(float*)&parameters[0x15C / sizeof(uint32_t)] = 0.0f;
+					*(float*)&parameters[0x160 / sizeof(uint32_t)] = 1.0f;
+					*(float*)&parameters[0x164 / sizeof(uint32_t)] = 0.0f;
+
+					//  Ancestor search: first parent (up to 3 levels)
+					//  passing HasPropertyId(Cache params[0xCC]), else
+					//  this node; journaled _86B4B0(0x17) into +0xE4.
+					Node* ancestor = node;
+					Node* cursor = node->m_Parent;
+					for (int depth = 0; depth < 3 && cursor; ++depth)
+					{
+						int ga[2] = {0, (int)CacheScriptNode->m_Parameters[0xCC / sizeof(uint32_t)]};
+						cursor->HasPropertyId(ga);
+						if (ga[0] != 0)
+						{
+							ancestor = cursor;
+							break;
+						}
+						cursor = cursor->m_Parent;
+					}
+					node->_86B4B0(0x17);
+					parameters[0xE4 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)ancestor;
+
+					int prop0 = 0;
+					if (ancestor->m_ScriptEntity && ancestor->m_ScriptEntity->Script)
+						ancestor->m_ScriptEntity->Script->GetEntityPropertyValue(ancestor, 0, &prop0);
+					node->_86B4B0(0x19);
+					parameters[0xEC / sizeof(uint32_t)] = (uint32_t)prop0;
+
+					if (prop0 == 0)
+					{
+						int prop698 = 0;
+						ancestor->GetScriptEntityPropertyValue(0x698, (uint8_t*)&prop698);
+						node->_86B4B0(0x18);
+						parameters[0xE8 / sizeof(uint32_t)] = (uint32_t)prop698;
+					}
+
+					int quat[4] = {0, 0, 0, 0};
+					node->GetWorldOrient(quat);
+					node->_86B4B0(0x2C);
+					for (int i = 0; i < 4; ++i)
+						parameters[(0x168 + i * 4) / sizeof(uint32_t)] = (uint32_t)quat[i];
+
+					if (!thread->HasCallStackRef())
+					{
+						thread->StoreMethodInformation(&Handler_4CD2E0, 0, &Local_4CE240,
+						                               node,
+						                               Scriptbaked::GetGlobalScriptByName("camera_system"));
+					}
+				}
+			}
+		}
+
+	END:
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("camera_system", "Node", false, true);
@@ -795,15 +966,12 @@ public:
 		//  0x61F (@4CD360/@4CE040), 0x626 (@4CD360/@4CE2F0),
 		//  0x627 (@4CD360/@4CDA20), 0x643 (@4CD360/@4CDD50),
 		//  0x68A (@4CD360/@4CDF10).
-		//  Registered here (19): 0x164, 0x1BA, 0x1BB, 0x1BC, 0x1BD, 0x1BE, 0x1BF,
+		//  Registered here (20): 0x13A, 0x164, 0x1BA, 0x1BB, 0x1BC, 0x1BD, 0x1BE, 0x1BF,
 		//  0x1C0, 0x1C1, 0x1CB, 0x39A, 0x5B4, 0x5B8, 0x617, 0x61F, 0x626, 0x627, 0x643, 0x68A.
 		//  Deferred with exact blockers:
-		//  - 0x13A state @4CE320: 405-insn pivot-init state (FindNode
-		//    CameraPos/AdjustedPivot/CollisionAdjustedPivot/VertigoPivot
-		//    + GetPos @483620/GetOrient @483680 vector copies) - needs a
-		//    dedicated disasm port pass.
 		//  - 0x395 state @4CDFD0: calls helper @4C9DE0 (~25k-char REA
 		//    camera-math body) - needs disasm port.
+		inst->AddMethod(0x13a, &Handler_4CD2E0, &State_4CE320);
 		inst->AddMethod(0x164, &Handler_4CD360, &State_4CDFB0);
 		inst->AddMethod(0x1ba, &Handler_4CD360, &State_4CDBE0);
 		inst->AddMethod(0x1bb, &Handler_4CD360, &State_4CDF70);
