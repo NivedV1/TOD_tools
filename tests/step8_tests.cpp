@@ -8,6 +8,7 @@
 #include "ListType.h"
 #include "Math.h"
 #include "MemoryCard.h"
+#include "MoviePlayer.h"
 #include "ParticleSystem.h"
 #include "AuxQuadTree.h"
 #include "Folder.h"
@@ -195,6 +196,50 @@ int main()
 
             std::remove(configPath);
         }
+    }
+
+    //  MoviePlayer::SetMovie path canonicalisation: fragment-authored movie
+    //  names (".main" strings) must land on the "/data/..." form the videos
+    //  .naz entries use ("data/cutsequences/cutsequence_final/..."), not the
+    //  old GetPlatformSpecificPath+GetResourcePath double prefix
+    //  ("/data/data_pc/Cutsequences/..."). Extension is forced to ".bik".
+    //  Raw storage + FrameInfo placement-new only: the full MoviePlayer ctor
+    //  chain reaches Entity::Entity -> g_AssetManager->AddEntity, and
+    //  g_AssetManager is null in this test binary. SetMovie touches only
+    //  m_FrameInfo.m_MovieName, so that subobject is all it needs.
+    {
+        struct MoviePlayerProbe : MoviePlayer
+        {
+            const char* MovieNameStr() const { return m_FrameInfo.m_MovieName.m_Str; }
+            void InitFrameInfo() { new (&m_FrameInfo) decltype(m_FrameInfo)(); }
+        };
+
+        alignas(MoviePlayerProbe) static uint8_t moviePlayerStorage[sizeof(MoviePlayerProbe)] = {};
+        MoviePlayerProbe* player = (MoviePlayerProbe*)moviePlayerStorage;
+        player->InitFrameInfo();
+        const auto moviePathIs = [player](const char* expected) {
+            return player->MovieNameStr() && std::strcmp(player->MovieNameStr(), expected) == 0;
+        };
+
+        player->SetMovie("/Cutsequences/cutsequence_final/sci_vignette/sci_vignette_pc_lores.bik");
+        check(moviePathIs("/data/Cutsequences/cutsequence_final/sci_vignette/sci_vignette_pc_lores.bik"),
+              "SetMovie('/Cutsequences/...bik') -> '/data/Cutsequences/...bik' (no double prefix)");
+
+        player->SetMovie("/Cutsequences/cutsequence_final/deadline_vignette/deadline_vignette_pc_lores.wmv");
+        check(moviePathIs("/data/Cutsequences/cutsequence_final/deadline_vignette/deadline_vignette_pc_lores.bik"),
+              "SetMovie('/Cutsequences/...wmv') forces '.bik'");
+
+        player->SetMovie("cutsequence_final/uk_mm010_010_mc/uk_mm010_010_mc_pc_lores.bik");
+        check(moviePathIs("/data/cutsequences/cutsequence_final/uk_mm010_010_mc/uk_mm010_010_mc_pc_lores.bik"),
+              "SetMovie('cutsequence_final/...') -> '/data/cutsequences/cutsequence_final/...'");
+
+        player->SetMovie("/data/cutsequences/cutsequence_final/intro_vignette/intro_vignette_pc_lores.bik");
+        check(moviePathIs("/data/cutsequences/cutsequence_final/intro_vignette/intro_vignette_pc_lores.bik"),
+              "SetMovie('/data/...') is idempotent (bootstrap form preserved)");
+
+        player->SetMovie("/data_pc/Cutsequences/cutsequence_final/attractmode/attractmode_pc_lores.bik");
+        check(moviePathIs("/data/Cutsequences/cutsequence_final/attractmode/attractmode_pc_lores.bik"),
+              "SetMovie('/data_pc/...') -> '/data/...' (archive form, not double-prefixed)");
     }
 
     // REA ev_afde0301...: mesh bounds center/radius/half-extents from min/max.
