@@ -2299,17 +2299,35 @@ public:
 		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x746880 (method id 0x354, thread Proc_74BE10):
-	// SKIPPED. Census: 0x746880-0x7469B3 ret, int3 pad to
-	// 0x7469C0. Callees: ReleaseMemory (0x4778D0) x2, pool strdup
-	// (0x488290) x2 with the "" literal (0x9B3356), _86B4B0 x2,
-	// PerformOperation(9) pushes x2 into params[0xC] list
-	// (Global[83]) built from Cache params[0x25C] node
-	// params[0xA0]/params[0x9C] string fields. Stub runs the
-	// DecreaseStateMessageCount tail.
+	//  Purpose: paired state for method 0x354 (@0x746880, objdump):
+	//  appends two s_blockload entries to this node's params+0xC
+	//  list (Global[83]) from the Cache params+0x25C node's
+	//  params+0xA0 and params+0x9C words, with an owned empty
+	//  string for each entry's teleport name, then decreases the
+	//  state message count. Native @0x7468AC/@0x746936 reads the
+	//  two words, @0x7468C8/@0x746948 frees the previous string
+	//  (ReleaseMemory), @0x7468E7/@0x746967 pool-strdups the ""
+	//  literal [0x9B3356], and @0x746920/@0x7469A0 perform the
+	//  two op9 pushes with journaled marker 0 on CurrentScriptNode.
+	//  The port builds the entries as script-local word buffers and
+	//  uses BlockLoadListPushClone (deep string clone + op9 + the
+	//  repo-only op11 fixup), so no L0 local is mutated directly.
 	static void State_746880(ScriptThread* t, void*)
 	{
-		Trace("[master_control_load_ctrl] state 0x746880 stub\n");
+		Trace("[master_control_load_ctrl] state 0x746880\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const cache25C = ParamNode(CacheScriptNode, 0x25c);
+		const uint32_t listWord = ParamWord(node, 0xc);
+		uint32_t words[2] = { ParamWord(cache25C, 0xa0), PoolStrdup_488290("") };
+		if (node)
+			node->_86B4B0(0);
+		BlockLoadListPushClone(listWord, words);
+		ReleaseStringWord_4778D0(words[1]);
+		uint32_t words2[2] = { ParamWord(cache25C, 0x9c), PoolStrdup_488290("") };
+		if (node)
+			node->_86B4B0(0);
+		BlockLoadListPushClone(listWord, words2);
+		ReleaseStringWord_4778D0(words2[1]);
 		if (t)
 			t->DecreaseStateMessageCount();
 	}
