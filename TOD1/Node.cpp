@@ -122,6 +122,7 @@ void Node::Destroy()
     delete m_QuadTree;
     delete m_Collision;
     delete[] m_Name;
+    m_Name = nullptr;
 
     if (m_GlobalIdInBlockigList >= 0)
     {

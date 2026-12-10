@@ -80,10 +80,22 @@ int StringType::CopyAndAllocate(const char* const from, char* to)
     return static_cast<int>(1 + wordCount);
 }
 
-void StringType::Clone(int* a1, int* a2)
+void StringType::Clone(const int* from, int* to)
 {
-    if (*a1)
-        *(char**)&a2 = new char[45];
-    else
-        *(char**)&a2 = nullptr;
+    //  Deep copy: the destination slot gets its own owned copy of the
+    //  source string (or null). The previous body never overrode
+    //  DataType::Clone (wrong signature) and wrote to &a2 (a local),
+    //  so virtual dispatch shallow-copied the pointer verbatim —
+    //  creating slot aliases of borrowed buffers (double-free at
+    //  teardown when both owners freed the same allocation).
+    const char* const str = from ? *reinterpret_cast<char* const*>(from) : nullptr;
+    if (!str)
+    {
+        *reinterpret_cast<char**>(to) = nullptr;
+        return;
+    }
+
+    char* const copy = new char[std::strlen(str) + 1];
+    std::strcpy(copy, str);
+    *reinterpret_cast<char**>(to) = copy;
 }
