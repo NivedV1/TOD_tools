@@ -44,6 +44,15 @@
 > `0x365`/`0x366` send is observed, `Proc_790180` never installs,
 > MM092 stays unloaded.
 >
+> **Update 2026-12-10 (load_ctrl State_746880 ported)**: the paired
+> state for method 0x354 now appends two `s_blockload` entries to
+> params+0xC from Cache params+0x25C's params+0xA0/+0x9C words with
+> owned empty teleport-name strings (native @0x746880 objdump: two
+> ReleaseMemory + pool-strdup @0x488290 sites, two marker-0 journals
+> and two PerformOperation(9) pushes; port uses
+> `BlockLoadListPushClone` for the deep string clone, op9 and the
+> repo-only op11 fixup). `step8_tests` 116 PASS.
+>
 > **Update 2026-12-10 (Proc_790180 ported; VM-sender gap identified)**:
 > `Proc_790180` fully ported plus `Helper_78C2F0`/`Helper_788740` —
 > the SecuROM thunk `0x501050` is modelled as a documented no-op wake
