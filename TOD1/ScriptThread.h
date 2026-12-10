@@ -177,6 +177,13 @@ public:
     //  Not present in the original binary.
     CallStackElement*           GetCurrentStackElement() { return m_CurrentStackElement; }
     const bool                  HasCallStackRef() const { return m_CallStackRef != nullptr; }
+    //  Port-side accessor: node pointer of callstack element
+    //  index (native handlers read frame links directly, e.g.
+    //  Trigger_Root_Menu's start helper sender chain).
+    Node*                       CallStackNodeAt(const int index) const
+    {
+        return (index >= 0 && index < (int)m_CallStack.size()) ? m_CallStack[index].m_NodePtr : nullptr;
+    }
     void                        DecrementStackSize()
     {
 #ifdef INCLUDE_FIXES
