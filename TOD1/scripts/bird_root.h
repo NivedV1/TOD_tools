@@ -282,13 +282,15 @@ public:
 	}
 
 	//  Paired state for method 0x13C (@0x4A5FC0, objdump): zero
-	//  thread stack slot [CurrentParameterOffset] in slot-0 contents
-	//  (native: [ [0xA3B760] + [stack0.contents] ] = 0), then decrease.
+	//  thread stack slot [CurrentParameterOffset] (native flat-stack
+	//  word at [stack0.contents + CurrentParameterOffset]; the port
+	//  stack is per-slot, one int per slot, so the equivalent is the
+	//  contents of the slot at that offset), then decrease.
 	static void State_4A5FC0(ScriptThread* thread, void*)
 	{
-		int* contents = thread->GetStackSlotContents(0);
-		if (contents)
-			contents[ScriptThread::CurrentParameterOffset] = 0;
+		int* slot = thread->GetStackSlotContents((unsigned int)ScriptThread::CurrentParameterOffset);
+		if (slot)
+			*slot = 0;
 		thread->DecreaseStateMessageCount();
 	}
 
