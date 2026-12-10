@@ -2385,21 +2385,59 @@ public:
 		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x74C100 (method id 0x405, thread Proc_74BE10):
-	// SKIPPED. Census: 0x74C100-0x74C23D ret, int3 pad to
-	// 0x74C240. Callees: ReleaseMemory (0x4778D0) + pool strdup
-	// (0x488290) on the local0 s_blockload string, HasPropertyId
-	// (0x86A130) on Cache params[0x140] node, Folder::GetBlockId
-	// (0x87E630), struct Clone/Delete (0x87AD80/0x87AE10) into
-	// local3, _86B4B0(0x9), StoreMethodInformation via 0x48CE10
-	// (Proc_74BE10, 0, Proc_74B760, node, Global[360]) when Cache
-	// params[0x254] node params[0x128]==0. Stub runs the
-	// DecreaseStateMessageCount tail.
-	static void State_74C100(ScriptThread* t, void*)
+	//  Purpose: paired state for method 0x405 (@0x74C100, objdump):
+	//  when Cache params+0x254 params+0x128 is clear, resets the
+	//  local s_blockload struct's string to an owned "" and, if
+	//  the argument node has the Cache params+0x140 property and
+	//  a nonzero folder block id, records it in the struct's
+	//  pBlock word; deep-clones that struct over CurrentScriptNode's
+	//  params+0x30 struct slot (marker 9) and installs Proc_74B760
+	//  as the next frame with GlobalScriptsArray[360]. Tail is
+	//  DecreaseStateMessageCount (also taken directly by the
+	//  params+0x128 gate). Native callees: ReleaseMemory +
+	//  pool strdup @0x488290, HasPropertyId @0x86A130,
+	//  GetBlockId @0x87E630, StructType Clone/Delete
+	//  @0x87AD80/@0x87AE10, StoreMethodInformation @0x48CE10.
+	static void State_74C100(ScriptThread* t, void* args)
 	{
-		Trace("[master_control_load_ctrl] state 0x74C100 stub\n");
+		Trace("[master_control_load_ctrl] state 0x74C100\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const cache254 = ParamNode(CacheScriptNode, 0x254);
+		if (ParamWord(cache254, 0x128) != 0)
+		{
+			if (t)
+				t->DecreaseStateMessageCount();
+			return;
+		}
 		if (t)
+			t->CurrentLocalSlot(2) = 0;
+		uint32_t* const local = t ? (uint32_t*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(1) : nullptr;
+		if (local)
+		{
+			ReleaseStringWord_4778D0(local[1]);
+			local[1] = PoolStrdup_488290("");
+		}
+		Node* const argNode = (Node*)(uintptr_t)ArgWord(args);
+		int ga[2] = { 0, (int)ParamWord(CacheScriptNode, 0x140) };
+		if (argNode && argNode->m_ScriptEntity)
+			argNode->HasPropertyId(ga);
+		if (ga[0] != 0 && BlockIdOf(argNode) != 0 && local)
+			local[0] = (uint32_t)(uintptr_t)argNode;
+		uint32_t* const clone = BlockLoadCloneWords(local);
+		if (node)
+			node->_86B4B0(9);
+		if (node && node->m_Parameters)
+		{
+			int old = (int)node->m_Parameters[0x30 / sizeof(uint32_t)];
+			BlockLoadDelete(old);
+			node->m_Parameters[0x30 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)clone;
+		}
+		if (t)
+		{
+			t->StoreMethodInformation(&Proc_74BE10, 0, &Proc_74B760,
+			                          node, (Scriptbaked*)GlobalScriptsArray[360]);
 			t->DecreaseStateMessageCount();
+		}
 	}
 
 	//  Purpose: paired state for method 0x406 (@0x7469C0, objdump):
