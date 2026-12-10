@@ -1,6 +1,56 @@
 class database_mission_award : public Scriptbaked
 {
 public:
+	//  Purpose: park thread handler for the database_mission_award
+	//  data script (mission award record). Handler @0x647880
+	//  (field_60; thread handler for method 0x1E7; objdump):
+	//  AdjustStackSize(7) on state 0, states 1/2 pop via @48E8F0(2),
+	//  stack size decremented by 7 on the pop paths, park epilogue.
+	static void Handler_647880(ScriptThread* thread)
+	{
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(7);
+			break;
+
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					for (int i = 0; i < 7; ++i)
+						thread->DecrementStackSize();
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+
+		default:
+			for (int i = 0; i < 7; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+			return;
+		}
+
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Purpose: paired state for method 0x1E7 (@0x647900, objdump):
+	//  tail DecreaseStateMessageCount only.
+	static void State_647900(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("database_mission_award", "Node", false, false);
@@ -42,7 +92,22 @@ public:
 		inst->AddMember(0xd0e, nullptr, 0);
 		inst->AddMember(0xd11, nullptr, 0);
 		inst->AddMember(0xd10, nullptr, 0);
-		//	TODO: unported 1 method handler(s) and 7 local(s) and field_60 handler (binary-only function addresses).
+		//  *(inst+0x60) = FUN_00647880 (objdump @0x647910, observed).
+		inst->SetField60(&Handler_647880);
+
+		//  Method registration in @0x647910 (observed): 0x1E7 (thread
+		//  @647880, state @647900).
+		inst->AddMethod(0x1e7, &Handler_647880, &State_647900);
+
+		//  Local registrations in @0x647910 (observed): (@647880,
+		//  tEntity) x7 (DAT_00A3CEE0 = tEntity).
+		inst->AddLocal(&Handler_647880, tEntity);
+		inst->AddLocal(&Handler_647880, tEntity);
+		inst->AddLocal(&Handler_647880, tEntity);
+		inst->AddLocal(&Handler_647880, tEntity);
+		inst->AddLocal(&Handler_647880, tEntity);
+		inst->AddLocal(&Handler_647880, tEntity);
+		inst->AddLocal(&Handler_647880, tEntity);
 		
 		inst->CalculateSize();
 		
