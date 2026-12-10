@@ -1505,6 +1505,18 @@ public:
 	// [[Cache+0x460 or 0x464]+4] indexing (Global[290] /
 	// Global[65]) modelled with MissionListIndexWords /
 	// MissionEntityListIndexWord.
+	// Runtime capture (native Win10 x64, unpacked EXE, live base
+	// 0x400000): the two 0x273 sites at @0x78E11B/@0x78E191 each
+	// hit once after params+0x64 == 0 and params+0x3C == 0x46,
+	// both calling 0x86A340 with arg1=0x273 on the SAME receiver
+	// (Cache->params+0x254->params+0x4C) and a one-dword buffer
+	// holding Cache params+0x460 element 1 / params+0x464 element
+	// 2. The ported L78E0D1/L78E125 blocks match that exactly;
+	// gate 8 is skipped when thread+0x3C is clear, as modelled.
+	// Remaining link: in the captured runs params+0x3C was -1/0
+	// (set at L78D4B5 from params+0x38 <- params+0x5C), so the
+	// real trigger still needs whoever writes params+0x5C on the
+	// mission node; the capture forced 0x46 to reach this path.
 	static void Proc_78D3F0(ScriptThread* t)
 	{
 		Trace("[master_mission_ctrl] thread 0x78D3F0\n");
