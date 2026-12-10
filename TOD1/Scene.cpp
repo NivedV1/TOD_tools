@@ -476,6 +476,27 @@ void Scene::Update()
         }
     }
 
+    //  Fade-update bridge (see master_control_object_fade_ctrl
+    //  State_74EB30): natively a VM scriptlet sends method 0x3FC
+    //  to the ObjectFadeCtrl node (Cache params+0x254 -> +0x60)
+    //  every frame to advance the registered fades, including
+    //  the UberBlackScreen fade-out dispatched by init_cache
+    //  Case16. No plaintext sender exists in the image, so
+    //  dispatch it here while that node is live; remove once
+    //  the VM sender is ported. State_74EB30 is a no-op pass
+    //  over empty lists, so an idle dispatch costs one scan.
+    if (CacheScriptNode && CacheScriptNode->m_Parameters)
+    {
+        Node* const masterControl = (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x254 / sizeof(uint32_t)];
+        Node* const fadeNode = (masterControl && (uintptr_t)masterControl >= 0x1000000 &&
+                                ((uintptr_t)masterControl & 3) == 0 && masterControl->m_Parameters)
+                               ? (Node*)(uintptr_t)masterControl->m_Parameters[0x60 / sizeof(uint32_t)]
+                               : nullptr;
+        if (fadeNode && (uintptr_t)fadeNode >= 0x1000000 && ((uintptr_t)fadeNode & 3) == 0 &&
+            fadeNode->m_ScriptEntity && fadeNode->m_ScriptEntity->Script)
+            fadeNode->TriggerGlobalScript(0x3fc, nullptr);
+    }
+
     //  Script-thread pump (native @893BED/@8961D0 drivers): run every
     //  registered node's thread; RunActiveThreadFunction's own
     //  sleep/frame-wait gates decide which are due. Without this,

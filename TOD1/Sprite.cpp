@@ -119,7 +119,7 @@ void Sprite::SetOpacity(const float opacity)
     const float currentOpacity = (float)m_Opacity * (1.f / 255.f);
     StoreProperty(13, &currentOpacity, tNUMBER);
 
-    m_Opacity = (char)(opacity * 255.f);
+    m_Opacity = (unsigned char)(opacity * 255.f);
     m_Id._3 = 1;
 }
 

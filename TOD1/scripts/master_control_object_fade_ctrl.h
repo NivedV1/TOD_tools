@@ -21,8 +21,7 @@
 // ids map to method-list index -2-id (ScriptDatabase.cpp _48A7E0),
 // so index 5 (id 0x3FD, thread Proc_74DA80, state State_74DFD0) is
 // the priority state. It calls the SecuROM-entry helper 0x74D790
-// and is stubbed with its census below (registration is live, so
-// the dispatch resolves and unwinds via the native tail).
+// and is ported below (FadeStateScan + Helper_74D790).
 //
 // Ported below: Proc_74D9C0 (field_60) and Proc_74DA80 (park
 // handlers with s_fadeentity struct-local init/cleanup) and
@@ -248,6 +247,346 @@ public:
 			t->DecreaseStateMessageCount();
 	}
 
+	//  Purpose: element count of a list(s_fadeentity) handle
+	//  (PerformOperation 5 on GlobalScriptsArray[182];
+	//  master_mission_ctrl MissionListCount convention).
+	static int FadeListCount(uint32_t listWord)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[182];
+		if (!listType || !listWord)
+			return 0;
+		int count = 0;
+		uint32_t word = listWord;
+		int* pp[2] = { &count, (int*)&word };
+		listType->PerformOperation(5, pp);
+		return count;
+	}
+
+	//  Purpose: clone the s_fadeentity element at index into
+	//  outWords[4] (PerformOperation 10 on Global[182]).
+	static void FadeListIndexWords(uint32_t listWord, int index, uint32_t* outWords)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[182];
+		if (!listType || !listWord || !outWords)
+			return;
+		int idx = index;
+		uint32_t word = listWord;
+		int* pp[3] = { (int*)outWords, &idx, (int*)&word };
+		listType->PerformOperation(10, pp);
+	}
+
+	//  Purpose: replace the slot-0 s_fadeentity local with a
+	//  fresh copy of srcWords (native Clone 0x87AD80 into a temp,
+	//  Delete 0x87AE10 on the slot, slot = clone word).
+	static void FadeStructAssignClone(int& slot, const uint32_t* srcWords)
+	{
+		FadeStructDelete(slot);
+		uint32_t* const buf = new uint32_t[4]();
+		for (int i = 0; i < 4; ++i)
+			buf[i] = srcWords[i];
+		slot = (int)(uintptr_t)buf;
+	}
+
+	//  Purpose: push one s_fadeentity (plain dwords) onto a
+	//  list(s_fadeentity) handle: op9 placeholder push of the
+	//  clone's word 0, then op11 assign of all four words at
+	//  count-1 (BlockLoadListPushClone model in load_ctrl,
+	//  whose op11 step is repo-only).
+	static void FadeListPushStruct(uint32_t listWord, const uint32_t* srcWords)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[182];
+		if (!listType || !listWord || !srcWords)
+			return;
+		uint32_t clone[4];
+		for (int i = 0; i < 4; ++i)
+			clone[i] = srcWords[i];
+		uint32_t word = listWord;
+		int* pp[2] = { (int*)(intptr_t)clone[0], (int*)&word };
+		listType->PerformOperation(9, pp);
+		const int idx = FadeListCount(listWord) - 1;
+		if (idx >= 0)
+		{
+			int* pp11[3] = { &idx, (int*)clone, (int*)&word };
+			listType->PerformOperation(11, pp11);
+		}
+	}
+
+	//  Purpose: poll one float property (@0x86A6A0
+	//  GetScriptEntityPropertyValue) on a node; 0 when the node
+	//  is missing/invalid (port guard).
+	static float PollPropFloat(Node* node, int propertyId)
+	{
+		float out = 0.0f;
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0)
+			node->GetScriptEntityPropertyValue(propertyId, (uint8_t*)&out);
+		return out;
+	}
+
+	//  Purpose: true when word holds a plausible live Node*
+	//  (heap range + alignment; serialized ids on template
+	//  slots are rejected, Node::TriggerGlobalScript precedent).
+	static bool IsPlausibleNode(uint32_t word)
+	{
+		return word >= 0x1000000 && (word & 3) == 0;
+	}
+
+	//  Purpose: first-child chain walk shared by the fade
+	//  registration helpers (native @0x74D723 / @0x74D8F4):
+	//  iterate [entity+0x44] (first child) then [node+0x34]
+	//  (next sibling) links -- modelled with the repo
+	//  m_FirstChild/m_NextSibling members -- recursively
+	//  calling helper(thread, {linkWord, buf[1], buf[2]}) with
+	//  CurrentScriptNode = this node restored per call; bails
+	//  when the thread gains a callstack ref.
+	static bool FadeChainWalk(ScriptThread* thread, Node* entity, uint32_t* buf,
+	                          void (*helper)(ScriptThread*, uint32_t*))
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		for (Node* link = entity ? entity->m_FirstChild : nullptr; link; link = link->m_NextSibling)
+		{
+			uint32_t linkBuf[3] = { (uint32_t)(uintptr_t)link, buf[1], buf[2] };
+			ScriptThread::CurrentScriptNode = node;
+			helper(thread, linkBuf);
+			if (thread->HasCallStackRef())
+				return true;
+		}
+		return false;
+	}
+
+	//  Purpose: fade registration helper @0x74D590 (called by
+	//  State_74DB40 with buf {entity, rate}): when the entity
+	//  has Cache params+0xFC property id (@0x86A130), build an
+	//  s_fadeentity {entity, currentOpacity(prop 0x28),
+	//  opacity/rate, unused}, zero the entity opacity (setter
+	//  @0x86A6C0), clear its Disable bit via the @0x62E110 VM
+	//  helper under CommonScriptNode unless Common+0x88 set,
+	//  journal 1, and push the struct onto params+0x08 list.
+	//  The UberBlackScreen entity (== Cache params+0x314) also
+	//  journals 0x1F2 on Cache, sets Cache params+0x848 = 1 and
+	//  TriggerScript(0x53, 0xAB, {0}) on the Cache+0x254->+0x30->
+	//  +0x10 node, bailing on a callstack ref; otherwise journal
+	//  0 and params+0x04 = 1. Always finishes with the
+	//  first-child chain walk (FadeChainWalk).
+	static void Helper_74D590(ScriptThread* thread, uint32_t* buf)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !buf)
+			return;
+		uint32_t* const parameters = node->m_Parameters;
+
+		int tempSlot = 0;
+		uint32_t* const temp = FadeStructNew(tempSlot);
+		auto cleanup = [&]() { FadeStructDelete(tempSlot); };
+
+		Node* const entity = (Node*)(uintptr_t)buf[0];
+		if (!IsPlausibleNode(buf[0]))
+		{
+			cleanup();
+			return;
+		}
+
+		int ga[2] = { 0, CacheScriptNode ? ParamWord(CacheScriptNode, 0xfc) : 0 };
+		entity->HasPropertyId(ga);
+		if (ga[0] != 0)
+		{
+			temp[0] = buf[0];
+			{ const float f = PollPropFloat(entity, 0x28); temp[1] = *(const uint32_t*)&f; }
+			{
+				const float opacity = PollPropFloat(entity, 0x28);
+				const float rate = *(const float*)&buf[1];
+				{ const float q = opacity / rate; temp[2] = *(const uint32_t*)&q; }
+			}
+			{
+				const float zero = 0.0f;
+				entity->CallPropertySetter(0x28, &zero);
+			}
+			//  @0x62E110 VM pair helper, inlined as in
+			//  character_physic_ctrl::Helper_62E110.
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			if (CommonScriptNode && ParamWord(CommonScriptNode, 0x88) == 0)
+				entity->SetFlags((int)(entity->m_Flags.m_Flags & 0xFFE));
+			if (thread->HasCallStackRef())
+			{
+				cleanup();
+				return;
+			}
+
+			node->_86B4B0(1);
+			FadeListPushStruct(parameters[0x08 / sizeof(uint32_t)], temp);
+
+			const uint32_t uberWord = CacheScriptNode ? ParamWord(CacheScriptNode, 0x314) : 0;
+			if (temp[0] == uberWord && CacheScriptNode && CacheScriptNode->m_Parameters)
+			{
+				CacheScriptNode->_86B4B0(0x1f2);
+				CacheScriptNode->m_Parameters[0x848 / sizeof(uint32_t)] = 1;
+				Node* const cache254 = (Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x254);
+				Node* const mid = (cache254 && IsPlausibleNode(ParamWord(cache254, 0x30)))
+				                    ? (Node*)(uintptr_t)ParamWord(cache254, 0x30) : nullptr;
+				Node* const target = mid ? (Node*)(uintptr_t)ParamWord(mid, 0x10) : nullptr;
+				uint32_t trigBuf = 0;
+				if (target && IsPlausibleNode((uint32_t)(uintptr_t)target))
+					target->TriggerScript(0x53, 0xab, (const uint8_t*)&trigBuf);
+				if (thread->HasCallStackRef())
+				{
+					cleanup();
+					return;
+				}
+			}
+			else
+			{
+				node->_86B4B0(0);
+				parameters[0x04 / sizeof(uint32_t)] = 1;
+			}
+		}
+
+		FadeChainWalk(thread, entity, buf, &Helper_74D590);
+		cleanup();
+	}
+
+	//  Purpose: fade registration helper @0x74D790 (SecuROM thunk
+	//  entry; plaintext continuation @0x74D799 ported here;
+	//  called by State_74DD80/State_74DFD0 with buf {entity,
+	//  seconds, delay}): when the entity has Cache params+0xFC
+	//  property id, build {entity, currentOpacity(prop 0x28),
+	//  -(opacity/seconds), delay} and push onto params+0x0C
+	//  list (_86B4B0(2) journalled). The UberBlackScreen entity
+	//  (== Cache params+0x314) also journals 0x1F2 on Cache,
+	//  sets Cache params+0x848 = 1 and TriggerScript(0x53,
+	//  0xAB, {0}) on Cache+0x254->+0x30->+0x10, bailing on a
+	//  callstack ref; otherwise journal 0 and params+0x04 = 1.
+	//  Always finishes with the first-child chain walk.
+	static void Helper_74D790(ScriptThread* thread, uint32_t* buf)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !buf)
+			return;
+		uint32_t* const parameters = node->m_Parameters;
+
+		int tempSlot = 0;
+		uint32_t* const temp = FadeStructNew(tempSlot);
+		auto cleanup = [&]() { FadeStructDelete(tempSlot); };
+
+		Node* const entity = (Node*)(uintptr_t)buf[0];
+		if (!IsPlausibleNode(buf[0]))
+		{
+			cleanup();
+			return;
+		}
+
+		int ga[2] = { 0, CacheScriptNode ? ParamWord(CacheScriptNode, 0xfc) : 0 };
+		entity->HasPropertyId(ga);
+		if (ga[0] != 0)
+		{
+			temp[0] = buf[0];
+			{ const float f = PollPropFloat(entity, 0x28); temp[1] = *(const uint32_t*)&f; }
+			temp[3] = buf[2];
+			{
+				const float opacity = PollPropFloat(entity, 0x28);
+				const float seconds = *(const float*)&buf[1];
+				{ const float q = -(opacity / seconds); temp[2] = *(const uint32_t*)&q; }
+			}
+			node->_86B4B0(2);
+			FadeListPushStruct(parameters[0x0c / sizeof(uint32_t)], temp);
+
+			const uint32_t uberWord = CacheScriptNode ? ParamWord(CacheScriptNode, 0x314) : 0;
+			if (temp[0] == uberWord && CacheScriptNode && CacheScriptNode->m_Parameters)
+			{
+				CacheScriptNode->_86B4B0(0x1f2);
+				CacheScriptNode->m_Parameters[0x848 / sizeof(uint32_t)] = 1;
+				Node* const cache254 = (Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x254);
+				Node* const mid = (cache254 && IsPlausibleNode(ParamWord(cache254, 0x30)))
+				                    ? (Node*)(uintptr_t)ParamWord(cache254, 0x30) : nullptr;
+				Node* const target = mid ? (Node*)(uintptr_t)ParamWord(mid, 0x10) : nullptr;
+				uint32_t trigBuf = 0;
+				if (target && IsPlausibleNode((uint32_t)(uintptr_t)target))
+					target->TriggerScript(0x53, 0xab, (const uint8_t*)&trigBuf);
+				if (thread->HasCallStackRef())
+				{
+					cleanup();
+					return;
+				}
+			}
+			else
+			{
+				node->_86B4B0(0);
+				parameters[0x04 / sizeof(uint32_t)] = 1;
+			}
+		}
+
+		FadeChainWalk(thread, entity, buf, &Helper_74D790);
+		cleanup();
+	}
+
+	//  Purpose: shared body of the three fade states
+	//  (@0x74DB40/@0x74DD80/@0x74DFD0, objdump-verified
+	//  identical template): journal 3, params+0x10 = 1, journal
+	//  4, params+0x14 = 0, journal firstLoopMarker; scan the
+	//  first list (params+firstListOff) cloning each element
+	//  into local slot 0 -- on a word-0 match with args[0],
+	//  journal the loop marker again and erase the element
+	//  (PerformOperation 4, Global[182]) -- then when
+	//  params+0x10 is still 1, journal 4, params+0x14 = 0,
+	//  journal secondLoopMarker, and scan the second list the
+	//  same way except a match journals 3 and clears
+	//  params+0x10 instead of erasing. Returns true when the
+	//  entity was found in the second list (params+0x10 clear).
+	static bool FadeStateScan(ScriptThread* thread, Node* node, const uint32_t* args,
+	                          const int firstListOff, const uint32_t firstMarker,
+	                          const int secondListOff, const uint32_t secondMarker)
+	{
+		uint32_t* const parameters = node->m_Parameters;
+		node->_86B4B0(3);
+		parameters[0x10 / sizeof(uint32_t)] = 1;
+		node->_86B4B0(4);
+		parameters[0x14 / sizeof(uint32_t)] = 0;
+		node->_86B4B0(firstMarker);
+
+		auto scanList = [&](const int listOff, const uint32_t marker, const bool eraseOnFound) -> bool /*found*/ {
+			DataType* const listType = (DataType*)GlobalScriptsArray[182];
+			const uint32_t listWord = parameters[listOff / sizeof(uint32_t)];
+			while ((int32_t)parameters[0x14 / sizeof(uint32_t)] <= FadeListCount(listWord) - 1)
+			{
+				node->_86B4B0(marker);
+				uint32_t elem[4] = {};
+				FadeListIndexWords(listWord, (int)parameters[0x14 / sizeof(uint32_t)], elem);
+				FadeStructAssignClone(thread->CurrentLocalSlot(0), elem);
+				if (elem[0] == args[0])
+				{
+					if (eraseOnFound)
+					{
+						node->_86B4B0(marker);
+						if (listType && listWord)
+						{
+							int idx = (int)parameters[0x14 / sizeof(uint32_t)];
+							uint32_t word = listWord;
+							int* pp[2] = { &idx, (int*)&word };
+							listType->PerformOperation(4, pp);
+						}
+					}
+					else
+					{
+						node->_86B4B0(3);
+						parameters[0x10 / sizeof(uint32_t)] = 0;
+					}
+					return true;
+				}
+				node->_86B4B0(4);
+				parameters[0x14 / sizeof(uint32_t)] += 1;
+				node->_86B4B0(marker);
+			}
+			return false;
+		};
+
+		scanList(firstListOff, firstMarker, true);
+		if (parameters[0x10 / sizeof(uint32_t)] != 1)
+			return true;
+		node->_86B4B0(4);
+		parameters[0x14 / sizeof(uint32_t)] = 0;
+		node->_86B4B0(secondMarker);
+		scanList(secondListOff, secondMarker, false);
+		return parameters[0x10 / sizeof(uint32_t)] != 1;
+	}
+
 	// Native 0x74E920 (method id 0x13C, thread Proc_74D9C0),
 	// 0x74E920-0x74EB2B ret (DecreaseStateMessageCount call tail),
 	// int3 pad to 0x74EB30: SKIPPED. Callees: _86B4B0 x8, StructType
@@ -266,46 +605,323 @@ public:
 
 	// Native 0x74DB40 (method id 0x281, thread Proc_74DA80),
 	// 0x74DB40-0x74DD77 ret (DecreaseStateMessageCount call tail),
-	// int3 pad to 0x74DD80: SKIPPED. Callees: _86B4B0 x13, StructType
+	// int3 pad to 0x74DD80: PORTED (FadeStateScan + Helper_74D590 below). Callees: _86B4B0 x13, StructType
 	// Clone (0x87AD80) x2 / Delete (0x87AE10) x2, vtable+0x44
 	// PerformOperation x1, script-local helper 0x74D590 (thread,
 	// ..) (0x74D590-0x74D780 ret, pad 0x74D790; callees: ReturnNew
 	// 0x87AE70, HasPropertyId 0x86A130, polls 0x86A6A0 x2, setter
 	// 0x86A6C0, VM helper 0x62E110, _86B4B0 x3, TriggerScript
 	// 0x86A2B0, Delete 0x87AE10; self-recursive x1). Needs the
-	// helper + struct-clone pass. Stub runs the native tail.
-	static void State_74DB40(ScriptThread* t, void*)
+	static void State_74DB40(ScriptThread* t, void* args)
 	{
-		Trace("[master_control_object_fade_ctrl] state 0x74DB40 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_object_fade_ctrl] state 0x74DB40\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !args)
+		{
+			if (t)
+				t->DecreaseStateMessageCount();
+			return;
+		}
+		const uint32_t* const argWords = (const uint32_t*)args;
+		//  First list params+0xC (marker 2, erase on found), then
+		//  params+0x08 (marker 1, found clears params+0x10);
+		//  not found anywhere -> Helper_74D590(thread, {arg0,
+		//  arg1 float}).
+		if (!FadeStateScan(t, node, argWords, 0x0c, 2, 0x08, 1))
+		{
+			uint32_t buf[3] = { argWords[0], argWords[1], 0 };
+			ScriptThread::CurrentScriptNode = node;
+			Helper_74D590(t, buf);
+		}
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x74DD80 (method id 0x283, thread Proc_74DA80),
 	// 0x74DD80-0x74DFC0 ret (DecreaseStateMessageCount call tail),
-	// int3 pad to 0x74DFD0: SKIPPED. Same template as State_74DB40
+	// int3 pad to 0x74DFD0: PORTED (FadeStateScan + Helper_74D790 below). Same template as State_74DB40
 	// (_86B4B0 x13, Clone/Delete x2, PerformOperation x1) but calls
 	// helper 0x74D790 whose entry is sub $0x24,%esp; jmp
 	// *[0x12AEC54] -- a .securom VM thunk with plaintext
 	// continuation @0x74D799 (0x74D799-0x74D95C ret, pad 0x74D960).
-	// Stub runs the native tail.
-	static void State_74DD80(ScriptThread* t, void*)
+	static void State_74DD80(ScriptThread* t, void* args)
 	{
-		Trace("[master_control_object_fade_ctrl] state 0x74DD80 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_object_fade_ctrl] state 0x74DD80\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !args)
+		{
+			if (t)
+				t->DecreaseStateMessageCount();
+			return;
+		}
+		const uint32_t* const argWords = (const uint32_t*)args;
+		//  First list params+0x08 (marker 1, erase on found), then
+		//  params+0x0C (marker 2, found clears params+0x10);
+		//  not found anywhere -> Helper_74D790(thread, {arg0,
+		//  arg1 float, 0.0f}).
+		if (!FadeStateScan(t, node, argWords, 0x08, 1, 0x0c, 2))
+		{
+			uint32_t buf[3] = { argWords[0], argWords[1], 0 };
+			ScriptThread::CurrentScriptNode = node;
+			Helper_74D790(t, buf);
+		}
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x74EB30 (method id 0x3FC, thread Proc_74DA80),
 	// 0x74EB30-0x74EB43 (tail jmp 0x48CD50), int3 pad to ctor
-	// 0x74EB50: SKIPPED. Wrapper only: calls script-local helper
-	// 0x74E220 (thread, 0) (0x74E220-0x74E8C1 ret, pad 0x74E8D0;
-	// callees: StructType ReturnNew 0x87AE70, _86B4B0 x2, Clone
-	// 0x87AD80, Delete 0x87AE10, polls 0x86A6A0 x3), then tails to
-	// DecreaseStateMessageCount. Stub runs the native tail.
+	// 0x74EB50: PORTED below (Helper_74E220 animator; wrapper
+	// calls it and tails to DecreaseStateMessageCount).
+	//  Purpose: set the opacity property 0x28 on an entity
+	//  (CallPropertySetter @0x86A6C0; port-side plausible-node
+	//  guard, native dereferences unchecked).
+	static void SetProp28(Node* entity, float value)
+	{
+		if (entity && IsPlausibleNode((uint32_t)(uintptr_t)entity))
+			entity->CallPropertySetter(0x28, &value);
+	}
+
+	//  Purpose: fade animator @0x74E220 (called by State_74EB30,
+	//  method 0x3FC): advance both fade lists by
+	//  Scene::RealTimePassed (@0xA3DCC0). The shared index
+	//  counter is never reset between phases (native quirk,
+	//  preserved). Phase 1 (list params+0x08, journal 1):
+	//  entries whose StartOpacity exceeds current opacity step
+	//  by paPerSec*dt, clamped to StartOpacity (setter 0x28).
+	//  Phase 1b: entries now exactly at StartOpacity (or NaN)
+	//  are skipped (idx++); others -- the UberBlackScreen
+	//  entity first restored to opacity 1.0 (@0x9B33EC),
+	//  Cache+0x1F2 journalled, Cache params+0x848 cleared and
+	//  TriggerScript(0x53, 0xAB, {1}) fired -- are erased.
+	//  Phase 2 (list params+0x0C, journal 2): entries with
+	//  DelayTimer > 0 count it down (op11 write-back, clamped
+	//  at 0); expired entries step opacity by paPerSec*dt,
+	//  floored at 0 (samples re-polled per branch as native).
+	//  Phase 3: entries whose opacity reached exactly 0.0
+	//  (@0x9B3490) or NaN are skipped; others get the uber
+	//  treatment, Helper_62E140 Disable-bit set under Common,
+	//  and are erased. When both lists drain empty, journal 0
+	//  and params+0x04 = 0. Bails to cleanup on a callstack ref
+	//  after the uber TriggerScript / 62E140 calls.
+	static void Helper_74E220(ScriptThread* thread)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !thread)
+			return;
+		uint32_t* const parameters = node->m_Parameters;
+		DataType* const listType = (DataType*)GlobalScriptsArray[182];
+
+		int tempSlot = 0;
+		uint32_t* temp = FadeStructNew(tempSlot);
+		auto tempF = [&]() -> float* { return (float*)temp; };
+		auto assignClone = [&](uint32_t listWord, int idx) {
+			uint32_t elem[4] = {};
+			FadeListIndexWords(listWord, idx, elem);
+			FadeStructAssignClone(tempSlot, elem);
+			temp = (uint32_t*)(uintptr_t)(uint32_t)tempSlot;
+		};
+		auto entityOf = [&]() -> Node* { return (Node*)(uintptr_t)temp[0]; };
+		auto eraseIdx = [&](uint32_t listWord, int idx) {
+			if (listType && listWord)
+			{
+				int eraseIndex = idx;
+				uint32_t word = listWord;
+				int* pp[2] = { &eraseIndex, (int*)&word };
+				listType->PerformOperation(4, pp);
+			}
+		};
+		const float dt = Scene::RealTimePassed;
+		int idx = 0;
+
+		node->_86B4B0(1);
+		//  Phase 1: step fade-in entries toward StartOpacity.
+		while (idx <= FadeListCount(parameters[0x08 / sizeof(uint32_t)]) - 1)
+		{
+			node->_86B4B0(1);
+			assignClone(parameters[0x08 / sizeof(uint32_t)], idx);
+			Node* const entity = entityOf();
+			const float cur1 = PollPropFloat(entity, 0x28);
+			if (!(tempF()[1] > cur1))
+			{
+				idx += 1;
+				node->_86B4B0(1);
+				continue;
+			}
+			const float cur2 = PollPropFloat(entity, 0x28);
+			float setVal = cur2 + tempF()[2] * dt;
+			if (tempF()[1] > setVal)
+			{
+				const float cur3 = PollPropFloat(entity, 0x28);
+				setVal = cur3 + tempF()[2] * dt;
+			}
+			else
+			{
+				setVal = tempF()[1];
+			}
+			SetProp28(entity, setVal);
+			idx += 1;
+			node->_86B4B0(1);
+		}
+		//  Phase 1b: erase entries that reached StartOpacity.
+		node->_86B4B0(1);
+		while (idx < FadeListCount(parameters[0x08 / sizeof(uint32_t)]))
+		{
+			node->_86B4B0(1);
+			assignClone(parameters[0x08 / sizeof(uint32_t)], idx);
+			Node* const entity = entityOf();
+			const float cur = PollPropFloat(entity, 0x28);
+			if (cur == tempF()[1] || !(cur == cur) || !(tempF()[1] == tempF()[1]))
+			{
+				idx += 1;
+				node->_86B4B0(1);
+				continue;
+			}
+			node->_86B4B0(1);
+			{
+				uint32_t again[4] = {};
+				FadeListIndexWords(parameters[0x08 / sizeof(uint32_t)], idx, again);
+				const uint32_t uberWord = CacheScriptNode ? ParamWord(CacheScriptNode, 0x314) : 0;
+				if (again[0] == uberWord && CacheScriptNode && CacheScriptNode->m_Parameters)
+				{
+					SetProp28(entity, 1.0f); //  @0x9B33EC
+					CacheScriptNode->_86B4B0(0x1f2);
+					CacheScriptNode->m_Parameters[0x848 / sizeof(uint32_t)] = 0;
+					Node* const cache254 = (Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x254);
+					Node* const mid = (cache254 && IsPlausibleNode(ParamWord(cache254, 0x30)))
+					                    ? (Node*)(uintptr_t)ParamWord(cache254, 0x30) : nullptr;
+					Node* const target = mid ? (Node*)(uintptr_t)ParamWord(mid, 0x10) : nullptr;
+					uint32_t trigBuf = 1;
+					if (target && IsPlausibleNode((uint32_t)(uintptr_t)target))
+						target->TriggerScript(0x53, 0xab, (const uint8_t*)&trigBuf);
+					if (thread->HasCallStackRef())
+					{
+						FadeStructDelete(tempSlot);
+						return;
+					}
+				}
+			}
+			node->_86B4B0(1);
+			eraseIdx(parameters[0x08 / sizeof(uint32_t)], idx);
+			node->_86B4B0(1);
+		}
+		//  Phase 2: delay countdown, then step fade-out entries.
+		node->_86B4B0(2);
+		while (idx <= FadeListCount(parameters[0x0c / sizeof(uint32_t)]) - 1)
+		{
+			node->_86B4B0(2);
+			assignClone(parameters[0x0c / sizeof(uint32_t)], idx);
+			Node* const entity = entityOf();
+			const float cur = PollPropFloat(entity, 0x28);
+			if (cur > 0.0f)
+			{
+				if (tempF()[3] > 0.0f)
+				{
+					tempF()[3] -= dt;
+					if (tempF()[3] < 0.0f)
+						temp[3] = 0;
+					node->_86B4B0(2);
+					if (listType)
+					{
+						uint32_t word = parameters[0x0c / sizeof(uint32_t)];
+						int* pp[3] = { &idx, (int*)temp, (int*)&word };
+						listType->PerformOperation(11, pp);
+					}
+				}
+				else
+				{
+					const float cur2 = PollPropFloat(entity, 0x28);
+					float setVal = tempF()[2] * dt + cur2;
+					if (setVal > 0.0f)
+					{
+						const float cur3 = PollPropFloat(entity, 0x28);
+						setVal = cur3 + tempF()[2] * dt;
+					}
+					else
+					{
+						setVal = 0.0f;
+					}
+					SetProp28(entity, setVal);
+				}
+			}
+			idx += 1;
+			node->_86B4B0(2);
+		}
+		//  Phase 3: erase entries whose opacity reached 0.
+		node->_86B4B0(2);
+		while (idx < FadeListCount(parameters[0x0c / sizeof(uint32_t)]))
+		{
+			node->_86B4B0(2);
+			assignClone(parameters[0x0c / sizeof(uint32_t)], idx);
+			Node* const entity = entityOf();
+			const float cur = PollPropFloat(entity, 0x28);
+			if (cur == 0.0f || !(cur == cur))
+			{
+				idx += 1;
+				node->_86B4B0(2);
+				continue;
+			}
+			node->_86B4B0(2);
+			{
+				uint32_t again[4] = {};
+				FadeListIndexWords(parameters[0x0c / sizeof(uint32_t)], idx, again);
+				const uint32_t uberWord = CacheScriptNode ? ParamWord(CacheScriptNode, 0x314) : 0;
+				if (again[0] == uberWord && CacheScriptNode && CacheScriptNode->m_Parameters)
+				{
+					CacheScriptNode->_86B4B0(0x1f2);
+					CacheScriptNode->m_Parameters[0x848 / sizeof(uint32_t)] = 0;
+					Node* const cache254 = (Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x254);
+					Node* const mid = (cache254 && IsPlausibleNode(ParamWord(cache254, 0x30)))
+					                    ? (Node*)(uintptr_t)ParamWord(cache254, 0x30) : nullptr;
+					Node* const target = mid ? (Node*)(uintptr_t)ParamWord(mid, 0x10) : nullptr;
+					uint32_t trigBuf = 1;
+					if (target && IsPlausibleNode((uint32_t)(uintptr_t)target))
+						target->TriggerScript(0x53, 0xab, (const uint8_t*)&trigBuf);
+					if (thread->HasCallStackRef())
+					{
+						FadeStructDelete(tempSlot);
+						return;
+					}
+				}
+			}
+			//  Helper_62E140 (@0x62E140) under CommonScriptNode:
+			//  set the Disable bit unless target == Common+0x84
+			//  or Common+0x88 != 0 (bird_root Helper_62E140).
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			if (entity && IsPlausibleNode((uint32_t)(uintptr_t)entity) &&
+			    (uint32_t)(uintptr_t)entity != ParamWord(CommonScriptNode, 0x84) &&
+			    ParamWord(CommonScriptNode, 0x88) == 0)
+				entity->SetFlags((int)((entity->m_Flags.m_Flags & 0xFFE) | 1));
+			if (thread->HasCallStackRef())
+			{
+				ScriptThread::CurrentScriptNode = node;
+				FadeStructDelete(tempSlot);
+				return;
+			}
+			ScriptThread::CurrentScriptNode = node;
+			node->_86B4B0(2);
+			eraseIdx(parameters[0x0c / sizeof(uint32_t)], idx);
+			node->_86B4B0(2);
+		}
+		//  Both lists drained: clear the busy flag.
+		node->_86B4B0(1);
+		node->_86B4B0(2);
+		if (FadeListCount(parameters[0x08 / sizeof(uint32_t)]) == 0 &&
+		    FadeListCount(parameters[0x0c / sizeof(uint32_t)]) == 0)
+		{
+			node->_86B4B0(0);
+			parameters[0x04 / sizeof(uint32_t)] = 0;
+		}
+		FadeStructDelete(tempSlot);
+	}
+
+	//  Purpose: paired state for method 0x3FC (@0x74EB30,
+	//  piggybacked on the fade animator above): run
+	//  Helper_74E220; tail decrease. Native sender is
+	//  SecuROM/VM-virtualized (no plaintext send site in the
+	//  image); see the Scene::Update bridge note.
 	static void State_74EB30(ScriptThread* t, void*)
 	{
-		Trace("[master_control_object_fade_ctrl] state 0x74EB30 stub\n");
+		Trace("[master_control_object_fade_ctrl] state 0x74EB30\n");
+		Helper_74E220(t);
 		if (t)
 			t->DecreaseStateMessageCount();
 	}
@@ -314,15 +930,34 @@ public:
 	// the -7 dispatch target from init_cache Case16, args
 	// {uberBlackScreen, 0.5f, 0.3f, uberBlackScreen} to MasterControl
 	// params[0x60]), 0x74DFD0-0x74E212 ret (DecreaseStateMessageCount
-	// call tail), int3 pad to 0x74E220: SKIPPED. Same template as
+	// call tail), int3 pad to 0x74E220: PORTED (FadeStateScan + Helper_74D790 below). Same template as
 	// State_74DD80 (_86B4B0 x13, Clone/Delete x2, PerformOperation
-	// x1) calling SecuROM-entry helper 0x74D790 (jmp *[0x12AEC54],
-	// continuation @0x74D799). Stub runs the native tail.
-	static void State_74DFD0(ScriptThread* t, void*)
+	// x1) calling SecuROM-entry helper 0x74D790 (continuation @0x74D799).
+	static void State_74DFD0(ScriptThread* t, void* args)
 	{
-		Trace("[master_control_object_fade_ctrl] state 0x74DFD0 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_object_fade_ctrl] state 0x74DFD0\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !args)
+		{
+			if (t)
+				t->DecreaseStateMessageCount();
+			return;
+		}
+		const uint32_t* const argWords = (const uint32_t*)args;
+		//  The init_cache Case16 fade-in target (dispatch -7):
+		//  first list params+0x08 (marker 1, erase on found),
+		//  then params+0x0C (marker 2, found clears
+		//  params+0x10); not found anywhere ->
+		//  Helper_74D790(thread, {arg0, arg1 float, arg2 float}),
+		//  registering the UberBlackScreen fade-out
+		//  (-(opacity/seconds) per second after delay).
+		if (!FadeStateScan(t, node, argWords, 0x08, 1, 0x0c, 2))
+		{
+			uint32_t buf[3] = { argWords[0], argWords[1], argWords[2] };
+			ScriptThread::CurrentScriptNode = node;
+			Helper_74D790(t, buf);
+		}
+		t->DecreaseStateMessageCount();
 	}
 
 	static Scriptbaked* Create()
