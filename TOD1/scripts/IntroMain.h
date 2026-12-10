@@ -2641,14 +2641,18 @@ public:
 		//    0x7239B0:null  0x7273E0:tINTEGER,tTRUTH,tINTEGER,tINTEGER
 		//    0x726440:tTRUTH  0x726E80:tEntity
 		//
-		//  TODO: 5 method registrations and the remaining locals unported.
-		//  Ported so far: field_60 (@723BB0) + locals for @723BB0/@7235F0/
-		//  @723770/@723890/@7239B0, thread handlers @7235F0/@723770/
-		//  @723890/@7239B0, paired states @723B50/@723750/@723870/
-		//  @723990/@723B10/@723B80/@726410/@727260/@727210/@7258A0 and
-		//  @725920, MenuBuilder_723E70 (all slices except @722810 thunk
-		//  side effects). Registered: 0x161, 0x1E7, 0x285 (x4), 0x451 (x4).
-		//  Blockers (exact):
+		//  Registrations complete: all 15 methods and all 21 locals from
+		//  @0x727AD0 are registered below. Ported: field_60 (@723BB0),
+		//  thread handlers @7235F0/@723770/@723890/@7239B0/@725980/
+		//  @7273E0/@726440, paired states @723B50/@723750/@723870/
+		//  @723990/@723B10/@723B80/@726410/@727260/@727210/@7258A0/
+		//  @725920/@727290/@727930/@726DA0/@723E40/@723B30,
+		//  MenuBuilder_723E70 (all slices except the @722810 VM-thunk
+		//  side effects; the language loop currently runs after the
+		//  FlagSelectionSprite block - native order is loop first, see
+		//  the MenuBuilder comment). Registered: 0x161, 0x1E7, 0x285 (x4),
+		//  0x451 (x5), 0x452 (x3), 0x453.
+		//  Remaining gaps (exact):
 		//  - Entry/field_60 handler @0x723BB0 (REA observed): switch on
 		//    *(thread+0x40)+8; 0 -> AdjustStackSize(1) @48E6A0; 1/2 -> if
 		//    *(thread+0x3C)!=0 { r=PopFromStackAndSetCurrent(2) @48E8F0; r==-1 ->
@@ -2669,6 +2673,9 @@ public:
 		//    @0x7227F0 (call site 0x7278A4). REA resolves @0x485E20 to a thunk
 		//    via LAB_012F9260 (.securom) and @0x7227F0 to thunk_FUN_01317290
 		//    (.securom 0x1317290): no recoverable bodies in this image.
+		//    The handler itself is ported; remaining gap = @7227F0
+		//    side effects (VmCall7227F0 no-op) and the formatter
+		//    replaced by snprintf.
 		//  - @0x726440 (thread handler for id 0x452; REA observed): calls
 		//    @0x7227F0 (6 sites) and @0x722810 (3 sites; REA thunk_FUN_01319BF0,
 		//    jumptable unrecovered) and Builtin @0x485620 (GetRegion,
@@ -2676,6 +2683,8 @@ public:
 		//  - @0x726E80 (AddLocal-only proc): REA has no standalone procedure
 		//    there (label LAB_00726E80 inside FUN_00726DA0; batch decompile
 		//    returned empty for 0x726E80); it calls @0x7227F0 at 0x72704E.
+		//    Body remains a park stub (Handler_726E80 below); porting it
+		//    needs the FUN_00726DA0 disassembly.
 		//  - @0x725980 (thread handler for id 0x451; REA observed): calls
 		//    @0x7227F0 five times (REA cases B-F; call sites 0x725EC2, 0x725F05,
 		//    0x725F47, 0x725F8A, 0x726017 in disassembly).
@@ -2686,23 +2695,25 @@ public:
 		//    +0x84, ... from *(CurrentScriptNode+0x18); @0x727930/@0x726DA0 then
 		//    SetSessionVariableTruth("session_no_autosave") @4853B0 (REA name
 		//    thunk_FUN_01318DA0) and finish with an @48CDF0 transition +
-		//    DecreaseStateMessageCount @48CD50. Blocked by @0x722810, the
-		//    protected *(thread+0x3C) test and DAT_A3BD88 (below).
+		//    DecreaseStateMessageCount @48CD50. Ported with
+		//    VmCall722810 no-op stubs; remaining gap = @722810 side
+		//    effects (see below) and the DAT_A3BD88 a5 mapping.
 		//  - Label-merged paired states (e.g. @0x723B50 for id 0x285): the
 		//    @0x723B50 body (observed in disassembly) is a StoreMethodInformation
 		//    transition via @0x48CDF0 (@48CD70 with field_4=-1, REA observed)
-		//    plus DecreaseStateMessageCount. The public API exists
-		//    (ScriptThread.h:117,122) but the paired thread bodies
-		//    (@0x7235F0/@0x723770/@0x723890/@0x7239B0) are unported, so these
-		//    methods cannot be registered yet.
+		//    plus DecreaseStateMessageCount. Ported and registered
+		//    below with the @7235F0/@723770/@723890/@7239B0 thread
+		//    bodies.
 		//  - DAT_A3BD88 is passed as the a5 argument of every @48CDF0
-		//    transition (REA observed) but has no symbol in this repo
-		//    (derived from grep): inferred to be this script's Scriptbaked*
-		//    instance (inferred, unverified).
+		//    transition (REA observed) but has no symbol in this repo;
+		//    the port passes GetGlobalScriptByName("IntroMain") as a5
+		//    (inferred to be this script's Scriptbaked* instance,
+		//    in use at every transition below; unverified).
 		//  - All of the above handlers also read/write protected ScriptThread
 		//    offsets +0x3C/+0x40/+8/+0x34 directly (REA observed; e.g.
-		//    *(param_1+0x3C) in @0x7273E0/@0x726440): same access blocker as
-		//    the entry handler.
+		//    *(param_1+0x3C) in @0x7273E0/@0x726440): resolved via the
+		//    port-side ScriptThread accessors (ScriptThread.h), same
+		//    mapping as the entry handler.
 		//  - @0x7235F0 (thread handler for ids 0x285/0x451; REA batch
 		//    decompile ev_d86575ce..., observed): 7-state switch on
 		//    *(thread+0x40)+8 with NO VM-thunk calls - only
@@ -2714,40 +2725,25 @@ public:
 		//    state 3: TriggerGlobalScript @86A340(0x282, &element);
 		//    fallthrough epilogue: state=5, SetSleepTime @48F2E0(-1.0f, 0).
 		//    State 0 writes *(thread+0x30) = DAT_00a3dce0/dce4 + 1 selected
-		//    by flags bit 0x10000000 - those globals have no repo symbol
-		//    yet, and +0x30 needs a port-side accessor, so registration of
-		//    0x285/0x451 via this handler waits on those two mappings.
+		//    by flags bit 0x10000000; ported via the SetFrameWait +
+		//    IsSceneTimeSynced accessors (Scene::TotalFrames /
+		//    Scene::NewFrameNumber).
 		//  - @0x723770/@0x723890/@0x7239B0 and paired states @0x723B10/
-		//    @0x723B30/@0x723B50/@0x723B80 (REA resolve_containing_procedure,
-		//    observed): not in any Ghidra procedure (dispatch-table-only
-		//    entries); they need REA function seeds or objdump disassembly
-		//    to port, unlike @0x7235F0 above.
+		//    @0x723B30/@0x723B50/@0x723B80: dispatch-table-only entries
+		//    (not in any Ghidra procedure); ported from objdump
+		//    disassembly and registered below.
 		
-		//  AddLocal(@723BB0, tTRUTH) and AddLocal(@7235F0, nullptr) from
-		//  @0x727AD0; the other 19 locals belong to unported handlers and
-		//  are not registered yet.
+		//  All 21 locals from @0x727AD0, in native registration order
+		//  (GetMethodParams/GetParameterProcedureIndex scan this list;
+		//  per-proc runs must stay consecutive). Handler_725920 is a
+		//  state handler (2-arg port convention, cf. AddMethod).
 		inst->AddLocal(&Handler_723BB0, tTRUTH);
+		inst->AddLocal(&Handler_725920, nullptr);
+		inst->AddLocal(&Handler_723C30, tTRUTH);
+		inst->AddLocal(&Handler_723C30, tTRUTH);
 		inst->AddLocal(&Handler_7235F0, nullptr);
 		inst->AddLocal(&Handler_723770, nullptr);
 		inst->AddLocal(&Handler_723890, nullptr);
-		inst->AddLocal(&Handler_7239B0, nullptr);
-		inst->AddLocal(&Handler_726440, tTRUTH);
-		inst->AddLocal(&Handler_7273E0, tINTEGER);
-		inst->AddLocal(&Handler_7273E0, tTRUTH);
-		inst->AddLocal(&Handler_7273E0, tINTEGER);
-		inst->AddLocal(&Handler_7273E0, tINTEGER);
-
-		//  Method registrations whose thread+state handlers are both
-		//  ported (@727AD0): 0x161 via @723BB0/@727210, 0x1E7 via
-		//  @723BB0/@7258A0, 0x285 via
-		//  @7235F0/@723B50, @7239B0/@726410,
-		//  @723770/@723B80 and @723890/@727260; 0x451 via @7235F0/@723750,
-		//  @7239B0/@723B10, @723770/@723870 and @723890/@723990. The other 8 registrations
-		//  wait on their unported handlers (paired states @727210/
-		//  @7258A0 for field_60 methods 0x161/0x1E7, @727260 for the
-		//  remaining @723890 registration, and the VM-blocked thread
-		//  handlers @725980/@7273E0/@726440 with states @727290/@727930/
-		//  @726DA0/@723E40 - see blockers below).
 		inst->AddLocal(&Handler_725980, tEntity);
 		inst->AddLocal(&Handler_725980, tEntity);
 		inst->AddLocal(&Handler_725980, tEntity);
@@ -2755,6 +2751,23 @@ public:
 		inst->AddLocal(&Handler_725980, tEntity);
 		inst->AddLocal(&Handler_725980, tSTRING);
 		inst->AddLocal(&Handler_725980, tNUMBER);
+		inst->AddLocal(&Handler_7239B0, nullptr);
+		inst->AddLocal(&Handler_7273E0, tINTEGER);
+		inst->AddLocal(&Handler_7273E0, tTRUTH);
+		inst->AddLocal(&Handler_7273E0, tINTEGER);
+		inst->AddLocal(&Handler_7273E0, tINTEGER);
+		inst->AddLocal(&Handler_726440, tTRUTH);
+		inst->AddLocal(&Handler_726E80, tEntity);
+
+		//  All 15 method registrations from @0x727AD0: 0x161 via
+		//  @723BB0/@727210, 0x1E7 via @723BB0/@7258A0, 0x285 via
+		//  @7235F0/@723B50, @7239B0/@726410, @723770/@723B80 and
+		//  @723890/@727260; 0x451 via @7235F0/@723750, @723770/@723870,
+		//  @7239B0/@723B10, @723890/@723990 and @725980/@727290; 0x452 via
+		//  @7273E0/@727930, @7239B0/@723B30 and @726440/@726DA0; 0x453 via
+		//  @7273E0/@723E40. The @725980/@7273E0/@726440 bodies and the
+		//  paired states are ported with VmCall722810/VmCall7227F0
+		//  no-op stubs (see blockers above).
 
 		inst->AddMethod(0x161, &Handler_723BB0, &State_727210);
 		inst->AddMethod(0x1E7, &Handler_723BB0, &State_7258A0);
