@@ -1,5 +1,21 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-10 (movie paths fixed; scene-start completions)**:
+> Engine run verified: intro -> overdose load -> `Scene::Start` ->
+> per-frame script pump with **no crash over a full 420 s run**
+> (timeout kill only; SIGTERM grace expiry noted — teardown did not
+> unwind within 30 s). Movie paths canonicalised in
+> `MoviePlayer::SetMovie` (double `/data` prefix bug): sci/deadline/
+> intro/attract vignettes now open at 640x360; `end_credits` bik has
+> no archive entry. `master_control` native registrations extracted
+> (ctor `@72EE70`: 72 members verified, 37 methods + 13 locals +
+> field_60, stub handlers preserving dispatch). `ModelAsset` Linux
+> record parse fills pivot/skinned-mesh/texture side tables
+> (`ParseModelRecord`, ZERO-gated in `ApplyAssetData`); geometry
+> buffers deferred. Sentry LARGE handlers `5DDA80/5C9FE0/5D1E00/
+> 5DC360` ported (19 stubs remain: 4 SecuROM-blocked states + LARGE
+> procs). TODO lines: 347 across 337 files. `step8_tests` 99 PASS.
+>
 > **Update 2026-12-10 (TODO sweep: 371 -> 346 lines)**:
 > Five subagent slices over the heaviest TODO files
 > (`240d08c` baseline 371 TODO lines / 342 files, 0 stub pragmas;
