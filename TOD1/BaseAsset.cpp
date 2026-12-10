@@ -71,7 +71,10 @@ AssetInstance* AssetInstance::GetAssetInstanceByName(const char* const asspath)
 
     char* asspath_ = (char*)asspath;
     String::ToLowerCase(asspath_);
-    asspath_ = strrchr(asspath_, '.') + 1;
+    const char* const dot = strrchr(asspath_, '.');
+    if (!dot)
+        return nullptr;
+    asspath_ = (char*)dot + 1;
 
     for (auto it = Assets.cbegin(); it != Assets.cend(); it++)
         if ((*it)->m_FileExtensions.size() <= 0)
@@ -429,7 +432,14 @@ void AssetLoader::LoadAssetByName(const char* const name)
     g_AssetManager->GetResourcePath(respath, name);
     m_AssetPtr = g_AssetManager->FindLoadedAsset(respath.m_Str);
     if (!m_AssetPtr)
+    {
+        static const bool fragmentTrace = std::getenv("TOD_FRAGMENT_TRACE") != nullptr;
         m_AssetPtr = g_AssetManager->LoadNativeResource(respath.m_Str);
+        if (fragmentTrace)
+            LogDump::LogA("[fragtrace] LoadAssetByName miss respath='%s' nativeFallback=%p timestamp=%u\n",
+                          respath.m_Str, (void*)m_AssetPtr,
+                          m_AssetPtr ? m_AssetPtr->m_ResourceTimestamp : 0u);
+    }
 
     if (m_AssetPtr)
         g_AssetManager->IncreaseResourceReferenceCount(m_AssetPtr);

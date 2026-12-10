@@ -1445,6 +1445,28 @@ void Scene::Start()
     TotalFrames = NULL;
     NewFrameNumber = NULL;
 
+    //  Refresh the fast-find node vector for this scene's tree before
+    //  triggering start scripts: FindNode's fast path has no slow
+    //  fallback, so a stale vector (built for a previous scene, or
+    //  before later fragment applies created nodes) makes lookups
+    //  miss existing nodes (observed: init_cache F1 failing to find
+    //  "CutsceneDefault" after the overdose load).
+    g_AssetManager->DeleteFastFindNodeVector();
+    {
+        //  Walk THIS scene (AssetManager::BuildFastFindNodeVector walks
+        //  Scene::SceneInstance, which the last-constructed Scene wins
+        //  and may be a different, still-empty scene at Start time).
+        AssetManager::FastFindInfo ffi = {};
+        g_AssetManager->FillFastFindNodeVector(this, &ffi);
+        g_AssetManager->m_FastFindNodeVector.push_back(ffi);
+    }
+
+    //  Refresh the common-node globals (Cache/Common/...ScriptNode)
+    //  against this scene's tree: the Load-time AssignCommonNodes ran
+    //  before nested fragments (e.g. Database's cache node) existed
+    //  and with a stale fast-find vector, leaving them null.
+    Scriptbaked::AssignCommonNodes();
+
     const int startCommandId = GetCommandByName("start");
     if (startCommandId >= 0)
         TriggerScriptForAllChildren(startCommandId, this, nullptr);

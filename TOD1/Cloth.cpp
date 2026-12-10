@@ -237,8 +237,16 @@ void Cloth::SetActiveTextureSet(const char set)
 {
     int textureset = 1;
 
-    if (m_ModelAsset && m_ModelAsset->m_PivotsList.size())
-        textureset = m_ModelAsset->m_PivotsList[m_ModelAsset->m_PivotsList.size()].m_SkinnedMeshesList[0]->m_TextureReferences.size();
+    //  Mirror Model::GetNumberOfTextureSets (@8844F0, observed): first
+    //  pivot with skinned meshes. (Previous port indexed
+    //  m_PivotsList[m_PivotsList.size()] — out of bounds by construction.)
+    if (m_ModelAsset)
+        for (const auto& pivot : m_ModelAsset->m_PivotsList)
+            if (pivot.m_SkinnedMeshesList.size())
+            {
+                textureset = pivot.m_SkinnedMeshesList[0]->m_TextureReferences.size();
+                break;
+            }
 
     if (set >= textureset)
         m_Flags.TextureSet = GetNumberOfTexturesSets() - 1;
@@ -253,7 +261,10 @@ const int Cloth::GetNumberOfTexturesSets() const
     if (!m_ModelAsset)
         return 1;
 
-    if (!m_ModelAsset->m_PivotsList.size())
+    //  Port-side guard against record-cast assets whose side-table
+    //  vector fields hold record words (garbage counts); see
+    //  Character::GetTextureSetSize.
+    if (!m_ModelAsset->m_PivotsList.size() || m_ModelAsset->m_PivotsList.size() > 8192)
         return 1;
 
     unsigned int sets = 0;
@@ -266,6 +277,9 @@ const int Cloth::GetNumberOfTexturesSets() const
             if (!m_ModelAsset->m_PivotsList[meshIndex].m_SkinnedMeshesList.size())
                 break;
     }
+
+    if (sets >= m_ModelAsset->m_PivotsList.size() || !m_ModelAsset->m_PivotsList[sets].m_SkinnedMeshesList.size())
+        return 1;
 
     return m_ModelAsset->m_PivotsList[sets].m_SkinnedMeshesList.size();
 }

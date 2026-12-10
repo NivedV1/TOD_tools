@@ -2744,6 +2744,7 @@ void Node::SetFragment(const char* const fragmentpath)
     }
 
     delete m_Fragment;
+    m_Fragment = nullptr; // avoid reusing the freed Fragment on the next SetFragment call
 
     if (!fragmentpath)
         return;
@@ -2765,6 +2766,10 @@ void Node::SetFragment(const char* const fragmentpath)
 
     if (strcmp(fullfragmpath.m_Str, fragmentpath))
         LogDump::LogA("unmapped %s -> %s\n", fragmentpath, fullfragmpath.m_Str);
+
+    if (static const bool fragmentTrace = std::getenv("TOD_FRAGMENT_TRACE") != nullptr; fragmentTrace)
+        LogDump::LogA("[fragtrace] SetFragment authored='%s' mapped='%s' HasFragment=%d\n",
+                      fragmentpath, fullfragmpath.m_Str, (int)m_Flags.HasFragment);
 
     if (m_Flags.HasFragment)
     {

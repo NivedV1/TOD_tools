@@ -48,17 +48,19 @@ void GeometryEffect::RemoveEffect(Effect* effect)
 void GeometryEffect::AddKeyFrame(GEKeyFrame* keyframe)
 {
     unsigned int i = 0;
-    if (m_KeyFramesList.size() > 0)
+    for (; i < m_KeyFramesList.size(); ++i)
+        if (m_KeyFramesList[i]->m_KeyTime > keyframe->m_KeyTime)
+            break;
+
+    if (i == m_KeyFramesList.size())
     {
-        for (; i < m_KeyFramesList.size(); ++i)
-            if (m_KeyFramesList[i]->m_KeyTime > keyframe->m_KeyTime)
-                break;
+        m_KeyFramesList.push_back(keyframe);
+        return;
     }
 
-    if (i > m_KeyFramesList.size())
-        m_KeyFramesList.resize(i + 1);
-
-    m_KeyFramesList[i + 1] = m_KeyFramesList[i];
+    m_KeyFramesList.resize(m_KeyFramesList.size() + 1);
+    for (unsigned int j = m_KeyFramesList.size() - 1; j > i; --j)
+        m_KeyFramesList[j] = m_KeyFramesList[j - 1];
     m_KeyFramesList[i] = keyframe;
 }
 

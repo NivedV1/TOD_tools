@@ -256,7 +256,7 @@ const eShootActionAnimType MotionAnimSlot::GetActionAnimInfoListShootAndAimDict(
 
 void MotionAnimSlot::SetActionAnimInfoListShootAndAimDict(const eShootActionAnimType animtype)
 {
-    if (m_CurrAnimInfoListIndex)
+    if (m_CurrAnimInfoListIndex >= 0)
         m_ActionAnimInfoList[m_CurrAnimInfoListIndex].m_Flags.ShootActionAnimType = animtype;
 }
 
@@ -267,7 +267,7 @@ const bool MotionAnimSlot::ActionAnimInfoListAimAllowed() const
 
 void MotionAnimSlot::SetActionAnimInfoListAimAllowed(const bool allowed)
 {
-    if (m_CurrAnimInfoListIndex)
+    if (m_CurrAnimInfoListIndex >= 0)
         m_ActionAnimInfoList[m_CurrAnimInfoListIndex].m_Flags.AimAllowed = allowed;
 }
 
@@ -278,7 +278,7 @@ const bool MotionAnimSlot::ActionAnimInfoListAimHighLow() const
 
 void MotionAnimSlot::SetActionAnimInfoListAimHighLow(const bool allowed)
 {
-    if (m_CurrAnimInfoListIndex)
+    if (m_CurrAnimInfoListIndex >= 0)
         m_ActionAnimInfoList[m_CurrAnimInfoListIndex].m_Flags.AimHighLow = allowed;
 }
 
