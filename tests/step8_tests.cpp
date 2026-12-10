@@ -8,6 +8,7 @@
 #include "ListType.h"
 #include "Math.h"
 #include "MemoryCard.h"
+#include "ParticleSystem.h"
 #include "AuxQuadTree.h"
 #include "Folder.h"
 #include "QuadTree.h"
@@ -138,6 +139,63 @@ int main()
           close(guard.value.z, 3.f) && close(guard.value.a, 4.f),
           "GetParamValueVector4 parses at most four components");
     check(guard.canary == 1234.f, "GetParamValueVector4 does not overflow its destination");
+
+    // ParticleSystem::FloatToChar (@424C60) is the exact inverse of
+    // CharToFloatLimited (@424CB0); the port's mantissa/exponent rebuild
+    // was wrong for small values (0 encoded to 1). Encodings below are
+    // the native values for FloatToChar(322.56f * radius), as used by
+    // SetEmitterRadius with the radius decoded at limit 100.
+    check((unsigned char)ParticleSystem::FloatToChar(0.f) == 0,
+          "ParticleSystem::FloatToChar(0) == 0");
+    check((unsigned char)ParticleSystem::FloatToChar(322.56f * 0.1f) == 32 &&
+          close(ParticleSystem::CharToFloatLimited(32, 100.f), 0.09920636f, 1e-4f),
+          "ParticleSystem::FloatToChar round-trip small radius");
+    check((unsigned char)ParticleSystem::FloatToChar(322.56f * 1.f) == 65 &&
+          close(ParticleSystem::CharToFloatLimited(65, 100.f), 0.9920635f, 1e-4f),
+          "ParticleSystem::FloatToChar round-trip unit radius");
+    check((unsigned char)ParticleSystem::FloatToChar(322.56f * 20.f) == 149 &&
+          close(ParticleSystem::CharToFloatLimited(149, 100.f), 19.84127f, 1e-3f),
+          "ParticleSystem::FloatToChar round-trip default radius");
+    check((unsigned char)ParticleSystem::FloatToChar(322.56f * 100.f) == 255 &&
+          close(ParticleSystem::CharToFloatLimited(255, 100.f), 100.f, 1e-3f),
+          "ParticleSystem::FloatToChar saturates at max radius");
+
+    // ConfigVariables brace scopes (@411A30): "section { ... }" stores
+    // keys as "section.key" and records the scope name in field_40.
+    {
+        const char* configPath = "step8_config_braces.txt";
+        FILE* configFile = std::fopen(configPath, "w");
+        check(configFile != nullptr, "config brace test file created");
+        if (configFile)
+        {
+            std::fputs("top=1\nsection {\n    inner=42\n    nested {\n        deep=text\n    }\n}\nafter=2\n", configFile);
+            std::fclose(configFile);
+
+            struct ConfigFileProbe : ConfigVariables
+            {
+                ConfigFileProbe(const char* path) : ConfigVariables(path, true) {}
+                using ConfigVariables::field_40;
+            };
+            ConfigFileProbe braceConfig(configPath);
+
+            String stringValue;
+            check(braceConfig.IsVariableSet("top") && braceConfig.GetParamValueInt("top") == 1,
+                  "config top-level key parsed");
+            check(braceConfig.GetParamValueInt("section.inner") == 42,
+                  "config brace-scoped key stored dotted");
+            check(!braceConfig.IsVariableSet("inner"),
+                  "config brace-scoped key not stored unprefixed");
+            braceConfig.GetParamValueString(stringValue, "section.nested.deep");
+            check(stringValue.Equal("text"), "config nested brace-scoped key stored dotted");
+            check(braceConfig.GetParamValueInt("after") == 2,
+                  "config key after brace close stored unprefixed");
+            check(braceConfig.field_40.count(1) && braceConfig.field_40[1].Equal("section") &&
+                  braceConfig.field_40.count(3) && braceConfig.field_40[3].Equal("nested"),
+                  "config brace scopes recorded in field_40 by line");
+
+            std::remove(configPath);
+        }
+    }
 
     // REA ev_afde0301...: mesh bounds center/radius/half-extents from min/max.
     const float meshMin[3] = {0.f, 0.f, 0.f};
