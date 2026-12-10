@@ -57,8 +57,12 @@
 // slot; thread/pBlock/&buf are none of them a valid
 // CompiledAssetInfo*) and its second tail-call @0x406AB0
 // (fully decoded as a CompiledAssetInfo method) calls
-// three SecuROM VM thunks (0x4063C0/0x406A50/0x406A80) with
-// no clean plaintext body or repo port (see its census).
+// three SecuROM VM thunks (0x4063C0/0x406A50/0x406A80).
+// Re-census: 0x4063C0's continuation and its tail
+// @0x4250C0 decode (see below), but 0x406A50/0x406A80 are
+// anti-tamper decoys and the VM-slot content is set only
+// inside the encrypted VM body -- still no faithful port
+// (see its census).
 // Native code dereferences
 // the current node and params unchecked; null guards in this
 // file are port-side. Every other handler/body is an env-gated
@@ -198,7 +202,8 @@ public:
 		DataType* const listType = (DataType*)GlobalScriptsArray[83];
 		if (!listType)
 			return;
-		int* pp[3] = { (int*)out, (int*)(intptr_t)index, (int*)&listWord };
+		int idx = index;
+		int* pp[3] = { (int*)out, &idx, (int*)&listWord };
 		listType->PerformOperation(10, pp);
 	}
 	static int BlockListIndexOf(const uint32_t listWord, const uint32_t* valueWords)
@@ -396,7 +401,8 @@ public:
 		DataType* const listType = (DataType*)GlobalScriptsArray[65];
 		if (!listType || !word)
 			return 0;
-		int* pp[3] = { (int*)&out, (int*)(intptr_t)index, (int*)&word };
+		int idx = index;
+		int* pp[3] = { (int*)&out, &idx, (int*)&word };
 		listType->PerformOperation(10, pp);
 		return out;
 	}
@@ -1778,6 +1784,66 @@ public:
 	// thread/pBlock/&buf are none of them a valid
 	// CompiledAssetInfo*, so neither tail-call binding
 	// is certain -- Helper cannot be modelled faithfully.
+	// Re-census (2026-12-10): (a) @0x4250C0, the tail target
+	// of 0x4063C0's continuation, decodes standalone
+	// (ParticleSystemInfo::CalculateEmitterLength; bounds
+	// 0x4250C0-0x425124, entry jmp *[0x12AE8EC] =
+	// 0x012F9F00, body @0x4250CD: FLT_MAX [0x9B3B78] =
+	// 0x7F7FFFFF default unless the +0x10 dword has bits
+	// 0xFFF00, Is3D set and Has2DEmitter clear, else
+	// (CharToFloatLimited(radius,100) /
+	// (fadeThreshold * 0.8f/255))^2 into +0x2C) -- a clean
+	// port, but for ParticleSystem.cpp (empty repo stub),
+	// outside this slice. (b) 0x4063C0's continuation
+	// @0x4063D0 also decodes ([this+0x94] bit 0x200 :=
+	// arg bit 0, ecx += 0x60, fake-ret 0x406406 ret 4,
+	// tail-jmp @0x4250C0; twin @0x8E6CC0 with bit 0x100):
+	// `this` there is a record with ParticleSystemInfo at
+	// +0x60, NOT a CompiledAssetInfo. But @0x406AB0 passes
+	// a CompiledAssetInfo* as the stack arg at all four
+	// 0x4063C0 sites, so the bool at [esp+4] on resume is a
+	// VM-body transform of that pointer (which field --
+	// _f34/_f35 -- is inside the encrypted body at slot
+	// [0x12B0258] = 0x0131A190). (c) 0x406A50/0x406A80
+	// continuations are anti-tamper decoys: @0x406A56
+	// computes a pointer from [0x12AE2E0]/[0x8730F4] and
+	// jmps into mid-Proc_74B760 @0x74B854 (that block needs
+	// Proc_74B760's esi/esp frame); @0x406A86 ror/xchg jmps
+	// to 0x96A0B1, an unrelated mid-function fragment.
+	// Neither body decodes, so @0x406AB0's case table
+	// (re-verified: case0 4063C0+406A50; case1 4063C0x2 +
+	// 406A80; case2 Remember+common; case3 OffsetToPtr +
+	// common; case4/common 4063C0+406A50) stays blocked.
+	// The one VM-free path (move path, filter=-1 &&
+	// _f30!=-1) cannot be isolated faithfully because the
+	// slot's _f30 is VM-set. (d) This-binding refined:
+	// neutrality (ret 4 @0x745E23 + caller add esp,8 at
+	// both @0x74B4E6 and @0x74BACF) forces resume
+	// esp = entry-4, with edi = [resume+4] taken from the
+	// VM-built frame (caller retaddr at [resume]). Every
+	// caller-visible candidate fails: thread (arg1),
+	// &buf (arg2) and pBlock (ecx) all begin with a
+	// vtable/pointer word > 4, so ParseInfo would take its
+	// default and leave locals0 = 0, and the following
+	// @0x406AB0 (filter=-1 move path) would dereference
+	// dstSlot = 0 at @0x406AF0 (xor (%edi)) -- crash. The
+	// continuation prologue @0x745DB0-@0x745DEB constructs
+	// no CompiledAssetInfo temp (locals {0, pBlock} only;
+	// no 0x40CCD0 call before the ParseInfo tail-jmp), so
+	// the slot must be VM-constructed; its AssetType/_f30
+	// live in the encrypted body (slot [0x12B07F8] =
+	// 0x013152C0 in .securom). Contrast @0x8FFC10: its
+	// callers push one arg and clean nothing (e.g.
+	// @0x888EA2: push ebp, ecx = &temp, call, no add esp),
+	// so its resume esp = entry (ret 4 neutral) -- the VM
+	// frame differs per thunk. Stack accounting from both
+	// Helper callers: @0x74B4CD (eax = *(esi_elem), ecx =
+	// *eax = pBlock, lea edx,[esp+0x20], push edx, push
+	// edi=thread, [esp+0x28] = ecx buf[0], call @0x74B4E1,
+	// add 8) and @0x74BAB8 (ecx = *(edi_elem), lea
+	// edx,[esp+0x10], push edx, push esi=thread,
+	// [esp+0x18] = ecx, call @0x74BACA, add 8) -- identical
+	// shape, both confirmed by disasm.
 	// Resolved (unused while blocked): the inline pool
 	// strdup @0x74B2FA (AllocatorsList[DEFAULT]
 	// ([0xA3AFC0]) vtable+8 Allocate(len+1, "" @0x9B3356, 0)

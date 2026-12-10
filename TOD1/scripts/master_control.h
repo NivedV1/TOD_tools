@@ -38,7 +38,19 @@
 // stubbed Proc_72C650 states are the SecuROM-thunk wrappers
 // (72D5D0/72D560/72D540/72D500/72D520) and the large-helper
 // wrappers State_72EE10/State_72EE40 (helpers
-// 0x72E350/0x72E0A0); see their comments. Every other
+// 0x72E350/0x72E0A0); see their comments. Fresh objdump
+// re-census of all seven helpers (slot dwords read from the
+// image: [0x12AFB24]=0x01319BE0, [0x12B0754]=0x01315320,
+// [0x12AFB8C]=0x01319BC0, [0x12B023C]=0x01315340,
+// [0x12B090C]=0x01317280, [0x12AEC58]=0x012F8110,
+// [0x12AFA4C]=0x01312880) confirms every prior verdict:
+// 72E350's first loop and Cache[0x58C] counter-wrap now map
+// onto the WaitingList*/entity-list precedents and
+// 72E0A0's GetBlockId onto load_ctrl's BlockIdOf, but
+// 72E350's nested list(list) loop/AddScriptProperty copies
+// and 72E0A0's op9 struct push + VM StringType::Clone
+// self-clone remain unmodellable with current precedents
+// (see their comments). Every other
 // handler/body below is an
 // env-gated (TOD_SCRIPT_TRACE) stub preserving native registration
 // order and dispatch shape -- thread handlers pop their own frame,
@@ -364,7 +376,8 @@ public:
 		DataType* const listType = (DataType*)GlobalScriptsArray[globalIndex];
 		if (!listType)
 			return;
-		int* pp[3] = { (int*)out, (int*)(intptr_t)index, (int*)&listWord };
+		int idx = index;
+		int* pp[3] = { (int*)out, &idx, (int*)&listWord };
 		listType->PerformOperation(10, pp);
 	}
 	static void WaitingListEraseFirst(const uint32_t listWord, const int globalIndex)
@@ -1299,11 +1312,14 @@ public:
 	// list(s_waiting_particle) params[0xC8], and helper 0x72ADB0
 	// (thread, 0) -- a SecuROM VM thunk (entry jmp *[0x12AFB24] =
 	// 0x01319BE0, a .securom VM block; the following block
-	// @0x72ADC0-0x72ADFC ret begins mov esi,ecx with ecx set by
+	// @0x72ADC0-0x72ADFC ret begins push esi; mov esi,ecx
+	// (@0x72ADC1) with ecx set by
 	// neither caller (@0x72C0E5 here, @0x72D5D8 in State_72D5D0;
 	// both push cdecl (0, thread)) and push-ret calls the
-	// mid-function blocks [0x9B3148]=0x00607396 /
-	// [0x9B30E4]=0x006073AE of the function at 0x607360 -- not a
+	// mid-function blocks [0x9B3148]=0x00607396 (lands
+	// mid-instruction in the lea at 0x607394) /
+	// [0x9B30E4]=0x006073AE (test at 0x6073AE) of the
+	// function at 0x607360 -- not a
 	// decodable (thread, 0) continuation; see State_72D5D0),
 	// called when local slot
 	// [stack+CurrentLocalOffset] is nonzero and params[0x168]==0.
@@ -1437,14 +1453,16 @@ public:
 	// thread Proc_72C650): SKIPPED. Wrapper only: calls helper
 	// 0x72ADB0 (thread, 0) then tails to DecreaseStateMessageCount
 	// (0x48CD50); the helper entry is jmp *[0x12AFB24] =
-	// 0x01319BE0 -- a .securom VM block (push-ret trampoline
-	// chain through 0xCB86D0). Census of the following block
-	// @0x72ADC0-0x72ADFC ret: mov esi,ecx (ecx is set by neither
-	// caller -- here @0x72D5D8 and State_72BEC0 @0x72C0E5 both
-	// push cdecl (0, thread)), then push-ret calls to
-	// [0x9B3148]=0x00607396 and [0x9B30E4]=0x006073AE, both
-	// mid-function blocks of the function at 0x607360 (the first
-	// lands mid-instruction there), with a [esi+0x4C] test /
+	// 0x01319BE0 -- a .securom VM block (dword read from the
+	// image). Census of the following block
+	// @0x72ADC0-0x72ADFC ret: push esi; mov esi,ecx
+	// (@0x72ADC1; ecx is set by neither caller -- here
+	// @0x72D5D8 and State_72BEC0 @0x72C0E5 both push cdecl
+	// (0, thread)), then push-ret calls to
+	// [0x9B3148]=0x00607396 (lands mid-instruction in the
+	// lea at 0x607394) and [0x9B30E4]=0x006073AE (test at
+	// 0x6073AE), both mid-function blocks of the function
+	// at 0x607360, with a [esi+0x4C] test /
 	// [esi+0x18]=0 store between -- not a decodable (thread, 0)
 	// continuation (contrast Helper_72B2D0). Stub runs the
 	// native DecreaseStateMessageCount tail.
@@ -1460,17 +1478,22 @@ public:
 	// 0x72BB70 (thread, 0) then tails to DecreaseStateMessageCount
 	// (0x48CD50); the helper entry is jmp *[0x12B0754] =
 	// 0x01315320 -- a .securom VM block. Census of the following
-	// block @0x72BB80-0x72BCC9 ret $0xC: a generic container
-	// insert (ecx -> ebp this, binary search on keys at
-	// [edi+idx*12+4], count [ebp+8], ebx loaded from
-	// [esp+0x18]) -- ret $0xC (three stack dwords) and the
-	// ecx/ebx live-ins do not fit the wrapper's cdecl
-	// (thread, 0) + add $8 shape; callees are push-ret 0x47B7B0
-	// (container grow, no repo idiom), jmp/push-ret 0x9521A0
-	// (memmove-like, no repo idiom) and a SecuROM
-	// computed-target block at 0x72BBAA (mov edx,[0x12ADD20];
-	// add edx,[0x950669]; xchg edx,[esp]). Not a decodable
-	// continuation. Stub runs the native
+	// block @0x72BB80-0x72BCC9 ret $0xC (both exits): a
+	// generic container insert (prologue @0x72BB80: eax =
+	// [esp+8], ebx = [esp+0x18] after sub $8/push ebx,
+	// ecx -> ebp this, edi = [esp+0x1C] after the pushes,
+	// binary search on keys at [edi+idx*12+4], count
+	// [ebp+8]) -- ret $0xC (three stack dwords) and the
+	// ecx live-in (never set by the wrapper, which pushes
+	// cdecl (0, thread) and adds $8) do not fit the wrapper
+	// shape; callees are push-ret 0x47B7B0 (container grow,
+	// no repo idiom), jmp/push-ret 0x9521A0 (memmove-like,
+	// no repo idiom), a SecuROM computed-target block at
+	// 0x72BBAA (mov edx,[0x12ADD20] = 0x62B6DD21 in the
+	// image; add edx,[0x950669]; xchg edx,[esp]) and a
+	// second computed-pointer add at 0x72BC9F (add
+	// ecx,[0x12B0CC8]) in the downward-shift path. Not a
+	// decodable continuation. Stub runs the native
 	// DecreaseStateMessageCount tail.
 	static void State_72D560(ScriptThread* t, void*)
 	{
@@ -1936,10 +1959,35 @@ public:
 	// @0x72E57C / @0x72E67A / @0x72E832 / @0x72E942), including
 	// a Cache params[0x58C] counter-wrap block
 	// (@0x72E5F8-0x72E6A8), and copy ~60 properties between
-	// the two struct locals' field-0 nodes. Raw-list and
-	// counter-wrap semantics have no established modelling in
-	// this file (contrast the PerformOperation adaptations in
-	// Proc_72C650), so the port is not certain in this pass.
+	// the two struct locals' field-0 nodes. Reassessment
+	// with current precedents: the first loop (counter -1,
+	// pre-increment, poll 0x30 list word re-read each pass,
+	// element via [[list+4]+4] + counter*Size372, Global[372]
+	// list(s_AIPassenger) [0xA3BD74]) and the counter-wrap
+	// block (idx = Cache params[0x58C]; target =
+	// Cache[0x510] list(entity) elem[idx] via Global[65];
+	// params[0x58C] = idx+1 with marker 0x143, wrapping to 0
+	// when idx+1 >= count, then target re-loaded) now map
+	// cleanly onto WaitingListCount/Index (op5/op10) and
+	// load_ctrl's EntityListCount/IndexWord, and Helper_
+	// 62E140/62E110 are modelled in master_control_load_ctrl.h
+	// (copyable). Two blockers remain, so no half-port: (1)
+	// the nested s_genericres loop @0x72E7F1-0x72E94D walks
+	// Global[403] list(list(s_genericres)) [0xA3BDF0] /
+	// Global[336] list(s_genericres) [0xA3BCE4] with the outer
+	// element loaded as [[list+4]+4] + [0xA3BDF0]+0x24 (a
+	// single Size, not counter*Size) at @0x72E828/@0x72E863/
+	// @0x72E938, esi += 4 drift and the outer list word
+	// re-read from the intermediate node's params[0x14] each
+	// pass, while the inner index is counter*Size336 -- the
+	// outer index (element 0 vs 1) cannot be resolved from
+	// the WaitingListIndex precedent, which always uses an
+	// explicit idx*elemSize; (2) 869EA0 AddScriptProperty x11
+	// (@0x72E7C1 etc.) has a repo Node method (Node.h:324,
+	// dereferences m_ScriptEntity unchecked) but no ported
+	// script caller in this file or load_ctrl. The op7 gate
+	// @0x72E5C5 (result >= 0 -> exit cleanup) is noted for
+	// the follow-up. Port is not certain; skipped.
 	// Stub runs the native DecreaseStateMessageCount tail.
 	static void State_72EE10(ScriptThread* t, void*)
 	{
@@ -2072,8 +2120,10 @@ public:
 	// thread Proc_72C650): SKIPPED. Wrapper only: calls helper
 	// 0x72AE10 (thread, 0) then tails to DecreaseStateMessageCount
 	// (0x48CD50); the helper entry is jmp *[0x12AFB8C] =
-	// 0x01319BC0 -- a .securom VM block. Census of the following
-	// block @0x72AE20-0x72AE7E ret $4: a thiscall setter on ecx
+	// 0x01319BC0 -- a .securom VM block (dword read from the
+	// image; jmp blocks at 0x72AE16/0x72AE1B to 0x404879/
+	// 0x407B1E follow). Census of the following block
+	// @0x72AE20-0x72AE7E ret $4: a thiscall setter on ecx
 	// (esi=ecx; StoreProperty 0x86A3C0 via push-ret with
 	// index 0x13, &out initialised from bit 0x17 of [esi+0x94]
 	// and tTRUTH [0xA3CEC4]; continuation @0x72AE5F writes the
@@ -2199,13 +2249,18 @@ public:
 	// thread Proc_72C650): SKIPPED. Wrapper only: calls helper
 	// 0x72A690 (thread, 0) then tails to DecreaseStateMessageCount
 	// (0x48CD50); the helper entry is jmp *[0x12B023C] =
-	// 0x01315340 -- a .securom VM block. Census of the following
-	// block @0x72A6A0-0x72A776 ret $4: a thiscall tagged-word
+	// 0x01315340 -- a .securom VM block (dword read from the
+	// image). Census of the following block
+	// @0x72A6A0-0x72A757 ret $4: a thiscall tagged-word
 	// compare/release (ecx -> ebx this, stack arg ptr -> esi;
-	// dereferences *ebx/*esi, masks *ecx with [0x12B0D44],
-	// branches on the tagged words' bit 0; callees push-ret
-	// 0x42FA40 (tagged release), jmp 0x4778D0 ReleaseMemory and
-	// jmp 0x40E7A1 tail block) -- the ret $4 thiscall shape
+	// dereferences *ebx/*esi, masks *ecx with [0x12B0D44]
+	// (image dword 0), branches on the tagged words' bit 0;
+	// callees push-ret 0x42FA40 (tagged release), jmp
+	// 0x4778D0 ReleaseMemory, and a SecuROM computed block
+	// @0x72A760 (mov edx,[0x12AE5E8]; rol edx by
+	// [0x12C1400]; xchg edx,[esp]; jmp 0x40E7A1) with a
+	// jmp 0x72A716 tail at 0x72A77B) -- the ret $4 thiscall
+	// shape
 	// does not fit the wrapper's cdecl (thread, 0) + add $8, and
 	// the this derivation is VM-side only. Stub runs the native
 	// DecreaseStateMessageCount tail.
@@ -2220,15 +2275,20 @@ public:
 	// thread Proc_72C650): SKIPPED. Wrapper only: calls helper
 	// 0x72A780 (thread, 0) then tails to DecreaseStateMessageCount
 	// (0x48CD50); the helper entry is jmp *[0x12B090C] =
-	// 0x01317280 -- a .securom VM block. Census of the following
-	// block @0x72A790-0x72A867 (pad to Helper_72A870
-	// @0x72A870): starts mov eax,[ebx+4] with ebx never set in
-	// the block (the wrapper does not set ebx either), then
-	// min([ebx+4], ecx) / [ebx+4] -= that, a SecuROM
+	// 0x01317280 -- a .securom VM block (dword read from the
+	// image; jmp 0x406C82 block at 0x72A786 follows). Census
+	// of the following block @0x72A790-0x72A841 ret (plain
+	// ret, plus the early ret at 0x72A7A2; int3 pad and a
+	// second computed block @0x72A848 to Helper_72A870
+	// @0x72A870): starts mov eax,[ebx+4] with ebx never set
+	// in the block (the wrapper does not set ebx either),
+	// then min([ebx+4], ecx) / [ebx+4] -= that, a SecuROM
 	// self-push/computed-xchg block at 0x72A7CF (mov
 	// ebx,[0x12ADD58]; rol ebx by [0x12C20EE]; xchg ebx,[esp];
-	// addl $0x1D,4(%esp); ret) and jmp tails 0x891E8B /
-	// 0x401BFF -- no decodable (thread, 0) entry state. Stub
+	// addl $0x1D,4(%esp); ret), a second computed block at
+	// 0x72A848 (mov ebp,[0x12AE5EC]; rol ebp by [0x717930];
+	// mov ebp,[ebp]; jmp 0x891E8B) and jmp 0x401BFF at
+	// 0x72A862 -- no decodable (thread, 0) entry state. Stub
 	// runs the native DecreaseStateMessageCount tail.
 	static void State_72D520(ScriptThread* t, void*)
 	{
@@ -2247,15 +2307,21 @@ public:
 	// @0x72E0C8 / Delete @0x72E344 ({Entity pBlock, string
 	// sTeleportName}); poll property 5 (869E80) on the *args
 	// node (zero -> exit); GetScene TriggerScript(0x49, 0x4E,
-	// {4}) with a saved-callstack bail ([thread+0x3C]); polls
+	// buf) with buf[1] = 4 (@0x72E105) and a saved-callstack
+	// bail ([thread+0x3C]); polls
 	// 0xA9F / 0x2AF (86A6A0); then a raw Cache params[0x468]
 	// list(entity) (Global[65]) walk -- [[list+4]+4] buffer
 	// with [type+0x24] Size*idx at @0x72E1A4 / @0x72E204 /
 	// @0x72E267 / @0x72E2B5, _86B4B0(0xFA) x5, HasPropertyId
 	// (86A130) against Cache params[0x140], Folder::GetBlockId
-	// (87E630) on the element (zero -> exit; no ported idiom
-	// in any script file -- every other use sits in a SKIPPED
-	// stub and init_cache.h models it as unresolved = 0).
+	// (87E630) on the element (zero -> exit). Reassessment:
+	// GetBlockId now has a ported precedent -- load_ctrl's
+	// BlockIdOf (Folder_::GetBlockId @87E630 is plaintext:
+	// sign-extended 28-bit [node+0x50]) -- and the walk's
+	// Size*idx loads map onto load_ctrl's EntityListIndexWord
+	// (Global[65] op10), with BlockLoadNew/Delete modelling
+	// available there for the Global[95] struct. Two blockers
+	// remain, so no half-port (below).
 	// The element is stored to struct field 0, field 1 is
 	// released via 4014B0 (ReleaseMemory wrapper over
 	// 0x4778D0), then a mid-body jmp *[0x12AEC58] =
@@ -2265,14 +2331,27 @@ public:
 	// x2; call 0x5145F0 StringType::Clone) -- i.e.
 	// Clone(&field1, &field1) on the just-released,
 	// ReturnNew-nulled string field, StringType::Clone's own
-	// entry being jmp *[0x12AFA4C] = 0x01312880 with a
-	// computed-pointer trampoline to block 0x640B29 (the repo
-	// StringType::Clone body is a placeholder). Finally
-	// PerformOperation(9) pushes the struct into the Cache
-	// params[0x25C] node params[0xA8] list via Global[83]
-	// list(s_blockload) @0x72E336. GetBlockId modelling and
-	// the clone-self sequence semantics are not certain, so
-	// skipped. Stub runs the native DecreaseStateMessageCount
+	// entry being jmp *[0x12AFA4C] = 0x01312880 (dword read
+	// from the image) with a computed-pointer trampoline
+	// @0x5145F6 (mov ecx,[0x12AE4D0]; xor ecx,0x7C7A91;
+	// mov ecx,[ecx]) to block 0x640B29 -- an unrelated
+	// plaintext function, so the VM-resolved Clone body is
+	// not statically decodable, and the repo StringType::
+	// Clone body (StringType.cpp:83) is a placeholder
+	// (allocates 45 uninitialised chars / assigns to the
+	// local parameter). Finally PerformOperation(9) pushes
+	// the struct into the Cache params[0x25C] node
+	// params[0xA8] list via Global[83] list(s_blockload)
+	// @0x72E336. Blockers: (1) that op9 struct push has no
+	// repo precedent -- the repo ListType op9 complex clone
+	// copies from the params array itself (Clone(p, dest))
+	// while p[1] must also hold &listWord, so {field0,
+	// field1} + &listWord cannot be encoded simultaneously;
+	// load_ctrl's Proc_74A8F0 census explicitly stubs for
+	// the same op9-into-Global[83] semantics. (2) the
+	// release + Clone-self sequence above is VM-mediated
+	// and only inferable for the provably-null field.
+	// Skipped. Stub runs the native DecreaseStateMessageCount
 	// tail.
 	static void State_72EE40(ScriptThread* t, void*)
 	{
@@ -2499,8 +2578,12 @@ public:
 		//	states (72BEC0/72C100/72C250/72C630) and the remaining
 		//	Proc_72C650-paired states (72D5D0/72D560/72D540/
 		//	72D500/72D520/72EE10/72EE40) remain stubs (see header
-		//	summary and their comments) preserving registration
-		//	indices and dispatch shape.
+		//	summary and their comments; 72EE10/72EE40 were
+		//	reassessed against the WaitingList*/BlockLoad/
+		//	BlockIdOf precedents and stay stubbed for the
+		//	nested-loop, AddScriptProperty, op9-struct-push
+		//	and VM StringType::Clone blockers recorded there)
+		//	preserving registration indices and dispatch shape.
 		inst->AddMethod(0x125, &Proc_72C650, &State_72D7D0);
 		inst->AddMethod(0x13A, &Proc_72BCE0, &State_72C580);
 		inst->AddMethod(0x13C, &Proc_72BCE0, &State_72BEC0);
