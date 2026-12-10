@@ -77,7 +77,7 @@ protected:
     AssetLoader         m_Texture;
     float               m_Angle;
     FrameBuffer        *m_FrameBuffer;
-    char                m_Opacity;
+    unsigned char       m_Opacity; // native reads it zero-extended (& 0xff @664C57), so 255 is full opacity, not -1
     char                m_ConstSizeNear;
     char                m_ConstSizeFar;
     char                m_ConstSizeFarShrink;
