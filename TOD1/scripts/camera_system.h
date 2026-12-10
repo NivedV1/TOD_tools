@@ -1,6 +1,197 @@
 class camera_system : public Scriptbaked
 {
 public:
+	//  Purpose: float sine polynomial (@0x465AA0, callee-free leaf;
+	//  native computes sinf(x) in ST0): sign/fold by pi, tiny-angle
+	//  shortcut, else sign * r * poly(r^2). Used by the camera
+	//  vertigo tilt in Helper_4C9DE0.
+	static float Helper_465AA0(float x)
+	{
+		int sign = (x < 0.0f) ? -1 : 1;
+		const float ax = (x < 0.0f) ? -x : x;
+		if (ax > 210828720.0f)
+			return 0.0f;
+		const float scaled = ax * 0.31830987334251404f + 0.5f;
+		const int q = (scaled == scaled) ? (int)scaled : (-2147483647 - 1);
+		if (q & 1)
+			sign = -sign;
+		const float r = ax - (float)q * 3.1415927410125732f;
+		if (r > -0.0001726334885461256f && r < 0.0001726334885461256f)
+			return (float)sign * r;
+		const float r2 = r * r;
+		float p = r2 * 2.6019031338364584e-06f;
+		p = p - 0.00019807417993433774f;
+		p = p * r2;
+		p = p + 0.008333025500178337f;
+		p = p * r2;
+		p = p - 0.16666656732559204f;
+		p = p * r2;
+		p = p + 1.0f;
+		p = p * r;
+		return (float)sign * p;
+	}
+
+	//  Purpose: float cosine (@0x4659A0): sinf(x + pi/2) via the
+	//  sine leaf above; pairs with Helper_465AA0 for the vertigo
+	//  half-angle rotation in Helper_4C9DE0.
+	static float Helper_4659A0(float x)
+	{
+		return Helper_465AA0(x + 1.5707963705062866f);
+	}
+
+	//  Purpose: quaternion slerp (@0x46C070, ECX = out buffer):
+	//  interpolates q0 -> q1 by t (out[i] = q0[i]*f0 + q1[i]*f1,
+	//  stored over the q1 buffer here), flipping q1's sign when the
+	//  dot product is negative. Native uses CRT acos/sin
+	//  polynomials (@0x465C80 and the @0x951640-range blocks);
+	//  libm acosf/sinf substituted (documented deviation).
+	static void Helper_46C070(const float* q0, float* q1, float t)
+	{
+		const float w0 = q1[0], w1 = q1[1], w2 = q1[2], w3 = q1[3];
+		float dot = q0[2] * w2 + q0[1] * w1 + w3 * q0[3] + q0[0] * w0;
+		const bool flip = dot < 0.0f;
+		if (flip)
+			dot = -dot;
+		float f0, f1;
+		if (1.0f - dot <= 0.01f)
+		{
+			f0 = 1.0f - t;
+			f1 = t;
+		}
+		else
+		{
+			const float theta = acosf(dot);
+			const float sinTheta = sinf(theta);
+			f0 = sinf((1.0f - t) * theta) / sinTheta;
+			f1 = sinf(t * theta) / sinTheta;
+		}
+		if (flip)
+			f1 = -f1;
+		q1[0] = q0[0] * f0 + w0 * f1;
+		q1[1] = q0[1] * f0 + w1 * f1;
+		q1[2] = q0[2] * f0 + w2 * f1;
+		q1[3] = q0[3] * f0 + w3 * f1;
+	}
+
+	//  Purpose: quat -> axis-angle extraction (@0x46BA10, ECX =
+	//  quat): when -1 < w < 1, angle = 2*acos(w) and axis =
+	//  xyz/sqrt(1-w*w) (axis[3] = w); otherwise angle = 0 and axis
+	//  = (1,0,0,0). Native acos (@0x465C80) replaced by libm acosf
+	//  (same deviation as Helper_46C070).
+	static void Helper_46BA10(const float* quat, float* angleOut, float* axisOut)
+	{
+		const float w = quat[3];
+		if (w < 1.0f && -1.0f < w)
+		{
+			*angleOut = 2.0f * acosf(w);
+			const float inv = 1.0f / sqrtf(1.0f - w * w);
+			axisOut[0] = quat[0] * inv;
+			axisOut[1] = quat[1] * inv;
+			axisOut[2] = quat[2] * inv;
+			axisOut[3] = w;
+		}
+		else
+		{
+			*angleOut = 0.0f;
+			axisOut[0] = 1.0f;
+			axisOut[1] = 0.0f;
+			axisOut[2] = 0.0f;
+			axisOut[3] = 0.0f;
+		}
+	}
+
+	//  Purpose: vec3 copy (@0x484ED0, ECX = dst): dst[0..2] =
+	//  src[0..2] (fourth word untouched). Used for the
+	//  converted-direction buffers in Helper_4C9DE0.
+	static void Helper_484ED0(float* dst, const float* src)
+	{
+		dst[0] = src[0];
+		dst[1] = src[1];
+		dst[2] = src[2];
+	}
+
+	//  Purpose: read a vehicle's current velocity (@0x4C8AC0, ECX =
+	//  vehicle node): copies the vec4 at vehicle+0x264
+	//  (OverdoseVehicle::m_CurrentVelocity) into out4. Raw-offset
+	//  copy because the polled node is typed Node* here; null
+	//  vehicle zero-fills out4 (port-side guard, native dereferences).
+	static void Helper_4C8AC0(Node* vehicle, float* out4)
+	{
+		if (!vehicle)
+		{
+			out4[0] = out4[1] = out4[2] = out4[3] = 0.0f;
+			return;
+		}
+		const float* src = reinterpret_cast<const float*>((const char*)vehicle + 0x264);
+		out4[0] = src[0];
+		out4[1] = src[1];
+		out4[2] = src[2];
+		out4[3] = src[3];
+	}
+
+	//  Purpose: read the Node* stored at a node's parameters
+	//  byteOffset (null-guarded; native dereferences directly).
+	static Node* ParamNode(Node* node, int byteOffset)
+	{
+		return (node && node->m_Parameters)
+			? (Node*)(uintptr_t)node->m_Parameters[byteOffset / sizeof(uint32_t)]
+			: nullptr;
+	}
+
+	//  Purpose: direct script send (@0x869E60 thunk): forwards to
+	//  the target node's script _48A7E0(node, scriptId, args);
+	//  null guards are port-side (bird_root SendScript precedent).
+	static void SendScript(Node* node, int scriptId, void* args)
+	{
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
+	}
+
+	//  Purpose: poll one entity property word (@0x869E80 thunk):
+	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  first (native passes an uninitialized stack slot; missing
+	//  properties leave zero here, master_mission_ctrl precedent).
+	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+	}
+
+	//  Purpose: poll a vec3 property (@0x869E80 with a 3-word
+	//  buffer): same getter as PollWord_869E80 into a zeroed float[3].
+	static void PollVec3_869E80(Node* node, uint32_t propertyIndex, float* out3)
+	{
+		out3[0] = out3[1] = out3[2] = 0.0f;
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)out3);
+	}
+
+	//  Purpose: poll a Node*-valued property (@0x86A6A0
+	//  GetScriptEntityPropertyValue) and return it as a Node*.
+	static Node* PollPropNode_86A6A0(Node* node, int propertyId)
+	{
+		uint32_t word = 0;
+		if (node)
+			node->GetScriptEntityPropertyValue(propertyId, (uint8_t*)&word);
+		return (Node*)(uintptr_t)word;
+	}
+
+	//  Purpose: clamp a smoothing factor to [0,1] with the native
+	//  branch pattern (negative/NaN -> 0, >1 -> 1): used for the
+	//  RealTimePassed-scaled blends in Helper_4C8AF0/Helper_4C9DE0.
+	static float Clamp01(float v)
+	{
+		if (0.0f <= v)
+		{
+			float r = 1.0f;
+			if (v <= 1.0f)
+				r = v;
+			return r;
+		}
+		return 0.0f;
+	}
+
 	//  Script-local helper @0x4C99A0 (cdecl (thread, vec4); called by
 	//  State_4CE000): _86B4B0(3), params+0x30..0x3C = vec[0..3]; local copy
 	//  -> SetOrient (@88DB20); GetWorldOrient (@88CAE0) overwrites the
@@ -236,6 +427,691 @@ public:
 		parameters[0xD8 / sizeof(uint32_t)] = 0;
 		parameters[0xDC / sizeof(uint32_t)] = 0;
 		parameters[0xE0 / sizeof(uint32_t)] = 0;
+	}
+
+	//  Purpose: smooth this node's orientation toward its target
+	//  (params+0x20) and its smoothed position params+0x94 toward
+	//  params+0x7C. Script-local helper @0x4C8AF0 (cdecl (thread, 0);
+	//  called mid-flow by Helper_4C9DE0, REA + objdump): when mode
+	//  params+0xEC == 1 and params+0xC8 < 2, halves the parent-world
+	//  vs snapshot (params+0x168) orientation error via two quat
+	//  products and a 0.5 slerp, SetWorldOrient (@88E660) the result,
+	//  and snapshots GetOrient (@483680) into params+0x30
+	//  (_86B4B0(3)). Always: slerps params+0x30 toward params+0x20 by
+	//  clamp(params+0xB0 * RealTimePassed) into params+0x30
+	//  (_86B4B0(3)), then blends params+0x94 vec3 toward params+0x7C
+	//  by clamp(params+0xB8 * RealTimePassed) (_86B4B0(0xB)).
+	static void Helper_4C8AF0(ScriptThread* thread, int)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		auto paramF = [&](int byteOffset) -> float&
+		{
+			return *reinterpret_cast<float*>(&parameters[byteOffset / sizeof(uint32_t)]);
+		};
+		auto paramW = [&](int byteOffset) -> uint32_t&
+		{
+			return parameters[byteOffset / sizeof(uint32_t)];
+		};
+		const float paramB0 = paramF(0xB0);
+
+		if ((int)paramW(0xEC) == 1 && (int)paramW(0xC8) < 2)
+		{
+			//  Parent world orientation (qw) and the snapshot quat
+			//  at params+0x168; P = conj(snapshot) (x) qw (Hamilton
+			//  product, REA term order preserved below).
+			float qw[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+			if (Node* parent = node->m_Parent)
+			{
+				int qwInt[4] = {0, 0, 0, 0};
+				parent->GetWorldOrient(qwInt);
+				for (int i = 0; i < 4; ++i)
+					qw[i] = *(float*)&qwInt[i];
+			}
+			if (thread->HasCallStackRef())
+				return;
+
+			const float cs0 = -paramF(0x168), cs1 = -paramF(0x16C);
+			const float cs2 = -paramF(0x170), cs3 = paramF(0x174);
+			float rel[4];
+			rel[0] = cs3 * qw[0] + qw[3] * cs0 + (qw[2] * cs1 - cs2 * qw[1]);
+			rel[1] = qw[1] * cs3 + cs1 * qw[3] + (cs2 * qw[0] - qw[2] * cs0);
+			rel[2] = qw[2] * cs3 + cs2 * qw[3] + (qw[1] * cs0 - cs1 * qw[0]);
+			rel[3] = qw[3] * cs3 - (qw[0] * cs0 + qw[2] * cs2 + qw[1] * cs1);
+
+			//  Halfway quat H = slerp(identity, rel, 0.5); the
+			//  applied correction is R = qw (x) conj(H).
+			const float ident[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+			Helper_46C070(ident, rel, 0.5f);
+			const float ch0 = -rel[0], ch1 = -rel[1], ch2 = -rel[2], ch3 = rel[3];
+			float result[4];
+			result[0] = qw[3] * ch0 + ch3 * qw[0] + (ch2 * qw[1] - qw[2] * ch1);
+			result[1] = ch1 * qw[3] + qw[1] * ch3 + (qw[2] * ch0 - ch2 * qw[0]);
+			result[2] = ch2 * qw[3] + qw[2] * ch3 + (ch1 * qw[0] - qw[1] * ch0);
+			result[3] = ch3 * qw[3] - (qw[0] * ch0 + qw[2] * ch2 + qw[1] * ch1);
+
+			node->SetWorldOrient(*reinterpret_cast<Orientation*>(result));
+			if (thread->HasCallStackRef())
+				return;
+
+			Orientation orient;
+			node->GetOrient(orient);
+			const float* of = (const float*)&orient;
+			node->_86B4B0(3);
+			paramF(0x30) = of[0];
+			paramF(0x34) = of[1];
+			paramF(0x38) = of[2];
+			paramF(0x3C) = of[3];
+		}
+
+		const float factor1 = Clamp01(paramB0 * Scene::RealTimePassed);
+		float cur30[4] = {paramF(0x30), paramF(0x34), paramF(0x38), paramF(0x3C)};
+		float tgt20[4] = {paramF(0x20), paramF(0x24), paramF(0x28), paramF(0x2C)};
+		Helper_46C070(cur30, tgt20, factor1);
+		node->_86B4B0(3);
+		paramF(0x30) = tgt20[0];
+		paramF(0x34) = tgt20[1];
+		paramF(0x38) = tgt20[2];
+		paramF(0x3C) = tgt20[3];
+
+		const float factor2 = Clamp01(paramF(0xB8) * Scene::RealTimePassed);
+		node->_86B4B0(0xB);
+		paramF(0x94) = paramF(0x7C) * factor2 + paramF(0x94) * (1.0f - factor2);
+		paramF(0x98) = paramF(0x80) * factor2 + paramF(0x98) * (1.0f - factor2);
+		paramF(0x9C) = paramF(0x84) * factor2 + paramF(0x9C) * (1.0f - factor2);
+	}
+
+	//  Purpose: per-frame camera update (orientation chase, vertigo
+	//  tilt, velocity/offset smoothing, final node placement).
+	//  Script-local helper @0x4C9DE0 (cdecl (thread, 0); called by
+	//  State_4CDFD0 when params+0x158 != 0, REA + objdump): polls
+	//  the suspended/send-target node (Cache params+0x254 ->
+	//  params+0x2C) with IsSuspended (@88E430) and SendScript -10
+	//  (@869E60), feeding the suspended flag tested below; the
+	//  vertigo block (mode params+0xEC) blends the vertigo vec
+	//  params+0x15C toward property 0x36 of the params+0xE8 node
+	//  and tilts params+0x20 by the converted z component; then
+	//  Helper_4C8AF0 smoothing; then the orientation chase
+	//  (SetWorldOrient snapshot / slerps toward params+0x30),
+	//  normalized orient + world-orient snapshot (params+0x168);
+	//  finally the mode-dependent offset update (params+0x88,
+	//  journaled _86B4B0(10) rotations/clamps) and node/camera
+	//  placement from params+0x58/+0x88 and params+0x94.
+	static void Helper_4C9DE0(ScriptThread* thread, int)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		auto paramF = [&](int byteOffset) -> float&
+		{
+			return *reinterpret_cast<float*>(&parameters[byteOffset / sizeof(uint32_t)]);
+		};
+		auto paramW = [&](int byteOffset) -> uint32_t&
+		{
+			return parameters[byteOffset / sizeof(uint32_t)];
+		};
+		auto f2w = [](float f) -> int { return *(int*)&f; };
+		auto w2f = [](int w) -> float { return *(float*)&w; };
+
+		//  Suspended check + send on the cache-chain target node;
+		//  the send may rewrite the shared word buffer, which
+		//  becomes the suspended flag (ebp in the native code).
+		int suspendedFlag = 1;
+		{
+			Node* targetNode = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x2C);
+			int suspBuf[1] = {0};
+			if (targetNode)
+				targetNode->IsSuspended(reinterpret_cast<bool*>(suspBuf));
+			if (suspBuf[0] == 0)
+			{
+				Node* sendNode = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x2C);
+				SendScript(sendNode, -10, suspBuf);
+				suspendedFlag = suspBuf[0];
+				if (thread->HasCallStackRef())
+					return;
+			}
+		}
+
+		//  Vertigo block (mode params+0xEC == 0): property 0x23 of
+		//  the params+0xE8 node seeds params+0xF0 vec3 (journaled
+		//  _86B4B0(0x1A) after the poll); a nonzero mode or
+		//  params+0xC8 > 0 falls to the up-vector reset instead.
+		bool vertigoReset = false;
+		if ((int)paramW(0xEC) != 0)
+		{
+			vertigoReset = true;
+		}
+		else
+		{
+			Node* propNode = ParamNode(node, 0xE8);
+			float poll23[3] = {0.0f, 0.0f, 0.0f};
+			PollVec3_869E80(propNode, 0x23, poll23);
+			node->_86B4B0(0x1A);
+			paramF(0xF0) = poll23[0];
+			paramF(0xF4) = poll23[1];
+			paramF(0xF8) = poll23[2];
+
+			if ((int)paramW(0xEC) != 0 || 0 < (int)paramW(0xC8))
+			{
+				vertigoReset = true;
+			}
+			else
+			{
+				uint32_t poll5D = 0;
+				PollWord_869E80(propNode, 0x5D, poll5D);
+				if (suspendedFlag != 0 && poll5D == 0)
+				{
+					float poll36[3] = {0.0f, 0.0f, 0.0f};
+					PollVec3_869E80(propNode, 0x36, poll36);
+					if (poll36[0] != paramF(0x15C) || poll36[1] != paramF(0x160) ||
+					    poll36[2] != paramF(0x164))
+					{
+						const float f0v[3] = {paramF(0xF0), paramF(0xF4), paramF(0xF8)};
+						Vector4f zeroVec;
+						if (tBuiltin)
+							tBuiltin->GetZeroVector(zeroVec);
+						else
+							zeroVec = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
+						const float* zf = (const float*)&zeroVec;
+						if (f0v[0] != zf[0] || f0v[1] != zf[1] || f0v[2] != zf[2])
+						{
+							node->_86B4B0(0xE);
+							paramF(0xB0) = 1.0f;
+
+							const float lenF0 = sqrtf(f0v[2] * f0v[2] + f0v[1] * f0v[1] +
+							                          f0v[0] * f0v[0]);
+							float tVert = lenF0 * Scene::RealTimePassed;
+							if (!(tVert > 0.0f))
+								tVert = 0.0f;
+
+							float poll36b[3] = {0.0f, 0.0f, 0.0f};
+							PollVec3_869E80(propNode, 0x36, poll36b);
+							node->_86B4B0(0x2B);
+							const float invT = 1.0f - tVert;
+							paramF(0x15C) = poll36b[0] * tVert + paramF(0x15C) * invT;
+							paramF(0x160) = poll36b[1] * tVert + paramF(0x160) * invT;
+							paramF(0x164) = poll36b[2] * tVert + paramF(0x164) * invT;
+
+							const float len2 = paramF(0x164) * paramF(0x164) +
+							                   paramF(0x160) * paramF(0x160) +
+							                   paramF(0x15C) * paramF(0x15C);
+							if (len2 < 0.0001f)
+							{
+								node->_86B4B0(0x2B);
+								Vector4f upVec;
+								if (tBuiltin)
+									tBuiltin->GetUpVector(upVec);
+								else
+									upVec = Vector4f(0.0f, 1.0f, 0.0f, 0.0f);
+								const float* uf = (const float*)&upVec;
+								paramF(0x15C) = uf[0];
+								paramF(0x160) = uf[1];
+								paramF(0x164) = uf[2];
+							}
+
+							//  Convert the vertigo vec into the
+							//  params+0xE4 node's local space
+							//  (buffer layout [out3, in3]).
+							Node* ownerNode = ParamNode(node, 0xE4);
+							int convBuf[6] = {0, 0, 0, f2w(paramF(0x15C)), f2w(paramF(0x160)),
+							                  f2w(paramF(0x164))};
+							if (ownerNode)
+								ownerNode->ConvertDirectionFromWorldSpace(convBuf);
+							const float conv0 = w2f(convBuf[0]);
+							const float conv1 = w2f(convBuf[1]);
+							const float conv2 = w2f(convBuf[2]);
+							(void)conv0;
+							(void)conv1;
+							if (thread->HasCallStackRef())
+								return;
+
+							//  Native GetOrient here writes a temp
+							//  the tilt multiply below does not read
+							//  (it multiplies params+0x10 instead);
+							//  the call is kept for fidelity.
+							{
+								Orientation deadOrient;
+								node->GetOrient(deadOrient);
+							}
+							node->_86B4B0(2);
+
+							//  Tilt params+0x10 by r = (sin(h), 0, 0,
+							//  cos(h)) with h = convZ * 0.55 * -0.5
+							//  (objdump: the 0.55 factor REA drops
+							//  into a side slot), Hamilton q (x) r.
+							const float half = conv2 * 0.55f * -0.5f;
+							const float cosH = Helper_4659A0(half);
+							const float sinH = Helper_465AA0(half);
+							const float q0 = paramF(0x10), q1 = paramF(0x14);
+							const float q2 = paramF(0x18), q3 = paramF(0x1C);
+							paramF(0x20) = q3 * sinH + q0 * cosH;
+							paramF(0x24) = q1 * cosH + q2 * sinH;
+							paramF(0x28) = q2 * cosH - q1 * sinH;
+							paramF(0x2C) = q3 * cosH - q0 * sinH;
+						}
+					}
+				}
+			}
+		}
+		if (vertigoReset)
+		{
+			node->_86B4B0(0x2B);
+			paramF(0x15C) = 0.0f;
+			paramF(0x160) = 1.0f;
+			paramF(0x164) = 0.0f;
+		}
+
+		ScriptThread::CurrentScriptNode = node;
+		Helper_4C8AF0(thread, 0);
+		if (thread->HasCallStackRef())
+			return;
+
+		//  Orientation chase: when not suspended-flagged and the
+		//  chain target's params+0x16C is zero, snap orient to
+		//  params+0x30 (unless frozen by params+0x13C); otherwise
+		//  SetWorldOrient the snapshot and slerp toward
+		//  params+0x30 under params+0x138/0x140/0x144 control.
+		bool snapToTarget = false;
+		if (suspendedFlag == 0)
+		{
+			Node* chainNode = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x2C);
+			const int chain16C = (chainNode && chainNode->m_Parameters)
+				? (int)chainNode->m_Parameters[0x16C / sizeof(uint32_t)]
+				: 0;
+			if (chain16C == 0)
+			{
+				snapToTarget = true;
+				if ((int)paramW(0x13C) == 0)
+				{
+					float buf[4] = {paramF(0x30), paramF(0x34), paramF(0x38), paramF(0x3C)};
+					node->SetOrient(*reinterpret_cast<Orientation*>(buf));
+				}
+			}
+		}
+		if (!snapToTarget)
+		{
+			float snap[4] = {paramF(0x10C), paramF(0x110), paramF(0x114), paramF(0x118)};
+			node->SetWorldOrient(*reinterpret_cast<Orientation*>(snap));
+			if (thread->HasCallStackRef())
+				return;
+
+			if ((int)paramW(0x13C) == 0)
+			{
+				if ((int)paramW(0x138) == 0)
+				{
+					Orientation curOrient;
+					node->GetOrient(curOrient);
+					const float* cf = (const float*)&curOrient;
+					float cur[4] = {cf[0], cf[1], cf[2], cf[3]};
+					float tgt[4] = {paramF(0x30), paramF(0x34), paramF(0x38), paramF(0x3C)};
+					Helper_46C070(cur, tgt,
+					              paramF(0x144) * 2.0f * Scene::RealTimePassed);
+					node->SetOrient(*reinterpret_cast<Orientation*>(tgt));
+				}
+				else
+				{
+					Orientation curOrient;
+					node->GetOrient(curOrient);
+					const float* cf = (const float*)&curOrient;
+					const float cur0 = cf[0], cur1 = cf[1], cur2 = cf[2], cur3 = cf[3];
+					const float ct0 = -paramF(0x30), ct1 = -paramF(0x34);
+					const float ct2 = -paramF(0x38), ct3 = paramF(0x3C);
+					float rel[4];
+					rel[0] = cur3 * ct0 + ct3 * cur0 + (ct2 * cur1 - cur2 * ct1);
+					rel[1] = cur1 * ct3 + (cur2 * ct0 - ct2 * cur0) + ct1 * cur3;
+					rel[2] = (ct1 * cur0 - cur1 * ct0) + cur2 * ct3 + ct2 * cur3;
+					rel[3] = ct3 * cur3 - (ct2 * cur2 + ct1 * cur1 + ct0 * cur0);
+
+					float angle = 0.0f;
+					float axis[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+					Helper_46BA10(rel, &angle, axis);
+					float effAngle = angle;
+					if (3.1415927f < angle)
+						effAngle = 6.2831855f - angle;
+
+					if (effAngle <= paramF(0x140) * 3.1415927f * 1.001f)
+					{
+						Orientation curOrient2;
+						node->GetOrient(curOrient2);
+						const float* cf2 = (const float*)&curOrient2;
+						float cur[4] = {cf2[0], cf2[1], cf2[2], cf2[3]};
+						float tgt[4] = {paramF(0x30), paramF(0x34), paramF(0x38),
+						                paramF(0x3C)};
+						Helper_46C070(cur, tgt, paramF(0x144) * Scene::RealTimePassed);
+						node->SetOrient(*reinterpret_cast<Orientation*>(tgt));
+					}
+					else
+					{
+						Orientation curOrient3;
+						node->GetOrient(curOrient3);
+						const float* cf3 = (const float*)&curOrient3;
+						float cur[4] = {cf3[0], cf3[1], cf3[2], cf3[3]};
+						float tgt[4] = {paramF(0x30), paramF(0x34), paramF(0x38),
+						                paramF(0x3C)};
+						Helper_46C070(cur, tgt,
+						              1.0f - (paramF(0x140) * 3.1415927f) / effAngle);
+						node->SetOrient(*reinterpret_cast<Orientation*>(tgt));
+					}
+				}
+			}
+		}
+
+		//  Normalize the local orient in place, then snapshot the
+		//  world orient into params+0x168 (_86B4B0(0x2C)).
+		{
+			Orientation orient;
+			node->GetOrient(orient);
+			const float* of = (const float*)&orient;
+			const float inv = 1.0f / sqrtf(of[1] * of[1] + of[2] * of[2] + of[3] * of[3] +
+			                               of[0] * of[0]);
+			float normed[4] = {of[0] * inv, of[1] * inv, of[2] * inv, inv * of[3]};
+			node->SetOrient(*reinterpret_cast<Orientation*>(normed));
+
+			int worldQuat[4] = {0, 0, 0, 0};
+			node->GetWorldOrient(worldQuat);
+			node->_86B4B0(0x2C);
+			paramW(0x168) = (uint32_t)worldQuat[0];
+			paramW(0x16C) = (uint32_t)worldQuat[1];
+			paramW(0x170) = (uint32_t)worldQuat[2];
+			paramW(0x174) = (uint32_t)worldQuat[3];
+		}
+		if (thread->HasCallStackRef())
+			return;
+
+		node->_86B4B0(0x16);
+		paramW(0xD8) = 0;
+		paramW(0xDC) = 0;
+		paramW(0xE0) = 0;
+
+		//  Native also loads Cache params+0x260 node's params+0xC
+		//  float into a stack slot here; both mode branches below
+		//  overwrite that slot before any read, so the load is dead
+		//  and omitted.
+
+		auto journalVec88 = [&]()
+		{
+			const float v0 = paramF(0x88), v1 = paramF(0x8C), v2 = paramF(0x90);
+			node->_86B4B0(10);
+			paramF(0x88) = v0;
+			paramF(0x8C) = v1;
+			paramF(0x90) = v2;
+		};
+
+		//  Mode 0: decay the offset params+0x88 against the
+		//  converted params+0xF0 direction (parent-space), clamp
+		//  z/y, zero x, then blend toward params+0x40; the
+		//  params+0xD8 vec3 then takes params+0xA4.
+		if ((int)paramW(0xEC) == 0)
+		{
+			const float f0v[3] = {paramF(0xF0), paramF(0xF4), paramF(0xF8)};
+			Vector4f zeroVec;
+			if (tBuiltin)
+				tBuiltin->GetZeroVector(zeroVec);
+			else
+				zeroVec = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
+			const float* zf = (const float*)&zeroVec;
+			if (f0v[0] != zf[0] || f0v[1] != zf[1] || f0v[2] != zf[2])
+			{
+				Node* parent = node->m_Parent;
+				int convBuf[6] = {0, 0, 0, f2w(f0v[0]), f2w(f0v[1]), f2w(f0v[2])};
+				if (parent)
+					parent->ConvertDirectionFromWorldSpace(convBuf);
+				float dir[3] = {w2f(convBuf[0]), w2f(convBuf[1]), w2f(convBuf[2])};
+				if (thread->HasCallStackRef())
+					return;
+
+				const float len2 = dir[0] * dir[0] + dir[2] * dir[2] + dir[1] * dir[1];
+				if (len2 != 0.0f)
+				{
+					const float inv = 1.0f / sqrtf(dir[1] * dir[1] + dir[2] * dir[2] +
+					                               dir[0] * dir[0]);
+					dir[0] = dir[0] * inv;
+					dir[1] = dir[1] * inv;
+					dir[2] = inv * dir[2];
+				}
+
+				const float old88 = paramF(0x88), old8C = paramF(0x8C), old90 = paramF(0x90);
+				const float coef = paramF(0x14C);
+				node->_86B4B0(10);
+				paramF(0x88) = (0.0f - dir[0] * coef * Scene::RealTimePassed) + old88;
+				paramF(0x8C) = (0.0f - coef * dir[1] * Scene::RealTimePassed) + old8C;
+				paramF(0x90) = (0.0f - coef * dir[2] * Scene::RealTimePassed) + old90;
+
+				float bound = paramF(0x154) * paramF(0x148);
+				float cz = paramF(0x90);
+				if (0.0f - bound <= cz)
+				{
+					if (cz <= bound)
+						bound = cz;
+				}
+				else
+				{
+					bound = 0.0f - bound;
+				}
+				paramF(0x90) = bound;
+
+				journalVec88();
+				paramF(0x88) = 0.0f;
+				journalVec88();
+
+				float cy = paramF(0x8C);
+				float boundY = -0.2f;
+				if ((cy < -0.2f) || (boundY = 0.2f, 0.2f < cy))
+					cy = boundY;
+				paramF(0x8C) = cy;
+
+				journalVec88();
+			}
+
+			if (paramF(0x88) != paramF(0x40) || paramF(0x8C) != paramF(0x44) ||
+			    paramF(0x90) != paramF(0x48))
+			{
+				const float f = Clamp01(paramF(0x150) * Scene::RealTimePassed);
+				const float old88 = paramF(0x88), old8C = paramF(0x8C), old90 = paramF(0x90);
+				node->_86B4B0(10);
+				paramF(0x88) = paramF(0x40) * f + old88 * (1.0f - f);
+				paramF(0x8C) = f * paramF(0x44) + (1.0f - f) * old8C;
+				paramF(0x90) = f * paramF(0x48) + (1.0f - f) * old90;
+			}
+
+			node->_86B4B0(0x16);
+			paramF(0xD8) = paramF(0xA4);
+			paramF(0xDC) = paramF(0xA8);
+			paramF(0xE0) = paramF(0xAC);
+		}
+
+		//  Mode 1: poll the vehicle node's input properties
+		//  (0x9F/0xA1/0xA3/0xA5/0xA7 via property 0xF5 of the
+		//  params+0xE4 node) into a target vec seeded from
+		//  params+0x40, drive params+0x88 by the normalized delta,
+		//  clamp x/z around params+0x40, blend x/z toward
+		//  params+0x4C/+0x54 when the delta axis is zero, and store
+		//  the negated world-space in-vector into params+0xD8.
+		if ((int)paramW(0xEC) == 1)
+		{
+			Node* ownerNode = ParamNode(node, 0xE4);
+			float target[3] = {paramF(0x40), paramF(0x44), paramF(0x48)};
+
+			uint32_t pollVal = 0;
+			Node* vehicle = PollPropNode_86A6A0(ownerNode, 0xF5);
+			PollWord_869E80(vehicle, 0x9F, pollVal);
+			if (pollVal != 0)
+				target[2] = -1.0f;
+
+			vehicle = PollPropNode_86A6A0(ownerNode, 0xF5);
+			PollWord_869E80(vehicle, 0xA1, pollVal);
+			if (pollVal != 0)
+				target[2] = target[2] + 1.0f;
+
+			vehicle = PollPropNode_86A6A0(ownerNode, 0xF5);
+			PollWord_869E80(vehicle, 0xA3, pollVal);
+			if (pollVal != 0)
+			{
+				vehicle = PollPropNode_86A6A0(ownerNode, 0xF5);
+				float vel[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+				Helper_4C8AC0(vehicle, vel);
+				Vector4f zeroVec;
+				if (tBuiltin)
+					tBuiltin->GetZeroVector(zeroVec);
+				else
+					zeroVec = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
+				const float* zf = (const float*)&zeroVec;
+				if (vel[0] != zf[0] || vel[1] != zf[1] || vel[2] != zf[2])
+					target[0] = target[0] - 1.0f;
+			}
+
+			vehicle = PollPropNode_86A6A0(ownerNode, 0xF5);
+			PollWord_869E80(vehicle, 0xA5, pollVal);
+			if (pollVal != 0)
+			{
+				vehicle = PollPropNode_86A6A0(ownerNode, 0xF5);
+				float vel[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+				Helper_4C8AC0(vehicle, vel);
+				Vector4f zeroVec;
+				if (tBuiltin)
+					tBuiltin->GetZeroVector(zeroVec);
+				else
+					zeroVec = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
+				const float* zf = (const float*)&zeroVec;
+				if (vel[0] != zf[0] || vel[1] != zf[1] || vel[2] != zf[2])
+					target[0] = target[0] + 1.0f;
+			}
+
+			vehicle = PollPropNode_86A6A0(ownerNode, 0xF5);
+			PollWord_869E80(vehicle, 0xA7, pollVal);
+			if (pollVal != 0)
+				target[2] = target[2] + 1.0f;
+
+			const float base40[3] = {paramF(0x40), paramF(0x44), paramF(0x48)};
+			const float delta[3] = {target[0] - base40[0], target[1] - base40[1],
+			                        target[2] - base40[2]};
+
+			if (target[0] != base40[0] || target[1] != base40[1] ||
+			    target[2] != base40[2])
+			{
+				float dir[3];
+				const float dot = delta[0] * delta[0] + delta[2] * delta[2] +
+				                  delta[1] * delta[1];
+				if (dot == 0.0f)
+				{
+					dir[0] = delta[0];
+					dir[1] = delta[1];
+					dir[2] = delta[2];
+				}
+				else
+				{
+					const float inv = 1.0f / sqrtf(delta[1] * delta[1] +
+					                               delta[2] * delta[2] +
+					                               delta[0] * delta[0]);
+					dir[0] = delta[0] * inv;
+					dir[1] = delta[1] * inv;
+					dir[2] = inv * delta[2];
+				}
+
+				const float old88 = paramF(0x88), old8C = paramF(0x8C), old90 = paramF(0x90);
+				const float coef = paramF(0x14C);
+				node->_86B4B0(10);
+				paramF(0x88) = dir[0] * coef * Scene::RealTimePassed + old88;
+				paramF(0x8C) = coef * dir[1] * Scene::RealTimePassed + old8C;
+				paramF(0x90) = coef * dir[2] * Scene::RealTimePassed + old90;
+
+				const float boundZ = paramF(0x154) * paramF(0x148);
+				const float loZ = paramF(0x48) - boundZ;
+				float hiZ = paramF(0x48) + boundZ;
+				float cz = paramF(0x90);
+				if (loZ <= cz)
+				{
+					if (cz <= hiZ)
+						hiZ = cz;
+				}
+				else
+				{
+					hiZ = loZ;
+				}
+				paramF(0x90) = hiZ;
+
+				journalVec88();
+
+				const float loX = paramF(0x40) - paramF(0x148);
+				float hiX = paramF(0x40) + paramF(0x148);
+				float cx = paramF(0x88);
+				float clampedX = loX;
+				if ((clampedX <= cx) && (clampedX = hiX, cx <= hiX))
+					clampedX = cx;
+				paramF(0x88) = clampedX;
+
+				journalVec88();
+				journalVec88();
+			}
+
+			if (delta[0] == 0.0f && 0.2f < fabsf(paramF(0x88) - paramF(0x4C)))
+			{
+				const float f = Clamp01(paramF(0x150) * Scene::RealTimePassed);
+				const float oldX = paramF(0x88);
+				paramF(0x88) = (1.0f - f) * oldX + paramF(0x4C) * f;
+				journalVec88();
+			}
+
+			if (delta[1] == 0.0f && 0.02f < fabsf(paramF(0x90) - paramF(0x54)))
+			{
+				const float f = Clamp01(paramF(0x150) * Scene::RealTimePassed);
+				const float oldZ = paramF(0x90);
+				paramF(0x90) = (1.0f - f) * oldZ + paramF(0x54) * f;
+				journalVec88();
+			}
+
+			{
+				Vector4f inVec;
+				if (tBuiltin)
+					tBuiltin->GetInVector(inVec);
+				else
+					inVec = Vector4f(0.0f, 0.0f, 1.0f, 0.0f);
+				const float* inf = (const float*)&inVec;
+				int convBuf[6] = {0, 0, 0, f2w(inf[0]), f2w(inf[1]), f2w(inf[2])};
+				if (Node* parent = node->m_Parent)
+					parent->ConvertDirectionToWorldSpace(convBuf);
+				float neg[3] = {0.0f - w2f(convBuf[0]), 0.0f - w2f(convBuf[1]),
+				                0.0f - w2f(convBuf[2])};
+				node->_86B4B0(0x16);
+				Helper_484ED0(&paramF(0xD8), neg);
+			}
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		//  Final placement: this node at a0*(params+0x58 vec +
+		//  params+0x88 vec), the CameraPos node (params+0xFC) at
+		//  params+0x94 vec, then world orient/pos snapshots.
+		{
+			const float a0f = paramF(0xA0);
+			Vector4f pos(paramF(0x58) * a0f + paramF(0x88) * a0f,
+			             a0f * paramF(0x5C) + a0f * paramF(0x8C),
+			             a0f * paramF(0x60) + a0f * paramF(0x90), 0.0f);
+			node->SetPos(pos);
+
+			Node* cameraNode = ParamNode(node, 0xFC);
+			Vector4f camPos(paramF(0x94), paramF(0x98), paramF(0x9C), 0.0f);
+			if (cameraNode)
+				cameraNode->SetPos(camPos);
+
+			int worldQuat[4] = {0, 0, 0, 0};
+			node->GetWorldOrient(worldQuat);
+			node->_86B4B0(0x1F);
+			paramW(0x10C) = (uint32_t)worldQuat[0];
+			paramW(0x110) = (uint32_t)worldQuat[1];
+			paramW(0x114) = (uint32_t)worldQuat[2];
+			paramW(0x118) = (uint32_t)worldQuat[3];
+
+			if (!thread->HasCallStackRef())
+			{
+				Vector4f worldPos;
+				node->GetWorldPos(worldPos);
+				node->_86B4B0(0x21);
+				const float* wf = (const float*)&worldPos;
+				paramF(0x12C) = wf[0];
+				paramF(0x130) = wf[1];
+				paramF(0x134) = wf[2];
+			}
+		}
 	}
 
 	//  Park thread handler @0x4CD2E0 (field_60; thread handler for method
@@ -729,6 +1605,19 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
+	//  Purpose: paired state for method 0x395 (@0x4CDFD0, objdump) --
+	//  when the enable word params+0x158 is nonzero, run the
+	//  per-frame camera update Helper_4C9DE0(thread, 0); always
+	//  ends with tail DecreaseStateMessageCount.
+	static void State_4CDFD0(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (node && node->m_Parameters &&
+		    node->m_Parameters[0x158 / sizeof(uint32_t)] != 0)
+			Helper_4C9DE0(thread, 0);
+		thread->DecreaseStateMessageCount();
+	}
+
 	//  Purpose: paired state for method 0x13A (@0x4CE320, objdump) --
 	//  camera_system initialization: resolves the CameraPos /
 	//  AdjustedPivot / CollisionAdjustedPivot / VertigoPivot child
@@ -966,11 +1855,8 @@ public:
 		//  0x61F (@4CD360/@4CE040), 0x626 (@4CD360/@4CE2F0),
 		//  0x627 (@4CD360/@4CDA20), 0x643 (@4CD360/@4CDD50),
 		//  0x68A (@4CD360/@4CDF10).
-		//  Registered here (20): 0x13A, 0x164, 0x1BA, 0x1BB, 0x1BC, 0x1BD, 0x1BE, 0x1BF,
-		//  0x1C0, 0x1C1, 0x1CB, 0x39A, 0x5B4, 0x5B8, 0x617, 0x61F, 0x626, 0x627, 0x643, 0x68A.
-		//  Deferred with exact blockers:
-		//  - 0x395 state @4CDFD0: calls helper @4C9DE0 (~25k-char REA
-		//    camera-math body) - needs disasm port.
+		//  Registered here (21 of 21): 0x13A, 0x164, 0x1BA, 0x1BB, 0x1BC, 0x1BD, 0x1BE, 0x1BF,
+		//  0x1C0, 0x1C1, 0x1CB, 0x395, 0x39A, 0x5B4, 0x5B8, 0x617, 0x61F, 0x626, 0x627, 0x643, 0x68A.
 		inst->AddMethod(0x13a, &Handler_4CD2E0, &State_4CE320);
 		inst->AddMethod(0x164, &Handler_4CD360, &State_4CDFB0);
 		inst->AddMethod(0x1ba, &Handler_4CD360, &State_4CDBE0);
@@ -982,6 +1868,7 @@ public:
 		inst->AddMethod(0x1c0, &Handler_4CD360, &State_4CDEA0);
 		inst->AddMethod(0x1c1, &Handler_4CD360, &State_4CDDB0);
 		inst->AddMethod(0x1cb, &Handler_4CD360, &State_4CE080);
+		inst->AddMethod(0x395, &Handler_4CD360, &State_4CDFD0);
 		inst->AddMethod(0x39a, &Handler_4CD360, &State_4CE000);
 		inst->AddMethod(0x5b4, &Handler_4CD360, &State_4CDF40);
 		inst->AddMethod(0x5b8, &Handler_4CD360, &State_4CD970);
