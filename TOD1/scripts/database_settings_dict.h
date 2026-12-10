@@ -49,7 +49,7 @@ public:
 	{
 		Node* node = ScriptThread::CurrentScriptNode;
 		int args[2] = {0, (int)"session_no_autosave"};
-		tBuiltin->GetSessionVariableTruth((char*)args);
+		tBuiltin->GetSessionVariableTruth(args);
 		if (args[0] == 1)
 		{
 			node->_86B4B0(4);

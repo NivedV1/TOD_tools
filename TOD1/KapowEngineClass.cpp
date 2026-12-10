@@ -164,6 +164,14 @@ void KapowEngineClass::Init(LPSTR, int, const char* configFileName, signed int i
     else
         m_ConfigurationVariables = new ConfigVariables(0);
 
+    //  Session variables: native allocates the (initially empty)
+    //  store at engine init (g_KapowEngine+0x28, read by the
+    //  @485350 session truth builtin); the port left it null, so
+    //  the first session poll crashed. Empty ConfigVariables(0)
+    //  matches the configuration-variables fallback above.
+    if (!m_SessionVariables)
+        m_SessionVariables = new ConfigVariables(0);
+
     ConfigVariables* profileVariables = nullptr;
     if (FileBuffer::FindFileEverywhere(CONFIG_PROFILEFILE, 0))
         profileVariables = new ConfigVariables(CONFIG_PROFILEFILE, 0);

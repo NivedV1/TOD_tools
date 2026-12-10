@@ -3,10 +3,12 @@ class bird_aictrl : public Scriptbaked
 public:
 	//  Purpose: direct script send (@0x869E60 thunk shape used by
 	//  bird_root SendScript): forwards to the target node's script
-	//  _48A7E0(node, scriptId, args); null guards are port-side.
+	//  _48A7E0(node, scriptId, args); null/invalid-target guards are
+	//  port-side (target slots on template nodes can still hold
+	//  serialized ids; see Node::TriggerGlobalScript guard).
 	static void SendScript(Node* node, int scriptId, void* args)
 	{
-		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 && node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
 	}
 
@@ -23,7 +25,7 @@ public:
 	//  port-side; the native inline dereferences the script chain.
 	static void AddProp(Node* node, uint32_t propertyIndex, int* value)
 	{
-		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 && node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->AddScriptProperty(propertyIndex, (const uint32_t*)value);
 	}
 
@@ -33,7 +35,7 @@ public:
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
-		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 && node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
 	}
 
