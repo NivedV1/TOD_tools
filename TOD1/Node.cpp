@@ -1907,7 +1907,7 @@ void Node::_88D230(const int a1)
     if (m_QuadTree)
         m_QuadTree->_8A3320();
 
-    for (Node* child = m_FirstChild; child; child = m_NextSibling)
+    for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
     {
         if (a1)
         {
