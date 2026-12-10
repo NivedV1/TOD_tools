@@ -1546,7 +1546,10 @@ void Node::GetWorldOrient(int* args) const
     GetWorldMatrix(mat);
     DirectX::XMVECTOR quat = DirectX::XMQuaternionRotationMatrix(mat);
 
-    *(DirectX::XMVECTOR*)args = quat;
+    //  Unaligned-safe store: callers pass plain int[4] buffers
+    //  (e.g. camera_system State_4CE320), and a straight XMVECTOR
+    //  assignment compiles to movaps, faulting on 4-byte alignment.
+    DirectX::XMStoreFloat4((DirectX::XMFLOAT4*)args, quat);
 }
 
 void Node::ConvertDirectionFromWorldSpace(int* args) const
