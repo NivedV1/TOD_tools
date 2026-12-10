@@ -3,6 +3,7 @@
 #include "Progress.h"
 #include "StringType.h"
 #include <cassert>
+#include <cstdlib>
 #include <utility>
 #include <vector>
 
@@ -213,12 +214,42 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
 
     char nodePropertyData[128] = {};
     uint32_t* nextFragmentNodePtr = nullptr;
+    //  TOD_FRAGMENT_TRACE walk-stall detector: FindNextNode can return
+    //  the same record again when a record consumes 0 bytes, spinning
+    //  the walk forever (observed: overdose load stalls inside the HUD
+    //  fragment apply, CPU spinning, no further log output). Under the
+    //  trace env, log the repeated record and break instead of hanging.
+    static const bool fragmentTraceWalk = std::getenv("TOD_FRAGMENT_TRACE") != nullptr;
+    uint32_t* prevFragmentNode = nullptr;
+    long long stallIterations = 0;
     for (auto fragmentNode = fragmentData->FindNextNode(firstFragmentNode); fragmentNode; fragmentNode = fragmentData->FindNextNode(nextFragmentNodePtr))
     {
+        const uint32_t* incomingNext = nextFragmentNodePtr;
         nextFragmentNodePtr = fragmentNode + 2;
         const auto nodeId = fragmentNode[0];
         const auto propertyIndex = fragmentNode[1] & 0xFFFFFF;
         const auto nodeType = (fragmentNode[1] >> 24) - 254;
+
+        if (fragmentTraceWalk)
+        {
+            if (fragmentNode == prevFragmentNode)
+            {
+                LogDump::LogA("[fragtrace] WALK STALL repeat nodeId=%08x type=%d prop=%u prevConsumed=%td\n",
+                              nodeId, nodeType, propertyIndex,
+                              incomingNext - (prevFragmentNode + 2));
+                break;
+            }
+            if (++stallIterations > 5000000)
+            {
+                LogDump::LogA("[fragtrace] WALK STALL iteration-cap nodeId=%08x type=%d prop=%u\n",
+                              nodeId, nodeType, propertyIndex);
+                break;
+            }
+        }
+        prevFragmentNode = fragmentNode;
+
+        if (fragmentTraceWalk)
+            LogDump::LogA("[fragtrace] rec nodeId=%08x type=%d prop=%u\n", nodeId, nodeType, propertyIndex);
 
         if (nodeType)
         {
@@ -226,7 +257,13 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
             {
                 nextFragmentNodePtr += tSTRING->CopyAndAllocate((char*)nextFragmentNodePtr, nodePropertyData);
                 const char* scriptName = *reinterpret_cast<const char* const*>(nodePropertyData);
+                if (fragmentTraceWalk)
+                    LogDump::LogA("[fragtrace] create nodeId=%08x script='%s'\n", nodeId, scriptName ? scriptName : "(null)");
                 auto script = (EntityType*)DataType::LoadScript(scriptName);
+                if (fragmentTraceWalk)
+                    LogDump::LogA("[fragtrace] create nodeId=%08x loaded=%p\n", nodeId, (void*)script);
+                if (static const bool fragmentTrace = std::getenv("TOD_FRAGMENT_TRACE") != nullptr; fragmentTrace && !script)
+                    LogDump::LogA("[fragtrace] create FAILED script='%s' nodeId=%08x (LoadScript null)\n", scriptName, nodeId);
                 tSTRING->Delete(nodePropertyData);
 
                 if (!recordUnused)
@@ -252,6 +289,9 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
                     break;
                 }
                 auto* gp = GlobalProperty::GetById(propertyIndex);
+                if (static const bool fragmentTrace = std::getenv("TOD_FRAGMENT_TRACE") != nullptr; fragmentTrace && gp->m_PropertyName && strcmp(gp->m_PropertyName, "fragment") == 0)
+                    LogDump::LogA("[fragtrace] fragment prop nodeId=%08x existing=%p blockId=%u\n",
+                                  nodeId, (void*)existingNode, (unsigned)(*(Entity::EntityId*)&nodeId).BlockId);
                 auto nodeProperty = gp->m_PropertyType;
                 if (parentPropertyId >= 0 && (int32_t)propertyIndex == parentPropertyId)
                 {

@@ -291,7 +291,11 @@ void AssetManager::FillFastFindNodeVector(Node* baseNode, FastFindInfo* ffi)
     while (child)
     {
         String childName(child->GetName());
-        if (childName.Empty())
+        //  NOTE: String::Empty() in this tree is inverted (true means
+        //  non-empty; see StringsPool.h), so test the length directly:
+        //  untaken, every named node fell into the unnamed branch and
+        //  was never registered in the fast-find vector.
+        if (childName.m_Length == 0)
         {
             EntityType* scriptEntity = child->m_ScriptEntity;
 
@@ -307,7 +311,7 @@ void AssetManager::FillFastFindNodeVector(Node* baseNode, FastFindInfo* ffi)
             if (!scriptEntity || !((Model*)child)->m_ModelRes)
             {
                 if (child->m_FirstChild)
-                    FillFastFindNodeVector(baseNode, ffi);
+                    FillFastFindNodeVector(child, ffi);
 
                 child = child->m_NextSibling;
                 continue;
@@ -628,12 +632,7 @@ void AssetHeaderStruct_t::FingerprintDecoder::DecodeInternal(char* key)
 
 Asset* AssetManager::LoadNativeResource(const char* const respath)
 {
-    const size_t respathlen = strlen(respath);
-#ifdef INCLUDE_FIXES
-    if (!respath || !respath[0] || !respathlen)
-#else
-    if (!respathlen)
-#endif
+    if (!respath || !respath[0])
         return nullptr;
 
     AssetInstance* assinst = AssetInstance::GetAssetInstanceByName(respath);
@@ -649,6 +648,9 @@ Asset* AssetManager::LoadNativeResource(const char* const respath)
         texass->SetResourcePath(respath);
         return texass;
     }
+
+    if (!assinst)
+        return nullptr;
 
     String resdir;
     assinst->SetResourcePathAndGetResourcesDir(resdir, respath, Asset::PlatformId::PC);

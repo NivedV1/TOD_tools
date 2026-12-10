@@ -28,6 +28,15 @@ void Fragment::LoadResourceFile(const char* fname)
 
 void Fragment::ApplyFragment() const
 {
+    if (static const bool fragmentTrace = std::getenv("TOD_FRAGMENT_TRACE") != nullptr; fragmentTrace)
+    {
+        FragmentAsset* asset = m_FragmentRes.GetAsset<FragmentAsset>();
+        LogDump::LogA("[fragtrace] ApplyFragment name='%s' asset=%p timestamp=%u FragmentData=%p\n",
+                      m_Name ? m_Name : "(immediate)", (void*)asset,
+                      asset ? asset->m_ResourceTimestamp : 0u,
+                      asset ? (void*)asset->FragmentData : nullptr);
+    }
+
     if (m_FragmentRes && m_FragmentRes.GetAsset<FragmentAsset>()->m_ResourceTimestamp)
     {
         g_AssetManager->AddLoadedAssetName(m_FragmentRes.GetAsset<FragmentAsset>()->m_ResourcePath);

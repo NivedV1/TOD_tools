@@ -17,6 +17,18 @@
 
 namespace
 {
+    //  Port-side validity check for a ModelAsset side-table pivot
+    //  vector. Assets instantiated by record-cast over .main block
+    //  buffers have record words where the std::vector fields sit:
+    //  size() then yields a huge garbage count and indexing it crashes
+    //  (observed in Character::GetTextureSetSize during the
+    //  CharacterPlayerControlled fragment apply). Only
+    //  placeholder-constructed ModelAssets carry real vectors.
+    bool ModelPivotListValid(const std::vector<ModelAsset::Mesh>& pivots)
+    {
+        return pivots.size() <= 8192;
+    }
+
     //  Walks an entity-type chain looking for 'base' (same pattern as the one
     //  used in AnimLayer.cpp).
     EntityType* FindBaseType(EntityType* type, EntityType* base)
@@ -253,7 +265,13 @@ void Character::Instantiate()
 
     ModelAsset* const modelAsset = m_ModelRes ? (ModelAsset*)m_ModelRes.m_AssetPtr : nullptr;
 
-    if (modelAsset)
+    //  Port-side guard: record-cast assets have record words where the
+    //  side-table pivot vector fields sit (see ModelPivotListValid);
+    //  treat them like the no-model path until a record pivot parse
+    //  fills the side table.
+    const bool hasPivots = modelAsset && ModelPivotListValid(modelAsset->m_PivotsList);
+
+    if (hasPivots)
     {
         m_PhysAttachments.clear();
 
@@ -296,9 +314,9 @@ void Character::Instantiate()
 
     m_TextureSets = 0;
 
-    if (!modelAsset)
+    if (!hasPivots)
     {
-        //  No model: every attachment index becomes 'invalid'.
+        //  No model (or unparsed record-cast model): every attachment index becomes 'invalid'.
         *(unsigned int*)&m_Flags_1 |= 0x7F7F;
         *(unsigned int*)&m_Flags_2 |= 0x3FFF3FFF;
         field_6C |= 0x0FFFFFFF;
@@ -1003,11 +1021,11 @@ const float Character::GetPhysTrouserRRestlength() const
 void Character::SetPhysTrouserRRestlength(const float restlength)
 {
     m_PhysTrouserRRestLength = restlength;
-    if (m_PhysTrouserRRestLength)
+    if (m_PhysTrouserR)
     {
         auto& phyTrouserRRestLength = m_PhysTrouserR->m_RestLength;
         for (unsigned int i = 0; i < phyTrouserRRestLength.size(); ++i)
-            phyTrouserRRestLength[i].m_RestLengthSquared = restlength;
+            phyTrouserRRestLength[i].m_RestLengthSquared = restlength * restlength;
     }
 }
 
@@ -1236,7 +1254,7 @@ void Character::SetActiveTextureSet(const int texset)
     unsigned int texsetActual = (unsigned int)texset;
     const size_t texsetsTotal = GetTextureSetSize();
     if (texsetActual > texsetsTotal)
-        texsetActual = texsetsTotal - 1;
+        texsetActual = texsetsTotal ? texsetsTotal - 1 : 0; // avoid size_t underflow when there are no texture sets
 
     const int texsetsCurrent = m_TextureSets & 0xFFFFFF;
     if (texsetsCurrent != texsetActual)
@@ -1251,17 +1269,25 @@ const size_t Character::GetTextureSetSize() const
     if (!m_ModelRes)
         return 1;
 
-    auto& asModelPivotList = ((ModelAsset*)m_ModelRes.m_AssetPtr)->m_PivotsList;
-    if (!asModelPivotList.size())
+    //  Mirror Model::GetNumberOfTextureSets (@8844F0, observed on the
+    //  unpacked EXE): return the texture-set count of the first pivot
+    //  that has any skinned meshes, falling back to one. The previous
+    //  port incremented pivot/mesh indices in lockstep and indexed
+    //  pivots[size] / meshes[i] out of bounds, crashing in vector::size
+    //  on the first character with skinned pivots (native Character
+    //  @90B380 is a SecuROM slot thunk with no plaintext body).
+    const auto& asModelPivotList = ((ModelAsset*)m_ModelRes.m_AssetPtr)->m_PivotsList;
+    if (!ModelPivotListValid(asModelPivotList))
         return 1;
 
-    size_t size = 0;
-    size_t i = 0;
-    for (; asModelPivotList[i].m_SkinnedMeshesList.size(); ++i)
-        if (++size > asModelPivotList.size())
-            return 1;
+    for (size_t i = 0; i < asModelPivotList.size(); ++i)
+    {
+        const auto& meshes = asModelPivotList[i].m_SkinnedMeshesList;
+        if (meshes.size() && meshes[0])
+            return meshes[0]->m_TextureSets.size();
+    }
 
-    return asModelPivotList[size].m_SkinnedMeshesList[i]->m_TextureSets.size();
+    return 1;
 }
 
 void Character::InitPhysicsSystems()

@@ -114,7 +114,7 @@ void Model::Register()
     tModel->SetCreator((CREATOR)Create);
 
     tModel->RegisterProperty(tTRUTH, "msep1", (EntityGetterFunction)&GetMsep1, (EntitySetterFunction)&SetMsep1, "control=drawline|name=Assets");
-    tModel->RegisterProperty(tSTRING, "modelres", (EntityGetterFunction)&GetModelRes, (EntitySetterFunction)&SetModelAsset, "control=resource|type=*.model", 10);
+    tModel->RegisterProperty(tSTRING, "modelres", (EntityGetterFunction)&GetModelRes, (EntitySetterFunction)&SetModelRes, "control=resource|type=*.model", 10); // string setter is SetModelRes(const char*) @888E10 (cf. Character/Cloth); SetModelAsset(Model*) is the setmodelresfrommodel command path
     tModel->RegisterProperty(tTRUTH, "msep2", (EntityGetterFunction)&GetMsep2, (EntitySetterFunction)&SetMsep2, "control=drawline|name=Rendering settings");
     tModel->RegisterProperty(tNUMBER, "opacity", (EntityGetterFunction)&GetOpacity, (EntitySetterFunction)&SetOpacity, "control=slider|min=0|max=1", 12);
     tModel->RegisterProperty(tTRUTH, "addblend", (EntityGetterFunction)&GetAddBlend, (EntitySetterFunction)&SetAddBlend, "control=truth|name=");
@@ -314,13 +314,17 @@ const int Model::GetNumberOfTextureSets() const
         return 1;
 
     const ModelAsset* asset = (const ModelAsset*)m_ModelRes.m_AssetPtr;
-    if (!asset->m_PivotsList.size())
+    //  Port-side guard: record-cast assets have record words where the
+    //  side-table vector fields sit, yielding garbage counts (see
+    //  Character::GetTextureSetSize). Fall back to one for those.
+    const size_t pivotCount = asset->m_PivotsList.size();
+    if (!pivotCount || pivotCount > 8192)
         return 1;
 
     //  Native @8844F0 returns the texture-reference count of the first pivot
     //  that has any skinned meshes, falling back to one.
-    for (unsigned int i = 0; i < asset->m_PivotsList.size(); ++i)
-        if (asset->m_PivotsList[i].m_SkinnedMeshesList.size())
+    for (unsigned int i = 0; i < pivotCount; ++i)
+        if (asset->m_PivotsList[i].m_SkinnedMeshesList.size() && asset->m_PivotsList[i].m_SkinnedMeshesList[0])
             return asset->m_PivotsList[i].m_SkinnedMeshesList[0]->m_TextureReferences.size();
 
     return 1;

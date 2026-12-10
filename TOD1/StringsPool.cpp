@@ -148,7 +148,24 @@ bool String::Equal(const char* const _str) const
 
 bool String::EqualIgnoreCase(const char* str1, const char* str2, unsigned int len)
 {
-    return strncmp(str1, str2, len) == NULL;
+    //  Native @4177C0 is a case-insensitive compare; the previous port
+    //  used plain strncmp, so lookups whose case differed from the
+    //  authored node name missed (e.g. "CutsceneDefault" vs the
+    //  authored "CutSceneDefault" in init_cache's F1 lookups).
+    for (unsigned int i = 0; i < len; ++i)
+    {
+        const char c1 = str1[i];
+        const char c2 = str2[i];
+        const auto lowered = [](const char c) -> char {
+            return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+        };
+        if (lowered(c1) != lowered(c2))
+            return false;
+        if (c1 == '\0')
+            break;
+    }
+
+    return true;
 }
 
 void String::AllocateSpaceForString()
