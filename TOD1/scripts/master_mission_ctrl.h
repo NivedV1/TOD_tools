@@ -31,7 +31,9 @@
 // State_78CDA0 (0x13B entry gate) with Helper_78C720,
 // State_790120 (the -13 target, registration index 11),
 // State_7899C0 (0x360, pure Decrease tail), State_789B20 (0x223),
-// State_789B70 (0x1A0), State_78ED50 (0x363), State_788670
+// State_789B70 (0x1A0), State_790A20 (0x26A, the sole native
+// install edge for thread Proc_790180), State_78ED50 (0x363),
+// State_788670
 // (0x364), State_790730 (0x365), State_790770 (0x366),
 // State_7907D0 (0x367), State_78FFE0 (0x368a), State_78FE50
 // (0x368b), State_78E8B0 (0x369), State_78E900 (0x36A) -- the
@@ -576,11 +578,42 @@ public:
 	}
 
 	// Proc_790180 (methods 0x208d/0x365/0x366/0x367; AddLocal x2:
-	// tEntity, tTRUTH): SKIPPED (~0x5B0 bytes; gates x8, sends x2,
-	// TriggerGlobalScript / property x6, GetScene x2, helper
-	// 0x78C2F0 x1 -- the same large send-cascade helper the
-	// -13 thread Proc_78D0E0 uses (see State_790120 note), 0x48CDF0
-	// Store x3, IsDisabled (0x88C8D0) x1).
+	// tEntity, tTRUTH): SKIPPED, pop stub retained. Full census
+	// (objdump): 0x790180-0x790701 ret (plain-ret epilogue
+	// @0x7906FA), cmp state,0xA with dword jump table @0x790704
+	// states 0..10 -> 7901B3, 79029C, 7902D6, 790510, 79053A,
+	// 79062A, 79062A, 79066B, 79068D, 7906B3, 7906B3 (table runs
+	// to 0x790730, State_790730; any state >10 -> pop tail).
+	// Callees x36: _86B4B0 x10, gates 0x48E8F0 x8 (1,2,3,4,6,7,8,
+	// 0xA), sends 0x869E60 x2 (-4 @790287 with Cache314/0.3f args,
+	// -13 @790666), polls 0x869E80 x3 (0x1B/0x16/0x17), property
+	// get 0x86A6A0 x1 (0x28), setter 0x86A6C0 x1 (0x28=1.0f),
+	// set 0x869EA0 x1 (0x47=1), GetScene 0x88C570 x2, IsDisabled
+	// 0x88C8D0 x1 (Cache params[0x314]), AdjustStackSize(2) state
+	// 0, SetSleepTime 0x48F2E0 x1, PopFromCallstack 0x48E470 x1.
+	// Store sites 0x48CDF0 x3: (Proc_790180,-1,Proc_788520,node,
+	// Global[194]) @790483 (params[0x48]==1 and mission elem
+	// word2==2) and @7904FF (params[0x38]==-1), (Proc_790180,-1,
+	// Proc_78ED80,node,Global[194]) @7904E5 (poll 0x17==1 and
+	// params[0x48]==1). Terminal paths (no spin in native): gate
+	// result -1 -> pop tail @7906ED (StackSize-=2, pop), result 1
+	// -> plain ret @7906FA (Enqueue has pushed the next frame),
+	// other -> fallthrough; sleep tail @7906CD (state=9,
+	// SetSleepTime(-1.0f,false)); frame-wait tail @7905F4
+	// (state=5, [thread+0x30]=++[0xA3DCE0]/[0xA3DCE4] by flag
+	// bit 0x10000000). Every path pops, sleeps, frame-waits or
+	// returns on a newly pushed top -- no return on the same
+	// top/state unslept. BLOCKER: Helper_78C2F0 x1 @7902CE is
+	// unported anywhere in-repo (0x78C2F0-0x78C713 ret, pad to
+	// 0x78C720; callees send x4, _86B4B0 x9, poll x5, Trigger x3,
+	// VM thunk 0x501050 x2, Helper_788740 x1). 0x501050 is
+	// jmp *[0x12AF840]=0x13126A0 (SecuROM VM; behavior not
+	// statically recoverable -- Lever_Root carries only a no-op
+	// stub precedent pending runtime capture) and Helper_788740
+	// (0x788740-0x78902B ret) is likewise unported (it calls
+	// 0x501050 x8 itself). With the pop stub, a frame installed
+	// for Proc_790180 (e.g. by State_790A20 below) is popped on
+	// its first RunRestAndReset call before any 0x366 dispatch.
 	static void Proc_790180(ScriptThread* t)
 	{
 		Trace("[master_mission_ctrl] thread 0x790180 stub\n");
@@ -1078,15 +1111,32 @@ public:
 		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x790A20 (method id 0x26A, thread Proc_788520):
-	// SKIPPED. Census: 0x790A20-0x790A5E (tail jmp), int3 pad to
-	// 0x790A70 (this script's ctor). Body: _86B4B0(0x1) journal
-	// plus a 0x48CDF0 Store tail. Stub runs the Decrease tail.
-	static void State_790A20(ScriptThread* t, void*)
+	// Native 0x790A20 (method id 0x26A, thread Proc_788520),
+	// 0x790A20-0x790A5E (tail jmp), int3 pad to 0x790A70 (this
+	// script's ctor). Purpose: record the caller's arg word in
+	// params[0x48] and install thread Proc_790180 as the -1
+	// successor frame -- the sole native install edge for
+	// Proc_790180 (pattern-identical to State_788670's install
+	// form). Pushes re-verified @0x790A20-0x790A5E: esi =
+	// CurrentScriptNode ([0xA3B75C]), edi = its params
+	// ([esi+0x18]); push 0xF, ecx=esi, call _86B4B0 @790A2B;
+	// eax=args ([esp+0x10]), [edi+0x48]=*eax @790A38; then
+	// pushes GlobalScriptsArray[194] ([0xA3BAAC]), esi (node),
+	// $0x790180, $0x788520 with ecx=thread (reloaded to esi)
+	// -> StoreMethodInformation via 0x48CDF0 (Proc_788520, -1,
+	// Proc_790180, CurrentScriptNode, GlobalScriptsArray[194]);
+	// DecreaseStateMessageCount (0x48CD50) tail jmp @790A5E.
+	static void State_790A20(ScriptThread* t, void* args)
 	{
-		Trace("[master_mission_ctrl] state 0x790A20 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_mission_ctrl] state 0x790A20\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+			node->_86B4B0(0xf);
+		SetParamWord(node, 0x48, ArgWord(args));
+		t->StoreMethodInformation(&Proc_788520, -1, &Proc_790180,
+		                          node,
+		                          (Scriptbaked*)GlobalScriptsArray[194]);
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x78EAB0 (method id 0x285, thread Proc_7886A0):
