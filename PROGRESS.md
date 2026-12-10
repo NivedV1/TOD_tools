@@ -1,5 +1,14 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-10 (checklist regenerated against source)**: the summary
+> tables and the full checklist below were regenerated from the tree at
+> `1f779d1`: **332 TODO lines in 323 files**, **0 `TODO_IMPLEMENTATION` pragmas**.
+> All 268 former stub entries are resolved and gone; the remaining
+> entries were re-located or rewritten as the port progressed. The 2026-12-05
+> snapshot is preserved in git history. This list is regenerated on demand
+> (see [How to update](#how-to-update)), not ticked incrementally, so line
+> numbers drift with each edit.
+>
 > **Update 2026-12-10 (geometry fill; producer chain live)**:
 > `ModelAsset` skinned geometry now parsed from records (heap `::Mesh`
 > from serialized VB/IB bytes — BaseMesh pointers are null in all real
@@ -279,10 +288,11 @@
 > brightness/saturation/vignette post-process dispatch, script parent-type
 > corrections (67) + script re-registration on reload, IntroMain field_60 entry
 > handler (@723BB0) wired, Scene/Node/AuxQuadTree LOD/render-order ports with
-> remaining SecuROM-bucket blockers documented in place. The snapshot below is
-> kept unchanged as the 2026-12-05 baseline.
+> remaining SecuROM-bucket blockers documented in place. The snapshot below was
+> kept unchanged as the 2026-12-05 baseline until 2026-12-10, when it was
+> regenerated against the source tree.
 
-Snapshot: 2026-12-05 · clone at `/mnt/usb_hdd/TOD_tools` (upstream `Michael0ne/TOD_tools` @ `47d5832` + local Linux-port edits)
+Snapshot: 2026-12-10 · source tree at `1f779d1` (fork `NivedV1/TOD_tools`, branch `linux-port`)
 
 This file inventories every `TODO` marker in the C++ sources so the remaining decompilation/port work can be tracked. It is a snapshot: line numbers drift as files are edited, so re-run the count in [How to update](#how-to-update) before relying on a specific line.
 
@@ -290,1392 +300,446 @@ This file inventories every `TODO` marker in the C++ sources so the remaining de
 
 | Metric | Count |
 |---|---|
-| `TODO` occurrences (substring count, `.cpp` + `.h`) | 781 |
-| Lines containing `TODO` | 780 |
-| Files containing `TODO` | 502 |
-| `#pragma message(TODO_IMPLEMENTATION)` lines | 268 |
-| Standalone `// TODO` comment lines | 491 |
-| Trailing `// TODO` on a code line | 21 |
+| `TODO` occurrences (substring count, `.cpp` + `.h`) | 333 |
+| Lines containing `TODO` | 332 |
+| Files containing `TODO` | 323 |
+| `#pragma message(TODO_IMPLEMENTATION)` lines | 0 |
+| Standalone `// TODO` comment lines | 321 |
+| Trailing `// TODO` on a code line | 11 |
 
 ### By directory (occurrences)
 
 | Directory | Occurrences |
-|---|---|
-| `TOD1/` | 766 |
-| `restools/` | 15 |
+|---|---:|
+| `TOD1/` | 330 |
+| `restools/` | 2 |
+| `tests/` | 1 |
 
 ### By extension (occurrences)
 
 | Extension | Occurrences |
-|---|---|
-| `.h` | 441 |
-| `.cpp` | 340 |
+|---|---:|
+| `.cpp` | 21 |
+| `.h` | 312 |
 
 ### What the kinds mean
 
-- **`#pragma message(TODO_IMPLEMENTATION)`** — the function is a stub: the body was not recovered/implemented from the binary. The macro is defined in `TOD1/stdafx.h` and emits `file(line): TODO: implementation!` at compile time. These are the real work items: implementing the body requires reversing/validating against the reference binary.
-- **`// TODO` comments** — reversing notes left by the upstream decompilation: unknown types/names/purposes, guessed layouts, missing ctor addresses, bounds checks, "who deletes this?", possible bugs, and a handful of empty `TODO: ...` placeholders.
-- **Trailing comments** — same notes attached to a code line (e.g. `Asset::Instantiate(...)  // TODO: this needs more reversing`).
+- **`#pragma message(TODO_IMPLEMENTATION)`** — the function is a stub: the body was not recovered/implemented from the binary. The macro is defined in `TOD1/stdafx.h` and emits `file(line): TODO: implementation!` at compile time. These were the real work items: implementing the body required reversing/validating against the reference binary. None remain in this tree.
+- **`// TODO` comments** — reversing notes left by the upstream decompilation: unknown types/names/purposes, guessed layouts, missing ctor addresses, bounds checks, "who deletes this?", possible bugs, and a handful of empty `TODO: ...` placeholders. Many now carry a `(blocked)` note recording the specific native address/VM thunk that prevents porting.
+- **Trailing comments** — same notes attached to a code line (e.g. `field_80 = new int[5];  //  TODO: turn into struct constructor call once known.`).
+- **`tests/` occurrences** — the word `TODO` appears in descriptive comments in test sources, not actionable markers; these are included for count parity with [How to update](#how-to-update).
 
 ## Heaviest files
 
 | TODO lines | File |
 | ---: | --- |
-| 27 | `TOD1/Node.cpp` |
-| 17 | `TOD1/GfxInternal_Dx9.cpp` |
-| 14 | `TOD1/AuxQuadTree.cpp` |
-| 14 | `TOD1/ListType.cpp` |
-| 14 | `TOD1/Scene.cpp` |
-| 12 | `TOD1/AssetManager.cpp` |
-| 12 | `TOD1/DictType.cpp` |
-| 11 | `TOD1/KapowEngineClass.cpp` |
-| 11 | `TOD1/ParticleSystem.cpp` |
-| 9 | `TOD1/Light.cpp` |
-| 9 | `TOD1/Model.cpp` |
-| 8 | `TOD1/MockupBox.cpp` |
-| 8 | `TOD1/StreamedSoundBuffer.cpp` |
-| 8 | `TOD1/StreamedSoundBuffers.cpp` |
-| 7 | `TOD1/BinkWrapper.h` |
-| 7 | `TOD1/Navigator.cpp` |
-| 6 | `TOD1/Character.cpp` |
-| 6 | `TOD1/CollisionProbe.cpp` |
-| 6 | `TOD1/File.cpp` |
-| 6 | `TOD1/Font.cpp` |
+| 3 | `TOD1/Node.cpp` |
+| 3 | `TOD1/Scene.cpp` |
+| 3 | `TOD1/stdafx.h` |
+| 2 | `TOD1/BaseAsset.h` |
+| 2 | `TOD1/KapowEngineClass.h` |
+| 2 | `TOD1/SceneSaveLoad.h` |
 
-The remaining 482 files have 5 or fewer TODO lines each; see the full checklist below.
+The remaining 317 files have a single TODO line each; see the full checklist below.
 
 ## Stub functions (`TODO_IMPLEMENTATION`)
 
-270 pragma sites. Each entry is the pragma line followed by the next declaration line (usually the stubbed function signature).
-
-| Pragma site | Next line |
-|---|---|
-| `TOD1/AnimLayer.cpp:757` | `void AnimLayer::GetVelocity_Impl(Vector4f& velocity) const` |
-| `TOD1/AnimLayer.cpp:822` | `void AnimLayer::BlendTo_Impl(AnimSlot* animSlot, const uint32_t event)` |
-| `TOD1/AnimLayer.cpp:869` | `void AnimLayer::CalcAndSetGamePivot_Impl()` |
-| `TOD1/AnimationAsset.cpp:85` | `void AnimationAsset::GetPivotInformation_Impl(const uint32_t pivotIndex, const uint32_t startFrame, ` |
-| `TOD1/AssetManager.cpp:216` | `void AssetManager::GetResourcePath(String& outStr, const char* path) const` |
-| `TOD1/AssetManager.cpp:590` | `Asset* AssetManager::LoadNativeResource(const char* const respath)` |
-| `TOD1/AssetManager.cpp:630` | `void* AssetManager::LoadResourceBlock(FileBuffer* file, int* resbufferptr, unsigned int* resdatasize` |
-| `TOD1/AssetManager.cpp:893` | `void AssetManager::_878030()` |
-| `TOD1/AssetManager.cpp:951` | `bool AssetManager::LoadOriginalVersion(Asset * asset)` |
-| `TOD1/AssetManager.cpp:1064` | `void AssetManager::_8794B0(const char* const respath)` |
-| `TOD1/AssetManager.cpp:1516` | `void CompiledAssetInfo::_85E160(uint8_t** dataptr, uint8_t** a2, uint32_t flags, uint32_t a4)` |
-| `TOD1/AuxQuadTree.cpp:33` | `AuxQuadTree::~AuxQuadTree()` |
-| `TOD1/AuxQuadTree.cpp:81` | `void AuxQuadTree::_8A3810(void* ptr)` |
-| `TOD1/AuxQuadTree.cpp:155` | `void AuxQuadTree::SetLodLevel(const Vector4f& pos)` |
-| `TOD1/AuxQuadTree.cpp:179` | `void AuxQuadTree::SetIsUsed(const bool use)` |
-| `TOD1/AuxQuadTree.cpp:188` | `void AuxQuadTree::_8A3320()` |
-| `TOD1/AuxQuadTree.cpp:193` | `const int AuxQuadTree::GetContactMaterialID(const int a1) const` |
-| `TOD1/AuxQuadTree.cpp:199` | `const int AuxQuadTree::GetContactSurfacePropFields(const int a1) const` |
-| `TOD1/AuxQuadTree.cpp:205` | `const int AuxQuadTree::GetContactFlags(const int index) const` |
-| `TOD1/AuxQuadTree.cpp:211` | `Node* AuxQuadTree::GetRealNode(const int index) const` |
-| `TOD1/AuxQuadTree.cpp:223` | `Vector4f* AuxQuadTree::GetPeerContactPoint(const int index) const` |
-| `TOD1/AuxQuadTree.cpp:229` | `Vector4f* AuxQuadTree::GetContactPoint(const int index) const` |
-| `TOD1/AuxQuadTree.cpp:235` | `Vector4f* AuxQuadTree::GetContactNormal(Vector4f& outNormal, const int index) const` |
-| `TOD1/AuxQuadTree.cpp:241` | `int AuxQuadTree::Contacts() const` |
-| `TOD1/BaseAsset.cpp:163` | `void Asset::GetInfoFilePath(String& outstr, const char* inpath, bool a3, bool a4) const` |
-| `TOD1/BestFitAllocator.cpp:214` | `void BestFitAllocator::_478910(const uint32_t blockIndex)` |
-| `TOD1/BinkWrapper.h:249` | `static BINKPTR BinkOpen(HANDLE binkHandle, const int binkOpenFlags)` |
-| `TOD1/BinkWrapper.h:256` | `static int32_t BinkGetError()` |
-| `TOD1/BinkWrapper.h:263` | `static void BinkClose(BINKPTR binkInterfacePtr)` |
-| `TOD1/BinkWrapper.h:269` | `static void BinkDoFrame(BINKPTR binkInterfacePtr)` |
-| `TOD1/BinkWrapper.h:275` | `static void BinkCopyToBuffer(` |
-| `TOD1/BinkWrapper.h:288` | `static void BinkNextFrame(BINKPTR binkInterfacePtr)` |
-| `TOD1/BinkWrapper.h:294` | `static bool BinkWait(BINKPTR binkInterfacePtr)` |
-| `TOD1/BuiltinType.cpp:268` | `void BuiltinType::QuadTreeQuery(int* arg)` |
-| `TOD1/BuiltinType.cpp:273` | `void BuiltinType::AuxQuadTreeQuery(int* arg)` |
-| `TOD1/BuiltinType.cpp:584` | `void BuiltinType::DumptableCreateFromFile(int* arg)` |
-| `TOD1/BuiltinType.cpp:784` | `int BuiltinType::GetSoundRenderer() const` |
-| `TOD1/Bullet.cpp:10` | `Bullet::~Bullet()` |
-| `TOD1/Bullet.cpp:22` | `Bullet::Bullet()` |
-| `TOD1/Bullet.cpp:106` | `void Bullet::Shoot_Impl(const Vector4f& inVec1, const Vector4f& inVec2, EntityType* ignoredNode1, bo` |
-| `TOD1/Camera.cpp:159` | `void Camera::Project_Impl(Vector2f& projectedPos, const Vector4f& inpos) const` |
-| `TOD1/Camera.cpp:251` | `void CameraMatrix::SetupMatrix(const Vector4f& pos, const Orientation& orient, const float fov, cons` |
-| `TOD1/Character.cpp:15` | `Character::Character() : Node(NODE_MASK_POSITION \| NODE_MASK_QUADTREE)` |
-| `TOD1/Character.cpp:21` | `Character::~Character()` |
-| `TOD1/Character.cpp:27` | `void Character::Instantiate()` |
-| `TOD1/Character.cpp:38` | `void Character::Animate()` |
-| `TOD1/Character.cpp:662` | `void Character::SetModelResFromModel_Impl(Node* model)` |
-| `TOD1/Character.cpp:667` | `void Character::ForceAnimationUpdate_Impl(const int)` |
-| `TOD1/CharacterPlaceholder.h:187` | `inline CharacterPlaceHolder() : Node(NODE_MASK_POSITION \| NODE_MASK_QUADTREE)` |
-| `TOD1/Cloth.cpp:76` | `void Cloth::Render()` |
-| `TOD1/Cloth.cpp:102` | `void Cloth::ApplyImpulse_Impl(const Vector4f& v1, const Vector4f& v2, const float force)` |
-| `TOD1/Cloth.cpp:179` | `void Cloth::SetModelRes(const char* modelres)` |
-| `TOD1/CollisionBox.h:10` | `inline CollBoxList()` |
-| `TOD1/CollisionProbe.cpp:128` | `const int CollisionProbe::GetCollisionFlags() const` |
-| `TOD1/CollisionProbe.cpp:170` | `void CollisionProbe::Update_Impl(const bool updateForLine, const Vector4f& vec1, const Vector4f& vec` |
-| `TOD1/CollisionProbe.cpp:226` | `bool CollisionProbe::IsLineColliding_Impl(const int, const Vector4f& vec1, const Vector4f& vec2)` |
-| `TOD1/CollisionProbe.cpp:241` | `bool CollisionProbe::GetClosestNode_Impl(const int, const Vector4f& vec1, const Vector4f& vec2)` |
-| `TOD1/CollisionProbe.cpp:355` | `void CollisionProbe::Reset_Impl()` |
-| `TOD1/DecalManager.cpp:114` | `void DecalManager::SetDecal(int* args)` |
-| `TOD1/DecalManager.cpp:119` | `void DecalManager::SetDecal_A(int* args)` |
-| `TOD1/Defragmentator.cpp:182` | `void Defragmentator::DefragmentMemory()` |
-| `TOD1/DictType.cpp:19` | `int DictType::GetSize(int*, int*)` |
-| `TOD1/DictType.cpp:25` | `void* DictType::ReturnNew(void*) const` |
-| `TOD1/DictType.cpp:31` | `void DictType::Delete(char*)` |
-| `TOD1/DictType.cpp:36` | `void DictType::Clone(int*, int*)` |
-| `TOD1/DictType.cpp:41` | `String& DictType::PrintFormattedValue(String& outstr, void*, int) const` |
-| `TOD1/DictType.cpp:47` | `int DictType::MakeFromString(char*, void*) const` |
-| `TOD1/DictType.cpp:53` | `int DictType::CopyNoAllocate(char*, char*)` |
-| `TOD1/DictType.cpp:59` | `int DictType::CopyAndAllocate(char*, char*)` |
-| `TOD1/DictType.cpp:65` | `bool DictType::NotEqualTo(void*, void*) const` |
-| `TOD1/DictType.cpp:71` | `void DictType::ParseOperationString(const char* const operation, int* outopid, DataType** outopresty` |
-| `TOD1/DictType.cpp:76` | `void DictType::PerformOperation(int operationId, void* params) const` |
-| `TOD1/DictType.cpp:81` | `char DictType::IsReferenced(int, int)` |
-| `TOD1/DieselPowerSound.cpp:27` | `DieselPower::DieselPower()` |
-| `TOD1/DumpTable.cpp:120` | `void DumpTableDescription::DumpContents(String& outstr, const int a2, const int a3, const int a4, co` |
-| `TOD1/DynamicSurroundGeometry.cpp:10` | `DynamicSurroundGeometry::DynamicSurroundGeometry() : Node(NODE_MASK_QUADTREE)` |
-| `TOD1/DynamicSurroundGeometry.cpp:16` | `DynamicSurroundGeometry::~DynamicSurroundGeometry()` |
-| `TOD1/DynamicSurroundGeometry.cpp:262` | `void DynamicSurroundGeometry::_8FA270(int32_t* _this)` |
-| `TOD1/EditorCamera.cpp:62` | `void EditorCamera::Update()` |
-| `TOD1/File.cpp:307` | `int FileBuffer::_scanf(FileBuffer* _f, const char* _format, ...)` |
-| `TOD1/File.cpp:331` | `int FileBuffer::_scanf_impl(char* format, int* outArgs)` |
-| `TOD1/File.cpp:1512` | `void FileBuffer::DeleteAllFilesInFolder(const char* const foldername)` |
-| `TOD1/File.cpp:1798` | `int IFile::_scanf_impl(char* format, int* outArgs)` |
-| `TOD1/Font.cpp:50` | `void Font::CreateBakedFont(const GlyphInfo& GlyphsInfo)` |
-| `TOD1/Font.cpp:114` | `void Font::GetTextDimensions(Vector4f& outDimensions, const char* const text, const float spriteSize` |
-| `TOD1/Font.cpp:119` | `void Font::GetTextDimensions_A(Vector4f& outDimensions, const uint16_t* text, const float scaleX) co` |
-| `TOD1/Font.cpp:134` | `void Font::DrawText(FrameBuffer* fb, const uint16_t* text, const Vector2f& a3, const Vector2f& pos, ` |
-| `TOD1/Font.cpp:139` | `void Font::MakeCharactersMap(GlyphInfo& GlyphsInfo)` |
-| `TOD1/FontAsset.cpp:62` | `void FontAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtrk)` |
-| `TOD1/FragmentAsset.cpp:89` | `void FragmentAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)` |
-| `TOD1/FragmentAsset.cpp:245` | `uint32_t* FragmentAsset::FragmentInfo::FindFirstNode()` |
-| `TOD1/FrameBuffer.cpp:56` | `void FrameBuffer::_436BF0()` |
-| `TOD1/GeometryEffect.cpp:65` | `void GeometryEffect::KillAllEffects_Impl(const Effect* effect)` |
-| `TOD1/GfxInternal.cpp:148` | `void GfxInternal::CallSceneCallback()` |
-| `TOD1/GfxInternal.cpp:254` | `void GfxInternal::ExecuteRenderBuffer(int a1, int a2, int a3)` |
-| `TOD1/GfxInternal.cpp:281` | `FrameBuffer* GfxInternal::_41F8F0(FrameBuffer* fb, unsigned int index)` |
-| `TOD1/GfxInternal_Dx9.cpp:868` | `void GfxInternal_Dx9::RenderTexturedQuad2D_4(const Texture& texure, const Vector2<float>&, const Vec` |
-| `TOD1/GfxInternal_Dx9.cpp:873` | `void GfxInternal_Dx9::RenderTexturedQuad_3(const Texture*, const Vector3<float>&, const Vector3<floa` |
-| `TOD1/GfxInternal_Dx9.cpp:959` | `void GfxInternal_Dx9::RenderMeshBuffer(const MeshBuffer_Dx9* meshbuffer)` |
-| `TOD1/GfxInternal_Dx9.cpp:966` | `void GfxInternal_Dx9::RenderMeshColorBuffer(const void* meshcolorbuffer)` |
-| `TOD1/GfxInternal_Dx9.cpp:1008` | `void GfxInternal_Dx9::RenderParticle(const Vector3f& pos)` |
-| `TOD1/GfxInternal_Dx9.cpp:1099` | `void GfxInternal_Dx9::DrawVignette(const Texture*, const Vector3<float>&, float, float, float)` |
-| `TOD1/GfxInternal_Dx9.cpp:1571` | `void GfxInternal_Dx9::RenderText(const Vector2<float>&, const Vector2<float>&, const Vector2<float>&` |
-| `TOD1/GfxInternal_Dx9.cpp:1576` | `void GfxInternal_Dx9::RenderText2(const Vector2<float>&, const Vector2<float>&, const Vector2<float>` |
-| `TOD1/GfxInternal_Dx9.cpp:1605` | `void GfxInternal_Dx9::SetBoneMatrix(const unsigned int index, const DirectX::XMMATRIX& mat)` |
-| `TOD1/GfxInternal_Dx9.cpp:1879` | `void GfxInternal_Dx9::DrawNoise(const Texture*, const float opacity, const unsigned int blend)` |
-| `TOD1/GfxInternal_Dx9.cpp:1957` | `void GfxInternal_Dx9::DrawLightBleeding(const float clr)` |
-| `TOD1/GfxInternal_Dx9.cpp:2102` | `void GfxInternal_Dx9::ToggleLight(Light_Properties* l, const bool enabled)` |
-| `TOD1/GfxInternal_Dx9.cpp:2146` | `void GfxInternal_Dx9::_44E680(const DirectX::XMMATRIX*, Vector2<float>*, unsigned int*)` |
-| `TOD1/GfxInternal_Dx9.cpp:2556` | `GfxInternal_Dx9::RenderProperties::RenderProperties(const RenderProperties& rhs)` |
-| `TOD1/IndexBuffer.cpp:131` | `void IndexBuffer::CreateFromAssetData(void* asset)` |
-| `TOD1/KapowEngineClass.cpp:142` | `void KapowEngineClass::Init(LPSTR, int, const char* configFileName, signed int iconResId)` |
-| `TOD1/KapowEngineClass.cpp:820` | `void KapowEngineClass::CreateProbes()` |
-| `TOD1/KapowEngineClass.cpp:975` | `void ConfigVariables::ParseVariablesFile(FileBuffer* file, bool configvariables)` |
-| `TOD1/LensFlare.cpp:148` | `void LensFlare::Render(FrameBuffer* fb, const Vector2f& leftTop, const Vector2f& bottomRight, const ` |
-| `TOD1/Light.cpp:109` | `void Light::LightsList::AddLightToList(Light* light)` |
-| `TOD1/Light.cpp:336` | `Light::LightsList::LightsList()` |
-| `TOD1/Light.cpp:347` | `void Light::LightsList::RemoveLight(Light* light)` |
-| `TOD1/Light.cpp:369` | `void Light::LightsList::SetRange(const Vector4f& lightPos, const float range) const` |
-| `TOD1/ListType.cpp:22` | `int ListType::GetSize(int*, int*)` |
-| `TOD1/ListType.cpp:28` | `void* ListType::ReturnNew(void*) const` |
-| `TOD1/ListType.cpp:34` | `void ListType::Delete(char*)` |
-| `TOD1/ListType.cpp:39` | `void ListType::Clone(int*, int*)` |
-| `TOD1/ListType.cpp:44` | `String& ListType::PrintFormattedValue(String& outstr, void*, int) const` |
-| `TOD1/ListType.cpp:50` | `int ListType::MakeFromString(char*, void*) const` |
-| `TOD1/ListType.cpp:56` | `int ListType::CopyNoAllocate(char*, char*)` |
-| `TOD1/ListType.cpp:62` | `int ListType::CopyAndAllocate(char*, char*)` |
-| `TOD1/ListType.cpp:68` | `int ListType::AsString(char*, String&, int)` |
-| `TOD1/ListType.cpp:74` | `int ListType::stub12(char*, char*, int*)` |
-| `TOD1/ListType.cpp:80` | `bool ListType::NotEqualTo(void*, void*) const` |
-| `TOD1/ListType.cpp:86` | `void ListType::ParseOperationString(const char* const operation, int* outopid, DataType** outopresty` |
-| `TOD1/ListType.cpp:91` | `void ListType::PerformOperation(int operationId, void* params) const` |
-| `TOD1/ListType.cpp:96` | `char ListType::IsReferenced(int, int)` |
-| `TOD1/LoadScreenInfo.cpp:61` | `void LoadScreenInfo::Show(Node* topNode)` |
-| `TOD1/MemoryCards.cpp:301` | `bool MemoryCards::UnPrepareCardForSavegames_Impl(unsigned int memcardind)` |
-| `TOD1/MeshBuffer.cpp:3` | `MeshBuffer::MeshBuffer(Mesh* mutablemesh, const int a2)` |
-| `TOD1/MeshBuffer.cpp:25` | `void MeshBuffer::FillFromMesh(const Mesh& mutablemesh, const int a2)` |
-| `TOD1/MeshBuffer_Dx9.cpp:23` | `void MeshBuffer_Dx9::SWSkin()` |
-| `TOD1/MeshColorAsset.cpp:5` | `MeshColorAsset::MeshColorAsset() : Asset(false)` |
-| `TOD1/MeshColorAsset.cpp:11` | `MeshColorAsset::~MeshColorAsset()` |
-| `TOD1/MockupBox.cpp:118` | `MockupBox::~MockupBox()` |
-| `TOD1/MockupBox.cpp:134` | `void MockupBox::Instantiate()` |
-| `TOD1/MockupBox.cpp:145` | `void MockupBox::Render()` |
-| `TOD1/MockupBox.cpp:159` | `char MockupBox::ProcessCollision(int, int)` |
-| `TOD1/MockupBox.cpp:165` | `float MockupBox::_8F8650(int, int)` |
-| `TOD1/MockupBox.cpp:178` | `void MockupBox::nullsub_3(int)` |
-| `TOD1/Model.cpp:13` | `Model::Model() : Node(NODE_MASK_POSITION \| NODE_MASK_QUADTREE \| NODE_MASK_FRAGMENT)` |
-| `TOD1/Model.cpp:19` | `Model::~Model()` |
-| `TOD1/Model.cpp:91` | `void Model::SetModelAsset(Model* model)` |
-| `TOD1/Model.cpp:252` | `const int Model::GetNumberOfTextureSets() const` |
-| `TOD1/Model.cpp:364` | `void Model::SetPivotHideList(int* list)` |
-| `TOD1/Model.cpp:371` | `const int* Model::GetPivotHideList()` |
-| `TOD1/Model.cpp:404` | `void Model::GetPivotRelativePos_Impl(Vector4f& outPos, const unsigned int pivotId) const` |
-| `TOD1/ModelAsset.cpp:70` | `void ModelAsset::GetPivotMatrix(DirectX::XMMATRIX& outMat, const int pivotIndex) const` |
-| `TOD1/ModelAsset.cpp:81` | `void ModelAsset::CalculateBounds()` |
-| `TOD1/ModelAsset.cpp:225` | `void ModelAsset::_856E60()` |
-| `TOD1/ModelAsset.cpp:230` | `ModelAsset::Mesh::Mesh()` |
-| `TOD1/ModelAsset.cpp:236` | `ModelAsset::Mesh::Mesh(const Mesh& rhs)` |
-| `TOD1/ModelAsset.cpp:242` | `ModelAsset::Mesh::~Mesh()` |
-| `TOD1/MotionLayer.cpp:97` | `void MotionLayer::UpdatePivotValues()` |
-| `TOD1/MotionLayer.cpp:102` | `void MotionLayer::UseAbsoluteEndValues_Impl()` |
-| `TOD1/MotionLayer.cpp:107` | `void MotionLayer::UseAbsoluteStartValues_Impl()` |
-| `TOD1/MoviePlayer.cpp:429` | `void MoviePlayer::FrameInfo::ProcessFrame(FrameBuffer* fb)` |
-| `TOD1/Navigator.cpp:110` | `void Navigator::GetNextTarget(Vector4f& position)` |
-| `TOD1/Navigator.cpp:119` | `const Vector4f& Navigator::CheckObstacle(const Vector4f& position)` |
-| `TOD1/Navigator.cpp:205` | `bool Navigator::ShouldTurn(const Vector4f& position) const` |
-| `TOD1/Navigator.cpp:612` | `void Navigator::SetWayPointPath_Impl(Node* waypoint, const bool looping, const bool a3, const int fi` |
-| `TOD1/Navigator.cpp:638` | `//  NOTE: this code pretty much doesn't work, since 'FindNearestSignPost' method has no code.` |
-| `TOD1/Node.cpp:50` | `void NodeMatrix::ApplyMatrixFromQuadTree()` |
-| `TOD1/Node.cpp:112` | `Node* Node::FindNode(const char* nodeName)` |
-| `TOD1/Node.cpp:147` | `Node* Node::FindNodeSlowRecursive(const char* const nodeName)` |
-| `TOD1/Node.cpp:601` | `void Node::SetAndUpdateChildrenAuxQuadTree(AuxQuadTree* qdtree)` |
-| `TOD1/Node.cpp:997` | `void Node::MoveLocal_Impl(const Vector4f& pos)` |
-| `TOD1/Node.cpp:1303` | `void Node::GetContactRegion(int* args) const` |
-| `TOD1/Node.cpp:1569` | `void Node::SetOrientation(const Orientation& orient)` |
-| `TOD1/Node.cpp:1660` | `void Node::ResolveObjectUsingProbe_Impl(const Node* node, int* a1, CollisionProbe* probe)` |
-| `TOD1/Node.cpp:1670` | `void Node::ResolveObject_Impl(const Node* node, const int a2)` |
-| `TOD1/Node.cpp:1718` | `void Node::_88D230(const int a1)` |
-| `TOD1/Node.cpp:1723` | `void Node::GetAllUniqueIds(std::vector<Utils::UniqueId>& outList) const` |
-| `TOD1/Node.cpp:1822` | `void Node::_88C300()` |
-| `TOD1/Node.cpp:1881` | `Node::Node(unsigned char allocationBitmask)` |
-| `TOD1/Node.cpp:2021` | `void Node::SetOrient(const Orientation& orient)` |
-| `TOD1/Node.cpp:2052` | `void Node::SetParent(const Node* parent)` |
-| `TOD1/Node.cpp:2116` | `void Node::SetPos(const Vector4f& newpos)` |
-| `TOD1/Node.cpp:2234` | `void Node::_88E6A0(Node* node)` |
-| `TOD1/Node.cpp:2286` | `void Node::TriggerGlobalScript(int scriptId, void* args)` |
-| `TOD1/Node.cpp:2306` | `void Node::_88C310(CameraMatrix* cammat)` |
-| `TOD1/Node.cpp:2550` | `Orientation* NodePosition::GetWorldRotation(Orientation* rot)` |
-| `TOD1/OverdoseVehicle.cpp:545` | `void OverdoseVehicle::UpdateSuspension(const float a1, const Vector4f& a2)` |
-| `TOD1/OverdoseVehicle.cpp:560` | `void OverdoseVehicle::CalculateUpVector(Vector4f& outVec)` |
-| `TOD1/OverdoseVehicle.cpp:565` | `void OverdoseVehicle::ConvertForth()` |
-| `TOD1/OverdoseVehicle.cpp:570` | `void OverdoseVehicle::CheckGroundContact()` |
-| `TOD1/OverdoseVehicle.cpp:575` | `void OverdoseVehicle::CheckWheel_Impl(const Vector4f& a1, const Vector4f& a2, const unsigned int whe` |
-| `TOD1/ParticleSystem.cpp:54` | `void ParticleSystem::SpawnWithEmitter()` |
-| `TOD1/ParticleSystem.cpp:208` | `const float ParticleSystem::GetParticleGravity() const` |
-| `TOD1/ParticleSystem.cpp:214` | `void ParticleSystem::SetParticleGravity(const float gravity)` |
-| `TOD1/ParticleSystem.cpp:247` | `void ParticleSystem::KillDefault(int* args)` |
-| `TOD1/ParticleSystem.cpp:257` | `void ParticleSystem::KillEmitters(const bool onlyUnloaded, const bool onlyEffects)` |
-| `TOD1/ParticleSystem.cpp:461` | `ParticleSystemInfo::ParticleSystemInfo()` |
-| `TOD1/PhysSystem.cpp:70` | `void PhysSystem::AccountWindAndGravity()` |
-| `TOD1/PhysSystem.cpp:75` | `void PhysSystem::AccountForDamping(const float timePassed)` |
-| `TOD1/PhysSystem.cpp:80` | `void PhysSystem::_930D30()` |
-| `TOD1/PhysSystem.cpp:85` | `void PhysSystem::_930FA0()` |
-| `TOD1/Placeholder.cpp:116` | `void PlaceHolder::SetCollisionPivotFromModelRes()` |
-| `TOD1/Progress.cpp:26` | `void Progress::UpdateProgress(float time, bool unk)` |
-| `TOD1/QuaternionType.cpp:99` | `void QuaternionType::CallSetterFunction(const void* data, Node* callerNode, EntitySetterFunction set` |
-| `TOD1/QuaternionType.cpp:294` | `void QuaternionType::PerformOperation(int operationId, void* params) const` |
-| `TOD1/RigidBody.cpp:12` | `RigidBody::RigidBody() : Node(NODE_MASK_EMPTY)` |
-| `TOD1/RigidBody.cpp:130` | `void RigidBody::SetAngularVelocity(const Vector4f& pseed)` |
-| `TOD1/RigidBody.cpp:158` | `void RigidBody::TestAndResolveCollision(int* args)` |
-| `TOD1/RigidBody.cpp:219` | `void RigidBody::SetEllipsoidInertialMatrix_Impl(const Vector4f& pos)` |
-| `TOD1/RigidBody.cpp:224` | `void RigidBody::SetBoxInertialMatrix_Impl(const Vector4f& pos)` |
-| `TOD1/Scene.cpp:245` | `void Scene::Update()` |
-| `TOD1/Scene.cpp:356` | `void Scene::ReleaseQuadTreeAndRenderlist()` |
-| `TOD1/Scene.cpp:471` | `void Scene::ProfileMemory(const int)` |
-| `TOD1/Scene.cpp:495` | `void Scene::_895F50()` |
-| `TOD1/Scene.cpp:601` | `void Scene::InstantiateAssetsToLists()` |
-| `TOD1/Scene.cpp:747` | `void Scene::LoadMap(const unsigned int blockind, Node* foldernode)` |
-| `TOD1/Scene.cpp:978` | `void Scene::UnloadLoadedFolders()` |
-| `TOD1/Scene.cpp:1139` | `void Scene::Load(const char* sceneName)` |
-| `TOD1/Scene.cpp:1335` | `void Scene::AllocateRewindBuffer()` |
-| `TOD1/Scene.cpp:1363` | `void Scene::BuildSceneTree()` |
-| `TOD1/Scene.cpp:1388` | `void Scene::ResetRewindBuffer(bool)` |
-| `TOD1/Scene.cpp:1393` | `void Scene::_896BA0()` |
-| `TOD1/SceneSaveLoad.cpp:24` | `void SceneSaveLoad::_874940()` |
-| `TOD1/SceneSaveLoad.cpp:35` | `bool SceneSaveLoad::LoadSaveSummaryToBuffer(SavePoint* savepoint, SaveInfo* saveinfo)` |
-| `TOD1/SceneSaveLoad.cpp:120` | `bool SceneSaveLoad::LoadSavePointData(class SavePoint* sp, EntityType* ent, class Node* readFinished` |
-| `TOD1/SceneSaveLoad.cpp:126` | `bool SceneSaveLoad::ResetGame(Node** loadedBlocksArray)` |
-| `TOD1/ScriptDatabase.cpp:1018` | `void LoadScripts()` |
-| `TOD1/ScriptDatabase.cpp:2571` | `bool Scriptbaked::_48A1B0(Node* a2, const int32_t scriptId, uint8_t* args)` |
-| `TOD1/ScriptDatabase.cpp:2766` | `bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)` |
-| `TOD1/ScriptThread.cpp:366` | `void ScriptThread::DumpState(String& outString) const` |
-| `TOD1/Shadow.cpp:62` | `void Shadow::Render()` |
-| `TOD1/SignPost.cpp:20` | `SignPost::~SignPost()` |
-| `TOD1/SignPost.cpp:31` | `void SignPost::SetConnections(void* args)` |
-| `TOD1/SkyBox.cpp:61` | `void SkyBox::Render()` |
-| `TOD1/SkyBox.cpp:75` | `void SkyBox::CreateStaticMesh() const` |
-| `TOD1/SoundEmitter.cpp:271` | `void SoundEmitter::PlaySlot_Impl(SoundSlot* soundslot, const int stopCommand)` |
-| `TOD1/SoundEmitter.cpp:276` | `void SoundEmitter::PlayEmitter_Impl(SoundSlot* soundslot, const int stopCommand)` |
-| `TOD1/SoundFile.cpp:52` | `void SoundFile::CopySoundPropertiesFromStreamedWav_1()` |
-| `TOD1/SoundSlot.cpp:569` | `void SoundSlot::Play_Impl(const Vector4f& pos)` |
-| `TOD1/StaticLighting.cpp:11` | `StaticLighting::~StaticLighting()` |
-| `TOD1/StaticLighting.cpp:252` | `Node* StaticLighting::_8A6EB0()` |
-| `TOD1/StaticLighting.cpp:258` | `void StaticLighting::_8A6E10(Node*, Node*)` |
-| `TOD1/StreamedSoundBuffer.cpp:19` | `StreamedSoundBuffer::StreamedSoundBuffer(SoundFile* sndfile, int, int, int, char, char)` |
-| `TOD1/StreamedSoundBuffer.cpp:25` | `StreamedSoundBuffer::StreamedSoundBuffer(bool a2, unsigned int totalchunks, int channels, unsigned i` |
-| `TOD1/StreamedSoundBuffer.cpp:99` | `void StreamedSoundBuffer::_440850(int)` |
-| `TOD1/StreamedSoundBuffer.cpp:304` | `void StreamedSoundBuffer::_443990(int, int*)` |
-| `TOD1/StreamedSoundBuffer.cpp:309` | `Vector4f* StreamedSoundBuffer::_4439E0(Vector4f*, int)` |
-| `TOD1/StreamedSoundBuffer.cpp:653` | `StreamBuffer::~StreamBuffer()` |
-| `TOD1/StreamedSoundBuffers.cpp:107` | `StreamedSoundBuffers::StreamedSoundBuffers(char channels, int sampleRate)` |
-| `TOD1/StreamedSoundBuffers.cpp:269` | `void StreamedSoundBuffers::InitDieselPower()` |
-| `TOD1/StreamedSoundBuffers.cpp:320` | `HRESULT StreamedSoundBuffers::CreateSoundBuffer(DSBUFFERDESC* bufferDesc)` |
-| `TOD1/StreamedSoundBuffers.cpp:459` | `void StreamedSoundBuffers::SetListener3DPos(const Vector4f& pos)` |
-| `TOD1/StreamedSoundBuffers.cpp:486` | `void StreamedSoundBuffers::SetListener3DOrientation(const Orientation& orient)` |
-| `TOD1/StreamedSoundBuffers.cpp:501` | `void StreamedSoundBuffers::UpdateSoundBuffers()` |
-| `TOD1/StreamedWAV.cpp:219` | `int StreamedWAV::ReadNextPiece(const bool flushbuffers)` |
-| `TOD1/Surface.cpp:92` | `void Surface::ConvertColorsToPS2()` |
-| `TOD1/Surface.cpp:121` | `void Surface::ScaleImage(const unsigned int width, const unsigned int height)` |
-| `TOD1/SurroundGeometry.cpp:12` | `SurroundGeometry::SurroundGeometry() : Node(NODE_MASK_QUADTREE)` |
-| `TOD1/SurroundGeometry.cpp:23` | `void SurroundGeometry::Instantiate()` |
-| `TOD1/SurroundGeometry.cpp:29` | `void SurroundGeometry::Render()` |
-| `TOD1/TextBox.cpp:319` | `void TextBox::ParseFormattedText(const unsigned short* text, unsigned short* outText, const size_t m` |
-| `TOD1/TextBox.cpp:657` | `void TextBox::SetTextSlotIndexList(int* args)` |
-| `TOD1/TextureAsset.cpp:69` | `void TextureAsset::stub5(int)` |
-| `TOD1/TextureAsset.cpp:90` | `void TextureAsset::ApplyAssetData(CompiledAssetInfo* assetdata)` |
-| `TOD1/Track.cpp:137` | `const float Track::UpdateTracking_Internal(TrackingData* outData, const float timeScale)` |
-| `TOD1/Track.cpp:168` | `Node* Track::GetNextFrameNode_Impl(Node* trackpoint, const int, const bool) const` |
-| `TOD1/TrackPoint.cpp:22` | `char TrackPoint::ProcessCollision(int, int)` |
-| `TOD1/TransactionBuffer.cpp:37` | `int TransactionBuffer::DeleteChangesInBlocks(const int index, const int oldSize, const int blockMask` |
+**None remain.** Zero `#pragma message(TODO_IMPLEMENTATION)` sites exist in the current tree — only the macro definition in `TOD1/stdafx.h` mentions it. All 268 stub sites from the 2026-12-05 snapshot were implemented or resolved; that table is preserved in git history.
 
 ## Full checklist
 
-Every TODO line, grouped by file. Tick `- [x]` as each item is implemented or resolved (a resolved comment should also be removed from the source — this list is a snapshot, not generated on every build).
-
-### `TOD1/AnimLayer.cpp` (3)
-
-- [ ] L757 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L822 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L869 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
+Every TODO line in the current `.cpp` / `.h` sources, grouped by file. Tick `- [x]` as each item is implemented or resolved (a resolved comment should also be removed from the source — this list is regenerated from the source, not generated on every build).
 
 ### `TOD1/AnimLayer.h` (1)
 
-- [ ] L211: `void                        GetGamePivotPos(Vector4f& outPos) const;    //  @901730 //  TODO: the argument could be a vec3f since disassembly is explicit about it.`
+- [ ] L217: `void                        GetGamePivotPos(Vector4f& outPos) const;    //  @901730 //  TODO: the argument could be a vec3f since disassembly is explicit about it.`
 
-### `TOD1/AnimationAsset.cpp` (1)
+### `TOD1/AssetManager.cpp` (1)
 
-- [ ] L85 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/AssetManager.cpp` (12)
-
-- [ ] L183: `// TODO: check if this is correct.`
-- [ ] L216 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L226: `// TODO: what this does exactly?`
-- [ ] L590 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L630 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L711: `//resourceDataBuffer = (char*)MemoryManager::AllocateByType(RENDERLIST, maximumAssetSize);    //  TODO: uncomment, once BestFit allocator is done.`
-- [ ] L753: `Asset::Instantiate(&compasset, (Asset*)resourcesInfoBuffer);    //  TODO: this needs more reversing so as below calls.`
-- [ ] L893 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L940: `//  TODO: another call here, with unknown purpose for now.`
-- [ ] L951 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1064 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1516 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
+- [ ] L183: `// TODO: unverified -- the native body (@876500) is a SecuROM`
 
 ### `TOD1/AssetManager.h` (1)
 
 - [ ] L50: `//  TODO: might be not related to asset exactly, possible name 'MultiPartStream'. This supports multiple 'caret' positions.`
 
-### `TOD1/AuxQuadTree.cpp` (14)
-
-- [ ] L33 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L81 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L155 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L165: `// TODO: ...`
-- [ ] L179 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L188 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L193 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L199 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L205 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L211 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L223 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L229 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L235 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L241 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
 ### `TOD1/AuxQuadTree.h` (1)
 
-- [ ] L7: `//  TODO: merge this class into 'QuadTree.h'! This is a mess!`
-
-### `TOD1/BaseAsset.cpp` (1)
-
-- [ ] L163 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
+- [ ] L56: `//  TODO: merge this class into 'QuadTree.h'! This is a mess!`
 
 ### `TOD1/BaseAsset.h` (2)
 
 - [ ] L9: `//  TODO: move this somewhere.`
 - [ ] L10: `//  TODO: make this a template?`
 
-### `TOD1/BestFitAllocator.cpp` (1)
+### `TOD1/BuiltinType.cpp` (1)
 
-- [ ] L214 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/BinkWrapper.h` (7)
-
-- [ ] L249 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L256 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L263 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L269 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L275 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L288 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L294 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/BuiltinType.cpp` (5)
-
-- [ ] L268 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L273 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L407: `*arg = new char[6]; // TODO: who deletes this?`
-- [ ] L584 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L784 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/Bullet.cpp` (3)
-
-- [ ] L10 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L22 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L106 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/Camera.cpp` (2)
-
-- [ ] L159 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L251 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/Character.cpp` (6)
-
-- [ ] L15 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L21 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L27 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L38 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L662 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L667 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/CharacterPlaceholder.h` (1)
-
-- [ ] L187 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/Cloth.cpp` (3)
-
-- [ ] L76 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L102 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L179 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/CollisionBox.h` (1)
-
-- [ ] L10 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/CollisionProbe.cpp` (6)
-
-- [ ] L128 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L131: `//  TODO: type of 'ClosestCollisionVolume' is unknown for now.`
-- [ ] L170 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L226 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L241 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L355 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/DataType.cpp` (1)
-
-- [ ] L264: `return digitsread; // TODO: check this.`
-
-### `TOD1/DecalManager.cpp` (2)
-
-- [ ] L114 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L119 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/Defragmentator.cpp` (1)
-
-- [ ] L182 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/DictType.cpp` (12)
-
-- [ ] L19 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L25 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L31 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L36 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L41 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L47 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L53 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L59 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L65 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L71 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L76 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L81 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/DieselPowerSound.cpp` (1)
-
-- [ ] L27 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
+- [ ] L466: `*arg = new char[6]; // TODO: who deletes this?`
 
 ### `TOD1/DieselPowerSound.h` (1)
 
 - [ ] L59: `// TODO: complete these methods. There are 69 of them. Nice.`
 
-### `TOD1/DumpTable.cpp` (1)
-
-- [ ] L120 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/DynamicSurroundGeometry.cpp` (3)
-
-- [ ] L10 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L16 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L262 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/EditorCamera.cpp` (1)
-
-- [ ] L62 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/File.cpp` (6)
-
-- [ ] L307 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L331 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1512 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1540: `// ZipArch::SlotInfo[slotId]._f4 = 15; // TODO: reserve space?`
-- [ ] L1551: `unsigned char EndOfCentralDirectoryRecord[20] = {}; // TODO: maybe this can become actual struct from ZIP library.`
-- [ ] L1798 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/Font.cpp` (6)
-
-- [ ] L50 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L114 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L119 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L134 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L139 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L176: `// TODO: ...`
-
-### `TOD1/FontAsset.cpp` (1)
-
-- [ ] L62 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/FragmentAsset.cpp` (2)
-
-- [ ] L89 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L245 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/FrameBuffer.cpp` (2)
+### `TOD1/FrameBuffer.cpp` (1)
 
 - [ ] L26: `//  TODO: make this right.`
-- [ ] L56 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/GeometryEffect.cpp` (2)
-
-- [ ] L65 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L68: `//  TODO: not sure about 'effect' type.`
-
-### `TOD1/GfxInternal.cpp` (3)
-
-- [ ] L148 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L254 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L281 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
 
 ### `TOD1/GfxInternal.h` (1)
 
 - [ ] L17: `//  TODO: move this somewhere else.`
 
-### `TOD1/GfxInternal_Dx9.cpp` (17)
+### `TOD1/GfxInternal_Dx9.cpp` (1)
 
-- [ ] L541: `// TODO: display modes are hardcoded, maybe add option to change it?`
-- [ ] L868 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L873 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L959 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L966 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1008 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1015: `//  TODO: ...`
-- [ ] L1099 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1571 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1576 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1605 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1608: `//  TODO: my best guess`
-- [ ] L1879 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1957 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L2102 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L2146 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L2556 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
+- [ ] L542: `// TODO: display modes are hardcoded, maybe add option to change it?`
 
-### `TOD1/Globals.h` (1)
+### `TOD1/InputGameController.cpp` (1)
 
-- [ ] L4: `//  TODO: get rid of this stuff!`
-
-### `TOD1/IndexBuffer.cpp` (1)
-
-- [ ] L131 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/InputGameController.cpp` (2)
-
-- [ ] L129: `// TODO: these parameters are NOT what they are in exe.`
-- [ ] L623: `// TODO: poll device buttons and axis rotations and fill in structures.`
-
-### `TOD1/KapowEngineClass.cpp` (11)
-
-- [ ] L142 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L327: `// TODO: we probably want to control how many of save slots are available.`
-- [ ] L507: `// TODO: what is this?`
-- [ ] L820 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L975 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L998: `// TODO: curly brackets are somehow used, haven't figured out how yet...`
-- [ ] L1123: `// TODO: bounds check.`
-- [ ] L1140: `// TODO: bounds check.`
-- [ ] L1157: `// TODO: bounds check.`
-- [ ] L1174: `// TODO: bounds check.`
-- [ ] L1191: `// TODO: bounds check.`
+- [ ] L624: `// TODO (Windows-only): fill m_AxisPosition/m_AxisRotation/`
 
 ### `TOD1/KapowEngineClass.h` (2)
 
 - [ ] L99: `Vector4f   m_Background; // TODO: better name?`
 - [ ] L152: `// TODO: move this to 'CollMat'.`
 
-### `TOD1/LensFlare.cpp` (1)
-
-- [ ] L148 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/Light.cpp` (9)
-
-- [ ] L109 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L124: `m_StaticLights.clear(); //  TODO: not sure if this will just set 'size' to zero.`
-- [ ] L125: `//  TODO: for all Scene children set some bit value. Don't know what that bit does right now, but seen it being set many times. Could be 'HasLighting' or something.`
-- [ ] L138: `//  TODO: once again, for all Scene children set some bit value.`
-- [ ] L336 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L342: `//  TODO: allocate space for something.`
-- [ ] L343: `m_QuadTreeRef = new int[6];  //  TODO: ctor at 0x882370.`
-- [ ] L347 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L369 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/ListType.cpp` (14)
-
-- [ ] L22 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L28 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L34 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L39 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L44 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L50 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L56 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L62 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L68 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L74 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L80 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L86 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L91 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L96 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/LoadScreenInfo.cpp` (1)
-
-- [ ] L61 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/Math.h` (1)
-
-- [ ] L5: `//  TODO: don't really know what this function does.`
-
-### `TOD1/MemoryCard.cpp` (1)
-
-- [ ] L194: `return true; // TODO: even if file was not found - return true. Bug or intent?`
-
 ### `TOD1/MemoryCard.h` (1)
 
 - [ ] L19: `// TODO: move this to 'MemoryCards' class.`
 
-### `TOD1/MemoryCards.cpp` (1)
+### `TOD1/MockupBox.cpp` (1)
 
-- [ ] L301 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
+- [ ] L111: `field_80 = new int[5];  //  TODO: turn into struct constructor call once known.`
 
-### `TOD1/MeshBuffer.cpp` (4)
+### `TOD1/Model.cpp` (1)
 
-- [ ] L3 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L25 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L57: `// TODO: check coords sanity.`
-- [ ] L93: `// TODO: fill max coords values here.`
-
-### `TOD1/MeshBuffer_Dx9.cpp` (1)
-
-- [ ] L23 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/MeshColorAsset.cpp` (2)
-
-- [ ] L5 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L11 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/MockupBox.cpp` (8)
-
-- [ ] L108: `field_80 = new int[5];  //  TODO: turn into struct constructor call once known.`
-- [ ] L118 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L134 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L145 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L156: `// TODO: actually submit commands to render buffer.`
-- [ ] L159 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L165 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L178 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/Model.cpp` (9)
-
-- [ ] L13 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L19 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L91 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L158: `//  TODO: flags...`
-- [ ] L252 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L364 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L368: `//m_PivotHideList = list; // TODO: this is a struct, copy c-tor invocation here.`
-- [ ] L371 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L404 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/ModelAsset.cpp` (6)
-
-- [ ] L70 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L81 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L225 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L230 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L236 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L242 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
+- [ ] L217: `//  TODO: flags...`
 
 ### `TOD1/MotionAnimSlot.h` (1)
 
 - [ ] L4: `//  TODO: figure out meanings for each.`
 
-### `TOD1/MotionLayer.cpp` (3)
+### `TOD1/Navigator.cpp` (1)
 
-- [ ] L97 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L102 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L107 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
+- [ ] L480: `//  TODO: check this! Not sure about what original code does!`
 
-### `TOD1/MoviePlayer.cpp` (1)
+### `TOD1/Node.cpp` (3)
 
-- [ ] L429 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/Navigator.cpp` (7)
-
-- [ ] L110 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L119 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L205 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L386: `//  TODO: check this! Not sure about what original code does!`
-- [ ] L612 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L638 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L668: `//  TODO: no code is left. Maybe look somewhere for implementation?`
-
-### `TOD1/Node.cpp` (27)
-
-- [ ] L50 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L112 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L147 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L229: `//  TODO: THIS IS VERY UGLY! I don't think original code had something like this!`
-- [ ] L601 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L606: `//  TODO: methods implementation for QuadTree.`
-- [ ] L997 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1128: `//  TODO: find a better way.`
-- [ ] L1303 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1569 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1660 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1670 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1718 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1723 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1809: `m_Id._3 = 31;   //  TODO: what is this?`
-- [ ] L1822 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1881 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L2021 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L2052 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L2116 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L2183: `// TODO ...`
-- [ ] L2234 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L2286 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L2294: `//  TODO: THIS IS VERY UGLY! I don't think original code had something like this!`
-- [ ] L2306 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L2550 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L2556: `//  TODO: convert rotation vector from world matrix to quaternion.`
-
-### `TOD1/OverdoseVehicle.cpp` (5)
-
-- [ ] L545 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L560 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L565 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L570 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L575 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
+- [ ] L714: `//  TODO (blocked): @8A6000 (this=m_QuadTree, arg='qdtree' here; the`
+- [ ] L1829: `//  TODO (blocked): the remaining native body (@8C73C0) builds a`
+- [ ] L1857: `//  TODO (blocked): same collision-query subsystem as`
 
 ### `TOD1/OverdoseVehicle.h` (1)
 
 - [ ] L170: `//  TODO: uncomment, once vectors's sizes are consistent.`
 
-### `TOD1/ParticleSystem.cpp` (9)
-
-- [ ] L31: `//  TODO: make quaternion from 2 vectors.`
-- [ ] L54 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L284 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L294 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L425: `//  TODO: check this!`
-- [ ] L498 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L509: `//  m_BirthRateVariation =  //  TODO: encode value from float to char.`
-- [ ] L525: `//m_TumbleSpeed =   //  TODO: encode value from float to char.`
-- [ ] L529: `//m_EmitterRadius =     //  TODO: encode value from float to char.`
-
-### `TOD1/PhysSystem.cpp` (4)
-
-- [ ] L70 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L75 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L80 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L85 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/Placeholder.cpp` (1)
-
-- [ ] L116 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
 ### `TOD1/Platform.h` (1)
 
 - [ ] L107: `// TODO: this stuff is not supposed to be here, but no appropriate namespace exists right now.`
 
-### `TOD1/Progress.cpp` (1)
+### `TOD1/QuaternionType.cpp` (1)
 
-- [ ] L26 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/QuaternionType.cpp` (5)
-
-- [ ] L90: `//  TODO: this is ridiculous!`
-- [ ] L99 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L294 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L442: `// TODO: ...`
-- [ ] L447: `// TODO: ...`
+- [ ] L94: `//  TODO: this is ridiculous!`
 
 ### `TOD1/RenderList.h` (1)
 
 - [ ] L176: `//  TODO: unoptimised variant. In most cases we know how much parameters are being submitted, re-write and take it into account.`
 
-### `TOD1/RigidBody.cpp` (5)
+### `TOD1/Scene.cpp` (3)
 
-- [ ] L12 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L130 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L158 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L219 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L224 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
+- [ ] L290: `//  TODO (blocked): @892B10 is a SecuROM slot thunk. Slot dword`
+- [ ] L354: `//  TODO (blocked): @894BF0 is a SecuROM slot thunk. Slot dword`
+- [ ] L369: `//  TODO (blocked): @893B30..@893BB4 is plaintext (sole caller @897B15,`
 
-### `TOD1/Scene.cpp` (14)
+### `TOD1/SceneSaveLoad.cpp` (1)
 
-- [ ] L245 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L327: `DynamicSurroundGeometry::_8FA270(DynamicSurroundGeometry::_A3E0DC); //  TODO: convert to object method once complete.`
-- [ ] L356 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L471 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L475: `// TODO: calls profiler method of MemoryManager class.`
-- [ ] L495 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L601 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L747 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L978 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1139 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1335 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1363 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1388 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1393 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/SceneSaveLoad.cpp` (6)
-
-- [ ] L24 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L35 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L107: `// TODO: complete this!`
-- [ ] L120 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L126 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L274: `//  TODO: not sure if this is correct way.`
+- [ ] L552: `//  TODO: not sure if this is correct way.`
 
 ### `TOD1/SceneSaveLoad.h` (2)
 
 - [ ] L30: `unsigned int m_BuffersCount; // TODO: or maybe 'BlocksCount' - how many 'blocks' are there. Default is 6, original code only reads 6 of these.`
 - [ ] L34: `unsigned int m_BuffersOffsets[7]; // TODO: blocks id's or smth, dunno.`
 
-### `TOD1/ScriptDatabase.cpp` (5)
+### `TOD1/ScriptDatabase.cpp` (1)
 
-- [ ] L1018 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L1610: `//  TODO: probably, these should be moved on top of this source file, only call actual Create functions here.`
-- [ ] L2571 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L2766 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L2939: `//  TODO: int32_t -> uint32_t!`
+- [ ] L1674: `//  TODO: probably, these should be moved on top of this source file, only call actual Create functions here.`
 
 ### `TOD1/ScriptDatabase.h` (1)
 
-- [ ] L212: `extern void* GlobalScriptsArray[410]; // @A3B7A4 // TODO: this could be just a global 'scripts space' where mixed objects are contained.`
+- [ ] L217: `extern void* GlobalScriptsArray[410]; // @A3B7A4 // TODO: this could be just a global 'scripts space' where mixed objects are contained.`
 
-### `TOD1/ScriptThread.cpp` (1)
+### `TOD1/SoundSlot.cpp` (1)
 
-- [ ] L366 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/Shadow.cpp` (1)
-
-- [ ] L62 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/SignPost.cpp` (2)
-
-- [ ] L20 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L31 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/SkyBox.cpp` (2)
-
-- [ ] L61 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L75 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/SoundEmitter.cpp` (2)
-
-- [ ] L271 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L276 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/SoundFile.cpp` (1)
-
-- [ ] L52 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/SoundSlot.cpp` (2)
-
-- [ ] L108: `//  TODO: !`
-- [ ] L569 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/StackBasedSubAllocator.cpp` (1)
-
-- [ ] L98: `// TODO: maybe this function should have return type?`
-
-### `TOD1/StaticLighting.cpp` (3)
-
-- [ ] L11 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L252 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L258 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/StreamedSoundBuffer.cpp` (8)
-
-- [ ] L19 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L25 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L99 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L215: `Pan = (uint32_t)(pan * 20.f);   //  TODO: __FYL2X__(pan, lg10(2)) * 20`
-- [ ] L224: `Pan = (uint32_t)(pan * 20.f);   //  TODO: __FYL2X__(pan, lg10(2)) * 20`
-- [ ] L304 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L309 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L653 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/StreamedSoundBuffers.cpp` (8)
-
-- [ ] L107 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L269 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L320 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L459 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L486 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L489: `// TODO: hell no, too many calculations here. Will do later...`
-- [ ] L501 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L504: `// TODO: SoundBuffer class is not fully researched yet, so no implementation for now...`
+- [ ] L109: `//  TODO: !`
 
 ### `TOD1/StreamedSoundBuffers.h` (1)
 
 - [ ] L36: `// TODO: redo this class.`
 
-### `TOD1/StreamedWAV.cpp` (2)
+### `TOD1/StreamedWAV.cpp` (1)
 
-- [ ] L219 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L343: `// TODO: what is this tag?`
-
-### `TOD1/Surface.cpp` (5)
-
-- [ ] L92 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L103: `// TODO: go through 'ColorPallette' and convert colors.`
-- [ ] L111: `// TODO: go through 'Canvas' and convert colors.`
-- [ ] L121 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L135: `// TODO: actually do the conversion here.`
-
-### `TOD1/SurroundGeometry.cpp` (3)
-
-- [ ] L12 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L23 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L29 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
+- [ ] L348: `// TODO: what is this tag?`
 
 ### `TOD1/SurroundGeometry.h` (1)
 
 - [ ] L22: `int field_64[320];  //  TODO: this is a struct of something, size is 32 bytes.`
 
-### `TOD1/SystemSubAllocator.cpp` (1)
-
-- [ ] L142: `// TODO: original code doesn't put anything to EAX. Is return type correct?`
-
-### `TOD1/TextBox.cpp` (2)
-
-- [ ] L319 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L657 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/TextureAsset.cpp` (2)
-
-- [ ] L69 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L90 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/Track.cpp` (2)
-
-- [ ] L137 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-- [ ] L168 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/TrackPoint.cpp` (1)
-
-- [ ] L22 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
-### `TOD1/TransactionBuffer.cpp` (1)
-
-- [ ] L37 *(stub)*: `#pragma message(TODO_IMPLEMENTATION)`
-
 ### `TOD1/scripts/AA_chain_gun.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to AA_chain_gun.`
+- [ ] L54: `//	TODO: unported 11 method handler(s) and 13 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/AA_chain_gun_AICtrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to AA_chain_gun_AICtrl.`
-
-### `TOD1/scripts/AI_track.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to AI_track.`
+- [ ] L10: `//	TODO: unported 2 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/AI_track_point.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to AI_track_point.`
-
-### `TOD1/scripts/AirVentRoot.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to AirVentRoot.`
+- [ ] L17: `//	TODO: unported 2 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/AirVent_AICtrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to AirVent_AICtrl.`
+- [ ] L20: `//	TODO: unported 6 method handler(s) and 6 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Bullet_Manager.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Bullet_Manager.`
+- [ ] L21: `//	TODO: unported 5 method handler(s) and 12 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Character_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Character_ctrl.`
-
-### `TOD1/scripts/ClothTextureAnimate.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to ClothTextureAnimate.`
+- [ ] L13: `//	TODO: unported 4 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/CollisionWarning.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to CollisionWarning.`
+- [ ] L9: `//	TODO: unported 4 method handler(s) and 22 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Combo_Ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Combo_Ctrl.`
+- [ ] L63: `//	TODO: unported 20 method handler(s) and 15 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Combo_Input_Ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Combo_Input_Ctrl.`
-
-### `TOD1/scripts/Combo_Score_Field.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Combo_Score_Field.`
+- [ ] L10: `//	TODO: unported 14 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Combo_Score_Field_Ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Combo_Score_Field_Ctrl.`
+- [ ] L14: `//	TODO: unported 3 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Controller_input.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Controller_input.`
+- [ ] L8: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Conveyor_root.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Conveyor_root.`
-
-### `TOD1/scripts/Database_Particle_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Database_Particle_ID.`
-
-### `TOD1/scripts/Database_Sound_Bullet_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Database_Sound_Bullet_ID.`
-
-### `TOD1/scripts/Database_Sound_CharacterMovement_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Database_Sound_CharacterMovement_ID.`
-
-### `TOD1/scripts/Database_Sound_Combo_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Database_Sound_Combo_ID.`
-
-### `TOD1/scripts/Database_Sound_DestObj_Specific_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Database_Sound_DestObj_Specific_ID.`
-
-### `TOD1/scripts/Database_Sound_Goodie_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Database_Sound_Goodie_ID.`
-
-### `TOD1/scripts/Database_Sound_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Database_Sound_ID.`
-
-### `TOD1/scripts/Database_Sound_Misc_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Database_Sound_Misc_ID.`
-
-### `TOD1/scripts/Database_Sound_Mission_Taunt_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Database_Sound_Mission_Taunt_ID.`
-
-### `TOD1/scripts/Database_Sound_SubMission_Taunt_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Database_Sound_SubMission_Taunt_ID.`
-
-### `TOD1/scripts/Database_Sound_Unique_Combo_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Database_Sound_Unique_Combo_ID.`
-
-### `TOD1/scripts/Database_Sound_Vehicle_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Database_Sound_Vehicle_ID.`
-
-### `TOD1/scripts/Database_Sound_Vehicle_Specific_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Database_Sound_Vehicle_Specific_ID.`
-
-### `TOD1/scripts/Database_Sound_Weapon_Specific_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Database_Sound_Weapon_Specific_ID.`
+- [ ] L31: `//	TODO: unported 3 method handler(s) and 10 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Default_Shutter.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Default_Shutter.`
+- [ ] L12: `//	TODO: unported 2 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Demo_Node.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Demo_Node.`
+- [ ] L43: `//	TODO: unported 7 method handler(s) and 6 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Destroyable_Object.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Destroyable_Object.`
-
-### `TOD1/scripts/Destroyable_Object_Healthbar_Ctrl.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Destroyable_Object_Healthbar_Ctrl.`
+- [ ] L86: `//	TODO: unported 19 method handler(s) and 19 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Destroyable_Object_Move_Ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Destroyable_Object_Move_Ctrl.`
-
-### `TOD1/scripts/Destroyable_Object_Sensor.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Destroyable_Object_Sensor.`
+- [ ] L27: `//	TODO: unported 7 method handler(s) and 35 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Destroyable_Objects_AI_Ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Destroyable_Objects_AI_Ctrl.`
+- [ ] L18: `//	TODO: unported 10 method handler(s) and 18 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Destroyable_Objects_Sound_Ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Destroyable_Objects_Sound_Ctrl.`
+- [ ] L17: `//	TODO: unported 8 method handler(s) and 5 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/DoorRoot.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to DoorRoot.`
+- [ ] L26: `//	TODO: unported 3 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Door_AICtrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Door_AICtrl.`
+- [ ] L18: `//	TODO: unported 4 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/FOG_Controller.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to FOG_Controller.`
+- [ ] L23: `//	TODO: unported 4 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Fake_Elevator_Root.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Fake_Elevator_Root.`
+- [ ] L13: `//	TODO: unported 2 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/GFX_controller.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to GFX_controller.`
-
-### `TOD1/scripts/GateRoot.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to GateRoot.`
+- [ ] L59: `//	TODO: unported 21 method handler(s) and 5 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Gate_AICtrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Gate_AICtrl.`
+- [ ] L21: `//	TODO: unported 4 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Goodie_Default.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Goodie_Default.`
-
-### `TOD1/scripts/Gotopath_point.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Gotopath_point.`
+- [ ] L28: `//	TODO: unported 6 method handler(s) and 5 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_DPad_selector_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_DPad_selector_ctrl.`
+- [ ] L18: `//	TODO: unported 5 method handler(s) and 6 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_Pause_Statistics.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_Pause_Statistics.`
+- [ ] L37: `//	TODO: unported 4 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_SettingsMenu.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_SettingsMenu.`
+- [ ] L87: `//	TODO: unported 24 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_SimpleCountdown.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_SimpleCountdown.`
+- [ ] L13: `//	TODO: unported 3 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_ammo_bar.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_ammo_bar.`
+- [ ] L46: `//	TODO: unported 17 method handler(s) and 12 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_bracket_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_bracket_ctrl.`
+- [ ] L16: `//	TODO: unported 9 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_bracket_sub_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_bracket_sub_ctrl.`
+- [ ] L15: `//	TODO: unported 3 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_combo_meter.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_combo_meter.`
+- [ ] L27: `//	TODO: unported 16 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_combo_reaction_sign.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_combo_reaction_sign.`
+- [ ] L13: `//	TODO: unported 8 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_combo_root.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_combo_root.`
+- [ ] L23: `//	TODO: unported 19 method handler(s) and 16 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_combo_total_score_bar.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_combo_total_score_bar.`
+- [ ] L20: `//	TODO: unported 14 method handler(s) and 15 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_countdown.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_countdown.`
+- [ ] L9: `//	TODO: unported 6 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_debug.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_debug.`
+- [ ] L14: `//	TODO: unported 5 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_fade.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_fade.`
+- [ ] L13: `//	TODO: unported 8 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_health_bar.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_health_bar.`
+- [ ] L27: `//	TODO: unported 9 method handler(s) and 10 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_health_effects_bar.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_health_effects_bar.`
+- [ ] L16: `//	TODO: unported 7 method handler(s) and 6 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_health_trigger_watch.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_health_trigger_watch.`
+- [ ] L20: `//	TODO: unported 10 method handler(s) and 9 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_intermission.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_intermission.`
-
-### `TOD1/scripts/HUD_menues.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to HUD_menues.`
+- [ ] L256: `//	TODO: unported 32 method handler(s) and 31 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_mission.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_mission.`
+- [ ] L11: `//	TODO: unported 4 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_objective.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_objective.`
+- [ ] L21: `//	TODO: unported 7 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_on_foot_root.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_on_foot_root.`
+- [ ] L38: `//	TODO: unported 15 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_overall_score.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_overall_score.`
+- [ ] L13: `//	TODO: unported 3 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_pickup_effect.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_pickup_effect.`
+- [ ] L20: `//	TODO: unported 4 method handler(s) and 6 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_power_up.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_power_up.`
+- [ ] L38: `//	TODO: unported 11 method handler(s) and 11 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_power_up_effects_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_power_up_effects_ctrl.`
+- [ ] L11: `//	TODO: unported 7 method handler(s) and 7 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_power_up_rewind_icon_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_power_up_rewind_icon_ctrl.`
+- [ ] L13: `//	TODO: unported 3 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_radar.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_radar.`
+- [ ] L35: `//	TODO: unported 10 method handler(s) and 24 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_reward_message.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_reward_message.`
+- [ ] L18: `//	TODO: unported 10 method handler(s) and 23 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_reward_power_up.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_reward_power_up.`
+- [ ] L12: `//	TODO: unported 8 method handler(s) and 19 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_root.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_root.`
+- [ ] L27: `//	TODO: unported 10 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_skill_counter.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_skill_counter.`
+- [ ] L14: `//	TODO: unported 6 method handler(s) and 10 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_text_bouncer.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_text_bouncer.`
+- [ ] L10: `//	TODO: unported 5 method handler(s) and 8 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_text_enlarger.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_text_enlarger.`
+- [ ] L8: `//	TODO: unported 3 method handler(s) and 9 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_tutorial.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to HUD_tutorial.`
-
-### `TOD1/scripts/Hydrant_Root.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Hydrant_Root.`
-
-### `TOD1/scripts/IntroCommon.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to IntroCommon.`
+- [ ] L37: `//	TODO: unported 21 method handler(s) and 11 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/IntroInputCtrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to IntroInputCtrl.`
-
-### `TOD1/scripts/IntroMain.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to IntroMain.`
-
-### `TOD1/scripts/IntroStringDB.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to IntroStringDB.`
-
-### `TOD1/scripts/Introcutscene_ctrl.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Introcutscene_ctrl.`
+- [ ] L19: `//	TODO: unported 1 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Ladder_Root.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Ladder_Root.`
-
-### `TOD1/scripts/Lever_Root.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Lever_Root.`
+- [ ] L12: `//	TODO: unported 1 method handler(s) and 9 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/LightFlashPlaceholder.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to LightFlashPlaceholder.`
+- [ ] L12: `//	TODO: unported 2 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/LoopSoundPlaceholder.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to LoopSoundPlaceholder.`
-
-### `TOD1/scripts/Magnet.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Magnet.`
-
-### `TOD1/scripts/MarcoDist.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to MarcoDist.`
-
-### `TOD1/scripts/Master_DelType.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Master_DelType.`
+- [ ] L14: `//	TODO: unported 13 method handler(s) and 5 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Material_interaction.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to Material_interaction.`
+- [ ] L9: `//	TODO: unported 3 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/MemoryCard.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to MemoryCard.`
-
-### `TOD1/scripts/MemorySummary.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to MemorySummary.`
-
-### `TOD1/scripts/Model_Animator.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Model_Animator.`
+- [ ] L8: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Neighborhood.h` (1)
 
@@ -1685,17 +749,9 @@ Every TODO line, grouped by file. Tick `- [x]` as each item is implemented or re
 
 - [ ] L8: `//	TODO: add members and methods to Particle_on_Hit.`
 
-### `TOD1/scripts/Pathtype.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Pathtype.`
-
 ### `TOD1/scripts/Pedestriansystem.h` (1)
 
 - [ ] L8: `//	TODO: add members and methods to Pedestriansystem.`
-
-### `TOD1/scripts/Rotater.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Rotater.`
 
 ### `TOD1/scripts/SessionLog.h` (1)
 
@@ -1733,17 +789,9 @@ Every TODO line, grouped by file. Tick `- [x]` as each item is implemented or re
 
 - [ ] L8: `//	TODO: add members and methods to TraficLight_Blocker.`
 
-### `TOD1/scripts/TraficLight_ctrl.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to TraficLight_ctrl.`
-
 ### `TOD1/scripts/Trig_disabler.h` (1)
 
 - [ ] L8: `//	TODO: add members and methods to Trig_disabler.`
-
-### `TOD1/scripts/Triger_Root_Mission.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Triger_Root_Mission.`
 
 ### `TOD1/scripts/Trigger_Activate_Area_Damage.h` (1)
 
@@ -1921,6 +969,10 @@ Every TODO line, grouped by file. Tick `- [x]` as each item is implemented or re
 
 - [ ] L8: `//	TODO: add members and methods to Trigger_Root_Menu.`
 
+### `TOD1/scripts/Trigger_Root_Mission.h` (1)
+
+- [ ] L8: `//	TODO: add members and methods to Trigger_Root_Mission.`
+
 ### `TOD1/scripts/Trigger_Root_ZAP.h` (1)
 
 - [ ] L8: `//	TODO: add members and methods to Trigger_Root_ZAP.`
@@ -1928,10 +980,6 @@ Every TODO line, grouped by file. Tick `- [x]` as each item is implemented or re
 ### `TOD1/scripts/Trigger_direct.h` (1)
 
 - [ ] L8: `//	TODO: add members and methods to Trigger_direct.`
-
-### `TOD1/scripts/Tutorial_pc_index.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to Tutorial_pc_index.`
 
 ### `TOD1/scripts/Tutorial_pc_index_root.h` (1)
 
@@ -1947,771 +995,495 @@ Every TODO line, grouped by file. Tick `- [x]` as each item is implemented or re
 
 ### `TOD1/scripts/animal_placeholder.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to animal_placeholder.`
-
-### `TOD1/scripts/barrel_catapult.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to barrel_catapult.`
-
-### `TOD1/scripts/barrel_respawn_manager.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to barrel_respawn_manager.`
+- [ ] L27: `//	TODO: unported 10 method handler(s) and 7 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/bird_aictrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to bird_aictrl.`
+- [ ] L33: `//	TODO: unported 22 method handler(s) and 51 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/bird_movectrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to bird_movectrl.`
-
-### `TOD1/scripts/bird_root.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to bird_root.`
-
-### `TOD1/scripts/cache.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to cache.`
+- [ ] L22: `//	TODO: unported 15 method handler(s) and 7 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/camera_basic_ai.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to camera_basic_ai.`
+- [ ] L34: `//	TODO: unported 21 method handler(s) and 14 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/camera_gfx_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to camera_gfx_ctrl.`
+- [ ] L19: `//	TODO: unported 6 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/camera_move_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to camera_move_ctrl.`
-
-### `TOD1/scripts/camera_root.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to camera_root.`
+- [ ] L50: `//	TODO: unported 13 method handler(s) and 5 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/camera_sound_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to camera_sound_ctrl.`
-
-### `TOD1/scripts/camera_system.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to camera_system.`
-
-### `TOD1/scripts/car_collide.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to car_collide.`
+- [ ] L79: `//	TODO: unported 70 method handler(s) and 115 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/car_move_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to car_move_ctrl.`
+- [ ] L236: `//	TODO: unported 43 method handler(s) and 77 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_Combat_Move_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_Combat_Move_ctrl.`
+- [ ] L44: `//	TODO: unported 51 method handler(s) and 148 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_Inside_vehicle_Move_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_Inside_vehicle_Move_ctrl.`
+- [ ] L23: `//	TODO: unported 33 method handler(s) and 119 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_Misc_Move_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_Misc_Move_ctrl.`
+- [ ] L11: `//	TODO: unported 6 method handler(s) and 5 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_Normal_Move_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_Normal_Move_ctrl.`
+- [ ] L37: `//	TODO: unported 99 method handler(s) and 118 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_Take_A_Hit_Move_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_Take_A_Hit_Move_ctrl.`
+- [ ] L26: `//	TODO: unported 37 method handler(s) and 76 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_Victim_Move_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_Victim_Move_ctrl.`
+- [ ] L12: `//	TODO: unported 6 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_action_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_action_ctrl.`
+- [ ] L42: `//	TODO: unported 87 method handler(s) and 37 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_action_ctrl_monitor.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_action_ctrl_monitor.`
+- [ ] L27: `//	TODO: unported 12 method handler(s) and 8 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_animation_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_animation_ctrl.`
+- [ ] L57: `//	TODO: unported 114 method handler(s) and 24 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_bone_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_bone_ctrl.`
+- [ ] L27: `//	TODO: unported 12 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_combat_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_combat_ctrl.`
+- [ ] L34: `//	TODO: unported 43 method handler(s) and 20 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_deathpose.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_deathpose.`
+- [ ] L21: `//	TODO: unported 7 method handler(s) and 5 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_deathpose_placeholder.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_deathpose_placeholder.`
+- [ ] L38: `//	TODO: unported 12 method handler(s) and 6 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_face_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_face_ctrl.`
+- [ ] L12: `//	TODO: unported 3 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_goodie_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_goodie_ctrl.`
-
-### `TOD1/scripts/character_health_bar.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to character_health_bar.`
+- [ ] L16: `//	TODO: unported 7 method handler(s) and 8 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_navigator.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_navigator.`
+- [ ] L20: `//	TODO: unported 13 method handler(s) and 9 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_physic_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_physic_ctrl.`
+- [ ] L144: `//	TODO: unported 23 method handler(s) and 47 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_placeholder.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_placeholder.`
+- [ ] L31: `//	TODO: unported 37 method handler(s) and 17 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_player_ai.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_player_ai.`
+- [ ] L74: `//	TODO: unported 92 method handler(s) and 76 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_powerup_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_powerup_ctrl.`
+- [ ] L17: `//	TODO: unported 24 method handler(s) and 34 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_root.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_root.`
-
-### `TOD1/scripts/character_sentry_ai.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to character_sentry_ai.`
+- [ ] L70: `//	TODO: unported 23 method handler(s) and 18 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_sentry_draw.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_sentry_draw.`
+- [ ] L14: `//	TODO: unported 3 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_sound_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_sound_ctrl.`
+- [ ] L23: `//	TODO: unported 34 method handler(s) and 27 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_special_Move_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_special_Move_ctrl.`
+- [ ] L29: `//	TODO: unported 32 method handler(s) and 61 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_sync_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_sync_ctrl.`
+- [ ] L11: `//	TODO: unported 1 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_trigger_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_trigger_ctrl.`
+- [ ] L29: `//	TODO: unported 12 method handler(s) and 25 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_weapon_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to character_weapon_ctrl.`
+- [ ] L44: `//	TODO: unported 67 method handler(s) and 55 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/civilian_enemies_parent.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to civilian_enemies_parent.`
-
-### `TOD1/scripts/common.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to common.`
-
-### `TOD1/scripts/common_animslot.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to common_animslot.`
-
-### `TOD1/scripts/common_trigger.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to common_trigger.`
+- [ ] L11: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/cutscene_camera.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to cutscene_camera.`
+- [ ] L8: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/cutscene_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to cutscene_ctrl.`
+- [ ] L25: `//	TODO: unported 8 method handler(s) and 7 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/cutscene_default_weapon.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to cutscene_default_weapon.`
+- [ ] L27: `//	TODO: unported 4 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/cutscene_load_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to cutscene_load_ctrl.`
+- [ ] L46: `//	TODO: unported 3 method handler(s) and 15 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/cutscene_map_change.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to cutscene_map_change.`
+- [ ] L9: `//	TODO: unported 21 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/cutscene_particle.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to cutscene_particle.`
+- [ ] L10: `//	TODO: unported 4 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/damage_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to damage_ctrl.`
-
-### `TOD1/scripts/database_LoadSprite_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_LoadSprite_ID.`
-
-### `TOD1/scripts/database_Map_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_Map_ID.`
-
-### `TOD1/scripts/database_Mission_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_Mission_ID.`
-
-### `TOD1/scripts/database_Mission_condition_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_Mission_condition_ID.`
-
-### `TOD1/scripts/database_Mission_loadscreen.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_Mission_loadscreen.`
-
-### `TOD1/scripts/database_Model_Wear_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_Model_Wear_ID.`
-
-### `TOD1/scripts/database_Player_Block_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_Player_Block_ID.`
-
-### `TOD1/scripts/database_Structure_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_Structure_ID.`
-
-### `TOD1/scripts/database_SubMap_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_SubMap_ID.`
-
-### `TOD1/scripts/database_SubMap_LoadScreen.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_SubMap_LoadScreen.`
-
-### `TOD1/scripts/database_action_animslot.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_action_animslot.`
-
-### `TOD1/scripts/database_aim_bracket_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_aim_bracket_ID.`
+- [ ] L21: `//	TODO: unported 13 method handler(s) and 36 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_animslot.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_animslot.`
+- [ ] L23: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_animslot_actioninfo_for_motions.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_animslot_actioninfo_for_motions.`
+- [ ] L10: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_animslot_crossblend.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_animslot_crossblend.`
-
-### `TOD1/scripts/database_camera_type.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_camera_type.`
-
-### `TOD1/scripts/database_character_type.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_character_type.`
-
-### `TOD1/scripts/database_combo_award.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_combo_award.`
-
-### `TOD1/scripts/database_combo_chain.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_combo_chain.`
-
-### `TOD1/scripts/database_combo_enemy_state.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_combo_enemy_state.`
-
-### `TOD1/scripts/database_combo_string_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_combo_string_ID.`
+- [ ] L48: `//	TODO: unported 3 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_combo_type.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_combo_type.`
-
-### `TOD1/scripts/database_cutscene.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_cutscene.`
-
-### `TOD1/scripts/database_damage_modifier.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_damage_modifier.`
+- [ ] L18: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_decal.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_decal.`
-
-### `TOD1/scripts/database_destroyble_dict_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_destroyble_dict_ID.`
-
-### `TOD1/scripts/database_dual_skill_index.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_dual_skill_index.`
+- [ ] L12: `//	TODO: unported 1 method handler(s) and 11 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_enemy_speaks.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_enemy_speaks.`
-
-### `TOD1/scripts/database_facial_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_facial_ID.`
-
-### `TOD1/scripts/database_faction_relation.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_faction_relation.`
-
-### `TOD1/scripts/database_goodie_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_goodie_ID.`
-
-### `TOD1/scripts/database_goodie_type.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_goodie_type.`
-
-### `TOD1/scripts/database_havoc_type.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_havoc_type.`
-
-### `TOD1/scripts/database_input_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_input_ID.`
+- [ ] L11: `//	TODO: unported 2 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_junction_point.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_junction_point.`
-
-### `TOD1/scripts/database_loadscreen.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_loadscreen.`
+- [ ] L16: `//	TODO: unported 4 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_map_specific.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_map_specific.`
+- [ ] L9: `//	TODO: unported 2 method handler(s) and 8 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_master_bullet_drop.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_master_bullet_drop.`
-
-### `TOD1/scripts/database_melee_weapon_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_melee_weapon_ID.`
-
-### `TOD1/scripts/database_menu_gfx_index.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_menu_gfx_index.`
+- [ ] L38: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_mission_award.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_mission_award.`
-
-### `TOD1/scripts/database_mission_award_info.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_mission_award_info.`
+- [ ] L45: `//	TODO: unported 1 method handler(s) and 7 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_mission_objective.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_mission_objective.`
+- [ ] L20: `//	TODO: unported 8 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_mission_specific.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_mission_specific.`
+- [ ] L10: `//	TODO: unported 2 method handler(s) and 16 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_mod.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_mod.`
-
-### `TOD1/scripts/database_model_resource.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_model_resource.`
+- [ ] L12: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_model_stats.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_model_stats.`
+- [ ] L52: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_mounted_weapon_type.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_mounted_weapon_type.`
-
-### `TOD1/scripts/database_number_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_number_ID.`
-
-### `TOD1/scripts/database_overall_award.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_overall_award.`
+- [ ] L36: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_pedestrian_group.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_pedestrian_group.`
+- [ ] L22: `//	TODO: unported 2 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_pedestrian_speaks.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_pedestrian_speaks.`
+- [ ] L8: `//	TODO: unported 2 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_pedestrian_type.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_pedestrian_type.`
-
-### `TOD1/scripts/database_physic_type.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_physic_type.`
+- [ ] L47: `//	TODO: unported 6 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_player_status.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_player_status.`
+- [ ] L130: `//	TODO: unported 16 method handler(s) and 7 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_ram_taunts.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_ram_taunts.`
+- [ ] L10: `//	TODO: unported 2 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_road_folder.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_road_folder.`
+- [ ] L12: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_settings_dict.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_settings_dict.`
+- [ ] L75: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_string_dict.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_string_dict.`
-
-### `TOD1/scripts/database_structure_type.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_structure_type.`
+- [ ] L78: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_subtarget.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_subtarget.`
+- [ ] L14: `//	TODO: unported 4 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_taxipoint.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_taxipoint.`
+- [ ] L19: `//	TODO: unported 6 method handler(s) and 13 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_timeCtrl_Stamp.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_timeCtrl_Stamp.`
+- [ ] L14: `//	TODO: unported 3 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_timeCtrl_root.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_timeCtrl_root.`
+- [ ] L9: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_trafficPlaceholderResources.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_trafficPlaceholderResources.`
+- [ ] L8: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_traffic_point.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_traffic_point.`
+- [ ] L19: `//	TODO: unported 4 method handler(s) and 14 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_unique_combo_move.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_unique_combo_move.`
-
-### `TOD1/scripts/database_unique_combo_sub_move.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_unique_combo_sub_move.`
-
-### `TOD1/scripts/database_vehicle_sound_folder.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_vehicle_sound_folder.`
+- [ ] L16: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_vehicle_subtype.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_vehicle_subtype.`
+- [ ] L39: `//	TODO: unported 1 method handler(s) and 5 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_vehicle_type.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_vehicle_type.`
-
-### `TOD1/scripts/database_weapon_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_weapon_ID.`
-
-### `TOD1/scripts/database_weapon_ammo_ID.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_weapon_ammo_ID.`
+- [ ] L53: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_weapon_subtype.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to database_weapon_subtype.`
-
-### `TOD1/scripts/database_weapon_type.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_weapon_type.`
-
-### `TOD1/scripts/database_zap_type.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to database_zap_type.`
+- [ ] L94: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/default_GFX.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to default_GFX.`
+- [ ] L21: `//	TODO: unported 4 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/default_Lever.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to default_Lever.`
+- [ ] L22: `//	TODO: unported 4 method handler(s) and 7 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/default_cutscene.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to default_cutscene.`
+- [ ] L9: `//	TODO: unported 21 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/default_deathPosePlaceholders.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to default_deathPosePlaceholders.`
+- [ ] L14: `//	TODO: unported 5 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/default_global_light.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to default_global_light.`
-
-### `TOD1/scripts/default_grenade.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to default_grenade.`
+- [ ] L13: `//	TODO: unported 3 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/default_lightEmitters.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to default_lightEmitters.`
+- [ ] L16: `//	TODO: unported 8 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/default_loopSoundEmitters.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to default_loopSoundEmitters.`
-
-### `TOD1/scripts/default_mission_sounds.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to default_mission_sounds.`
+- [ ] L15: `//	TODO: unported 4 method handler(s) and 5 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/default_mounted_weapon.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to default_mounted_weapon.`
+- [ ] L46: `//	TODO: unported 18 method handler(s) and 17 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/default_prop.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to default_prop.`
+- [ ] L14: `//	TODO: unported 7 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/default_weapon.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to default_weapon.`
+- [ ] L63: `//	TODO: unported 21 method handler(s) and 8 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/destructable_object_placeholder.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to destructable_object_placeholder.`
+- [ ] L20: `//	TODO: unported 18 method handler(s) and 24 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/generic_object_effect.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to generic_object_effect.`
+- [ ] L74: `//	TODO: unported 6 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/generic_particle_emitter.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to generic_particle_emitter.`
+- [ ] L9: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/global_prop_list.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to global_prop_list.`
+- [ ] L8: `//	TODO: unported 3 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/global_shell_list.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to global_shell_list.`
+- [ ] L8: `//	TODO: unported 2 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/global_weapon_list.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to global_weapon_list.`
+- [ ] L8: `//	TODO: unported 3 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/goodie_placeholder.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to goodie_placeholder.`
+- [ ] L16: `//	TODO: unported 12 method handler(s) and 9 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/gotopoint.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to gotopoint.`
-
-### `TOD1/scripts/init_IntroCommon.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to init_IntroCommon.`
-
-### `TOD1/scripts/init_cache.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to init_cache.`
+- [ ] L10: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/interest_point.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to interest_point.`
+- [ ] L12: `//	TODO: unported 4 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/light_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to light_ctrl.`
-
-### `TOD1/scripts/master_control.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to master_control.`
+- [ ] L11: `//	TODO: unported 4 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_Bleed_Ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_Bleed_Ctrl.`
+- [ ] L12: `//	TODO: unported 1 method handler(s) and 8 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_LOD_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_LOD_ctrl.`
+- [ ] L19: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_Probe_updater.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_Probe_updater.`
+- [ ] L15: `//	TODO: unported 5 method handler(s) and 7 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_cheat_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_cheat_ctrl.`
+- [ ] L111: `//	TODO: unported 4 method handler(s) and 9 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_collision_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_collision_ctrl.`
+- [ ] L16: `//	TODO: unported 1 method handler(s) and 45 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_decal_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_decal_ctrl.`
+- [ ] L14: `//	TODO: unported 5 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_delayed_message_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_delayed_message_ctrl.`
-
-### `TOD1/scripts/master_control_gamelog_ctrl.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to master_control_gamelog_ctrl.`
+- [ ] L11: `//	TODO: unported 7 method handler(s) and 7 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_input_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_input_ctrl.`
-
-### `TOD1/scripts/master_control_load_ctrl.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to master_control_load_ctrl.`
+- [ ] L94: `//	TODO: unported 16 method handler(s) and 42 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_mouse_input_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_mouse_input_ctrl.`
-
-### `TOD1/scripts/master_control_object_fade_ctrl.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to master_control_object_fade_ctrl.`
+- [ ] L16: `//	TODO: unported 4 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_particle_damage_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_particle_damage_ctrl.`
+- [ ] L13: `//	TODO: unported 5 method handler(s) and 20 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_pedestrian_path_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_pedestrian_path_ctrl.`
+- [ ] L19: `//	TODO: unported 13 method handler(s) and 34 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_realtime_input_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_realtime_input_ctrl.`
-
-### `TOD1/scripts/master_control_resource_ctrl.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to master_control_resource_ctrl.`
+- [ ] L60: `//	TODO: unported 35 method handler(s) and 44 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_resource_sub_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_resource_sub_ctrl.`
+- [ ] L35: `//	TODO: unported 11 method handler(s) and 14 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_rewind_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_rewind_ctrl.`
+- [ ] L9: `//	TODO: unported 6 method handler(s) and 5 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_save_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_save_ctrl.`
+- [ ] L82: `//	TODO: unported 26 method handler(s) and 21 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_save_ctrl_PC.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_save_ctrl_PC.`
+- [ ] L32: `//	TODO: unported 25 method handler(s) and 21 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_save_ctrl_PS2.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_save_ctrl_PS2.`
+- [ ] L33: `//	TODO: unported 28 method handler(s) and 34 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_save_ctrl_XBOX.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_save_ctrl_XBOX.`
+- [ ] L32: `//	TODO: unported 25 method handler(s) and 21 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_select_powerup_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_select_powerup_ctrl.`
-
-### `TOD1/scripts/master_control_simul_save.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to master_control_simul_save.`
+- [ ] L17: `//	TODO: unported 9 method handler(s) and 28 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_streamed_sound_Emitter.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_streamed_sound_Emitter.`
+- [ ] L13: `//	TODO: unported 17 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_taxi_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_taxi_ctrl.`
+- [ ] L9: `//	TODO: unported 8 method handler(s) and 6 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_time_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_time_ctrl.`
+- [ ] L11: `//	TODO: unported 14 method handler(s) and 13 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_trigger_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_control_trigger_ctrl.`
-
-### `TOD1/scripts/master_control_user_properties.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to master_control_user_properties.`
+- [ ] L13: `//	TODO: unported 7 method handler(s) and 11 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_ctrl_on_movable_object_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_ctrl_on_movable_object_ctrl.`
+- [ ] L9: `//	TODO: unported 5 method handler(s) and 6 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_ctrl_rumble_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_ctrl_rumble_ctrl.`
+- [ ] L14: `//	TODO: unported 3 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_delivery_control.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_delivery_control.`
-
-### `TOD1/scripts/master_game_pulse_ctrl.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to master_game_pulse_ctrl.`
+- [ ] L10: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_game_time_ctrl.h` (1)
 
-- [ ] L8: `//	TODO: add members and methods to master_game_time_ctrl.`
-
-### `TOD1/scripts/master_mission_ctrl.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to master_mission_ctrl.`
-
-### `TOD1/scripts/node_collision_damage.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to node_collision_damage.`
+- [ ] L13: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/node_trigger_activator.h` (1)
 
@@ -2752,10 +1524,6 @@ Every TODO line, grouped by file. Tick `- [x]` as each item is implemented or re
 ### `TOD1/scripts/target_dummy_body_part.h` (1)
 
 - [ ] L8: `//	TODO: add members and methods to target_dummy_body_part.`
-
-### `TOD1/scripts/target_dummy_movectrl.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to target_dummy_movectrl.`
 
 ### `TOD1/scripts/target_dummy_physic_ctrl.h` (1)
 
@@ -2813,14 +1581,6 @@ Every TODO line, grouped by file. Tick `- [x]` as each item is implemented or re
 
 - [ ] L8: `//	TODO: add members and methods to tutorial_ctrl.`
 
-### `TOD1/scripts/tutorial_menu_root.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to tutorial_menu_root.`
-
-### `TOD1/scripts/tutorial_root.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to tutorial_root.`
-
 ### `TOD1/scripts/vaporize_object_placeholder.h` (1)
 
 - [ ] L8: `//	TODO: add members and methods to vaporize_object_placeholder.`
@@ -2840,10 +1600,6 @@ Every TODO line, grouped by file. Tick `- [x]` as each item is implemented or re
 ### `TOD1/scripts/vehicle_root.h` (1)
 
 - [ ] L8: `//	TODO: add members and methods to vehicle_root.`
-
-### `TOD1/scripts/vehicle_sub_part_descriptor.h` (1)
-
-- [ ] L8: `//	TODO: add members and methods to vehicle_sub_part_descriptor.`
 
 ### `TOD1/scripts/vehicle_teleport_safe_point.h` (1)
 
@@ -2877,39 +1633,23 @@ Every TODO line, grouped by file. Tick `- [x]` as each item is implemented or re
 
 - [ ] L8: `//	TODO: add members and methods to wind_mill.`
 
-### `TOD1/stdafx.h` (4)
+### `TOD1/stdafx.h` (3)
 
 - [ ] L9: `* TODO -- things that need to be done sometime (sooner the better);`
 - [ ] L87: `#define TODO_IMPLEMENTATION __FILE__ "(" $Line "): TODO: implementation!"`
 - [ ] L89: `#define TODO_IMPLEMENTATION`
-- [ ] L154: `// TODO: add version for 2 byte "jmp near short".`
-
-### `restools/AssetBlockReader.cpp` (6)
-
-- [ ] L343: `//  TODO: generate missing folders or give choice to user.`
-- [ ] L413: `//  TODO: alignment?`
-- [ ] L497: `//  TODO: this is exactly same as Texture asset, maybe remove redundancy?`
-- [ ] L538: `//  TODO: generate missing folders or give choice to user.`
-- [ ] L565: `//  TODO: replace this absurd.`
-- [ ] L709: `//  TODO: generate missing folders or give choice to user.`
 
 ### `restools/AssetBlockReader.h` (1)
 
 - [ ] L83: `//  TODO: merge derived classes with Kapow's.`
 
-### `restools/MapBlockReader.h` (6)
+### `restools/TextureResourceReader.cpp` (1)
 
-- [ ] L174: `//  TODO: then, get this texture pointer from GfxInternal 'CheckerboardTextures' list and set it to 'Texture_1' member.`
-- [ ] L179: `//  TODO: lots of stuff here. Don't care right now.`
-- [ ] L244: `//  TODO: lots of stuff here. Don't care right now.`
-- [ ] L307: `//  TODO: lots of stuff here. Don't care right now.`
-- [ ] L386: `//  TODO: lots of stuff here. Don't care right now.`
-- [ ] L452: `//  TODO: lots of stuff here. Don't care right now.`
+- [ ] L212: `//	TODO: right now, fopen will try to locate this file in a folder where EXE is. Fix this so the search is where the executable is launched from (i.e. when launched through CMD or LNK).`
 
-### `restools/TextureResourceReader.cpp` (2)
+### `tests/step8_tests.cpp` (1)
 
-- [ ] L142: `//	TODO: filename is fucked up, maybe change it sometime so this is not necessary.`
-- [ ] L208: `//	TODO: right now, fopen will try to locate this file in a folder where EXE is. Fix this so the search is where the executable is launched from (i.e. when launched through CMD or LNK).`
+- [ ] L1: `// Step 8 regression tests for TODO fixes in TOD1/.`
 
 ## Resolved in Step 8 (2026-12-06)
 
@@ -3003,8 +1743,9 @@ Reproduce the count (matches `tools/generate_progress.py` in `../Tod_recomp/tod-
 ```bash
 python3 - <<'PY'
 from pathlib import Path
-root = Path('/mnt/usb_hdd/TOD_tools')
-skip = {'build', 'ThirdParty', '.git', '.commandcode', '.remember'}
+root = Path('/home/Development/TOD/TOD_tools')
+skip = {'build', 'build-agentB', 'ThirdParty', '.git', '.commandcode',
+        '.remember', '.scratch_disasm'}
 n = sum(p.read_text(encoding='utf-8', errors='replace').count('TODO')
         for pat in ('*.cpp', '*.h') for p in root.rglob(pat)
         if not any(part in skip for part in p.parts))
@@ -3015,7 +1756,7 @@ PY
 List every marker with locations:
 
 ```bash
-grep -rn 'TODO' --include='*.cpp' --include='*.h' /mnt/usb_hdd/TOD_tools
+grep -rn 'TODO' --include='*.cpp' --include='*.h' /home/Development/TOD/TOD_tools
 ```
 
 ## Context
