@@ -1236,70 +1236,56 @@ void Scene::UpdateLoadedBlocks_Impl(const int dummy, Node* callbackEntity)
 {
     g_StreamedSoundBuffers->WaitForSoftPause();
 
-#ifdef PLATFORM_LINUX
-    // Experimental: map-block records are not fully sized yet and Instantiate
-    // faults on them. Keep the default engine path unchanged until that is
-    // resolved; opt in with TOD_LOAD_BLOCKS=1 for debugging.
-    const char* loadBlocksOpt = std::getenv("TOD_LOAD_BLOCKS");
-    if (!loadBlocksOpt || loadBlocksOpt[0] != '1')
+    //  @8986E0 is a SecuROM dispatcher thunk (push ebp; mov esp,ebp; and
+    //  ~7,esp; jmp *0x12AE7BC; the slot's static target is .securom
+    //  0x12F7FD0), so the real body is not present in plaintext in the
+    //  unpacked dump. The fragment at @898700 that follows the thunk
+    //  cluster is not this function's body: it has no direct xrefs, never
+    //  touches m_LoadedBlocks (+0x1B0) and never calls LoadAssetBlock
+    //  (@87E8D0) or LoadFragment (@87EDB0) -- it is script-current-node
+    //  dispatch machinery and is not used here.
+    //
+    //  What is plaintext-recoverable is the selection contract, from
+    //  LoadMap @8932A0 and the direct callers (@874DBE/@874ECA
+    //  SceneSaveLoad::ResetGame, @89A819 the updateloadedblocks script
+    //  wrapper): LoadMap records the desired folder per block slot in
+    //  m_LoadedBlocks[] (slot = BlockId-1: Map 1->0, Submap 2->1,
+    //  Mission 3->2, Cutscene 4->3, PlayerData 5->4). Scripts record via
+    //  SetLoadedBlock, the editor session via LoadSceneSession, and
+    //  save/load via ResetGame. This function loads each recorded folder
+    //  that does not have its block data yet, so a script-recorded Mission
+    //  folder loads exactly like Map/Submap folders. Deferred (in the
+    //  thunked body, not invented here): unloading of slots whose desired
+    //  folder was cleared (UnloadLoadedFolders @8953E0, also a SecuROM
+    //  thunk; ResetGame triggers prepare_block_unload scripts itself
+    //  before the unload-phase call) and any callbackEntity script
+    //  notification.
+    //
+    //  Gate: the native load-blocks condition is
+    //  AssetManager::m_LoadBlocks (Script::LoadBlocks, config
+    //  "loadblocks"; KapowEngineClass.cpp:180), which natively gates
+    //  LoadAssetBlock (@87EA21: !m_LoadBlocks || MODE_STOP), _878030 and
+    //  MakeSpaceForAssetsList. LoadFragment (@87EDB0) has no native gate,
+    //  so this m_LoadBlocks check is what keeps fragment loads off when
+    //  blocks are disabled -- the same condition Scene::Load/Reset/
+    //  Destroy already use. The former TOD_LOAD_BLOCKS env gate, the
+    //  load-once flag and the editor-default MAINMAP_/SUBMAP01_ folder
+    //  scan were port inventions with no native equivalent (native editor
+    //  selection is LoadSceneSession -> LoadMap recording) and are gone.
+    if (!g_AssetManager || !g_AssetManager->m_LoadBlocks)
         return;
 
-    // Without a script tick the desired state never changes; load the default
-    // working set once only. A second call would attempt a duplicate block
-    // allocation before the first block has been registered.
-    static bool workingSetLoaded = false;
-    if (workingSetLoaded)
-        return;
-    workingSetLoaded = true;
-
-    // No baked script tick exists yet to call LoadMap, so nothing is marked as
-    // desired. Pick a default working set from the authored folder entities:
-    // one Map (block 1) and one Submap (block 2), matching the editor default.
-    const auto hasBlockData = [](const Folder_* folder)
-    {
-        return folder->m_AssetBlockInfo &&
-               folder->m_AssetBlockInfo->m_AssetInfo_Shared.m_ResourceDataBufferSize != 0;
-    };
-
-    Folder_* mapFolder = nullptr;
-    Folder_* submapFolder = nullptr;
-    const auto collectFolders = [&](const auto& self, Node* node) -> void
-    {
-        for (; node; node = node->m_NextSibling)
-        {
-            Folder_* folder = dynamic_cast<Folder_*>(node);
-            if (folder)
-            {
-                const int blockId = folder->GetBlockId();
-                const char* name = node->m_Name ? node->m_Name : "";
-                if ((blockId == 1 || strncmp(name, "MAINMAP_", 8) == 0) && !mapFolder)
-                    mapFolder = folder;
-                else if ((blockId == 2 || strncmp(name, "SUBMAP01_", 9) == 0) && !submapFolder)
-                    submapFolder = folder;
-            }
-            self(self, node->m_FirstChild);
-        }
-    };
-    collectFolders(collectFolders, m_FirstChild);
-
-    auto select = [&](Folder_* folder, int index, int blockId)
-    {
-        if (!folder || m_LoadedBlocks[index])
-            return;
-        // The fragment does not carry block_id values in this build; assign
-        // the editor's default so LoadAssetBlock resolves the .main paths.
-        if (folder->GetBlockId() != blockId)
-            folder->SetBlockId(blockId);
-        m_LoadedBlocks[index] = folder;
-        field_1D0[index] = 1;
-    };
-    select(mapFolder, 0, 1);
-    select(submapFolder, 1, 2);
-
-    for (int index = 0; index < 2; ++index)
+    for (int index = 0; index < 8; ++index)
     {
         Folder_* folder = static_cast<Folder_*>(m_LoadedBlocks[index]);
-        if (!folder || hasBlockData(folder))
+        if (!folder)
+            continue;
+
+        //  Already-loaded guard (retained from the former Linux bootstrap):
+        //  a folder whose shared block data is present must not be loaded
+        //  again on repeated calls (Start + script command + Reset).
+        if (folder->m_AssetBlockInfo &&
+            folder->m_AssetBlockInfo->m_AssetInfo_Shared.m_ResourceDataBufferSize != 0)
             continue;
 
         LogDump::LogA("BLOCK LOAD: (%d) %s\n", folder->GetBlockId(),
@@ -1315,7 +1301,7 @@ void Scene::UpdateLoadedBlocks_Impl(const int dummy, Node* callbackEntity)
     g_AssetManager->MakeSpaceForAssetsList();
     _896BA0();
     InstantiateAssetsToLists();
-#endif
+
     (void)dummy;
     (void)callbackEntity;
 }
