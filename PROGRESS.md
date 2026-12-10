@@ -1,5 +1,19 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-10 (Proc_72C650 ported; sentry LARGE complete)**:
+> `master_control` `Proc_72C650` fully ported (+16 paired states;
+> ControlSetup via asm shims, `Helper_72A870`, script-local struct
+> locals) and the inverted `GetControlPressForce_Impl` range guard
+> fixed. Sentry final LARGE batch ported (`5CB960`, `5CD150`,
+> `5DF660`, `5DE530`, `5E1CE0`, `5CDE40`, `5E0430`) — 8 sentry stubs
+> remain, all SecuROM-blocked. CollisionProbe: contact-record pool
+> ops (`ProbeContactRecord` 0x4C in AuxQuadTree), candidate filter
+> `_8B6050`, and `TransposeBasisMatrix34` ported + tested; query loop
+> still VM-blocked. IntroMain per-entry pre-loop slice (`@724D73`)
+> ported with corrected SetPos operands. `@722810` runtime capture
+> via Wine blocked at D3D9 bring-up (see `8bf3eb4`). Engine run
+> clean (420 s, no crash). `step8_tests` 106 PASS; TODO lines 345.
+>
 > **Update 2026-12-10 (master_control handlers; sentry batch 2)**:
 > `master_control` `Proc_72BCE0` (field_60 park handler) ported plus 8
 > paired states (`72C410`, `72C5A0`, `72C160`, `72EDE0`, `72BD60`,
