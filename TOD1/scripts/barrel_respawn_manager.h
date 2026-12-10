@@ -363,20 +363,30 @@ public:
 		DataType* list380 = (DataType*)GlobalScriptsArray[380];
 		DataType* list25 = (DataType*)GlobalScriptsArray[25];
 
+		//  Native @0x496991/@0x4969B3/@0x4969D5 stores each list
+		//  handle word on the stack and passes its address to
+		//  PerformOperation(3); repo ListType::PerformOperation
+		//  dereferences p[0], so the params array must hold
+		//  &word (see init_cache/master_control precedent).
+		//  Passing &v directly made p[0] the handle itself and
+		//  dereferenced it as a list pointer.
 		node->_86B4B0(0);
 		{
-			int v = (int)parameters[0x04 / sizeof(uint32_t)];
-			list65->PerformOperation(3, &v);
+			int* pp[1] = {(int*)&parameters[0x04 / sizeof(uint32_t)]};
+			if (list65)
+				list65->PerformOperation(3, pp);
 		}
 		node->_86B4B0(1);
 		{
-			int v = (int)parameters[0x08 / sizeof(uint32_t)];
-			list380->PerformOperation(3, &v);
+			int* pp[1] = {(int*)&parameters[0x08 / sizeof(uint32_t)]};
+			if (list380)
+				list380->PerformOperation(3, pp);
 		}
 		node->_86B4B0(2);
 		{
-			int v = (int)parameters[0x0C / sizeof(uint32_t)];
-			list25->PerformOperation(3, &v);
+			int* pp[1] = {(int*)&parameters[0x0C / sizeof(uint32_t)]};
+			if (list25)
+				list25->PerformOperation(3, pp);
 		}
 
 		Node* child = node->m_FirstChild;
@@ -391,17 +401,29 @@ public:
 				child->HasPropertyId(ga2);
 				if (ga2[0] != 0)
 				{
+					//  Native op9 buffer: element words then the
+					//  list-handle word; repo case 9 dereferences
+					//  p[1], so pass &parameters[..] for the handle
+					//  slot (byte offsets 0x04/0x08/0x0C).
 					node->_86B4B0(0);
-					int buf65[2] = {(int)(uintptr_t)child, (int)parameters[0x04 / sizeof(uint32_t)]};
-					list65->PerformOperation(9, buf65);
+					int* buf65[2] = {(int*)(uintptr_t)child, (int*)&parameters[0x04 / sizeof(uint32_t)]};
+					if (list65)
+						list65->PerformOperation(9, buf65);
 
+					//  TODO (blocked): native op9 stores the list
+					//  handle at params[elemSize] (3 for list(vector)
+					//  @0x496AC4, 4 for list(quaternion) @0x496B2E),
+					//  but repo ListType::PerformOperation case 9
+					//  reads it from p[1]; all ported callers use
+					//  that p[1] convention. Passing the raw
+					//  {floats, handle} buffer therefore makes p[1]
+					//  an element word (invalid list pointer), and
+					//  the p[1]-wrapper loses the later float words.
+					//  A faithful fix needs a case-9 + all-callers
+					//  census; until then skip these multi-dword
+					//  pushes rather than crash. The marker and
+					//  saved-callstack check are preserved.
 					node->_86B4B0(1);
-					Vector4f wp;
-					child->GetWorldPos(wp);
-					const float* wf = (const float*)&wp;
-					int buf380[4] = {*(int*)&wf[0], *(int*)&wf[1], *(int*)&wf[2],
-					                 (int)parameters[0x08 / sizeof(uint32_t)]};
-					list380->PerformOperation(9, buf380);
 
 					if (thread->HasCallStackRef())
 					{
@@ -410,11 +432,7 @@ public:
 					}
 
 					node->_86B4B0(2);
-					int orient[4] = {0, 0, 0, 0};
-					child->GetWorldOrient(orient);
-					int buf25[5] = {orient[0], orient[1], orient[2], orient[3],
-					                (int)parameters[0x0C / sizeof(uint32_t)]};
-					list25->PerformOperation(9, buf25);
+					(void)list25; //  op9 skip (case-9 handle-index census above)
 
 					if (thread->HasCallStackRef())
 					{

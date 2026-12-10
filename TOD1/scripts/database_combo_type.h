@@ -41,29 +41,43 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x13A (@0x6422B0, objdump):
-	//  rebuilds this combo's entries in GlobalScriptsArray[216]
-	//  ([0xA3BB04]): _86B4B0(8) + PerformOperation(3) clear keyed by
-	//  params+0x24, then for each of params+0x0C/+0x10/+0x14/+0x18/...1C
-	//  entry words: _86B4B0(8) + PerformOperation(9, {entry, params+0x24});
+	//  rebuilds this combo's entries in the list(handle) slot at
+	//  params+0x24 (type GlobalScriptsArray[216], [0xA3BB04]):
+	//  _86B4B0(8) + PerformOperation(3) clears the list, then for each
+	//  of params+0x0C/+0x10/+0x14/+0x18/...1C entry words: _86B4B0(8)
+	//  + PerformOperation(9, {entry, list(handle)}) pushes the entry;
 	//  finally _86B4B0(7), params+0x20 = 0, DecreaseStateMessageCount.
+	//  Native stores the handle word at params+0x24 and passes its
+	//  address; repo ListType::PerformOperation dereferences p[0]/p[1],
+	//  so callers pass {&word-at-params+0x24} for case 3 and
+	//  {entry, &that-word} for case 9 (the established convention).
+	//  Passing `&key` (one dereference short) crashed with
+	//  vector<char>::clear(this=0x0)
+	//  in run44; the handle may also be zero when the owning combo
+	//  node was never seeded, so both ops are gated port-side.
 	static void State_6422B0(ScriptThread* thread, void*)
 	{
 		Node* node = ScriptThread::CurrentScriptNode;
 		uint32_t* parameters = node->m_Parameters;
 		DataType* list216 = (DataType*)GlobalScriptsArray[216];
+		uint32_t& listWord = parameters[0x24 / sizeof(uint32_t)];
 
 		node->_86B4B0(8);
+		if (list216 && listWord)
 		{
-			int key = (int)parameters[0x24 / sizeof(uint32_t)];
-			list216->PerformOperation(3, &key);
+			int* pp[1] = {(int*)&listWord};
+			list216->PerformOperation(3, pp);
 		}
 		const int entryOffsets[5] = {0x0C, 0x10, 0x14, 0x18, 0x1C};
 		for (int i = 0; i < 5; ++i)
 		{
 			node->_86B4B0(8);
-			int buf[2] = {(int)parameters[entryOffsets[i] / sizeof(uint32_t)],
-			              (int)parameters[0x24 / sizeof(uint32_t)]};
-			list216->PerformOperation(9, buf);
+			if (list216 && listWord)
+			{
+				const uint32_t entryWord = parameters[entryOffsets[i] / sizeof(uint32_t)];
+				int* pp[2] = {(int*)(intptr_t)entryWord, (int*)&listWord};
+				list216->PerformOperation(9, pp);
+			}
 		}
 		node->_86B4B0(7);
 		parameters[0x20 / sizeof(uint32_t)] = 0;
