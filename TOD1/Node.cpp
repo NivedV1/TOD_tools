@@ -1536,8 +1536,11 @@ void Node::SetContactFilter(int* args) const
 
 void Node::SetWorldPos(int* args)
 {
+    //  Callers pass float bit patterns in int words (script vector
+    //  marshaling; cf. GetWorldOrient's int[4] buffers), so reinterpret
+    //  bits instead of numerically converting the integer values.
     Vector4f pos;
-    m_Parent->ConvertFromWorldSpace(pos, { (float)args[0], (float)args[1], (float)args[2], 0.f });
+    m_Parent->ConvertFromWorldSpace(pos, { *(float*)&args[0], *(float*)&args[1], *(float*)&args[2], 0.f });
     SetPos(pos);
 }
 
