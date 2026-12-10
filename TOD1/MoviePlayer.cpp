@@ -10,6 +10,7 @@
 #include "File.h"
 #include "ScriptThread.h"
 
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 
@@ -20,6 +21,66 @@ bool MoviePlayer::MovieOpen = false;
 BINKPTR MoviePlayer::BinkHandle = nullptr;
 int MoviePlayer::StopPressedCommand = -1;
 int MoviePlayer::PlayPressedCommand = -1;
+
+namespace
+{
+    bool MoviePathHasPrefix(const char* path, const char* prefix)
+    {
+        while (*prefix)
+        {
+            if (!path || std::tolower(static_cast<unsigned char>(*path)) !=
+                             std::tolower(static_cast<unsigned char>(*prefix)))
+                return false;
+            ++path;
+            ++prefix;
+        }
+        return true;
+    }
+
+    //  Canonicalise an authored movie name to the "/data/...bik" form that
+    //  FileBuffer resolves: the videos .naz entries are
+    //  "data/cutsequences/cutsequence_final/<name>/<name>_pc_lores.bik",
+    //  while the .main fragment property authors e.g.
+    //  "/Cutsequences/cutsequence_final/sci_vignette/sci_vignette_pc_lores.bik"
+    //  (or ".wmv", or bare "cutsequence_final/..."). The extension is always
+    //  forced to ".bik", as SetMovie did before.
+    void CanonicalMoviePath(char* outPath, std::size_t outSize, const char* movieName)
+    {
+        if (!outPath || outSize == 0)
+            return;
+        outPath[0] = '\0';
+        if (!movieName || !*movieName)
+            return;
+
+        char work[1024] = {};
+        std::size_t length = 0;
+        for (const char* p = movieName; *p && length + 1 < sizeof(work); ++p)
+            work[length++] = (*p == '\\') ? '/' : *p;
+
+        char* slash = std::strrchr(work, '/');
+        char* dot = slash ? std::strrchr(slash + 1, '.') : nullptr;
+        if (dot)
+            *dot = '\0';
+
+        const char* tail = work;
+        bool prependCutsequences = false;
+        if (MoviePathHasPrefix(work, "/data_pc/"))
+            tail = work + 9;
+        else if (MoviePathHasPrefix(work, "/data/"))
+            tail = work + 6;
+        else if (MoviePathHasPrefix(work, "data_pc/"))
+            tail = work + 8;
+        else if (MoviePathHasPrefix(work, "data/"))
+            tail = work + 5;
+        else if (MoviePathHasPrefix(work, "cutsequence_final/"))
+            prependCutsequences = true;
+        else if (work[0] == '/')
+            tail = work + 1;
+
+        std::snprintf(outPath, outSize, "/data/%s%s.bik",
+                      prependCutsequences ? "cutsequences/" : "", tail);
+    }
+}
 
 String* MoviePlayer::GetResourceName(String* resname)
 {
@@ -39,17 +100,57 @@ const char* MoviePlayer::GetMovie() const
 
 void MoviePlayer::SetMovie(const char* const moviename)
 {
-    char movieDir[1024] = {}, movieFName[512] = {}, movieExt[16] = {};
-    FileBuffer::ExtractFilePath(moviename, movieDir, movieFName, movieExt);
+    if (!moviename || !*moviename)
+    {
+        m_FrameInfo.m_MovieName = moviename ? moviename : "";
+        return;
+    }
 
-    String movieFilePathNoExt(movieDir);
-    movieFilePathNoExt.Append(movieFName);
+    //  The old chain fed the name through GetPlatformSpecificPath (which
+    //  prepends "/data_pc" after stripping a "/data" prefix) and then through
+    //  GetResourcePath again. GetResourcePath does not recognise "/data_pc/..."
+    //  as already rooted (it checks "/data/" only, AssetManager.cpp
+    //  GetResourcePath), so it prepended "/data" a second time:
+    //  "/data/data_pc/Cutsequences/...". Even the single "/data_pc/..." form
+    //  misses this port's archives, whose video entries are
+    //  "data/cutsequences/..." - the form the bootstrap intro fallback
+    //  (StartFirstMovieInScene) already uses successfully. Canonicalise the
+    //  authored prefix directly instead; GetResourcePath still absolutises
+    //  genuinely fragment-relative names via the loaded-asset stack.
+    char normalized[1024] = {};
+    std::size_t length = 0;
+    for (const char* p = moviename; *p && length + 1 < sizeof(normalized); ++p)
+        normalized[length++] = (*p == '\\') ? '/' : *p;
 
-    char fullMovieDataPath[1024] = {};
-    g_AssetManager->GetPlatformSpecificPath(fullMovieDataPath, movieFilePathNoExt.m_Str, nullptr, AssetManager::PlatformId::PC);
-    strcat(fullMovieDataPath, ".bik");
+    const bool rooted = normalized[0] == '/' || MoviePathHasPrefix(normalized, "data/") ||
+                        MoviePathHasPrefix(normalized, "data_pc/") ||
+                        MoviePathHasPrefix(normalized, "cutsequence_final/");
 
-    g_AssetManager->GetResourcePath(m_FrameInfo.m_MovieName, fullMovieDataPath);
+    char canonical[1024] = {};
+    if (!rooted && g_AssetManager)
+    {
+        String resolved;
+        g_AssetManager->GetResourcePath(resolved, normalized);
+        CanonicalMoviePath(canonical, sizeof(canonical), resolved.m_Str ? resolved.m_Str : normalized);
+    }
+    else
+    {
+        CanonicalMoviePath(canonical, sizeof(canonical), normalized);
+    }
+
+    //  Probing fallback for names that canonicalise outside cutsequences/:
+    //  if the canonical path exists nowhere, try it under "/data/cutsequences/".
+    if (canonical[0] && !MoviePathHasPrefix(canonical + 6, "cutsequences/") &&
+        !FileBuffer::FindFileEverywhere(canonical, 0))
+    {
+        char alternative[1024] = {};
+        std::snprintf(alternative, sizeof(alternative), "/data/cutsequences/%s", canonical + 6);
+        m_FrameInfo.m_MovieName = FileBuffer::FindFileEverywhere(alternative, 0) ? alternative : canonical;
+    }
+    else
+    {
+        m_FrameInfo.m_MovieName = canonical;
+    }
 }
 
 #ifdef PLATFORM_LINUX
