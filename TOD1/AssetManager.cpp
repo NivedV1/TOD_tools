@@ -180,7 +180,15 @@ void AssetManager::CorrectTextureResourcePath(String& outPath, const char* respa
     {
         if (region != REGION_USA)
         {
-            // TODO: check if this is correct.
+            // TODO: unverified -- the native body (@876500) is a SecuROM
+            // thunk, so this branch could not be checked statically. It is
+            // also unreachable in the PC/Linux build: the only caller
+            // (LoadScreenInfo::LoadTexture) passes PlatformId::PC, and the
+            // native PC caller at @88B205 passes platform 0 with region
+            // GfxInternal::GetRegion() (@420160, always 0). As written this
+            // appends the suffix to the full respath (duplicating it); the
+            // XBOX branch above has an analogous gap for REGION_ASIA.
+            // Revisit only with a devirtualized @876500.
             outPath = respath;
             outPath.Append(pathsuffix);
             return;
@@ -795,7 +803,16 @@ void* AssetManager::LoadResourceBlock(FileBuffer* file, int* resbufferptr, unsig
             }
 
             CompiledAssetInfo compasset(CompiledAssetInfo::tAssetType::THREE, resourcesInfoBuffer, resourceDataBuffer, 0, 2, -1);
-            Asset::Instantiate(&compasset, (Asset*)resourcesInfoBuffer);    //  TODO: this needs more reversing so as below calls.
+            //  Asset::Instantiate is verified against @851510 (type-THREE
+            //  vtable fixup, ParseAssetData on the +4 name field,
+            //  AddAssetReference, virtual ApplyAssetData), and the
+            //  ZERO-type ApplyAssetData/GetAssetSize advance below matches
+            //  the native loop at @8759E0. The remaining divergence in this
+            //  loop is the Linux-only record-boundary recovery
+            //  (AlignToNextAssetRecord below) for records whose ported
+            //  ApplyAssetData undersizes the extent; closing that needs the
+            //  per-asset size accounting, not this call site.
+            Asset::Instantiate(&compasset, (Asset*)resourcesInfoBuffer);
 
             Asset* currasset = (Asset*)resourcesInfoBuffer;
             *it = currasset;

@@ -324,7 +324,15 @@ void KapowEngineClass::Init(LPSTR, int, const char* configFileName, signed int i
 
     Input::Gamepad::GetGameControllerByIndex(0);
 
-    // TODO: we probably want to control how many of save slots are available.
+    // The instantiated slots are exactly 0, 1 and 8, matching the native
+    // Init: 0/1 are the PS2 memory cards (paths assigned under
+    // "save_platform" below) and 8 is the PC save slot (hard-disk folder or
+    // the Documents folder when save_platform is unset). There is no config
+    // knob for the slot count in the native Init. SAVE_SLOT_2..7 stay null
+    // (MemoryCardInfo is zero-initialised) meaning "unavailable"; most
+    // MemoryCards entry points dereference the pointer unconditionally, so
+    // script code must only pass 0/1/8 (SavePointExists_Impl is the one
+    // caller that null-checks).
     MemoryCardInfo[SAVE_SLOT_0] = new MemoryCard(SAVE_SLOT_0);
     MemoryCardInfo[SAVE_SLOT_1] = new MemoryCard(SAVE_SLOT_1);
     MemoryCardInfo[SAVE_SLOT_8] = new MemoryCard(SAVE_SLOT_8);
@@ -504,7 +512,15 @@ void KapowEngineClass::Init(LPSTR, int, const char* configFileName, signed int i
 
     g_GfxInternal->SetClearColorForBufferIndex(*((ColorRGB*)&m_Background), -1);
 
-    // TODO: what is this?
+    // FrameBuffer::_A08704 (@A08704) is the static per-state-command
+    // category table: FrameBuffer::Submit*Command() sets the matching
+    // m_CommandsBits flag only when the indexed entry == 1. Zeroing [0]
+    // (ModelMatrix; already 0 in the static table), [1] (SetCurrentTexture)
+    // and [5] at startup therefore disables that CommandsBits tracking for
+    // ModelMatrix/SetCurrentTexture. [5] has no == 1 consumer in the port;
+    // its only other native consumer is the GetRenderCommandsTotal loop
+    // over the table, which is not faithfully ported yet (see
+    // FrameBuffer.cpp).
     FrameBuffer::_A08704[0] = 0;
     FrameBuffer::_A08704[1] = 0;
     FrameBuffer::_A08704[5] = 0;
@@ -997,51 +1013,103 @@ void ConfigVariables::ParseVariablesFile(FileBuffer* file, bool configvariables)
 
     unsigned int lineNumber = NULL;
     char* context = nullptr;
+    // Native @411A30 is a stream parser: a key followed by '{' pushes that
+    // key as a named scope and assignments inside the block are stored
+    // under the dot-joined path ("scope.key", '.' separator at @9B3380);
+    // '}' pops the innermost scope. For top-level config files
+    // (configvariables) the scope name is also recorded in
+    // field_40[lineNumber] at the '{' line, matching the native store into
+    // the this+0x40 map. This port is line-based, so it handles the
+    // line-oriented form ("name {" / "}"); a '{' with further tokens after
+    // it on the same line does not split those tokens out (the native
+    // stream parser would). The scope stack is local to this call, as in
+    // native, so #included files are not prefixed by the includer's scope.
+    std::vector<String> scopeStack;
     char* currline = strtok_s(buffer, "\n", &context);
     while (currline)
     {
-        // TODO: curly brackets are somehow used, haven't figured out how yet...
-
         if (!*currline)
             continue;
 
-        char* eqpos = strchr(currline, '=');
+        const char* const lineStart = currline + strspn(currline, " \t\r");
 
-        if (eqpos)
+        if (*lineStart == '}')
         {
-            char keybuf[32] = {};
-            char* quotmarkpos = strchr(eqpos + 1, '"');
-            if (quotmarkpos)
-                *strrchr(eqpos + 1, '"') = NULL;
-
-            strncpy_s(keybuf, currline, eqpos - currline);
-
-            m_KeyValueMap[keybuf] = quotmarkpos ? quotmarkpos + 1 : eqpos + 1;
-            m_Keys[lineNumber] = keybuf;
-            m_StringVariables[lineNumber] = quotmarkpos != nullptr;
+            if (!scopeStack.empty())
+                scopeStack.pop_back();
+            // An unmatched '}' is silently dropped here; native pops its
+            // scope vector unconditionally.
         }
         else
         {
-            if (strstr(currline, "#include") == currline)
+            // Scope open "{": a key token (native accepts a leading letter
+            // or '/') followed by optional whitespace and '{'.
+            const char* tokenEnd = lineStart;
+            while (*tokenEnd && !isspace((unsigned char)*tokenEnd) && *tokenEnd != '{' && *tokenEnd != '=')
+                tokenEnd++;
+            const char* bracePos = tokenEnd;
+            while (*bracePos == ' ' || *bracePos == '\t' || *bracePos == '\r')
+                bracePos++;
+
+            if (tokenEnd > lineStart && (isalpha((unsigned char)*lineStart) || *lineStart == '/') && *bracePos == '{')
             {
-                char* quotmarkpos = strchr(currline, '"');
-
+                const std::string scopeName(lineStart, tokenEnd);
+                scopeStack.push_back(String(scopeName.c_str()));
+                if (configvariables)
+                    field_40[lineNumber] = scopeStack.back();
+            }
+            else if (char* eqpos = strchr(currline, '='))
+            {
+                char keybuf[32] = {};
+                char* quotmarkpos = strchr(eqpos + 1, '"');
                 if (quotmarkpos)
-                {
-                    char includename[32] = {};
-                    strncpy_s(includename, quotmarkpos + 1, strrchr(currline, '"') - quotmarkpos);
+                    *strrchr(eqpos + 1, '"') = NULL;
 
-                    LoadVariablesFile(includename, false);
-                    field_64 = false;
+                // Use lineStart (leading whitespace skipped) so indented
+                // keys -- the norm inside brace blocks -- are not stored
+                // with their indentation as part of the key.
+                strncpy_s(keybuf, lineStart, eqpos - lineStart);
+
+                String fullKey(keybuf);
+                if (!scopeStack.empty())
+                {
+                    String scopedKey;
+                    for (const String& scope : scopeStack)
+                    {
+                        scopedKey.Append(scope.m_Str);
+                        scopedKey.Append(".");
+                    }
+                    scopedKey.Append(keybuf);
+                    fullKey = scopedKey;
+                }
+
+                m_KeyValueMap[fullKey] = quotmarkpos ? quotmarkpos + 1 : eqpos + 1;
+                m_Keys[lineNumber] = fullKey;
+                m_StringVariables[lineNumber] = quotmarkpos != nullptr;
+            }
+            else
+            {
+                if (strstr(currline, "#include") == currline)
+                {
+                    char* quotmarkpos = strchr(currline, '"');
+
+                    if (quotmarkpos)
+                    {
+                        char includename[32] = {};
+                        strncpy_s(includename, quotmarkpos + 1, strrchr(currline, '"') - quotmarkpos);
+
+                        LoadVariablesFile(includename, false);
+                        field_64 = false;
+                    }
+                    else
+                    {
+                        m_UnrecognizedKeys[lineNumber] = currline;
+                    }
                 }
                 else
                 {
                     m_UnrecognizedKeys[lineNumber] = currline;
                 }
-            }
-            else
-            {
-                m_UnrecognizedKeys[lineNumber] = currline;
             }
         }
 

@@ -27,9 +27,16 @@ ParticleSystem::ParticleSystem() : Node(NODE_MASK_POSITION | NODE_MASK_QUADTREE)
     m_FrameBuffer = nullptr;
     m_IndexInSceneList = -1;
 
-    const Orientation orient;
-    //  TODO: make quaternion from 2 vectors.
-    SetOrient(orient);
+    //  Native @8EB650 calls the shortest-arc helper @46BD70 with
+    //  from=@9B70C4 (0,0,1,0) and to=@9B70B4 (0,1,0,0), then SetOrient()s the
+    //  result. @46BD70 forms axis=cross(from,to)=(-1,0,0) scaled by
+    //  sin(-angle/2) (angle between the vectors is 90 degrees), giving
+    //  (x,y,z,w)=(+0.7071,0,0,+0.7071) in its memory layout -- the identity
+    //  fallback copied from @9B70D4 confirms that (x,y,z,w) order.
+    //  Orientation stores (w,x,y,z), so both leading components are
+    //  +sqrt(1/2). (This sign convention differs from Character.cpp's
+    //  QuatFromTo reading of the same helper.)
+    SetOrient(Orientation(0.70710678f, 0.70710678f, 0.0f, 0.0f));
 
     LodAndFade = Script::LodAndFade;
 
@@ -433,7 +440,9 @@ ParticleSystem* ParticleSystem::Create(AllocatorIndex)
 float ParticleSystem::CharToFloatLimited(const unsigned char valueFrom, const float limitValue)
 {
     const unsigned char fac0 = valueFrom & 7;
-    const unsigned char fac1 = valueFrom & 248 | (fac0 != 0 ? 256 : 0);
+    //  fac1 must be wider than char: with fac0 != 0 the native code ORs
+    //  256 into the mantissa (@424CB0), which an unsigned char truncates.
+    const int fac1 = valueFrom & 248 | (fac0 != 0 ? 256 : 0);
     if (fac0 != 0)
         return (float)((fac1 << (fac0 - 1)) * (limitValue * 0.000031001986f));
     else
@@ -452,10 +461,16 @@ float ParticleSystem::ShortToFloatLimited(const unsigned short valueFrom, const 
 
 char ParticleSystem::FloatToChar(float value)
 {
-    //  TODO: check this!
+    //  Verified against @424C60: (int)(value + 0.5), count halvings needed
+    //  to drop below 512, rebuild as ((1 << (divisions + 2)) + value)
+    //  >> divisions, bump divisions if that reached 256, then keep the
+    //  mantissa field (& 248) and OR in the exponent field. The previous
+    //  port used (1 << divisions) + 2 and always ORed divisions + 1,
+    //  which corrupted small values (e.g. 0 encoded to 1 instead of 0);
+    //  CharToFloatLimited above is the exact inverse.
     value += 0.5f;
     int valueInt = (int)value;
-    int valueIntCopy = valueInt;
+    const int valueIntCopy = valueInt;
 
     unsigned char divisions = 0;
     while (valueInt >= 512)
@@ -464,13 +479,14 @@ char ParticleSystem::FloatToChar(float value)
         divisions++;
     }
 
-    valueInt = (1 << divisions) + 2;
-    valueInt += valueIntCopy;
+    valueInt = (1 << (divisions + 2)) + valueIntCopy;
     valueInt >>= divisions;
+    if ((unsigned int)valueInt >= 256)
+        divisions++;
     valueInt &= 248;
-    valueInt |= divisions >= 256 ? divisions : divisions + 1;
+    valueInt |= divisions;
 
-    return valueInt;
+    return (char)valueInt;
 }
 
 void ParticleSystem::KillNewEffects(const float gameTime)
