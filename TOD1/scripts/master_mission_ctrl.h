@@ -36,7 +36,10 @@
 // State_789B70 (0x1A0), State_790A20 (0x26A, the sole native
 // install edge for thread Proc_790180), State_78ED50 (0x363),
 // State_788670
-// (0x364), State_790730 (0x365), State_790770 (0x366),
+// (0x364), the four method-0x208 mission-index states
+// (State_790010/78FED0/78EBD0/7908E0 via MissionIndexState_208,
+// the writers of params+0x5C), State_790730 (0x365),
+// State_790770 (0x366),
 // State_7907D0 (0x367), State_78FFE0 (0x368a), State_78FE50
 // (0x368b), State_78E8B0 (0x369), State_78E900 (0x36A) -- the
 // last group being StoreMethodInformation
@@ -2471,54 +2474,135 @@ public:
 			t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x790010 (method id 0x208, thread Proc_789E20):
-	// SKIPPED. Census: 0x790010-0x79010F (tail jmp), int3 pad to
-	// 0x790120. Body: params slot copies from list[290] elements
-	// (raw [[params+0x1C]+4] indexing scaled by [Global[290]+0x24],
-	// _86B4B0 journalled), ending in StoreMethodInformation via
-	// 0x48CDF0 (Proc_789E20, -1, Proc_78D0E0, CurrentScriptNode,
-	// GlobalScriptsArray[194]); DecreaseStateMessageCount tail.
-	// Stub runs the Decrease tail.
-	static void State_790010(ScriptThread* t, void*)
+	//  Shared body of the four method-0x208 paired states. Purpose:
+	//  select a mission index from the caller's arg0, store arg1 at
+	//  params+0x70, then follow the mission-data FollowUpMission
+	//  word (14) to the first mission whose Mission_Valid word is
+	//  set, journalling each list touch. Finally installs
+	//  Proc_78D0E0 (or Proc_788590 in State_78EBD0's submap branch)
+	//  as the next frame with GlobalScriptsArray[194] and decreases
+	//  the state message count. Native @0x78EBD0/@0x78FED0/
+	//  @0x790010/@0x7908E0 (all four are identical apart from the
+	//  marker order, the follow-up variant, and the installed thread).
+	//  The two follow-up variants are: (a) while the current entry
+	//  is invalid, set word5 = 1 then jump to word14; (b) jump to
+	//  word14 while the current entry is invalid. Both stop when
+	//  word14 == -1 or a valid entry is reached.
+	static void MissionIndexState_208(ScriptThread* t, void* args,
+	                                  const uint32_t firstMarker, const uint32_t secondMarker,
+	                                  const bool arg0First, const bool clearThenFollow,
+	                                  const bool submapBranch,
+	                                  void (*threadProc)(ScriptThread*))
 	{
-		Trace("[master_mission_ctrl] state 0x790010 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!t || !node || !node->m_Parameters || !args)
+		{
+			if (t)
+				t->DecreaseStateMessageCount();
+			return;
+		}
+		const uint32_t arg0 = ArgWord(args);
+		const uint32_t arg1 = ((const uint32_t*)args)[1];
+		if (arg0First)
+		{
+			node->_86B4B0(firstMarker);
+			SetParamWord(node, 0x5c, arg0);
+			node->_86B4B0(secondMarker);
+			SetParamWord(node, 0x70, arg1);
+		}
+		else
+		{
+			node->_86B4B0(firstMarker);
+			SetParamWord(node, 0x70, arg1);
+			node->_86B4B0(secondMarker);
+			SetParamWord(node, 0x5c, arg0);
+		}
+		node->_86B4B0(4);
+		const uint32_t listWord = ParamWord(node, 0x1c);
+		auto elemWords = [&](const uint32_t index, uint32_t* out) {
+			for (int i = 0; i < 17; ++i)
+				out[i] = 0;
+			MissionListIndexWords(listWord, (int)index, out);
+		};
+		auto assignWord = [&](const uint32_t index, const int wordIndex, const uint32_t value) {
+			uint32_t elem[17] = {};
+			MissionListIndexWords(listWord, (int)index, elem);
+			elem[wordIndex] = value;
+			MissionListAssignWords(listWord, (int)index, elem);
+		};
+		uint32_t index = ParamWord(node, 0x5c);
+		uint32_t elem[17] = {};
+		elemWords(index, elem);
+		while (elem[0] == 0)
+		{
+			node->_86B4B0(4);
+			if (clearThenFollow)
+				assignWord(index, 5, 1); //  Mission_complete
+			const uint32_t next = elem[14]; //  FollowUpMission
+			if ((int32_t)next == -1)
+				break;
+			node->_86B4B0(0x14);
+			SetParamWord(node, 0x5c, next);
+			index = next;
+			elemWords(index, elem);
+		}
+		void (*nextProc)(ScriptThread*) = &Proc_78D0E0;
+		if (submapBranch && arg1 != 0)
+		{
+			//  Native @0x78ECF2: journal, then test the final entry's
+			//  word2 (+8, Mission_type); nonzero installs
+			//  Proc_788590, zero keeps Proc_78D0E0.
+			node->_86B4B0(4);
+			if (elem[2] != 0) //  Mission_type
+				nextProc = &Proc_788590;
+		}
+		t->StoreMethodInformation(threadProc, -1, nextProc, node,
+		                          (Scriptbaked*)GlobalScriptsArray[194]);
+		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x78FED0 (method id 0x208, thread Proc_78ED80):
-	// SKIPPED. Census: 0x78FED0-0x78FFCF (tail jmp), int3 pad to
-	// 0x78FFE0. Same list[290] param-copy shape as State_790010
-	// with _86B4B0 x7 and a 0x48CDF0 Store tail. Stub runs the
-	// Decrease tail.
-	static void State_78FED0(ScriptThread* t, void*)
+	//  Purpose: paired state for method 0x208 on Proc_789E20. Selects
+	//  the mission at arg0 (params+0x5C) and arg1 (params+0x70),
+	//  follows invalid mission-data entries through FollowUpMission
+	//  (marker order 0x14 then 0x19), then installs Proc_78D0E0.
+	static void State_790010(ScriptThread* t, void* args)
 	{
-		Trace("[master_mission_ctrl] state 0x78FED0 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_mission_ctrl] state 0x790010\n");
+		MissionIndexState_208(t, args, 0x14, 0x19, true, false, false, &Proc_789E20);
 	}
 
-	// Native 0x78EBD0 (method id 0x208, thread Proc_788520):
-	// SKIPPED. Census: 0x78EBD0-0x78ED4B (tail jmp) plus a sister
-	// block to 0x78ED76; int3 pad to 0x78ED80. Same list[290]
-	// param-copy shape (_86B4B0 x9) with a 0x48CDF0 Store tail.
-	// Stub runs the Decrease tail.
-	static void State_78EBD0(ScriptThread* t, void*)
+	//  Purpose: paired state for method 0x208 on Proc_78ED80.
+	//  Identical to State_790010 (markers 0x14 then 0x19, no
+	//  Mission_complete write in the follow loop) except it
+	//  installs thread Proc_78ED80 as the next frame.
+	//  Native @0x78FED0-0x78FFCF.
+	static void State_78FED0(ScriptThread* t, void* args)
 	{
-		Trace("[master_mission_ctrl] state 0x78EBD0 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_mission_ctrl] state 0x78FED0\n");
+		MissionIndexState_208(t, args, 0x14, 0x19, true, false, false, &Proc_78ED80);
 	}
 
-	// Native 0x7908E0 (method id 0x208, thread Proc_790180):
-	// SKIPPED. Census: 0x7908E0-0x790A0D (tail jmp), int3 pad to
-	// 0x790A20. Same list[290] param-copy shape (_86B4B0 x8) with
-	// a 0x48CDF0 Store tail. Stub runs the Decrease tail.
-	static void State_7908E0(ScriptThread* t, void*)
+	//  Purpose: paired state for method 0x208 on Proc_788520.
+	//  Marker order is reversed (arg1/0x19 first, arg0/0x14
+	//  second) and the follow loop stamps Mission_complete=1 on
+	//  each invalid entry it skips. Tail: arg1==0 keeps
+	//  Proc_78D0E0; otherwise a nonzero Mission_type word2 on
+	//  the final entry installs Proc_788590 instead.
+	//  Native @0x78EBD0-0x78ED4B (sister block @0x78ED50).
+	static void State_78EBD0(ScriptThread* t, void* args)
 	{
-		Trace("[master_mission_ctrl] state 0x7908E0 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_mission_ctrl] state 0x78EBD0\n");
+		MissionIndexState_208(t, args, 0x19, 0x14, false, true, true, &Proc_788520);
+	}
+
+	//  Purpose: paired state for method 0x208 on Proc_790180.
+	//  Same marker order as State_790010, but the follow loop
+	//  stamps Mission_complete=1 on each skipped invalid entry;
+	//  installs thread Proc_790180. Native @0x7908E0-0x790A0D.
+	static void State_7908E0(ScriptThread* t, void* args)
+	{
+		Trace("[master_mission_ctrl] state 0x7908E0\n");
+		MissionIndexState_208(t, args, 0x14, 0x19, true, true, false, &Proc_790180);
 	}
 
 	// Native 0x789B20 (method id 0x223, thread Proc_789900),
