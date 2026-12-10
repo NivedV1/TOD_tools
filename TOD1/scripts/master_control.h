@@ -21,19 +21,33 @@
 // body has no _86B4B0 markers and no params-slot stores -- the
 // params-slot writes for its methods are in the paired State_*
 // bodies). Proc_72C650 (0x72C650-0x72D45D ret, jump table @0x72D460
-// states 0..26, int3 pad to 0x72D4D0) is NOT ported: its stub is
-// retained (see its comment for the callee census / blockers), so
-// its 24 paired State_* handlers also remain stubs. Paired states
-// ported with Proc_72BCE0 (all terminate in the native
+// states 0..26, int3 pad to 0x72D4D0) is now ported below (see its
+// comment for the full decode; the three earlier blockers --
+// ControlSetup queries, script-local helper 0x72A870, struct-local
+// list ops -- are resolved there). Paired states ported with
+// Proc_72BCE0 (all terminate in the native
 // DecreaseStateMessageCount tail): State_72C160, State_72C410,
 // State_72C5A0, State_72BD60, State_72BD70, State_72BDE0,
-// State_72BE50, State_72EDE0. Every other handler/body below is an
+// State_72BE50, State_72EDE0. Paired states ported with
+// Proc_72C650: State_72D7D0, State_72D870, State_72D690,
+// State_72D5F0, State_72DBE0, State_72D730, State_72DA90,
+// State_72DC80, State_72D9E0, State_72D910, State_72DB30,
+// State_72DFE0, State_72E020, State_72D4D0, State_72E070,
+// State_72DD20. Remaining stubbed Proc_72C650 states are the
+// SecuROM-thunk wrappers (72D5D0/72D560/72D540/72D500/72D520),
+// the medium helper wrapper State_72D580 (helper 0x72AA80) and
+// the large-helper wrappers State_72EE10/State_72EE40 (helpers
+// 0x72E350/0x72E0A0); see their comments. Every other
+// handler/body below is an
 // env-gated (TOD_SCRIPT_TRACE) stub preserving native registration
 // order and dispatch shape -- thread handlers pop their own frame,
 // state bodies run the native DecreaseStateMessageCount (0x48CD50)
 // tail -- so a dispatched thread deterministically unwinds instead
 // of executing unported gameplay logic. Stubbed native addresses
 // are kept in the function names for follow-up ports.
+#include <cstddef>
+#include <cstring>
+
 class master_control : public Scriptbaked
 {
 public:
@@ -57,6 +71,16 @@ public:
 	static uint32_t ParamWord(Node* node, int byteOffset)
 	{
 		return (node && node->m_Parameters) ? node->m_Parameters[byteOffset / 4] : 0;
+	}
+	static float ParamFloat(Node* node, int byteOffset)
+	{
+		const uint32_t bits = ParamWord(node, byteOffset);
+		return *reinterpret_cast<const float*>(&bits);
+	}
+	static void SetParamWord(Node* node, int byteOffset, const uint32_t value)
+	{
+		if (node && node->m_Parameters)
+			node->m_Parameters[byteOffset / 4] = value;
 	}
 	// Native 0x869E60 thunk: node->m_ScriptEntity->Script->_48A7E0(
 	// node, scriptId, args) -- direct send, no TriggerGlobalScript
@@ -123,51 +147,878 @@ public:
 		t->MarkSleepingNoFrameWait();
 	}
 
-	// Native 0x72C650 (thread handler for 24 methods, AddLocal x8):
-	// NOT ported (stub retained; do not half-port). Bounds by
-	// objdump int3 pad: code 0x72C650-0x72D45D ret (0xE0D), jump
-	// table @0x72D460 states 0..26 -> 72C68D,72C6EA,72C755,72C7A5,
-	// 72C801 x2,72C832 x2,72C95E,72C99E,72C9F0,72CA8C,72CB80,
-	// 72CCBE,72CD3B,72CDD0,72CE71,72D428 x2,72CEEC,72D0B6,72D1BE,
-	// 72D2EB,72C863 x2,72C8CE x2; pad to 0x72D4D0 (cf.
-	// procedures.jsonl, which incompletely lists only some entries
-	// in this region). Terminal paths: gate result 1 -> ret
-	// @0x72D453; gate -1 / states 17-18 -> pop cleanup @0x72D428
-	// (struct-local Delete x2, StackSize -= 8, PopFromCallstack);
-	// frame-wait tails @0x72D407/@0x72C8B9 ([thread+0x30] =
-	// NewFrameNumber/TotalFrames + 1 by bit 0x10000000). Callee
-	// census (call sites): 48E8F0 gate x19, 86B4B0 x28, 869E60 x9,
-	// 86A340 x4, 869E80 x1, 48E6A0 Adjust(8), 48E470 pop tail,
-	// 485310 tBuiltin GetConfigTruth("CheatOnStart"), 4851E0
-	// tBuiltin IsDebugConsoleActive, 88C570 GetScene x2, 88C8D0
-	// Node::IsDisabled, 896110 Scene::GetWindSize -- all known
-	// idioms; blockers: 610000/7231F0/925370 ControlSetup
-	// IsControlDown/IsControlPressed/IsControlPressed_Impl x7
-	// (private ControlSetup methods, instance taken from a params
-	// node; no script-port precedent), 72A870 script-local helper
-	// (0x72A870-0x72AA76, itself unported), and struct-local
-	// handling for locals 6/7 (s_waiting_decal GlobalScriptsArray
-	// [56] / s_waiting_particle [68]): 87AE70 ReturnNew x2, 87AE10
-	// Delete x5, 87AD80 x3 (entry is jmp *0x12AEB20) plus
-	// vtable+0x44 PerformOperation(4) x3 on list types [146]/[242]
-	// /[83] whose element fields are read back from the struct
-	// buffers; port StructType has no ReturnNew/Delete override
-	// (DataType base no-ops) and no script port models struct
-	// locals. Stub pops its own frame.
-	static void Proc_72C650(ScriptThread* t)
+	// ControlSetup queries from Proc_72C650 (instance = the
+	// params[0xD0] node). The repo methods
+	// (TOD1/ControlSetup.cpp: IsControlDown @610000,
+	// IsControlPressed @7231F0, IsControlPressed_Impl @925370)
+	// are private and this header is included inside
+	// LoadScripts(), so including ControlSetup.h would define a
+	// function-local LoadScripts()::ControlSetup with a distinct
+	// mangled name. Declare the global methods' symbols directly
+	// instead (first argument is the member 'this'; same
+	// asm-shim device as character_sentry_ai's
+	// SetUsingModifiedFaction_5A1E00).
+	static void IsControlDown_610000(Node* self, int* args)
+		asm("_ZNK12ControlSetup13IsControlDownEPi");
+	static void IsControlPressed_7231F0(Node* self, int* args)
+		asm("_ZNK12ControlSetup16IsControlPressedEPi");
+	static bool IsControlPressed_Impl_925370(Node* self, float control)
+		asm("_ZNK12ControlSetup21IsControlPressed_ImplEf");
+
+	// Native 0x72A870-0x72AA76 ret (script-local helper called only
+	// from Proc_72C650 state 0, with CurrentScriptNode preset to
+	// the frame node and buf[0] = CommonScriptNode params[0x84]
+	// word; the thread argument is never read). Callees (all known
+	// idioms): 86A130 HasPropertyId x2, 86A6A0
+	// GetScriptEntityPropertyValue x4, 86A6C0 CallPropertySetter
+	// x1, 86B4B0 x3, 869E60 send x1. Logic: if buf[0]==0 return.
+	// Let N = CurrentScriptNode params[0x2C] node; if N
+	// params[0x150] word v150 != 0: HasPropertyId(Cache
+	// params[0xE8]) on the v150 node; on hit property 0x69F of
+	// the v150 node -> w, then CallPropertySetter(0x28,
+	// {N params float 0x154}) on w; on miss the same setter call
+	// on the v150 node itself. Common tail: N _86B4B0(0x4C);
+	// N params[0x150] = buf[0]; HasPropertyId(Cache params[0xE8])
+	// again on the new params[0x150] node; property 0x28 poll on
+	// (hit ? the property-0x69F node : the params[0x150] node);
+	// N _86B4B0(0x4D); N params float[0x154] = poll; send -8 with
+	// buf {N params[0x150], 0, 1.25f ([0x9BF2A4]), 0.0f, 1.25f}
+	// to Cache params[0x260] node params[0x14]. Native re-reads
+	// params[0x150] at each use; mirrored below.
+	static void Helper_72A870(ScriptThread*, uint32_t* buf)
 	{
-		Trace("[master_control] thread 0x72C650 stub\n");
-		if (t)
-			t->PopFromCallstack();
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!buf || !node || !node->m_Parameters)
+			return;
+		if (buf[0] == 0)
+			return;
+		Node* const n2c = ParamNode(node, 0x2c);
+		if (ParamWord(n2c, 0x150) != 0)
+		{
+			Node* const n150 = ParamNode(n2c, 0x150);
+			uint32_t ga[2] = { 0, ParamWord(CacheScriptNode, 0xe8) };
+			if (n150 && n150->m_ScriptEntity)
+				n150->HasPropertyId(reinterpret_cast<int*>(ga));
+			Node* setterNode = n150;
+			if (ga[0] != 0 && n150)
+			{
+				uint32_t outWord = ParamWord(n2c, 0x150);
+				n150->GetScriptEntityPropertyValue(0x69f, (uint8_t*)&outWord);
+				setterNode = (Node*)(uintptr_t)outWord;
+			}
+			if (setterNode)
+			{
+				const float value = ParamFloat(n2c, 0x154);
+				setterNode->CallPropertySetter(0x28, &value);
+			}
+		}
+		if (n2c)
+			n2c->_86B4B0(0x4c);
+		SetParamWord(n2c, 0x150, buf[0]);
+		{
+			Node* const n150 = ParamNode(n2c, 0x150);
+			uint32_t ga[2] = { 0, ParamWord(CacheScriptNode, 0xe8) };
+			if (n150 && n150->m_ScriptEntity)
+				n150->HasPropertyId(reinterpret_cast<int*>(ga));
+			uint32_t outWord = ParamWord(n2c, 0x150);
+			float outFloat = 0.0f;
+			if (ga[0] != 0)
+			{
+				if (n150)
+					n150->GetScriptEntityPropertyValue(0x69f, (uint8_t*)&outWord);
+				Node* const pollNode = (Node*)(uintptr_t)outWord;
+				if (pollNode)
+					pollNode->GetScriptEntityPropertyValue(0x28, (uint8_t*)&outFloat);
+			}
+			else if (n150)
+			{
+				n150->GetScriptEntityPropertyValue(0x28, (uint8_t*)&outFloat);
+			}
+			if (n2c)
+				n2c->_86B4B0(0x4d);
+			SetParamWord(n2c, 0x154, *reinterpret_cast<const uint32_t*>(&outFloat));
+		}
+		{
+			const float f125 = 1.25f;
+			uint32_t sendBuf[5] = { ParamWord(n2c, 0x150), 0,
+				*reinterpret_cast<const uint32_t*>(&f125), 0,
+				*reinterpret_cast<const uint32_t*>(&f125) };
+			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x260), 0x14), -8, sendBuf);
+		}
 	}
 
-	// Native 0x72D7D0 (method id 0x125, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Script-local modelling of the native StructType ops used by
+	// Proc_72C650 on locals 6/7 (s_waiting_decal
+	// GlobalScriptsArray[56] / s_waiting_particle [68]): 87AE70
+	// ReturnNew (allocate Size*4, store into the slot, per-field
+	// ReturnNew), 87AE10 Delete (per-field Delete, then free --
+	// the slot is NOT nulled), 87AD80 Clone (entry is jmp
+	// *[0x12AEB20]=0x012F9730, a .securom VM block; the plaintext
+	// continuation @87AD96 is the body -- allocate, per-field
+	// Clone, store into *to -- resolving exactly like the
+	// ListType::Clone precedent @8717D0 -> stub @75E69B ->
+	// continuation @8717E1, whose register setup at @87AD80-90
+	// (eax=[this+0x40]=Size, ecx=*src, also saved for the field
+	// loop) is consumed verbatim by @87AD96). The repo StructType
+	// has no ReturnNew/Delete/Clone override (DataType base:
+	// ReturnNew returns nullptr without storing, Delete no-op,
+	// Clone shallow CopyValue), so the native bodies are modelled
+	// here for these two plain-field structs (ScriptDatabase.cpp
+	// definitions: s_waiting_decal = vector,vector,integer (7
+	// dwords); s_waiting_particle = entity,entity,vector,
+	// quaternion (9 dwords) -- DataType::Size now carries those
+	// totals). Per-field ReturnNew on a zeroed buffer is a no-op
+	// for vector/integer/entity fields and the quaternion
+	// identity for the particle orient field; per-field
+	// Clone/Delete are shallow/no-op for every field type here,
+	// so zero-init + memcpy (Clone) is exact for these types.
+	// Buffers are new[]'d here and delete[]'d in Delete (native
+	// uses the game allocator; not script-observable).
+	static uint32_t* WaitingStructNew(const int globalIndex, int& slot)
+	{
+		DataType* const type = (DataType*)GlobalScriptsArray[globalIndex];
+		const unsigned int size = type ? type->Size : 0;
+		uint32_t* const buf = new uint32_t[size]();
+		if (globalIndex == 56)
+		{
+			if (tVECTOR)
+			{
+				((DataType*)tVECTOR)->ReturnNew(&buf[0]);
+				((DataType*)tVECTOR)->ReturnNew(&buf[3]);
+			}
+		}
+		else if (globalIndex == 68 && size >= 9 && tQUATERNION)
+		{
+			((DataType*)tQUATERNION)->ReturnNew(&buf[5]);
+		}
+		slot = (int)(uintptr_t)buf;
+		return buf;
+	}
+	static void WaitingStructDelete(const int globalIndex, int& slot)
+	{
+		(void)globalIndex;
+		uint32_t* const buf = (uint32_t*)(uintptr_t)(uint32_t)slot;
+		delete[] buf;
+	}
+	static uint32_t* WaitingStructClone(const int globalIndex, const uint32_t* src)
+	{
+		DataType* const type = (DataType*)GlobalScriptsArray[globalIndex];
+		const unsigned int size = type ? type->Size : 0;
+		uint32_t* const buf = new uint32_t[size]();
+		if (src && size)
+			std::memcpy(buf, src, size * sizeof(uint32_t));
+		return buf;
+	}
+
+	// Native inline list reads (count via [list+8] / element size,
+	// first element via [[list+4]+4]) adapted to the repo
+	// PerformOperation conventions (op 5 size, op 10 index, op 4
+	// erase with pointer-array params), as in
+	// ScriptThread::FilterListPairEraseTaggedForUnload. Null
+	// guards are port-side (native dereferences unchecked).
+	static int WaitingListCount(const uint32_t listWord, const int globalIndex)
+	{
+		if (!listWord)
+			return 0;
+		DataType* const listType = (DataType*)GlobalScriptsArray[globalIndex];
+		if (!listType)
+			return 0;
+		int count = 0;
+		int* pp[2] = { &count, (int*)&listWord };
+		listType->PerformOperation(5, pp);
+		return count;
+	}
+	static void WaitingListIndex(const uint32_t listWord, const int globalIndex,
+	                             const int index, uint32_t* out)
+	{
+		if (!listWord || !out)
+			return;
+		DataType* const listType = (DataType*)GlobalScriptsArray[globalIndex];
+		if (!listType)
+			return;
+		int* pp[3] = { (int*)out, (int*)(intptr_t)index, (int*)&listWord };
+		listType->PerformOperation(10, pp);
+	}
+	static void WaitingListEraseFirst(const uint32_t listWord, const int globalIndex)
+	{
+		if (!listWord)
+			return;
+		DataType* const listType = (DataType*)GlobalScriptsArray[globalIndex];
+		if (!listType)
+			return;
+		int idx = 0;
+		int* pp[2] = { &idx, (int*)&listWord };
+		listType->PerformOperation(4, pp);
+	}
+
+	// Port-side helpers for the Proc_72C650 paired-state suspend
+	// blocks: native sets bit 26 (Suspended, 0x4000000) or bit 27
+	// (MarkedForSuspend, 0x8000000) of the flags word at
+	// [otherThread+0x34] depending on IsThreadExists (0x48CC50),
+	// or clears both (andl $0xF3FFFFFF). No public accessor
+	// exposes those bits and the port object layout differs from
+	// the native offsets, so locate the flags byte via offsetof
+	// on a derived probe (byte bit2=Suspended, bit3=
+	// MarkedForSuspend, matching native word bits 26/27 in both
+	// layout variants; same device as character_sentry_ai's
+	// ClearOtherThreadSuspendFlags).
+	static ScriptThread* NodeScriptThread(Node* node)
+	{
+		return (node && node->m_ScriptData) ? node->m_ScriptData->m_ScriptThread : nullptr;
+	}
+	static unsigned char& OtherThreadFlagsByte(ScriptThread* other)
+	{
+		struct FlagsProbe : ScriptThread
+		{
+			static size_t FlagsOffset()
+			{
+				return offsetof(FlagsProbe, m_ThreadFlags);
+			}
+		};
+		return *reinterpret_cast<unsigned char*>(
+			reinterpret_cast<char*>(other) + FlagsProbe::FlagsOffset());
+	}
+	static void SuspendParam2CThread(Node* node)
+	{
+		ScriptThread* const other = NodeScriptThread(ParamNode(node, 0x2c));
+		if (!other)
+			return;
+		unsigned char& flags = OtherThreadFlagsByte(other);
+		if (ScriptThread::IsThreadExists(other))
+			flags |= (unsigned char)0x08;
+		else
+			flags |= (unsigned char)0x04;
+	}
+	static void ClearParam2CThreadSuspendFlags(Node* node)
+	{
+		ScriptThread* const other = NodeScriptThread(ParamNode(node, 0x2c));
+		if (!other)
+			return;
+		OtherThreadFlagsByte(other) &= (unsigned char)~0x0C;
+	}
+
+	// Native 0x72C650 (thread handler for 24 methods, AddLocal x8),
+	// 0x72C650-0x72D45D ret, jump table @0x72D460 states 0..26 ->
+	// 72C68D,72C6EA,72C755,72C7A5,72C801 x2,72C832 x2,72C95E,
+	// 72C99E,72C9F0,72CA8C,72CB80,72CCBE,72CD3B,72CDD0,72CE71,
+	// 72D428 x2,72CEEC,72D0B6,72D1BE,72D2EB,72C863 x2,72C8CE x2
+	// (re-verified from the table dwords); int3 pad to 0x72D4D0.
+	// ebp = frame node ([[thread+0x40]]), edi = its params, ebx =
+	// stack base + CurrentLocalOffset (locals 0..7: truth, number,
+	// number, truth, integer, integer, s_waiting_decal,
+	// s_waiting_particle). Gates are PopFromStackAndSetCurrent
+	// (0x48E8F0) on [thread+0x3C]!=0 with indices 1,2,3,5,7,8,9,
+	// 10,11,12,13,14,15,16,19,20,21,22,24,26 in flow order;
+	// result -1 -> pop cleanup @72D428, 1 -> plain ret @72D453,
+	// else fall through. The flow is one fallthrough cascade
+	// (state 0 runs gates 1-3, states fall into later blocks, the
+	// state-22 tail loops back to the state-19 body at 72CF0E,
+	// timers branch to tail2 @72D329) with mid-chain entries from
+	// the table, so it is ported as labelled blocks in flow
+	// order. Terminals: pop cleanup @72D428 (struct Delete x2,
+	// StackSize -= 8, PopFromCallstack; also the state>26 and
+	// states 17/18 entry); frame-wait @72D407/@72C8B9
+	// ([thread+0x30] = TotalFrames/NewFrameNumber + 1 by bit
+	// 0x10000000 = SceneTimeSynced), reached from states 3, 4/5,
+	// 23/24 (after setting state 25) and tail2 (state 23).
+	// Earlier blockers, resolved:
+	//  - ControlSetup x7 sites verified at the call sites below:
+	//    0x610000 IsControlDown(args) x2 (@72CB06 buf[1]=
+	//    params[0x100], @72CD76 buf[1]=params[0xF0]), 0x7231F0
+	//    IsControlPressed(args) x3 (@72CD0E/@72CD5C buf[1]=
+	//    params[0xD8], @72CE16 buf[1]=params[0xF8]) -- @7231F0's
+	//    entry is jmp *[0x12AFA50]=0x013132C0 (.securom VM
+	//    block), the repo wrapper body is the derived plaintext
+	//    twin of the verified @610000 wrapper -- and 0x925370
+	//    IsControlPressed_Impl(float) x2 (@72CC4E word
+	//    params[0xD4], @72CEA0 word params[0x104]). Receiver is
+	//    the params[0xD0] node (a ControlSetup instance) at every
+	//    site; results land in the buf dword / al and are tested
+	//    by the following blocks as decoded below. The repo
+	//    methods exist (ControlSetup::IsControlDown @610000,
+	//    IsControlPressed @7231F0, IsControlPressed_Impl
+	//    @925370) but are private; they are reached through the
+	//    asm-symbol shims declared above this handler (no
+	//    ControlSetup files touched). Wrapper sites pass the
+	//    repo (float)(int)
+	//    adaptation exactly as the repo wrappers do; _Impl sites
+	//    pass (float)(int32_t)word, matching the repo wrappers'
+	//    numeric conversion (native pushes the raw dword, which
+	//    the _Impl bodies consume as an int index via @925210).
+	//    NOTE (not fixed here, out of this port's scope):
+	//    ControlSetup::GetControlPressForce_Impl's range guard
+	//    in-repo reads `(size_t)controlid < size` where native
+	//    @925241-44 bails on id >= size; valid ids therefore
+	//    early-return zeroes in-repo.
+	//  - Helper 0x72A870 ported above as Helper_72A870.
+	//  - Struct locals: native StructType carries its own
+	//    ReturnNew @87AE70 / Delete @87AE10 / Clone @87AD80
+	//    (continuation @87AD96 behind the .securom jmp) bodies,
+	//    but the repo StructType has no such overrides, so they
+	//    are modelled script-locally in WaitingStructNew/Delete/
+	//    Clone above (see their comment for the exactness
+	//    argument for these two plain-field structs). List ops
+	//    on [146]/[242]/[65]/[83] use the repo PerformOperation
+	//    pointer-array adaptation (see WaitingList* helpers);
+	//    the element reads ([[list+4]+4]) and counts ([list+8] /
+	//    elemSize, Global[83] block @72CC27 included) go through
+	//    ops 10/5. Float constants: 0.0f ([0x9B3490]), 0.15f
+	//    ([0x9BE2A4]), 2.85f ([0x9C6568]), 1.0f ([0x9B33EC]);
+	//    Scene::RealTimePassed ([0xA3DCC0]) / TimePassed
+	//    ([0xA3DCC4]) are the native delta globals. All
+	//    cmp/jbe float tests use !(a > b) form so unordered
+	//    (NaN) behaviour matches comiss. Null guards are
+	//    port-side (native dereferences unchecked).
+	static void Proc_72C650(ScriptThread* t)
+	{
+		Trace("[master_control] thread 0x72C650\n");
+		Node* const node = t->CurrentCallStackNode();
+		const int state = t->CurrentStackState();
+		auto slotFloat = [&](const int i) -> float& {
+			return *reinterpret_cast<float*>(&t->CurrentLocalSlot(i));
+		};
+		auto popCleanup = [&]() {
+			WaitingStructDelete(56, t->CurrentLocalSlot(6));
+			WaitingStructDelete(68, t->CurrentLocalSlot(7));
+			for (int i = 0; i < 8; ++i)
+				t->DecrementStackSize();
+			t->PopFromCallstack();
+		};
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!t->HasSavedCallStack())
+				return true;
+			const int result = t->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
+			{
+				popCleanup();
+				return false;
+			}
+			return result != 1;
+		};
+		auto frameWait = [&]() {
+			t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+		};
+		auto ctrlNode = [&]() -> Node* {
+			const uint32_t word = ParamWord(node, 0xd0);
+			return word ? (Node*)(uintptr_t)word : nullptr;
+		};
+		auto timerBlock = [&](Node* timerNode, const int floatOffset, const int flagOffset,
+		                      const uint32_t markA, const uint32_t markB) {
+			if (!timerNode || !timerNode->m_Parameters)
+				return;
+			float& value = *reinterpret_cast<float*>(&timerNode->m_Parameters[floatOffset / 4]);
+			timerNode->_86B4B0(markA);
+			if (value > 0.0f)
+			{
+				value -= Scene::RealTimePassed;
+				timerNode->_86B4B0(markB);
+				SetParamWord(timerNode, flagOffset, 1);
+			}
+			else
+			{
+				value = 0.0f;
+				timerNode->_86B4B0(markB);
+				SetParamWord(timerNode, flagOffset, 0);
+			}
+		};
+
+		if (state < 0 || state > 26)
+		{
+			popCleanup();
+			return;
+		}
+		switch (state)
+		{
+		case 0: goto block_72C68D;
+		case 1: goto block_72C6EA;
+		case 2: goto block_72C755;
+		case 3: goto block_72C7A5;
+		case 4: case 5: goto block_72C801;
+		case 6: case 7: goto block_72C832;
+		case 8: goto block_72C95E;
+		case 9: goto block_72C99E;
+		case 10: goto block_72C9F0;
+		case 11: goto block_72CA8C;
+		case 12: goto block_72CB80;
+		case 13: goto block_72CCBE;
+		case 14: goto block_72CD3B;
+		case 15: goto block_72CDD0;
+		case 16: goto block_72CE71;
+		case 17: case 18: goto popCleanupBlock;
+		case 19: goto block_72CEEC;
+		case 20: goto block_72D0B6;
+		case 21: goto block_72D1BE;
+		case 22: goto block_72D2EB;
+		case 23: case 24: goto block_72C863;
+		case 25: case 26: goto block_72C8CE;
+		}
+
+	block_72C68D:
+		t->AdjustStackSize(8);
+		WaitingStructNew(56, t->CurrentLocalSlot(6));
+		WaitingStructNew(68, t->CurrentLocalSlot(7));
+		{
+			uint32_t tmpBuf[1] = { ParamWord(CommonScriptNode, 0x84) };
+			ScriptThread::CurrentScriptNode = node;
+			Helper_72A870(t, tmpBuf);
+		}
+	block_72C6EA:
+		if (!gate(1))
+			return;
+		{
+			uint32_t buf[2] = { ParamWord(ParamNode(node, 0x2c), 0x150), 0 };
+			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x260), 0x14), -9, buf);
+		}
+	block_72C755:
+		if (!gate(2))
+			return;
+		SendScript(ParamNode(ParamNode(CacheScriptNode, 0x260), 0x14), -11, nullptr);
+	block_72C7A5:
+		if (!gate(3))
+			return;
+		{
+			uint32_t ga[2] = { 0, (uint32_t)(uintptr_t)"CheatOnStart" };
+			if (tBuiltin)
+				tBuiltin->GetConfigTruth(reinterpret_cast<int*>(ga));
+			t->CurrentLocalSlot(0) = (int)ga[0];
+			slotFloat(1) = 0.0f;
+			slotFloat(2) = 0.0f;
+		}
+		t->SetCurrentStackState(4);
+		frameWait();
+		return;
+
+	block_72C801:
+		if (!gate(5))
+			return;
+		t->SetCurrentStackState(6);
+		frameWait();
+		return;
+
+	block_72C832:
+		if (t->HasSavedCallStack())
+		{
+			const int result = t->PopFromStackAndSetCurrent(7);
+			if (result == -1)
+				goto popCleanupBlock;
+			if (result == 1)
+				return;
+		}
+		goto block_72C903;
+
+	block_72C863:
+		if (!gate(24))
+			return;
+		if (ParamWord(node, 0x108) != 0)
+		{
+			if (node)
+				node->_86B4B0(0x3d);
+			SetParamWord(node, 0x108, 0);
+			t->SetCurrentStackState(25);
+			frameWait();
+			return;
+		}
+		goto block_72C8F0;
+
+	block_72C8CE:
+		if (!gate(26))
+			return;
+	block_72C8F0:
+		if (node)
+			node->_86B4B0(0x47);
+		SetParamWord(node, 0x130, 0);
+	block_72C903:
+		if (node)
+			node->_86B4B0(0x29);
+		SetParamWord(node, 0xb8, 0);
+		if (node)
+			node->_86B4B0(0x2b);
+		SetParamWord(node, 0xc0, 0);
+		if (Node* const cache27c = ParamNode(CacheScriptNode, 0x27c))
+		{
+			cache27c->_86B4B0(0x10);
+			SetParamWord(cache27c, 0x48, 0);
+		}
+		if (ParamWord(node, 0x7c) == 0)
+			goto block_72C980;
+		ScriptThread::CurrentScriptNode = node;
+	block_72C95E:
+		if (!gate(8))
+			return;
+	block_72C980:
+		{
+			uint32_t ga[1] = { 0 };
+			if (tBuiltin)
+				tBuiltin->IsDebugConsoleActive(reinterpret_cast<int*>(ga));
+			if (ga[0] != 0)
+			{
+				ScriptThread::CurrentScriptNode = node;
+				goto block_72C99E;
+			}
+		}
+		goto block_72C9C0;
+
+	block_72C99E:
+		if (!gate(9))
+			return;
+	block_72C9C0:
+		if (ParamWord(ParamNode(node, 0x60), 0x4) != 0 && ParamWord(node, 0xb0) == 0)
+		{
+			SendScript(ParamNode(node, 0x30), -6, nullptr);
+			if (!gate(10))
+				return;
+		}
+		goto block_72C9F0body;
+
+	block_72C9F0:
+		if (!gate(10))
+			return;
+	block_72C9F0body:
+		if (node && node->m_Parameters)
+		{
+			float& timer = *reinterpret_cast<float*>(&node->m_Parameters[0x10c / 4]);
+			if (timer > 0.0f)
+			{
+				node->_86B4B0(0x3e);
+				timer -= Scene::RealTimePassed;
+				if (!(timer > 0.0f))
+				{
+					node->_86B4B0(0x3e);
+					timer = 0.0f;
+					SendScript(ParamNode(CacheScriptNode, 0x25c), -13, nullptr);
+					if (!gate(11))
+						return;
+				}
+			}
+		}
+		goto block_72CAAE;
+
+	//  Gate 11/12 labels are the fallthrough gates inside the
+	//  blocks above (72CA8C/72CB80); table entries for states
+	//  11/12 land on them directly via the switch.
+	block_72CA8C:
+		if (!gate(11))
+			return;
+	block_72CAAE:
+		if (ParamWord(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x28), 0x2c) != 0)
+			goto block_72D329;
+		if (node)
+		{
+			Entity* const sceneEnt = node->GetScene();
+			if (sceneEnt && static_cast<Scene*>(sceneEnt)->m_PlayMode != 0)
+				goto block_72CBA2;
+		}
+		if (ParamWord(node, 0xac) != 0)
+			goto block_72CBA2;
+		{
+			uint32_t buf[2] = { 0, ParamWord(node, 0x100) };
+			if (Node* const ctrl = ctrlNode())
+				IsControlDown_610000(ctrl, reinterpret_cast<int*>(buf));
+			if (buf[0] != 0)
+			{
+				Entity* const sceneEnt = node ? node->GetScene() : nullptr;
+				if (sceneEnt && static_cast<Scene*>(sceneEnt)->GetWindSize() > 2.85f)
+					slotFloat(1) += Scene::TimePassed;
+			}
+			else
+			{
+				slotFloat(1) = 0.0f;
+			}
+		}
+		if (slotFloat(1) > 0.15f)
+		{
+			SendScript(ParamNode(node, 0x30), -33, nullptr);
+			goto block_72CB80;
+		}
+		goto block_72CBA2;
+
+	block_72CB80:
+		if (!gate(12))
+			return;
+	block_72CBA2:
+		{
+			Node* const n2614 = ParamNode(ParamNode(CacheScriptNode, 0x260), 0x14);
+			int slot3 = (ParamWord(n2614, 0xc) == ParamWord(n2614, 0x18) ||
+			             ParamWord(n2614, 0x88) != 0) ? 1 : 0;
+			t->CurrentLocalSlot(3) = slot3;
+			if (slot3 == 0)
+			{
+				if (ParamWord(node, 0xac) != 0)
+				{
+					slot3 = 1;
+				}
+				else
+				{
+					Node* const n4c = ParamNode(node, 0x4c);
+					uint32_t word = 0;
+					if (n4c && n4c->m_ScriptEntity && n4c->m_ScriptEntity->Script)
+						n4c->m_ScriptEntity->Script->GetEntityPropertyValue(n4c, 0, (int*)&word);
+					if (n4c)
+						n4c->_86B4B0(0);
+					slot3 = WaitingListCount(word, 83) > 0 ? 1 : 0;
+				}
+				t->CurrentLocalSlot(3) = slot3;
+			}
+		}
+		{
+			bool pressed = false;
+			if (Node* const ctrl = ctrlNode())
+				pressed = IsControlPressed_Impl_925370(ctrl,
+					(float)(int32_t)ParamWord(node, 0xd4));
+			if (!pressed || t->CurrentLocalSlot(3) != 0)
+				goto block_72CCE0;
+			Node* const n314 = ParamNode(CacheScriptNode, 0x314);
+			uint32_t disabled = 0;
+			if (n314)
+				n314->IsDisabled(reinterpret_cast<bool*>(&disabled));
+			if (disabled == 0)
+				goto block_72CCE0;
+			SendScript(ParamNode(node, 0x30), -36, nullptr);
+		}
+		goto block_72CCBE;
+
+	block_72CCBE:
+		if (!gate(13))
+			return;
+		goto block_72CCE0;
+
+	block_72CCE0:
+		if (ParamWord(ParamNode(node, 0x30), 0xd8) != 0)
+			goto block_72CE93;
+		if (t->CurrentLocalSlot(0) == 0)
+			goto block_72CD4D;
+		{
+			uint32_t buf[2] = { 0, ParamWord(node, 0xd8) };
+			if (Node* const ctrl = ctrlNode())
+				IsControlPressed_7231F0(ctrl, reinterpret_cast<int*>(buf));
+			if (buf[0] == 0)
+				goto block_72CE93;
+			SendScript(ParamNode(node, 0x28), -4, nullptr);
+		}
+		goto block_72CD3B;
+
+	block_72CD3B:
+		if (t->HasSavedCallStack())
+		{
+			const int result = t->PopFromStackAndSetCurrent(14);
+			if (result == -1)
+				goto popCleanupBlock;
+			if (result == 1)
+				return;
+		}
+		goto block_72CE93;
+
+	block_72CD4D:
+		{
+			uint32_t buf2[2] = { 0, ParamWord(node, 0xd8) };
+			if (Node* const ctrl = ctrlNode())
+				IsControlPressed_7231F0(ctrl, reinterpret_cast<int*>(buf2));
+			uint32_t buf[2] = { 0, ParamWord(node, 0xf0) };
+			if (Node* const ctrl = ctrlNode())
+				IsControlDown_610000(ctrl, reinterpret_cast<int*>(buf));
+			const int cond = (buf[0] != 0 || ParamWord(CacheScriptNode, 0xa8) == 2) ? 1 : 0;
+			if (buf2[0] != 0 && cond != 0 && ParamWord(node, 0x12c) != 0)
+			{
+				SendScript(ParamNode(node, 0x28), -4, nullptr);
+				goto block_72CDD0;
+			}
+		}
+		goto block_72CE01;
+
+	block_72CDD0:
+		if (t->HasSavedCallStack())
+		{
+			const int result = t->PopFromStackAndSetCurrent(15);
+			if (result == -1)
+				goto popCleanupBlock;
+			if (result == 1)
+				return;
+		}
+		goto block_72CE93;
+
+	block_72CE01:
+		{
+			uint32_t buf2[2] = { 0, ParamWord(node, 0xf8) };
+			if (Node* const ctrl = ctrlNode())
+				IsControlPressed_7231F0(ctrl, reinterpret_cast<int*>(buf2));
+			if (buf2[0] != 0 && ParamWord(CacheScriptNode, 0x848) == 0 &&
+			    t->CurrentLocalSlot(3) == 0 && ParamWord(node, 0x120) == 0)
+			{
+				SendScript(ParamNode(node, 0x30), -11, nullptr);
+				goto block_72CE71;
+			}
+		}
+		goto block_72CE93;
+
+	block_72CE71:
+		if (!gate(16))
+			return;
+	block_72CE93:
+		{
+			bool pressed = false;
+			if (Node* const ctrl = ctrlNode())
+				pressed = IsControlPressed_Impl_925370(ctrl,
+					(float)(int32_t)ParamWord(node, 0x104));
+			if (pressed)
+			{
+				if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x48))
+					target->TriggerGlobalScript(0x443, nullptr);
+				goto block_72CEEC;
+			}
+		}
+		goto block_72CF0E;
+
+	block_72CEEC:
+		if (!gate(19))
+			return;
+	block_72CF0E:
+		if ((int32_t)ParamWord(node, 0xc0) >= 3)
+			goto block_72D329;
+		if (node)
+			node->_86B4B0(0x2c);
+		t->CurrentLocalSlot(4) = WaitingListCount(ParamWord(node, 0xc4), 146);
+		if (node)
+			node->_86B4B0(0x2d);
+		t->CurrentLocalSlot(5) = WaitingListCount(ParamWord(node, 0xc8), 242);
+		if (t->CurrentLocalSlot(4) > 0)
+		{
+			if (node)
+				node->_86B4B0(0x2c);
+			uint32_t elem[7] = {};
+			WaitingListIndex(ParamWord(node, 0xc4), 146, 0, elem);
+			uint32_t* const cloned = WaitingStructClone(56, elem);
+			WaitingStructDelete(56, t->CurrentLocalSlot(6));
+			t->CurrentLocalSlot(6) = (int)(uintptr_t)cloned;
+			if (node)
+				node->_86B4B0(0x2c);
+			WaitingListEraseFirst(ParamWord(node, 0xc4), 146);
+			Node* const markerNode = ParamNode(CacheScriptNode, 0x3f4);
+			if (markerNode)
+				markerNode->_86B4B0(0xdd);
+			Node* const n4c = ParamNode(node, 0x4c);
+			uint32_t word = 0;
+			if (n4c && n4c->m_ScriptEntity && n4c->m_ScriptEntity->Script)
+				n4c->m_ScriptEntity->Script->GetEntityPropertyValue(n4c, 0, (int*)&word);
+			uint32_t elemNodeWord = 0;
+			WaitingListIndex(word, 65, (int)cloned[6], &elemNodeWord);
+			if (elemNodeWord != 0)
+			{
+				if (markerNode)
+					markerNode->_86B4B0(0xdd);
+				const float one = 1.0f;
+				uint32_t sendBuf[7] = { cloned[0], cloned[1], cloned[2], cloned[3],
+					cloned[4], cloned[5], *reinterpret_cast<const uint32_t*>(&one) };
+				if (Node* const target = (Node*)(uintptr_t)elemNodeWord)
+					target->TriggerGlobalScript(0x42b, sendBuf);
+				goto block_72D0B6;
+			}
+		}
+		goto block_72D0DE;
+
+	block_72D0B6:
+		if (!gate(20))
+			return;
+	block_72D0DE:
+		if (t->CurrentLocalSlot(5) > 0)
+		{
+			if (node)
+				node->_86B4B0(0x2d);
+			uint32_t elem[9] = {};
+			WaitingListIndex(ParamWord(node, 0xc8), 242, 0, elem);
+			uint32_t* const cloned = WaitingStructClone(68, elem);
+			WaitingStructDelete(68, t->CurrentLocalSlot(7));
+			t->CurrentLocalSlot(7) = (int)(uintptr_t)cloned;
+			if (node)
+				node->_86B4B0(0x2d);
+			WaitingListEraseFirst(ParamWord(node, 0xc8), 242);
+			uint32_t sendBuf[8] = { cloned[1], cloned[2], cloned[3], cloned[4],
+				cloned[5], cloned[6], cloned[7], cloned[8] };
+			if (Node* const target = (Node*)(uintptr_t)cloned[0])
+				target->TriggerGlobalScript(0xf8, sendBuf);
+			goto block_72D1BE;
+		}
+		goto block_72D1E0;
+
+	block_72D1BE:
+		if (!gate(21))
+			return;
+	block_72D1E0:
+		if (node)
+			node->_86B4B0(0x2d);
+		t->CurrentLocalSlot(5) = WaitingListCount(ParamWord(node, 0xc8), 242);
+		if (t->CurrentLocalSlot(5) > 0)
+		{
+			if (node)
+				node->_86B4B0(0x2d);
+			uint32_t elem[9] = {};
+			WaitingListIndex(ParamWord(node, 0xc8), 242, 0, elem);
+			uint32_t* const cloned = WaitingStructClone(68, elem);
+			WaitingStructDelete(68, t->CurrentLocalSlot(7));
+			t->CurrentLocalSlot(7) = (int)(uintptr_t)cloned;
+			if (node)
+				node->_86B4B0(0x2d);
+			WaitingListEraseFirst(ParamWord(node, 0xc8), 242);
+			uint32_t sendBuf[8] = { cloned[1], cloned[2], cloned[3], cloned[4],
+				cloned[5], cloned[6], cloned[7], cloned[8] };
+			if (Node* const target = (Node*)(uintptr_t)cloned[0])
+				target->TriggerGlobalScript(0xf8, sendBuf);
+			goto block_72D2EB;
+		}
+		goto block_72D30D;
+
+	block_72D2EB:
+		if (!gate(22))
+			return;
+	block_72D30D:
+		if (t->CurrentLocalSlot(4) + t->CurrentLocalSlot(5) != 0)
+		{
+			if (node)
+				node->_86B4B0(0x2b);
+			if (node && node->m_Parameters)
+				++node->m_Parameters[0xc0 / 4];
+			goto block_72CF0E;
+		}
+	block_72D329:
+		timerBlock(node, 0x11c, 0x118, 0x42, 0x41);
+		timerBlock(node, 0x124, 0x120, 0x44, 0x43);
+		t->SetCurrentStackState(23);
+		frameWait();
+		return;
+
+	popCleanupBlock:
+		popCleanup();
+	}
+
+	// Native 0x72D7D0-0x72D868 ret (method id 0x125, thread
+	// Proc_72C650). Callees: 86A2B0 TriggerScript(0x53,0xAB,{1})
+	// on params[0x30] node params[0x10]; saved-callstack bail to
+	// tail; suspend params[0x2C] node thread (48CC50); send -14
+	// to params[0x30]; bail if saved; send -11 to params[0x30];
+	// DecreaseStateMessageCount tail. Identical shape verified
+	// per body for State_72D870/72D690/72D5F0/72DBE0/72D730/
+	// 72DA90/72DC80 (only the trigger buf word and second send
+	// id differ; see those bodies).
 	static void State_72D7D0(ScriptThread* t, void*)
 	{
-		Trace("[master_control] state 0x72D7D0 stub\n");
-		if (t)
+		Trace("[master_control] state 0x72D7D0\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t buf[1] = { 1 };
+		if (Node* const target = ParamNode(ParamNode(node, 0x30), 0x10))
+			target->TriggerScript(0x53, 0xab, (const uint8_t*)buf);
+		if (t->HasSavedCallStack())
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		SuspendParam2CThread(node);
+		SendScript(ParamNode(node, 0x30), -14, nullptr);
+		if (t->HasSavedCallStack())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		SendScript(ParamNode(node, 0x30), -11, nullptr);
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x72C580 (method id 0x13A, thread Proc_72BCE0),
@@ -322,8 +1173,13 @@ public:
 		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72D5D0 (method id 0x183, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72D5D0-0x72D5E3 (thr jmp tail; method id 0x183,
+	// thread Proc_72C650): SKIPPED. Wrapper only: calls helper
+	// 0x72ADB0 (thread, 0) then tails to DecreaseStateMessageCount
+	// (0x48CD50); the helper entry is jmp *[0x12AFB24] -- a
+	// .securom VM thunk with no plaintext body (same thunk as
+	// State_72BEC0's helper). Stub runs the native
+	// DecreaseStateMessageCount tail.
 	static void State_72D5D0(ScriptThread* t, void*)
 	{
 		Trace("[master_control] state 0x72D5D0 stub\n");
@@ -331,8 +1187,12 @@ public:
 			t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72D560 (method id 0x194, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72D560-0x72D573 (thr jmp tail; method id 0x194,
+	// thread Proc_72C650): SKIPPED. Wrapper only: calls helper
+	// 0x72BB70 (thread, 0) then tails to DecreaseStateMessageCount;
+	// the helper entry is jmp *[0x12B0754] -- a .securom VM thunk
+	// with no plaintext body. Stub runs the native
+	// DecreaseStateMessageCount tail.
 	static void State_72D560(ScriptThread* t, void*)
 	{
 		Trace("[master_control] state 0x72D560 stub\n");
@@ -340,13 +1200,19 @@ public:
 			t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72DFE0 (method id 0x1A0, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
-	static void State_72DFE0(ScriptThread* t, void*)
+	// Native 0x72DFE0-0x72E00E (thr jmp tail; method id 0x1A0,
+	// thread Proc_72C650): if *(int*)args == 0x16, Cache
+	// params[0x264] node params[0x48] TriggerGlobalScript(0x442,
+	// nullptr) (0x86A340); then DecreaseStateMessageCount tail.
+	static void State_72DFE0(ScriptThread* t, void* args)
 	{
-		Trace("[master_control] state 0x72DFE0 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control] state 0x72DFE0\n");
+		if (args && *reinterpret_cast<const int32_t*>(args) == 0x16)
+		{
+			if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x48))
+				target->TriggerGlobalScript(0x442, nullptr);
+		}
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x72C160 (method id 0x1D6, thread Proc_72BCE0),
@@ -414,17 +1280,43 @@ public:
 			t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72D870 (method id 0x1EF, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72D870-0x72D902 (thr jmp tail; method id 0x1EF,
+	// thread Proc_72C650): identical shape to State_72D7D0
+	// (TriggerScript(0x53,0xAB,{1}) on params[0x30] params[0x10],
+	// suspend block, sends -14 then -26 to params[0x30], tails).
 	static void State_72D870(ScriptThread* t, void*)
 	{
-		Trace("[master_control] state 0x72D870 stub\n");
-		if (t)
+		Trace("[master_control] state 0x72D870\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t buf[1] = { 1 };
+		if (Node* const target = ParamNode(ParamNode(node, 0x30), 0x10))
+			target->TriggerScript(0x53, 0xab, (const uint8_t*)buf);
+		if (t->HasSavedCallStack())
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		SuspendParam2CThread(node);
+		SendScript(ParamNode(node, 0x30), -14, nullptr);
+		if (t->HasSavedCallStack())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		SendScript(ParamNode(node, 0x30), -26, nullptr);
+		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72D580 (method id 0x21B, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72D580-0x72D5C2 (thr jmp tail; method id 0x21B,
+	// thread Proc_72C650): SKIPPED (helper not small/clean).
+	// Wrapper: params[0x2C] node _86B4B0(0x52), its params[0x168]=
+	// *(uint32_t*)args, CurrentScriptNode=node, helper 0x72AA80
+	// (thread, 0), then DecreaseStateMessageCount. The helper is
+	// 0x72AA80-0x72ADA7 (~0x327; sends to Cache params[0x260],
+	// property-0xA poll (0x869E80), world-pos/direction converts
+	// (0x88CA80/0x88C9C0), setter/trigger calls, Helper_72A870) --
+	// left for a dedicated census. Stub runs the native
+	// DecreaseStateMessageCount tail.
 	static void State_72D580(ScriptThread* t, void*)
 	{
 		Trace("[master_control] state 0x72D580 stub\n");
@@ -432,40 +1324,208 @@ public:
 			t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72DD20 (method id 0x24E, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72DD20-0x72DFD9 ret (method id 0x24E, thread
+	// Proc_72C650). If Cache params[0x258] node params[0x140] ==
+	// 0x1C -> tail. TriggerScript(0x53,0xAB,{1}) on params[0x30]
+	// params[0x10]; bail if saved. Send -20 to Cache
+	// params[0x258]; bail if saved. Send -14 to params[0x30];
+	// bail if saved. Node TriggerGlobalScript(0x28F, {node, 0});
+	// bail if saved. params[0x2C] node _86B4B0(0x54), its
+	// params[0x170]=1; node _86B4B0(0x3D), node params[0x108]=1;
+	// clear suspend flags on params[0x2C] thread.
+	// ParamNode(ParamNode(CommonScriptNode,0x84),0x58)
+	// TriggerGlobalScript(0x35F, nullptr); bail if saved. Send
+	// -7 with buf={1.0f ([0x9B33EC])} to Cache params[0x280];
+	// bail if saved. Send -4 with buf={node, 0x16, 1.5f
+	// ([0x9B74F4])} to Cache params[0x254] node params[0x50];
+	// bail if saved. If node params[0x110] != 0: node
+	// _86B4B0(0x3F), params[0x110]=0, tail. Else: Cache
+	// params[0x314] node null or its IsDisabled (0x88C8D0) true
+	// or property 0x28 poll (0x86A6A0) !(> 0.0f) or Cache
+	// params[0x25C] node params[0x80] == 0 -> tail; else that
+	// node CallPropertySetter(0x28, {1.0f}) (0x86A6C0) and send
+	// -5 with buf={node314, 0.3f ([0x9B74EC])} to Cache
+	// params[0x254] node params[0x60]. Tail:
+	// DecreaseStateMessageCount. Null guards are port-side.
 	static void State_72DD20(ScriptThread* t, void*)
 	{
-		Trace("[master_control] state 0x72DD20 stub\n");
-		if (t)
+		Trace("[master_control] state 0x72DD20\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		auto bail = [&]() -> bool {
+			if (!t->HasSavedCallStack())
+				return false;
 			t->DecreaseStateMessageCount();
+			return true;
+		};
+		if (ParamWord(ParamNode(CacheScriptNode, 0x258), 0x140) == 0x1c)
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		{
+			uint32_t buf[1] = { 1 };
+			if (Node* const target = ParamNode(ParamNode(node, 0x30), 0x10))
+				target->TriggerScript(0x53, 0xab, (const uint8_t*)buf);
+		}
+		if (bail())
+			return;
+		SendScript(ParamNode(CacheScriptNode, 0x258), -20, nullptr);
+		if (bail())
+			return;
+		SendScript(ParamNode(node, 0x30), -14, nullptr);
+		if (bail())
+			return;
+		{
+			uint32_t buf[2] = { (uint32_t)(uintptr_t)node, 0 };
+			if (node)
+				node->TriggerGlobalScript(0x28f, buf);
+		}
+		if (bail())
+			return;
+		if (Node* const n2c = ParamNode(node, 0x2c))
+		{
+			n2c->_86B4B0(0x54);
+			SetParamWord(n2c, 0x170, 1);
+		}
+		if (node)
+		{
+			node->_86B4B0(0x3d);
+			SetParamWord(node, 0x108, 1);
+		}
+		ClearParam2CThreadSuspendFlags(node);
+		if (Node* const target = ParamNode(ParamNode(CommonScriptNode, 0x84), 0x58))
+			target->TriggerGlobalScript(0x35f, nullptr);
+		if (bail())
+			return;
+		{
+			const float one = 1.0f;
+			uint32_t buf[1] = { *reinterpret_cast<const uint32_t*>(&one) };
+			SendScript(ParamNode(CacheScriptNode, 0x280), -7, buf);
+		}
+		if (bail())
+			return;
+		{
+			const float f15 = 1.5f;
+			uint32_t buf[3] = { (uint32_t)(uintptr_t)node, 0x16,
+				*reinterpret_cast<const uint32_t*>(&f15) };
+			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x50), -4, buf);
+		}
+		if (bail())
+			return;
+		if (ParamWord(node, 0x110) != 0)
+		{
+			if (node)
+				node->_86B4B0(0x3f);
+			SetParamWord(node, 0x110, 0);
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		Node* const n314 = ParamNode(CacheScriptNode, 0x314);
+		if (!n314)
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t disabled = 0;
+		n314->IsDisabled(reinterpret_cast<bool*>(&disabled));
+		float poll = 0.0f;
+		n314->GetScriptEntityPropertyValue(0x28, (uint8_t*)&poll);
+		if (disabled != 0 || !(poll > 0.0f))
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		if (ParamWord(ParamNode(CacheScriptNode, 0x25c), 0x80) == 0)
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		{
+			const float one = 1.0f;
+			n314->CallPropertySetter(0x28, &one);
+		}
+		{
+			const float f03 = 0.3f;
+			uint32_t buf[2] = { (uint32_t)(uintptr_t)n314,
+				*reinterpret_cast<const uint32_t*>(&f03) };
+			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x60), -5, buf);
+		}
+		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72E020 (method id 0x268, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
-	static void State_72E020(ScriptThread* t, void*)
+	// Native 0x72E020-0x72E065 (thr jmp tail; method id 0x268,
+	// thread Proc_72C650): node _86B4B0(0x42); node params float
+	// [0x11C] += *(float*)args; node _86B4B0(0x41); node
+	// params[0x118]=1; DecreaseStateMessageCount tail.
+	static void State_72E020(ScriptThread* t, void* args)
 	{
-		Trace("[master_control] state 0x72E020 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control] state 0x72E020\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+			node->_86B4B0(0x42);
+		if (node && node->m_Parameters && args)
+		{
+			float& value = *reinterpret_cast<float*>(&node->m_Parameters[0x11c / 4]);
+			value += *reinterpret_cast<const float*>(args);
+		}
+		if (node)
+			node->_86B4B0(0x41);
+		SetParamWord(node, 0x118, 1);
+		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72D4D0 (method id 0x28F, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
-	static void State_72D4D0(ScriptThread* t, void*)
+	// Native 0x72D4D0-0x72D4F3 (thr jmp tail; method id 0x28F,
+	// thread Proc_72C650): node _86B4B0(0x2E); node params[0xCC]
+	// = ((uint32_t*)args)[1]; DecreaseStateMessageCount tail.
+	static void State_72D4D0(ScriptThread* t, void* args)
 	{
-		Trace("[master_control] state 0x72D4D0 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control] state 0x72D4D0\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+			node->_86B4B0(0x2e);
+		SetParamWord(node, 0xcc, args ? reinterpret_cast<const uint32_t*>(args)[1] : 0);
+		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72D910 (method id 0x290, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
-	static void State_72D910(ScriptThread* t, void*)
+	// Native 0x72D910-0x72D9D7 (thr jmp tail; method id 0x290,
+	// thread Proc_72C650): send -22 (nullptr) to
+	// ParamNode(ParamNode(CommonScriptNode,0x84),0x4C); bail if
+	// saved. TriggerScript(0x53,0xAB,{0}) on params[0x30]
+	// params[0x10]; bail if saved. Suspend params[0x2C] thread.
+	// Send -14 to params[0x30]; bail if saved. Send -25 with
+	// buf={((uint32_t*)args)[0]} to params[0x30]. Tail.
+	static void State_72D910(ScriptThread* t, void* args)
 	{
-		Trace("[master_control] state 0x72D910 stub\n");
-		if (t)
+		Trace("[master_control] state 0x72D910\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		SendScript(ParamNode(ParamNode(CommonScriptNode, 0x84), 0x4c), -22, nullptr);
+		if (t->HasSavedCallStack())
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		{
+			uint32_t buf[1] = { 0 };
+			if (Node* const target = ParamNode(ParamNode(node, 0x30), 0x10))
+				target->TriggerScript(0x53, 0xab, (const uint8_t*)buf);
+		}
+		if (t->HasSavedCallStack())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		SuspendParam2CThread(node);
+		SendScript(ParamNode(node, 0x30), -14, nullptr);
+		if (t->HasSavedCallStack())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		{
+			uint32_t buf[1] = { ArgWord(args) };
+			SendScript(ParamNode(node, 0x30), -25, buf);
+		}
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x72C250 (method id 0x2BE, thread Proc_72BCE0),
@@ -487,8 +1547,13 @@ public:
 			t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72EE10 (method id 0x304, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72EE10-0x72EE30 (thr jmp tail; method id 0x304,
+	// thread Proc_72C650): SKIPPED (helper large). Wrapper only:
+	// calls helper 0x72E350 (thread, {*(uint32_t*)args}) then tails
+	// to DecreaseStateMessageCount; the helper is a large body
+	// (struct ReturnNew/Delete/Clone + property polls, cf. the
+	// 0x72E070..0x72EE10 region census) -- left for a dedicated
+	// census. Stub runs the native DecreaseStateMessageCount tail.
 	static void State_72EE10(ScriptThread* t, void*)
 	{
 		Trace("[master_control] state 0x72EE10 stub\n");
@@ -496,44 +1561,132 @@ public:
 			t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72D690 (method id 0x3A1, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72D690-0x72D722 (thr jmp tail; method id 0x3A1,
+	// thread Proc_72C650): identical shape to State_72D7D0
+	// (TriggerScript(0x53,0xAB,{1}), suspend block, sends -14 then
+	// -6 to params[0x30], tails).
 	static void State_72D690(ScriptThread* t, void*)
 	{
-		Trace("[master_control] state 0x72D690 stub\n");
-		if (t)
+		Trace("[master_control] state 0x72D690\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t buf[1] = { 1 };
+		if (Node* const target = ParamNode(ParamNode(node, 0x30), 0x10))
+			target->TriggerScript(0x53, 0xab, (const uint8_t*)buf);
+		if (t->HasSavedCallStack())
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		SuspendParam2CThread(node);
+		SendScript(ParamNode(node, 0x30), -14, nullptr);
+		if (t->HasSavedCallStack())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		SendScript(ParamNode(node, 0x30), -6, nullptr);
+		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72D5F0 (method id 0x3A4, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72D5F0-0x72D682 (thr jmp tail; method id 0x3A4,
+	// thread Proc_72C650): identical shape to State_72D7D0
+	// (TriggerScript(0x53,0xAB,{1}), suspend block, sends -14 then
+	// -8 to params[0x30], tails).
 	static void State_72D5F0(ScriptThread* t, void*)
 	{
-		Trace("[master_control] state 0x72D5F0 stub\n");
-		if (t)
+		Trace("[master_control] state 0x72D5F0\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t buf[1] = { 1 };
+		if (Node* const target = ParamNode(ParamNode(node, 0x30), 0x10))
+			target->TriggerScript(0x53, 0xab, (const uint8_t*)buf);
+		if (t->HasSavedCallStack())
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		SuspendParam2CThread(node);
+		SendScript(ParamNode(node, 0x30), -14, nullptr);
+		if (t->HasSavedCallStack())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		SendScript(ParamNode(node, 0x30), -8, nullptr);
+		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72DBE0 (method id 0x3D0, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72DBE0-0x72DC22 (thr jmp tail; method id 0x3D0,
+	// thread Proc_72C650): identical shape to State_72D7D0
+	// (TriggerScript(0x53,0xAB,{1}), suspend block, sends -14 then
+	// -31 to params[0x30], tails).
 	static void State_72DBE0(ScriptThread* t, void*)
 	{
-		Trace("[master_control] state 0x72DBE0 stub\n");
-		if (t)
+		Trace("[master_control] state 0x72DBE0\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t buf[1] = { 1 };
+		if (Node* const target = ParamNode(ParamNode(node, 0x30), 0x10))
+			target->TriggerScript(0x53, 0xab, (const uint8_t*)buf);
+		if (t->HasSavedCallStack())
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		SuspendParam2CThread(node);
+		SendScript(ParamNode(node, 0x30), -14, nullptr);
+		if (t->HasSavedCallStack())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		SendScript(ParamNode(node, 0x30), -31, nullptr);
+		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72DB30 (method id 0x3E1, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72DB30-0x72DBD4 ret (method id 0x3E1, thread
+	// Proc_72C650): TriggerScript(0x53,0xAB,{1}) on params[0x30]
+	// params[0x10]; bail if saved. Send -14 to params[0x30];
+	// bail if saved. params[0x2C] node _86B4B0(0x54), its
+	// params[0x170]=1; node _86B4B0(0x3D), node params[0x108]=1;
+	// clear suspend flags on params[0x2C] thread if present.
+	// Tail: DecreaseStateMessageCount.
 	static void State_72DB30(ScriptThread* t, void*)
 	{
-		Trace("[master_control] state 0x72DB30 stub\n");
-		if (t)
+		Trace("[master_control] state 0x72DB30\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t buf[1] = { 1 };
+		if (Node* const target = ParamNode(ParamNode(node, 0x30), 0x10))
+			target->TriggerScript(0x53, 0xab, (const uint8_t*)buf);
+		if (t->HasSavedCallStack())
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		SendScript(ParamNode(node, 0x30), -14, nullptr);
+		if (t->HasSavedCallStack())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		if (Node* const n2c = ParamNode(node, 0x2c))
+		{
+			n2c->_86B4B0(0x54);
+			SetParamWord(n2c, 0x170, 1);
+		}
+		if (node)
+		{
+			node->_86B4B0(0x3d);
+			SetParamWord(node, 0x108, 1);
+		}
+		ClearParam2CThreadSuspendFlags(node);
+		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72D540 (method id 0x40A, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72D540-0x72D553 (thr jmp tail; method id 0x40A,
+	// thread Proc_72C650): SKIPPED. Wrapper only: calls helper
+	// 0x72AE10 (thread, 0) then tails to DecreaseStateMessageCount;
+	// the helper entry is jmp *[0x12AFB8C] -- a .securom VM thunk
+	// with no plaintext body. Stub runs the native
+	// DecreaseStateMessageCount tail.
 	static void State_72D540(ScriptThread* t, void*)
 	{
 		Trace("[master_control] state 0x72D540 stub\n");
@@ -646,8 +1799,12 @@ public:
 			t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72D500 (method id 0x449, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72D500-0x72D513 (thr jmp tail; method id 0x449,
+	// thread Proc_72C650): SKIPPED. Wrapper only: calls helper
+	// 0x72A690 (thread, 0) then tails to DecreaseStateMessageCount;
+	// the helper entry is jmp *[0x12B023C] -- a .securom VM thunk
+	// with no plaintext body. Stub runs the native
+	// DecreaseStateMessageCount tail.
 	static void State_72D500(ScriptThread* t, void*)
 	{
 		Trace("[master_control] state 0x72D500 stub\n");
@@ -655,8 +1812,12 @@ public:
 			t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72D520 (method id 0x44A, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72D520-0x72D533 (thr jmp tail; method id 0x44A,
+	// thread Proc_72C650): SKIPPED. Wrapper only: calls helper
+	// 0x72A780 (thread, 0) then tails to DecreaseStateMessageCount;
+	// the helper entry is jmp *[0x12B090C] -- a .securom VM thunk
+	// with no plaintext body. Stub runs the native
+	// DecreaseStateMessageCount tail.
 	static void State_72D520(ScriptThread* t, void*)
 	{
 		Trace("[master_control] state 0x72D520 stub\n");
@@ -664,8 +1825,13 @@ public:
 			t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72EE40 (method id 0x44B, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72EE40-0x72EE60 (thr jmp tail; method id 0x44B,
+	// thread Proc_72C650): SKIPPED (helper large). Wrapper only:
+	// calls helper 0x72E0A0 (thread, {*(uint32_t*)args}) then tails
+	// to DecreaseStateMessageCount; the helper is a large body
+	// (struct ReturnNew/Delete/Clone + property polls, cf. the
+	// 0x72E070..0x72EE10 region census) -- left for a dedicated
+	// census. Stub runs the native DecreaseStateMessageCount tail.
 	static void State_72EE40(ScriptThread* t, void*)
 	{
 		Trace("[master_control] state 0x72EE40 stub\n");
@@ -673,49 +1839,133 @@ public:
 			t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72D730 (method id 0x44C, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72D730-0x72D762 (thr jmp tail; method id 0x44C,
+	// thread Proc_72C650): identical shape to State_72D7D0
+	// (TriggerScript(0x53,0xAB,{1}), suspend block, sends -14 then
+	// -10 to params[0x30], tails).
 	static void State_72D730(ScriptThread* t, void*)
 	{
-		Trace("[master_control] state 0x72D730 stub\n");
-		if (t)
+		Trace("[master_control] state 0x72D730\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t buf[1] = { 1 };
+		if (Node* const target = ParamNode(ParamNode(node, 0x30), 0x10))
+			target->TriggerScript(0x53, 0xab, (const uint8_t*)buf);
+		if (t->HasSavedCallStack())
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		SuspendParam2CThread(node);
+		SendScript(ParamNode(node, 0x30), -14, nullptr);
+		if (t->HasSavedCallStack())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		SendScript(ParamNode(node, 0x30), -10, nullptr);
+		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72D9E0 (method id 0x44D, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
-	static void State_72D9E0(ScriptThread* t, void*)
+	// Native 0x72D9E0-0x72DA85 ret (method id 0x44D, thread
+	// Proc_72C650): TriggerScript(0x53,0xAB,{0}) on params[0x30]
+	// params[0x10]; bail if saved. Suspend params[0x2C] thread.
+	// Send -14 to params[0x30]; bail if saved. Send -28 with
+	// buf={((uint32_t*)args)[0]} to params[0x30]. Tail.
+	static void State_72D9E0(ScriptThread* t, void* args)
 	{
-		Trace("[master_control] state 0x72D9E0 stub\n");
-		if (t)
+		Trace("[master_control] state 0x72D9E0\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t buf[1] = { 0 };
+		if (Node* const target = ParamNode(ParamNode(node, 0x30), 0x10))
+			target->TriggerScript(0x53, 0xab, (const uint8_t*)buf);
+		if (t->HasSavedCallStack())
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		SuspendParam2CThread(node);
+		SendScript(ParamNode(node, 0x30), -14, nullptr);
+		if (t->HasSavedCallStack())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		{
+			uint32_t buf2[1] = { ArgWord(args) };
+			SendScript(ParamNode(node, 0x30), -28, buf2);
+		}
+		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72DA90 (method id 0x44E, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72DA90-0x72DAD2 (thr jmp tail; method id 0x44E,
+	// thread Proc_72C650): identical shape to State_72D7D0
+	// (TriggerScript(0x53,0xAB,{0}), suspend block, sends -14 then
+	// -33 to params[0x30], tails).
 	static void State_72DA90(ScriptThread* t, void*)
 	{
-		Trace("[master_control] state 0x72DA90 stub\n");
-		if (t)
+		Trace("[master_control] state 0x72DA90\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t buf[1] = { 0 };
+		if (Node* const target = ParamNode(ParamNode(node, 0x30), 0x10))
+			target->TriggerScript(0x53, 0xab, (const uint8_t*)buf);
+		if (t->HasSavedCallStack())
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		SuspendParam2CThread(node);
+		SendScript(ParamNode(node, 0x30), -14, nullptr);
+		if (t->HasSavedCallStack())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		SendScript(ParamNode(node, 0x30), -33, nullptr);
+		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72DC80 (method id 0x44F, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72DC80-0x72DCC2 (thr jmp tail; method id 0x44F,
+	// thread Proc_72C650): identical shape to State_72D7D0
+	// (TriggerScript(0x53,0xAB,{1}), suspend block, sends -14 then
+	// -32 to params[0x30], tails).
 	static void State_72DC80(ScriptThread* t, void*)
 	{
-		Trace("[master_control] state 0x72DC80 stub\n");
-		if (t)
+		Trace("[master_control] state 0x72DC80\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t buf[1] = { 1 };
+		if (Node* const target = ParamNode(ParamNode(node, 0x30), 0x10))
+			target->TriggerScript(0x53, 0xab, (const uint8_t*)buf);
+		if (t->HasSavedCallStack())
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		SuspendParam2CThread(node);
+		SendScript(ParamNode(node, 0x30), -14, nullptr);
+		if (t->HasSavedCallStack())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		SendScript(ParamNode(node, 0x30), -32, nullptr);
+		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72E070 (method id 0x450, thread Proc_72C650): body not
-	// ported yet; stub runs the native DecreaseStateMessageCount tail.
+	// Native 0x72E070-0x72E096 (thr jmp tail; method id 0x450,
+	// thread Proc_72C650): node _86B4B0(0x44); node params float
+	// [0x124] = 1.0f ([0x9B33EC]); DecreaseStateMessageCount tail.
 	static void State_72E070(ScriptThread* t, void*)
 	{
-		Trace("[master_control] state 0x72E070 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control] state 0x72E070\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+			node->_86B4B0(0x44);
+		if (node && node->m_Parameters)
+		{
+			const float one = 1.0f;
+			node->m_Parameters[0x124 / 4] = *reinterpret_cast<const uint32_t*>(&one);
+		}
+		t->DecreaseStateMessageCount();
 	}
 
 	static Scriptbaked* Create()
@@ -801,10 +2051,11 @@ public:
 		//	(field_60 0x72BCE0 above; 37 methods and 13 locals below in
 		//	native order). Proc_72BCE0 and its clean paired states
 		//	(72C160/72C410/72C5A0/72BD60/72BD70/72BDE0/72BE50/72EDE0)
-		//	are ported above; Proc_72C650, its 24 paired states and
-		//	the remaining Proc_72BCE0-paired states remain stubs
-		//	(see header summary) preserving registration indices
-		//	and dispatch shape.
+		//	are ported above; Proc_72C650 is ported above with
+		//	each of its clean paired states, and the remaining
+		//	Proc_72BCE0-paired states remain stubs (see header
+		//	summary) preserving registration indices and
+		//	dispatch shape.
 		inst->AddMethod(0x125, &Proc_72C650, &State_72D7D0);
 		inst->AddMethod(0x13A, &Proc_72BCE0, &State_72C580);
 		inst->AddMethod(0x13C, &Proc_72BCE0, &State_72BEC0);
