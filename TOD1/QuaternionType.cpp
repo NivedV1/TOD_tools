@@ -543,8 +543,8 @@ void QuaternionType::PerformOperation(int operationId, void* params) const
 
 bool QuaternionType::IsValidValueForType(const void* a1) const
 {
-    return (!isnan(*(float*)a1)) &&
-        (!isnan(*((float*)a1 + 1))) &&
-        (!isnan(*((float*)a1 + 2))) &&
-        (!isnan(*((float*)a1 + 3)));
+    return (!std::isnan(*(float*)a1)) &&
+        (!std::isnan(*((float*)a1 + 1))) &&
+        (!std::isnan(*((float*)a1 + 2))) &&
+        (!std::isnan(*((float*)a1 + 3)));
 }

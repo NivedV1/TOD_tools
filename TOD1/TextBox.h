@@ -101,6 +101,11 @@ public:
     void            SetViewAllSlotIndicies(const bool view);    //  @8FCDD0
     const int       GetTextSlotIndex() const;   //  @60BF70
     void            SetTextSlotIndex(const int index);  //  @60FA50
+    //  Purpose: returns the assigned TextSlot (m_TextSlot set by
+    //  SetTextSlot @8FFCC0); used by the Scene::Update menu-text bridge
+    //  to confirm a captured assignment landed before marking the node
+    //  applied. Native has no such accessor (field is protected here).
+    TextSlot*       GetTextSlot() const;
     const int       GetAsciiOffset() const; //  @8FD310
     void            SetAsciiOffset(const int offset);   //  @8FD320
     const bool      GetShouldScaleIfWidescreen() const; //  @8FCE60
