@@ -303,7 +303,13 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
                 const int consumed = nodeProperty->CopyAndAllocate((char*)nextFragmentNodePtr, nodePropertyData);
                 nextFragmentNodePtr += consumed;
 
-                if (existingNode && !(*(Entity::EntityId*)&nodeId).BlockId)
+                //  Apply for every resolved node, including nested-fragment
+                //  (nonzero BlockId) records: FindEntityById resolves those
+                //  through this fragment's id map above. The previous
+                //  BlockId==0 restriction silently dropped all nested
+                //  fragment properties (positions, sizes, ...) leaving
+                //  HUD/menu sprites at the origin.
+                if (existingNode)
                     existingNode->CallPropertySetter(propertyIndex, nodePropertyData);
 
                 nodeProperty->Delete(nodePropertyData);
