@@ -213,8 +213,31 @@ void Model::SetModelRes(const char* const arg)
 
     StoreProperty(10, &respath, tSTRING);
     m_ModelRes = AssetLoader(respath);
-    
-    //  TODO: flags...
+
+    //  Flags word bit 24 (native @888EE3-888F07): when the asset is
+    //  present, _24 = predicate @855E20 on it (first pivot with skinned
+    //  meshes: bit 21 of the first SkinnedMeshBuffer's +0x38 flags
+    //  word); when null, bit 24 is cleared. The flags word has no
+    //  named port field at +0x38 (port MeshBuffer layout differs), so
+    //  _24 currently tracks "has any skinned mesh" until it is modelled.
+    if (m_ModelRes.m_AssetPtr)
+    {
+        ModelAsset* const modelAsset = (ModelAsset*)m_ModelRes.m_AssetPtr;
+        bool hasSkinnedMesh = false;
+        for (const ModelAsset::Mesh& pivot : modelAsset->m_PivotsList)
+        {
+            if (!pivot.m_SkinnedMeshesList.empty())
+            {
+                hasSkinnedMesh = true;
+                break;
+            }
+        }
+        m_ModelFlags.m_FlagBits._24 = hasSkinnedMesh ? 1 : 0;
+    }
+    else
+    {
+        m_ModelFlags.m_FlagBits._24 = 0;
+    }
 
     TryInstantiate();
     if (m_QuadTree)
