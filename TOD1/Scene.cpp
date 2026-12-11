@@ -1190,7 +1190,11 @@ float Scene::GetWindSize() const
 
 void Scene::_894810(const int index, const bool enabled)
 {
-    if (index == -1)
+    //  Port-side bounds guard: native trusts the collision index;
+    //  during teardown the list is already drained (observed
+    //  SIGSEGV via AuxQuadTree::_8A3320 in Scene::Destroy).
+    if (index == -1 || index < 0 || index >= (int)m_CollisionListList.size() ||
+        !m_CollisionListList[index])
         return;
 
     //  NOTE: wtf?

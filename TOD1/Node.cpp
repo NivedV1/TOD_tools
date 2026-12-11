@@ -101,6 +101,13 @@ void NodeMatrix::SetTransformationFromMatrix(const DirectX::XMMATRIX& mat)
 
 void Node::Destroy()
 {
+    //  Detach first (port-side reorder): SetParent's aux-quadtree
+    //  refresh walks this subtree's quad nodes, whose owners and
+    //  collisions must still be alive; destroying children first
+    //  left the refresh dereferencing freed collisions during
+    //  teardown (observed SIGSEGV in AuxQuadTree::_8A3320).
+    SetParent(nullptr);
+
     //  Native @88F770 loops from m_FirstChild itself (re-reading the
     //  sibling before each destroy); starting at the second child
     //  leaked the first.
@@ -112,14 +119,17 @@ void Node::Destroy()
     }
     m_FirstChild = nullptr;
 
-    SetParent(nullptr);
-
     delete m_Fragment;
 
     if (m_Position && m_Position->m_Owner == this)
         delete m_Position;
 
-    delete m_QuadTree;
+    //  Only the owning node deletes the aux quad tree: SetPos can
+    //  share the parent's quad-tree pointer into this node (native
+    //  @88D6C0 blend path), so an unconditional delete double-frees
+    //  it at teardown (observed tcache double-free).
+    if (m_QuadTree && m_QuadTree->m_Owner == this)
+        delete m_QuadTree;
     delete m_Collision;
     delete[] m_Name;
     m_Name = nullptr;
@@ -2419,18 +2429,21 @@ void Node::DestroyAddon()
 void Node::SetPos(const Vector4f& newpos)
 {
     //  REA: 0x88D6C0 (Node::SetPos @88D6C0 entry). Observed: bail unless this node
-    //  owns its position; return only when x, y AND z are all unchanged (the
-    //  successive ucomiss/jp chain) or the blend factor @A11C90 equals 1.
+    //  owns its position; return only when x, y AND z are all unchanged AND
+    //  the blend factor @A11C90 differs from 1 (ucomiss chain @88D6E3-88D721:
+    //  any change, or blend==1, falls through to the store). The port
+    //  previously inverted the blend test, making SetPos a no-op at the
+    //  default blend factor 1 (HUD/menu sprites stayed at the origin).
     if (!m_Position)
         return;
 
     if (m_Position->m_Owner != this)
         return;
 
-    if ((m_Position->m_Position.x == newpos.x &&
-         m_Position->m_Position.y == newpos.y &&
-         m_Position->m_Position.z == newpos.z) ||
-        Script::_A11C90 == 1.f)
+    if (m_Position->m_Position.x == newpos.x &&
+        m_Position->m_Position.y == newpos.y &&
+        m_Position->m_Position.z == newpos.z &&
+        Script::_A11C90 != 1.f)
         return;
 
     StoreProperty(3, &m_Position, tVECTOR);

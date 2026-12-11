@@ -514,6 +514,23 @@ void KapowEngineClass::Init(LPSTR, int, const char* configFileName, signed int i
         m_ConfigurationVariables->GetParamValueVector2f(VirtualHudSize, "virtual_hud_screensize", ',');
         VirtualHud::VirtualHudInstance.SetVirtualHudScreenSize(VirtualHudSize.x, VirtualHudSize.y, 1.0, 1.0);
     }
+    else
+    {
+        //  Native device creation initializes VirtualHud unconditionally
+        //  (GfxInternal_Dx9 SetVirtualHudScreenSize + SetHudProperties);
+        //  without it every _420280 conversion collapses to (0,0) on
+        //  Linux and HUD sprites degenerate to a point. Mirror it here
+        //  from the configured screen size.
+        if (ScreenSize.x > 0 && ScreenSize.y > 0)
+        {
+            const float aspect = (float)ScreenSize.x / (float)ScreenSize.y;
+            VirtualHud::VirtualHudInstance.SetVirtualHudScreenSize((float)ScreenSize.x, (float)ScreenSize.y, aspect, 1.0f);
+            VirtualHud::VirtualHudInstance.SetHudProperties(Vector2f((float)ScreenSize.x, (float)ScreenSize.y), aspect, 1.0f);
+        }
+        //  Zero ScreenSize (no screensize config on Linux): the lazy
+        //  InitializeFromScreen in Sprite::Render2D sets it from the
+        //  actual OGL viewport on first use.
+    }
 
     if (m_ConfigurationVariables->IsVariableSet("screen_safe_area"))
         VirtualHud::VirtualHudInstance.SetSafeArea(m_ConfigurationVariables->GetParamValueFloat("screen_safe_area"));

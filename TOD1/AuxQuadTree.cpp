@@ -7,6 +7,7 @@
 #include "ModelAsset.h"
 #include "ScriptDatabase.h"
 #include <cstddef>
+#include <unordered_set>
 
 namespace
 {
@@ -17,6 +18,17 @@ namespace
     static_assert(offsetof(ProbeContactNode, _f8) == 0x08, "probe contact tree layout");
     static_assert(offsetof(ProbeContactNode, _fC) == 0x0c, "probe contact tree layout");
     static_assert(offsetof(ProbeContactNode, _f10) == 0x10, "probe contact tree layout");
+
+    //  Port-side live registry: aux quad nodes are freed in node-destroy
+    //  order, which is not spatial-parent-first; teardown walks (dtor
+    //  unlink, _8A3320 refresh, GetForNode) must never dereference a
+    //  freed parent/sibling. Native maintains equivalent invariants
+    //  through its destroy order.
+    std::unordered_set<AuxQuadTree*> LiveQuadNodes;
+    bool IsLiveQuad(const AuxQuadTree* node)
+    {
+        return node && LiveQuadNodes.count(const_cast<AuxQuadTree*>(node)) != 0;
+    }
 
     //  Native @8A1210 tests the 8-bit contact-type mask against m_ContactFilter.
     uint8_t ContactTypeMask(const CollisionVolumeInfo* surface)
@@ -216,6 +228,7 @@ AuxQuadTree::AuxQuadTree(Node* owner)
     field_20 = nullptr;
     field_24 = nullptr;
     field_28 = nullptr;
+    LiveQuadNodes.insert(this);
     field_2C = nullptr;
 
     //  Port deviation: the native ctor @89F430 does not seed the contact
@@ -235,11 +248,12 @@ AuxQuadTree::AuxQuadTree(Node* owner)
 
 AuxQuadTree::~AuxQuadTree()
 {
+    LiveQuadNodes.erase(this);
     //  Detach from the parent's child list; the native body is reached through a
     //  SecuROM thunk at @8A2470, but the list-maintenance code is QuadTreeNode::UpdateSiblings
     //  @89F540, which is exactly this walk over Parent (0x4), FirstSibling (0xc) and
     //  NextSibling (0x8).
-    if (field_4)
+    if (field_4 && IsLiveQuad(field_4))
     {
         if (field_4->m_FirstSibling == this)
         {
@@ -281,7 +295,7 @@ void AuxQuadTree::UpdateLodDistance()
 {
     AuxQuadTree* n = this;
 
-    while (!n->m_Owner->m_Collision)
+    while (n && IsLiveQuad(n) && (!n->m_Owner || !n->m_Owner->m_Collision))
     {
         n = n->field_4;
         if (!n)
@@ -526,9 +540,14 @@ void AuxQuadTree::_8A3320()
     //  re-quantizes the bounds into Node::NodesList.
 
     //  Native: OR byte [owner + 0x14], 0x40 (bit 6 of EntityId == _3 bit 3).
+    //  Port-side guard: during teardown the owner may already be gone
+    //  while its aux-tree node remains (observed SIGSEGV in
+    //  Scene::Destroy via SetParent refresh).
+    if (!IsLiveQuad(this) || !m_Owner)
+        return;
     m_Owner->m_Id._3 |= 8;
 
-    if (m_Owner->m_Collision)
+    if (m_Owner->m_Collision && Scene::SceneInstance)
         Scene::SceneInstance->_894810((m_Owner->m_Collision->field_78 * 2) >> 17, 1);
 
     const Vector4f boundsBefore = m_Bounds;
@@ -753,12 +772,17 @@ AuxQuadTree* AuxQuadTree::GetForNode(Node* node)
     if (node->m_QuadTree)
     {
         AuxQuadTree* qdtr = node->m_QuadTree;
-        while (!qdtr->m_Owner->m_Collision)
+        //  Port-side guards: during teardown owners are cleared while
+        //  tree nodes remain (observed SIGSEGV here in Scene::Destroy),
+        //  and the field_4 chain can cycle in the fragment tree.
+        for (int guard = 0; qdtr && IsLiveQuad(qdtr) && (!qdtr->m_Owner || !qdtr->m_Owner->m_Collision) && guard < 100000; ++guard)
         {
             qdtr = qdtr->field_4;
             if (!qdtr)
                 return node->m_QuadTree;
         }
+        if (!qdtr || !qdtr->m_Owner)
+            return node->m_QuadTree;
 
         return qdtr;
     }
@@ -777,7 +801,7 @@ AuxQuadTree* AuxQuadTree::GetForNode(Node* node)
             AuxQuadTree* qdtr = nd->m_QuadTree;
             if (qdtr)
             {
-                while (!qdtr->m_Owner->m_Collision)
+                for (int guard = 0; qdtr && IsLiveQuad(qdtr) && (!qdtr->m_Owner || !qdtr->m_Owner->m_Collision) && guard < 100000; ++guard)
                 {
                     qdtr = qdtr->field_4;
                     if (!qdtr)

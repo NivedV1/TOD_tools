@@ -44,6 +44,16 @@ public:
     void SetHudProperties(const Vector2f res, const float ratio, const float safearea); // @420D90
     void SetSafeArea(const float area); // @420DD0
     Vector4f& LimitCoordsToScreen(Vector4f& outvec, const Vector4f& invec) const; // @420DF0 // NOTE: or simply 3d coords to 2d coords, but doesn't seems to be it.
+    //  Port-side: true once a nonzero virtual size and screen size
+    //  have been set (native device creation always initializes both;
+    //  the Linux backend never did, leaving conversions at zero/NaN).
+    bool IsInitialized() const { return m_VirtualHudScreensizeWidth > 0 && m_ScreenWidth > 0 && m_ScreenWidthHalf > 0 && field_2C != 0; }
+    void InitializeFromScreen(const float width, const float height)
+    {
+        const float aspect = height > 0 ? width / height : 1.0f;
+        SetVirtualHudScreenSize(width, height, aspect, 1.0f);
+        SetHudProperties(Vector2f(width, height), aspect, 1.0f);
+    }
 
     static VirtualHud VirtualHudInstance; // @A08810
 };
