@@ -665,6 +665,48 @@ void GfxInternal_OGL::RenderTexturedQuad2D(void* textureObject,
         glEnable(GL_DEPTH_TEST);
 }
 
+void GfxInternal_OGL::RenderTexturedQuad2D4(void* textureObject,
+                                            const Vector2f& tl, const Vector2f& bl,
+                                            const Vector2f& tr, const Vector2f& br,
+                                            const Vector2f& textl, const Vector2f& texbl,
+                                            const Vector2f& textr, const Vector2f& texbr,
+                                            const ColorRGB& colorTl, const ColorRGB& colorBl,
+                                            const ColorRGB& colorTr, const ColorRGB& colorBr)
+{
+    if (!m_Context)
+        return;
+
+    auto* texture = static_cast<Texture_OGL*>(textureObject);
+    PixelSpaceOrtho ortho;
+
+    const bool depthWasEnabled = glIsEnabled(GL_DEPTH_TEST) == GL_TRUE;
+    glDisable(GL_DEPTH_TEST);
+
+    if (texture)
+    {
+        glEnable(GL_TEXTURE_2D);
+        texture->Bind(0);
+    }
+    else
+        glDisable(GL_TEXTURE_2D);
+
+    glBegin(GL_QUADS);
+    glColor4f(colorTl.r, colorTl.g, colorTl.b, colorTl.a);
+    glTexCoord2f(textl.x, textl.y); glVertex2f(tl.x, tl.y);
+    glColor4f(colorBl.r, colorBl.g, colorBl.b, colorBl.a);
+    glTexCoord2f(texbl.x, texbl.y); glVertex2f(bl.x, bl.y);
+    glColor4f(colorTr.r, colorTr.g, colorTr.b, colorTr.a);
+    glTexCoord2f(textr.x, textr.y); glVertex2f(tr.x, tr.y);
+    glColor4f(colorBr.r, colorBr.g, colorBr.b, colorBr.a);
+    glTexCoord2f(texbr.x, texbr.y); glVertex2f(br.x, br.y);
+    glEnd();
+
+    glDisable(GL_TEXTURE_2D);
+
+    if (depthWasEnabled)
+        glEnable(GL_DEPTH_TEST);
+}
+
 namespace
 {
     // Signed power used by the Dx9 vignette ring (GfxInternal_Dx9.cpp:1638):
