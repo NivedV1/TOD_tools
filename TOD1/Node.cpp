@@ -2734,7 +2734,13 @@ void Node::TriggerGlobalScript(int scriptId, void* args)
         return;
     if (!m_ScriptEntity->Script || !m_ScriptEntity->Script->_48A7E0(this, scriptId, args))
     {
-        EntityType::ScriptInfo* scriptinfo = m_ScriptEntity->IsBaseEntity ? m_ScriptEntity->Parent->ScriptsList[scriptId] : m_ScriptEntity->ScriptsList[scriptId];
+        //  Port-side guard: base-entity types whose Parent was never
+        //  set (observed null Parent -> ScriptsList map at 0x2C,
+        //  SIGSEGV in the start walk via prop_root 0x11E sends).
+        EntityType* const entityType = m_ScriptEntity->IsBaseEntity ? m_ScriptEntity->Parent : m_ScriptEntity;
+        if (!entityType)
+            return;
+        EntityType::ScriptInfo* scriptinfo = entityType->ScriptsList[scriptId];
         if (scriptinfo)
 #ifdef INCLUDE_FIXES
             ((Entity*)(this + (int)scriptinfo->_f4)->*(scriptinfo->ScriptPtr))(args);
