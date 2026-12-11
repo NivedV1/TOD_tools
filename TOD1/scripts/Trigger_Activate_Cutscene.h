@@ -1,14 +1,1041 @@
 class Trigger_Activate_Cutscene : public Scriptbaked
 {
 public:
+	//  Purpose: read the Node* stored at a node's parameters
+	//  byteOffset (null-guarded; native dereferences directly).
+	static Node* ParamNode(Node* node, int byteOffset)
+	{
+		return (node && node->m_Parameters)
+			? (Node*)(uintptr_t)node->m_Parameters[byteOffset / sizeof(uint32_t)]
+			: nullptr;
+	}
+
+	//  Purpose: direct script send (@0x869E60 thunk): forwards to
+	//  the target node's script _48A7E0(node, scriptId, args);
+	//  null guards are port-side (bird_root SendScript precedent).
+	static void SendScript(Node* node, int scriptId, void* args)
+	{
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
+	}
+
+	//  Purpose: poll one entity property word (@0x86A6A0
+	//  GetScriptEntityPropertyValue) and return it (zeroed first;
+	//  camera_system PollPropNode precedent).
+	static uint32_t PollWord_86A6A0(Node* node, int propertyId)
+	{
+		uint32_t word = 0;
+		if (node)
+			node->GetScriptEntityPropertyValue(propertyId, (uint8_t*)&word);
+		return word;
+	}
+
+	//  Purpose: raw list(entity) reads for the params+0x50 result
+	//  list in Handler_7E1690's sweep (Trigger_Activate_Area_Damage
+	//  EntityList precedent): count = [storage+8] / elemSizeDwords
+	//  (GlobalScriptsArray[65] type +0x24), buffer =
+	//  [[storage+4]+4]. Null/empty storage reads as count 0.
+	static int EntityListCount(uint32_t storageWord)
+	{
+		DataType* const type = (DataType*)GlobalScriptsArray[65];
+		const int elemSize = type ? *(const int*)((const char*)type + 0x24) : 0;
+		if (!storageWord || elemSize == 0)
+			return 0;
+		return *(const int*)((const char*)(uintptr_t)storageWord + 8) / elemSize;
+	}
+
+	static uint32_t EntityListElemWord(uint32_t storageWord, int index)
+	{
+		DataType* const type = (DataType*)GlobalScriptsArray[65];
+		const int elemSize = type ? *(const int*)((const char*)type + 0x24) : 0;
+		if (!storageWord || elemSize == 0)
+			return 0;
+		const char* const storage = (const char*)(uintptr_t)storageWord;
+		char* mid = *(char**)(storage + 4);
+		if (!mid)
+			return 0;
+		char* buffer = *(char**)(mid + 4);
+		return buffer ? *(const uint32_t*)(buffer + (size_t)elemSize * (size_t)index * 4) : 0;
+	}
+
+	//  Purpose: VM-thunk pair helper @0x631940 (jmp *0x12AE8F8 into
+	//  the SecuROM VM region; called by Helper_7E1210 with
+	//  (thread, &pair{0, node}) under CommonTriggerScriptNode).
+	//  Behavior is not statically recoverable; derived no-op stub,
+	//  accepted pending runtime capture (database_animslot
+	//  VmCall_6306D0 precedent). The pair[0] output is dead at both
+	//  call sites in Helper_7E1210 (the slot is reused as the
+	//  FindNode args), so the stub is observationally safe there.
+	static void VmPair_631940(ScriptThread*, uint32_t*)
+	{
+	}
+
+	//  Purpose: VM-thunk pair helper @0x631F90 (jmp *0x12B0240;
+	//  called by Local_7E2110 / Door Local_7E2A80 with
+	//  (thread, &pair{0, node}) under CommonTriggerScriptNode).
+	//  Derived no-op stub (same disposition as VmPair_631940);
+	//  the pair output is dead at those call sites.
+	static void VmPair_631F90(ScriptThread*, uint32_t*)
+	{
+	}
+
+	//  Purpose: plaintext pair helper @0x632060 (cdecl (thread,
+	//  pair); pair[1] = node): always writes pair[0] = 1 at the
+	//  common exit. When the node's first child exists, it pools a
+	//  copy of the child's name (@0x488290), gates on its length
+	//  (> 10, the tSTRING op8/op7 result slot), takes the first 11
+	//  chars (tSTRING op10 substr {out, 0, 11, copy}) and compares
+	//  them against "actionsound" (@0x9C04E8, tSTRING op1): equal
+	//  fires CallPropertySetter(0x5BA, &firstChild) on the node
+	//  (@0x86A6C0). The owned copy is released (@0x4778D0, modelled
+	//  with delete[] per the ReleaseStringWord precedent). The
+	//  repo StringType has no PerformOperation override, so the
+	//  ops are modelled directly (DoorRoot StringEqual precedent).
+	//  Null guards are port-side (native dereferences unchecked).
+	static void Helper_632060(ScriptThread*, uint32_t* pair)
+	{
+		if (!pair)
+			return;
+		Node* node = (Node*)(uintptr_t)pair[1];
+		Node* firstChild = node ? node->m_FirstChild : nullptr;
+		if (firstChild)
+		{
+			const char* name = firstChild->GetName();
+			if (name && std::strlen(name) > 10 &&
+			    std::strncmp(name, "actionsound", 11) == 0)
+			{
+				uint32_t word = (uint32_t)(uintptr_t)firstChild;
+				node->CallPropertySetter(0x5BA, &word);
+			}
+		}
+		pair[0] = 1;
+	}
+
+	//  Purpose: resolve this node's cutscene-movie node and report
+	//  success in *out (script-local helper @0x7E1210, cdecl
+	//  (thread, &out); called by State_7E1470/State_7E1610).
+	//  Validates the node under CommonTriggerScriptNode via the VM
+	//  pair helper (VmPair_631940 stub; pair output dead), gates on
+	//  thread+0x3C, finds "GameplayEssentials" on the scene
+	//  (GetScene @0x88C570 + FindNode_Impl @0x88EB60), journals
+	//  _86B4B0(3), formats "<params+0x14>_movie" (the @0x485E20
+	//  formatter is a VM thunk; snprintf is the derived
+	//  replacement, Introcutscene_ctrl precedent), finds that node
+	//  under GameplayEssentials, and when found journals
+	//  _86B4B0(0xD) into params+0x3C. A zero params+0x3C writes
+	//  *out = 0 and returns. Otherwise journals _86B4B0(8); when
+	//  params+0x28 (tSTRING op2 != "" test, modelled directly)
+	//  is non-empty, finds the params+0x28 node on the scene,
+	//  journals _86B4B0(0x17) into params+0x64 and gates. Then the
+	//  plaintext pair helper Helper_632060 runs under
+	//  CommonTriggerScriptNode: a zero pair[0] writes *out = 0;
+	//  otherwise, unless params+0x20 == -1, sends -4 {node} to the
+	//  Cache params+0x25C node (@0x869E60) and gates. Success
+	//  writes *out = 1. Null guards are port-side.
+	static void Helper_7E1210(ScriptThread* thread, int* out)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !thread || !out)
+			return;
+		uint32_t* parameters = node->m_Parameters;
+
+		uint32_t pair[2] = {0, (uint32_t)(uintptr_t)node};
+		ScriptThread::CurrentScriptNode = CommonTriggerScriptNode;
+		VmPair_631940(thread, pair);
+		if (thread->HasCallStackRef())
+			return;
+
+		int findArgs[2] = {0, (int)"GameplayEssentials"};
+		if (Entity* scene = node->GetScene())
+			((Node*)scene)->FindNode_Impl(findArgs);
+
+		node->_86B4B0(3);
+
+		char movieName[128] = {};
+		std::snprintf(movieName, sizeof(movieName), "%s_movie",
+		              (const char*)(uintptr_t)parameters[0x14 / sizeof(uint32_t)]);
+
+		int movieArgs[2] = {0, (int)movieName};
+		Node* essentials = (Node*)(uintptr_t)(uint32_t)findArgs[0];
+		if (essentials)
+			essentials->FindNode_Impl(movieArgs);
+		Node* movieNode = (Node*)(uintptr_t)(uint32_t)movieArgs[0];
+
+		if (thread->HasCallStackRef())
+			return;
+
+		if (movieNode)
+		{
+			node->_86B4B0(0xD);
+			parameters[0x3C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)movieNode;
+		}
+
+		if (parameters[0x3C / sizeof(uint32_t)] == 0)
+		{
+			*out = 0;
+			return;
+		}
+
+		node->_86B4B0(8);
+		const char* subName = (const char*)(uintptr_t)parameters[0x28 / sizeof(uint32_t)];
+		if (subName && subName[0] != '\0')
+		{
+			int subArgs[2] = {0, (int)subName};
+			if (Entity* scene2 = node->GetScene())
+				((Node*)scene2)->FindNode_Impl(subArgs);
+			node->_86B4B0(0x17);
+			parameters[0x64 / sizeof(uint32_t)] = (uint32_t)subArgs[0];
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		uint32_t pair2[2] = {0, (uint32_t)(uintptr_t)node};
+		ScriptThread::CurrentScriptNode = CommonTriggerScriptNode;
+		Helper_632060(thread, pair2);
+		if (pair2[0] == 0)
+		{
+			*out = 0;
+			return;
+		}
+
+		if ((int)parameters[0x20 / sizeof(uint32_t)] != -1)
+		{
+			Node* cache25C = ParamNode(CacheScriptNode, 0x25C);
+			uint32_t arg = (uint32_t)(uintptr_t)node;
+			SendScript(cache25C, -4, &arg);
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		*out = 1;
+	}
+
+	//  Purpose: park thread handler @0x7E13E0 (field_60; thread
+	//  handler for methods 0x13B/0x13C/0x1A0/0x1D7/0x1E7/0x1FB):
+	//  AdjustStackSize(1) on state 0, states 1/2 gate pop(2) with a
+	//  one-slot decrement on the pop paths, park epilogue (state 1,
+	//  Sleeping set / SleepRealTime clear, GetSceneTime, deadline
+	//  -1); default decrements and pops.
+	static void Handler_7E13E0(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(1);
+			break;
+
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					thread->DecrementStackSize();
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+
+		default:
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+			return;
+		}
+
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Purpose: paired state for method 0x1E7 (@0x7E1460, objdump):
+	//  the native body is a bare tail-jump to
+	//  DecreaseStateMessageCount (@0x48CD50); no other work.
+	static void State_7E1460(ScriptThread* thread, void*)
+	{
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x13B (@0x7E1470, objdump):
+	//  activation entry. Journals _86B4B0(0xD) on this node, zeroes
+	//  params+0x3C, runs Helper_7E1210 (movie resolution) under
+	//  this node; a nonzero helper result bails straight to the
+	//  DecreaseStateMessageCount tail. Otherwise, when the Cache
+	//  params+0x254 node's params+0x90 word is nonzero, or this
+	//  node is not disabled (IsDisabled @0x88C8D0), zeroes thread
+	//  local slot 0; then journals _86B4B0(0x11) and zeroes
+	//  params+0x4C. Null guards on the cache chain are port-side.
+	static void State_7E1470(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !thread)
+		{
+			if (thread)
+				thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* parameters = node->m_Parameters;
+
+		node->_86B4B0(0xD);
+		parameters[0x3C / sizeof(uint32_t)] = 0;
+
+		int resolved = 0;
+		ScriptThread::CurrentScriptNode = node;
+		Helper_7E1210(thread, &resolved);
+		if (resolved != 0)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		Node* cache254 = ParamNode(CacheScriptNode, 0x254);
+		const uint32_t gate90 = cache254 && cache254->m_Parameters
+			? cache254->m_Parameters[0x90 / sizeof(uint32_t)] : 0;
+		if (gate90 != 0)
+		{
+			thread->CurrentLocalSlot(0) = 0;
+		}
+		else
+		{
+			bool disabled = false;
+			node->IsDisabled(&disabled);
+			if (!disabled)
+				thread->CurrentLocalSlot(0) = 0;
+		}
+
+		node->_86B4B0(0x11);
+		parameters[0x4C / sizeof(uint32_t)] = 0;
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x13C (@0x7E1530, objdump):
+	//  drops tagged-for-unload nodes from params+0x3C/+0x40/+0x44
+	//  through ClearNodePairIfTaggedForUnload (@0x629490) under
+	//  CommonScriptNode (left set as native), journaling
+	//  _86B4B0(0xD/0xE/0xF) on this node after each step and storing
+	//  pair[0] back; a zeroed params+0x3C also zeroes params+0x4C
+	//  (journal _86B4B0(0x11)); thread+0x3C gates bail to the tail
+	//  DecreaseStateMessageCount (@0x48CD50).
+	static void State_7E1530(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !thread)
+		{
+			if (thread)
+				thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* parameters = node->m_Parameters;
+
+		auto clearStep = [&](int byteOffset, int journalAfter) -> uint32_t
+		{
+			uint32_t pair[2] = {0, parameters[byteOffset / sizeof(uint32_t)]};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			ScriptThread::ClearNodePairIfTaggedForUnload(thread, pair);
+			node->_86B4B0(journalAfter);
+			parameters[byteOffset / sizeof(uint32_t)] = pair[0];
+			return pair[0];
+		};
+
+		const uint32_t cleared3C = clearStep(0x3C, 0xD);
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		if (cleared3C == 0)
+		{
+			node->_86B4B0(0x11);
+			parameters[0x4C / sizeof(uint32_t)] = 0;
+		}
+
+		clearStep(0x40, 0xE);
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		clearStep(0x44, 0xF);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x1D7 (@0x7E1610, objdump):
+	//  when params+0x4C is still zero, runs Helper_7E1210 (movie
+	//  resolution), journals _86B4B0(0x11) on this node and stores
+	//  the helper result into params+0x4C; always ends with the
+	//  DecreaseStateMessageCount tail (@0x48CD50).
+	static void State_7E1610(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !thread)
+		{
+			if (thread)
+				thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* parameters = node->m_Parameters;
+
+		if (parameters[0x4C / sizeof(uint32_t)] == 0)
+		{
+			int resolved = 0;
+			Helper_7E1210(thread, &resolved);
+			node->_86B4B0(0x11);
+			parameters[0x4C / sizeof(uint32_t)] = (uint32_t)resolved;
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x1A0 (@0x7E1650, objdump):
+	//  when args[0] == 0x13 and this node is not disabled
+	//  (IsDisabled @0x88C8D0), wakes the thread (Sleeping cleared,
+	//  frame-wait deadline -1, thread+0x30/0x34 words); ends with
+	//  DecreaseStateMessageCount. Null guards are port-side.
+	static void State_7E1650(ScriptThread* thread, void* args)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (node && args && *(const int*)args == 0x13)
+		{
+			bool disabled = false;
+			node->IsDisabled(&disabled);
+			if (!disabled && thread)
+				thread->ClearSleepingAndFrameWait();
+		}
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: cutscene playback thread handler @0x7E1690 (thread
+	//  handler for method 0x285; locals slot0 tNUMBER timer,
+	//  slot1 tEntity movie node, slot2 tINTEGER sweep index):
+	//  31-state linear fallthrough machine (jump table @0x7E203C)
+	//  over the Cache params+0x254/0x258/0x25C/0x264/0x314 node
+	//  chain. State 0 (AdjustStackSize(3)) journals
+	//  _86B4B0(0x26) on the Cache254 node, sets its params+0xAC = 1,
+	//  journals _86B4B0(0x2E) on its params+0x30 node and sets that
+	//  node's params+0xC8 from this node's params+0x6C, journals
+	//  (0x18) into params+0x68 = 1, fires TriggerGlobalScript 0x1EE
+	//  (@0x86A340) on the Cache264 params+0x20 node, gates pop(1),
+	//  fires 0x1EE again on its params+0x24 node, gates pop(2),
+	//  sends -5 (null args, @0x869E60) to the Cache264 node, gates
+	//  pop(3) and parks at state 4 in the frame-wait epilogue
+	//  (SceneTimeSynced ? TotalFrames+1 : NewFrameNumber+1 into
+	//  thread+0x30). States 4/5 gate pop(5); a zero Cache254
+	//  params+0xA8 installs the (@0x48CDF0, field_4=-1) self-pair
+	//  (this handler -> null) and gates pop(6). The params+0x3C
+	//  "%s_player" resolution chunk (states 7-9: scene find via the
+	//  @0x485E20 formatter, sends -16/-4, CallPropertySetter 0x28)
+	//  and the state 16/17 reset chunk are documented structural
+	//  skeletons below: the native flow leaves through a computed
+	//  jump (@0x7E1963 jmp 0x6F3A99) into the SecuROM region, so
+	//  those middles fall through to the tail with the gates
+	//  preserved but their bodies unused (deviation, reported).
+	//  States 10/11 count slot0 down by Scene::RealTimePassed;
+	//  still positive re-parks at state 10, otherwise fires
+	//  CallPropertySetter(0x28, &1.0f) on the Cache314 node and
+	//  parks at state 12. States 12/13 and 14/15 gate pop(13)/
+	//  pop(15) into frame-wait parks at 14/16. The tail (states
+	//  19-21) waits on params+0x60, sends -20 {params+0x64} to the
+	//  Common params+0x84 node's params+0x48 node, then polls
+	//  properties 0x5BF/0x7FD on this node's parent (@0x86A6A0)
+	//  into params+0x58/+0x5C (journals 0x14/0x15) and zeroes
+	//  slot2. The sweep (state 22) walks the params+0x50
+	//  list(entity), firing TriggerGlobalScript 0x1FB (null args)
+	//  on each element. The exit tail (states 23-27) sends
+	//  -7/-10/-5 to the Cache258/25C/264/314 nodes by
+	//  params+0x18/+0x1C/+0x20/+0x68 and parks at state 28;
+	//  states 28/29 gate pop(29) and fire
+	//  TriggerScript(0x47, 0x4C, null) (@0x86A2B0) on the scene,
+	//  then gate pop(30) into the pop exit (stack size -3 + pop).
+	//  Null guards on the cache chains are port-side.
+	static void Handler_7E1690(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* parameters = node->m_Parameters;
+		const int state = (int)thread->GetCurrentStackElement()->m_Current;
+
+		auto popExit = [&]()
+		{
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		//  Returns true when the handler must return now (yielded
+		//  or popped); native gates pop(N): -1 pops, 1 returns.
+		auto doGate = [&](int gateState) -> bool
+		{
+			if (!thread->HasCallStackRef())
+				return false;
+			const int result = thread->PopFromStackAndSetCurrent(gateState);
+			if (result == -1)
+			{
+				popExit();
+				return true;
+			}
+			return result == 1;
+		};
+		//  Exit-style gate (states 24/25): only a yield (1) returns;
+		//  every other outcome, including no callstack ref, pops.
+		auto doGateExit = [&](int gateState) -> bool
+		{
+			if (!thread->HasCallStackRef())
+			{
+				popExit();
+				return true;
+			}
+			const int result = thread->PopFromStackAndSetCurrent(gateState);
+			if (result == 1)
+				return true;
+			popExit();
+			return true;
+		};
+		auto frameWait = [&](int nextState)
+		{
+			thread->GetCurrentStackElement()->m_Current = (unsigned int)nextState;
+			thread->SetFrameWait(thread->IsSceneTimeSynced()
+				? Scene::TotalFrames + 1
+				: Scene::NewFrameNumber + 1);
+		};
+		auto slotF = [&](int index) -> float&
+		{
+			return *reinterpret_cast<float*>(&thread->CurrentLocalSlot(index));
+		};
+
+		Node* cache254 = ParamNode(CacheScriptNode, 0x254);
+		Node* cache264 = ParamNode(CacheScriptNode, 0x264);
+
+		switch (state)
+		{
+		case 0: goto Body0;
+		case 1: goto Gate1;
+		case 2: goto Gate2;
+		case 3: goto Gate3;
+		case 4:
+		case 5: goto Gate5;
+		case 6: goto Gate6;
+		case 7: goto Gate7;
+		case 8: goto Gate8;
+		case 9: goto Gate9;
+		case 10:
+		case 11: goto Gate11;
+		case 12:
+		case 13: goto Gate13;
+		case 14:
+		case 15: goto Gate15;
+		case 16:
+		case 17: goto Gate17;
+		case 18: goto Gate18;
+		case 19:
+		case 20: goto Gate20;
+		case 21: goto Gate21;
+		case 22: goto SweepGate;
+		case 23: goto TailResume23;
+		case 24: doGateExit(24); return;
+		case 25: doGateExit(25); return;
+		case 26: goto TailResume26;
+		case 27: goto Gate27;
+		case 28:
+		case 29: goto Gate29;
+		case 30: goto Gate30;
+		default: popExit(); return;
+		}
+
+	Body0:
+		thread->AdjustStackSize(3);
+		if (cache254)
+			cache254->_86B4B0(0x26);
+		if (cache254 && cache254->m_Parameters)
+			cache254->m_Parameters[0xAC / sizeof(uint32_t)] = 1;
+		{
+			Node* cache254P30 = ParamNode(cache254, 0x30);
+			if (cache254P30)
+				cache254P30->_86B4B0(0x2E);
+			if (cache254P30 && cache254P30->m_Parameters)
+				cache254P30->m_Parameters[0xC8 / sizeof(uint32_t)] =
+					parameters[0x6C / sizeof(uint32_t)] != 0 ? 0 : 1;
+		}
+		node->_86B4B0(0x18);
+		parameters[0x68 / sizeof(uint32_t)] = 1;
+		if (Node* target = ParamNode(cache264, 0x20))
+			target->TriggerGlobalScript(0x1EE, nullptr);
+
+	Gate1:
+		if (doGate(1))
+			return;
+		if (Node* target = ParamNode(cache264, 0x24))
+			target->TriggerGlobalScript(0x1EE, nullptr);
+
+	Gate2:
+		if (doGate(2))
+			return;
+		SendScript(cache264, -5, nullptr);
+
+	Gate3:
+		if (doGate(3))
+			return;
+		frameWait(4);
+		return;
+
+	Gate5:
+		if (doGate(5))
+			return;
+		if (cache254 && cache254->m_Parameters &&
+		    cache254->m_Parameters[0xA8 / sizeof(uint32_t)] == 0)
+		{
+			thread->StoreMethodInformation(&Handler_7E1690, -1, nullptr,
+			                               node, nullptr);
+	Gate6:
+			if (doGate(6))
+				return;
+		}
+		goto MiddleSkeleton;
+
+	Gate7:
+		if (doGate(7))
+			return;
+		goto MiddleSkeleton;
+
+	Gate8:
+		if (doGate(8))
+			return;
+		goto MiddleSkeleton;
+
+	Gate9:
+		if (doGate(9))
+			return;
+		goto MiddleSkeleton;
+
+	MiddleSkeleton:
+		//  Documented structural skeleton (see header comment):
+		//  the native states 7-9 resolve the "%s_player" node into
+		//  slot 1, send -16 {0.5f} to the Cache254 node, set
+		//  property 0x28 = 1.0f and send -4 {0.3f} to the Cache314
+		//  node before loading slot0 = 0.3f at state 10; the flow
+		//  leaves through a computed jump into the SecuROM region
+		//  (@0x7E1963), so the port falls through to the tail.
+		goto Tail19;
+
+	Gate11:
+		if (doGate(11))
+			return;
+		slotF(0) -= Scene::RealTimePassed;
+		if (slotF(0) > 0.0f)
+		{
+			frameWait(10);
+			return;
+		}
+		if (Node* cache314 = ParamNode(CacheScriptNode, 0x314))
+		{
+			float one = 1.0f;
+			cache314->CallPropertySetter(0x28, &one);
+		}
+		frameWait(12);
+		return;
+
+	Gate13:
+		if (doGate(13))
+			return;
+		frameWait(14);
+		return;
+
+	Gate15:
+		if (doGate(15))
+			return;
+		frameWait(16);
+		return;
+
+	Gate17:
+		if (doGate(17))
+			return;
+		goto Tail19;
+
+	Gate18:
+		if (doGate(18))
+			return;
+		goto Tail19;
+
+	Gate20:
+		if (doGate(20))
+			return;
+
+	Tail19:
+		if (parameters[0x60 / sizeof(uint32_t)] == 0)
+		{
+			frameWait(19);
+			return;
+		}
+		if (parameters[0x64 / sizeof(uint32_t)] != 0)
+		{
+			Node* common84 = ParamNode(CommonScriptNode, 0x84);
+			Node* target = ParamNode(common84, 0x48);
+			uint32_t arg = parameters[0x64 / sizeof(uint32_t)];
+			SendScript(target, -20, &arg);
+			goto Gate21;
+		}
+		goto Polls;
+
+	Gate21:
+		if (doGate(21))
+			return;
+
+	Polls:
+	{
+		const uint32_t poll5BF = PollWord_86A6A0(node->m_Parent, 0x5BF);
+		node->_86B4B0(0x14);
+		parameters[0x58 / sizeof(uint32_t)] = poll5BF;
+		const uint32_t poll7FD = PollWord_86A6A0(node->m_Parent, 0x7FD);
+		node->_86B4B0(0x15);
+		parameters[0x5C / sizeof(uint32_t)] = poll7FD;
+	}
+		thread->CurrentLocalSlot(2) = 0;
+		goto SweepCheck;
+
+	SweepGate:
+		if (doGate(22))
+			return;
+		++thread->CurrentLocalSlot(2);
+
+	SweepCheck:
+		node->_86B4B0(0x18);
+		if (thread->CurrentLocalSlot(2) >
+		    EntityListCount(parameters[0x50 / sizeof(uint32_t)]) - 1)
+			goto SweepEnd;
+		node->_86B4B0(0x18);
+		{
+			Node* element = (Node*)(uintptr_t)EntityListElemWord(
+				parameters[0x50 / sizeof(uint32_t)], thread->CurrentLocalSlot(2));
+			if (element)
+				element->TriggerGlobalScript(0x1FB, nullptr);
+			//  Native recomputes the flat local base here (the
+			//  TriggerGlobalScript may have rewritten the stack).
+			goto SweepGate;
+		}
+
+	SweepEnd:
+		if ((int)parameters[0x18 / sizeof(uint32_t)] == 1)
+		{
+			if ((int)parameters[0x2C / sizeof(uint32_t)] == 1)
+			{
+				uint32_t arg = 1;
+				SendScript(ParamNode(CacheScriptNode, 0x258), -7, &arg);
+				if (doGate(23))
+					return;
+			}
+			{
+				uint32_t arg = parameters[0x1C / sizeof(uint32_t)];
+				SendScript(ParamNode(CacheScriptNode, 0x25C), -10, &arg);
+			}
+			doGateExit(24);
+			return;
+		}
+		if ((int)parameters[0x20 / sizeof(uint32_t)] != -1)
+		{
+			uint32_t arg = parameters[0x20 / sizeof(uint32_t)];
+			SendScript(ParamNode(CacheScriptNode, 0x25C), -5, &arg);
+			doGateExit(25);
+			return;
+		}
+		{
+			int argWord = 1;
+			if (parameters[0x68 / sizeof(uint32_t)] != 0)
+			{
+				float point3 = 0.3f;
+				uint32_t arg = *(uint32_t*)&point3;
+				Node* ignored = ParamNode(cache254, 0x60);
+				(void)ignored;
+				SendScript(ParamNode(CacheScriptNode, 0x314), -5, &arg);
+				if (doGate(26))
+					return;
+			}
+			SendScript(cache264, -7, &argWord);
+		}
+	Gate27:
+		if (doGate(27))
+			return;
+		frameWait(28);
+		return;
+
+	TailResume23:
+		if (doGate(23))
+			return;
+		{
+			uint32_t arg = parameters[0x1C / sizeof(uint32_t)];
+			SendScript(ParamNode(CacheScriptNode, 0x25C), -10, &arg);
+		}
+		doGateExit(24);
+		return;
+
+	TailResume26:
+		if (doGate(26))
+			return;
+		{
+			int argWord = 1;
+			SendScript(cache264, -7, &argWord);
+		}
+		goto Gate27;
+
+	Gate29:
+		if (doGate(29))
+			return;
+		if (Entity* scene = node->GetScene())
+			((Node*)scene)->TriggerScript(0x47, 0x4C, nullptr);
+
+	Gate30:
+		if (doGate(30))
+			return;
+		popExit();
+	}
+
+	//  Purpose: paired state for method 0x285 (@0x7E20C0, objdump):
+	//  journals _86B4B0(0x16) on this node, sets params+0x60 = 1,
+	//  journals _86B4B0(0x2E) on the Cache params+0x254 node's
+	//  params+0x30 node and sets its params+0xC8 = 1; ends with the
+	//  DecreaseStateMessageCount tail (@0x48CD50).
+	static void State_7E20C0(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !thread)
+		{
+			if (thread)
+				thread->DecreaseStateMessageCount();
+			return;
+		}
+		node->_86B4B0(0x16);
+		node->m_Parameters[0x60 / sizeof(uint32_t)] = 1;
+
+		Node* target = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x30);
+		if (target)
+		{
+			target->_86B4B0(0x2E);
+			if (target->m_Parameters)
+				target->m_Parameters[0xC8 / sizeof(uint32_t)] = 1;
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: cutscene-activation local @0x7E2110 (null local;
+	//  transition target installed by State_7E22B0): state 0 runs
+	//  the VM pair helper under CommonTriggerScriptNode
+	//  (VmPair_631F90 stub, pair output dead) and gates pop(1);
+	//  while params+0x34 (float) > 0 it sends -6 {node, 0x13,
+	//  params+0x34} (@0x869E60) to the Cache254 params+0x50 node
+	//  and gates pop(2), then parks at state 3 with
+	//  SetSleepTime(-1.0f, false) (@0x48F2E0). States 3/4 gate
+	//  pop(4) into state 5 + PushToCallStack (@0x48E700) of
+	//  Handler_7E1690 with this node and dummy
+	//  GlobalScriptsArray[362] (native [0xA3BD4C]). States 5/6 gate
+	//  pop(6); a nonzero property 0x5BF poll (@0x86A6A0) on this
+	//  node's parent journals _86B4B0(0x10) and zeroes
+	//  params+0x48 before popping; other states pop.
+	static void Local_7E2110(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* parameters = node->m_Parameters;
+		const int state = (int)thread->GetCurrentStackElement()->m_Current;
+
+		auto doGate = [&](int gateState, bool& popped) -> bool
+		{
+			popped = false;
+			if (!thread->HasCallStackRef())
+				return false;
+			const int result = thread->PopFromStackAndSetCurrent(gateState);
+			if (result == -1)
+			{
+				thread->PopFromCallstack();
+				popped = true;
+				return true;
+			}
+			return result == 1;
+		};
+
+		switch (state)
+		{
+		case 0:
+		{
+			uint32_t pair[2] = {0, (uint32_t)(uintptr_t)node};
+			ScriptThread::CurrentScriptNode = CommonTriggerScriptNode;
+			VmPair_631F90(thread, pair);
+			bool popped = false;
+			if (doGate(1, popped))
+				return;
+			const float value = *(const float*)&parameters[0x34 / sizeof(uint32_t)];
+			if (value > 0.0f)
+			{
+				Node* target = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x50);
+				uint32_t args[3] = {(uint32_t)(uintptr_t)node, 0x13,
+				                    *(const uint32_t*)&value};
+				SendScript(target, -6, args);
+				if (doGate(2, popped))
+					return;
+			}
+			thread->GetCurrentStackElement()->m_Current = 3;
+			thread->SetSleepTime(-1.0f, false);
+			return;
+		}
+
+		case 1:
+		{
+			bool popped = false;
+			if (doGate(1, popped))
+				return;
+			const float value = *(const float*)&parameters[0x34 / sizeof(uint32_t)];
+			if (value > 0.0f)
+			{
+				Node* target = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x50);
+				uint32_t args[3] = {(uint32_t)(uintptr_t)node, 0x13,
+				                    *(const uint32_t*)&value};
+				SendScript(target, -6, args);
+				if (doGate(2, popped))
+					return;
+			}
+			thread->GetCurrentStackElement()->m_Current = 3;
+			thread->SetSleepTime(-1.0f, false);
+			return;
+		}
+
+		case 2:
+		{
+			bool popped = false;
+			if (doGate(2, popped))
+				return;
+			thread->GetCurrentStackElement()->m_Current = 3;
+			thread->SetSleepTime(-1.0f, false);
+			return;
+		}
+
+		case 3:
+		case 4:
+		{
+			bool popped = false;
+			if (doGate(4, popped))
+				return;
+			thread->GetCurrentStackElement()->m_Current = 5;
+			thread->PushToCallStack(&Handler_7E1690, 0, node,
+			                        (void*)GlobalScriptsArray[362]);
+			return;
+		}
+
+		case 5:
+		case 6:
+		{
+			bool popped = false;
+			if (doGate(6, popped))
+				return;
+			if (PollWord_86A6A0(node->m_Parent, 0x5BF) != 0)
+			{
+				node->_86B4B0(0x10);
+				parameters[0x48 / sizeof(uint32_t)] = 0;
+			}
+			thread->PopFromCallstack();
+			return;
+		}
+
+		default:
+			thread->PopFromCallstack();
+			return;
+		}
+	}
+
+	//  Purpose: paired state for method 0x1FB (@0x7E22B0, objdump):
+	//  when params+0x48 == 0 and params+0x4C != 0, installs the
+	//  Handler_7E13E0 -> Local_7E2110 transition (@0x48CE10,
+	//  field_4=0) on this node with the global script at
+	//  GlobalScriptsArray[362] (native [0xA3BD4C]); ends with
+	//  DecreaseStateMessageCount.
+	static void State_7E22B0(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (node && node->m_Parameters && thread)
+		{
+			uint32_t* parameters = node->m_Parameters;
+			if (parameters[0x48 / sizeof(uint32_t)] == 0 &&
+			    parameters[0x4C / sizeof(uint32_t)] != 0)
+			{
+				thread->StoreMethodInformation(&Handler_7E13E0, 0, &Local_7E2110,
+				                               node, (Scriptbaked*)GlobalScriptsArray[362]);
+			}
+		}
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("Trigger_Activate_Cutscene", "Node", false, true);
-		
-		//	TODO: add members and methods to Trigger_Activate_Cutscene.
-		
+
+		//  *(inst+0x60) = @0x7E13E0 (objdump @0x7E233B).
+		inst->SetField60(&Handler_7E13E0);
+
+		//  Member registrations in Create @0x7E22F0 (objdump,
+		//  verified against the binary; 26 members).
+		inst->AddMember(0x5b7, (char*)"14", 0);
+		inst->AddMember(0x36e, (char*)"0", 0);
+		inst->AddMember(0x5b5, (char*)"3", 0);
+		inst->AddMember(0x5b6, (char*)"", 0);
+		inst->AddMember(0x910, (char*)"false", 0);
+		inst->AddMember(0x8cc, (char*)"1", 0);
+		inst->AddMember(0x7fe, (char*)"-1", 0);
+		inst->AddMember(0x7ff, (char*)"-1", 0);
+		inst->AddMember(0x8d5, (char*)"", 0);
+		inst->AddMember(0x911, (char*)"false", 0);
+		inst->AddMember(0x8b, nullptr, 0);
+		inst->AddMember(0x801, nullptr, 0);
+		inst->AddMember(0x5bc, (char*)"0", 0);
+		inst->AddMember(0x5b4, nullptr, 0);
+		inst->AddMember(0x5ba, nullptr, 0);
+		inst->AddMember(0x83a, nullptr, 0);
+		inst->AddMember(0x5be, (char*)"false", 0);
+		inst->AddMember(0x5b3, (char*)"true", 0);
+		inst->AddMember(0x5b8, nullptr, 0);
+		inst->AddMember(0x5b9, nullptr, 0);
+		inst->AddMember(0x5bf, nullptr, 0);
+		inst->AddMember(0x7fd, nullptr, 0);
+		inst->AddMember(0x8aa, nullptr, 0);
+		inst->AddMember(0x8b6, nullptr, 0);
+		inst->AddMember(0x912, nullptr, 0);
+		inst->AddMember(0x913, (char*)"false", 0);
+
+		//  Method registrations in Create @0x7E22F0 (objdump):
+		//  0x13B (thread @7E13E0, state @7E1470), 0x13C
+		//  (@7E13E0/@7E1530), 0x1A0 (@7E13E0/@7E1650), 0x1D7
+		//  (@7E13E0/@7E1610), 0x1E7 (@7E13E0/@7E1460), 0x1FB
+		//  (@7E13E0/@7E22B0), 0x285 (thread @7E1690, state
+		//  @7E20C0). All 7 method registrations are ported here.
+		inst->AddMethod(0x13b, &Handler_7E13E0, &State_7E1470);
+		inst->AddMethod(0x13c, &Handler_7E13E0, &State_7E1530);
+		inst->AddMethod(0x1a0, &Handler_7E13E0, &State_7E1650);
+		inst->AddMethod(0x1d7, &Handler_7E13E0, &State_7E1610);
+		inst->AddMethod(0x1e7, &Handler_7E13E0, &State_7E1460);
+		inst->AddMethod(0x1fb, &Handler_7E13E0, &State_7E22B0);
+		inst->AddMethod(0x285, &Handler_7E1690, &State_7E20C0);
+
+		//  Local registrations in Create @0x7E22F0 (objdump):
+		//  (@7E13E0, tINTEGER), (@7E2110, null), (@7E1690,
+		//  tNUMBER), (@7E1690, tEntity), (@7E1690, tINTEGER).
+		inst->AddLocal(&Handler_7E13E0, tINTEGER);
+		inst->AddLocal(&Local_7E2110, nullptr);
+		inst->AddLocal(&Handler_7E1690, tNUMBER);
+		inst->AddLocal(&Handler_7E1690, tEntity);
+		inst->AddLocal(&Handler_7E1690, tINTEGER);
+
 		inst->CalculateSize();
-		
+
 		return inst;
 	};
 };
