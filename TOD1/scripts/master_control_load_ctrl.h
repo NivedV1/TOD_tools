@@ -280,8 +280,15 @@ public:
 			return;
 		uint32_t* const clone = BlockLoadCloneWords(srcWords);
 		uint32_t word = listWord;
-		int* pp[2] = { (int*)(uintptr_t)clone[0], (int*)&word };
-		listType->PerformOperation(9, pp);
+		//  Placeholder array sized to the element (Clone reads Size
+		//  words from the params array); zero-filled so no stack
+		//  garbage enters the placeholder (op11 overwrites it all;
+		//  StructType Delete is the no-op base in the port).
+		const int elemSize = *(const int*)((const char*)listType + 0x24);
+		std::vector<int*> ppStorage(elemSize > 2 ? (size_t)elemSize : 2, nullptr);
+		ppStorage[0] = (int*)(uintptr_t)clone[0];
+		ppStorage[1] = (int*)&word;
+		listType->PerformOperation(9, ppStorage.data());
 		BlockListAssignWords(listWord, BlockListCount(listWord) - 1, clone);
 		delete[] clone;
 	}

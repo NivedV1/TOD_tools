@@ -133,6 +133,43 @@ namespace
         return DirectX::XMLoadFloat4x4(&values);
     }
 
+    //  Purpose: stage-texture state for mesh/vertex draws, mirroring
+    //  the Dx9 m_TexturesArray_2/m_TextureStageActive pair:
+    //  CMD_SETCURRENTTEXTURE stages a texture, the next mesh/vertex
+    //  draw binds the active stages (ResetTextures semantics) and
+    //  clears the active flags.
+    const Texture* s_stageTextures[2] = {nullptr, nullptr};
+    bool s_stageActive[2] = {false, false};
+
+    //  Purpose: bind staged textures for a mesh/vertex draw and
+    //  clear their active flags afterwards (Dx9 ResetTextures called
+    //  from RenderMeshBuffer/RenderVertexBuffer before drawing).
+    //  With nothing staged, stage-0 texturing is disabled so stale
+    //  bindings from earlier quads do not leak into the mesh draw.
+    void BindStagedTextures()
+    {
+        bool anyBound = false;
+        for (unsigned int stage = 0; stage < 2; ++stage)
+        {
+            if (!s_stageActive[stage])
+                continue;
+            s_stageActive[stage] = false;
+            auto* ogl = static_cast<Texture_OGL*>(
+                TextureObjectFor(s_stageTextures[stage]));
+            if (!ogl)
+                continue;
+            glActiveTexture(GL_TEXTURE0 + stage);
+            glEnable(GL_TEXTURE_2D);
+            ogl->Bind(stage);
+            anyBound = true;
+        }
+        if (!anyBound)
+        {
+            glActiveTexture(GL_TEXTURE0);
+            glDisable(GL_TEXTURE_2D);
+        }
+    }
+
     void DrawMeshBuffer(const MeshBuffer* meshBuffer)
     {
         if (!meshBuffer || !g_GfxInternal_OGL)
@@ -143,6 +180,7 @@ namespace
         if (!vertexBuffer || !indexBuffer || !vertexBuffer->m_BufferPtr || !indexBuffer->m_BufferPtr)
             return;
 
+        BindStagedTextures();
         g_GfxInternal_OGL->DrawIndexedMesh(
             vertexBuffer->m_BufferPtr,
             static_cast<unsigned int>(vertexBuffer->m_Stride),
@@ -161,6 +199,7 @@ namespace
         // GfxInternal_Dx9::RenderVertexBuffer draws a triangle list.
         const unsigned int stride = static_cast<unsigned int>(vertexBuffer->m_Stride);
         const char* base = vertexBuffer->m_BufferPtr + startVertex * stride;
+        BindStagedTextures();
         g_GfxInternal_OGL->DrawPrimitiveMesh(
             base, primitiveCount * 3u, stride,
             static_cast<unsigned int>(vertexBuffer->m_FVF), 1);
@@ -396,6 +435,20 @@ namespace
                 g_GfxInternal_OGL->SetWorldMatrix(ReadModelMatrix(cursor));
                 break;
             case RenderList::CMD_SETCURRENTTEXTURE:
+                {
+                    //  Dx9: SetTextureIndex(tex, texind) stages the
+                    //  texture for the next ResetTextures consumer
+                    //  (mesh/vertex draws bind it in DrawMeshBuffer).
+                    const Texture* texture =
+                        reinterpret_cast<const Texture*>(static_cast<intptr_t>(cursor.Int()));
+                    const int stage = cursor.Int();
+                    if (stage >= 0 && stage < 2)
+                    {
+                        s_stageTextures[stage] = texture;
+                        s_stageActive[stage] = true;
+                    }
+                }
+                break;
             case RenderList::CMD_SETTEXTURESCROLL:
                 cursor.Skip(2);
                 break;
