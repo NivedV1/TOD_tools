@@ -1,5 +1,11 @@
 #include "TextBox.h"
 #include "AssetManager.h"
+#include "Font.h"
+#include "FontAsset.h"
+#include "FrameBuffer.h"
+#include "GfxInternal.h"
+#include "Scene.h"
+#include "VirtualHud.h"
 #include "LogDump.h"
 #include "TextSlot.h"
 #include "TextAsset.h"
@@ -57,6 +63,228 @@ TextBox::TextBox() : Sprite()
     m_Id._3 = true;
 
     m_QuadTree->m_UserType = m_QuadTree->m_UserType & 0xFFFFFF | m_QuadTree->m_UserType & 0xFF000000 | 0x8000000;
+}
+
+//  Purpose: TextBox render (@0x8FE280, vtable slot 8 override of
+//  Sprite::Render @0x8F6CC0): HUD/playmode gate, 3D LOD gate, opacity
+//  gate (byte at +0x98, <0.1 returns), empty-String gate (+0xAC =
+//  m_Text), then a cached-FrameBuffer rebuild: ensure the framebuffer
+//  (100, 0x46, 2), Reset, submit opacity, sync the font's scale/spacing
+//  from this box, resolve the text (m_Text via per-char conversion
+//  @412AE0 == CopyCharArrayToGameString; else TextSlot-index-list /
+//  current-index / by-index through the same resolution GetActualBoxSize
+//  uses, with ParseFormattedText), SetColor(m_TextColor), store the
+//  alignment bytes into font->field_8/field_C, and draw with
+//  Font::DrawText (@41DD20 native / @41CE30 port) at the
+//  (-halfW,-halfH) world-matrix corner with this box's size, angle
+//  (+0x90) and VerticalScroll (+0xD4). Ends with _436BF0 and the
+//  priority resubmit (_436040 with layer 10 when Is3D, else
+//  PriorityLayer+23, from the @0x8FF1B7 tail).
+//  Deviations (documented): the 3D branch's text draw is a SecuROM VM
+//  thunk in native (@0x12AE860 region) -- the port submits the alpha
+//  threshold (0.05) and the world-matrix fetch, then tails out without
+//  glyphs; the slot-index text fetch in native also goes through VM
+//  thunks and is modelled with the port's TextSlot getters (same
+//  resolution as GetActualBoxSize); ViewAllSlotIndices draws each slot
+//  text on its own line (native VM path); screen-relative/VirtualHud
+//  corner transforms mirror Sprite::Render2D's port deviations (native
+//  VM scale pair to font->field_5C/field_60 and FrameBuffer state-word
+//  toggles at +0x38 have no port consumers and are omitted).
+void TextBox::Render()
+{
+    const uint32_t flags = FlagsWord();
+    const bool is3d = (m_SpriteFlags.Is3D) != 0;
+    if (!is3d && !Script::ShowHud && Scene::SceneInstance &&
+        Scene::SceneInstance->m_PlayMode == Scene::MODE_STOP)
+        return;
+
+    if (is3d && ((int8_t)flags >= 0))
+    {
+        const float lodFade = GetLodFade();
+        const bool lodBad =
+            (m_QuadTree && (unsigned char)m_QuadTree->m_Lod > 5) ||
+            (m_QuadTree &&
+             std::sqrt((float)(m_QuadTree->m_LodDistance & 0x7fffffff)) > 75.0f) ||
+            lodFade == 0.0f;
+        if (lodBad)
+        {
+            if (m_FrameBuffer)
+            {
+                delete m_FrameBuffer;
+                m_FrameBuffer = nullptr;
+            }
+            m_Id._3 |= 1;
+            return;
+        }
+    }
+
+    const float opacityF = (m_Opacity & 0xff) * (1.0f / 255.0f);
+    if (opacityF < 0.1f)
+        return;
+    if (m_Text && m_Text->m_Length == 0)
+        return;
+
+    const bool dirty = (m_Id._3 & 1) != 0;
+    if (dirty || (flags & 0x1000000) || !m_FrameBuffer)
+    {
+        if (!m_FrameBuffer)
+        {
+            if (!MemoryManager::Released)
+                m_FrameBuffer = new FrameBuffer(100, 0x46, 2);
+            if (!m_FrameBuffer)
+                return;
+        }
+        FlagsWordMut() &= ~0x01000000u;
+        m_FrameBuffer->Reset();
+        m_FrameBuffer->SubmitSetOpacityCommand(
+            is3d ? GetLodFade() * opacityF : opacityF, nullptr);
+
+        FontAsset* const fontAsset = m_FontAsset.GetAsset<FontAsset>();
+        Font* const font = fontAsset ? fontAsset->m_Font : nullptr;
+        if (font)
+        {
+            font->ScaleX = m_ScaleX;
+            font->ScaleY = m_ScaleY;
+            font->HorizontalSpacing = m_HorizontalSpacing;
+            font->VerticalSpacing = m_VerticalSpacing;
+
+            //  Resolve the text to game-string buffers (native
+            //  Branch B char loop / Branch A slot selection).
+            std::vector<unsigned short> textBuf;
+            std::vector<unsigned short> viewAllBuf;
+            bool viewAll = false;
+            if (m_Text)
+            {
+                unsigned short converted[1024] = {};
+                TextAsset::CopyCharArrayToGameString(converted, m_Text->m_Str);
+                textBuf.assign(converted, converted + 1024);
+                while (!textBuf.empty() && textBuf.back() == 0)
+                    textBuf.pop_back();
+                textBuf.push_back(0);
+            }
+            else if (m_TextSlot)
+            {
+                if (m_Flags.ViewAllSlotIndices && !m_TextSlotIndexList)
+                {
+                    viewAll = true;
+                    TextAsset* const slotText =
+                        m_TextSlot->m_TextAsset.GetAsset<TextAsset>();
+                    const size_t count = slotText ? slotText->m_TextIndicies.size() : 0;
+                    textBuf.push_back(0);
+                    (void)count;
+                }
+                else
+                {
+                    unsigned short raw[1024] = {};
+                    const unsigned short* rawPtr = raw;
+                    if (m_TextSlotIndexList)
+                    {
+                        rawPtr = m_TextSlotIndexList;
+                    }
+                    else if (m_TextSlot->m_TextAsset.m_AssetPtr)
+                    {
+                        if (m_Flags.UseSlotIndex)
+                            m_TextSlot->GetCurrentLoadedText(raw, 1024);
+                        else if ((int)m_Flags.TextSlotIndex != -1)
+                            m_TextSlot->GetTextByIndex(
+                                (int)m_Flags.TextSlotIndex, raw, 1024);
+                    }
+                    unsigned short parsed[2048] = {};
+                    ParseFormattedText(rawPtr, parsed, 2048);
+                    textBuf.assign(parsed, parsed + 2048);
+                    while (!textBuf.empty() && textBuf.back() == 0)
+                        textBuf.pop_back();
+                    textBuf.push_back(0);
+                }
+            }
+
+            font->SetColor(m_TextColor.ColorDword);
+            font->field_8 = (uint32_t)m_Flags.HorizontalAlignment;
+            font->field_C = (uint32_t)m_Flags.VerticalAlignment;
+
+            if (is3d)
+            {
+                //  Native 3D branch tails into the VM after the
+                //  alpha-threshold submit + world-matrix fetch.
+                m_FrameBuffer->SubmitSetAlphaThreshholdCommand(0.05f);
+                DirectX::XMMATRIX world;
+                GetWorldMatrix(world);
+            }
+            else
+            {
+                DirectX::XMMATRIX world;
+                GetWorldMatrix(world);
+                const Vector4f right4 = *(const Vector4f*)&world.r[0];
+                const Vector4f up4 = *(const Vector4f*)&world.r[1];
+                Vector3f center = *(const Vector3f*)&world.r[3];
+                const float halfW = m_SpriteSize_X * 0.5f;
+                const float halfH = m_SpriteSize_Y * 0.5f;
+                center.x += halfW;
+                center.y += halfH;
+                Vector3f corner(center.x - right4.x * halfW - up4.x * halfH,
+                                center.y - right4.y * halfW - up4.y * halfH,
+                                center.z - right4.z * halfW - up4.z * halfH);
+                if (m_SpriteFlags.IsScreenRelative && g_GfxInternal)
+                {
+                    ScreenResolution res;
+                    g_GfxInternal->GetScreenResolution(res);
+                    corner.x *= (float)res.x * 0.00125f;
+                    corner.y *= (float)res.y * 0.0016666667f;
+                }
+                Vector2f pen(corner.x, corner.y);
+                if (m_SpriteFlags.UseVirtualHud && g_GfxInternal)
+                {
+                    if (!VirtualHud::VirtualHudInstance.IsInitialized())
+                    {
+                        const ScreenResolution vp =
+                            g_GfxInternal->GetViewportResolution();
+                        if (vp.x > 0 && vp.y > 0)
+                            VirtualHud::VirtualHudInstance.InitializeFromScreen(
+                                (float)vp.x, (float)vp.y);
+                    }
+                    Vector2f out;
+                    VirtualHud::VirtualHudInstance._420280(out, pen.x, pen.y);
+                    pen = out;
+                }
+                const Vector2f box(m_SpriteSize_X, m_SpriteSize_Y);
+                if (viewAll)
+                {
+                    TextAsset* const slotText =
+                        m_TextSlot->m_TextAsset.GetAsset<TextAsset>();
+                    const size_t count = slotText ? slotText->m_TextIndicies.size() : 0;
+                    float lineHeight =
+                        ((float)font->field_4 + font->VerticalSpacing) * font->ScaleY;
+                    if (lineHeight == 0.f)
+                        lineHeight = 1.f;
+                    for (size_t i = 0; i < count; ++i)
+                    {
+                        unsigned short raw[1024] = {};
+                        m_TextSlot->GetTextByIndex((int)i, raw, 1024);
+                        unsigned short parsed[2048] = {};
+                        ParseFormattedText(raw, parsed, 2048);
+                        Vector2f linePen = pen;
+                        linePen.y -= (float)i * lineHeight;
+                        font->DrawText(m_FrameBuffer, parsed, linePen, box,
+                                       m_Angle, m_VerticalScroll,
+                                       (uint8_t)m_Flags.VerticalClip);
+                    }
+                }
+                else if (!textBuf.empty() && textBuf[0] != 0)
+                {
+                    font->DrawText(m_FrameBuffer, textBuf.data(), pen, box,
+                                   m_Angle, m_VerticalScroll,
+                                   (uint8_t)m_Flags.VerticalClip);
+                }
+            }
+        }
+        m_FrameBuffer->_436BF0();
+        m_Id._3 &= (unsigned char)~1;
+    }
+
+    if (!m_FrameBuffer)
+        return;
+    const int layer = (flags & 0x10) ? 10 : (int)(flags & 0xf) + 23;
+    m_FrameBuffer->_436040(layer, 0);
 }
 
 void TextBox::SetTextresMode(const int mode)

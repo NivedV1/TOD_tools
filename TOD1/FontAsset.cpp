@@ -1,5 +1,6 @@
 #include "FontAsset.h"
 #include "AssetManager.h"
+#include "TextureAsset.h"
 
 #ifdef PLATFORM_LINUX
 #include <algorithm>
@@ -79,15 +80,94 @@ void FontAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)
 {
 #ifdef PLATFORM_LINUX
     // @85B560 parses the Font metadata through CompiledAssetInfo and
-    // materialises Font/Texture objects. The helper it uses for that
-    // (@41E620) is a SecuROM-wrapped import and the texture creation path is
-    // Direct3D-only, so the Linux port reproduces the observable part: the
-    // aligned extent of the serialized record, which lets AssetManager find
-    // the next asset. Asset::Instantiate has already resolved m_ResourcePath;
-    // m_Font/field_20 stay record-relative until a font loader is added.
-    if (assetInfoPtr && assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::ZERO)
+    // materialises Font/Texture objects via the SecuROM-wrapped
+    // @41E620. Linux port: the THREE call materialises the runtime
+    // Font from the compiled record (Font struct at the +0x24
+    // relative offset, followed by its GfxTexture and glyph array;
+    // pixel blob in AssetDataPtr) -- see the loader below. The ZERO
+    // call only advances the serialized-record walk by the aligned
+    // extent. The extent is cached at THREE time because writing
+    // m_Font overwrites the +0x24 relative-offset slot the extent
+    // walk still reads (same hazard as TextureAsset).
+    if (!assetInfoPtr)
+        return;
+
+    static std::map<const FontAsset*, size_t> s_extentCache;
+
+    if (assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::THREE)
     {
-        const size_t extent = FontRecordEnd(this);
+        s_extentCache[this] = FontRecordEnd(this);
+
+        const bool alreadyCreated =
+            m_Font && reinterpret_cast<uintptr_t>(m_Font) >= 0x1000000;
+        const auto* base = reinterpret_cast<const uint8_t*>(this);
+        const int64_t fontTarget = RelativeTarget(base, 0x24);
+        if (!alreadyCreated && fontTarget > 0 && fontTarget < 0x100000)
+        {
+            const uint8_t* fontRec = base + static_cast<size_t>(fontTarget);
+            const uint8_t* gfxRec = fontRec + 0x64;
+            const uint8_t* glyphsRec = gfxRec + 0x2c;
+            uint32_t glyphCount = 0;
+            std::memcpy(&glyphCount, fontRec + 0x44, sizeof(glyphCount));
+            if (glyphCount <= 0x1000)
+            {
+                auto wordAt = [&](size_t off) -> uint32_t {
+                    uint32_t v = 0;
+                    std::memcpy(&v, fontRec + off, sizeof(v));
+                    return v;
+                };
+                auto floatAt = [&](size_t off) -> float {
+                    float v = 0.f;
+                    std::memcpy(&v, fontRec + off, sizeof(v));
+                    return v;
+                };
+                auto shortAt = [&](size_t off) -> uint16_t {
+                    uint16_t v = 0;
+                    std::memcpy(&v, fontRec + off, sizeof(v));
+                    return v;
+                };
+
+                Font* font = new Font();
+                font->field_0 = wordAt(0x00);
+                font->field_4 = wordAt(0x04);
+                font->field_8 = wordAt(0x08);
+                font->field_C = wordAt(0x0C);
+                font->HorizontalSpacing = floatAt(0x10);
+                font->VerticalSpacing = floatAt(0x14);
+                font->ScaleX = floatAt(0x18);
+                font->ScaleY = floatAt(0x1C);
+                font->field_24 = floatAt(0x20);
+                font->field_28 = floatAt(0x24);
+                font->field_2C = floatAt(0x28);
+                font->field_30 = floatAt(0x2C);
+                font->field_34 = floatAt(0x30);
+                font->field_38 = shortAt(0x34);
+                font->field_3A = shortAt(0x36);
+                font->field_54 = wordAt(0x54);
+                font->GlyphsTotalWidth = floatAt(0x58);
+                font->field_5C = floatAt(0x5C);
+                font->field_60 = floatAt(0x60);
+
+                const uint8_t* blob =
+                    reinterpret_cast<const uint8_t*>(assetInfoPtr->AssetDataPtr);
+                font->FontTexture =
+                    TextureAsset::CreateFromGfxRecord(gfxRec, blob);
+
+                const auto* glyphs =
+                    reinterpret_cast<const Font::Glyph*>(glyphsRec);
+                font->GlyphsList.assign(glyphs, glyphs + glyphCount);
+                font->FillGlyphMapInfo();
+
+                m_Font = font;
+            }
+        }
+    }
+    if (assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::ZERO)
+    {
+        const auto cached = s_extentCache.find(this);
+        const size_t extent = cached != s_extentCache.end()
+                                  ? cached->second
+                                  : FontRecordEnd(this);
         const unsigned int alignment = AssetInstance::AssetAlignment[0]
                                            ? AssetInstance::AssetAlignment[0]
                                            : 16;

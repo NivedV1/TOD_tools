@@ -312,58 +312,13 @@ void TextureAsset::ApplyAssetData(CompiledAssetInfo* assetdata)
         int32_t relGfx = 0;
         std::memcpy(&relGfx, base + 0x28, sizeof(relGfx));
         const uint8_t* gfx = base + 0x28 + relGfx;
-        const unsigned int resW = *reinterpret_cast<const uint32_t*>(gfx + 0x0C);
-        const unsigned int resH = *reinterpret_cast<const uint32_t*>(gfx + 0x10);
-        const unsigned int surfW = *reinterpret_cast<const uint32_t*>(gfx + 0x14);
-        const unsigned int surfH = *reinterpret_cast<const uint32_t*>(gfx + 0x18);
-        const int format = *reinterpret_cast<const int*>(gfx + 0x1C);
-        const unsigned short levelsWord =
-            *reinterpret_cast<const unsigned short*>(gfx + 0x24);
-        const unsigned short field26 =
-            *reinterpret_cast<const unsigned short*>(gfx + 0x26);
-        const unsigned char mipByte = gfx[0x28];
         const uint8_t* blob =
             reinterpret_cast<const uint8_t*>(assetdata->AssetDataPtr);
 
-        const bool sane = relGfx > 0 && relGfx < 0x100000 &&
-                          surfW > 0 && surfW <= 8192 && surfH > 0 && surfH <= 8192 &&
-                          resW > 0 && resH > 0 && format >= 0 && format <= 11 && blob;
-        if (sane && !alreadyCreated)
+        if (relGfx > 0 && relGfx < 0x100000 && blob && !alreadyCreated)
         {
-            auto* rgba = new uint8_t[static_cast<size_t>(surfW) * surfH * 4];
-            const bool decoded = format == 7 || format == 8 || format == 9 ||
-                                         format == 10 || format == 11
-                                     ? DecodeCompressedLevel(blob, format, surfW, surfH, rgba)
-                                     : DecodeUncompressedLevel(blob, format, surfW, surfH, rgba);
-            if (decoded)
-            {
-                Texture* tex = new Texture(ScreenResolution{static_cast<int>(resW),
-                                                            static_cast<int>(resH)}, 1, 1);
-                tex->m_Resolution = ScreenResolution{static_cast<int>(resW),
-                                                     static_cast<int>(resH)};
-                tex->m_SurfaceSize = ScreenResolution{static_cast<int>(surfW),
-                                                      static_cast<int>(surfH)};
-                tex->m_Format = static_cast<unsigned int>(format);
-                tex->m_BitsPerPixel = 32;
-                if (format < 15)
-                    tex->field_20 = static_cast<char>(Texture::_A08980[format]);
-                //  NOTE: the compiled m_Levels word (0xBAADF0xx tag
-                //  template) is NOT copied: Sprite::Render tests
-                //  bit 9 of the runtime descriptor as its ready flag
-                //  ([tex+0x24]>>9)&1, and the template word has it set
-                //  (0xF00B...), which would skip every sprite. The
-                //  ctor-computed m_Levels/m_MipMapLevels (native
-                //  Texture(res,fmt,levels) path) are kept instead.
-                (void)levelsWord;
-                (void)field26;
-                (void)mipByte;
-                tex->m_TextureSurfaceBits = reinterpret_cast<char*>(rgba);
+            if (Texture* tex = CreateFromGfxRecord(gfx, blob))
                 m_Texture_1 = tex;
-            }
-            else
-            {
-                delete[] rgba;
-            }
         }
     }
     //  Extent walk for the serialized-header advance: prefer the
@@ -386,6 +341,51 @@ void TextureAsset::ApplyAssetData(CompiledAssetInfo* assetdata)
     (void)assetdata;
 #endif
 }
+
+#ifdef PLATFORM_LINUX
+Texture* TextureAsset::CreateFromGfxRecord(const uint8_t* gfx, const uint8_t* blob)
+{
+    if (!gfx || !blob)
+        return nullptr;
+    const unsigned int resW = *reinterpret_cast<const uint32_t*>(gfx + 0x0C);
+    const unsigned int resH = *reinterpret_cast<const uint32_t*>(gfx + 0x10);
+    const unsigned int surfW = *reinterpret_cast<const uint32_t*>(gfx + 0x14);
+    const unsigned int surfH = *reinterpret_cast<const uint32_t*>(gfx + 0x18);
+    const int format = *reinterpret_cast<const int*>(gfx + 0x1C);
+    if (!(surfW > 0 && surfW <= 8192 && surfH > 0 && surfH <= 8192 &&
+          resW > 0 && resH > 0 && format >= 0 && format <= 11))
+        return nullptr;
+
+    auto* rgba = new uint8_t[static_cast<size_t>(surfW) * surfH * 4];
+    const bool decoded = format == 7 || format == 8 || format == 9 ||
+                                 format == 10 || format == 11
+                             ? DecodeCompressedLevel(blob, format, surfW, surfH, rgba)
+                             : DecodeUncompressedLevel(blob, format, surfW, surfH, rgba);
+    if (!decoded)
+    {
+        delete[] rgba;
+        return nullptr;
+    }
+    Texture* tex = new Texture(ScreenResolution{static_cast<int>(resW),
+                                                static_cast<int>(resH)}, 1, 1);
+    tex->m_Resolution = ScreenResolution{static_cast<int>(resW),
+                                         static_cast<int>(resH)};
+    tex->m_SurfaceSize = ScreenResolution{static_cast<int>(surfW),
+                                          static_cast<int>(surfH)};
+    tex->m_Format = static_cast<unsigned int>(format);
+    tex->m_BitsPerPixel = 32;
+    if (format < 15)
+        tex->field_20 = static_cast<char>(Texture::_A08980[format]);
+    //  NOTE: the compiled m_Levels word (0xBAADF0xx tag template) is
+    //  NOT copied: Sprite::Render tests bit 9 of the runtime
+    //  descriptor as its ready flag ([tex+0x24]>>9)&1, and the
+    //  template word has it set (0xF00B...), which would skip every
+    //  sprite. The ctor-computed m_Levels/m_MipMapLevels (native
+    //  Texture(res,fmt,levels) path) are kept instead.
+    tex->m_TextureSurfaceBits = reinterpret_cast<char*>(rgba);
+    return tex;
+}
+#endif
 
 char TextureAsset::SetResourcePlaceholder()
 {

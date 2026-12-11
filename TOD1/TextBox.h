@@ -71,6 +71,7 @@ public:
     TextBox(); // @8FDAA0
 
     virtual ~TextBox(); // @8FDBE0
+    virtual void Render() override; // @8FE280 (vtable slot 8)
     virtual Vector4f* GetBounds(Vector4f& outBounds) override; // @8FF220
 
     void* operator new (size_t size)
