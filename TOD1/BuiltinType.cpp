@@ -463,7 +463,10 @@ void BuiltinType::GetVersionNumber(char** arg)
 
     sprintf(procname, "v7_%04d", GetCurrentProcessId() ^ 0x19EA3FD3);
     prochnd = OpenEvent(EVENT_MODIFY_STATE, FALSE, procname);
-    *arg = new char[6]; // TODO: who deletes this?
+    //  Ownership: builtin string results land in StringType slots, whose
+    //  Delete frees with delete[] (StringType.cpp:51) — new char[] is the
+    //  correct allocator here (same pattern as GetCurrentCountryCode).
+    *arg = new char[6];
 
     if (prochnd)
     {
@@ -480,7 +483,11 @@ void BuiltinType::GetConfigString(int* arg)
     {
         String configstr;
         g_KapowEngine->m_ConfigurationVariables->GetParamValueString(configstr, (const char*)arg[1]);
-        *arg = (int)_strdup(configstr.m_Str);
+        //  new char[] (not _strdup): slot strings are freed with delete[]
+        //  by StringType::Delete — see GetVersionNumber.
+        char* const copy = new char[strlen(configstr.m_Str) + 1];
+        strcpy(copy, configstr.m_Str);
+        *arg = (int)(uintptr_t)copy;
     }
     else
         *arg = NULL;
@@ -497,7 +504,11 @@ void BuiltinType::GetSessionVariableString(int* arg)
     {
         String sessionstr;
         g_KapowEngine->m_SessionVariables->GetParamValueString(sessionstr, (const char*)arg[1]);
-        *arg = (int)_strdup(sessionstr.m_Str);
+        //  new char[] (not _strdup): slot strings are freed with delete[]
+        //  by StringType::Delete — see GetVersionNumber.
+        char* const copy = new char[strlen(sessionstr.m_Str) + 1];
+        strcpy(copy, sessionstr.m_Str);
+        *arg = (int)(uintptr_t)copy;
     }
     else
         *arg = NULL;
