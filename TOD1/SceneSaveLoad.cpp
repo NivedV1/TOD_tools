@@ -549,8 +549,11 @@ bool SceneSaveLoad::WriteSavePointFileData(class SavePoint* savepoint, SaveInfo*
         const int filepos = savefilehelper.GetPosition();
         if (savefilehelper.WriteBufferWithSize((const char*)&dummynull, sizeof(dummynull)) == sizeof(dummynull))
         {
-            //  TODO: not sure if this is correct way.
-            const unsigned int propertiessize = savedata->m_MemorySummaryNode->SaveScriptDataToSavePoint((SavePoint*)&savefilehelper);
+            //  SaveScriptDataToSavePoint returns -1 when the summary node
+            //  has no script (Entity.cpp @86B110); keep it signed so the
+            //  gate below can actually fail — as unsigned, `>= 0` was a
+            //  tautology and -1 rewrote the placeholder as 0xFFFFFFFF.
+            const int propertiessize = savedata->m_MemorySummaryNode->SaveScriptDataToSavePoint((SavePoint*)&savefilehelper);
             if (propertiessize >= 0)
             {
                 savefilehelper._WriteBufferAndSetToStart();
