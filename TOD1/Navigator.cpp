@@ -455,6 +455,12 @@ void Navigator::SetIsLooping(const bool looping)
     m_Flags.Looping = looping;
 }
 
+//  Purpose: refreshes m_Path2List from m_PathList and returns it for the
+//  script property "path2" (native @91E470). Native copies element-wise
+//  xyz only (12-byte elements, w dropped; size field counts floats:
+//  3*count) — the port keeps Vector4f (w preserved). Representation
+//  difference only; port consumers read m_Path2List as Vector4f
+//  throughout, so the straight copy is self-consistent here.
 void* Navigator::GetPath2()
 {
     if (m_PathList.size() > m_Path2List.size())
@@ -475,9 +481,16 @@ void Navigator::SetPath2(void* path2List)
     }
 
     std::vector<Vector4f>& path2ListType = *((std::vector<Vector4f>*)path2List);
-    m_PathList.resize(path2ListType.size());
 
-    //  TODO: check this! Not sure about what original code does!
+    //  Verified against native @91E570 (2026-12-11 disasm): the resize
+    //  target is the vector at this+0x88 = m_PathList (NOT m_Path2List —
+    //  Path2 is the script-facing name; GetPath2 @91E470 derives
+    //  m_Path2List from m_PathList). Native count = argBytes/12
+    //  (0x55555556 multiply) for its 12-byte elements and the copy
+    //  converts with cvtsi2ss (script-side int marshalling); the port's
+    //  caller already supplies vector<Vector4f>, so element copy is the
+    //  faithful equivalent here.
+    m_PathList.resize(path2ListType.size());
     for (unsigned int i = 0; i < path2ListType.size(); ++i)
         m_PathList[i] = path2ListType[i];
 }
