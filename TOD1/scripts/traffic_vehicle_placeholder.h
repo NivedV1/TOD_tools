@@ -1,14 +1,1440 @@
 class traffic_vehicle_placeholder : public Scriptbaked
 {
 public:
+	//  Purpose: node word at a byte offset in a node's parameter
+	//  block as a Node* (params walks). Null guards are port-side
+	//  (native dereferences unchecked).
+	static Node* ParamNode(Node* node, int byteOffset)
+	{
+		return (node && node->m_Parameters)
+			? (Node*)(uintptr_t)node->m_Parameters[byteOffset / sizeof(uint32_t)]
+			: nullptr;
+	}
+
+	static uint32_t ParamWord(Node* node, int byteOffset)
+	{
+		return (node && node->m_Parameters) ? node->m_Parameters[byteOffset / sizeof(uint32_t)] : 0;
+	}
+
+	//  Purpose: direct script send (@0x869E60 thunk): forwards to
+	//  the target node's script _48A7E0(node, scriptId, args);
+	//  null guards are port-side (bird_root SendScript precedent).
+	static void SendScript(Node* node, int scriptId, void* args)
+	{
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
+	}
+
+	//  Purpose: poll one entity property word (@0x869E80 thunk):
+	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  first (camera_system PollWord_869E80 precedent).
+	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+	}
+
+	//  Purpose: raw list(entity) element reads for the
+	//  Cache params+0x3EC/+0x414 sweeps in Handler_7C5910
+	//  (target_ctrl EntityListElemWord precedent): buffer =
+	//  [[storage+4]+4], element = buffer[elemSizeDwords*index*4].
+	static int Global65ElemSize()
+	{
+		DataType* const type = (DataType*)GlobalScriptsArray[65];
+		return type ? *(const int*)((const char*)type + 0x24) : 0;
+	}
+
+	static uint32_t ListBufferWord(char* buffer, int index, int elemSizeDwords)
+	{
+		if (!buffer || elemSizeDwords == 0)
+			return 0;
+		return *(const uint32_t*)(buffer + (size_t)elemSizeDwords * (size_t)index * 4);
+	}
+
+	static char* ListStorageBuffer(uint32_t storageWord)
+	{
+		if (!storageWord)
+			return nullptr;
+		const char* const storage = (const char*)(uintptr_t)storageWord;
+		char* mid = *(char**)(storage + 4);
+		return mid ? *(char**)(mid + 4) : nullptr;
+	}
+
+	static uint32_t ListStorageElemWord(uint32_t storageWord, int index, int elemSizeDwords)
+	{
+		return ListBufferWord(ListStorageBuffer(storageWord), index, elemSizeDwords);
+	}
+
+	//  Purpose: element word of a CacheScriptNode list-typed
+	//  parameter (Global65 element size), 0 on missing links
+	//  (port-side guards; native dereferences unchecked).
+	static uint32_t CacheListElemWord(int byteOffset, int index)
+	{
+		return ListStorageElemWord(ParamWord(CacheScriptNode, byteOffset), index, Global65ElemSize());
+	}
+
+	//  Purpose: mirror of Model::SetOpacity (@0x883FB0, private
+	//  in Model.h so script code cannot call it directly): the
+	//  port body from Model.cpp against the raw flag word at
+	//  node+0x6C (Opacity = low byte, _25 = bit 25), journalling
+	//  StoreProperty(12, oldOpacity, tNUMBER) on change. Native
+	//  scales by 255.0f ([0x9B3558]) / (1/255) in [0x9B38E8].
+	static void ModelSetOpacity(Node* node, float op)
+	{
+		if (!node)
+			return;
+		uint32_t& flagsWord = *(uint32_t*)((char*)node + 0x6C);
+		op *= 255.0f;
+		if (op != (float)(flagsWord & 0xFF))
+		{
+			flagsWord |= (1u << 25);
+			const float v = (float)(flagsWord & 0xFF) * (1.0f / 255.0f);
+			node->StoreProperty(12, &v, tNUMBER);
+		}
+		flagsWord = (flagsWord & ~0xFFu) | ((unsigned int)op & 0xFFu);
+	}
+
+	//  Purpose: mirror of Model::GetOpacity (@0x883F90, private
+	//  in Model.h): low byte of the flag word at node+0x6C times
+	//  the native 1/255 factor ([0x9B38E8] 0.0039215689f).
+	static float ModelGetOpacity(Node* node)
+	{
+		if (!node)
+			return 0.0f;
+		const uint32_t flagsWord = *(const uint32_t*)((const char*)node + 0x6C);
+		return (float)(flagsWord & 0xFF) * 0.0039215686f;
+	}
+
+	//  Purpose: mirror of PlaceHolder::SetBoundRadius
+	//  (@0x5407D0; the PlaceHolder type is not complete in this
+	//  TU): journals StoreProperty(15, &boundRadius, tNUMBER)
+	//  at the raw field node+0x104, stores the radius, and
+	//  refreshes the quad tree at node+0x30 when present
+	//  (Placeholder.cpp body).
+	static void PlaceHolderSetBoundRadius(Node* node, float radius)
+	{
+		if (!node)
+			return;
+		float& boundRadius = *(float*)((char*)node + 0x104);
+		node->StoreProperty(15, &boundRadius, tNUMBER);
+		boundRadius = radius;
+		AuxQuadTree* quadTree = *(AuxQuadTree**)((char*)node + 0x30);
+		if (quadTree)
+			quadTree->Refresh();
+	}
+
+	//  Purpose: native @0x62E140 helper ((thread, targetSlot)
+	//  cdecl; bird_root Helper_62E140 copy): under the current
+	//  node (callers set CommonScriptNode first), bail when the
+	//  target equals params+0x84, params+0x88 != 0, or target is
+	//  null; else SetFlags((flags & 0xFFE) | 1) (Disable bit 0,
+	//  via the @0x500BE0 thunk).
+	static void Helper_62E140(ScriptThread*, int* targetSlot)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		Node* target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if ((uint32_t)(uintptr_t)target == node->m_Parameters[0x84 / sizeof(uint32_t)])
+			return;
+		if (node->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
+			return;
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xffe) | 1));
+	}
+
+	//  Purpose: native @0x62E1B0 flag helper (cdecl (thread,
+	//  pair) with pair={nodeWord, maskWord}; camera_sound_ctrl
+	//  Helper_62E1B0 copy): when pair[0] is non-null, node
+	//  SetFlags((flags & ~mask) & 0xFFF) via @0x500BE0.
+	static void Helper_62E1B0(ScriptThread*, uint32_t pair[2])
+	{
+		if (!pair)
+			return;
+		Node* target = (Node*)(uintptr_t)pair[0];
+		if (!target)
+			return;
+		const uint32_t mask = pair[1];
+		target->SetFlags((int)((target->m_Flags.m_Flags & ~mask) & 0xFFF));
+	}
+
+	//  Purpose: native @0x62E180 flag helper (sibling of
+	//  @0x62E1B0, objdump): when pair[0] is non-null, node
+	//  SetFlags((flags & 0xFFF) | pair[1]) via @0x500BE0.
+	static void Helper_62E180(ScriptThread*, uint32_t pair[2])
+	{
+		if (!pair)
+			return;
+		Node* target = (Node*)(uintptr_t)pair[0];
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFF) | pair[1]));
+	}
+
+	//  Purpose: documented no-op stubs for the SecuROM
+	//  VM-thunked script-local helpers (each entry is
+	//  `jmp *0x12AFxxx` in the unpacked EXE, statically
+	//  non-recoverable; Lever_Root VmCall precedent). All are
+	//  called with (thread, 0) except @0x62BF90, called with
+	//  (thread, &tmpWord) by State_7C7C10 and leaving *tmp
+	//  unchanged here.
+	static void VmCall_7C5350(ScriptThread*, int)
+	{
+	}
+
+	static void VmCall_7C7A20(ScriptThread*, int)
+	{
+	}
+
+	static void VmCall_7C69F0(ScriptThread*, int)
+	{
+	}
+
+	static void VmCall_62BF90(ScriptThread*, uint32_t*)
+	{
+	}
+
+	//  Purpose: documented no-op stub for the real-bodied
+	//  helper @0x62F090 (cdecl (thread, buf), buf={nodeWord,
+	//  probeWord}; modelled as a stub pending a deeper pass,
+	//  target_ctrl VmCallTmp precedent for real helpers): the
+	//  native body writes buf[0]=1 and returns when buf[1] is
+	//  null; otherwise it polls properties 1 and 0x12 on the
+	//  buf[1] node (@0x869E80), converts a zero vector via
+	//  ConvertDirectionToWorldSpace (@0x88C9C0), distance-tests
+	//  via @0x62E230, and leaves the verdict in buf[0]. Called
+	//  by State_7C7C10 under CommonScriptNode.
+	static void Helper_62F090(ScriptThread*, uint32_t*)
+	{
+	}
+
+	//  Purpose: documented no-op stub for the real-bodied
+	//  helper @0x7C6480 (cdecl (thread, 0); called by
+	//  Helper_7C6840; modelled as a stub pending a deeper
+	//  pass, target_ctrl precedent): the native body reads and
+	//  rewrites the texture set of the params+0x10 node
+	//  (@0x884140/@0x884150), journals properties 0x29, 0x2A,
+	//  0xA, 0xF, 0x9, 0xA, 0..5, 0x7, 0x8, 0x9, 0x34, 0xDB x2,
+	//  0x2D, 0x2C, 0x33, 0x20, 0x21, 0x36, 0x22 on this node,
+	//  polls property 0x619 (@0x86A6A0), sends -8 and -37
+	//  (@0x869E60), and fires TriggerScript(0x44, 0xAE, null).
+	static void Helper_7C6480(ScriptThread*, int)
+	{
+	}
+
+	//  Purpose: documented no-op stub for the real-bodied
+	//  helper @0x7C6DE0 (cdecl (thread, 0); called by
+	//  State_7C7B30 and State_7C7C10; modelled as a stub
+	//  pending a deeper pass, target_ctrl precedent): the
+	//  native body runs Helper_7C6130, journals 0xC/0x144/0xEE
+	//  on this/Cache nodes, fires TriggerGlobalScript 0x46,
+	//  finds sub-nodes (FindNode_Impl) and reads their world
+	//  positions, fires TriggerScript(0x49, ...) on the scene
+	//  node, polls properties 0xA9F/0x2E, sweeps the Cache
+	//  0x3EC list logging 0xDB per element, rewrites texture
+	//  sets (@0x884150/@0x884140 with Rand_integer @0x484F80),
+	//  journals 0xB, then runs the VM-thunked Helper_7C69F0
+	//  and TriggerScript(0x47, 0x48, null).
+	static void Helper_7C6DE0(ScriptThread*, int)
+	{
+	}
+
+	//  Purpose: documented no-op stub for the real-bodied
+	//  helper @0x7C73A0 (cdecl (thread, 0); called by
+	//  State_7C7D20; modelled as a stub pending a deeper
+	//  pass, target_ctrl precedent): the native body journals
+	//  0x4, copies fade threshold to this node
+	//  (@0x53FA50/@0x540730), fires TriggerGlobalScript 0x67,
+	//  sends -33/-10/-6/-11 (@0x869E60) with Helper_62E110
+	//  flag work, journals 0x9/0xA/0xF and properties 0..9 on
+	//  the params+0x10 node, journals 0xC/0xEE, fires scene
+	//  TriggerScript(0x49, ...) and TriggerGlobalScript 0x46,
+	//  runs the VM-thunked Helper_7C69F0 and
+	//  TriggerScript(0x47, 0x48, null), copies world
+	//  pos/orient to the params+0x10 node, sends -19/-6/-11,
+	//  sets the user-type bit 2 (@0x48F390/@0x48F3A0) and
+	//  journals 0xD.
+	static void Helper_7C73A0(ScriptThread*, int)
+	{
+	}
+
+	//  Purpose: script-local helper @0x7C6840 (cdecl
+	//  (thread, 0); called by State_7C6D80, objdump): polls
+	//  IsDisabled (@0x88C8D0, result overwritten dead by the
+	//  GetWorldPos buffer), journals _86B4B0(4) and sets
+	//  params+0x14 = 1, clears user-type bit 2
+	//  (GetUserType @0x48F390 / SetUserType @0x48F3A0 on this
+	//  node), copies this node's world pos/orient onto the
+	//  params+0x10 node (SetWorldPos @0x88E600 /
+	//  SetWorldOrient @0x88E660), gated; forces its LOD
+	//  (ForceLodCalculation @0x88D0F0), gated; copies this
+	//  node's LOD/fade thresholds onto it (GetLodThreshold
+	//  @0x53FA20 / SetLodThreshold @0x5406A0, GetFadeThreshold
+	//  @0x53FA50 / SetFadeThreshold @0x540730) and sets its
+	//  slow-fade flag (@0x5A1890); runs Helper_7C6480, gated;
+	//  when the Cache params+0x290 node exists, sends it -19
+	//  with {this, params+0x10 node}, gated, then -6 with
+	//  {this}, gated, then -11 with {params+0x10 node}
+	//  (@0x869E60 sends). Null guards are port-side.
+	static void Helper_7C6840(ScriptThread* thread, int)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !thread)
+			return;
+		uint32_t* params = node->m_Parameters;
+
+		bool disabled = false;
+		node->IsDisabled(&disabled);
+		(void)disabled; //  overwritten dead by the pos buffer below
+		node->_86B4B0(4);
+		params[0x14 / sizeof(uint32_t)] = 1;
+		node->SetUserType(node->GetUserType() & ~4);
+
+		Node* subNode = ParamNode(node, 0x10);
+		Vector4f worldPos;
+		node->GetWorldPos(worldPos);
+		if (subNode)
+			subNode->SetWorldPos((int*)&worldPos);
+		if (thread->HasCallStackRef())
+			return;
+
+		Orientation orient;
+		node->GetWorldOrient((int*)&orient);
+		if (subNode)
+			subNode->SetWorldOrient(orient);
+		if (thread->HasCallStackRef())
+			return;
+
+		if (subNode)
+			subNode->ForceLodCalculation();
+		if (thread->HasCallStackRef())
+			return;
+
+		if (subNode)
+		{
+			subNode->SetLodThreshold(node->GetLodThreshold());
+			subNode->SetFadeThreshold(node->GetFadeThreshold());
+			subNode->SetShouldSlowFade(true);
+		}
+
+		ScriptThread::CurrentScriptNode = node;
+		Helper_7C6480(thread, 0);
+		if (thread->HasCallStackRef())
+			return;
+
+		Node* cacheNode = ParamNode(CacheScriptNode, 0x290);
+		if (!cacheNode)
+			return;
+
+		uint32_t buf[2] = {(uint32_t)(uintptr_t)node, (uint32_t)(uintptr_t)subNode};
+		SendScript(cacheNode, -19, buf);
+		if (thread->HasCallStackRef())
+			return;
+
+		uint32_t buf2[1] = {(uint32_t)(uintptr_t)node};
+		SendScript(cacheNode, -6, buf2);
+		if (thread->HasCallStackRef())
+			return;
+
+		uint32_t buf3[1] = {(uint32_t)(uintptr_t)subNode};
+		SendScript(cacheNode, -11, buf3);
+	}
+
+	//  Purpose: park thread handler @0x7C54E0 (field_60;
+	//  thread handler for methods 0x13A/0x13B/0x13C/0x144/
+	//  0x161/0x2A9): AdjustStackSize(3) on state 0, states 1/2
+	//  gate pop(2) with a stack-size decrement of 3 on the pop
+	//  paths, park epilogue (state 1, Sleeping set /
+	//  SleepRealTime clear, GetSceneTime, deadline -1).
+	static void Handler_7C54E0(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(3);
+			break;
+
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+
+		default:
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+			return;
+		}
+
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Purpose: paired state for method 0x13A (@0x7C5560,
+	//  objdump): runs the VM-thunked helper @0x7C5350 stub,
+	//  then, when no saved callstack ref is set, sets this
+	//  node's bound radius to 4.5f (PlaceHolder
+	//  SetBoundRadius @0x5407D0) and slow-fade on
+	//  (@0x5A1890). Ends with DecreaseStateMessageCount.
+	static void State_7C5560(ScriptThread* thread, void*)
+	{
+		if (thread)
+		{
+			VmCall_7C5350(thread, 0);
+			if (!thread->HasCallStackRef())
+			{
+				Node* node = ScriptThread::CurrentScriptNode;
+				PlaceHolderSetBoundRadius(node, 4.5f);
+				if (node)
+					node->SetShouldSlowFade(true);
+			}
+			thread->DecreaseStateMessageCount();
+		}
+	}
+
+	//  Purpose: paired state for method 0x13B (@0x7C55A0,
+	//  objdump): when the params+0x24 sub-node exists, sets
+	//  its raw word at +0xC8 to 1, calls property setter
+	//  0xF3 = 15.0f ([0x9BEE9C], @0x86A6C0) on it, copies the
+	//  Common params+0xD4 word into its raw word at +0xE8,
+	//  gated; fires TriggerScript(0x3A, 0x3A, {this}) on it
+	//  (@0x86A2B0), gated; then fires TriggerGlobalScript
+	//  0x15C with {this} on the Cache params+0x254 node's
+	//  params+0x70 node (@0x86A340). Ends with
+	//  DecreaseStateMessageCount. Raw +0xC8/+0xE8 stores are
+	//  native (trailer_ctrl probe precedent); null guards on
+	//  the chain are port-side.
+	static void State_7C55A0(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (node && node->m_Parameters && thread)
+		{
+			Node* subNode = ParamNode(node, 0x24);
+			if (subNode)
+			{
+				*(uint32_t*)((char*)subNode + 0xC8) = 1;
+				float setterValue = 15.0f;
+				subNode->CallPropertySetter(0xF3, &setterValue);
+				if (CommonScriptNode && CommonScriptNode->m_Parameters)
+					*(uint32_t*)((char*)subNode + 0xE8) =
+						CommonScriptNode->m_Parameters[0xD4 / sizeof(uint32_t)];
+
+				if (!thread->HasCallStackRef())
+				{
+					uint32_t buf = (uint32_t)(uintptr_t)node;
+					subNode->TriggerScript(0x3a, 0x3a, (const uint8_t*)&buf);
+
+					if (!thread->HasCallStackRef())
+					{
+						Node* target = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x70);
+						if (target)
+							target->TriggerGlobalScript(0x15c, &buf);
+					}
+				}
+			}
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: fade-in thread handler @0x7C5660 (thread
+	//  handler for methods 0x2AA/0x300; jump table
+	//  @0x7C5898, objdump): state 0 adjusts 1 slot, zeroes
+	//  slot 0 (the opacity accumulator), sets user-type bit
+	//  2, traverse distance 200.0f, journals _86B4B0(4),
+	//  zeroes params+0x14, clears flag mask 4 on this node
+	//  under Common (Helper_62E1B0), then gate pop(1) entry
+	//  applies mask Common params+0xAC; gate pop(2) entry
+	//  falls to the params+0x44 check: clear -> exit body;
+	//  set -> slot 0 = 0 and the accumulate path. States 3/4
+	//  gate pop(4): slot 0 >= 1.0f -> exit body, else
+	//  slot 0 += TimePassed * 2.0f clamped to 1.0f,
+	//  ModelSetOpacity (@0x883FB0 mirror), state 3 frame-wait
+	//  epilogue. States 5/6 gate pop(6) into the params+0x44
+	//  check. Exit body: SetOpacity(1.0f), journal
+	//  _86B4B0(0xE), params+0x44 = 0, state 5 +
+	//  SetSleepTime(-1.0f, false). Pop paths decrement the
+	//  stack size once and pop the callstack.
+	static void Handler_7C5660(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* params = node->m_Parameters;
+		auto slotF0 = [&]() -> float&
+		{
+			return *reinterpret_cast<float*>(&thread->CurrentLocalSlot(0));
+		};
+		int result = 0;
+
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+		{
+			thread->AdjustStackSize(1);
+			slotF0() = 0.0f;
+			node->SetUserType(node->GetUserType() | 4);
+			node->SetTraverseDistance(200.0f);
+			node->_86B4B0(4);
+			params[0x14 / sizeof(uint32_t)] = 0;
+
+			uint32_t pair[2] = {(uint32_t)(uintptr_t)node, 4};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E1B0(thread, pair);
+			goto GATE1;
+		}
+
+		case 1:
+			goto GATE1;
+
+		case 2:
+			goto GATE2;
+
+		case 3:
+		case 4:
+			goto GATE4;
+
+		case 5:
+		case 6:
+			goto GATE6;
+
+		default:
+			goto POP_EXIT;
+		}
+
+	GATE1:
+		if (thread->HasCallStackRef())
+		{
+			result = thread->PopFromStackAndSetCurrent(1);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+		{
+			uint32_t pair[2] = {(uint32_t)(uintptr_t)node, ParamWord(CommonScriptNode, 0xAC)};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E1B0(thread, pair);
+		}
+
+	GATE2:
+		if (thread->HasCallStackRef())
+		{
+			result = thread->PopFromStackAndSetCurrent(2);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+		goto CHECK44;
+
+	GATE4:
+		if (thread->HasCallStackRef())
+		{
+			result = thread->PopFromStackAndSetCurrent(4);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+		if (1.0f <= slotF0())
+			goto EXIT_BODY;
+		goto ACCUMULATE;
+
+	GATE6:
+		if (thread->HasCallStackRef())
+		{
+			result = thread->PopFromStackAndSetCurrent(6);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+
+	CHECK44:
+		if (params[0x44 / sizeof(uint32_t)] == 0)
+			goto EXIT_BODY;
+		slotF0() = 0.0f;
+
+	ACCUMULATE:
+	{
+		float value = Scene::TimePassed * 2.0f + slotF0();
+		if (value > 1.0f)
+			value = 1.0f;
+		slotF0() = value;
+		ModelSetOpacity(node, slotF0());
+		thread->GetCurrentStackElement()->m_Current = 3;
+		thread->SetFrameWait(thread->IsSceneTimeSynced()
+			? Scene::TotalFrames + 1
+			: Scene::NewFrameNumber + 1);
+		return;
+	}
+
+	EXIT_BODY:
+		ModelSetOpacity(node, 1.0f);
+		node->_86B4B0(0xE);
+		params[0x44 / sizeof(uint32_t)] = 0;
+		thread->GetCurrentStackElement()->m_Current = 5;
+		thread->SetSleepTime(-1.0f, false);
+		return;
+
+	POP_EXIT:
+		thread->DecrementStackSize();
+		thread->PopFromCallstack();
+	}
+
+	//  Purpose: paired state for method 0x2AA (@0x7C58C0,
+	//  objdump): journals _86B4B0(0xE) on this node, sets
+	//  params+0x44 = 1, zeroes local slot 0, clears the
+	//  Sleeping flag and sets the frame-wait deadline -1
+	//  (thread+0x34 bit 24 / +0x30), then the
+	//  DecreaseStateMessageCount tail.
+	static void State_7C58C0(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (node && node->m_Parameters && thread)
+		{
+			node->_86B4B0(0xE);
+			node->m_Parameters[0x44 / sizeof(uint32_t)] = 1;
+			thread->CurrentLocalSlot(0) = 0;
+			thread->ClearSleepingAndFrameWait();
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: opacity-init block of Handler_7C5910 at
+	//  @0x7C5BA2 (objdump): SetOpacity(1.0f) on the
+	//  params+0x10 node (ModelSetOpacity mirror), poll
+	//  property 0x28 on its params+0x148 node
+	//  (GetScriptEntityPropertyValue @0x86A6A0, seeded 1.0f)
+	//  into local slot 0, then CallPropertySetter
+	//  0x28 = 0.0f (@0x86A6C0) on that node. Null guards are
+	//  port-side (native dereferences params+0x10 unchecked).
+	static void OpacityInit_7C5BA2(ScriptThread* thread, Node* node)
+	{
+		Node* subNode = ParamNode(node, 0x10);
+		if (!subNode || !thread)
+			return;
+		ModelSetOpacity(subNode, 1.0f);
+
+		Node* propNode = ParamNode(subNode, 0x148);
+		float value = 1.0f;
+		if (propNode)
+			propNode->GetScriptEntityPropertyValue(0x28, (uint8_t*)&value);
+		thread->CurrentLocalSlot(0) = *(const int*)&value;
+
+		float zero = 0.0f;
+		if (propNode)
+			propNode->CallPropertySetter(0x28, &zero);
+	}
+
+	//  Purpose: shared Cache-list trigger block of
+	//  Handler_7C5910 (@0x7C5B1F and @0x7C5E62, objdump):
+	//  polls property 1 on the Cache params+0x3EC element
+	//  (index = params+0x10 node's params+0x108, via
+	//  @0x869E80), takes the element at that index of the
+	//  Cache params+0x414 list (GlobalScriptsArray[203]
+	//  element size), then the Global65 element 8 of the
+	//  buffer at [[element+4]+4], and fires
+	//  TriggerGlobalScript(0xE6, {element, -1}) on the
+	//  given params+0x88 node. Null guards are port-side.
+	static void FireListTriggerE6(Node* subNode, Node* target88)
+	{
+		if (!subNode || !target88)
+			return;
+		const int index108 = (int)ParamWord(subNode, 0x108);
+		Node* listElement = (Node*)(uintptr_t)CacheListElemWord(0x3EC, index108);
+
+		uint32_t pollOut = 0;
+		PollWord_869E80(listElement, 1, pollOut);
+
+		DataType* const type203 = (DataType*)GlobalScriptsArray[203];
+		const int elemSize203 = type203 ? *(const int*)((const char*)type203 + 0x24) : 0;
+		uint32_t element2 = ListStorageElemWord(ParamWord(CacheScriptNode, 0x414),
+		                                        (int)pollOut, elemSize203);
+
+		char* buffer = ListStorageBuffer(element2);
+		const uint32_t element3 = ListBufferWord(buffer, 8, Global65ElemSize());
+
+		int buf[2] = {(int)element3, -1};
+		target88->TriggerGlobalScript(0xE6, buf);
+	}
+
+	//  Purpose: main thread handler @0x7C5910 (thread handler
+	//  for method 0x2AB; jump table @0x7C60F4, 15 states,
+	//  objdump): documented structural skeleton with faithful
+	//  gates/journals/calls. State 0 adjusts 5 slots, clears
+	//  flag mask Common params+0xAC and mask 4 on this node
+	//  under Common (Helper_62E180), gated; when
+	//  params+0x10 is null it installs the 0x5910 -> 0x5660
+	//  transition (@0x48CDF0, field_4=-1, dummy
+	//  GlobalScriptsArray[168] [0xA3BA44]), gated. The
+	//  fall-through journals _86B4B0(4), zeroes
+	//  params+0x14, and when params+0x10 exists sweeps the
+	//  Cache 0x3EC/0x414 lists (journals 0xDB/0xE5/0xDB on
+	//  Cache, TriggerGlobalScript 0xE6 on its params+0x88
+	//  node, gate pop(4)) then runs OpacityInit_7C5BA2;
+	//  slot 1 cleared. The params+0x10-null path runs
+	//  Helper_62E140 under Common, gate pop(5), state 6
+	//  sleep -1. Otherwise the world-copy path mirrors the
+	//  params+0x10 node's world pos/orient back onto this
+	//  node (gates pop(7)/pop(8)), then the state-9 list
+	//  re-check (property 4 poll, Cache 0x3EC element,
+	//  params+0x20 chain word == 2, journals 0xE5/0xDB,
+	//  0xE6 trigger, gate pop(10)). Slot 2 then records
+	//  slot0 > property 0x28 of the params+0x148 node.
+	//  States 11/12 (gate pop(12)) and the fall-through run
+	//  the fade: slot 4 >= 1.0f -> journal 0xE,
+	//  params+0x44 = 0, slot 1 = 1, back to the params+0x10
+	//  check; else slot 4 += TimePassed * 2.0f clamped,
+	//  SetOpacity(slot3 + slot4 clamped) on params+0x10
+	//  when params+0x44 is set, CallPropertySetter
+	//  0x28 = min(slot4, slot0) when slot 2 is set, state 11
+	//  frame-wait epilogue. Pop paths decrement 5 slots and
+	//  pop. Pure stack-slot temporaries of the native body
+	//  (dead stores) are omitted.
+	static void Handler_7C5910(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* params = node->m_Parameters;
+		auto slotF = [&](int index) -> float&
+		{
+			return *reinterpret_cast<float*>(&thread->CurrentLocalSlot(index));
+		};
+		auto slotI = [&](int index) -> int&
+		{
+			return thread->CurrentLocalSlot(index);
+		};
+		int result = 0;
+
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+		{
+			thread->AdjustStackSize(5);
+			uint32_t pair[2] = {(uint32_t)(uintptr_t)node, ParamWord(CommonScriptNode, 0xAC)};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E180(thread, pair);
+			goto GATE1;
+		}
+
+		case 1:
+			goto GATE1;
+
+		case 2:
+			goto GATE2;
+
+		case 3:
+			goto GATE3_ONLY;
+
+		case 4:
+			goto GATE4_CASE;
+
+		case 5:
+			goto GATE5;
+
+		case 6:
+		case 7:
+			goto GATE7;
+
+		case 8:
+			goto GATE8;
+
+		case 9:
+			goto GATE9;
+
+		case 10:
+			goto GATE10;
+
+		case 11:
+		case 12:
+			goto GATE12;
+
+		case 13:
+		case 14:
+			goto GATE14;
+
+		default:
+			goto POP_EXIT;
+		}
+
+	GATE1:
+		if (thread->HasCallStackRef())
+		{
+			result = thread->PopFromStackAndSetCurrent(1);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+		{
+			uint32_t pair[2] = {(uint32_t)(uintptr_t)node, 4};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E180(thread, pair);
+		}
+
+	GATE2:
+		if (thread->HasCallStackRef())
+		{
+			result = thread->PopFromStackAndSetCurrent(2);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+		if (ParamNode(node, 0x10) == nullptr)
+		{
+			thread->StoreMethodInformation(&Handler_7C5910, -1, &Handler_7C5660,
+			                               node, (Scriptbaked*)GlobalScriptsArray[168]);
+			if (thread->HasCallStackRef())
+			{
+				result = thread->PopFromStackAndSetCurrent(3);
+				if (result == -1)
+					goto POP_EXIT;
+				if (result == 1)
+					return;
+			}
+		}
+
+	BODY_A:
+		//  Fall-through body @0x7C5A37.
+		node->_86B4B0(4);
+		params[0x14 / sizeof(uint32_t)] = 0;
+		{
+			Node* subNode = ParamNode(node, 0x10);
+			if (subNode)
+			{
+				Node* node88 = ParamNode(subNode, 0x88);
+				if (node88)
+				{
+					if (CacheScriptNode)
+						CacheScriptNode->_86B4B0(0xDB);
+					const uint32_t element = CacheListElemWord(0x3EC,
+						(int)ParamWord(subNode, 0x108));
+					if (element != 0)
+					{
+						if (CacheScriptNode)
+						{
+							CacheScriptNode->_86B4B0(0xE5);
+							CacheScriptNode->_86B4B0(0xDB);
+						}
+						FireListTriggerE6(subNode, node88);
+						if (thread->HasCallStackRef())
+						{
+							result = thread->PopFromStackAndSetCurrent(4);
+							if (result == -1)
+								goto POP_EXIT;
+							if (result == 1)
+								return;
+						}
+					}
+				}
+				OpacityInit_7C5BA2(thread, node);
+			}
+		}
+		slotI(1) = 0;
+		goto CHECK10;
+
+	GATE3_ONLY:
+		if (thread->HasCallStackRef())
+		{
+			result = thread->PopFromStackAndSetCurrent(3);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+		goto BODY_A;
+
+	GATE4_CASE:
+		if (thread->HasCallStackRef())
+		{
+			result = thread->PopFromStackAndSetCurrent(4);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+		OpacityInit_7C5BA2(thread, node);
+		slotI(1) = 0;
+		goto CHECK10;
+
+	GATE5:
+		if (thread->HasCallStackRef())
+		{
+			result = thread->PopFromStackAndSetCurrent(5);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 6;
+		thread->SetSleepTime(-1.0f, false);
+		return;
+
+	GATE7:
+		if (thread->HasCallStackRef())
+		{
+			result = thread->PopFromStackAndSetCurrent(7);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+		goto WORLD_POS;
+
+	GATE8:
+		if (thread->HasCallStackRef())
+		{
+			result = thread->PopFromStackAndSetCurrent(8);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+		goto WORLD_ORIENT;
+
+	GATE9:
+		if (thread->HasCallStackRef())
+		{
+			result = thread->PopFromStackAndSetCurrent(9);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+		goto LIST_RECHECK;
+
+	GATE10:
+		if (thread->HasCallStackRef())
+		{
+			result = thread->PopFromStackAndSetCurrent(10);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+		goto SLOT2_BLOCK;
+
+	GATE12:
+		if (thread->HasCallStackRef())
+		{
+			result = thread->PopFromStackAndSetCurrent(12);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+		goto FADE_CHECK;
+
+	GATE14:
+		if (thread->HasCallStackRef())
+		{
+			result = thread->PopFromStackAndSetCurrent(14);
+			if (result == -1)
+				goto POP_EXIT;
+			if (result == 1)
+				return;
+		}
+
+	CHECK10:
+		if (ParamNode(node, 0x10) == nullptr)
+		{
+			uint32_t targetWord = (uint32_t)(uintptr_t)node;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, (int*)&targetWord);
+			goto GATE5;
+		}
+
+	WORLD_POS:
+	{
+		Node* subNode = ParamNode(node, 0x10);
+		if (!subNode)
+			goto SLOT2_BLOCK;
+		Vector4f worldPos;
+		subNode->GetWorldPos(worldPos);
+		node->SetWorldPos((int*)&worldPos);
+	}
+
+	GATE8_9:
+		goto GATE8;
+
+	WORLD_ORIENT:
+	{
+		Node* subNode = ParamNode(node, 0x10);
+		if (subNode)
+		{
+			Orientation orient;
+			subNode->GetWorldOrient((int*)&orient);
+			node->SetWorldOrient(orient);
+		}
+	}
+
+	LIST_RECHECK:
+	{
+		Node* subNode = ParamNode(node, 0x10);
+		Node* node88 = subNode ? ParamNode(subNode, 0x88) : nullptr;
+		if (!node88)
+			goto SLOT2_BLOCK;
+
+		uint32_t out4 = 0;
+		PollWord_869E80(node88, 4, out4);
+		if (out4 != 0)
+			goto SLOT2_BLOCK;
+
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0xDB);
+		const uint32_t element = CacheListElemWord(0x3EC, (int)ParamWord(subNode, 0x108));
+		if (element == 0)
+			goto SLOT2_BLOCK;
+
+		Node* node20 = ParamNode(subNode, 0x20);
+		if (!node20)
+			goto SLOT2_BLOCK;
+		Node* node4C = ParamNode(node20, 0x4C);
+		Node* node18a = node4C ? ParamNode(node4C, 0x18) : nullptr;
+		const uint32_t chainWord = node18a ? ParamWord(node18a, 0x18) : 0;
+		if (chainWord != 2)
+			goto SLOT2_BLOCK;
+
+		if (CacheScriptNode)
+		{
+			CacheScriptNode->_86B4B0(0xE5);
+			CacheScriptNode->_86B4B0(0xDB);
+		}
+		FireListTriggerE6(subNode, node88);
+		goto GATE10;
+	}
+
+	SLOT2_BLOCK:
+		slotI(2) = 0;
+	{
+		Node* subNode = ParamNode(node, 0x10);
+		Node* propNode = subNode ? ParamNode(subNode, 0x148) : nullptr;
+		if (propNode)
+		{
+			float value = 0.0f;
+			propNode->GetScriptEntityPropertyValue(0x28, (uint8_t*)&value);
+			slotI(2) = (slotF(0) > value) ? 1 : 0;
+		}
+	}
+
+		if (params[0x44 / sizeof(uint32_t)] == 1 || slotI(2) != 0)
+		{
+			if (slotI(1) == 0)
+			{
+				slotF(3) = ModelGetOpacity(node);
+				slotF(4) = 0.0f;
+				goto FADE_CHECK;
+			}
+		}
+
+	SLEEP13:
+		thread->GetCurrentStackElement()->m_Current = 13;
+		thread->SetSleepTime(0.5f, false);
+		return;
+
+	FADE_CHECK:
+		if (1.0f > slotF(4))
+		{
+			float value = Scene::TimePassed * 2.0f + slotF(4);
+			if (value > 1.0f)
+				value = 1.0f;
+			slotF(4) = value;
+
+			Node* subNode = ParamNode(node, 0x10);
+			if (subNode)
+			{
+				if (params[0x44 / sizeof(uint32_t)] != 0)
+				{
+					float op = slotF(3) + slotF(4);
+					if (op < 0.0f)
+						op = 0.0f;
+					if (op > 1.0f)
+						op = 1.0f;
+					ModelSetOpacity(subNode, op);
+				}
+				if (slotI(2) != 0)
+				{
+					Node* propNode = ParamNode(subNode, 0x148);
+					if (propNode)
+					{
+						const float setterValue = slotF(4) < slotF(0) ? slotF(4) : slotF(0);
+						propNode->CallPropertySetter(0x28, &setterValue);
+					}
+				}
+			}
+
+			thread->GetCurrentStackElement()->m_Current = 11;
+			thread->SetFrameWait(thread->IsSceneTimeSynced()
+				? Scene::TotalFrames + 1
+				: Scene::NewFrameNumber + 1);
+			return;
+		}
+		node->_86B4B0(0xE);
+		params[0x44 / sizeof(uint32_t)] = 0;
+		slotI(1) = 1;
+		goto CHECK10;
+
+	POP_EXIT:
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->PopFromCallstack();
+	}
+
+	//  Purpose: paired state for method 0x13C (@0x7C6C70,
+	//  objdump): when params+0x10 holds a node tagged for
+	//  unload (GetIsTaggedForUnload @0x88D490), journals
+	//  _86B4B0(3), zeroes params+0x10, runs Helper_62E140 on
+	//  this node under CommonScriptNode (disabling it), gated;
+	//  journals 0xEE on Cache, reads element 24 of the Cache
+	//  params+0x438 list into local slot 0, fires
+	//  TriggerGlobalScript 0x46 with {element} on this node,
+	//  gated; restores this node as current and runs
+	//  Helper_7C69F0 (VM-thunked stub), gated; fires
+	//  TriggerScript(0x47, 0x48, null), gated; then journals
+	//  0xF and zeroes params+0x48. When params+0x10 is null
+	//  or not tagged, jumps straight to the 0xF journal tail.
+	//  Ends with DecreaseStateMessageCount.
+	static void State_7C6C70(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !thread)
+		{
+			if (thread)
+				thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* params = node->m_Parameters;
+
+		Node* target = ParamNode(node, 0x10);
+		const bool tagged = target && target->GetIsTaggedForUnload();
+		if (!tagged)
+		{
+			node->_86B4B0(0xF);
+			params[0x48 / sizeof(uint32_t)] = 0;
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		node->_86B4B0(3);
+		params[0x10 / sizeof(uint32_t)] = 0;
+		{
+			uint32_t targetWord = (uint32_t)(uintptr_t)node;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, (int*)&targetWord);
+		}
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0xEE);
+		const uint32_t element = CacheListElemWord(0x438, 24);
+		thread->CurrentLocalSlot(0) = (int)element;
+		node->TriggerGlobalScript(0x46, &element);
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		ScriptThread::CurrentScriptNode = node;
+		VmCall_7C69F0(thread, 0);
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		node->TriggerScript(0x47, 0x48, nullptr);
+		if (!thread->HasCallStackRef())
+		{
+			node->_86B4B0(0xF);
+			params[0x48 / sizeof(uint32_t)] = 0;
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x300 (@0x7C6D80,
+	//  objdump): SetOpacity(1.0f) on this node
+	//  (ModelSetOpacity mirror of @0x883FB0), runs
+	//  Helper_7C6840, then, when no saved callstack ref is
+	//  set, installs the 0x5660 -> 0x5910 transition pair
+	//  (@0x48CDF0, field_4=-1) with dummy
+	//  GlobalScriptsArray[168] ([0xA3BA44]). Ends with
+	//  DecreaseStateMessageCount.
+	static void State_7C6D80(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (node && thread)
+		{
+			ModelSetOpacity(node, 1.0f);
+			ScriptThread::CurrentScriptNode = node;
+			Helper_7C6840(thread, 0);
+			if (!thread->HasCallStackRef())
+			{
+				thread->StoreMethodInformation(&Handler_7C5660, -1, &Handler_7C5910,
+				                               node, (Scriptbaked*)GlobalScriptsArray[168]);
+			}
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x161 (@0x7C7B30,
+	//  objdump): when the params+0x20 sub-node exists,
+	//  journals _86B4B0(9) on it and zeroes its
+	//  params+0x28, then journals _86B4B0(0xA) on it and
+	//  zeroes its params+0x2C. When the Cache params+0x290
+	//  node exists, sends it -11 with {this} (@0x869E60),
+	//  gated. Restores this node as current, runs
+	//  Helper_7C6DE0 (stub), gated, restores current, runs
+	//  Helper_7C69F0 (VM-thunked stub), gated, then installs
+	//  the 0x54E0 -> 0x5660 transition pair (@0x48CE10,
+	//  field_4=0) with dummy GlobalScriptsArray[168].
+	//  Ends with DecreaseStateMessageCount.
+	static void State_7C7B30(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (node && node->m_Parameters && thread)
+		{
+			Node* subNode = ParamNode(node, 0x20);
+			if (subNode)
+			{
+				subNode->_86B4B0(9);
+				if (subNode->m_Parameters)
+					subNode->m_Parameters[0x28 / sizeof(uint32_t)] = 0;
+				subNode->_86B4B0(0xA);
+				if (subNode->m_Parameters)
+					subNode->m_Parameters[0x2C / sizeof(uint32_t)] = 0;
+			}
+
+			bool proceed = true;
+			Node* cacheNode = ParamNode(CacheScriptNode, 0x290);
+			if (cacheNode)
+			{
+				uint32_t buf = (uint32_t)(uintptr_t)node;
+				SendScript(cacheNode, -11, &buf);
+				proceed = !thread->HasCallStackRef();
+			}
+
+			if (proceed)
+			{
+				ScriptThread::CurrentScriptNode = node;
+				Helper_7C6DE0(thread, 0);
+				if (!thread->HasCallStackRef())
+				{
+					ScriptThread::CurrentScriptNode = node;
+					VmCall_7C69F0(thread, 0);
+					if (!thread->HasCallStackRef())
+					{
+						thread->StoreMethodInformation(&Handler_7C54E0, 0, &Handler_7C5660,
+						                               node, (Scriptbaked*)GlobalScriptsArray[168]);
+					}
+				}
+			}
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x144 (@0x7C7BF0,
+	//  objdump): runs the VM-thunked helper @0x7C7A20 stub,
+	//  then the DecreaseStateMessageCount tail.
+	static void State_7C7BF0(ScriptThread* thread, void*)
+	{
+		if (thread)
+		{
+			VmCall_7C7A20(thread, 0);
+			thread->DecreaseStateMessageCount();
+		}
+	}
+
+	//  Purpose: paired state for method 0x2A9 (@0x7C7C10,
+	//  objdump): when the Cache params+0x25C node's
+	//  params+0x38 word equals 0x15, zeroes local slots 1/2
+	//  and loops up to 20 times: increments slot 1, runs
+	//  Helper_7C6DE0 (stub), gated to the Decrease tail;
+	//  runs Helper_62F090 then the VM-thunked @0x62BF90 on
+	//  {thisWord, ...} buffers under Common (stubs); when
+	//  the second result is nonzero and the first is zero,
+	//  sets slot 2 = 1 and exits the loop. Otherwise a
+	//  single Helper_7C6DE0 run. Both paths end with the
+	//  fade tail: SetFadeThreshold(0.11f) ([0x3DE147AE])
+	//  twice on this node (@0x540730). Ends with
+	//  DecreaseStateMessageCount.
+	static void State_7C7C10(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !thread)
+		{
+			if (thread)
+				thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		Node* cache25C = ParamNode(CacheScriptNode, 0x25C);
+		const bool mode15 = cache25C && ParamWord(cache25C, 0x38) == 0x15;
+		if (!mode15)
+		{
+			ScriptThread::CurrentScriptNode = node;
+			Helper_7C6DE0(thread, 0);
+			if (!thread->HasCallStackRef())
+			{
+				const uint32_t fadeBits = 0x3DE147AE;
+				const float fade = *(const float*)&fadeBits;
+				node->SetFadeThreshold(fade);
+				node->SetFadeThreshold(fade);
+			}
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		thread->CurrentLocalSlot(1) = 0;
+		thread->CurrentLocalSlot(2) = 0;
+		while (thread->CurrentLocalSlot(2) == 0)
+		{
+			++thread->CurrentLocalSlot(1);
+			ScriptThread::CurrentScriptNode = node;
+			Helper_7C6DE0(thread, 0);
+			if (thread->HasCallStackRef())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+
+			uint32_t buf[2] = {(uint32_t)(uintptr_t)node, 0};
+			uint32_t buf2[2] = {(uint32_t)(uintptr_t)node, 0};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62F090(thread, buf);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			VmCall_62BF90(thread, buf2);
+			ScriptThread::CurrentScriptNode = node;
+
+			if (buf2[0] != 0 && buf[0] == 0)
+				thread->CurrentLocalSlot(2) = 1;
+			if (thread->CurrentLocalSlot(1) >= 0x14)
+				break;
+		}
+
+		const uint32_t fadeBits = 0x3DE147AE;
+		const float fade = *(const float*)&fadeBits;
+		node->SetFadeThreshold(fade);
+		node->SetFadeThreshold(fade);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x2AB (@0x7C7D20,
+	//  objdump): runs Helper_7C73A0 (stub) with this node
+	//  current, then, when no saved callstack ref is set,
+	//  installs the 0x5910 -> 0x5660 transition pair
+	//  (@0x48CDF0, field_4=-1) with dummy
+	//  GlobalScriptsArray[168] ([0xA3BA44]). Ends with
+	//  DecreaseStateMessageCount.
+	static void State_7C7D20(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (node && thread)
+		{
+			ScriptThread::CurrentScriptNode = node;
+			Helper_7C73A0(thread, 0);
+			if (!thread->HasCallStackRef())
+			{
+				thread->StoreMethodInformation(&Handler_7C5910, -1, &Handler_7C5660,
+				                               node, (Scriptbaked*)GlobalScriptsArray[168]);
+			}
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("traffic_vehicle_placeholder", "PlaceHolder", false, true);
-		
-		//	TODO: add members and methods to traffic_vehicle_placeholder.
-		
+
+		//  *(inst+0x60) = @0x7C54E0 (objdump @0x7C7DAB).
+		inst->SetField60(&Handler_7C54E0);
+
+		inst->AddMember(0x373, (char*)"9", 0);
+		inst->AddMember(0x36e, (char*)"8", 0);
+		inst->AddMember(0x27f, (char*)"10", 0);
+		inst->AddMember(0x371, nullptr, 0);
+		inst->AddMember(0x282, (char*)"false", 0);
+		inst->AddMember(0x281, (char*)"0", 0);
+		inst->AddMember(0x1f0, nullptr, 0);
+		inst->AddMember(0x626, nullptr, 0);
+		inst->AddMember(0x627, nullptr, 0);
+		inst->AddMember(0x628, (char*)"-10000", 0);
+		inst->AddMember(0x629, (char*)"0.000000 0.000000 0.000000", 0);
+		inst->AddMember(0x36d, nullptr, 0);
+		inst->AddMember(0x2af, (char*)"-1", 0);
+		inst->AddMember(0x280, (char*)"0", 0);
+		inst->AddMember(0xaa2, (char*)"false", 0);
+		inst->AddMember(0x984, nullptr, 0);
+
+		//  Method registrations in Create @0x7C7D60 (objdump):
+		//  0x13A (thread @7C54E0, state @7C5560), 0x13B
+		//  (@7C54E0/@7C55A0), 0x13C (@7C54E0/@7C6C70), 0x144
+		//  (@7C54E0/@7C7BF0), 0x161 (@7C54E0/@7C7B30), 0x2A9
+		//  (@7C54E0/@7C7C10), 0x2AA (@7C5660/@7C58C0), 0x2AB
+		//  (@7C5910/@7C7D20), 0x300 (@7C5660/@7C6D80).
+		//  All 9 method registrations are ported here.
+		inst->AddMethod(0x13a, &Handler_7C54E0, &State_7C5560);
+		inst->AddMethod(0x13b, &Handler_7C54E0, &State_7C55A0);
+		inst->AddMethod(0x13c, &Handler_7C54E0, &State_7C6C70);
+		inst->AddMethod(0x144, &Handler_7C54E0, &State_7C7BF0);
+		inst->AddMethod(0x161, &Handler_7C54E0, &State_7C7B30);
+		inst->AddMethod(0x2a9, &Handler_7C54E0, &State_7C7C10);
+		inst->AddMethod(0x2aa, &Handler_7C5660, &State_7C58C0);
+		inst->AddMethod(0x2ab, &Handler_7C5910, &State_7C7D20);
+		inst->AddMethod(0x300, &Handler_7C5660, &State_7C6D80);
+
+		//  Local registrations in Create (objdump):
+		//  (@7C54E0, tEntity [0xA3CEE0]), (@7C54E0, tINTEGER
+		//  [0xA3CEB8]), (@7C54E0, tTRUTH [0xA3CEC4]),
+		//  (@7C5660, tNUMBER [0xA3CEC0]), (@7C5910, tNUMBER),
+		//  (@7C5910, tTRUTH), (@7C5910, tTRUTH),
+		//  (@7C5910, tNUMBER), (@7C5910, tNUMBER).
+		inst->AddLocal(&Handler_7C54E0, tEntity);
+		inst->AddLocal(&Handler_7C54E0, tINTEGER);
+		inst->AddLocal(&Handler_7C54E0, tTRUTH);
+		inst->AddLocal(&Handler_7C5660, tNUMBER);
+		inst->AddLocal(&Handler_7C5910, tNUMBER);
+		inst->AddLocal(&Handler_7C5910, tTRUTH);
+		inst->AddLocal(&Handler_7C5910, tTRUTH);
+		inst->AddLocal(&Handler_7C5910, tNUMBER);
+		inst->AddLocal(&Handler_7C5910, tNUMBER);
+
 		inst->CalculateSize();
-		
+
 		return inst;
 	};
 };
