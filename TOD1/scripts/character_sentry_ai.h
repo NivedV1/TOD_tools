@@ -2024,9 +2024,7 @@ class character_sentry_ai : public Scriptbaked
             const int index = (int)ParamWord(node, 0x198);
             if (!listWord || elemSize <= 0)
                 return 0;
-            const char* const base = (const char*)(uintptr_t)listWord;
-            const int* const inner = *(const int* const*)(base + 4);
-            const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+            const char* const data = (listWord >= 0x1000000) ? ((const std::vector<char>*)(uintptr_t)listWord)->data() : nullptr;
             if (!data)
                 return 0;
             return *(const uint32_t*)((const char*)data + elemSize * index * 4);
@@ -2107,7 +2105,7 @@ class character_sentry_ai : public Scriptbaked
             const uint32_t listWord = ParamWord(node, 0x190);
             int count = 0;
             if (listWord && elemSize > 0)
-                count = *(const int*)(uintptr_t)(listWord + 8) / elemSize;
+                count = (listWord >= 0x1000000 && elemSize > 0) ? (int)(((const std::vector<char>*)(uintptr_t)listWord)->size() / ((size_t)elemSize * 4)) : 0;
             if ((int)ParamWord(node, 0x198) + 1 < count)
             {
                 if (node)
@@ -2368,7 +2366,7 @@ class character_sentry_ai : public Scriptbaked
             const uint32_t listWord = ParamWord(node, 0x190);
             int count = 0;
             if (listWord && elemSize > 0)
-                count = *(const int*)(uintptr_t)(listWord + 8) / elemSize;
+                count = (listWord >= 0x1000000 && elemSize > 0) ? (int)(((const std::vector<char>*)(uintptr_t)listWord)->size() / ((size_t)elemSize * 4)) : 0;
             if ((int)ParamWord(node, 0x198) + 1 < count)
             {
                 if (node)
@@ -2440,7 +2438,7 @@ class character_sentry_ai : public Scriptbaked
             const uint32_t listWord = ParamWord(node, 0x190);
             int count = 0;
             if (listWord && elemSize > 0)
-                count = *(const int*)(uintptr_t)(listWord + 8) / elemSize;
+                count = (listWord >= 0x1000000 && elemSize > 0) ? (int)(((const std::vector<char>*)(uintptr_t)listWord)->size() / ((size_t)elemSize * 4)) : 0;
             if ((int)ParamWord(node, 0x198) + 1 < count)
             {
                 if (node)
@@ -2734,9 +2732,7 @@ class character_sentry_ai : public Scriptbaked
         auto listElemFromWord = [&](uint32_t listWord, int index) -> uint32_t {
             if (!listWord || elemSize65 <= 0)
                 return 0;
-            const char* const base = (const char*)(uintptr_t)listWord;
-            const int* const inner = *(const int* const*)(base + 4);
-            const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+            const char* const data = (listWord >= 0x1000000) ? ((const std::vector<char>*)(uintptr_t)listWord)->data() : nullptr;
             if (!data)
                 return 0;
             return *(const uint32_t*)((const char*)data + elemSize65 * index * 4);
@@ -2748,7 +2744,7 @@ class character_sentry_ai : public Scriptbaked
             const uint32_t listWord = ParamWord(node, 0x190);
             if (!listWord || elemSize65 <= 0)
                 return 0;
-            return *(const int*)(uintptr_t)(listWord + 8) / elemSize65;
+            return (listWord >= 0x1000000) ? (int)(((const std::vector<char>*)(uintptr_t)listWord)->size() / ((size_t)elemSize65 * 4)) : 0;
         };
         auto hasProperty = [&](Node* target, uint32_t propWord) -> int {
             int ga[2] = { 0, (int)propWord };
@@ -4913,7 +4909,7 @@ class character_sentry_ai : public Scriptbaked
                 const int elemSize = listType ? (int)listType->Size : 0;
                 int count = 0;
                 if (listWord && elemSize > 0)
-                    count = *(const int*)(uintptr_t)(listWord + 8) / elemSize;
+                    count = (listWord >= 0x1000000 && elemSize > 0) ? (int)(((const std::vector<char>*)(uintptr_t)listWord)->size() / ((size_t)elemSize * 4)) : 0;
                 return count;
             };
             if (listCount() == 0)
@@ -4975,10 +4971,12 @@ class character_sentry_ai : public Scriptbaked
                 const uint32_t listWord = ParamWord(node, 0x21c);
                 if (listWord)
                 {
-                    const uint32_t inner = *(const uint32_t*)(uintptr_t)(listWord + 4);
-                    const uint32_t data = inner ? *(const uint32_t*)(uintptr_t)(inner + 4) : 0;
-                    if (data)
-                        firstElem = *(const uint32_t*)(uintptr_t)data;
+                    if (listWord >= 0x1000000)
+                    {
+                        const auto* sentryList = (const std::vector<char>*)(uintptr_t)listWord;
+                        if (sentryList->size() >= 4)
+                            firstElem = *(const uint32_t*)sentryList->data();
+                    }
                 }
             }
             t->CurrentLocalSlot(12) = (int)firstElem;
@@ -5464,9 +5462,7 @@ class character_sentry_ai : public Scriptbaked
             Node* elem4 = nullptr;
             if (listWord && elemSize65 > 0)
             {
-                const char* const base = (const char*)(uintptr_t)listWord;
-                const int* const inner = *(const int* const*)(base + 4);
-                const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+                const char* const data = (listWord >= 0x1000000) ? ((const std::vector<char>*)(uintptr_t)listWord)->data() : nullptr;
                 if (data)
                     elem4 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)data + elemSize65 * 4);
             }
@@ -5574,7 +5570,7 @@ class character_sentry_ai : public Scriptbaked
         const int elemSize65b = listType65b ? (int)listType65b->Size : 0;
         int count = 0;
         if (listWord18c && elemSize65b > 0)
-            count = *(const int*)(uintptr_t)(listWord18c + 8) / elemSize65b;
+            count = (listWord18c >= 0x1000000 && elemSize65b > 0) ? (int)(((const std::vector<char>*)(uintptr_t)listWord18c)->size() / ((size_t)elemSize65b * 4)) : 0;
         if (count > 0)
         {
             t->SetCurrentStackState(13);
@@ -7300,9 +7296,7 @@ class character_sentry_ai : public Scriptbaked
         auto listElemFromWord = [&](uint32_t listWord, int index, int elemSize) -> uint32_t {
             if (!listWord || elemSize <= 0)
                 return 0;
-            const char* const base = (const char*)(uintptr_t)listWord;
-            const int* const inner = *(const int* const*)(base + 4);
-            const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+            const char* const data = (listWord >= 0x1000000) ? ((const std::vector<char>*)(uintptr_t)listWord)->data() : nullptr;
             if (!data)
                 return 0;
             return *(const uint32_t*)((const char*)data + elemSize * index * 4);
@@ -7310,7 +7304,7 @@ class character_sentry_ai : public Scriptbaked
         auto listCountFromWord = [&](uint32_t listWord, int elemSize) -> int {
             if (!listWord || elemSize <= 0)
                 return 0;
-            return *(const int*)(uintptr_t)(listWord + 8) / elemSize;
+            return (listWord >= 0x1000000) ? (int)(((const std::vector<char>*)(uintptr_t)listWord)->size() / ((size_t)elemSize * 4)) : 0;
         };
         auto clearSlot0 = [&]() {
             uint32_t listWord = (uint32_t)t->CurrentLocalSlot(0);
@@ -7452,9 +7446,7 @@ class character_sentry_ai : public Scriptbaked
             uint32_t first = 0;
             if (innerList)
             {
-                const char* const base = (const char*)(uintptr_t)innerList;
-                const int* const inner = *(const int* const*)(base + 4);
-                const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+                const char* const data = (innerList >= 0x1000000) ? ((const std::vector<char>*)(uintptr_t)innerList)->data() : nullptr;
                 if (data)
                     first = *(const uint32_t*)data;
             }
@@ -7886,9 +7878,7 @@ class character_sentry_ai : public Scriptbaked
         auto listElemFromWord = [&](uint32_t listWord, int index, int elemSize) -> uint32_t {
             if (!listWord || elemSize <= 0)
                 return 0;
-            const char* const base = (const char*)(uintptr_t)listWord;
-            const int* const inner = *(const int* const*)(base + 4);
-            const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+            const char* const data = (listWord >= 0x1000000) ? ((const std::vector<char>*)(uintptr_t)listWord)->data() : nullptr;
             if (!data)
                 return 0;
             return *(const uint32_t*)((const char*)data + elemSize * index * 4);
@@ -7896,7 +7886,7 @@ class character_sentry_ai : public Scriptbaked
         auto listCountFromWord = [&](uint32_t listWord) -> int {
             if (!listWord || elemSize65 <= 0)
                 return 0;
-            return *(const int*)(uintptr_t)(listWord + 8) / elemSize65;
+            return (listWord >= 0x1000000) ? (int)(((const std::vector<char>*)(uintptr_t)listWord)->size() / ((size_t)elemSize65 * 4)) : 0;
         };
         auto pollEntityProp0 = [&](Node* target) -> int {
             int v = 0;
@@ -8140,9 +8130,7 @@ class character_sentry_ai : public Scriptbaked
             uint32_t first = 0;
             if (innerList)
             {
-                const char* const base = (const char*)(uintptr_t)innerList;
-                const int* const inner = *(const int* const*)(base + 4);
-                const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+                const char* const data = (innerList >= 0x1000000) ? ((const std::vector<char>*)(uintptr_t)innerList)->data() : nullptr;
                 if (data)
                     first = *(const uint32_t*)data;
             }
@@ -8655,9 +8643,7 @@ class character_sentry_ai : public Scriptbaked
         auto listElemFromWord = [&](uint32_t listWord, int index) -> uint32_t {
             if (!listWord || elemSize65 <= 0)
                 return 0;
-            const char* const base = (const char*)(uintptr_t)listWord;
-            const int* const inner = *(const int* const*)(base + 4);
-            const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+            const char* const data = (listWord >= 0x1000000) ? ((const std::vector<char>*)(uintptr_t)listWord)->data() : nullptr;
             if (!data)
                 return 0;
             return *(const uint32_t*)((const char*)data + elemSize65 * index * 4);
@@ -8665,7 +8651,7 @@ class character_sentry_ai : public Scriptbaked
         auto listCountFromWord = [&](uint32_t listWord) -> int {
             if (!listWord || elemSize65 <= 0)
                 return 0;
-            return *(const int*)(uintptr_t)(listWord + 8) / elemSize65;
+            return (listWord >= 0x1000000) ? (int)(((const std::vector<char>*)(uintptr_t)listWord)->size() / ((size_t)elemSize65 * 4)) : 0;
         };
         auto loopPushBlock = [&]() {
             t->CurrentLocalSlot(8) = 0;
@@ -10085,12 +10071,10 @@ class character_sentry_ai : public Scriptbaked
         {
             if (!listWord || elemSize <= 0)
                 return 0;
-            const char* const base = (const char*)(uintptr_t)listWord;
-            const int* const inner = *(const int* const*)(base + 4);
-            const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+            const char* const data = (listWord >= 0x1000000) ? ((const std::vector<char>*)(uintptr_t)listWord)->data() : nullptr;
             if (!data)
                 return 0;
-            return *(const uint32_t*)((const char*)data + elemSize * index);
+            return *(const uint32_t*)((const char*)data + elemSize * index * 4);
         };
         const uint32_t srcField6C = src ? *(const uint32_t*)((const char*)src + 0x6c) : 0;
         uint32_t targetWord = 0;
@@ -10405,12 +10389,10 @@ class character_sentry_ai : public Scriptbaked
         auto listElem = [&](uint32_t listWord, int index) -> uint32_t {
             if (!listWord || elemSize <= 0 || index < 0)
                 return 0;
-            const char* const base = (const char*)(uintptr_t)listWord;
-            const int* const inner = *(const int* const*)(base + 4);
-            const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+            const char* const data = (listWord >= 0x1000000) ? ((const std::vector<char>*)(uintptr_t)listWord)->data() : nullptr;
             if (!data)
                 return 0;
-            return *(const uint32_t*)((const char*)data + elemSize * index);
+            return *(const uint32_t*)((const char*)data + elemSize * index * 4);
         };
         const uint32_t list460 = ParamWord(cache, 0x460);
         if (cache)
@@ -10478,7 +10460,7 @@ class character_sentry_ai : public Scriptbaked
         const uint32_t list4D4 = ParamWord(cache, 0x4d4);
         int count = 0;
         if (list4D4 && elemSize > 0)
-            count = *(const int*)(uintptr_t)(list4D4 + 8) / elemSize;
+            count = (list4D4 >= 0x1000000 && elemSize > 0) ? (int)(((const std::vector<char>*)(uintptr_t)list4D4)->size() / ((size_t)elemSize * 4)) : 0;
         t->CurrentLocalSlot(28) = count;
         if (count <= 0)
         {
@@ -10910,7 +10892,7 @@ class character_sentry_ai : public Scriptbaked
                     const int elemSize = listType ? (int)listType->Size : 0;
                     int count = 0;
                     if (listWord && elemSize > 0)
-                        count = *(const int*)(uintptr_t)(listWord + 8) / elemSize;
+                        count = (listWord >= 0x1000000 && elemSize > 0) ? (int)(((const std::vector<char>*)(uintptr_t)listWord)->size() / ((size_t)elemSize * 4)) : 0;
                     t->CurrentLocalSlot(11) = count;
                     if (count > 0)
                     {
@@ -10926,9 +10908,7 @@ class character_sentry_ai : public Scriptbaked
                             uint32_t elem = 0;
                             if (listWord && elemSize > 0)
                             {
-                                const char* const base = (const char*)(uintptr_t)listWord;
-                                const int* const inner = *(const int* const*)(base + 4);
-                                const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+                                const char* const data = (listWord >= 0x1000000) ? ((const std::vector<char>*)(uintptr_t)listWord)->data() : nullptr;
                                 if (data)
                                     elem = *(const uint32_t*)((const char*)data + elemSize * ri);
                             }
@@ -12830,12 +12810,10 @@ class character_sentry_ai : public Scriptbaked
         auto listElem = [&](uint32_t listWord, int index, int elemSize) -> uint32_t {
             if (!listWord || elemSize <= 0 || index < 0)
                 return 0;
-            const char* const base = (const char*)(uintptr_t)listWord;
-            const int* const inner = *(const int* const*)(base + 4);
-            const int* const data = inner ? *(const int* const*)((const char*)inner + 4) : nullptr;
+            const char* const data = (listWord >= 0x1000000) ? ((const std::vector<char>*)(uintptr_t)listWord)->data() : nullptr;
             if (!data)
                 return 0;
-            return *(const uint32_t*)((const char*)data + elemSize * index);
+            return *(const uint32_t*)((const char*)data + elemSize * index * 4);
         };
         auto readProp5 = [&]() -> int {
             int v = 0;
@@ -12855,7 +12833,7 @@ class character_sentry_ai : public Scriptbaked
             t->CurrentLocalSlot(3) = idx;
             int count = 0;
             if (listWord && elemSize65 > 0)
-                count = *(const int*)(uintptr_t)(listWord + 8) / elemSize65;
+                count = (listWord >= 0x1000000 && elemSize65 > 0) ? (int)(((const std::vector<char>*)(uintptr_t)listWord)->size() / ((size_t)elemSize65 * 4)) : 0;
             if (idx >= count)
             {
                 if (node)

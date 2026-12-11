@@ -131,13 +131,18 @@ public:
 	//  *(buffer + elemSize*index*4). Null-guarded port-side.
 	static Node* ListElement65(Node* listNode, int index)
 	{
-		if (!listNode || !GlobalScriptsArray[65])
+		if (!listNode || (uintptr_t)listNode < 0x1000000 || index < 0 || !GlobalScriptsArray[65])
 			return nullptr;
 		const int elemSize = *(int*)((char*)GlobalScriptsArray[65] + 0x24);
-		char* buffer = *(char**)(*(char**)((char*)listNode + 4) + 4);
-		if (!buffer || elemSize == 0)
+		if (elemSize == 0)
 			return nullptr;
-		return *(Node**)(buffer + elemSize * index * 4);
+		//  Port ListType storage is a std::vector<char>* (listNode
+		//  carries the list word); native [[word+4]+4] does not exist.
+		auto* list = (std::vector<char>*)(uintptr_t)listNode;
+		const size_t stride = (size_t)elemSize * 4;
+		if (((size_t)index + 1) * stride > list->size())
+			return nullptr;
+		return *(Node**)(list->data() + (size_t)index * stride);
 	}
 
 	//  Purpose: direction conversion helper @0x496D00 (cdecl

@@ -73,7 +73,7 @@ public:
 			const int value = args ? (int)*(const uint32_t*)args : 0;
 			if (listType && listWord)
 			{
-				int* pp[2] = {&value, (int*)&listWord};
+				int* pp[2] = {(int*)(intptr_t)value, (int*)&listWord};
 				listType->PerformOperation(9, pp);
 				cache->m_Parameters[0x554 / sizeof(uint32_t)] = listWord;
 			}

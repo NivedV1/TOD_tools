@@ -101,14 +101,13 @@ public:
 			return;
 		const int elemSize65 = *(int*)((char*)list65 + 0x24);
 		const int index = (int)parameters[0x0C / sizeof(uint32_t)];
-		char* const cacheList = (char*)(uintptr_t)cacheListWord;
-		char* const listInner = *(char**)(cacheList + 4);
-		if (!listInner)
+		if (cacheListWord < 0x1000000 || elemSize65 == 0 || index < 0)
 			return;
-		char* const buffer = *(char**)(listInner + 4);
-		if (!buffer)
+		auto* list = (std::vector<char>*)(uintptr_t)cacheListWord;
+		const size_t stride = (size_t)elemSize65 * 4;
+		if (((size_t)index + 1) * stride > list->size())
 			return;
-		Node* element = *(Node**)(buffer + elemSize65 * index * 4);
+		Node* element = *(Node**)(list->data() + (size_t)index * stride);
 		if (!element)
 			return;
 
@@ -126,7 +125,7 @@ public:
 						if (list216 && handleWord)
 						{
 							int value = 0;
-							int* pp[2] = {&value, (int*)&handleWord};
+							int* pp[2] = {(int*)(intptr_t)value, (int*)&handleWord};
 							list216->PerformOperation(9, pp);
 						}
 					}
@@ -190,8 +189,9 @@ public:
 		const uint32_t handleWord = parameters[0xB8 / sizeof(uint32_t)];
 		DataType* const list216 = (DataType*)GlobalScriptsArray[216];
 		const int elemSize = list216 ? *(int*)((char*)list216 + 0x24) : 0;
-		const int count = (handleWord && elemSize != 0)
-			? *(const int*)((const char*)(uintptr_t)handleWord + 8) / elemSize
+		const int count = (handleWord >= 0x1000000 && elemSize != 0)
+			? (int)(((const std::vector<char>*)(uintptr_t)handleWord)->size()
+			        / ((size_t)elemSize * 4))
 			: 0;
 		if (count == 0)
 		{

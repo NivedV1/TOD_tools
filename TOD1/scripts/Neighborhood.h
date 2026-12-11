@@ -32,22 +32,22 @@ public:
 	static int ListCount(uint32_t storageWord, int globalIndex)
 	{
 		const int elemSize = ListElemSizeDwords(globalIndex);
-		if (!storageWord || elemSize == 0)
+		if (!storageWord || storageWord < 0x1000000 || elemSize == 0)
 			return 0;
-		return *(const int*)((const char*)(uintptr_t)storageWord + 8) / elemSize;
+		const auto* list = (const std::vector<char>*)(uintptr_t)storageWord;
+		return (int)(list->size() / ((size_t)elemSize * 4));
 	}
 
 	static const char* ListElemPtr(uint32_t storageWord, int index, int globalIndex)
 	{
 		const int elemSize = ListElemSizeDwords(globalIndex);
-		if (!storageWord || elemSize == 0)
+		if (!storageWord || storageWord < 0x1000000 || elemSize == 0 || index < 0)
 			return nullptr;
-		const char* const storage = (const char*)(uintptr_t)storageWord;
-		char* mid = *(char**)(storage + 4);
-		if (!mid)
+		auto* list = (std::vector<char>*)(uintptr_t)storageWord;
+		const size_t stride = (size_t)elemSize * 4;
+		if (((size_t)index + 1) * stride > list->size())
 			return nullptr;
-		char* buffer = *(char**)(mid + 4);
-		return buffer ? buffer + (size_t)elemSize * (size_t)index * 4 : nullptr;
+		return list->data() + (size_t)index * stride;
 	}
 
 	static uint32_t ListElemWord(uint32_t storageWord, int index, int globalIndex)
@@ -198,7 +198,7 @@ public:
 			const int value = args ? (int)*(const uint32_t*)args : 0;
 			if (listType)
 			{
-				int* pp[2] = {&value, (int*)&listWord};
+				int* pp[2] = {(int*)(intptr_t)value, (int*)&listWord};
 				listType->PerformOperation(9, pp);
 				params[0x70 / sizeof(uint32_t)] = listWord;
 			}
@@ -304,7 +304,7 @@ public:
 						uint32_t listWord = (uint32_t)slot4;
 						if (intList)
 						{
-							int* pp[2] = {&group, (int*)&listWord};
+							int* pp[2] = {(int*)(intptr_t)group, (int*)&listWord};
 							intList->PerformOperation(9, pp);
 							slot4 = (int)listWord;
 						}

@@ -1,20 +1,32 @@
 class trafficsystem_admin : public Scriptbaked
 {
 public:
+	//  Purpose: heap-plausibility for a param-slot Node* word
+	//  (port-side; real nodes are heap objects far above 16MB,
+	//  4-aligned -- unresolved VM-populated slots hold ids/small
+	//  ints like 0x65 that crash on any member dereference).
+	static bool PlausibleNode(Node* node)
+	{
+		return node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0;
+	}
+
 	//  Purpose: read the Node* stored at a node's parameters
 	//  byteOffset (null-guarded; native dereferences directly).
+	//  The returned word is filtered to live registered nodes
+	//  (unresolved slots hold serialized ids in the port).
 	static Node* ParamNode(Node* node, int byteOffset)
 	{
-		return (node && node->m_Parameters)
-			? (Node*)(uintptr_t)node->m_Parameters[byteOffset / sizeof(uint32_t)]
-			: nullptr;
+		if (!PlausibleNode(node) || !node->m_Parameters)
+			return nullptr;
+		Node* word = (Node*)(uintptr_t)node->m_Parameters[byteOffset / sizeof(uint32_t)];
+		return Node::IsLiveRegisteredNode(word) ? word : nullptr;
 	}
 
 	//  Purpose: read one parameters word at a byte offset
 	//  (null-guarded; native dereferences directly).
 	static uint32_t ParamWord(Node* node, int byteOffset)
 	{
-		return (node && node->m_Parameters)
+		return (PlausibleNode(node) && node->m_Parameters)
 			? node->m_Parameters[byteOffset / sizeof(uint32_t)]
 			: 0;
 	}
@@ -25,7 +37,7 @@ public:
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
-		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+		if (PlausibleNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
 	}
 
@@ -35,7 +47,7 @@ public:
 	static uint32_t GetPropWord_86A6A0(Node* node, int propertyId)
 	{
 		uint32_t word = 0;
-		if (node)
+		if (PlausibleNode(node))
 			node->GetScriptEntityPropertyValue(propertyId, (uint8_t*)&word);
 		return word;
 	}
@@ -46,7 +58,7 @@ public:
 	static int HasPropId_86A130(Node* node, uint32_t propertyId)
 	{
 		int ga[2] = {0, (int)propertyId};
-		if (node)
+		if (PlausibleNode(node))
 			node->HasPropertyId(ga);
 		return ga[0];
 	}
@@ -56,7 +68,7 @@ public:
 	//  null node is a port-side guard (native dereferences).
 	static void CallSetter_86A6C0(Node* node, uint32_t propertyIndex, uint32_t value)
 	{
-		if (node)
+		if (PlausibleNode(node))
 			node->CallPropertySetter((unsigned short)propertyIndex, &value);
 	}
 
@@ -65,7 +77,7 @@ public:
 	//  AddProp_869EA0 precedent); null guards are port-side.
 	static void AddProp_869EA0(Node* node, uint32_t propertyIndex, uint32_t value)
 	{
-		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+		if (PlausibleNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->AddScriptProperty(propertyIndex, &value);
 	}
 
@@ -74,7 +86,7 @@ public:
 	//  (bird_root SendScript precedent); null guards port-side.
 	static void SendScript_869E60(Node* node, int scriptId, void* args)
 	{
-		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+		if (Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
 	}
 
@@ -91,9 +103,13 @@ public:
 	static int RawListCount(uint32_t storageWord, DataType* type)
 	{
 		const int elemSize = ListElemSizeDwords(type);
-		if (!storageWord || elemSize == 0)
+		if (!storageWord || storageWord < 0x1000000 || elemSize == 0)
 			return 0;
-		return *(const int*)((const char*)(uintptr_t)storageWord + 8) / elemSize;
+		//  Port ListType storage is a std::vector<char>* (ReturnNew);
+		//  the native [storage+8] word count does not exist here, so
+		//  count = size / (elemSize*4) with a heap-plausibility guard.
+		const auto* list = (const std::vector<char>*)(uintptr_t)storageWord;
+		return (int)(list->size() / ((size_t)elemSize * 4));
 	}
 
 	//  Purpose: pointer to the raw element slot at an index in
@@ -103,14 +119,15 @@ public:
 	static uint32_t* RawListElemPtr(uint32_t storageWord, int index, DataType* type)
 	{
 		const int elemSize = ListElemSizeDwords(type);
-		if (!storageWord || elemSize == 0 || index < 0)
+		if (!storageWord || storageWord < 0x1000000 || elemSize == 0 || index < 0)
 			return nullptr;
-		const char* const storage = (const char*)(uintptr_t)storageWord;
-		char* mid = *(char**)(storage + 4);
-		if (!mid)
+		//  Port ListType storage is a std::vector<char>* element
+		//  buffer (see RawListCount); bounds-checked slot.
+		auto* list = (std::vector<char>*)(uintptr_t)storageWord;
+		const size_t stride = (size_t)elemSize * 4;
+		if (((size_t)index + 1) * stride > list->size())
 			return nullptr;
-		char* buffer = *(char**)(mid + 4);
-		return buffer ? (uint32_t*)(buffer + (size_t)elemSize * (size_t)index * 4) : nullptr;
+		return (uint32_t*)(list->data() + (size_t)index * stride);
 	}
 
 	//  Purpose: raw element word at an index (see
@@ -148,9 +165,8 @@ public:
 	{
 		if (type)
 		{
-			int v = (int)value;
 			int lw = (int)listWord;
-			int* pp[2] = {&v, &lw};
+			int* pp[2] = {(int*)(intptr_t)value, &lw};
 			type->PerformOperation(9, pp);
 			listWord = (uint32_t)lw;
 		}
@@ -820,7 +836,8 @@ public:
 			return out;
 		};
 		auto getPropNode = [&](Node* target, int id) -> Node* {
-			return (Node*)(uintptr_t)GetPropWord_86A6A0(target, id);
+			Node* word = (Node*)(uintptr_t)GetPropWord_86A6A0(target, id);
+			return Node::IsLiveRegisteredNode(word) ? word : nullptr;
 		};
 
 		switch (state)
@@ -1585,7 +1602,12 @@ public:
 		prop626 = GetPropWord_86A6A0(argNode, 0x626);
 		node->_86B4B0(8);
 		params[0x2C / sizeof(uint32_t)] = prop626;
-		Node* const vehicle = (Node*)(uintptr_t)prop626;
+		//  Port-side: property 0x626 is VM-populated in native; when
+		//  the VM scriptlets have not run it holds a small fragment
+		//  word (observed 0x65) -- treat as missing vehicledata node.
+		Node* const vehicleCandidate = (Node*)(uintptr_t)prop626;
+		Node* const vehicle = Node::IsLiveRegisteredNode(vehicleCandidate)
+			? vehicleCandidate : nullptr;
 		const uint32_t chain28 = ParamWord(vehicle, 0x28);
 		const uint32_t chain2C = ParamWord(vehicle, 0x2C);
 

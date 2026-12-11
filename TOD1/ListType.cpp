@@ -16,6 +16,12 @@ namespace
 
     inline unsigned int ElementCount(const ListStorage* list, const unsigned int stride)
     {
+        //  Port-side plausibility guard (same 16MB heap threshold as
+        //  Node::TriggerGlobalScript): unresolved param words (small
+        //  ints/ids reinterpreted as list pointers, e.g. 0x2 from a
+        //  bogus nested-list read) must not reach vector::size().
+        if (!list || list < (const ListStorage*)0x1000000)
+            return 0;
         return stride ? static_cast<unsigned int>(list->size() / stride) : 0;
     }
 
@@ -120,7 +126,7 @@ void ListType::Clone(const int* from, int* to)
     ListStorage* dst = new ListStorage();
     *(ListStorage**)to = dst;
 
-    if (!src)
+    if (!src || src < (const ListStorage*)0x1000000)
         return;
 
     dst->reserve(src->size());
@@ -440,6 +446,8 @@ void ListType::PerformOperation(int operationId, void* params) const
     case 3: //  clear
     {
         ListStorage* list = *(ListStorage**)p[0];
+        if (!list || list < (ListStorage*)0x1000000)
+            break;
         if (m_ComplexType && stride)
             for (size_t i = 0; i < list->size(); i += stride)
                 m_ListElementsType->Delete(list->data() + i);
@@ -515,6 +523,8 @@ void ListType::PerformOperation(int operationId, void* params) const
     case 9: //  push_back(x)
     {
         ListStorage* list = *(ListStorage**)p[1];
+        if (!list || list < (ListStorage*)0x1000000)
+            break;
         const size_t offset = list->size();
         list->resize(offset + stride);
 

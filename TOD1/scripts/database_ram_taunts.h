@@ -63,14 +63,23 @@ public:
 
 		CacheScriptNode->_86B4B0(0xFD);
 		uint32_t listWord = CacheScriptNode->m_Parameters[0x474 / sizeof(uint32_t)];
-		int index = *(int*)((char*)(uintptr_t)listWord + 8) / elemSize - 1;
+		int index = (listWord >= 0x1000000 && elemSize != 0)
+			? (int)(((const std::vector<char>*)(uintptr_t)listWord)->size()
+			        / ((size_t)elemSize * 4)) - 1
+			: -1;
 		thread->CurrentLocalSlot(0) = index;
 		while (index >= 0)
 		{
 			CacheScriptNode->_86B4B0(0xFD);
 			listWord = CacheScriptNode->m_Parameters[0x474 / sizeof(uint32_t)];
-			char* buffer = *(char**)(*(char**)((char*)(uintptr_t)listWord + 4) + 4);
-			Node* element = *(Node**)(buffer + elemSize * index * 4);
+			Node* element = nullptr;
+			if (listWord >= 0x1000000 && elemSize != 0 && index >= 0)
+			{
+				auto* list = (std::vector<char>*)(uintptr_t)listWord;
+				const size_t stride = (size_t)elemSize * 4;
+				if (((size_t)index + 1) * stride <= list->size())
+					element = *(Node**)(list->data() + (size_t)index * stride);
+			}
 			bool keep = false;
 			if (element)
 			{
@@ -116,7 +125,7 @@ public:
 			if (list65 && listWord)
 			{
 				int value = (int)(uintptr_t)child;
-				int* pp[2] = {&value, (int*)&listWord};
+				int* pp[2] = {(int*)(intptr_t)value, (int*)&listWord};
 				list65->PerformOperation(9, pp);
 			}
 			child = child->m_NextSibling;

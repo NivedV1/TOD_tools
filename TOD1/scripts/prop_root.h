@@ -32,7 +32,8 @@ public:
 	//  port-side (bird_root SendScript precedent).
 	static void SendScript(Node* node, int scriptId, void* args)
 	{
-		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
+		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
 	}
 
@@ -42,7 +43,8 @@ public:
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
-		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
+		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
 	}
 
@@ -318,16 +320,27 @@ public:
 	//  local; installed by State_2E4): on state 0 it reserves one
 	//  stack slot (AdjustStackSize(1)) and, when params+0x0C == 1,
 	//  snapshots the Cache list(entity) element selected by
-	//  params+0x14 into the local slot; states 1/2 gate pop(2) and
-	//  snapshot the source node's position/orientation into the
-	//  local slot's target node. The default path decrements the
-	//  stack and pops the callstack. (The native expects the list
-	//  and property words to be populated by the engine; null
-	//  guards here are port-side.)
+	//  params+0x14 into the local slot (raw [[list+4]+4] indexing
+	//  scaled by [Global[65]+0x24] @0x7A1418-7A142A; modelled with
+	//  PerformOperation 10 in the repo pointer-array convention --
+	//  the previous PerformOperation(11, (int*)&word) form passed a
+	//  single word where op11 expects {&index, src, &list} and wrote
+	//  through stack garbage, corrupting the heap), validates both
+	//  nodes via prop 5 / 0x2B polls, then frame-waits in state 1
+	//  (counter selected by thread flag bit 28 @0x7A1473). States
+	//  1/2 gate pop(2) and snapshot the source node's
+	//  position/orientation onto the params+0x24 target (polls
+	//  discarded as native). All failure paths take the pop tail
+	//  (stack decrement + PopFromCallstack @0x7A13CD). Null guards
+	//  here are port-side.
 	static void Local_7A12B0(ScriptThread* thread)
 	{
 		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
 		uint32_t* parameters = node ? node->m_Parameters : nullptr;
+		auto popTail = [&]() {
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
 
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
@@ -335,18 +348,48 @@ public:
 		{
 			thread->AdjustStackSize(1);
 			if (!parameters || parameters[0x0c / sizeof(uint32_t)] != 1)
-				break;
-			Node* list = CacheScriptNode && CacheScriptNode->m_Parameters
-				? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x470 / sizeof(uint32_t)]
-				: nullptr;
-			if (!list)
-				break;
+			{
+				popTail();
+				return;
+			}
+			if (!CacheScriptNode || !CacheScriptNode->m_Parameters)
+			{
+				popTail();
+				return;
+			}
 			node->_86B4B0(0xfc);
-			uint32_t listHandle = 0;
-			DataType* list65 = (DataType*)GlobalScriptsArray[65];
-			if (list65 && parameters[0x14 / sizeof(uint32_t)])
-				list65->PerformOperation(0xb, (int*)&listHandle);
-			thread->CurrentLocalSlot(0) = (int)listHandle;
+			uint32_t listWord = CacheScriptNode->m_Parameters[0x470 / sizeof(uint32_t)];
+			uint32_t elem = 0;
+			DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+			if (list65 && listWord)
+			{
+				int idx = (int)parameters[0x14 / sizeof(uint32_t)];
+				int* pp[3] = { (int*)&elem, &idx, (int*)&listWord };
+				list65->PerformOperation(10, pp);
+			}
+			thread->CurrentLocalSlot(0) = (int)elem;
+			if (elem == 0)
+			{
+				popTail();
+				return;
+			}
+			Node* const dstNode = (Node*)(uintptr_t)parameters[0x24 / sizeof(uint32_t)];
+			Node* const srcNode = (Node*)(uintptr_t)elem;
+			uint32_t pollOut = 0;
+			PollWord_869E80(dstNode, 5, pollOut);
+			if (pollOut == 0)
+			{
+				popTail();
+				return;
+			}
+			PollWord_869E80(srcNode, 0x2b, pollOut);
+			if (pollOut == 0)
+			{
+				popTail();
+				return;
+			}
+			thread->GetCurrentStackElement()->m_Current = 1;
+			thread->SetFrameWait((thread->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
 			return;
 		}
 
@@ -356,36 +399,41 @@ public:
 			{
 				const int result = thread->PopFromStackAndSetCurrent(2);
 				if (result == -1)
-					break;
+				{
+					popTail();
+					return;
+				}
 				if (result == 1)
 					return;
 			}
 			break;
 
 		default:
-			thread->DecrementStackSize();
-			thread->PopFromCallstack();
+			popTail();
 			return;
 		}
 
-		uint32_t source = (uint32_t)thread->CurrentLocalSlot(0);
-		Node* srcNode = (Node*)(uintptr_t)source;
-		Node* dstNode = parameters
-			? (Node*)(uintptr_t)parameters[0x24 / sizeof(uint32_t)]
-			: nullptr;
-		if (srcNode && dstNode)
 		{
-			uint32_t poll = 0;
-			PollWord_869E80(dstNode, 5, poll);
-			Vector4f pos;
-			srcNode->GetPos(pos);
-			dstNode->SetPos(pos);
-			Orientation orient;
-			srcNode->GetOrient(orient);
-			dstNode->SetOrient(orient);
+			Node* const srcNode = (Node*)(uintptr_t)(uint32_t)thread->CurrentLocalSlot(0);
+			Node* const dstNode = parameters
+				? (Node*)(uintptr_t)parameters[0x24 / sizeof(uint32_t)]
+				: nullptr;
+			if (srcNode && dstNode)
+			{
+				uint32_t poll = 0;
+				PollWord_869E80(dstNode, 5, poll);
+				PollWord_869E80(srcNode, 0x2b, poll);
+				Vector4f pos;
+				srcNode->GetPos(pos);
+				dstNode->SetPos(pos);
+				PollWord_869E80(dstNode, 5, poll);
+				PollWord_869E80(srcNode, 0x2b, poll);
+				Orientation orient;
+				srcNode->GetOrient(orient);
+				dstNode->SetOrient(orient);
+			}
 		}
-		thread->DecrementStackSize();
-		thread->PopFromCallstack();
+		popTail();
 	}
 
 	static Scriptbaked* Create()

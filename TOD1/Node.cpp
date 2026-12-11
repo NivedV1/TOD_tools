@@ -2718,6 +2718,27 @@ void Node::_869F80(const unsigned int paramind, const void* paramptr, DataType& 
     m_PropertiesSlots[paramind / 8] |= 1 << (paramind & 7);
 }
 
+//  Purpose: port-side live-node predicate (pointer comparisons only,
+//  no candidate dereference): rejects null/small/unaligned words and
+//  anything not found in the asset-manager node pools; the scene root
+//  is exempt (it is not pool-registered). Called from
+//  TriggerGlobalScript's entry guard and from script ports filtering
+//  param-slot Node* words (e.g. traffic_vehicle_placeholder ParamNode).
+bool Node::IsLiveRegisteredNode(const Node* node)
+{
+    if (!node || (uintptr_t)node < 0x1000000 || ((uintptr_t)node & 3) != 0)
+        return false;
+    if ((Node*)Scene::SceneInstance == node)
+        return true;
+    if (!g_AssetManager)
+        return false;
+    for (int b = 0; b < 6; ++b)
+        for (Entity* e : g_AssetManager->m_NodesList[b])
+            if ((Node*)e == node)
+                return true;
+    return false;
+}
+
 void Node::TriggerGlobalScript(int scriptId, void* args)
 {
     //  REA: 0x86A340 (Node::TriggerGlobalScript). Observed: if baked-script lookup
@@ -2738,22 +2759,8 @@ void Node::TriggerGlobalScript(int scriptId, void* args)
     //  pointers, observed 0x61697274) crash on the m_ScriptEntity
     //  deref below or deep inside the ScriptsList map. Native
     //  targets are always live registered nodes (or the scene root).
-    if ((Node*)Scene::SceneInstance != this)
-    {
-        bool registered = false;
-        if (g_AssetManager)
-        {
-            for (int b = 0; b < 6 && !registered; ++b)
-                for (Entity* e : g_AssetManager->m_NodesList[b])
-                    if ((Node*)e == this)
-                    {
-                        registered = true;
-                        break;
-                    }
-        }
-        if (!registered)
-            return;
-    }
+    if (!IsLiveRegisteredNode(this))
+        return;
     if (!m_ScriptEntity)
         return;
     if (!m_ScriptEntity->Script || !m_ScriptEntity->Script->_48A7E0(this, scriptId, args))

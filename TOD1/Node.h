@@ -167,6 +167,12 @@ public:
     void                _869EC0(const unsigned int paramind, const void* paramptr, DataType& paramtype);    //  @869EC0
     void                _869F80(const unsigned int paramind, const void* paramptr, DataType& paramtype);    //  @869F80
     void                TriggerGlobalScript(int scriptId, void* args);  //  @86A340
+    //  Port-side predicate: true when the pointer is a live registered
+    //  node (or the scene root). Pointer comparisons only -- never
+    //  dereferences the candidate. Script ports use it to filter
+    //  unresolved param-slot words (serialized ids, garbage) before
+    //  treating them as Node* (see TriggerGlobalScript guard).
+    static bool         IsLiveRegisteredNode(const Node* node);
     void                _88C310(struct CameraMatrix* cammat);  //  @88C310
     void                InstantiateAllChildren();   //  @88C2B0
     void                DestroyChildren();  //  @8752A0
