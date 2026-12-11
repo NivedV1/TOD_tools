@@ -56,6 +56,10 @@ public:
 
 public:
     Font(const GlyphInfo& GlyphsInfo);  //  @41EA80
+    //  Port-side default construction (Linux FontAsset loader): field
+    //  initialization only, no baked texture; the loader fills the
+    //  glyph list/texture from the compiled font record.
+    Font();
 
     void* operator new (size_t size)
     {

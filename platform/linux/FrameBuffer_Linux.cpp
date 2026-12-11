@@ -96,6 +96,17 @@ void FrameBuffer::SubmitEnableAlphaTestCommand(const bool alphatest)
     m_CommandsBits.EnableAlphaTest = _A08704[54] == 1;
 }
 
+//  Purpose: record the alpha-test threshold command (native
+//  @433BB0; Linux counterpart of TOD1/FrameBuffer.cpp, previously
+//  missing here -- TextBox::Render's 3D branch submits it).
+void FrameBuffer::SubmitSetAlphaThreshholdCommand(const float threshhold)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_SETALPHATESTTHRESHHOLD);
+    m_RenderBuffer[0].push_back(threshhold);
+
+    m_CommandsBits.SetAlphaTestThreshold = _A08704[52] == 1;
+}
+
 void FrameBuffer::SubmitEnableLightingCommand(const bool lighting)
 {
     m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_ENABLELIGHTING);

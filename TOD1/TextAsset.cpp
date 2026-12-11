@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <functional>
+#include <map>
+#include <set>
 
 namespace
 {
@@ -80,9 +83,123 @@ AssetInstance* TextAsset::GetInstancePtr() const
 void TextAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)
 {
 #ifdef PLATFORM_LINUX
+    //  Purpose (Linux): materialise the runtime lists/tree from the
+    //  compiled record at THREE time (native @861800-family loaders
+    //  do the equivalent through CompiledAssetInfo): the three
+    //  record lists live in any order after the name, reached by the
+    //  self-relative pointers at +0x20/+0x30/+0x40 with counts at
+    //  +0x24/+0x34/+0x44 (strides 4/2/4 per restools
+    //  CompiledTextAsset), and the character dictionary tree root is
+    //  the self-relative pointer at +0x50 whose nodes store
+    //  self-relative Next/Previous offsets. All record values are
+    //  read before the port vectors are assigned (their storage
+    //  overlaps the record slots). The ZERO call only advances the
+    //  record walk by the cached extent.
+    if (!assetInfoPtr)
+        return;
+
+    static std::map<const TextAsset*, size_t> s_extentCache;
+    static std::set<const TextAsset*> s_loaded;
+
+    if (assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::THREE)
+    {
+        s_extentCache[this] = TextRecordEnd(this);
+
+        //  Record-cast vectors hold garbage sizes, so "already
+        //  loaded" cannot be tested via m_TextIndicies.empty().
+        const bool alreadyLoaded = s_loaded.count(this) != 0;
+        const auto* base = reinterpret_cast<const uint8_t*>(this);
+        auto relTarget = [&](size_t fieldOffset) -> int64_t {
+            int32_t relative = 0;
+            std::memcpy(&relative, base + fieldOffset, sizeof(relative));
+            if (relative == 0 || relative == INT32_MIN)
+                return -1;
+            return static_cast<int64_t>(fieldOffset) + relative;
+        };
+        auto countAt = [&](size_t off) -> uint32_t {
+            uint32_t v = 0;
+            std::memcpy(&v, base + off, sizeof(v));
+            return v;
+        };
+
+        const int64_t list1Target = relTarget(0x20);
+        const int64_t list2Target = relTarget(0x30);
+        const int64_t list3Target = relTarget(0x40);
+        const int64_t dictTarget = relTarget(0x50);
+        const uint32_t list1Count = countAt(0x24);
+        const uint32_t list2Count = countAt(0x34);
+        const uint32_t list3Count = countAt(0x44);
+        const uint32_t field54 = countAt(0x54);
+
+        const bool sane = list1Count <= 0x100000 && list2Count <= 0x100000 &&
+                          list3Count <= 0x100000;
+        if (sane && !alreadyLoaded)
+        {
+            s_loaded.insert(this);
+            //  Record-cast vector objects contain serialized list
+            //  slots, not valid vector state -- placement-new them
+            //  before assigning (record assets are never destructed,
+            //  so no double-free of the repurposed storage).
+            new (&m_List_1) std::vector<int>();
+            new (&m_TextIndicies) std::vector<unsigned short>();
+            new (&m_List_3) std::vector<char>();
+            if (list1Target > 0 && list1Count > 0)
+            {
+                const auto* src = reinterpret_cast<const int32_t*>(
+                    base + static_cast<size_t>(list1Target));
+                m_List_1.assign(src, src + list1Count);
+            }
+            if (list2Target > 0 && list2Count > 0)
+            {
+                const auto* src = reinterpret_cast<const unsigned short*>(
+                    base + static_cast<size_t>(list2Target));
+                m_TextIndicies.assign(src, src + list2Count);
+            }
+            if (list3Target > 0 && list3Count > 0)
+            {
+                const auto* src = base + static_cast<size_t>(list3Target);
+                m_List_3.assign(src, src + static_cast<size_t>(list3Count) * 4);
+            }
+            field_54 = static_cast<int>(field54);
+
+            if (dictTarget > 0)
+            {
+                //  Build the runtime dictionary tree by walking the
+                //  record nodes (relative Next/Previous offsets
+                //  converted to heap pointers, memoised by offset).
+                std::map<int64_t, Dictionary*> built;
+                std::function<Dictionary*(int64_t)> build =
+                    [&](int64_t nodeOff) -> Dictionary* {
+                    auto it = built.find(nodeOff);
+                    if (it != built.end())
+                        return it->second;
+                    const uint8_t* rec = base + static_cast<size_t>(nodeOff);
+                    Dictionary* node = new Dictionary();
+                    built[nodeOff] = node;
+                    int32_t nextRel = 0, prevRel = 0;
+                    std::memcpy(&nextRel, rec + 0, sizeof(nextRel));
+                    std::memcpy(&prevRel, rec + 4, sizeof(prevRel));
+                    short contents = 0;
+                    std::memcpy(&contents, rec + 8, sizeof(contents));
+                    node->m_Contents = contents;
+                    node->m_Next = nextRel != 0
+                        ? build(nodeOff + nextRel)
+                        : nullptr;
+                    node->m_Prev = prevRel != 0
+                        ? build(nodeOff + 4 + prevRel)
+                        : nullptr;
+                    return node;
+                };
+                field_50 = build(dictTarget);
+            }
+        }
+    }
     if (assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::ZERO)
     {
-        const size_t extent = TextRecordEnd(this);
+        const auto cached = s_extentCache.find(this);
+        const size_t extent = cached != s_extentCache.end()
+                                  ? cached->second
+                                  : TextRecordEnd(this);
         const unsigned int alignment = AssetInstance::AssetAlignment[0]
                                            ? AssetInstance::AssetAlignment[0]
                                            : 16;

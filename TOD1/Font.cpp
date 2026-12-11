@@ -22,6 +22,36 @@ Font::GlyphInfo Font::GlyphsInfo =
     GlyphsColorsArray
 };
 
+Font::Font()
+{
+    MESSAGE_CLASS_CREATED(Font);
+
+    field_0 = NULL;
+    field_4 = NULL;
+    FontTexture = nullptr;
+    GlyphsList = {};
+    field_54 = NULL;
+    GlyphsMap = NULL;
+
+    Color = -1;
+    HorizontalSpacing = NULL;
+    VerticalSpacing = 0.f;
+    ScaleX = 1.f;
+    ScaleY = 0.f;
+    field_24 = 0.f;
+    field_28 = 0.f;
+    field_2C = 0.f;
+    field_30 = _9B38D4;
+    field_34 = _9B38D8;
+    field_38 = 0x88;
+    field_3A = 0;
+    field_8 = NULL;
+    field_C = NULL;
+    GlyphsTotalWidth = 0.f;
+    field_5C = 1.f;
+    field_60 = 1.f;
+}
+
 Font::Font(const GlyphInfo& glyphsInfo)
 {
     MESSAGE_CLASS_CREATED(Font);

@@ -1,6 +1,7 @@
 #pragma once
 #include "BaseAsset.h"
 #include "Texture.h"
+#include <cstdint>
 
 class TextureAsset : public Asset
 {
@@ -55,6 +56,19 @@ public:
     virtual char                SetResourcePlaceholder();   //  @8537B0
 
     ScreenResolution&           GetTextureResolution(ScreenResolution& outRes); // @853650
+
+#ifdef PLATFORM_LINUX
+    //  Purpose (Linux): build a Texture from a compiled GfxTexture
+    //  record (0x2c layout mirroring Texture) plus its level-0 pixel
+    //  blob (the asset's CompiledAssetInfo data buffer). Decodes
+    //  BC1/BC2/BC3 and the uncompressed formats to RGBA8 stored in
+    //  Texture::m_TextureSurfaceBits for lazy GL upload; nullptr for
+    //  unsupported formats or invalid records. Shared by
+    //  TextureAsset::ApplyAssetData and the FontAsset loader (font
+    //  atlas texture embedded after the Font record).
+    static Texture*             CreateFromGfxRecord(const uint8_t* gfxRecord,
+                                                    const uint8_t* dataBlob);
+#endif
 
     static void                 CreateInstance(); // @853870
     static TextureAsset*        Create(); // @853830
