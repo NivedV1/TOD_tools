@@ -98,15 +98,45 @@ const char* const SoundSlot::GetSound() const
     return nullptr;
 }
 
+//  Purpose: selects the non-streamed (static) sound for this slot
+//  (native @89E0E0, property "sound"). Marks the slot as sound-bearing
+//  (flags bit 5, which SetHasStaticMode @89E200 later tests to reload),
+//  then either loads through LoadSoundResource (@89E000, when flags
+//  bit 6 is set) or resolves the path via the asset manager
+//  (GetResourcePathSceneRelative @8773A0) and assigns the loader +
+//  name directly. Refuses when a streamed resource is already set
+//  (mirror of SetStreamingSound @89E270). The native tail also tags
+//  the loaded asset with this node's Group byte ([asset+0xA], old
+//  value saved to [asset+0xB]) and refreshes the sound-group registry
+//  (call 0x43EED0 on global [0xA35EC0]); those Asset byte offsets have
+//  no named port fields, so the tagging is not modelled yet.
 void SoundSlot::SetSound(const char* const sound)
 {
-    if (!m_StreamingSoundResource)
+    if (sound && m_StreamingSoundResource)
     {
         LogDump::LogA("ERROR: You cannot specify a NON-STREAMED sound-file on a SoundSlot, if you already have specified a STREAMED sound-file. Clear the STREAMED sound-file first, before selecting a NON-STREAMED sound-file.\n");
         return;
     }
 
-    //  TODO: !
+    m_Flags._5 = 1;
+
+    if (sound && sound[0])
+    {
+        if (m_Flags._6)
+        {
+            LoadSoundResource(sound);
+        }
+        else
+        {
+            m_SoundResource = AssetLoader(sound);
+            m_Sound = g_AssetManager->GetResourcePathSceneRelative(sound);
+        }
+    }
+    else
+    {
+        m_SoundResource.m_AssetPtr = nullptr;
+        m_Sound = "";
+    }
 }
 
 const float SoundSlot::GetMinRange() const
@@ -553,23 +583,28 @@ void SoundSlot::RemoveSoundEmitter(SoundEmitter* soundemitter)
     m_SoundEmittersList.erase(std::find(m_SoundEmittersList.begin(), m_SoundEmittersList.end(), soundemitter));
 }
 
+//  Purpose: (re)loads the static sound resource for this slot (native
+//  @89E000). Called by SetSound (@89E0E0, flags-bit-6 path) and by
+//  SetHasStaticMode (@89E200) when static mode is toggled on a slot
+//  that already has a sound name. In static mode the loader is
+//  (re)constructed from the raw name; otherwise a set streamed
+//  resource wins and the call is a no-op. Both paths record the
+//  scene-relative resolved path in m_Sound (the previous port
+//  discarded GetResourcePathSceneRelative's return and assigned an
+//  empty buffer).
 void SoundSlot::LoadSoundResource(const char* const sound)
 {
-    char soundPath[512] = {};
     if (m_Flags.StaticMode)
     {
         m_SoundResource = AssetLoader(sound);
-
-        g_AssetManager->GetResourcePathSceneRelative(sound);
-        m_Sound = soundPath;
+        m_Sound = g_AssetManager->GetResourcePathSceneRelative(sound);
     }
     else
     {
         if (m_StreamingSoundResource)
             return;
 
-        g_AssetManager->GetResourcePathSceneRelative(sound);
-        m_Sound = soundPath;
+        m_Sound = g_AssetManager->GetResourcePathSceneRelative(sound);
     }
 }
 
