@@ -93,6 +93,25 @@
 > 3. Drive title -> menu -> mission select -> mm092_escapejungle;
 >    fix load-chain crashes in master_control_load_ctrl as they
 >    surface (struct push-clones, then the @406AB0-blocked procs).
+>
+> No-capture investigations done 2026-12-11 (all confirm the capture
+> plan above; nothing here was port-fixable):
+> - Fragment setters DO run on runtime TextBox instances (same
+>   pointers at render): textres_mode=1, font set, use_slot_index=0,
+>   view_all=0, textslot_index=0xFFFFFFFF (-1). So slot/index
+>   assignment is entirely post-fragment VM scriptlet work.
+> - HUD sprites (HealthSprite etc.) never receive pos/orient/parent
+>   setters during load; positions are likewise VM-assigned.
+>   Node::GetWorldMatrix is faithful (native @4842C0/@892940 ==
+>   port local + HasQuadTree recomposition); no composition bug.
+> - Linux skinned meshes remain stubbed: SWSkin needs the
+>   @4618D0 skin-array extraction (field_44/field_48 are never
+>   populated in the port) plus a bone palette plumbed through
+>   CMD_SETBONEMATRIX (currently skipped). Do together with the
+>   first 3D mission visibility work.
+> - 139 stub script registrations are already triaged VM-only
+>   ("binary-only function addresses"); no plaintext-portable
+>   handlers remain there.
 > Also done this session: the four method-0x208 mission-index states
 > (writers of params+0x5C) ported via MissionIndexState_208. Verified per
 > slice: build + step8_tests PASS, Xvfb runs load both scenes and run
