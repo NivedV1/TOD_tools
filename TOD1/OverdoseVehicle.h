@@ -167,6 +167,22 @@ private:
 
 extern EntityType*  tOverdoseVehicle;   //  @A3E184
 
-//  TODO: uncomment, once vectors's sizes are consistent.
+//  Native size is 980; the port measures 932 (libstdc++ WSL build).
+//  Measured native anchors (getters @4CF640/@4CF680/@4CF690/@4CF6C0/
+//  @4CF6D0/@92B680/@543BC0 + ctor @92D3B0) vs port offsets:
+//    HintNodeList   native 724 (0x2D4)   port 724   (agree)
+//    WheelRadius    native 816 (0x330)   port 784   (+32)
+//    DistList       native 820 (0x334)   port 788   (+32)
+//    CVList         native 840 (0x348)   port 800   (+40)
+//    CarContactList native 860 (0x35C)   port 812   (+48)
+//    Tilt           native 880 (0x370)   port 832   (+48)
+//    RealWheelLF    native 908 (0x38C)   port 860   (+48)
+//  Drift grows +8 per vector member: native slots are 20-byte
+//  vector+flags units (ctor inits each vector then masks a flags
+//  dword with 0x25300, e.g. @92D3FA-92D436), port uses 12-byte
+//  std::vector. Full reconciliation needs a native-layout vector
+//  type; until then the port is internally consistent (all access
+//  is by name) and the 980 assert stays commented. On Linux the
+//  assert macro is a no-op anyway (stdafx.h PLATFORM_LINUX branch).
 //ASSERT_CLASS_SIZE(OverdoseVehicle, 980);
 ASSERT_CLASS_SIZE(OverdoseVehicle, 964);
