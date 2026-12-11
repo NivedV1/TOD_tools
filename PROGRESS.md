@@ -65,6 +65,34 @@
 > guarded via Node::IsLiveRegisteredNode. prop_root::Local_7A12B0 was
 > additionally rewritten to native op10 semantics. Verified: repeated
 > 240s runs clean (instantiate x4, ALIVE).
+>
+> NEXT -- runtime capture plan (steps 1-3, saved 2026-12-11; step 4
+> self-contained items are being done first):
+> 1. One Win10 capture session with the harness in
+>    /home/nived/debug_findings/scripts/dbg_tod3.py (dbg_tod4.py is the
+>    later variant). Breakpoint targets:
+>    - TextBox::SetTextSlotIndex @0x60FA50, SetTextSlot and
+>      SetTextSlotParamFromTextSlot_Impl (native addresses to confirm
+>      from TextBox::Register xref): log this-node name, slot node,
+>      index for every call during title->Overdose menu display. This
+>      is the missing per-item (slot,index) mapping for menu/HUD text.
+>    - Script dispatch _48A7E0 filtered to method 0x208: identify the
+>      sender that writes params+0x5C (mission index) for the
+>      MissionIndexState_208 writers.
+>    - Node::SetPos @0x88D6C0 / property setters for
+>      Pause_Statistics_HUD children: where HUD sprite positions come
+>      from (currently rendered at origin).
+>    - CompiledAssetInfo @0x406AB0 entry/exit (load_ctrl
+>      Helper_745DA0 path): resolve the VM-frame this binding that
+>      blocks Proc_74A8F0/Proc_74B760.
+> 2. Port-side bridges (precedent: fade 0x3FC bridge in Scene::Update):
+>    apply captured slot assignments at menu activation, HUD
+>    positioning, and the 0x208 sender; document each bridge for
+>    removal once the real sender is ported. Verify with the Xvfb
+>    frame series (menu text visible, HUD in place).
+> 3. Drive title -> menu -> mission select -> mm092_escapejungle;
+>    fix load-chain crashes in master_control_load_ctrl as they
+>    surface (struct push-clones, then the @406AB0-blocked procs).
 > Also done this session: the four method-0x208 mission-index states
 > (writers of params+0x5C) ported via MissionIndexState_208. Verified per
 > slice: build + step8_tests PASS, Xvfb runs load both scenes and run
