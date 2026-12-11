@@ -44,9 +44,10 @@ public:
 		if (elemSize == 0)
 			return 0;
 		const uint32_t storageWord = node->m_Parameters[byteOffset / sizeof(uint32_t)];
-		if (!storageWord)
+		if (!storageWord || storageWord < 0x1000000)
 			return 0;
-		return *(const int*)((const char*)(uintptr_t)storageWord + 8) / elemSize;
+		const auto* list = (const std::vector<char>*)(uintptr_t)storageWord;
+		return (int)(list->size() / ((size_t)elemSize * 4));
 	}
 
 	//  Purpose: conveyor path builder @0x6322E0 (called by the

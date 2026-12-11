@@ -89,7 +89,7 @@ public:
 	//  Purpose: paired state for method 0x4E1 (@0x689360, objdump):
 	//  Cache->_86B4B0(0x134); pushes {args[0] word, Cache params[0x550]
 	//  handle} via list65 PerformOperation(9) (pointer-array
-	//  convention {&value, &handle}, gated port-side on the handle);
+	//  convention {(intptr_t)value, &handle}, gated port-side on the handle);
 	//  ends DecreaseStateMessageCount (regular call).
 	static void State_689360(ScriptThread* thread, void* args)
 	{
@@ -99,7 +99,7 @@ public:
 		if (list65 && handle)
 		{
 			int value = *(const int*)args;
-			int* pp[2] = {&value, (int*)&handle};
+			int* pp[2] = {(int*)(intptr_t)value, (int*)&handle};
 			list65->PerformOperation(9, pp);
 		}
 		thread->DecreaseStateMessageCount();

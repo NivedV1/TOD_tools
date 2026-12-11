@@ -56,25 +56,22 @@ public:
 	static int EntityListCount(uint32_t storageWord)
 	{
 		const int elemSize = EntityListElemSizeDwords();
-		if (!storageWord || elemSize == 0)
+		if (!storageWord || storageWord < 0x1000000 || elemSize == 0)
 			return 0;
-		const char* const storage = (const char*)(uintptr_t)storageWord;
-		return *(const int*)(storage + 8) / elemSize;
+		const auto* list = (const std::vector<char>*)(uintptr_t)storageWord;
+		return (int)(list->size() / ((size_t)elemSize * 4));
 	}
 
 	static uint32_t EntityListElemWord(uint32_t storageWord, int index)
 	{
 		const int elemSize = EntityListElemSizeDwords();
-		if (!storageWord || elemSize == 0)
+		if (!storageWord || storageWord < 0x1000000 || elemSize == 0 || index < 0)
 			return 0;
-		const char* const storage = (const char*)(uintptr_t)storageWord;
-		char* mid = *(char**)(storage + 4);
-		if (!mid)
+		auto* list = (std::vector<char>*)(uintptr_t)storageWord;
+		const size_t stride = (size_t)elemSize * 4;
+		if (((size_t)index + 1) * stride > list->size())
 			return 0;
-		char* buffer = *(char**)(mid + 4);
-		if (!buffer)
-			return 0;
-		return *(const uint32_t*)(buffer + (size_t)elemSize * (size_t)index * 4);
+		return *(const uint32_t*)(list->data() + (size_t)index * stride);
 	}
 
 	//  Purpose: empty list(entity) (GlobalScriptsArray[65])
@@ -190,7 +187,7 @@ public:
 				DataType* const listType = (DataType*)GlobalScriptsArray[65];
 				if (listType)
 				{
-					int* pp[2] = {&value, (int*)&listWord};
+					int* pp[2] = {(int*)(intptr_t)value, (int*)&listWord};
 					listType->PerformOperation(9, pp);
 				}
 			}

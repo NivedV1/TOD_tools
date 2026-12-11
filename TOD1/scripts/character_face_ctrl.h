@@ -36,13 +36,13 @@ public:
 		if (!list65 || !listNode)
 			return 0;
 		const int elemSize = *(int*)((char*)list65 + 0x24);
-		char* inner = *(char**)(listNode + 4);
-		if (!inner)
+		if (elemSize == 0 || index < 0 || (uintptr_t)listNode < 0x1000000)
 			return 0;
-		char* buffer = *(char**)(inner + 4);
-		if (!buffer)
+		auto* list = (std::vector<char>*)listNode;
+		const size_t stride = (size_t)elemSize * 4;
+		if (((size_t)index + 1) * stride > list->size())
 			return 0;
-		return *(uint32_t*)(buffer + elemSize * index * 4);
+		return *(uint32_t*)(list->data() + (size_t)index * stride);
 	}
 
 	//  Purpose: AnimLayer::SetBlendFinishedEvent (@0x5011A0,
@@ -350,7 +350,7 @@ public:
 				if (list216 && handleWord)
 				{
 					int value = 1;
-					int* pp[2] = {&value, (int*)&handleWord};
+					int* pp[2] = {(int*)(intptr_t)value, (int*)&handleWord};
 					list216->PerformOperation(9, pp);
 				}
 				++thread->CurrentLocalSlot(0);
@@ -417,17 +417,21 @@ public:
 			bool less = false;
 			if (list216 && handleWord)
 			{
-				char* listHandle = (char*)(uintptr_t)handleWord;
-				char* inner = *(char**)(listHandle + 4);
-				if (inner)
+				if (handleWord >= 0x1000000)
 				{
-					char* buffer = *(char**)(inner + 4);
-					if (buffer)
+					//  Port ListType storage is a std::vector<char>*.
+					auto* list = (std::vector<char>*)(uintptr_t)handleWord;
+					const int elemSize = *(int*)((char*)list216 + 0x24);
+					const int idxParams = (int)parameters[0x0C / sizeof(uint32_t)];
+					const size_t stride = (size_t)elemSize * 4;
+					if (elemSize != 0 && idxParams >= 0 && data[0] >= 0 &&
+					    ((size_t)idxParams + 1) * stride <= list->size() &&
+					    ((size_t)data[0] + 1) * stride <= list->size())
 					{
-						const int elemSize = *(int*)((char*)list216 + 0x24);
-						const int elemParams = *(int*)(buffer
-							+ elemSize * (int)parameters[0x0C / sizeof(uint32_t)] * 4);
-						const int elemArgs = *(int*)(buffer + elemSize * data[0] * 4);
+						const char* buffer = list->data();
+						const int elemParams = *(const int*)(buffer
+							+ elemSize * idxParams * 4);
+						const int elemArgs = *(const int*)(buffer + elemSize * data[0] * 4);
 						less = elemArgs < elemParams;
 					}
 				}

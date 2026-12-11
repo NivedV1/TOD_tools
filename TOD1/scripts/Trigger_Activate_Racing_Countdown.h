@@ -117,23 +117,23 @@ public:
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[65];
 		const int elemSize = type ? *(const int*)((const char*)type + 0x24) : 0;
-		if (!storageWord || elemSize == 0)
+		if (!storageWord || storageWord < 0x1000000 || elemSize == 0)
 			return 0;
-		return *(const int*)((const char*)(uintptr_t)storageWord + 8) / elemSize;
+		const auto* list = (const std::vector<char>*)(uintptr_t)storageWord;
+		return (int)(list->size() / ((size_t)elemSize * 4));
 	}
 
 	static uint32_t EntityListElemWord(uint32_t storageWord, int index)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[65];
 		const int elemSize = type ? *(const int*)((const char*)type + 0x24) : 0;
-		if (!storageWord || elemSize == 0)
+		if (!storageWord || storageWord < 0x1000000 || elemSize == 0 || index < 0)
 			return 0;
-		const char* const storage = (const char*)(uintptr_t)storageWord;
-		char* mid = *(char**)(storage + 4);
-		if (!mid)
+		auto* list = (std::vector<char>*)(uintptr_t)storageWord;
+		const size_t stride = (size_t)elemSize * 4;
+		if (((size_t)index + 1) * stride > list->size())
 			return 0;
-		char* buffer = *(char**)(mid + 4);
-		return buffer ? *(const uint32_t*)(buffer + (size_t)elemSize * (size_t)index * 4) : 0;
+		return *(const uint32_t*)(list->data() + (size_t)index * stride);
 	}
 
 	//  Purpose: park thread handler @0x7ED4E0 (field_60; thread

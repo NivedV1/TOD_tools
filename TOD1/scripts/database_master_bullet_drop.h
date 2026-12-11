@@ -66,7 +66,7 @@ public:
 			if (!list216 || !handle)
 				continue;
 			const int initial = 3;
-			int* pp[2] = {(int*)&initial, (int*)&handle};
+			int* pp[2] = {(int*)(intptr_t)initial, (int*)&handle};
 			list216->PerformOperation(9, pp);
 		}
 		node->_86B4B0(0x1D);

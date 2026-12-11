@@ -92,7 +92,7 @@ public:
 					}
 					else
 					{
-						int* push[2] = {(int*)&value, (int*)&listWord};
+						int* push[2] = {(int*)(intptr_t)value, (int*)&listWord};
 						listType->PerformOperation(9, push);
 					}
 				}

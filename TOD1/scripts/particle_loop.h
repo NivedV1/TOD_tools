@@ -170,14 +170,20 @@ public:
 		const int elemSize = list65 ? *(int*)((char*)list65 + 0x24) : 0;
 		if (elemSize != 0)
 		{
+			//  Native @0x794664: raw [[Cache+0x3F0 list]+4]+4 indexing
+			//  scaled by [Global[65]+0x24] * params+0x08, stored to
+			//  params+0x24. Modelled with PerformOperation 10 (the
+			//  previous op11 form assigned through a zero handle).
 			uint32_t handle = 0;
-			Node* list0 = CacheScriptNode && CacheScriptNode->m_Parameters
-				? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x3f0 / sizeof(uint32_t)]
-				: nullptr;
-			int index = (int)params[0x08 / sizeof(uint32_t)];
-			int pp[3] = {&index, (int*)&handle, (int*)&listHandle};
-			if (list0 && listHandle)
-				list65->PerformOperation(0xb, pp);
+			uint32_t listWord = CacheScriptNode && CacheScriptNode->m_Parameters
+				? CacheScriptNode->m_Parameters[0x3f0 / sizeof(uint32_t)]
+				: 0;
+			if (listWord)
+			{
+				int index = (int)params[0x08 / sizeof(uint32_t)];
+				int* pp[3] = { (int*)&handle, &index, (int*)&listWord };
+				list65->PerformOperation(10, pp);
+			}
 			params[0x24 / sizeof(uint32_t)] = handle;
 		}
 
@@ -193,10 +199,13 @@ public:
 			if (name && !strcmp(name, "DamageGiver"))
 			{
 				node->_86B4B0(4);
-				if (list65 && listHandle)
+				//  Native appends to the params+0x14 list word
+				//  (@0x79471A-794733); listHandle here was never loaded.
+				uint32_t appendList = params[0x14 / sizeof(uint32_t)];
+				if (list65 && appendList)
 				{
 					int value = (int)(uintptr_t)chain;
-					int pp[2] = {&value, (int*)&listHandle};
+					int* pp[2] = {(int*)(intptr_t)value, (int*)&appendList};
 					list65->PerformOperation(9, pp);
 				}
 			}

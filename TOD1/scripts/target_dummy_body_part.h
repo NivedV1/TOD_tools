@@ -28,14 +28,18 @@ public:
 	static uint32_t ListWord65AtByteOffset(uint32_t listWord, int byteOffsetK)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[65];
-		if (!type || !listWord)
+		if (!type || !listWord || listWord < 0x1000000 || byteOffsetK < 0)
 			return 0;
 		const int elemSize = *(const int*)((const char*)type + 0x24);
-		char* mid = *(char**)((char*)(uintptr_t)listWord + 4);
-		if (!mid)
+		if (elemSize == 0)
 			return 0;
-		char* buffer = *(char**)(mid + 4);
-		return buffer ? *(const uint32_t*)(buffer + (size_t)elemSize * (size_t)byteOffsetK) : 0;
+		//  Port ListType storage is a std::vector<char>*; keep the
+		//  native byte formula elemSize*K against vector data.
+		auto* list = (std::vector<char>*)(uintptr_t)listWord;
+		const size_t off = (size_t)elemSize * (size_t)byteOffsetK;
+		if (off + 4 > list->size())
+			return 0;
+		return *(const uint32_t*)(list->data() + off);
 	}
 
 	//  Purpose: clamp a float to [lo, hi] with the native

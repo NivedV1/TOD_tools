@@ -269,8 +269,13 @@ public:
 			Node* listNode = (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x3F4 / sizeof(uint32_t)];
 			char* type65 = (char*)GlobalScriptsArray[65];
 			const int elemSize = *(int*)(type65 + 0x24);
-			char* buffer = *(char**)(*(char**)((char*)listNode + 4) + 4);
-			return *(Node**)(buffer + elemSize * index * 4);
+			if (!listNode || (uintptr_t)listNode < 0x1000000 || elemSize == 0 || index < 0)
+				return nullptr;
+			auto* list = (std::vector<char>*)(uintptr_t)listNode;
+			const size_t stride = (size_t)elemSize * 4;
+			if (((size_t)index + 1) * stride > list->size())
+				return nullptr;
+			return *(Node**)(list->data() + (size_t)index * stride);
 		};
 
 		//  Purpose: journal (0xDD) and resend method 0x42B with buf7 =

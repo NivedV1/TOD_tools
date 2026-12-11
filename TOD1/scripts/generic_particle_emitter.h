@@ -78,8 +78,10 @@ public:
 
 		auto listBufferOf = [](uint32_t listWord) -> char*
 		{
-			char* listNode = (char*)(uintptr_t)listWord;
-			return *(char**)(*(char**)(listNode + 4) + 4);
+			if (!listWord || listWord < 0x1000000)
+				return nullptr;
+			auto* list = (std::vector<char>*)(uintptr_t)listWord;
+			return list->data();
 		};
 
 		CacheScriptNode->_86B4B0(0xDC);
@@ -146,8 +148,14 @@ public:
 			Node* target2ac = (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x2AC / sizeof(uint32_t)];
 			char* listNode = (char*)(uintptr_t)CacheScriptNode->m_Parameters[0x3D8 / sizeof(uint32_t)];
 			CacheScriptNode->_86B4B0(0xD6);
-			char* buffer = *(char**)(*(char**)(listNode + 4) + 4);
-			const int word = *(int*)(buffer + elemSize * multiplier);
+			int word = 0;
+			if (listNode && (uintptr_t)listNode >= 0x1000000 && multiplier >= 0)
+			{
+				auto* list = (std::vector<char>*)(uintptr_t)listNode;
+				const size_t off = (size_t)elemSize * (size_t)multiplier;
+				if (off + 4 <= list->size())
+					word = *(const int*)(list->data() + off);
+			}
 			int buf5[2] = {word, (int)(uintptr_t)node};
 			SendScript(target2ac, -3, buf5);
 		}

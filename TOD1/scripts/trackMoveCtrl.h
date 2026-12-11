@@ -702,12 +702,13 @@ public:
 		if (listNode && GlobalScriptsArray[65])
 		{
 			const int elemSize = *(const int*)((const char*)GlobalScriptsArray[65] + 0x24);
-			char* buffer = nullptr;
-			char* listHead = *(char**)((char*)listNode + 4);
-			if (listHead)
-				buffer = *(char**)(listHead + 4);
-			if (buffer && elemSize != 0)
-				element = *(int*)(buffer + elemSize * (int)index * 4);
+			if (elemSize != 0 && index >= 0 && (uintptr_t)listNode >= 0x1000000)
+			{
+				auto* list = (std::vector<char>*)(uintptr_t)listNode;
+				const size_t stride = (size_t)elemSize * 4;
+				if (((size_t)index + 1) * stride <= list->size())
+					element = *(int*)(list->data() + (size_t)index * stride);
+			}
 		}
 		int dispatchBuf[2] = {element, -1};
 		target->_86A250(0x48, dispatchBuf);

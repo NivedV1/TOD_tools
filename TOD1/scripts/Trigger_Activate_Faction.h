@@ -512,14 +512,15 @@ public:
 			const int elemSize = type58 ? *(const int*)((const char*)type58 + 0x24) : 0;
 			if (!storage || elemSize == 0)
 				return 0;
-			const char* mid = *(const char* const*)((const char*)(uintptr_t)storage + 4);
-			if (!mid)
+			if (storage < 0x1000000)
 				return 0;
-			const char* buffer = *(const char* const*)(mid + 4);
-			if (!buffer)
-				return 0;
+			//  Port ListType storage is a std::vector<char>*; keep the
+			//  native elemSize*paramWord index formula against data().
+			auto* list = (std::vector<char>*)(uintptr_t)storage;
 			const int index = elemSize * (int)params[indexParamOff / sizeof(uint32_t)];
-			return *(const uint32_t*)(buffer + (size_t)index * 4);
+			if (index < 0 || ((size_t)index + 1) * 4 > list->size())
+				return 0;
+			return *(const uint32_t*)(list->data() + (size_t)index * 4);
 		};
 		auto mode5C = [&]()
 		{

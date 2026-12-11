@@ -320,13 +320,15 @@ public:
 
 		Node* listNode = (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x3E4 / sizeof(uint32_t)];
 		CacheScriptNode->_86B4B0(0xD9);
-		const int count = *(int*)((char*)listNode + 8) / elemSize;
+		if ((uintptr_t)listNode < 0x1000000 || elemSize == 0 || index < 0)
+			return;
+		auto* list = (std::vector<char>*)(uintptr_t)listNode;
+		const int count = (int)(list->size() / ((size_t)elemSize * 4));
 		if (index >= count)
 			return;
 
 		CacheScriptNode->_86B4B0(0xD9);
-		char* buffer = *(char**)(*(char**)((char*)listNode + 4) + 4);
-		Node* element = *(Node**)(buffer + elemSize * index * 4);
+		Node* element = *(Node**)(list->data() + (size_t)elemSize * (size_t)index * 4);
 		if (!element)
 			return;
 

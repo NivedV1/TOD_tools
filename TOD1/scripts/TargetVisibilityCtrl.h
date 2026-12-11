@@ -80,9 +80,13 @@ public:
 	static int RawListCount(uint32_t storageWord, DataType* type)
 	{
 		const int elemSize = ListElemSizeDwords(type);
-		if (!storageWord || elemSize == 0)
+		if (!storageWord || storageWord < 0x1000000 || elemSize == 0)
 			return 0;
-		return *(const int*)((const char*)(uintptr_t)storageWord + 8) / elemSize;
+		//  Port ListType storage is a std::vector<char>* (ReturnNew);
+		//  the native [storage+8] word count does not exist here, so
+		//  count = size / (elemSize*4) with a heap-plausibility guard.
+		const auto* list = (const std::vector<char>*)(uintptr_t)storageWord;
+		return (int)(list->size() / ((size_t)elemSize * 4));
 	}
 
 	//  Purpose: raw element word at an index in a
@@ -93,16 +97,15 @@ public:
 	static uint32_t RawListElemWord(uint32_t storageWord, int index, DataType* type)
 	{
 		const int elemSize = ListElemSizeDwords(type);
-		if (!storageWord || elemSize == 0 || index < 0)
+		if (!storageWord || storageWord < 0x1000000 || elemSize == 0 || index < 0)
 			return 0;
-		const char* const storage = (const char*)(uintptr_t)storageWord;
-		char* const mid = *(char**)(storage + 4);
-		if (!mid)
+		//  Port ListType storage is a std::vector<char>* (see
+		//  RawListCount); bounds-checked element word.
+		auto* list = (std::vector<char>*)(uintptr_t)storageWord;
+		const size_t stride = (size_t)elemSize * 4;
+		if (((size_t)index + 1) * stride > list->size())
 			return 0;
-		char* const buffer = *(char**)(mid + 4);
-		if (!buffer)
-			return 0;
-		return *(const uint32_t*)(buffer + (size_t)elemSize * (size_t)index * 4);
+		return *(const uint32_t*)(list->data() + (size_t)index * stride);
 	}
 
 	//  Purpose: list(index) lookup of a value word in a
@@ -143,9 +146,8 @@ public:
 	{
 		if (type)
 		{
-			int v = (int)value;
 			int lw = (int)listWord;
-			int* pp[2] = {&v, &lw};
+			int* pp[2] = {(int*)(intptr_t)value, &lw};
 			type->PerformOperation(9, pp);
 			listWord = (uint32_t)lw;
 		}

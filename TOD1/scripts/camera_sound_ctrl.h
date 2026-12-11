@@ -151,19 +151,20 @@ public:
 	//  +0x78 number list, Cache params+0x400 entity list).
 	static char* RawListBuffer(const void* storage)
 	{
-		if (!storage)
+		//  Port ListType storage is a std::vector<char>* (ReturnNew):
+		//  the element buffer is vector data, not [[storage+4]+4].
+		if (!storage || (uintptr_t)storage < 0x1000000)
 			return nullptr;
-		char* mid = *(char**)((const char*)storage + 4);
-		if (!mid)
-			return nullptr;
-		return *(char**)(mid + 4);
+		auto* list = (std::vector<char>*)storage;
+		return list->data();
 	}
 
 	static int RawListCount(const void* storage, int elemSizeDwords)
 	{
-		if (!storage || elemSizeDwords == 0)
+		if (!storage || (uintptr_t)storage < 0x1000000 || elemSizeDwords == 0)
 			return 0;
-		return *(const int*)((const char*)storage + 8) / elemSizeDwords;
+		const auto* list = (const std::vector<char>*)storage;
+		return (int)(list->size() / ((size_t)elemSizeDwords * 4));
 	}
 
 	static int ListElemSizeDwords(int globalIndex)
@@ -174,10 +175,13 @@ public:
 
 	static uint32_t RawListElemWord(const void* storage, int index, int elemSizeDwords)
 	{
-		char* buffer = RawListBuffer(storage);
-		if (!buffer)
+		if (!storage || (uintptr_t)storage < 0x1000000 || elemSizeDwords == 0 || index < 0)
 			return 0;
-		return *(const uint32_t*)(buffer + (size_t)elemSizeDwords * (size_t)index * 4);
+		auto* list = (std::vector<char>*)storage;
+		const size_t stride = (size_t)elemSizeDwords * 4;
+		if (((size_t)index + 1) * stride > list->size())
+			return 0;
+		return *(const uint32_t*)(list->data() + (size_t)index * stride);
 	}
 
 	static float RawListElemFloat(const void* storage, int index, int elemSizeDwords)

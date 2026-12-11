@@ -6,9 +6,14 @@ public:
 	//  (native dereferences unchecked).
 	static Node* ParamNode(Node* node, int byteOffset)
 	{
-		return (node && node->m_Parameters)
-			? (Node*)(uintptr_t)node->m_Parameters[byteOffset / sizeof(uint32_t)]
-			: nullptr;
+		if (!node || !node->m_Parameters)
+			return nullptr;
+		Node* word = (Node*)(uintptr_t)node->m_Parameters[byteOffset / sizeof(uint32_t)];
+		//  Port-side registered-node filter: unresolved slots hold
+		//  serialized ids/small ints (native holds resolved pointers);
+		//  dereferencing them (e.g. State_7C55A0 raw +0xC8 store)
+		//  segfaults. Node::IsLiveRegisteredNode compares pointers only.
+		return Node::IsLiveRegisteredNode(word) ? word : nullptr;
 	}
 
 	static uint32_t ParamWord(Node* node, int byteOffset)
@@ -21,7 +26,7 @@ public:
 	//  null guards are port-side (bird_root SendScript precedent).
 	static void SendScript(Node* node, int scriptId, void* args)
 	{
-		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+		if (Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
 	}
 
@@ -31,7 +36,7 @@ public:
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
-		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+		if (Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
 	}
 
@@ -54,16 +59,23 @@ public:
 
 	static char* ListStorageBuffer(uint32_t storageWord)
 	{
-		if (!storageWord)
+		//  Port ListType storage is a std::vector<char>* (ReturnNew);
+		//  the native [[storage+4]+4] buffer does not exist here.
+		if (!storageWord || storageWord < 0x1000000)
 			return nullptr;
-		const char* const storage = (const char*)(uintptr_t)storageWord;
-		char* mid = *(char**)(storage + 4);
-		return mid ? *(char**)(mid + 4) : nullptr;
+		auto* list = (std::vector<char>*)(uintptr_t)storageWord;
+		return list->data();
 	}
 
 	static uint32_t ListStorageElemWord(uint32_t storageWord, int index, int elemSizeDwords)
 	{
-		return ListBufferWord(ListStorageBuffer(storageWord), index, elemSizeDwords);
+		if (!storageWord || storageWord < 0x1000000 || elemSizeDwords == 0 || index < 0)
+			return 0;
+		auto* list = (std::vector<char>*)(uintptr_t)storageWord;
+		const size_t stride = (size_t)elemSizeDwords * 4;
+		if (((size_t)index + 1) * stride > list->size())
+			return 0;
+		return *(const uint32_t*)(list->data() + (size_t)index * stride);
 	}
 
 	//  Purpose: element word of a CacheScriptNode list-typed
@@ -674,8 +686,7 @@ public:
 		uint32_t element2 = ListStorageElemWord(ParamWord(CacheScriptNode, 0x414),
 		                                        (int)pollOut, elemSize203);
 
-		char* buffer = ListStorageBuffer(element2);
-		const uint32_t element3 = ListBufferWord(buffer, 8, Global65ElemSize());
+		const uint32_t element3 = ListStorageElemWord(element2, 8, Global65ElemSize());
 
 		int buf[2] = {(int)element3, -1};
 		target88->TriggerGlobalScript(0xE6, buf);

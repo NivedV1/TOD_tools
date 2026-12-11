@@ -121,8 +121,11 @@ public:
 		};
 		auto listBufferOf = [](uint32_t listWord) -> char*
 		{
-			char* listNode = (char*)(uintptr_t)listWord;
-			return *(char**)(*(char**)(listNode + 4) + 4);
+			//  Port ListType storage is a std::vector<char>*.
+			if (!listWord || listWord < 0x1000000)
+				return nullptr;
+			auto* list = (std::vector<char>*)(uintptr_t)listWord;
+			return list->data();
 		};
 
 		int result = 0;
@@ -198,8 +201,11 @@ public:
 	LOOP_HEAD:
 		node->_86B4B0(0);
 		{
-			char* listNode65 = (char*)(uintptr_t)parameters[0x04 / sizeof(uint32_t)];
-			const int count = *(int*)(listNode65 + 8) / elemSizeOf(65);
+			uint32_t listNode65 = parameters[0x04 / sizeof(uint32_t)];
+			const int count = (listNode65 >= 0x1000000 && elemSizeOf(65) != 0)
+				? (int)(((const std::vector<char>*)(uintptr_t)listNode65)->size()
+				        / ((size_t)elemSizeOf(65) * 4))
+				: 0;
 			if (thread->CurrentLocalSlot(0) > count - 1)
 				goto END;
 		}
