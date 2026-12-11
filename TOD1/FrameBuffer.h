@@ -174,6 +174,9 @@ public:
     void                SubmitUpdateSpritePositionCommand(int a1, const int, const Vector2f& p1, const Vector2f& p2, const Vector2f& p3, const Vector2f& p4); //  @432560
     void                SubmitRenderTexturedQuad2D_2Command(const Texture* tex, const Vector2f& topleft, const Vector2f& bottomleft, const Vector2f& topright, const Vector2f& bottomright, const ColorRGB& clr);  //  @4321E0
     void                SubmitRenderTexturedQuad2D_1Command(const Texture* tex, const Vector2f& top, const Vector2f& bottom, const ColorRGB& clr);  //  @432130
+    void                SubmitRenderTexturedQuad2D_4Command(const Texture* tex, const Vector2f& topleft, const Vector2f& bottomleft, const Vector2f& topright, const Vector2f& bottomright, const Vector2f& a6, const Vector2f& a7, const Vector2f& a8, const Vector2f& a9, const ColorRGB& clr1, const ColorRGB& clr2, const ColorRGB& clr3, const ColorRGB& clr4);  //  @4323A0 (SecuROM thunk entry; layout from the CMD_RENDERTEXTUREDQUAD2D_4 execution case)
+    void                SubmitRenderTexturedQuad_2Command(const Texture* tex, const Vector3f& v1, const Vector3f& v2, const Vector3f& v3, const Vector3f& v4, const Vector2f& a5, const Vector2f& a6, const Vector2f& a7, const Vector2f& a8, const ColorRGB& clr);  //  3D single-colour (Sprite 3D helper thunk target; layout from CMD_RENDERTEXTUREDQUAD_2)
+    void                SubmitRenderTexturedQuad_3Command(const Texture* tex, const Vector3f& v1, const Vector3f& v2, const Vector3f& v3, const Vector3f& v4, const Vector2f& a5, const Vector2f& a6, const Vector2f& a7, const Vector2f& a8, const ColorRGB& clr1, const ColorRGB& clr2, const ColorRGB& clr3, const ColorRGB& clr4);  //  3D four-colour (Sprite 3D helper thunk target; layout from CMD_RENDERTEXTUREDQUAD_3)
     unsigned int        SubmitSetModelMatrixCommand(const DirectX::XMMATRIX& mat);  //  @431540
 
     void                SubmitIndexedParam(const void* param, const int index); //  @4337E0

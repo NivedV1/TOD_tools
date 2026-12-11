@@ -198,6 +198,12 @@ public:
     void                SetMouseInputEnabled(const bool enabled);   //  @8F27C0
     void                SetTextureFromSprite(int* args);    //  @8F8730
 
+    virtual void        Render() override; //  @8F6CC0 (vtable slot 8)
+    void                Render2D();        //  @8F4C40 helper
+    void                Render3D();        //  @8F57F0 helper
+    uint32_t            FlagsWord() const { return *(const uint32_t*)&m_SpriteFlags; }
+    uint32_t&           FlagsWordMut() { return *(uint32_t*)&m_SpriteFlags; }
+
     static void         Register(); //  @8F7A60
     static Sprite*      Create(AllocatorIndex);  //  @8F86C0
     static void         TriggerMouseCallbacks(); // @8F4A00
