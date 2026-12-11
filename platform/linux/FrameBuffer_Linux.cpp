@@ -104,6 +104,15 @@ void FrameBuffer::SubmitEnableLightingCommand(const bool lighting)
     m_CommandsBits.EnableLighting = _A08704[12] == 1;
 }
 
+//  Purpose: record the axis-align state command (native
+//  @433CB0; Linux counterpart of the Dx9 implementation in
+//  TOD1/FrameBuffer.cpp, previously missing here).
+void FrameBuffer::SubmitSetAxisAlignCommand(const int alignment)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_SETAXISALIGN);
+    m_RenderBuffer[0].push_back(alignment);
+}
+
 void FrameBuffer::SubmitEnableAlphaChannelCommand(const bool alphachannel)
 {
     m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_ENABLEALPHACHANNEL);
@@ -235,6 +244,165 @@ void FrameBuffer::SubmitRenderTexturedQuad2D_3Command(const Texture* tex, const 
     m_RenderBuffer[0].push_back(clr.g);
     m_RenderBuffer[0].push_back(clr.b);
     m_RenderBuffer[0].push_back(clr.a);
+}
+
+//  Purpose: record a 2D textured quad with per-corner colours
+//  (native @4323A0, SecuROM-thunk entry; push order matches the
+//  CMD_RENDERTEXTUREDQUAD2D_4 execution case: tex, 4 corners,
+//  4 UVs, 4 colours). Sprite's 2D render helper submits through
+//  this when its corner colours differ.
+void FrameBuffer::SubmitRenderTexturedQuad2D_4Command(const Texture* tex, const Vector2f& topleft, const Vector2f& bottomleft, const Vector2f& topright, const Vector2f& bottomright, const Vector2f& a6, const Vector2f& a7, const Vector2f& a8, const Vector2f& a9, const ColorRGB& clr1, const ColorRGB& clr2, const ColorRGB& clr3, const ColorRGB& clr4)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_RENDERTEXTUREDQUAD2D_4);
+
+    m_RenderBuffer[0].push_back(tex);
+
+    m_RenderBuffer[0].push_back(topleft.x);
+    m_RenderBuffer[0].push_back(topleft.y);
+
+    m_RenderBuffer[0].push_back(bottomleft.x);
+    m_RenderBuffer[0].push_back(bottomleft.y);
+
+    m_RenderBuffer[0].push_back(topright.x);
+    m_RenderBuffer[0].push_back(topright.y);
+
+    m_RenderBuffer[0].push_back(bottomright.x);
+    m_RenderBuffer[0].push_back(bottomright.y);
+
+    m_RenderBuffer[0].push_back(a6.x);
+    m_RenderBuffer[0].push_back(a6.y);
+
+    m_RenderBuffer[0].push_back(a7.x);
+    m_RenderBuffer[0].push_back(a7.y);
+
+    m_RenderBuffer[0].push_back(a8.x);
+    m_RenderBuffer[0].push_back(a8.y);
+
+    m_RenderBuffer[0].push_back(a9.x);
+    m_RenderBuffer[0].push_back(a9.y);
+
+    m_RenderBuffer[0].push_back(clr1.r);
+    m_RenderBuffer[0].push_back(clr1.g);
+    m_RenderBuffer[0].push_back(clr1.b);
+    m_RenderBuffer[0].push_back(clr1.a);
+
+    m_RenderBuffer[0].push_back(clr2.r);
+    m_RenderBuffer[0].push_back(clr2.g);
+    m_RenderBuffer[0].push_back(clr2.b);
+    m_RenderBuffer[0].push_back(clr2.a);
+
+    m_RenderBuffer[0].push_back(clr3.r);
+    m_RenderBuffer[0].push_back(clr3.g);
+    m_RenderBuffer[0].push_back(clr3.b);
+    m_RenderBuffer[0].push_back(clr3.a);
+
+    m_RenderBuffer[0].push_back(clr4.r);
+    m_RenderBuffer[0].push_back(clr4.g);
+    m_RenderBuffer[0].push_back(clr4.b);
+    m_RenderBuffer[0].push_back(clr4.a);
+}
+
+//  Purpose: record a 3D textured quad with one colour (push
+//  order matches the CMD_RENDERTEXTUREDQUAD_2 execution case:
+//  tex, 4 corners, 4 UVs, colour). Sprite's 3D render helper
+//  submits through this when its corner colours are uniform.
+void FrameBuffer::SubmitRenderTexturedQuad_2Command(const Texture* tex, const Vector3f& v1, const Vector3f& v2, const Vector3f& v3, const Vector3f& v4, const Vector2f& a5, const Vector2f& a6, const Vector2f& a7, const Vector2f& a8, const ColorRGB& clr)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_RENDERTEXTUREDQUAD_2);
+
+    m_RenderBuffer[0].push_back(tex);
+
+    m_RenderBuffer[0].push_back(v1.x);
+    m_RenderBuffer[0].push_back(v1.y);
+    m_RenderBuffer[0].push_back(v1.z);
+
+    m_RenderBuffer[0].push_back(v2.x);
+    m_RenderBuffer[0].push_back(v2.y);
+    m_RenderBuffer[0].push_back(v2.z);
+
+    m_RenderBuffer[0].push_back(v3.x);
+    m_RenderBuffer[0].push_back(v3.y);
+    m_RenderBuffer[0].push_back(v3.z);
+
+    m_RenderBuffer[0].push_back(v4.x);
+    m_RenderBuffer[0].push_back(v4.y);
+    m_RenderBuffer[0].push_back(v4.z);
+
+    m_RenderBuffer[0].push_back(a5.x);
+    m_RenderBuffer[0].push_back(a5.y);
+
+    m_RenderBuffer[0].push_back(a6.x);
+    m_RenderBuffer[0].push_back(a6.y);
+
+    m_RenderBuffer[0].push_back(a7.x);
+    m_RenderBuffer[0].push_back(a7.y);
+
+    m_RenderBuffer[0].push_back(a8.x);
+    m_RenderBuffer[0].push_back(a8.y);
+
+    m_RenderBuffer[0].push_back(clr.r);
+    m_RenderBuffer[0].push_back(clr.g);
+    m_RenderBuffer[0].push_back(clr.b);
+    m_RenderBuffer[0].push_back(clr.a);
+}
+
+//  Purpose: record a 3D textured quad with per-corner colours
+//  (push order matches the CMD_RENDERTEXTUREDQUAD_3 execution
+//  case: tex, 4 corners, 4 UVs, 4 colours). Sprite's 3D render
+//  helper submits through this when its corner colours differ.
+void FrameBuffer::SubmitRenderTexturedQuad_3Command(const Texture* tex, const Vector3f& v1, const Vector3f& v2, const Vector3f& v3, const Vector3f& v4, const Vector2f& a5, const Vector2f& a6, const Vector2f& a7, const Vector2f& a8, const ColorRGB& clr1, const ColorRGB& clr2, const ColorRGB& clr3, const ColorRGB& clr4)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_RENDERTEXTUREDQUAD_3);
+
+    m_RenderBuffer[0].push_back(tex);
+
+    m_RenderBuffer[0].push_back(v1.x);
+    m_RenderBuffer[0].push_back(v1.y);
+    m_RenderBuffer[0].push_back(v1.z);
+
+    m_RenderBuffer[0].push_back(v2.x);
+    m_RenderBuffer[0].push_back(v2.y);
+    m_RenderBuffer[0].push_back(v2.z);
+
+    m_RenderBuffer[0].push_back(v3.x);
+    m_RenderBuffer[0].push_back(v3.y);
+    m_RenderBuffer[0].push_back(v3.z);
+
+    m_RenderBuffer[0].push_back(v4.x);
+    m_RenderBuffer[0].push_back(v4.y);
+    m_RenderBuffer[0].push_back(v4.z);
+
+    m_RenderBuffer[0].push_back(a5.x);
+    m_RenderBuffer[0].push_back(a5.y);
+
+    m_RenderBuffer[0].push_back(a6.x);
+    m_RenderBuffer[0].push_back(a6.y);
+
+    m_RenderBuffer[0].push_back(a7.x);
+    m_RenderBuffer[0].push_back(a7.y);
+
+    m_RenderBuffer[0].push_back(a8.x);
+    m_RenderBuffer[0].push_back(a8.y);
+
+    m_RenderBuffer[0].push_back(clr1.r);
+    m_RenderBuffer[0].push_back(clr1.g);
+    m_RenderBuffer[0].push_back(clr1.b);
+    m_RenderBuffer[0].push_back(clr1.a);
+
+    m_RenderBuffer[0].push_back(clr2.r);
+    m_RenderBuffer[0].push_back(clr2.g);
+    m_RenderBuffer[0].push_back(clr2.b);
+    m_RenderBuffer[0].push_back(clr2.a);
+
+    m_RenderBuffer[0].push_back(clr3.r);
+    m_RenderBuffer[0].push_back(clr3.g);
+    m_RenderBuffer[0].push_back(clr3.b);
+    m_RenderBuffer[0].push_back(clr3.a);
+
+    m_RenderBuffer[0].push_back(clr4.r);
+    m_RenderBuffer[0].push_back(clr4.g);
+    m_RenderBuffer[0].push_back(clr4.b);
+    m_RenderBuffer[0].push_back(clr4.a);
 }
 
 void FrameBuffer::SubmitSetFogPropertiesCommand(const int fogtype, const ColorRGB& fogcolor, const float fogstart, const float fogend, const float fogdensity)
