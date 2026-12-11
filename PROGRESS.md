@@ -46,10 +46,12 @@
 > runtime positioning is likewise scriptlet-driven); (c) an intermittent
 > SIGSEGV in Node::TriggerGlobalScript's ScriptsList fallback during the
 > overdose Scene::Start walk (map tree corrupted, small-address reads;
-> reproduced at parallel commit 7b2f3fd, absent at 3518d76 -- suspect a
-> recently ported script registration corrupting the heap; needs a
-> watchpoint hunt). A registered-node guard at TriggerGlobalScript entry
-> stops the garbage-target variant of the crash.
+> bisected 2026-12-11: stable at 3518d76, crashes at 7b2f3fd, and stable
+> again with only prop_root.h reverted -- suspect a heap write in the
+> parallel prop/particle ports, likely a skeleton handler writing params
+> or locals out of bounds; needs a watchpoint hunt on the target
+> EntityType's ScriptsList header). A registered-node guard at
+> TriggerGlobalScript entry stops the garbage-target variant.
 > Also done this session: the four method-0x208 mission-index states
 > (writers of params+0x5C) ported via MissionIndexState_208. Verified per
 > slice: build + step8_tests PASS, Xvfb runs load both scenes and run
