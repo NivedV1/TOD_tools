@@ -1,7 +1,8 @@
 # TODO progress — TOD_tools
 
 > **Update 2026-12-11 (title->main-menu handoff diagnosed; fade + walk fixed,
-> Sprite::Render is the remaining blocker)**: reproduced: Enter on the title
+> Sprite::Render ported; texture upload + fragment positions remain)**:
+> reproduced: Enter on the title
 > loads Overdose.scene, scene instantiates, screen stays black (user captures
 > showed a few HUD elements; local Xvfb captures are pure black). Five stacked
 > blockers, four fixed and pushed: (1) init_cache start-walk crashes on
@@ -24,16 +25,22 @@
 > (4) Scene::Render never called the per-node walk (native @8965A3 calls
 > Node::_88C310 per top-level child); added with depth/sibling caps and
 > FrameBuffer layer-list cycle guards (double-submit self-loop in layer 23
-> spun _41F950 forever). (5) REMAINING: Sprite has no Render override at
-> all in the port (also TextBox), so sprites submit nothing. Native
-> Sprite::Render is at 0x8EEF50 (REA/Ghidra pseudocode retrieved 2026-12-11;
-> entry inferred, ~27.8k chars): early-out frees both framebuffers when
-> texture/alpha invalid, mode (flags+0x94>>8)&0xF: 0 = 3D billboard with
-> distance fade + quaternion orientation + shadow pass (_436040(5)),
-> 1 = screen-relative via FUN_008EE770 corner computation + FUN_008EC520
-> quad submit, other = submit-only. Port it next (map native offsets to
-> repo Sprite members; FUN_004842c0 camera matrix, FUN_008ee770/FUN_008ec520
-> helpers to identify in repo terms), then the menu should draw.
+> spun _41F950 forever). (5) Sprite::Render ported (native entry is
+> vtable slot 8 @0x8F6CC0, REA pseudocode retrieved; the @0x8EEF50 billboard
+> function first decompiled is a different helper): gates/fb lifecycle/
+> layer table @A12E78 {23,24,25,26,28,29}, 2D helper @0x8F4C40 and 3D helper
+> @0x8F57F0, plus the missing FrameBuffer quad submits. Also fixed en
+> route: Node::SetPos inverted blend test (was a no-op at blend==1),
+> VirtualHud never initialized on Linux (ctor CalculateDimensions + Kapow
+> fallback + lazy init in Render2D), and a teardown crash cascade
+> (Destroy detach-first order, aux-quad live registry, _894810 bounds,
+> shared-quad double-free). Verified: HUD sprite quads draw in
+> Overdose.scene (untextured, at origin) and teardown is clean.
+> REMAINING for a faithful menu: (a) Linux asset texture upload --
+> TextureAsset::ApplyAssetData never creates m_Texture_1 on Linux (sprites
+> fall through with null texture = solid colours); (b) fragment position
+> application -- .main position property is not applied to NodeMatrix, and
+> VM-scriptlet positioning sends are not run by the port.
 > Also done this session: the four method-0x208 mission-index states
 > (writers of params+0x5C) ported via MissionIndexState_208. Verified per
 > slice: build + step8_tests PASS, Xvfb runs load both scenes and run
