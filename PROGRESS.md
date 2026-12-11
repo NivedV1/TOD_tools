@@ -36,22 +36,35 @@
 > (Destroy detach-first order, aux-quad live registry, _894810 bounds,
 > shared-quad double-free). Verified: HUD sprite quads draw in
 > Overdose.scene (untextured, at origin) and teardown is clean.
-> REMAINING for a faithful menu: (a) Linux asset texture upload --
-> TextureAsset::ApplyAssetData never creates m_Texture_1 on Linux (sprites
-> fall through with null texture = solid colours); (b) menu activation --
-> fragment nested-record setters now apply (BlockId restriction removed,
-> intro positions correct), but the 414 menu TextBox nodes never reach
-> Render2D submit (opacity/activation sends are VM-scriptlet driven) and
-> HUD sprites under Pause_Statistics_HUD still sit at the origin (their
-> runtime positioning is likewise scriptlet-driven); (c) an intermittent
-> SIGSEGV in Node::TriggerGlobalScript's ScriptsList fallback during the
-> overdose Scene::Start walk (map tree corrupted, small-address reads;
-> bisected 2026-12-11: stable at 3518d76, crashes at 7b2f3fd, and stable
-> again with only prop_root.h reverted -- suspect a heap write in the
-> parallel prop/particle ports, likely a skeleton handler writing params
-> or locals out of bounds; needs a watchpoint hunt on the target
-> EntityType's ScriptsList header). A registered-node guard at
-> TriggerGlobalScript entry stops the garbage-target variant.
+> REMAINING for a faithful menu (updated 2026-12-11 later):
+> (a) DONE -- Linux asset texture upload: TextureAsset::ApplyAssetData
+> (THREE) decodes the GfxTexture record + data blob (BC1/2/3 and
+> uncompressed formats) into Texture::m_TextureSurfaceBits, lazy
+> Texture_OGL upload at draw (TextureObjectFor); CMD_RENDERTEXTUREDQUAD2D_4
+> handler added. (b) PARTLY DONE -- TextBox::Render ported (@0x8FE280;
+> was inherited Sprite::Render whose NOTEX gate rejected every text box),
+> plus FontAsset and TextAsset Linux loaders (record materialisation:
+> glyphs, font atlas, string lists, character dictionary tree). Menu
+> TextSlot decodes correctly (357 strings, idx81='NEW GAME'=current
+> index). STILL BLOCKED: slot assignment -- native VM scriptlets call
+> TextBox::SetTextSlot/SetTextSlotParamFromTextSlot/SetTextSlotIndex at
+> menu activation; the port does not execute VM bytecode, so
+> m_TextSlot/index stay unset and no glyphs draw (exact per-item
+> (slot,index) needs a runtime capture with the Win10 harness in
+> /home/nived/debug_findings/scripts/dbg_tod3.py, breakpoints on the
+> SetTextSlot family at @60FA50 etc., or VM bytecode analysis). HUD
+> sprites under Pause_Statistics_HUD still sit at the origin (same
+> scriptlet gap). (c) DONE -- the intermittent Start-walk SIGSEGV is
+> fixed: root causes were (i) PerformOperation op9 callsites passing
+> &value instead of the value itself (pushed stack addresses; for nested
+> lists cloned through a stack variable reinterpreted as a vector),
+> (ii) raw native-layout list reads ([[word+4]+4]/[word+8]) reinterpreted
+> for the port std::vector<char> storage across ~20 script files, and
+> (iii) unguarded ParamNode/ParamWord derefs of VM-populated slots
+> holding fragment words (0x65 etc.) -- now registered-node/plausibility
+> guarded via Node::IsLiveRegisteredNode. prop_root::Local_7A12B0 was
+> additionally rewritten to native op10 semantics. Verified: repeated
+> 240s runs clean (instantiate x4, ALIVE).
 > Also done this session: the four method-0x208 mission-index states
 > (writers of params+0x5C) ported via MissionIndexState_208. Verified per
 > slice: build + step8_tests PASS, Xvfb runs load both scenes and run
