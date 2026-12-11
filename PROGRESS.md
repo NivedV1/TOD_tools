@@ -38,9 +38,18 @@
 > Overdose.scene (untextured, at origin) and teardown is clean.
 > REMAINING for a faithful menu: (a) Linux asset texture upload --
 > TextureAsset::ApplyAssetData never creates m_Texture_1 on Linux (sprites
-> fall through with null texture = solid colours); (b) fragment position
-> application -- .main position property is not applied to NodeMatrix, and
-> VM-scriptlet positioning sends are not run by the port.
+> fall through with null texture = solid colours); (b) menu activation --
+> fragment nested-record setters now apply (BlockId restriction removed,
+> intro positions correct), but the 414 menu TextBox nodes never reach
+> Render2D submit (opacity/activation sends are VM-scriptlet driven) and
+> HUD sprites under Pause_Statistics_HUD still sit at the origin (their
+> runtime positioning is likewise scriptlet-driven); (c) an intermittent
+> SIGSEGV in Node::TriggerGlobalScript's ScriptsList fallback during the
+> overdose Scene::Start walk (map tree corrupted, small-address reads;
+> reproduced at parallel commit 7b2f3fd, absent at 3518d76 -- suspect a
+> recently ported script registration corrupting the heap; needs a
+> watchpoint hunt). A registered-node guard at TriggerGlobalScript entry
+> stops the garbage-target variant of the crash.
 > Also done this session: the four method-0x208 mission-index states
 > (writers of params+0x5C) ported via MissionIndexState_208. Verified per
 > slice: build + step8_tests PASS, Xvfb runs load both scenes and run
