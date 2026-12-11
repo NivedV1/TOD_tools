@@ -19,13 +19,19 @@ FrameBuffer::FrameBuffer(unsigned int a1, unsigned char a2, unsigned int a3)
     m_RenderBuffer[1] = { 0,    m_Flags.m_FlagBits._6 ? RENDERLIST : DEFAULT };
     m_RenderBuffer[2] = { 0,    m_Flags.m_FlagBits._6 ? RENDERLIST : DEFAULT };
 
-    m_Flags.m_FlagBits._0 = 0;
-    m_Flags.m_FlagBits._3 = 0;
-    m_Flags.m_Flags = m_Flags.m_Flags | a2 & 8 | ((a2 & 1) == 0);
-
-    //  TODO: make this right.
-    m_Flags.m_Flags = m_Flags.m_Flags ^ ((unsigned char)m_Flags.m_Flags ^ (unsigned char)(4 * (((a2 & 4) != 0) || ((m_Flags.m_Flags & 8) != 0)))) & 4;
-    m_Flags.m_Flags = m_Flags.m_Flags & 0xFFFFFFCD | (2 * (((a2 & 2) != 0) || ((m_Flags.m_Flags & 4) == 0)));
+    //  Flag derivation from the a2 mode byte (native @436B00: the word
+    //  at +0x10 is masked through [0x12AF000] via the 0x6315DD hop, then
+    //  ORed with 0x4B00; the mask value itself is runtime-resolved, so
+    //  the port keeps the pre-mask derivation made explicit):
+    //    _3 = a2 bit3, _0 = NOT a2 bit0,
+    //    _2 = a2 bit2 OR _3, _1 = a2 bit1 OR NOT _2.
+    //  (Algebraically identical to the previous opaque expressions.)
+    m_Flags.m_FlagBits._3 = (a2 & 8) != 0;
+    m_Flags.m_FlagBits._0 = (a2 & 1) == 0;
+    m_Flags.m_FlagBits._2 = ((a2 & 4) != 0) || m_Flags.m_FlagBits._3;
+    m_Flags.m_FlagBits._1 = ((a2 & 2) != 0) || !m_Flags.m_FlagBits._2;
+    m_Flags.m_FlagBits._4 = 0;
+    m_Flags.m_FlagBits._5 = 0;
 
     memset(&m_CommandsBits, NULL, sizeof(m_CommandsBits));
     field_54 = 0;
