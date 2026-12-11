@@ -87,17 +87,26 @@ int QuaternionType::MakeFromString(const char* const input, char* const outdata)
     return digitsread + digitsread_2 + digitsread_3 + digitsread_4;
 }
 
+//  Purpose: marshals an Orientation-returning property getter into the
+//  script result buffer (native @8659E0). Like VectorType::CallGetter
+//  (@864850), the getter returns by value through a hidden scratch
+//  (lea edx,[esp+0xc]; push edx; call edi @865A12) and exactly four
+//  dwords are copied out (@865A19-865A30). The receiver arithmetic is
+//  byte-wise on (const char*callerNode) — the previous port scaled it
+//  by sizeof(Node) and copied sizeof(result)*Size bytes through a
+//  pointer-typed local.
 void QuaternionType::CallGetterFunction(const Node* callerNode, EntityGetterFunction getterPtr, int a3, int virtualMethodIndex, int a5, uint8_t* const outResult) const
 {
-    float* result = nullptr;
+    typedef Orientation (Entity::*QuaternionGetter)(void);
+    const QuaternionGetter g = *(const QuaternionGetter*)&getterPtr;
 
-    //  TODO: this is ridiculous!
+    Orientation result;
     if (a5)
-        result = (float*)((Node*)(callerNode + a3 + virtualMethodIndex + *(int*)(*(int*)callerNode + virtualMethodIndex) + a5)->*(getterPtr))();
+        result = ((Entity*)((const char*)callerNode + a3 + virtualMethodIndex + *(int*)(*(int*)callerNode + virtualMethodIndex) + a5)->*g)();
     else
-        result = (float*)((Node*)(callerNode + a3)->*(getterPtr))();
+        result = ((Entity*)((const char*)callerNode + a3)->*g)();
 
-    memcpy(outResult, result, sizeof(result) * Size);
+    memcpy(outResult, &result, sizeof(Orientation));
 }
 
 void QuaternionType::CallSetterFunction(const void* data, Node* callerNode, EntitySetterFunction setterPtr, int a4, int virtualMethodIndex, int a6) const
