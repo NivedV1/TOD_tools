@@ -2419,8 +2419,22 @@ void GlobalProperty::ClearGlobalProperties()
     GlobalPropertyListChecksumObtained = false;
 }
 
+//  Purpose: returns the GlobalProperty at `id` (native @872FC0, unchecked
+//  by design: in the shipped binary ReadDatabaseFile has always populated
+//  the full id space before any script registration). The INCLUDE_FIXES
+//  bound returns nullptr instead of indexing out of range when the
+//  database failed to load (e.g. archive open failure), which libstdc++
+//  debug assertions turn into an abort. Callers must null-check.
 GlobalProperty* GlobalProperty::GetById(unsigned int id)
 {
+#ifdef INCLUDE_FIXES
+    if (id >= GlobalPropertiesList.size())
+    {
+        LogDump::LogA("GlobalProperty::GetById: id=%u out of range (total=%zu)!\n",
+                      id, GlobalPropertiesList.size());
+        return nullptr;
+    }
+#endif
     return &GlobalPropertiesList[id];
 }
 
@@ -2578,7 +2592,7 @@ Scriptbaked::Scriptbaked(const char* const scriptName, const char* const parentN
 void Scriptbaked::AddMember(const int fieldId, char* defaultValue, const int a3)
 {
 #ifdef INCLUDE_FIXES
-    if (fieldId == -1)
+    if (fieldId == -1 || fieldId < 0 || (unsigned int)fieldId >= GlobalPropertiesList.size())
     {
         LogDump::LogA("Scriptbaked::AddMember(%d, \"%s\", %d) FAILED!\n", fieldId, defaultValue, a3);
         return;
@@ -3122,7 +3136,10 @@ void Scriptbaked::AddPropertyByReference(Node* callerNode, const int propertyInd
     else
     {
         String buf;
-        GlobalProperty::GetById(propertyInd)->GetNameAndType(buf);
+        //  GetById can return nullptr under INCLUDE_FIXES when id is out
+        //  of range (database not loaded); only name the property when valid.
+        if (GlobalProperty* prop = GlobalProperty::GetById(propertyInd))
+            prop->GetNameAndType(buf);
 #if defined(INCLUDE_FIXES) && defined(VERBOSE_LOGGING)
         //  NOTE: editor/debug leftover?
         debug("AddPropertyByReference: script does not have this propety! id=%d, type=%s", propertyInd, buf.m_Str);

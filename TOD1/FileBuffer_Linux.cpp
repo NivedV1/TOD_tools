@@ -26,6 +26,26 @@ namespace
         return reinterpret_cast<HANDLE>(static_cast<uintptr_t>(fd) + 1);
     }
 
+    //  Purpose: returns the file size for fd, or -1 on failure. Tries
+    //  fstat first; on filesystems where the 32-bit stat struct cannot
+    //  represent the metadata (WSL drvfs/9P reports 64-bit inode hashes,
+    //  so fstat fails with EOVERFLOW even for small files), falls back
+    //  to lseek(SEEK_END) and restores the original position. Called by
+    //  WriteFromBufferAndSetToEnd (archive sizing) and SetReadRange
+    //  (bounded entry reads) whenever a descriptor is at hand.
+    off_t FileSizeOf(int fd)
+    {
+        struct stat info;
+        if (::fstat(fd, &info) == 0)
+            return info.st_size;
+        const off_t position = ::lseek(fd, 0, SEEK_CUR);
+        if (position < 0)
+            return -1;
+        const off_t end = ::lseek(fd, 0, SEEK_END);
+        ::lseek(fd, position, SEEK_SET);
+        return end;
+    }
+
     ssize_t ReadAt(int fd, void* buffer, size_t size, off_t position)
     {
         ssize_t result;
@@ -152,9 +172,10 @@ void FileBufferImpl::_436E70()
 
 bool FileBufferImpl::SetReadRange(int offset, int size)
 {
-    struct stat info;
-    if (!m_File || !m_Read || offset < 0 || size < 0 || size > INT_MAX - offset ||
-        ::fstat(FdOf(m_File), &info) < 0 || offset + size > info.st_size)
+    if (!m_File || !m_Read || offset < 0 || size < 0 || size > INT_MAX - offset)
+        return false;
+    const off_t fileSize = FileSizeOf(FdOf(m_File));
+    if (fileSize < 0 || offset + size > fileSize)
         return false;
 
     m_ReadOffset = offset;
@@ -307,10 +328,12 @@ char FileBufferImpl::WriteFromBufferAndSetToEnd()
     if (m_ReadSize >= 0)
         return Seek(m_ReadSize) >= 0;
 
-    struct stat info;
-    if (!m_File || ::fstat(FdOf(m_File), &info) < 0 || info.st_size > INT_MAX)
+    if (!m_File)
         return false;
-    return Seek(static_cast<int>(info.st_size)) >= 0;
+    const off_t fileSize = FileSizeOf(FdOf(m_File));
+    if (fileSize < 0 || fileSize > INT_MAX)
+        return false;
+    return Seek(static_cast<int>(fileSize)) >= 0;
 }
 
 char FileBufferImpl::ReadBlockDecreasePosition()
