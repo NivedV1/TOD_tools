@@ -6,15 +6,15 @@ String::String(const char* const str)
     {
         m_Length = 0;
         m_Flags = STRING_BITMASK_SHORT;
-        m_Str = &m_ShortStr;
-        m_ShortStr = NULL;
+        m_Str = m_ShortStr;
+        m_ShortStr[0] = 0;
         return;
     }
 
     m_Length = strlen(str);
     m_Flags = (STRING_BITMASK_DEFAULT ^ (m_Length + (m_Length >> 2))) & STRING_BITMASK_ONLY_SIZE ^ STRING_BITMASK_DEFAULT;
-    m_Str = &m_ShortStr;
-    m_ShortStr = NULL;
+    m_Str = m_ShortStr;
+    m_ShortStr[0] = 0;
 
     if (m_Length == NULL)
         return;
@@ -25,15 +25,15 @@ String::String(const char* const str)
         strcpy_s(m_Str, m_Length + 1, str);
     }
     else
-        strcpy_s(&m_ShortStr, m_Length + 1, str);
+        strcpy_s(m_ShortStr, m_Length + 1, str);
 }
 
 String::String(const String& rhs)
 {
     m_Length = rhs.m_Length;
     m_Flags = rhs.m_Flags;
-    m_Str = &m_ShortStr;
-    m_ShortStr = NULL;
+    m_Str = m_ShortStr;
+    m_ShortStr[0] = 0;
 
     if (m_Length == NULL)
         return;
@@ -44,15 +44,15 @@ String::String(const String& rhs)
         strcpy_s(m_Str, m_Length + 1, rhs.m_Str);
     }
     else
-        strcpy_s(&m_ShortStr, m_Length + 1, &(rhs.m_ShortStr));
+        strcpy_s(m_ShortStr, m_Length + 1, rhs.m_Str);
 }
 
 String::String(String& rhs)
 {
     m_Length = rhs.m_Length;
     m_Flags = rhs.m_Flags;
-    m_Str = &m_ShortStr;
-    m_ShortStr = NULL;
+    m_Str = m_ShortStr;
+    m_ShortStr[0] = 0;
 
     if (m_Length == NULL)
         return;
@@ -63,7 +63,7 @@ String::String(String& rhs)
         strcpy_s(m_Str, m_Length + 1, rhs.m_Str);
     }
     else
-        strcpy_s(&m_ShortStr, m_Length + 1, &(rhs.m_ShortStr));
+        strcpy_s(m_ShortStr, m_Length + 1, rhs.m_Str);
 }
 
 String& String::operator=(const String& _r)
@@ -71,13 +71,13 @@ String& String::operator=(const String& _r)
     if (this == &_r)
         return *this;
 
-    if (m_Str != &m_ShortStr && (m_Flags & STRING_BITMASK_DEFAULT) != NULL)
+    if (m_Str != m_ShortStr && (m_Flags & STRING_BITMASK_DEFAULT) != NULL)
         MemoryManager::ReleaseMemory(m_Str, 0);
 
     m_Length = _r.m_Length;
     m_Flags = _r.m_Flags;
-    m_Str = &m_ShortStr;
-    m_ShortStr = NULL;
+    m_Str = m_ShortStr;
+    m_ShortStr[0] = 0;
 
     if (m_Length == NULL)
         return *this;
@@ -88,7 +88,7 @@ String& String::operator=(const String& _r)
         strcpy_s(m_Str, m_Length + 1, _r.m_Str);
     }
     else
-        strcpy_s(&m_ShortStr, m_Length + 1, _r.m_Str);
+        strcpy_s(m_ShortStr, m_Length + 1, _r.m_Str);
 
     return *this;
 }
@@ -97,9 +97,9 @@ String* String::Substring(String* outStr, unsigned int posStart, unsigned int le
 {
     if (posStart > m_Length) {
         outStr->m_Length = 0;
-        outStr->m_Str = &outStr->m_ShortStr;
+        outStr->m_Str = outStr->m_ShortStr;
         outStr->m_Flags = STRING_BITMASK_SHORT;
-        outStr->m_ShortStr = NULL;
+        outStr->m_ShortStr[0] = 0;
 
         return outStr;
     }
@@ -107,7 +107,7 @@ String* String::Substring(String* outStr, unsigned int posStart, unsigned int le
     if (posStart + length <= m_Length) {
         outStr->m_Length = length;
         outStr->m_Flags = (STRING_BITMASK_DEFAULT ^ (length + (length >> 2))) & STRING_BITMASK_ONLY_SIZE ^ STRING_BITMASK_DEFAULT;
-        outStr->m_ShortStr = NULL;
+        outStr->m_ShortStr[0] = 0;
         outStr->m_Str = (char*)MemoryManager::AllocatorsList[TEMP]->Allocate(outStr->m_Flags & STRING_BITMASK_ONLY_SIZE, __FILE__, __LINE__);
         strncpy(outStr->m_Str, &m_Str[posStart], length);
     }
@@ -115,7 +115,7 @@ String* String::Substring(String* outStr, unsigned int posStart, unsigned int le
     {
         outStr->m_Length = m_Length - posStart;
         outStr->m_Flags = (STRING_BITMASK_DEFAULT ^ ((m_Length - posStart) + ((m_Length - posStart) >> 2))) & STRING_BITMASK_ONLY_SIZE ^ STRING_BITMASK_DEFAULT;
-        outStr->m_ShortStr = NULL;
+        outStr->m_ShortStr[0] = 0;
         outStr->m_Str = (char*)MemoryManager::AllocatorsList[TEMP]->Allocate(outStr->m_Flags & STRING_BITMASK_ONLY_SIZE, __FILE__, __LINE__);
         strncpy(outStr->m_Str, &m_Str[posStart], m_Length - posStart);
     }
@@ -137,7 +137,7 @@ void String::Append(const char* str)
 
 bool String::Equal(const char* const _str) const
 {
-    if (m_Str == &m_ShortStr && m_Flags < 0)
+    if (m_Str == m_ShortStr && m_Flags < 0)
         return false;
 
     if (m_Str == _str)
@@ -178,7 +178,7 @@ void String::AllocateSpaceForString()
     else
     {
         m_Flags = m_Flags & STRING_BITMASK_SHORT | 4;
-        m_Str = &m_ShortStr;
+        m_Str = m_ShortStr;
     }
 }
 
@@ -189,10 +189,10 @@ void String::AdjustBufferSize()
         int lenOld = m_Flags & STRING_BITMASK_ONLY_SIZE;
         m_Flags = m_Flags ^ (m_Flags ^ (m_Length + (m_Length >> 1))) & STRING_BITMASK_ONLY_SIZE;
 
-        if (m_Str == &m_ShortStr)
+        if (m_Str == m_ShortStr)
         {
             m_Str = (char*)MemoryManager::AllocatorsList[TEMP]->Allocate(m_Flags & STRING_BITMASK_ONLY_SIZE, __FILE__, __LINE__);
-            memcpy(m_Str, &m_ShortStr, sizeof(m_ShortStr));
+            memcpy(m_Str, m_ShortStr, sizeof(m_ShortStr));
         }
         else
         {

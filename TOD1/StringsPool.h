@@ -13,10 +13,16 @@ public:
     unsigned int    m_Length;
     char           *m_Str;
     unsigned int    m_Flags;
-    char            m_ShortStr;
+    //  Short-string inline storage for strings of length < 4 (see
+    //  StringsPool.cpp: strings >= 4 go to the heap). Declared [4] so
+    //  "abc\0" fits inside the member instead of spilling into padding
+    //  (UB that GCC 15 optimizer/layout changes can expose). Consumes
+    //  only existing tail padding: sizeof(String) is unchanged on both
+    //  32-bit (16 bytes) and 64-bit (24 bytes) layouts.
+    char            m_ShortStr[4];
 
     inline String() :
-        m_Length(0), m_Str(&m_ShortStr), m_Flags(STRING_BITMASK_SHORT), m_ShortStr(NULL)
+        m_Length(0), m_Str(&m_ShortStr[0]), m_Flags(STRING_BITMASK_SHORT), m_ShortStr{0}
     {}
 
     String(const char* const str);
@@ -24,7 +30,7 @@ public:
     String(String& rhs);
     inline ~String()
     {
-        if (m_Str != &m_ShortStr && (m_Flags & STRING_BITMASK_DEFAULT) != NULL)
+        if (m_Str != m_ShortStr && (m_Flags & STRING_BITMASK_DEFAULT) != NULL)
             MemoryManager::ReleaseMemory(m_Str, 0);
     }
 
@@ -60,7 +66,7 @@ public:
     String* Substring(String* outStr, unsigned int posStart, unsigned int length); // @409E90
     inline bool  Empty() const
     {
-        return (m_Str != &m_ShortStr ? (*m_Str != NULL && m_Str != nullptr) : (m_ShortStr != NULL));
+        return (m_Str != &m_ShortStr ? (*m_Str != NULL && m_Str != nullptr) : (m_ShortStr[0] != NULL));
     }
     inline void  ConvertBackslashes()
     {
@@ -124,8 +130,8 @@ public:
         m_Length = NULL;
         m_Flags = STRING_BITMASK_DEFAULT;
         MemoryManager::ReleaseMemory(m_Str, false);
-        m_Str = &m_ShortStr;
-        memset(&m_ShortStr, 0, sizeof(m_ShortStr));
+        m_Str = m_ShortStr;
+        memset(m_ShortStr, 0, sizeof(m_ShortStr));
     }
 private:
     void   AllocateSpaceForString(); // @4056E0
