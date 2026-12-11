@@ -2730,7 +2730,31 @@ void Node::TriggerGlobalScript(int scriptId, void* args)
     //  crash on the m_ScriptEntity deref below. Real node objects
     //  live in the process heap far above 16MB and 4-aligned;
     //  native holds resolved pointers in these slots.
-    if ((uintptr_t)this < 0x1000000 || ((uintptr_t)this & 3) != 0 || !m_ScriptEntity)
+    if ((uintptr_t)this < 0x1000000 || ((uintptr_t)this & 3) != 0)
+        return;
+    //  Port-side registered-node guard (pointer comparisons only,
+    //  no dereference): pool-reused garbage targets (unresolved
+    //  param-slot ids/strings that happen to look like heap
+    //  pointers, observed 0x61697274) crash on the m_ScriptEntity
+    //  deref below or deep inside the ScriptsList map. Native
+    //  targets are always live registered nodes (or the scene root).
+    if ((Node*)Scene::SceneInstance != this)
+    {
+        bool registered = false;
+        if (g_AssetManager)
+        {
+            for (int b = 0; b < 6 && !registered; ++b)
+                for (Entity* e : g_AssetManager->m_NodesList[b])
+                    if ((Node*)e == this)
+                    {
+                        registered = true;
+                        break;
+                    }
+        }
+        if (!registered)
+            return;
+    }
+    if (!m_ScriptEntity)
         return;
     if (!m_ScriptEntity->Script || !m_ScriptEntity->Script->_48A7E0(this, scriptId, args))
     {
