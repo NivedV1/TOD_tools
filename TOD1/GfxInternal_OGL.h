@@ -74,6 +74,15 @@ public:
                               const Vector2f& textl, const Vector2f& texbl,
                               const Vector2f& textr, const Vector2f& texbr,
                               const ColorRGB& color);
+    // Pixel-space textured quad with per-corner colors (D3D9
+    // RenderTexturedQuad2D_4 equivalent).
+    void RenderTexturedQuad2D4(void* textureObject,
+                               const Vector2f& tl, const Vector2f& bl,
+                               const Vector2f& tr, const Vector2f& br,
+                               const Vector2f& textl, const Vector2f& texbl,
+                               const Vector2f& textr, const Vector2f& texbr,
+                               const ColorRGB& colorTl, const ColorRGB& colorBl,
+                               const ColorRGB& colorTr, const ColorRGB& colorBr);
     void RenderTriangle(const Vector3f& top, const Vector3f& bottomLeft,
                         const Vector3f& bottomRight, const ColorRGB& color);
     void RenderLine(const Vector3f& start, const Vector3f& end, const ColorRGB& color);

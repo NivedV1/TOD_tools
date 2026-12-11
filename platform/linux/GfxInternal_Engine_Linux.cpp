@@ -5,6 +5,7 @@
 #include "GfxInternal.h"
 #include "GfxInternal_OGL.h"
 #include "Texture.h"
+#include "Texture_OGL.h"
 #include "Timer.h"
 
 #include <algorithm>
@@ -13,6 +14,7 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <set>
 
 bool GfxInternal::WideScreen = false;
 bool GfxInternal::FSAA = false;
@@ -28,6 +30,41 @@ namespace
     bool HasRenderer()
     {
         return g_GfxInternal_OGL && g_GfxInternal_OGL->Context();
+    }
+
+    //  Purpose: return the Texture_OGL* bound to an engine Texture,
+    //  uploading its CPU-side decoded RGBA (Texture::m_TextureSurfaceBits,
+    //  filled by TextureAsset::ApplyAssetData at asset-load time) on
+    //  first draw and caching it in Texture::m_Texture -- the same
+    //  on-demand model as BinkWrapper::BinkUpdateTexture for movie
+    //  frames. Called from the textured-quad / BeginText / BeginShadow
+    //  command handlers so GL calls stay on the render thread.
+    //  Textures without decoded bits (mutable-surface textures such as
+    //  fonts/checkerboards) keep the previous null-object behavior.
+    void* TextureObjectFor(const Texture* texture)
+    {
+        if (!texture)
+            return nullptr;
+        if (texture->m_Texture)
+            return texture->m_Texture;
+        if (!texture->m_TextureSurfaceBits)
+            return nullptr;
+        const unsigned int width = texture->m_SurfaceSize.x
+                                       ? texture->m_SurfaceSize.x
+                                       : texture->m_Resolution.x;
+        const unsigned int height = texture->m_SurfaceSize.y
+                                        ? texture->m_SurfaceSize.y
+                                        : texture->m_Resolution.y;
+        if (!width || !height)
+            return nullptr;
+        auto* ogl = new Texture_OGL();
+        if (!ogl->UpdateRGBA(width, height, texture->m_TextureSurfaceBits))
+        {
+            delete ogl;
+            return nullptr;
+        }
+        const_cast<Texture*>(texture)->m_Texture = ogl;
+        return ogl;
     }
 
     // D3D9 FVF bits (the Linux shim does not define them).
@@ -439,6 +476,29 @@ namespace
             case RenderList::CMD_RENDERTEXTUREDQUAD2D_2:
                 cursor.Skip(13);
                 break;
+            case RenderList::CMD_RENDERTEXTUREDQUAD2D_4:
+                {
+                    const Texture* texture =
+                        reinterpret_cast<const Texture*>(static_cast<intptr_t>(cursor.Int()));
+                    const Vector2f tl = cursor.Vec2();
+                    const Vector2f bl = cursor.Vec2();
+                    const Vector2f tr = cursor.Vec2();
+                    const Vector2f br = cursor.Vec2();
+                    const Vector2f textl = cursor.Vec2();
+                    const Vector2f texbl = cursor.Vec2();
+                    const Vector2f textr = cursor.Vec2();
+                    const Vector2f texbr = cursor.Vec2();
+                    const ColorRGB colorTl = cursor.Color();
+                    const ColorRGB colorBl = cursor.Color();
+                    const ColorRGB colorTr = cursor.Color();
+                    const ColorRGB colorBr = cursor.Color();
+                    if (g_GfxInternal_OGL)
+                        g_GfxInternal_OGL->RenderTexturedQuad2D4(
+                            TextureObjectFor(texture),
+                            tl, bl, tr, br, textl, texbl, textr, texbr,
+                            colorTl, colorBl, colorTr, colorBr);
+                }
+                break;
             case RenderList::CMD_RENDERTEXTUREDQUAD2D_3:
                 {
                     const Texture* texture =
@@ -453,7 +513,7 @@ namespace
                     const Vector2f texbr = cursor.Vec2();
                     const ColorRGB color = cursor.Color();
                     g_GfxInternal_OGL->RenderTexturedQuad2D(
-                        texture ? texture->m_Texture : nullptr,
+                        TextureObjectFor(texture),
                         tl, bl, tr, br, textl, texbl, textr, texbr, color);
                 }
                 break;
@@ -500,7 +560,7 @@ namespace
                         reinterpret_cast<const Texture*>(static_cast<intptr_t>(cursor.Int()));
                     const ColorRGB color = cursor.Color();
                     if (g_GfxInternal_OGL)
-                        g_GfxInternal_OGL->BeginText(texture ? texture->m_Texture : nullptr, color);
+                        g_GfxInternal_OGL->BeginText(TextureObjectFor(texture), color);
                 }
                 break;
             case RenderList::CMD_RENDERTEXT:
@@ -538,7 +598,7 @@ namespace
                     const Texture* texture =
                         reinterpret_cast<const Texture*>(static_cast<intptr_t>(cursor.Int()));
                     if (g_GfxInternal_OGL)
-                        g_GfxInternal_OGL->BeginShadow(texture ? texture->m_Texture : nullptr);
+                        g_GfxInternal_OGL->BeginShadow(TextureObjectFor(texture));
                 }
                 break;
             case RenderList::CMD_RENDERSHADOW:

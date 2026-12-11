@@ -217,10 +217,11 @@ void Sprite::Render2D()
     TextureAsset* const texAsset = m_Texture.GetAsset<TextureAsset>();
     //  Native masks the texture pointer's low tag bits
     //  ([asset+0x28] & ~3) before dereferencing it. On Linux,
-    //  TextureAsset::ApplyAssetData never creates m_Texture_1
-    //  (no asset texture upload yet), so fall through with a
-    //  null texture: the OGL backend draws the quad untextured
-    //  (solid corner colours) instead of skipping the sprite.
+    //  TextureAsset::ApplyAssetData creates m_Texture_1 with the
+    //  decoded level-0 bits; when creation was skipped (unsupported
+    //  format / placeholder), fall through with a null texture:
+    //  the OGL backend draws the quad untextured (solid corner
+    //  colours) instead of skipping the sprite.
     Texture* tex = nullptr;
     if (texAsset && texAsset->m_Texture_1)
     {
@@ -348,10 +349,11 @@ void Sprite::Render3D()
     TextureAsset* const texAsset = m_Texture.GetAsset<TextureAsset>();
     //  Native masks the texture pointer's low tag bits
     //  ([asset+0x28] & ~3) before dereferencing it. On Linux,
-    //  TextureAsset::ApplyAssetData never creates m_Texture_1
-    //  (no asset texture upload yet), so fall through with a
-    //  null texture: the OGL backend draws the quad untextured
-    //  (solid corner colours) instead of skipping the sprite.
+    //  TextureAsset::ApplyAssetData creates m_Texture_1 with the
+    //  decoded level-0 bits; when creation was skipped (unsupported
+    //  format / placeholder), fall through with a null texture:
+    //  the OGL backend draws the quad untextured (solid corner
+    //  colours) instead of skipping the sprite.
     Texture* tex = nullptr;
     if (texAsset && texAsset->m_Texture_1)
     {

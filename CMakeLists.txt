@@ -202,6 +202,7 @@ add_library(tod_engine_renderer OBJECT platform/linux/GfxInternal_Engine_Linux.c
 target_compile_options(tod_engine_renderer PRIVATE ${SDL2_CFLAGS_OTHER} ${GL_CFLAGS_OTHER})
 target_include_directories(tod_engine_renderer PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/TOD1
+    ${CMAKE_CURRENT_SOURCE_DIR}/gfx
     ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty
     ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/directxmath/include
     ${SDL2_INCLUDE_DIRS}
