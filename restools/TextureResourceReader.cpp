@@ -1,5 +1,11 @@
 #include "TextureResourceReader.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
 const unsigned int TextureResourceReader::DDS_HEADER::magick = 0x20534444;
 
 const std::string TextureResourceReader::PlatformExtension[] =
@@ -204,18 +210,52 @@ TextureResourceReader::TextureResourceReader(const char* const filename, Platfor
     m_ResourceName += m_ResourceExtension;
 }
 
+namespace
+{
+    //  Purpose: returns the directory containing the running executable
+    //  (empty on failure). Used to probe for resource files next to the
+    //  exe regardless of the launch CWD (CMD/shortcut launches).
+    std::string ExecutableDirectory()
+    {
+#ifdef _WIN32
+        char path[MAX_PATH] = {};
+        const DWORD length = GetModuleFileNameA(nullptr, path, MAX_PATH);
+        if (length == 0 || length >= MAX_PATH)
+            return "";
+        const std::string full(path, length);
+#else
+        char path[4096] = {};
+        const ssize_t length = ::readlink("/proc/self/exe", path, sizeof(path) - 1);
+        if (length <= 0)
+            return "";
+        const std::string full(path, static_cast<size_t>(length));
+#endif
+        const size_t slash = full.find_last_of("/\\");
+        return slash == std::string::npos ? "" : full.substr(0, slash + 1);
+    }
+}
+
 TextureResourceReader::TextureResourceReader(const char* const filename)
 {
-    FILE* f;
+    FILE* f = nullptr;
     errno_t err = NULL;
 
-    //	TODO: right now, fopen will try to locate this file in a folder where EXE is. Fix this so the search is where the executable is launched from (i.e. when launched through CMD or LNK).
+    //  Probe order: next to the executable first (launch-CWD independent),
+    //  then the plain relative name. f stays null when nothing matches.
+    const std::string exeDir = ExecutableDirectory();
     for (unsigned int i = 1; i < 4; ++i)
     {
         //	NOTE: try and find texture for ANY platform.
         m_ResourceExtension = PlatformExtension[i];
         m_ResourceName = filename;
         m_ResourceName += m_ResourceExtension;
+
+        if (!exeDir.empty())
+        {
+            err = fopen_s(&f, (exeDir + m_ResourceName).c_str(), "r");
+            if (!err)
+                break;
+        }
 
         err = fopen_s(&f, m_ResourceName.c_str(), "r");
 
