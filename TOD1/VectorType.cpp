@@ -398,7 +398,7 @@ void VectorType::PerformOperation(int operationId, void* params) const
 
 bool VectorType::IsValidValueForType(const void* a1) const
 {
-    return (!isnan(*(float*)a1)) &&
-        (!isnan(*((float*)a1 + 1))) &&
-        (!isnan(*((float*)a1 + 2)));
+    return (!std::isnan(*(float*)a1)) &&
+        (!std::isnan(*((float*)a1 + 1))) &&
+        (!std::isnan(*((float*)a1 + 2)));
 }

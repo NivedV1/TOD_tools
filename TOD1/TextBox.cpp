@@ -608,6 +608,14 @@ const int TextBox::GetTextSlotIndex() const
     return m_Flags.TextSlotIndex;
 }
 
+//  Purpose: returns m_TextSlot (set by SetTextSlot @8FFCC0 via the
+//  script wrapper or the Scene::Update menu-text bridge). Called from
+//  the bridge after SetTextSlot to verify the assignment validated.
+TextSlot* TextBox::GetTextSlot() const
+{
+    return m_TextSlot;
+}
+
 void TextBox::SetTextSlotIndex(const int index)
 {
     delete[] m_TextSlotIndexList;

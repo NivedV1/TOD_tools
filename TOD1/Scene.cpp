@@ -35,6 +35,8 @@
 #include "BuiltinType.h" // tBuiltin for the Linux menu-confirm bridge below
 #include "InputKeyboard.h" // g_InputKeyboard for the Linux menu-confirm bridge
 #include "InputMouse.h" // g_InputMouse for the Linux menu-confirm bridge
+#include "TextBox.h" // TextBox::SetTextSlot/SetTextSlotIndex for the menu-text bridge below
+#include "TextSlot.h" // tTextSlot validation is inside TextBox::SetTextSlot; included for the bridge's slot lookup
 
 EntityType* tScene = nullptr;
 Scene* Scene::SceneInstance = nullptr;
@@ -495,6 +497,126 @@ void Scene::Update()
         if (fadeNode && (uintptr_t)fadeNode >= 0x1000000 && ((uintptr_t)fadeNode & 3) == 0 &&
             fadeNode->m_ScriptEntity && fadeNode->m_ScriptEntity->Script)
             fadeNode->TriggerGlobalScript(0x3fc, nullptr);
+    }
+
+    //  Menu-text bridge (run13 capture, dbg_tod6 2026-12-11): natively VM
+    //  scriptlets call TextBox::SetTextSlot/SetTextSlotIndex at menu
+    //  activation (464 calls in the capture; the port does not execute VM
+    //  bytecode, so m_TextSlot/index stay unset and no glyphs draw).
+    //  Apply the captured (node-name, slot-node, index) triples once per
+    //  live node; remove each row once its VM sender is ported. Index =
+    //  arg1 ([esp+8]) verified 199/200 against next-hit pre-values.
+    //  Duplicate names (MenuEntry/entry x11) share one row: FindNode
+    //  returns the first match and SetTextSlot re-validates the type, so
+    //  later duplicates keep fragment defaults until their senders port.
+    {
+        struct MenuTextRow { const char* nodeName; const char* slotName; int index; };
+        static const MenuTextRow kMenuTextRows[] = {
+            //  Captured TextBox slot assignments (run13, dbg_tod6, 2026-12-11).
+            //  Remove each row once its VM sender is ported.
+            //  slot: Dialog_TextSlot
+            {"Subtitle_Next_TB", "Dialog_TextSlot", 351},  // dynamic (menu-builder ret)
+            //  slot: HUD_TextSlot
+            {"Ammo Unlimited TB", "HUD_TextSlot", 244},
+            {"Ammo Unlimited TB BG", "HUD_TextSlot", 244},
+            //  slot: IntroTextSlot
+            {"LoadingTB", "IntroTextSlot", 14},
+            {"StartLicenseTB", "IntroTextSlot", 97},
+            {"StartLicenseTB_BG", "IntroTextSlot", 97},
+            {"StartScreenTB", "IntroTextSlot", 81},
+            {"StartScreenTB_BG", "IntroTextSlot", 81},
+            //  slot: Menu_TextSlot
+            {"A_KEY_Tb", "Menu_TextSlot", 356},
+            {"Back_Tb", "Menu_TextSlot", 25},  // dynamic (menu-builder ret)
+            {"BronzeTeaserTb", "Menu_TextSlot", 120},
+            {"BronzeWonTb", "Menu_TextSlot", 273},
+            {"BronzeWonTbBg", "Menu_TextSlot", 273},
+            {"Caption TB", "Menu_TextSlot", 124},
+            {"Caption TB BG", "Menu_TextSlot", 124},
+            {"Caption_Black", "Menu_TextSlot", 0},  // dynamic (menu-builder ret)
+            {"Caption_Yellow", "Menu_TextSlot", 0},  // dynamic (menu-builder ret)
+            {"Delete_Tb", "Menu_TextSlot", 121},
+            {"Enter_KEY_Tb", "Menu_TextSlot", 354},
+            {"Esc_KEY_Tb", "Menu_TextSlot", 355},
+            {"Five_TB", "Menu_TextSlot", 0},  // dynamic (menu-builder ret)
+            {"Four_TB", "Menu_TextSlot", 0},  // dynamic (menu-builder ret)
+            {"GlobalScoreTB", "Menu_TextSlot", 124},
+            {"GlobalScoreTB_BG", "Menu_TextSlot", 124},
+            {"GoldTeaserTb", "Menu_TextSlot", 120},
+            {"GoldWonTb", "Menu_TextSlot", 273},
+            {"GoldWonTbBg", "Menu_TextSlot", 273},
+            {"MenuEntry", "Menu_TextSlot", 0},
+            {"MisInfoTb", "Menu_TextSlot", 7},
+            {"MisLockedTb", "Menu_TextSlot", 48},
+            {"MisLockedTbBg", "Menu_TextSlot", 48},
+            {"NextAwardTB", "Menu_TextSlot", 168},
+            {"NextAwardTB_BG", "Menu_TextSlot", 168},
+            {"One_TB", "Menu_TextSlot", 0},  // dynamic (menu-builder ret)
+            {"ScreenResDetailTextTB", "Menu_TextSlot", 351},
+            {"Scroll_Tb", "Menu_TextSlot", 98},  // dynamic (menu-builder ret)
+            {"Select_Tb", "Menu_TextSlot", 99},  // dynamic (menu-builder ret)
+            {"Seven_TB", "Menu_TextSlot", 0},  // dynamic (menu-builder ret)
+            {"SilverTeaserTb", "Menu_TextSlot", 120},
+            {"SilverWonTb", "Menu_TextSlot", 273},
+            {"SilverWonTbBg", "Menu_TextSlot", 273},
+            {"Six_TB", "Menu_TextSlot", 0},  // dynamic (menu-builder ret)
+            {"Three_TB", "Menu_TextSlot", 0},  // dynamic (menu-builder ret)
+            {"TotalScoreTB", "Menu_TextSlot", 46},
+            {"Two_TB", "Menu_TextSlot", 0},  // dynamic (menu-builder ret)
+            {"entry", "Menu_TextSlot", 0},  // dynamic (menu-builder ret)
+            //  slot: Misc_PC_TextSlot
+            {"LoadingTB", "Misc_PC_TextSlot", 80},
+            {"LoadingTB_BG", "Misc_PC_TextSlot", 80},
+            {"Objective_TB", "Misc_PC_TextSlot", 3},
+            {"Objective_TB_Outline", "Misc_PC_TextSlot", 3},
+            {"PC_Use_TB", "Misc_PC_TextSlot", 86},  // dynamic (menu-builder ret)
+            {"PC_Use_TB_BG", "Misc_PC_TextSlot", 86},
+            {"Tutorial_Skip_TB", "Misc_PC_TextSlot", 0},
+            {"Watched_Name_TB", "Misc_PC_TextSlot", 0},
+            {"Watched_Name_TB_BG", "Misc_PC_TextSlot", 0},
+            //  slot: Mission_TextSlot
+            {"BronzeScoreTB", "Mission_TextSlot", 0},
+            {"GoldScoreTB", "Mission_TextSlot", 0},
+            {"LoadTB_LowTB", "Mission_TextSlot", 0},
+            {"LoadTB_MainTB", "Mission_TextSlot", 64},
+            {"LoadTB_MainTB_S", "Mission_TextSlot", 64},
+            {"LoadTB_MidTB", "Mission_TextSlot", 0},
+            {"SilverScoreTB", "Mission_TextSlot", 0},
+            //  slot: Tutorial_PC_TextSlot
+            {"Tutorial_TB", "Tutorial_PC_TextSlot", 0},
+            {"Tutorial_TB_Outline", "Tutorial_PC_TextSlot", 0},
+        };
+        static std::vector<Node*> appliedTextBoxes;
+        if (SceneInstance)
+        {
+            for (const MenuTextRow& row : kMenuTextRows)
+            {
+                Node* const slotNode = SceneInstance->FindNode(row.slotName);
+                if (!slotNode)
+                    continue;
+                Node* const tbNode = SceneInstance->FindNode(row.nodeName);
+                if (!tbNode)
+                    continue;
+                bool already = false;
+                for (Node* applied : appliedTextBoxes)
+                    if (applied == tbNode) { already = true; break; }
+                if (already)
+                    continue;
+                //  SetTextSlot dereferences the slot candidate's
+                //  m_ScriptEntity before null-checking it, so only hand
+                //  it nodes that already carry a script entity.
+                if (!slotNode->m_ScriptEntity || !tbNode->m_ScriptEntity)
+                    continue;
+                TextBox* const textBox = (TextBox*)tbNode;
+                int slotArg = (int)(uintptr_t)slotNode;
+                textBox->SetTextSlot(&slotArg);
+                if (textBox->GetTextSlot())
+                {
+                    textBox->SetTextSlotIndex(row.index);
+                    appliedTextBoxes.push_back(tbNode);
+                }
+            }
+        }
     }
 
     //  Script-thread pump (native @893BED/@8961D0 drivers): run every

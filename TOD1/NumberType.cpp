@@ -238,5 +238,5 @@ void NumberType::PerformOperation(int operationId, void* params) const
 
 bool NumberType::IsValidValueForType(const void* a1) const
 {
-    return !isinf(*(float*)a1);
+    return !std::isinf(*(float*)a1);
 }

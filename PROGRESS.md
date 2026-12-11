@@ -1,5 +1,30 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-11 (run13 capture: named TextBox table + menu-text bridge)**:
+> dbg_tod6 (tod5 + name/slot dumps) ran natively on the Win10 host against
+> TOD_unpacked.exe (sha256 D0335DF0…) with the C: game tree — 240 s,
+> title->menu->MM010, 0x273 path reproduced a third time. Results
+> (debug_findings/NEWER_FINDINGS_run13_capture.txt): Node::m_Name =
+> [this+0x4C] calibrated live (470/470 textbox-index lines named; the
+> +0x28 candidate is a params word). Index semantics resolved: arg1
+> ([esp+8]) is the index being set (199/200 vs next-hit pre-value);
+> entry-time [this+0xD8] is the pre-call packed flags word; slot =
+> [this+0xB4]. 67 static (name,slot,index) rows extracted (270 nodes,
+> 194 names; MenuEntry/entry x11 duplicate rows share index 0).
+> Menu-text bridge implemented in Scene::Update (fade-0x3FC precedent):
+> once-per-node SetTextSlot+SetTextSlotIndex via FindNode, guarded on
+> m_ScriptEntity (SetTextSlot derefs before null-check) and GetTextSlot()
+> validation; TextBox::GetTextSlot() accessor added. NOT build-verified
+> here (no cmake/toolchain on the Win10 host; build is Linux-side).
+> SetPos names: only 17/3229 resolved — Overdose construction positions
+> nodes before names are assigned (m_Name NULL at SetPos time); the
+> join via this-pointer recovers the language-screen grid (15 rows).
+> HUD positions still open (not SetPos-written during this drive).
+> Method 0x208 bounded negative confirmed again (347k dispatches, 0 hits).
+> CompiledAssetInfo: 0x745E1E records are 0x18-byte entries (stride 0x28)
+> vs 0x280x-byte asset records on the 0x8FFC9C loop; full-record dump
+> needed before porting Proc_74A8F0's Loop5 tail (tod7).
+>
 > **Update 2026-12-11 (title->main-menu handoff diagnosed; fade + walk fixed,
 > Sprite::Render ported; texture upload + fragment positions remain)**:
 > reproduced: Enter on the title

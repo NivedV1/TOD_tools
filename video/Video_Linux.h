@@ -3,6 +3,18 @@
 #include <cstdint>
 #include <vector>
 
+// FFmpeg headers do not self-guard; they must be wrapped in extern "C".
+// Pre-include the STL headers FFmpeg 62 transitively pulls in (<algorithm>
+// et al.) so their templates are seen with C++ linkage first — templates
+// inside a C linkage block are illegal on libstdc++ 15.
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <string>
+#include <vector>
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
