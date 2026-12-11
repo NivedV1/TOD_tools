@@ -17,6 +17,10 @@ VirtualHud::VirtualHud()
     m_VirtualHudScreensizeHeight = 480.f;
     m_ScreenWidth = 640.f;
     m_ScreenHeight = 480.f;
+    //  Derived halves/scales were left zero without this (the Dx9
+    //  device-init setters recalculate later; on Linux nothing did,
+    //  collapsing every _420280 conversion to (0,0)).
+    CalculateDimensions();
 }
 
 void VirtualHud::SetVirtualHudScreenSize(const float width, const float height, const float a3, const float a4)
