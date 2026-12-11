@@ -1,5 +1,31 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-11 (WSL build bring-up; archive/config fixes; TODO sweep)**:
+> WSL2 Ubuntu 26.04 (GCC 15) is now the verification environment
+> (`wsl -d Ubuntu -u root`, i386 multilib deps). Fixed en route:
+> (1) drvfs fstat EOVERFLOW broke every .naz mount and the config
+> parser — FileSizeOf lseek fallback (`e9aa013`); (2) GlobalProperty
+> OOB guards (`e9aa013`); (3) String 1-byte short-buffer UB —
+> `m_ShortStr[4]`, layout-preserving (`7fb2199`) → step8_tests
+> 116 PASS / 0 FAIL (was 112/4). Smoke run now mounts all archives,
+> loads Database.bin (5994 props, CRC 65C37710), "Game init
+> complete!". Fixable-TODO sweep (one commit each, WSL-verified):
+> SoundSlot::SetSound implemented + inverted guard fixed +
+> LoadSoundResource discarded-return fixed (`3dc5f4a`, verified
+> against @89E0E0); Navigator SetPath2 verified correct via
+> @91E570, TODO → evidence (`1365037`); QuaternionType getter
+> rewritten per @8659E0 (`ea6896a`); SceneSaveLoad tautological
+> `>= 0` gate on signed -1 (`0ec58a9`); builtin string ownership
+> resolved + _strdup/delete[] mismatch fixed (`9206930`);
+> FrameBuffer ctor flags made explicit in both copies
+> (`7bb13c3`); Model::SetModelRes _24 flag ported per @888EE3
+> (`9228ee4`); restools uninitialized FILE* + exe-dir probe
+> (`79e7e55`, not build-verified — Windows-only tool);
+> OverdoseVehicle layout drift documented with measured native
+> anchors (`0b1543f`). Remaining: 7 SecuROM/VM-blocked engine
+> TODOs (collision queries, Scene thunks), 139 VM-only script
+> stubs, 28 cosmetic. Not run13-bridge related issues: none open.
+>
 > **Update 2026-12-11 (run13 capture: named TextBox table + menu-text bridge)**:
 > dbg_tod6 (tod5 + name/slot dumps) ran natively on the Win10 host against
 > TOD_unpacked.exe (sha256 D0335DF0…) with the C: game tree — 240 s,
@@ -14,8 +40,8 @@
 > Menu-text bridge implemented in Scene::Update (fade-0x3FC precedent):
 > once-per-node SetTextSlot+SetTextSlotIndex via FindNode, guarded on
 > m_ScriptEntity (SetTextSlot derefs before null-check) and GetTextSlot()
-> validation; TextBox::GetTextSlot() accessor added. NOT build-verified
-> here (no cmake/toolchain on the Win10 host; build is Linux-side).
+> validation; TextBox::GetTextSlot() accessor added. Build-verified in
+> WSL (`20de63a`: tod_native + step8_tests build green).
 > SetPos names: only 17/3229 resolved — Overdose construction positions
 > nodes before names are assigned (m_Name NULL at SetPos time); the
 > join via this-pointer recovers the language-screen grid (15 rows).
