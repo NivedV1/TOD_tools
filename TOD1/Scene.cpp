@@ -636,6 +636,40 @@ void Scene::Update()
         }
     }
 
+    //  First-mission bridge: natively the scene VM pushes
+    //  master_mission_ctrl's State_78EBD0 (method 0x208 paired state
+    //  on the parked Proc_788520 waiter frame) between the two
+    //  Proc_788520 ticks, which installs Proc_78D0E0 on the mission
+    //  thread (MissionIndexState_208 tail StoreMethodInformation).
+    //  The VM sender is unported and 0x208 never dispatches from
+    //  plaintext code in the port, so the thread sits at depth 2 /
+    //  state 1 / sleeping forever and MM092 never loads. Emulate the
+    //  push once, when exactly that park state is observed: dispatch
+    //  0x208 with first-mission args {0, 0} (arg1 == 0 keeps the
+    //  Proc_78D0E0 install over the Proc_788590 submap branch; the
+    //  follow loop in MissionIndexState_208 advances past invalid
+    //  entries itself). _48A7E0 selects State_78EBD0 by matching the
+    //  Proc_788520 frame already on the thread stack.
+    {
+        static bool missionBridgeFired = false;
+        if (!missionBridgeFired && SceneInstance)
+        {
+            if (Node* const missionNode = SceneInstance->FindNode("MissionCtrl"))
+            {
+                ScriptThread* const missionThread =
+                    (missionNode->m_ScriptData && missionNode->m_ScriptData->m_ScriptThread)
+                    ? missionNode->m_ScriptData->m_ScriptThread : nullptr;
+                if (missionThread && missionThread->CallStackDepth() == 2 &&
+                    missionThread->CurrentStackState() == 1)
+                {
+                    uint32_t missionArgs[2] = { 0, 0 };
+                    missionNode->TriggerGlobalScript(0x208, missionArgs);
+                    missionBridgeFired = true;
+                }
+            }
+        }
+    }
+
     //  Script-thread pump (native @893BED/@8961D0 drivers): run every
     //  registered node's thread; RunActiveThreadFunction's own
     //  sleep/frame-wait gates decide which are due. Without this,
