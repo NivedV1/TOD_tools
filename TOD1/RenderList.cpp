@@ -101,11 +101,19 @@ void RenderList::PopMatrix(DirectX::XMMATRIX& mat)
     constexpr size_t matargsize = sizeof(mat) / 4;
     m_PrevParamIndex = m_CurrentParamIndex - matargsize;
 
-    mat = *(DirectX::XMMATRIX*)&m_ParamsArray[m_PrevParamIndex];
-    XMMatrixComp(mat, 0, 3) = 0;
-    XMMatrixComp(mat, 1, 3) = 0;
-    XMMatrixComp(mat, 2, 3) = 0;
-    XMMatrixComp(mat, 3, 3) = 1;
+    //  Scalar 4x3 load (PushModelMatrix layout); the previous
+    //  unaligned XMMATRIX& load could fault on odd param offsets.
+    {
+        DirectX::XMFLOAT4X4 values{};
+        for (unsigned int r = 0; r < 4; ++r)
+        {
+            values.m[r][0] = *(const float*)&m_ParamsArray[m_PrevParamIndex + r * 3 + 0];
+            values.m[r][1] = *(const float*)&m_ParamsArray[m_PrevParamIndex + r * 3 + 1];
+            values.m[r][2] = *(const float*)&m_ParamsArray[m_PrevParamIndex + r * 3 + 2];
+            values.m[r][3] = (r == 3) ? 1.0f : 0.0f;
+        }
+        mat = DirectX::XMLoadFloat4x4(&values);
+    }
 
     m_PrevParamIndex += matargsize;
     m_CurrentParamIndex -= matargsize;
@@ -251,11 +259,19 @@ void RenderList::PushVector2f(const Vector2f& vec)
 
 void RenderList::PushMatrix(const DirectX::XMMATRIX& mat, const unsigned int ind)
 {
-    DirectX::XMMATRIX& matarr = *(DirectX::XMMATRIX*)&m_ParamsArray[ind];
+    //  Port-side bounds guard: native writes unchecked; a stale
+    //  recorded index (frame buffer reset/reallocated since the
+    //  index was taken) must not walk off the params array.
+    if (!m_ParamsArray || ind + 12 > m_MaxParams)
+        return;
 
-    matarr.r[0] = mat.r[0];
-    matarr.r[1] = mat.r[1];
-    matarr.r[2] = mat.r[2];
+    //  Scalar 4x3 store matching PushModelMatrix's layout. The
+    //  previous XMMATRIX& row copies faulted on unaligned param
+    //  offsets (SSE aligned stores) and wrote a 3x4 layout the
+    //  executor does not read.
+    for (unsigned int r = 0; r < 4; ++r)
+        for (unsigned int c = 0; c < 3; ++c)
+            *(float*)&m_ParamsArray[ind + r * 3 + c] = XMMatrixComp(mat, r, c);
 }
 
 void RenderList::CreateRenderBuffer()
