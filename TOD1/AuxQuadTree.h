@@ -53,7 +53,11 @@ static_assert(offsetof(CollisionVolumeInfo, m_TypeMask) == 0x24, "contact surfac
 static_assert(offsetof(CollisionVolumeInfo, m_MaterialTable) == 0x3c, "contact surface layout");
 static_assert(offsetof(CollisionVolumeInfo, m_Materials) == 0x40, "contact surface layout");
 
-//  TODO: merge this class into 'QuadTree.h'! This is a mess!
+//  NOTE: intentionally NOT merged with QuadTree (QuadTree.h). AuxQuadTree
+//  (per-node contact tree, ctor @89F430) and QuadTree (main scene spatial
+//  tree, Scene::MainQuadTree @A3DCE8) are distinct native classes with
+//  separate layouts/vtables; the port mirrors that split and both carry
+//  ASSERT_CLASS_SIZE layout checks. Merging would lose native fidelity.
 class AuxQuadTree
 {
 public:
