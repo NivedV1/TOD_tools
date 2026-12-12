@@ -969,9 +969,12 @@ bool KapowEngineClass::UpdateGame()
         sceneCamera->GetWorldMatrix(cameraMat);
         cameraRotVec = DirectX::XMQuaternionRotationMatrix(cameraMat);
         //  NOTE: I'm not sure if compiler will make good conversion out of 128 bit into 3 32 bit floating points, so here goes.
-        cameraOrient.w = *(float*)&cameraMat;
-        cameraOrient.x = *(float*)(&cameraMat + (int)1);
-        cameraOrient.y = *(float*)(&cameraMat + (int)2);
+        //  (Pointer arithmetic on &cameraMat stepped over whole
+        //  matrices (64 bytes each); index the float view instead.)
+        const float* const cameraMatFloats = reinterpret_cast<const float*>(&cameraMat);
+        cameraOrient.w = cameraMatFloats[0];
+        cameraOrient.x = cameraMatFloats[1];
+        cameraOrient.y = cameraMatFloats[2];
         cameraOrient.z = 0;
 
         g_StreamedSoundBuffers->SetListener3DOrientation(cameraOrient);
