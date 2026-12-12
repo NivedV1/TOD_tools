@@ -2849,7 +2849,15 @@ void Node::_88C310(CameraMatrix* cammat)
                 const float dx = n->m_QuadTree->m_Bounds.x - cammat->m_Vec[0].x;
                 const float dy = n->m_QuadTree->m_Bounds.y - cammat->m_Vec[0].y;
                 const float dz = n->m_QuadTree->m_Bounds.z - cammat->m_Vec[0].z;
-                n->m_QuadTree->m_LodDistance = (int)sqrtf((dx * dx) + (dy * dy) + (dz * dz));
+                //  Native @88C3D8-@88C40F: squares are summed in
+                //  x87 and converted with the float->int64 helper
+                //  @951640 (fistpll dance, not sqrt), so m_LodDistance
+                //  holds the SQUARED distance; ApplySetLodLevel89FAE0
+                //  takes sqrt() of it. The previous sqrtf here made
+                //  every model's distance the sqrt of native's, so
+                //  the fade test underflowed against MinFadeDist and
+                //  all models landed in LOD 6 (invisible).
+                n->m_QuadTree->m_LodDistance = (int)((dx * dx) + (dy * dy) + (dz * dz));
                 n->m_QuadTree->_8A1310(cammat, (int)(n->m_QuadTree->m_Bounds.a * 4.0f + 1.0f));
             }
             n->Render();
