@@ -3,20 +3,26 @@ class camera_move_ctrl : public Scriptbaked
 public:
 	//  Purpose: read the Node* stored at a node's parameters
 	//  byteOffset (null-guarded; native dereferences directly).
-	//  Used by the Cache-chain lookups in the states below.
+	//  Used by the Cache-chain lookups in the states below. Stores
+	//  that are not yet filled hold small ints (e.g. master_control
+	//  params+0x64 == 0x23e at Scene::Start init_cache walks), so
+	//  implausible words read as nullptr (bird_aictrl sanity-guard
+	//  precedent; dereferencing 0x23e segfaulted in SendScript).
 	static Node* ParamNode(Node* node, int byteOffset)
 	{
-		return (node && node->m_Parameters)
-			? (Node*)(uintptr_t)node->m_Parameters[byteOffset / sizeof(uint32_t)]
-			: nullptr;
+		if (!node || !node->m_Parameters)
+			return nullptr;
+		const uintptr_t word = (uintptr_t)node->m_Parameters[byteOffset / sizeof(uint32_t)];
+		return (word >= 0x1000000 && (word & 3) == 0) ? (Node*)word : nullptr;
 	}
 
 	//  Purpose: direct script send (@0x869E60 thunk): forwards to
 	//  the target node's script _48A7E0(node, scriptId, args);
-	//  null guards are port-side (camera_system SendScript precedent).
+	//  null/plausibility guards are port-side (bird_root SendScript
+	//  precedent).
 	static void SendScript_869E60(Node* node, int scriptId, void* args)
 	{
-		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 && node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
 	}
 

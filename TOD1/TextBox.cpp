@@ -290,6 +290,7 @@ void TextBox::Render()
 void TextBox::SetTextresMode(const int mode)
 {
     delete[] m_TextSlotIndexList;
+    m_TextSlotIndexList = nullptr;
 
     m_Flags.TextResMode = mode;
 
@@ -587,6 +588,7 @@ const bool TextBox::UseSlotIndex() const
 void TextBox::SetUseSlotIndex(const bool use)
 {
     delete[] m_TextSlotIndexList;
+    m_TextSlotIndexList = nullptr;
 
     m_Flags.UseSlotIndex = use;
     if (use && m_Flags.TextSlotIndex == 2048)
@@ -619,6 +621,7 @@ TextSlot* TextBox::GetTextSlot() const
 void TextBox::SetTextSlotIndex(const int index)
 {
     delete[] m_TextSlotIndexList;
+    m_TextSlotIndexList = nullptr;
     m_Flags.TextSlotIndex = index;
 
     if (m_TextSlot && m_TextSlot->m_TextAsset)
@@ -872,17 +875,17 @@ void TextBox::SetTextSlotParamFromTextSlot(int* args)
 void TextBox::SetTextSlot(int* args)
 {
     TextSlot* txSlot = (TextSlot*)args[0];
-    EntityType* txSlotEntity = txSlot->m_ScriptEntity;
+    //  Guard before dereferencing: the previous order read
+    //  txSlot->m_ScriptEntity unconditionally, and the parent walk
+    //  looped on after txSlotEntity became null (txSlot nulled but
+    //  tTextSlot != nullptr still true), dereferencing null->Parent
+    //  whenever the candidate's type chain never reaches tTextSlot.
+    EntityType* txSlotEntity = txSlot ? txSlot->m_ScriptEntity : nullptr;
 
-    if (txSlot && txSlotEntity)
-    {
-        while (tTextSlot != txSlotEntity)
-        {
-            txSlotEntity = txSlotEntity->Parent;
-            if (!txSlotEntity)
-                txSlot = nullptr;
-        }
-    }
+    while (txSlotEntity && tTextSlot != txSlotEntity)
+        txSlotEntity = txSlotEntity->Parent;
+    if (!txSlotEntity)
+        txSlot = nullptr;
 
     m_TextSlot = txSlot;
 
@@ -901,6 +904,7 @@ void TextBox::SetTextSlot(int* args)
 void TextBox::SetTextSlotIndexList(int* args)
 {
     delete[] m_TextSlotIndexList;
+    m_TextSlotIndexList = nullptr;
 
     if (!args[0])
         return;

@@ -152,6 +152,7 @@ private:
     void                        LoadSoundResource(const char* const sound); //  @89E000
     void                        Play_Impl(const Vector4f& pos); //  @89D970
     void                        StopSound();    //  @89D320
+    StreamedSoundBuffer*        GetAllocatedStreamBuffer() const; // port-side resolver (no native address)
     void                        SetPause(); //  @89D230
     void                        SetUnPause();   //  @89D2C0
     bool                        LoadRes(const bool b);  //  @89DE10

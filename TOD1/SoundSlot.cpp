@@ -434,18 +434,25 @@ void SoundSlot::SetIsSoloMode(const bool solomode)
     m_Flags.SoloMode = solomode;
 }
 
+// Returns this slot's allocated runtime streamed buffer, or nullptr when
+// none is allocated. The StreamedSoundInfoAsset word at +0x20 is serialized
+// SoundFile info in this port (a relative offset in file-loaded assets, a
+// SoundFile* in ctor-created ones), never a StreamedSoundBuffer -- runtime
+// buffers are the per-slot objects created by AllocateStream_Impl. The
+// previous derivations cast that word to StreamedSoundBuffer*, dereferencing
+// e.g. 0x30 during Scene::Reset's playmode_stop broadcast. Transport calls
+// (Play/Stop/Pause/UnPause/Load/Unload) no-op when this returns nullptr.
+StreamedSoundBuffer* SoundSlot::GetAllocatedStreamBuffer() const
+{
+    return m_StreamBuffer;
+}
+
 const bool SoundSlot::IsPlaying() const
 {
     if ((m_SoundResource || m_StreamBuffer) && g_StreamedSoundBuffers)
     {
-        if (m_StreamBuffer)
-            return m_StreamBuffer->IsPlaying(m_StreamBufferIndex);
-
-        if (!m_SoundResource)
-            return false;
-
-        //  NOTE: this seems to never be the case and the types are not related.
-        return ((StreamedSoundBuffer*)((StreamedSoundInfoAsset*)m_SoundResource.m_AssetPtr)->m_StreamBuffer)->IsPlaying(m_StreamBufferIndex);
+        if (const StreamedSoundBuffer* sndBuffer = GetAllocatedStreamBuffer())
+            return sndBuffer->IsPlaying(m_StreamBufferIndex);
     }
 
     return false;
@@ -672,13 +679,9 @@ void SoundSlot::Play_Impl(const Vector4f& pos)
     if (m_Flags.RandomVolumeMode)
         volume = clamp(volume + Random::Float() * randomVolume, 0.01f, 1.f);
 
-    StreamedSoundBuffer* sndBuffer = m_StreamBuffer;
+    StreamedSoundBuffer* sndBuffer = GetAllocatedStreamBuffer();
     if (!sndBuffer)
-    {
-        sndBuffer = (StreamedSoundBuffer*)((StreamedSoundInfoAsset*)m_SoundResource.m_AssetPtr)->m_StreamBuffer;
-        if (!sndBuffer)
-            return;
-    }
+        return;
 
     sndBuffer->Get3DMode((unsigned char)m_Flags.Is3D);
 
@@ -740,11 +743,7 @@ void SoundSlot::StopSound()
 {
     if ((m_SoundResource || m_StreamBuffer) && g_StreamedSoundBuffers)
     {
-        //  Native @89D347-89D351: the asset buffer word carries 2 tag
-        //  bits — mask them off and bail when the result is null. The
-        //  port previously used the raw word unmasked.
-        StreamedSoundBuffer* sndBuffer = m_StreamBuffer ? m_StreamBuffer
-            : (StreamedSoundBuffer*)((uintptr_t)((StreamedSoundInfoAsset*)m_SoundResource.m_AssetPtr)->m_StreamBuffer & ~3u);
+        StreamedSoundBuffer* sndBuffer = GetAllocatedStreamBuffer();
         if (!sndBuffer)
             return;
 
@@ -759,9 +758,7 @@ void SoundSlot::SetPause()
 {
     if ((m_SoundResource || m_StreamBuffer) && g_StreamedSoundBuffers)
     {
-        //  Same & ~3 tag mask as StopSound (native buffer-word convention).
-        StreamedSoundBuffer* sndBuffer = m_StreamBuffer ? m_StreamBuffer
-            : (StreamedSoundBuffer*)((uintptr_t)((StreamedSoundInfoAsset*)m_SoundResource.m_AssetPtr)->m_StreamBuffer & ~3u);
+        StreamedSoundBuffer* sndBuffer = GetAllocatedStreamBuffer();
         if (!sndBuffer)
             return;
         if (m_PausedInstanceIndex != m_StreamBufferIndex && m_PausedInstanceIndex >= 0)
@@ -779,9 +776,7 @@ void SoundSlot::SetUnPause()
 {
     if ((m_SoundResource || m_StreamBuffer) && g_StreamedSoundBuffers)
     {
-        //  Same & ~3 tag mask as StopSound (native buffer-word convention).
-        StreamedSoundBuffer* sndBuffer = m_StreamBuffer ? m_StreamBuffer
-            : (StreamedSoundBuffer*)((uintptr_t)((StreamedSoundInfoAsset*)m_SoundResource.m_AssetPtr)->m_StreamBuffer & ~3u);
+        StreamedSoundBuffer* sndBuffer = GetAllocatedStreamBuffer();
         if (!sndBuffer)
             return;
         if (m_PausedInstanceIndex >= 0)
@@ -803,7 +798,7 @@ bool SoundSlot::LoadRes(const bool b)
         return 0;
     }
 
-    StreamedSoundBuffer* sndBuffer = m_StreamBuffer ? m_StreamBuffer : (StreamedSoundBuffer*)((StreamedSoundInfoAsset*)m_SoundResource.m_AssetPtr)->m_StreamBuffer;
+    StreamedSoundBuffer* sndBuffer = GetAllocatedStreamBuffer();
     if (sndBuffer)
     {
         if (b)
@@ -849,7 +844,7 @@ bool SoundSlot::UnloadRes(const bool b)
     if (m_Flags.StaticMode || m_StreamingSoundResource)
         return false;
 
-    StreamedSoundBuffer* sndBuffer = m_StreamBuffer ? m_StreamBuffer : (StreamedSoundBuffer*)((StreamedSoundInfoAsset*)m_SoundResource.m_AssetPtr)->m_StreamBuffer;
+    StreamedSoundBuffer* sndBuffer = GetAllocatedStreamBuffer();
     if (sndBuffer)
     {
         if (b)
