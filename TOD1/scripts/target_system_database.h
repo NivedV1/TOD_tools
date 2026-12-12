@@ -150,8 +150,16 @@ public:
 		if (type)
 		{
 			int lw = (int)listWord;
-			int* pp[2] = {(int*)(intptr_t)value, &lw};
-			type->PerformOperation(9, pp);
+			//  Op9 Clone reads the element type's Size dwords from
+			//  the params array (native VM operand stack); size the
+			//  placeholder to the element and zero-fill so complex
+			//  element pushes do not over-read the stack array
+			//  (BlockLoadListPushClone precedent in load_ctrl).
+			const int elemSize = *(const int*)((const char*)type + 0x24);
+			std::vector<int*> ppStorage(elemSize > 2 ? (size_t)elemSize : 2, nullptr);
+			ppStorage[0] = (int*)(intptr_t)value;
+			ppStorage[1] = &lw;
+			type->PerformOperation(9, ppStorage.data());
 			listWord = (uint32_t)lw;
 		}
 	}
