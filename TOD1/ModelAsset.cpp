@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <new>
 #include <string>
 #include <utility>
@@ -18,6 +19,15 @@
 
 namespace
 {
+    //  Port-side lazy texture resolution paths, keyed by
+    //  (owning ModelAsset, TextureSet index): LoadTexture runs
+    //  while the block's texture assets may not be instantiated
+    //  yet (LoadNativeResource returns null for block-resident
+    //  resources), leaving m_TextureResource null. Native
+    //  resolves the pending instance at draw time; here
+    //  GetPivotMeshTexture retries FindLoadedAsset by the path
+    //  recorded at LoadTexture time and caches the result.
+    std::map<std::pair<const ModelAsset*, unsigned int>, String> s_TextureFallbackPaths;
     size_t ModelRecordEnd(const ModelAsset* asset)
     {
         const auto* base = reinterpret_cast<const uint8_t*>(asset);
@@ -712,7 +722,23 @@ Texture* ModelAsset::GetPivotMeshTexture(const unsigned int pivotIndex, const un
     if (textureIndex < 0 || static_cast<size_t>(textureIndex) >= m_TextureResources.size())
         return nullptr;
 
-    const TextureAsset* textureResource = m_TextureResources[textureIndex].m_TextureResource;
+    TextureAsset* textureResource = m_TextureResources[textureIndex].m_TextureResource;
+    if (!textureResource)
+    {
+        //  Lazy resolve (see s_TextureFallbackPaths): the block
+        //  texture asset has been instantiated since LoadTexture
+        //  cached null; find it by recorded path and cache it.
+        const auto fallback = s_TextureFallbackPaths.find({ this, textureIndex });
+        if (fallback != s_TextureFallbackPaths.end())
+        {
+            if (Asset* found = g_AssetManager->FindLoadedAsset(fallback->second.m_Str))
+            {
+                textureResource = (TextureAsset*)found;
+                const_cast<ModelAsset*>(this)->m_TextureResources[textureIndex].m_TextureResource = textureResource;
+                g_AssetManager->IncreaseResourceReferenceCount(found);
+            }
+        }
+    }
     return textureResource ? textureResource->m_Texture_1 : nullptr;
 }
 
@@ -783,6 +809,8 @@ int ModelAsset::LoadTexture(const char* const texname)
     m_TextureResources.push_back(
         { (TextureAsset*)assload.m_AssetPtr, 0 }
     );
+    if (!assload.m_AssetPtr)
+        s_TextureFallbackPaths[{ this, (unsigned int)(m_TextureResources.size() - 1) }] = respath;
     g_AssetManager->IncreaseResourceReferenceCount(assload.m_AssetPtr); //  NOTE: why? destructor will set this value back.
 
     return m_TextureResources.size() - 1;
