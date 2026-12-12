@@ -62,6 +62,13 @@ class ScriptThread : public IScriptThread
 protected:
     Defragmentator             *m_StackListAllocator;    //  NOTE: allocator for vector below. Same goes for callstack.
     std::vector<StackElement>   m_Stack;
+    //  Flat backing store for the stack words: native locals are
+    //  one contiguous int array ([[thread+8]+4][offset]), and
+    //  ported bodies index it as &CurrentLocalSlot(0)[i]. The
+    //  StackElement.m_Contents pointers alias into this array
+    //  (kept in sync by EnsureStackCapacity) so both access
+    //  styles observe the same words.
+    std::vector<int>            m_StackFlat;
 
     Defragmentator             *m_CallStackListAllocator;
     std::vector<CallStackElement>m_CallStack;
@@ -140,13 +147,14 @@ public:
         m_WaitForFrame = -1;
     }
     // One native script-stack slot. Native bodies address the flat stack
-    // as [[thread+8]+4][CurrentLocalOffset + index]; the port models one
-    // stack word as StackElement::field_0.
+    // as [[thread+8]+4][CurrentLocalOffset + index]; the port backs the
+    // words with m_StackFlat (contiguous, like native) and aliases
+    // StackElement::m_Contents into it via EnsureStackCapacity.
+    void                        EnsureStackCapacity(size_t count);
     int&                        StackSlotAt(const unsigned int offset)
     {
-        if (offset >= m_Stack.size())
-            m_Stack.resize(offset + 1);
-        return *reinterpret_cast<int*>(&m_Stack[offset].field_0);
+        EnsureStackCapacity(offset + 1);
+        return m_StackFlat[offset];
     }
     int&                        CurrentLocalSlot(const int index = 0)
     {

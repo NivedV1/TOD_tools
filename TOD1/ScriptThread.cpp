@@ -23,6 +23,7 @@ int ScriptThread::CopyTo(void* thread)
     memcpy(thread, this, sizeof(ScriptThread));
 
     m_Stack.clear();
+    m_StackFlat.clear();
     m_CallStack.clear();
     m_CallStackRef = nullptr;
 
@@ -99,7 +100,7 @@ const int ScriptThread::RestoreFromBuffer(int* buffer)
     }
 
     const auto stackSize = buffDup[0];
-    m_Stack.resize(stackSize);
+    EnsureStackCapacity(stackSize);
 
     std::vector<DataType*> tempMethodParamsList{};
     buffDup += 1;
@@ -176,6 +177,7 @@ void ScriptThread::Reset()
 
     m_CallStackRef = nullptr;
     m_Stack.clear();
+    m_StackFlat.clear();
     m_CallStack.clear();
 
     m_StackSize = 0;
@@ -412,25 +414,26 @@ void ScriptThread::DumpState(String& outString) const
     outString.Append(buf);
 }
 
+void ScriptThread::EnsureStackCapacity(const size_t count)
+{
+    if (count <= m_StackFlat.size())
+        return;
+
+    //  Grow the flat backing store (value-initialized: native
+    //  zeroes the grown stack region) and the element vector,
+    //  then re-alias every m_Contents into the flat array.
+    m_StackFlat.resize(count);
+    m_Stack.resize(count);
+    for (size_t i = 0; i < m_Stack.size(); ++i)
+        m_Stack[i].m_Contents = &m_StackFlat[i];
+}
+
 void ScriptThread::AdjustStackSize(const unsigned int size)
 {
-    const size_t oldSize = m_Stack.size();
     m_StackSize += size;
 
-    if ((size_t)m_StackSize > m_Stack.size())
-        m_Stack.resize(m_StackSize);
-
-    //  Native zeroes the grown flat stack region. The previous code
-    //  memset through m_Stack[...].m_Contents, which is never allocated
-    //  (null/garbage) - segfault on the first AdjustStackSize from a
-    //  script entry handler. Allocate one int per new slot (contents
-    //  are freed with the enclosing pool in the native; leaked here for
-    //  the thread's lifetime, matching the repo's pool-less model) and
-    //  zero it.
-    for (size_t i = oldSize; i < m_Stack.size(); ++i)
-    {
-        m_Stack[i].m_Contents = new int[1]();
-    }
+    if ((size_t)m_StackSize > m_StackFlat.size())
+        EnsureStackCapacity(m_StackSize);
 }
 
 void ScriptThread::PushToCallStack(void(*funcPtr)(ScriptThread*), const short argNumber, Node* node, void* dummy)
@@ -449,8 +452,8 @@ void ScriptThread::PushToCallStack(void(*funcPtr)(ScriptThread*), const short ar
 
 void ScriptThread::AdjustAndPopStack()
 {
-    if (m_StackSize > m_Stack.size())
-        m_Stack.resize(m_StackSize);
+    if ((size_t)m_StackSize > m_StackFlat.size())
+        EnsureStackCapacity((size_t)m_StackSize);
 
     m_CurrentStackElement = m_CallStack.size() ? &m_CallStack[m_CallStack.size() - 1] : nullptr;
 }
