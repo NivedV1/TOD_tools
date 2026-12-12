@@ -343,9 +343,16 @@ bool StreamedWAV::OpenWAV(bool createnew)
         m_AverageBytesPerSec = pcm_avbytespersec;
         m_BlockAlign = pcm_align;
 
-        if (pcm_format_tag == 105)
+        //  Native @40F379 compares wFormatTag against 0x69 (105). For
+        //  this tag the header's own nBlockAlign/nAvgBytesPerSec are
+        //  discarded and synthesized as 36 bytes per channel per
+        //  64-sample block: m_BlockAlign = channels * 36 and
+        //  m_AverageBytesPerSec = channels * 36 * samplesPerSec / 64
+        //  (288 bits / 64 samples = 4.5 bits/sample/channel, an ADPCM-
+        //  family layout; the codec name is not present in the binary).
+        constexpr unsigned short WAVE_FORMAT_TAG_0x69 = 0x69;
+        if (pcm_format_tag == WAVE_FORMAT_TAG_0x69)
         {
-            // TODO: what is this tag?
             m_BlockAlign = m_Channels * 36;
             m_AverageBytesPerSec = (m_Channels * 36) * m_SamplesPerSec / 64;
         }
