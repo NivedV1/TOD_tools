@@ -332,6 +332,22 @@ void AuxQuadTree::_8A3810(void* ptr)
     Refresh();
 }
 
+void AuxQuadTree::_8A6000(AuxQuadTree* qdtree)
+{
+    //  @8A6000 is a SecuROM slot thunk (jmp [0x12B04DC] = 0x1312070,
+    //  .securom CB86D0 VM; no plaintext body). Runtime capture
+    //  2026-12-12 (dbg_tod5, TOD_unpacked.exe, 4854 hits): the sole
+    //  caller chain (Node::SetAndUpdateChildrenAuxQuadTree @88D1E0)
+    //  always passes qdtree == nullptr, and entry->return object
+    //  snapshots show exactly two writes for that case:
+    //  m_Bounds.a 1.0f -> 10000.0f and m_UserType bit31 set / bit28
+    //  cleared (0x18000000 -> 0x88000000). A non-null qdtree path was
+    //  never observed; only the captured null path is reproduced.
+    (void)qdtree;
+    m_Bounds.a = 10000.0f;
+    m_UserType = (int)((uint32_t)m_UserType & ~0x10000000u | 0x80000000u);
+}
+
 void AuxQuadTree::Refresh()
 {
     //  @8A2EE0 -- decides scene-list membership. Field map: m_Owner (0), field_4 (4) = parent,

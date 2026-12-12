@@ -722,14 +722,15 @@ void Node::SetAndUpdateChildrenAuxQuadTree(AuxQuadTree* qdtree)
     //  recurse into children.
     if (m_QuadTree)
     {
-        //  TODO (blocked): @8A6000 (this=m_QuadTree, arg='qdtree' here; the
-        //  only caller is @88D1F4) is a SecuROM slot thunk: jmp [0x12B04DC],
-        //  whose dword in the image is 0x1312070 -- inside .securom
-        //  (`push 0x131207A; call 0xCB86D0` dispatcher, then VM bytecode).
-        //  Unlike the @44F946 precedent (slot computed a jmp to plaintext
-        //  @62E115), there is no plaintext body to port: the bytes after
-        //  the slot jump (@8A6006+) are VM stub sequences. The refresh
-        //  below is the separate native @8A3680 call that follows it.
+        //  Native @8A6000 (this=m_QuadTree, arg='qdtree'; sole caller
+        //  @88D1F4) is a SecuROM slot thunk (jmp [0x12B04DC] =
+        //  0x1312070, CB86D0 VM) with no plaintext body. Its reachable
+        //  semantics were captured at runtime 2026-12-12 (dbg_tod5:
+        //  4854 hits, arg always nullptr from this walk): with a null
+        //  qdtree it sets m_Bounds.a = 10000.0f and m_UserType
+        //  bit31-set/bit28-clear -- see AuxQuadTree::_8A6000. The
+        //  refresh below is the separate native @8A3680 call.
+        m_QuadTree->_8A6000(qdtree);
         RefreshAuxQuadTreeAndChildren(m_QuadTree);
     }
     else

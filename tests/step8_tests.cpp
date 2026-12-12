@@ -1253,6 +1253,23 @@ int main()
               "AnimLayer::GetGamePivotPos copies vec3 xyz (@901730)");
     }
 
+    //  AuxQuadTree::_8A6000 (@8A6000 SecuROM thunk; runtime capture
+    //  2026-12-12, dbg_tod5): with qdtree==nullptr the only observed
+    //  writes are m_Bounds.a = 10000.0f and m_UserType bit31 set /
+    //  bit28 cleared (0x18000000 -> 0x88000000).
+    {
+        alignas(AuxQuadTree) unsigned char storage[sizeof(AuxQuadTree)] = {};
+        AuxQuadTree* tree = reinterpret_cast<AuxQuadTree*>(storage);
+        tree->m_Bounds.a = 1.0f;
+        tree->m_UserType = (int)0x18000000;
+        tree->_8A6000(nullptr);
+        check(tree->m_Bounds.a == 10000.0f &&
+                  (uint32_t)tree->m_UserType == 0x88000000u &&
+                  offsetof(AuxQuadTree, m_UserType) == 0x1C &&
+                  offsetof(AuxQuadTree, m_Bounds) == 0x40,
+              "AuxQuadTree::_8A6000 null-qdtree bounds/flags writes (@8A6000 capture)");
+    }
+
     std::printf("step8_tests: %d failure(s)\n", failures);
     return failures ? 1 : 0;
 }
