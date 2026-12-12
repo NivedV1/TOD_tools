@@ -9,7 +9,13 @@ void RenderList::SetBufferSize(const unsigned int size)
 {
     if (!size)
     {
-        delete m_ParamsArray;
+        //  Allocator-owned buffer (AllocateByType/Realloc above);
+        //  matched release, never delete[] (and never the static
+        //  Buffer fallback, which the previous unconditional
+        //  delete would have freed).
+        if (m_ParamsArray && m_ParamsArray != Buffer)
+            MemoryManager::ReleaseMemory(m_ParamsArray, false);
+        m_ParamsArray = nullptr;
 
         m_CurrentParamIndex = 0;
         m_MaxParams = 0;
