@@ -532,9 +532,12 @@ QuadTreeInfo::QuadTreeInfo()
 
 const uint8_t QuadTreeNode::SetLodLevel(const Vector4f&, const uint32_t factor)
 {
+    //  Signed 32-bit arithmetic (native @89FAE0 imul/cmp): near
+    //  models (distance < MinFadeDist) get a negative fade product
+    //  that passes the fade gate; uint32_t wrapped it to LOD 6.
     const double lodDistanceSqrt = sqrt((double)((uint32_t)LodDistance));
-    const uint32_t lodThresholdAdjusted = (uint32_t)lodDistanceSqrt * 64 * LodThreshold;
-    const uint32_t lodFactorAdjusted = (uint32_t)(float)((float)(factor << 12) * Script::LodFactor);
+    const int32_t lodThresholdAdjusted = (int32_t)((uint32_t)lodDistanceSqrt * 64u * (uint8_t)LodThreshold);
+    const int32_t lodFactorAdjusted = (int32_t)(float)((float)(factor << 12) * Script::LodFactor);
 
     Lod = 0;
     if (lodFactorAdjusted < lodThresholdAdjusted)
@@ -544,9 +547,10 @@ const uint8_t QuadTreeNode::SetLodLevel(const Vector4f&, const uint32_t factor)
             Lod = 2;
     }
 
-    const uint32_t lodFadeAdjusted = 64 * (FadeThreshold & 127) * ((uint32_t)lodDistanceSqrt - Script::MinFadeDist);
-    const uint32_t lodFadeFactorAdjusted = (uint32_t)(float)((float)(factor << 11) * Script::LodFactor);
-    const uint32_t lodFadeThresholdAdjusted = lodFadeAdjusted - (lodFadeAdjusted >> (2 - (FadeThreshold >> 7)));
+    const int32_t lodFadeAdjusted = (int32_t)(64u * (FadeThreshold & 127) *
+        (uint32_t)((int32_t)lodDistanceSqrt - (int32_t)Script::MinFadeDist));
+    const int32_t lodFadeFactorAdjusted = (int32_t)(float)((float)(factor << 11) * Script::LodFactor);
+    const int32_t lodFadeThresholdAdjusted = lodFadeAdjusted - (lodFadeAdjusted >> (2 - (FadeThreshold >> 7)));
 
     LodFade = -1;
     if (lodFadeFactorAdjusted < lodFadeAdjusted)

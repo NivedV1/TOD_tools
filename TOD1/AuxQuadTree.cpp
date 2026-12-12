@@ -167,9 +167,15 @@ namespace
     //  the Vector4f argument is not read there (m_LodDistance drives the result).
     uint8_t ApplySetLodLevel89FAE0(AuxQuadTree* self, const uint32_t factor)
     {
+        //  Signed 32-bit arithmetic throughout: native @89FAE0 uses
+        //  imul + signed compares, so for near-camera models
+        //  (distance < MinFadeDist) the fade product is negative and
+        //  the factor term compares greater (fade gate passes). The
+        //  previous uint32_t math wrapped that case huge-positive
+        //  and forced LOD 6 on every near model.
         const double lodDistanceSqrt = sqrt((double)((uint32_t)self->m_LodDistance));
-        const uint32_t lodThresholdAdjusted = (uint32_t)lodDistanceSqrt * 64 * (uint8_t)self->m_LodThreshold;
-        const uint32_t lodFactorAdjusted = (uint32_t)(float)((float)(factor << 12) * Script::LodFactor);
+        const int32_t lodThresholdAdjusted = (int32_t)((uint32_t)lodDistanceSqrt * 64u * (uint8_t)self->m_LodThreshold);
+        const int32_t lodFactorAdjusted = (int32_t)(float)((float)(factor << 12) * Script::LodFactor);
 
         uint8_t lod = 0;
         if (lodFactorAdjusted < lodThresholdAdjusted)
@@ -180,9 +186,10 @@ namespace
         }
         self->m_Lod = (char)lod;
 
-        const uint32_t lodFadeAdjusted = 64 * ((unsigned)self->m_FadeThreshold & 127) * ((uint32_t)lodDistanceSqrt - Script::MinFadeDist);
-        const uint32_t lodFadeFactorAdjusted = (uint32_t)(float)((float)(factor << 11) * Script::LodFactor);
-        const uint32_t lodFadeThresholdAdjusted = lodFadeAdjusted - (lodFadeAdjusted >> (2 - (unsigned)self->m_SlowFade));
+        const int32_t lodFadeAdjusted = (int32_t)(64u * ((unsigned)self->m_FadeThreshold & 127) *
+            (uint32_t)((int32_t)lodDistanceSqrt - (int32_t)Script::MinFadeDist));
+        const int32_t lodFadeFactorAdjusted = (int32_t)(float)((float)(factor << 11) * Script::LodFactor);
+        const int32_t lodFadeThresholdAdjusted = lodFadeAdjusted - (lodFadeAdjusted >> (2 - (unsigned)self->m_SlowFade));
 
         self->m_LodFade = -1;
         if (lodFadeFactorAdjusted < lodFadeAdjusted)
