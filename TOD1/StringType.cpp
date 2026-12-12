@@ -48,6 +48,61 @@ void* StringType::ReturnNew(void* a1) const
     return a1;
 }
 
+//  Purpose: parse a string value from text into a slot (native
+//  StringType vtable MakeFromString): store a heap copy (paired
+//  with Delete's delete[]) and return chars consumed. Accepts a
+//  quoted "..." token (with \\ and \" escapes) or a bare token
+//  ending at whitespace/,/]} (the list/dict element formats);
+//  a whole default string with no delimiter is copied verbatim.
+//  The missing override previously left defaulted string
+//  property slots uninitialized (CopyScriptParameters), whose
+//  stale heap words were later delete[]'d by AddProperty
+//  (observed during the Map09/MM092 fragment applies).
+int StringType::MakeFromString(const char* const input, char* const outdata) const
+{
+    if (!input || !outdata)
+        return -1;
+
+    char* copy = nullptr;
+    int consumed = 0;
+    if (input[0] == '"')
+    {
+        int pos = 1;
+        while (input[pos] && input[pos] != '"')
+        {
+            if (input[pos] == '\\' && input[pos + 1])
+                ++pos;
+            ++pos;
+        }
+        if (input[pos] != '"')
+            return -1;
+        consumed = pos + 1;
+        copy = new char[pos];
+        int out = 0;
+        for (int i = 1; i < pos; ++i)
+        {
+            if (input[i] == '\\' && input[i + 1])
+                ++i;
+            copy[out++] = input[i];
+        }
+        copy[out] = '\0';
+    }
+    else
+    {
+        int pos = 0;
+        while (input[pos] && input[pos] != ' ' && input[pos] != '\t' &&
+               input[pos] != ',' && input[pos] != ']' && input[pos] != '}')
+            ++pos;
+        consumed = pos;
+        copy = new char[pos + 1];
+        std::memcpy(copy, input, (size_t)pos);
+        copy[pos] = '\0';
+    }
+
+    *reinterpret_cast<char**>(outdata) = copy;
+    return consumed;
+}
+
 void StringType::Delete(char* a1)
 {
     if (a1)

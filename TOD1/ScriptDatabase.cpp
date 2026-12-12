@@ -3050,10 +3050,21 @@ void Scriptbaked::CopyScriptParameters(Entity* entity)
     uint32_t* parameters = new uint32_t[m_ScriptSize];
 
     for (unsigned int i = 0; i < m_PropertiesList.size(); ++i)
+    {
+        DataType* const propType = m_PropertiesList[i].m_Info->m_PropertyType;
+        char* const slotPtr = (char*)&parameters[m_PropertiesList[i].m_Offset];
         if (m_PropertiesList[i].m_DefaultValue)
-            m_PropertiesList[i].m_Info->m_PropertyType->MakeFromString(m_PropertiesList[i].m_DefaultValue, (char*)&parameters[m_PropertiesList[i].m_Offset]);
+        {
+            //  Types without a MakeFromString override (struct/
+            //  color/entity) return -1 writing nothing; fall back
+            //  to ReturnNew so the slot is initialized instead of
+            //  stale heap words (later delete[]'d by AddProperty).
+            if (propType->MakeFromString(m_PropertiesList[i].m_DefaultValue, slotPtr) < 0)
+                propType->ReturnNew(slotPtr);
+        }
         else
-            m_PropertiesList[i].m_Info->m_PropertyType->ReturnNew(&parameters[m_PropertiesList[i].m_Offset]);
+            propType->ReturnNew(slotPtr);
+    }
 
     if (m_PropertiesBlocksTotal)
         memset(parameters, NULL, m_PropertiesBlocksTotal * sizeof(*parameters));
