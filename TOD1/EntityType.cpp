@@ -14,7 +14,19 @@ int EntityType::CopyAndAllocate(const char* from, char* to)
     int reference;
     std::memcpy(&reference, from, sizeof(reference));
     Node* entity = nullptr;
-    if (reference >= 0 && g_AssetManager)
+    //  Runtime callers (VM list pushes, script property sets) pass a
+    //  live Node* inline; serialized streams pass composite entity
+    //  ids (index | block<<20, always < 0x1000000). The previous
+    //  resolve-only logic treated pointers as ids: pointer words
+    //  are negative as int32, so the >= 0 check skipped resolution
+    //  and wrote nullptr -- every runtime list(entity) push stored
+    //  zero (observed: Cache+0x450 bridge fill counted 125 with all
+    //  elements reading back 0). Pass plausible pointers through.
+    if ((uintptr_t)reference >= 0x1000000 && ((uintptr_t)reference & 3) == 0)
+    {
+        entity = (Node*)(uintptr_t)reference;
+    }
+    else if (reference >= 0 && g_AssetManager)
     {
         const auto* remap = g_AssetManager->m_EntityIdsMap;
         if (remap && remap->find(reference) != remap->end())
