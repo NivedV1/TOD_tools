@@ -426,7 +426,10 @@ void Asset::SetResourcePath(const char* const respath)
     size_t respathlen = strlen(respath);
     m_ResourcePath = new char[respathlen + 1];
     OwnedResourcePaths.insert(m_ResourcePath);
-    strncpy((char*)m_ResourcePath, respath, respathlen);
+    //  Copy the terminator too: strncpy(..., respathlen) left the
+    //  buffer unterminated, so every later strlen (String ctor,
+    //  CRC, path compares) over-read the heap allocation.
+    strncpy((char*)m_ResourcePath, respath, respathlen + 1);
 }
 
 void Asset::_851430(CompiledAssetInfo* assetInfoPtr, CompiledAssetInfo** assetInfoDataPtr)
