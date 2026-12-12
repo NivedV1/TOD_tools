@@ -104,7 +104,11 @@ int CALLBACK    WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstan
 bool            IsProcessAGameProcess(DWORD, LPCSTR); // @43C990
 void            GetUserDocumentsDir(String& outString); // @43CAE0
 
-// TODO: this stuff is not supposed to be here, but no appropriate namespace exists right now.
+// NOTE: warning-string provider hook (@406E00/@406E10, WarningStringProc
+// @A35B80) lives here because its implementation is in Platform.cpp with
+// the other platform globals; script/video code installs a provider via
+// SetWarningString and consumers query GetWarningString() -- there is no
+// separate native namespace for it.
 void            SetWarningString(const char* (*ptr)()); // @406E00
 const char*     GetWarningString(); // @406E10
 
