@@ -142,7 +142,7 @@ void SurroundGeometry::Instantiate()
 
     const float closeRadius = sqrtf(m_FarDistanceKoefficient);
     //  ---- @8F94D5..@8F9CA1: build the 20 randomly oriented quads ----
-    //  Every entry of field_64 is a 4x4 transform stored column-major: the
+    //  Every entry of m_QuadTransforms is a 4x4 transform stored column-major: the
     //  first three rows are the rotation (with the position in the w
     //  components, hence the transposed store) and the fourth row is the
     //  engine's identity orientation { 0, 0, 0, 1 }.
@@ -166,7 +166,7 @@ void SurroundGeometry::Instantiate()
         DirectX::XMStoreFloat4x4(&stored, DirectX::XMMatrixTranspose(transform));
         //  @8F9C87: the fourth row is always the identity orientation.
         memcpy(stored.m[3], &BuiltinType::Orient, sizeof(float) * 4);
-        memcpy(&field_64[i * 16], &stored, sizeof(stored));
+        memcpy(&m_QuadTransforms[i * 16], &stored, sizeof(stored));
     }
 }
 
@@ -205,7 +205,7 @@ void SurroundGeometry::Render()
         }
     }
 
-    //  @8FB9F8..@8FBDB4 builds a transient 0x558-byte render mesh: field_64 is
+    //  @8FB9F8..@8FBDB4 builds a transient 0x558-byte render mesh: m_QuadTransforms is
     //  copied into it, the per-model slots are filled from the frame buffers
     //  and m_List_1 is walked to emit the visible billboards (@8FAAC0
     //  transforms each entry and appends it to m_List_1). @8FAAC0 and the raw
