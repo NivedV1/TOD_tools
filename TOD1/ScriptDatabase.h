@@ -214,7 +214,7 @@ public:
     static std::vector<Node*>   SceneScriptEntitiesList;    //  @A3B5A4
 };
 
-extern void* GlobalScriptsArray[410]; // @A3B7A4 // TODO: this could be just a global 'scripts space' where mixed objects are contained.
+extern void* GlobalScriptsArray[410]; // @A3B7A4 // NOTE: fixed 410-slot registry of global script/type objects keyed by baked global-script id (filled by ScriptDatabase::Init via LoadScript/baked Creates); slots hold DataType* (e.g. [65]=list(entity), [216]=list(integer)) or Scriptbaked* (e.g. [125], [233]) depending on the id, cast by consumers per slot.
 extern Node* CacheScriptNode;    //  @A3B58C
 extern Node* CommonScriptNode;   //  @A3B590
 extern Node* CommonAnimSlotScriptNode;   //  @A3B594
