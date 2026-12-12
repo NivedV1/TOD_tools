@@ -1533,15 +1533,60 @@ public:
 		sleepTail();
 	}
 
-	// Proc_7886A0 (method 0x285; AddLocal x1 null type): SKIPPED
-	// (~0x1260 bytes; property get x40 + TriggerGlobalScript x19
-	// + IsSuspended (0x88E430) x12 + GetLod-family (0x501050) x12
-	// -- a tree/entity poll cascade). Stub pops its own frame.
+	// Proc_7886A0 (method 0x285; AddLocal x1 null type): thread
+	// handler @0x7886A0 (Ghidra pseudocode this session; the
+	// ~0x1260-byte census range covers the following helpers
+	// Helper_788740/Helper_789030, already ported). State 0
+	// fires TriggerGlobalScript(0x282, {node}) on this node and
+	// falls into gate 1; states 2/3 gate(3); the shared tail
+	// parks at state 2 with SetSleepTime(-1,false); default pops
+	// the frame. Purpose: notify the mission node that the
+	// 0x285 install chain reached this waiter frame.
 	static void Proc_7886A0(ScriptThread* t)
 	{
-		Trace("[master_mission_ctrl] thread 0x7886A0 stub\n");
-		if (t)
+		Trace("[master_mission_ctrl] thread 0x7886A0\n");
+		if (!t)
+			return;
+		Node* const node = t->CurrentCallStackNode();
+		const int state = t->CurrentStackState();
+		auto popTail = [&]() {
 			t->PopFromCallstack();
+		};
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!t->HasSavedCallStack())
+				return true;
+			const int result = t->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
+			{
+				popTail();
+				return false;
+			}
+			return result != 1;
+		};
+		switch (state)
+		{
+		case 0:
+			if (node)
+			{
+				uint32_t argWord = (uint32_t)(uintptr_t)node;
+				node->TriggerGlobalScript(0x282, &argWord);
+			}
+			[[fallthrough]];
+		case 1:
+			if (!gate(1))
+				return;
+			break;
+		case 2:
+		case 3:
+			if (!gate(3))
+				return;
+			break;
+		default:
+			popTail();
+			return;
+		}
+		t->SetCurrentStackState(2);
+		t->SetSleepTime(-1.0f, false);
 	}
 
 	// Native 0x78D0E0-0x78D3A2 ret (thread handler for method
@@ -3112,16 +3157,163 @@ public:
 			t->PopFromCallstack();
 	}
 
-	// Proc_78B410 (local-only, AddLocal x1: tNUMBER): SKIPPED
-	// (~0x1990 bytes incl. its jump-table region; _86B4B0 x58,
-	// gates x9, sends x6, property get x13, TriggerGlobalScript
-	// x4, helpers 0x788740 / 0x62E110, list ops, struct ReturnNew/
-	// Delete on a Global[277] local).
+	// Proc_78B410 (local-only, AddLocal x1: tNUMBER): thread
+	// handler @0x78B410 (Ghidra pseudocode this session; the
+	// ~0x1990-byte census range covers the following helpers,
+	// already ported). Switch on state: 0 arms local0 (float
+	// timer) via Adjust(1), CallPropertySetter(0x28, {1.0f}) on
+	// this node, sets CurrentScriptNode=CommonScriptNode and
+	// runs Helper_62E110 on the Cache+0x314 word, then falls
+	// into gate 1; 1 -> gate1, marker(0x3F) on MasterControl,
+	// its params+0x110=1, 0x35F trigger on this node, gate2;
+	// 2 -> gate2, send -15 to this node; 3 -> gate3,
+	// local0=0.2, frame-wait tail at state 4; 4/5 -> gate5,
+	// local0 -= RealTimePassed, frame-wait at state 4 (or 6
+	// when expired); 6/7 -> gate7, state 8 frame-wait;
+	// 8/9 -> gate9, GetScene, TriggerScript(0x47,0x4C) on this
+	// node; 10 -> gate10, when params+0x80 != 0 send -5
+	// {Cache+0x314 word, 0.3f} to MasterControl+0x60 node,
+	// gate11, marker(0x1D), params+0x80=0; then Store
+	// (Proc_78B410,-1,Proc_788520) and gate12 into the default
+	// pop tail (StackSize -= 1, PopFromCallstack). Frame-wait
+	// tail (LAB_78B5FC): WaitForFrame = (scene-time-synced ?
+	// TotalFrames : NewFrameNumber) + 1.
 	static void Proc_78B410(ScriptThread* t)
 	{
-		Trace("[master_mission_ctrl] thread 0x78B410 stub\n");
-		if (t)
+		Trace("[master_mission_ctrl] thread 0x78B410\n");
+		if (!t)
+			return;
+		Node* const node = t->CurrentCallStackNode();
+		const int state = t->CurrentStackState();
+		auto popTail = [&]() {
+			t->DecrementStackSize();
 			t->PopFromCallstack();
+		};
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!t->HasSavedCallStack())
+				return true;
+			const int result = t->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
+			{
+				popTail();
+				return false;
+			}
+			return result != 1;
+		};
+		auto frameWaitTail = [&]() {
+			t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+		};
+		switch (state)
+		{
+		case 1:
+			goto Gate1;
+		case 2:
+			goto Gate2;
+		case 3:
+			goto Gate3;
+		case 4:
+		case 5:
+			goto Gate5;
+		case 6:
+		case 7:
+			goto Gate7;
+		case 8:
+		case 9:
+			goto Gate9;
+		case 10:
+		case 11:
+			goto Gate10Top;
+		case 12:
+			goto Gate12;
+		case 0:
+			break;
+		default:
+			popTail();
+			return;
+		}
+
+		// State 0 body.
+		t->AdjustStackSize(1);
+		{
+			float one = 1.0f;
+			if (node)
+				node->CallPropertySetter(0x28, &one);
+		}
+		{
+			uint32_t word314 = ParamWord(CacheScriptNode, 0x314);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110(t, (int*)&word314);
+			ScriptThread::CurrentScriptNode = node;
+		}
+	Gate1:
+		if (!gate(1))
+			return;
+		if (Node* const cache254 = ParamNode(CacheScriptNode, 0x254))
+			cache254->_86B4B0(0x3f);
+		SetParamWord(ParamNode(CacheScriptNode, 0x254), 0x110, 1);
+		if (node)
+			node->TriggerGlobalScript(0x35f, nullptr);
+	Gate2:
+		if (!gate(2))
+			return;
+		SendScript(node, -15, nullptr);
+	Gate3:
+		if (!gate(3))
+			return;
+		reinterpret_cast<float&>(t->CurrentLocalSlot(0)) = 0.2f;
+		t->SetCurrentStackState(4);
+		frameWaitTail();
+		return;
+	Gate5:
+		if (!gate(5))
+			return;
+		{
+			float& timer = reinterpret_cast<float&>(t->CurrentLocalSlot(0));
+			timer -= Scene::RealTimePassed;
+			if (timer <= 0.0f)
+			{
+				t->SetCurrentStackState(6);
+				frameWaitTail();
+				return;
+			}
+		}
+		t->SetCurrentStackState(4);
+		frameWaitTail();
+		return;
+	Gate7:
+		if (!gate(7))
+			return;
+		t->SetCurrentStackState(8);
+		frameWaitTail();
+		return;
+	Gate9:
+		if (!gate(9))
+			return;
+		SceneNode(node);
+		if (node)
+			node->TriggerScript(0x47, 0x4c, nullptr);
+	Gate10Top:
+		if (state != 11 && !gate(10))
+			return;
+		if (ParamWord(node, 0x80) != 0 || state == 11)
+		{
+			if (state != 11)
+			{
+				uint32_t args[2] = { ParamWord(CacheScriptNode, 0x314), 0x3e99999a };
+				SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x60), -5, args);
+			}
+			if (!gate(11))
+				return;
+			if (node)
+				node->_86B4B0(0x1d);
+			SetParamWord(node, 0x80, 0);
+		}
+		t->StoreMethodInformation(&Proc_78B410, -1, &Proc_788520,
+		                          node, (Scriptbaked*)GlobalScriptsArray[194]);
+	Gate12:
+		if (!gate(12))
+			return;
+		popTail();
 	}
 
 	// Native 0x78C720-0x78CD9E ret, int3 pad to 0x78CDA0
