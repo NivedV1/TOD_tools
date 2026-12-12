@@ -1763,12 +1763,37 @@ public:
 			if (r == -1) { popDefault3(); return; }
 			if (r == 1) return;
 
-			//  _869E80 reads are direct parameter reads (derived, same
-			//  as @725980): params[10] notified, params[0x1B] read and
-			//  passed to TriggerScript(0x47,0x121).
-			node->_86B4B0(10);
-			int triggerValue = (int)parameters[0x1B];
-			node->TriggerScript(0x47, 0x121, (const uint8_t*)&triggerValue);
+			//  Native @713892 (objdump): chain node =
+			//  CacheParams[0x254] -> params[0x4C]; _869E80 polls
+			//  property 10 (notified node) then property 0x1B
+			//  (trigger value) on that chain node, notifies
+			//  property 10, and TriggerScript(0x47,0x121,value)
+			//  runs on the notified node. The previous port read
+			//  parameters[0x1B] off this node's own 8-dword block
+			//  (ASan heap-use-after-free past the allocation).
+			{
+				auto plausible = [](Node* n) { return n && (uintptr_t)n >= 0x1000000 && ((uintptr_t)n & 3) == 0; };
+				auto paramNode = [&](Node* n, unsigned byteOffset) -> Node* {
+					return (plausible(n) && n->m_Parameters) ? (Node*)(uintptr_t)n->m_Parameters[byteOffset / sizeof(uint32_t)] : nullptr;
+				};
+				auto pollWord = [&](Node* n, uint32_t index) -> uint32_t {
+					uint32_t out = 0;
+					if (plausible(n) && n->m_ScriptEntity && n->m_ScriptEntity->Script)
+						n->m_ScriptEntity->Script->GetEntityPropertyValue(n, index, (int*)&out);
+					return out;
+				};
+				Node* const chainNode = paramNode(paramNode(CacheScriptNode, 0x254), 0x4C);
+				const uint32_t notified = pollWord(chainNode, 10);
+				if (plausible(chainNode))
+					chainNode->_86B4B0(10);
+				const uint32_t triggerValue = pollWord(chainNode, 0x1B);
+				Node* const notifyNode = (Node*)(uintptr_t)notified;
+				//  Registered-node gate: the polled word can be a
+				//  stale non-Node pointer (ASan: buffer freed by a
+				//  ListType resize during the start broadcast).
+				if (Node::IsLiveRegisteredNode(notifyNode))
+					notifyNode->TriggerScript(0x47, 0x121, (const uint8_t*)&triggerValue);
+			}
 		}
 			//  fallthrough to case 0x11
 
@@ -1778,10 +1803,31 @@ public:
 			if (r == -1) { popDefault3(); return; }
 			if (r == 1) return;
 
+			//  Native @71392A: args = {CacheParams[0x2E0],
+			//  PollWord(CacheParams[0x390] node, 6)}; trigger
+			//  target = word at byte 0x18 of the params of
+			//  CacheParams[0x254]->params[0x2C]. (Previous port
+			//  read this node's own parameters[6] and triggered
+			//  on this node.)
 			struct TriggerArgs { int cacheValue; int paramValue; };
-			TriggerArgs triggerArgs = {(int)CacheScriptNode->m_Parameters[0x2E0 / sizeof(uint32_t)],
-			                           (int)parameters[6]};
-			node->TriggerScript(0x52, 0xAA, (const uint8_t*)&triggerArgs);
+			{
+				auto plausible = [](Node* n) { return n && (uintptr_t)n >= 0x1000000 && ((uintptr_t)n & 3) == 0; };
+				auto paramNode = [&](Node* n, unsigned byteOffset) -> Node* {
+					return (plausible(n) && n->m_Parameters) ? (Node*)(uintptr_t)n->m_Parameters[byteOffset / sizeof(uint32_t)] : nullptr;
+				};
+				auto pollWord = [&](Node* n, uint32_t index) -> uint32_t {
+					uint32_t out = 0;
+					if (plausible(n) && n->m_ScriptEntity && n->m_ScriptEntity->Script)
+						n->m_ScriptEntity->Script->GetEntityPropertyValue(n, index, (int*)&out);
+					return out;
+				};
+				Node* const idx6Node = paramNode(CacheScriptNode, 0x390);
+				TriggerArgs triggerArgs = {(int)CacheScriptNode->m_Parameters[0x2E0 / sizeof(uint32_t)],
+				                           (int)pollWord(idx6Node, 6)};
+				Node* const triggerNode = paramNode(paramNode(paramNode(CacheScriptNode, 0x254), 0x2C), 0x18);
+				if (Node::IsLiveRegisteredNode(triggerNode))
+					triggerNode->TriggerScript(0x52, 0xAA, (const uint8_t*)&triggerArgs);
+			}
 		}
 			//  fallthrough to case 0x12
 
