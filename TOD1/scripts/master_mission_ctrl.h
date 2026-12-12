@@ -2669,17 +2669,65 @@ public:
 			t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x78D010 (method id 0x2BE, thread Proc_789900):
-	// SKIPPED. Census: 0x78D010-0x78D0DE ret, int3 pad to
-	// 0x78D0E0. Callees: IsSuspended (0x88E430) x1, send x1,
-	// helpers 0x78C720 (large, see State_78CDA0) / 0x788740,
-	// StoreMethodInformation via 0x48CE10, Decrease tail. Stub
-	// runs the DecreaseStateMessageCount tail.
+	// Native 0x78D010 (method id 0x2BE, thread Proc_789900),
+	// 0x78D010-0x78D0DE ret (objdump): when the Cache params+0x268
+	// node IsSuspended (@88E430): clears flags bits 24/25/26
+	// (and 0xF3FFFFFF) on the word2 node at +0x34 when its +0x20
+	// chain word and that node's +4 word are set, then direct-
+	// sends script -7 (@869E60) to the +0x268 node (gated tail
+	// when a callstack ref exists). Falls through to
+	// Helper_78C720 (thread-slot out seeding as in State_78CDA0),
+	// Helper_788740 (thread only), both gated, then installs
+	// (Proc_789900, 0, Proc_788520, CurrentScriptNode,
+	// GlobalScriptsArray[194]) via @48CE10; Decrease tail.
 	static void State_78D010(ScriptThread* t, void*)
 	{
-		Trace("[master_mission_ctrl] state 0x78D010 stub\n");
-		if (t)
+		Trace("[master_mission_ctrl] state 0x78D010\n");
+		Node* const node268 = ParamNode(CacheScriptNode, 0x268);
+		Node* const node = ScriptThread::CurrentScriptNode;
+
+		bool suspended = false;
+		if (node268)
+			node268->IsSuspended(&suspended);
+		if (suspended)
+		{
+			if (Node* const sub = ParamNode(node268, 0x20))
+			{
+				if (const uint32_t word4 = *(const uint32_t*)((const char*)sub + 4))
+				{
+					Node* const subSub = (Node*)(uintptr_t)word4;
+					*(uint32_t*)((char*)subSub + 0x34) &= 0xF3FFFFFFu;
+				}
+			}
+			SendScript(node268, -7, nullptr);
+			if (t->HasCallStackRef())
+			{
+				t->DecreaseStateMessageCount();
+				return;
+			}
+		}
+
+		uint32_t outWord = (uint32_t)(uintptr_t)t;
+		ScriptThread::CurrentScriptNode = node;
+		Helper_78C720(t, &outWord);
+		if (t->HasCallStackRef())
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+
+		ScriptThread::CurrentScriptNode = node;
+		Helper_788740(t);
+		if (t->HasCallStackRef())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+
+		t->StoreMethodInformation(&Proc_789900, 0, &Proc_788520,
+		                          node,
+		                          (Scriptbaked*)GlobalScriptsArray[194]);
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x790120 (method id 0x2ED, thread Proc_78D0E0;
