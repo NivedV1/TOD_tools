@@ -1671,8 +1671,11 @@ void LoadScripts()
     GlobalScriptsArray[221] = DataType::LoadScript("s_ctrlbone");
     GlobalScriptsArray[400] = DataType::LoadScript("random_sound");
 
-    // NOTE: register game scripts.
-    //  TODO: probably, these should be moved on top of this source file, only call actual Create functions here.
+    // NOTE: register game scripts. The includes stay inside this
+    // function on purpose: the generated headers under scripts/ end
+    // with bare `ClassName::Create();` statements (e.g. Character_ctrl.h)
+    // that are only valid -- and only ordered correctly -- as function
+    // body statements. Moving them to file scope would not compile.
     #include "scripts/common.h"
     #include "scripts/cache.h"
     #include "scripts/common_trigger.h"
