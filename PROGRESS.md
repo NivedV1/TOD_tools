@@ -1,5 +1,24 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-13 (ASan-clean drive; 13 corruption fixes)**:
+> ASan build (`build_asan/`, `drive_asan.sh`) now plays the full
+> intro -> hub -> MM092/Map09 sequence with zero ASan errors and a
+> clean teardown (it previously died serially on ~10 heap/stack
+> faults). step8_tests 118 PASS. Fixes (one commit each):
+> SetResourcePath NUL copy; UpdateGame camera-matrix float indices;
+> FrameBuffer/RenderList allocator-matched frees (+static guard);
+> Model native 256-byte layout (list-group flag dwords); IntroMain
+> Case10 stale-TextBox guard; ListPushBack clone-params sizing;
+> database_master_bullet_drop omitted 30 native members (script
+> size was 0); ScriptThread flat contiguous stack backing (native
+> layout; kills the sideways flat-index reads); ListType::Delete
+> plausibility guard; trafficsystem_admin auxBuf missing x word;
+> init_cache Handler_713440 cases 0xF/0x11 re-ported to the native
+> chain-node polls (@713892/@71392A); GlobalCommand _strdup/free.
+> **Remaining:** black frame behind the loading/fade layer; port
+> Helper_745DA0/Proc_74A8F0 (@406AB0 already ported) to drop the
+> Scene bridge bypass.
+>
 > **Update 2026-12-12 (FIRST MISSION LOADS: MM092/Map09 blocks read + applied)**:
 > `tod_native --engine`: intro -> hub -> mission chain (78D3F0 ->
 > 78A540 -> 78A7C0 -> 7886A0/78B410) -> load_ctrl staging ->
