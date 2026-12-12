@@ -214,7 +214,7 @@ public:
     void                        SetOverrideBlendOutPos(float* args);  //  @9014F0
     void                        SetOverrideBlendInPos(float* args);   //  @901550
 
-    void                        GetGamePivotPos(Vector4f& outPos) const;    //  @901730 //  TODO: the argument could be a vec3f since disassembly is explicit about it.
+    void                        GetGamePivotPos(Vector3f& outPos) const;    //  @901730 //  NOTE: native copies exactly 3 dwords ([this+0x50..0x58], GamePivotPos_1.xyz) -- the out argument is a vec3f, not vec4f (contrast GetGamePivot @901EC0, same source block, which copies 4).
     void                        GetGamePivot(Vector4f& outPos) const;   //  @901EC0
     void                        GetGamePivotOrientA(Orientation& outOrient) const;  //  @901EF0
     void                        GetGamePivotOrient(Orientation& outOrient) const;   //  @901750
