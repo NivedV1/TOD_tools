@@ -41,6 +41,14 @@ Model::Model() : Node(NODE_MASK_POSITION | NODE_MASK_QUADTREE | NODE_MASK_FRAGME
     for (unsigned int i = 0; i < 6; ++i)
         m_FrameBuffer[i] = nullptr;
 
+    //  Native list-group flags dwords (@884BEB/@884C49 masks ored
+    //  over the zeroed byte stores): AC/BC = 0x1A300, CC/DC =
+    //  0x1FB00.
+    field_AC = 0x1A300;
+    field_BC = 0x1A300;
+    field_CC = 0x1FB00;
+    field_DC = 0x1FB00;
+
     field_E0 = 0;
     field_E4 = 1;
     field_E8 = -1;
