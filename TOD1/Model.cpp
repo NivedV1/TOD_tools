@@ -5,6 +5,7 @@
 #include "TruthType.h"
 #include "Light.h"
 #include "SkinnedMeshBuffer.h"
+#include "GfxInternal.h"
 #include "Scene.h"
 #include "Placeholder.h"
 
@@ -189,6 +190,82 @@ void Model::ForceInstantiate()
     Instantiate();
 }
 
+void Model::Render()
+{
+    //  Purpose: submit this model's pivot meshes for the current
+    //  frame. Called from Node::_88C310's processNode (after the
+    //  virtual Instantiate and the AuxQuadTree LOD/frustum update)
+    //  for every visible node; Scene::Render then presents the
+    //  linked frame buffers through GfxInternal::Render.
+    //
+    //  Native equivalent: Model::RenderIndexedPivot @884980 is a
+    //  SecuROM thunk (jmp *[0x12B0778]; continuation @884988 has no
+    //  plaintext body in the dump) driven per pivot from Model's
+    //  native render path. Modelled here from the observable port
+    //  structures (ModelAsset pivots -> SkinnedMeshBuffers ->
+    //  MeshBuffer_Dx9) following the MockupBox::Render submission
+    //  shape (@8CE939 gates; set matrix/texture/opacity; submit;
+    //  _436BF0 finalize; _436040 layer-2 link). All pivots go to
+    //  m_FrameBuffer[0] for now; the native six-buffer split and
+    //  per-pivot layer selection are not yet modelled.
+    if (!m_QuadTree || m_QuadTree->m_Lod >= 6 ||
+        ((float)(unsigned char)m_QuadTree->m_LodFade * (1.f / 255.f)) == 0.f)
+        return;
+
+    ModelAsset* const modelAsset = (ModelAsset*)m_ModelRes.m_AssetPtr;
+    if (!modelAsset)
+        return;
+
+    FrameBuffer*& fb = m_FrameBuffer[0];
+    if (!fb)
+    {
+        fb = new FrameBuffer(0x20, 0x46, 2);
+        if (!fb)
+        {
+            g_GfxInternal->SetRenderBufferIsEmpty(true);
+            return;
+        }
+    }
+
+    fb->Reset();
+
+    DirectX::XMMATRIX world;
+    GetWorldMatrix(world);
+
+    float opacity = GetOpacity();
+    if (m_QuadTree->m_LodFade >= 0)
+        opacity *= (float)(unsigned char)m_QuadTree->m_LodFade * (1.f / 255.f);
+    if (opacity < 0.99f)
+        fb->SubmitSetOpacityCommand(opacity, nullptr);
+
+    for (unsigned int pivotIndex = 0; pivotIndex < modelAsset->m_PivotsList.size(); ++pivotIndex)
+    {
+        const ModelAsset::Mesh& pivot = modelAsset->m_PivotsList[pivotIndex];
+        if (m_SoloPivot > 0 && (int)pivotIndex != m_SoloPivot - 1)
+            continue;
+        if (std::find(m_PivotHideList.begin(), m_PivotHideList.end(), (int)pivotIndex) != m_PivotHideList.end())
+            continue;
+
+        DirectX::XMMATRIX pivotMatrix;
+        modelAsset->GetPivotMatrix(pivotMatrix, (int)pivotIndex);
+        fb->SubmitSetModelMatrixCommand(DirectX::XMMatrixMultiply(pivotMatrix, world));
+
+        for (unsigned int meshIndex = 0; meshIndex < pivot.m_SkinnedMeshesList.size(); ++meshIndex)
+        {
+            SkinnedMeshBuffer* const skinnedMesh = pivot.m_SkinnedMeshesList[meshIndex];
+            if (!skinnedMesh || !skinnedMesh->m_MeshBuffer)
+                continue;
+
+            Texture* const texture = modelAsset->GetPivotMeshTexture(pivotIndex, meshIndex, m_ActiveTextureSet);
+            fb->SubmitSetCurrentTextureCommand(texture ? (Texture*)ALIGN_4BYTES(texture) : nullptr, 0);
+            fb->SubmitRenderSkinnedMeshBufferCommand(skinnedMesh);
+        }
+    }
+
+    fb->_436BF0();
+    fb->_436040(2, 0.f);
+}
+
 const char* Model::GetModelRes() const
 {
     return m_ModelRes.m_AssetPtr ? m_ModelRes.m_AssetPtr->GetName() : nullptr;
@@ -214,13 +291,17 @@ void Model::SetModelRes(const char* const arg)
         }
     }
 
-    if (m_ModelRes.m_AssetPtr)
-        respath = (char*)m_ModelRes.m_AssetPtr->GetName();
-    else
-        respath = nullptr;
+    //  Native @888E3D-@888E81: the StoreProperty slot gets the
+    //  current asset's name (or null when no asset is loaded), but
+    //  the AssetLoader is constructed with the (placeholder-
+    //  adjusted) argument in ebp regardless. The previous port
+    //  loaded by the nulled slot, so m_ModelRes stayed null for
+    //  every model whose asset was not already loaded.
+    char* const loaderName = respath;
+    char* storePath = m_ModelRes.m_AssetPtr ? (char*)m_ModelRes.m_AssetPtr->GetName() : nullptr;
 
-    StoreProperty(10, &respath, tSTRING);
-    m_ModelRes = AssetLoader(respath);
+    StoreProperty(10, &storePath, tSTRING);
+    m_ModelRes = AssetLoader(loaderName);
 
     //  Flags word bit 24 (native @888EE3-888F07): when the asset is
     //  present, _24 = predicate @855E20 on it (first pivot with skinned

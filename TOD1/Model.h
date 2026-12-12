@@ -106,6 +106,7 @@ public:
     virtual Vector4f*   GetBounds(Vector4f& outBounds); //  @884450
     virtual void        stub19();   //  @8CB190
     virtual void        SetStaticLightingEnabled(const bool enabled);   //  @884190
+    virtual void        Render();   //  native pivot submission @884980 (SecuROM-thunked; modelled in Model.cpp)
 
     void* operator new (size_t size)
     {
