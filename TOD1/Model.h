@@ -83,9 +83,17 @@ protected:
     int                 field_98;
     int                 field_9C;
     std::vector<AttachedEffect> m_AttachedEffects;
+    //  Native list groups are 16 bytes (3 ptrs + flags dword at
+    //  +0xC, ctor-masked at @884BA0); the port's std::vector is
+    //  12 bytes, so the flags words are restored explicitly to
+    //  keep the native field offsets (and sizeof(Model) == 256).
+    uint32_t            field_AC;
     std::vector<int>    m_List_2;
+    uint32_t            field_BC;
     std::vector<int>    m_List_3;
+    uint32_t            field_CC;
     std::vector<int>    m_List_4;
+    uint32_t            field_DC;
     int                 field_E0;
     int                 field_E4;
     int                 field_E8;
