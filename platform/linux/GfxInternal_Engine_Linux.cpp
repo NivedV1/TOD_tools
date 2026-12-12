@@ -570,6 +570,67 @@ namespace
                         tl, bl, tr, br, textl, texbl, textr, texbr, color);
                 }
                 break;
+            case RenderList::CMD_RENDERTEXTUREDQUAD_1:
+                {
+                    const Texture* texture =
+                        reinterpret_cast<const Texture*>(static_cast<intptr_t>(cursor.Int()));
+                    const Vector3f tl = cursor.Vec3();
+                    const Vector3f bl = cursor.Vec3();
+                    const Vector3f tr = cursor.Vec3();
+                    const Vector3f br = cursor.Vec3();
+                    const ColorRGB color = cursor.Color();
+                    //  Dx9 RenderTexturedQuad_1 delegates to _3 with
+                    //  full-texture UVs from resolution/surface ratios.
+                    const float ratioX = texture && texture->m_SurfaceSize.x != 0
+                        ? static_cast<float>(texture->m_Resolution.x) / static_cast<float>(texture->m_SurfaceSize.x) : 1.0f;
+                    const float ratioY = texture && texture->m_SurfaceSize.y != 0
+                        ? static_cast<float>(texture->m_Resolution.y) / static_cast<float>(texture->m_SurfaceSize.y) : 1.0f;
+                    g_GfxInternal_OGL->RenderTexturedQuad3D(
+                        TextureObjectFor(texture), tl, bl, tr, br,
+                        Vector2f(0.0f, ratioY), Vector2f(ratioX, ratioY),
+                        Vector2f(ratioX, 0.0f), Vector2f(0.0f, 0.0f),
+                        color, color, color, color);
+                }
+                break;
+            case RenderList::CMD_RENDERTEXTUREDQUAD_2:
+                {
+                    const Texture* texture =
+                        reinterpret_cast<const Texture*>(static_cast<intptr_t>(cursor.Int()));
+                    const Vector3f tl = cursor.Vec3();
+                    const Vector3f bl = cursor.Vec3();
+                    const Vector3f tr = cursor.Vec3();
+                    const Vector3f br = cursor.Vec3();
+                    const Vector2f textl = cursor.Vec2();
+                    const Vector2f texbl = cursor.Vec2();
+                    const Vector2f textr = cursor.Vec2();
+                    const Vector2f texbr = cursor.Vec2();
+                    const ColorRGB color = cursor.Color();
+                    g_GfxInternal_OGL->RenderTexturedQuad3D(
+                        TextureObjectFor(texture), tl, bl, tr, br,
+                        textl, texbl, textr, texbr, color, color, color, color);
+                }
+                break;
+            case RenderList::CMD_RENDERTEXTUREDQUAD_3:
+                {
+                    const Texture* texture =
+                        reinterpret_cast<const Texture*>(static_cast<intptr_t>(cursor.Int()));
+                    const Vector3f tl = cursor.Vec3();
+                    const Vector3f bl = cursor.Vec3();
+                    const Vector3f tr = cursor.Vec3();
+                    const Vector3f br = cursor.Vec3();
+                    const Vector2f textl = cursor.Vec2();
+                    const Vector2f texbl = cursor.Vec2();
+                    const Vector2f textr = cursor.Vec2();
+                    const Vector2f texbr = cursor.Vec2();
+                    const ColorRGB colorTl = cursor.Color();
+                    const ColorRGB colorBl = cursor.Color();
+                    const ColorRGB colorTr = cursor.Color();
+                    const ColorRGB colorBr = cursor.Color();
+                    g_GfxInternal_OGL->RenderTexturedQuad3D(
+                        TextureObjectFor(texture), tl, bl, tr, br,
+                        textl, texbl, textr, texbr, colorTl, colorBl, colorTr, colorBr);
+                }
+                break;
             case RenderList::CMD_RENDERFULLSCREENTEXTURE:
                 cursor.Skip(1);
                 break;
@@ -813,6 +874,41 @@ namespace
                 break;
             case RenderList::CMD_ENABLEALPHATEST:
                 g_GfxInternal_OGL->EnableAlphaTest(cursor.Bool());
+                break;
+            //  Particle/axis-align family (native Dx9 handlers in
+            //  FrameBuffer.cpp): the OGL backend has no particle
+            //  mesh builder yet, so state-setting commands consume
+            //  their params and only the mip-mapping toggles take
+            //  effect. Without these the executor stopped the list
+            //  at CMD_SETAXISALIGN (command 62, index 4) every frame
+            //  after the mission scene loaded, leaving a black frame.
+            case RenderList::CMD_SETAXISALIGN:
+                g_GfxInternal_OGL->SetAxisAlign(cursor.Int());
+                break;
+            case RenderList::CMD_SETPARTICLE:
+                cursor.Skip(1);
+                g_GfxInternal_OGL->SetMipMapping(false);
+                break;
+            case RenderList::CMD_BEGINPARTICLESYSTEM:
+                g_GfxInternal_OGL->SetMipMapping(true);
+                break;
+            case RenderList::CMD_ENDPARTICLESYSTEM:
+                cursor.Skip(1);
+                break;
+            case RenderList::CMD_SETPARTICLESIZE:
+                cursor.Skip(1);
+                break;
+            case RenderList::CMD_SETPARTICLEORIENT:
+                cursor.Skip(4);
+                break;
+            case RenderList::CMD_RENDERPARTICLE:
+                cursor.Skip(3);
+                break;
+            case RenderList::CMD_SETPARTICLEALIGN:
+                cursor.Skip(1);
+                break;
+            case RenderList::CMD_SETPARTICLECOLOR:
+                cursor.Skip(1);
                 break;
             default:
                 std::fprintf(stderr,
