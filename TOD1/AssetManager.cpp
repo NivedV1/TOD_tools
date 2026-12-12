@@ -1588,6 +1588,149 @@ void CompiledAssetInfo::ParseInfo(const uint8_t** assetPtr, CompiledAssetInfo** 
 // slot's content stays VM-only (slot [0x12B07F8] =
 // 0x013152C0) -- Helper_745DA0's binding remains blocked.
 
+//  Modelled SecuROM VM callees of _406AB0 (runtime captures
+//  dbg_tod15/tod16, 2026-12-12; see the census above):
+//  _4063C0's VM body parses the source asset data into the
+//  target CompiledAssetInfo, filling its Instance/DataSize
+//  exactly as ParseAssetData accumulates them (case0 temp:
+//  DataSize filled 868/11116/... from ctor-zero, Instance
+//  stayed 0; common-path this sizes unchanged). The @4063D0
+//  continuation (ParticleSystem flag toggle +
+//  CalculateEmitterLength) never fires for CompiledAssetInfo
+//  args (0 hits at 4063D0 in tod16 vs 1172 ParticleSystem
+//  hits in tod15), so no toggle is modelled here.
+//  _406A50 has no observable slot effect (18 tod16
+//  entry/post pairs: *dstSlot/*srcSlot identical), modelled
+//  as a no-op. _406A80 is the dst slot store (case 1 only;
+//  unexercised in captures, modelled from its call site).
+namespace
+{
+    void Vm4063C0Parse(const uint32_t srcWord, CompiledAssetInfo& cai)
+    {
+        const uint8_t* dp = (const uint8_t*)(uintptr_t)(srcWord & ~3u);
+        int dummy = 0;
+        const int flags = (cai._f35 ? 2 : 0) | (cai._f34 ? 1 : 0);
+        cai.ParseAssetData(&dp, &dummy, flags, -1);
+    }
+
+    void Vm406A50(uint32_t*, uint32_t*)
+    {
+    }
+
+    //  FragmentInfo::_4069F0/_4069C0 tagged-tree free on a raw
+    //  slot word (FragmentInfo is private to FragmentAsset;
+    //  field_0 is the slot's first word, as at the native
+    //  ecx = dstSlot call sites).
+    void FreeTaggedTree4069F0(uint32_t* slot)
+    {
+        const uint32_t field0 = *slot;
+        if (field0 && (field0 & 1) == 0)
+        {
+            if ((field0 & ~3u) != 0 && (field0 & 2) != 0)
+            {
+                uint32_t* const fi = (uint32_t*)(uintptr_t)(field0 & ~3u);
+                const uint32_t unk = fi[2];
+                if (!unk || (unk & 1) != 0)
+                    MemoryManager::ReleaseMemory((void*)(uintptr_t)(unk & ~3u), false);
+                FreeTaggedTree4069F0(fi);
+            }
+        }
+        else
+        {
+            uint32_t* const fi = (uint32_t*)(uintptr_t)(field0 & ~3u);
+            if (!fi)
+                return;
+            const uint32_t unk = *(uint32_t*)(uintptr_t)(field0 + 8);
+            if (!unk || (unk & 1) != 0)
+                MemoryManager::ReleaseMemory((void*)(uintptr_t)(unk & ~3u), false);
+            FreeTaggedTree4069F0(fi);
+            MemoryManager::ReleaseMemory(fi, false);
+        }
+    }
+}
+
+//  @406AB0: CompiledAssetInfo thiscall (this, srcSlot, dstSlot,
+//  flags, filter), ret 0x10. Purpose: copy/convert the tagged
+//  asset word at *srcSlot into *dstSlot according to this
+//  info's AssetType, accumulating parsed sizes into this.
+//  Runs from Helper_745DA0's callback (load_ctrl blockload)
+//  and the AssetManager parse loop (@8FFC9C). Entry calls the
+//  empty stub 40CB80(4,0) (omitted). Gate: _f30 == -1 or
+//  _f30 == filter -> switch; else the move path. Switch zero
+//  path (*srcSlot aligned == 0) clears *dstSlot (tagged-tree
+//  free when nonzero). Cases: 0 temp ZERO parse + accumulate
+//  + 406A50; 1 temp0 ZERO + temp1 ONE parses, GetDataPtr
+//  stored via 406A80, temp0 sizes added to this ptrs; 2
+//  RememberBufferPosition then common; 3 OffsetToPtr,
+//  *srcSlot = (*srcSlot & ~2) | 2, then common; 4/common:
+//  4063C0 parse into this + 406A50. Temp vector buffers are
+//  RAII-freed here (native 406300).
+void CompiledAssetInfo::_406AB0(uint32_t* srcSlot, uint32_t* dstSlot, int flags, int filter)
+{
+    if (_f30 == -1 || filter != -1 && _f30 == filter)
+    {
+        if ((*srcSlot & ~3u) == 0)
+        {
+            if ((*dstSlot & ~3u) != 0)
+                FreeTaggedTree4069F0(dstSlot);
+            *dstSlot = 0;
+            return;
+        }
+        switch (AssetType)
+        {
+        case ZERO:
+        {
+            CompiledAssetInfo temp(ZERO, nullptr, nullptr, AlignmentIndex,
+                                   (_f35 ? 2 : 0) | (_f34 ? 1 : 0), -1);
+            Vm4063C0Parse(*srcSlot, temp);
+            InstanceDataSize += temp.GetAssetSize();
+            DataSize += (int)temp.GetDataSize();
+            Vm406A50(dstSlot, srcSlot);
+            break;
+        }
+        case ONE:
+        {
+            *dstSlot &= ~3u;
+            CompiledAssetInfo temp0(ZERO, nullptr, nullptr, AlignmentIndex,
+                                    (_f35 ? 2 : 0) | (_f34 ? 1 : 0), -1);
+            Vm4063C0Parse(*srcSlot, temp0);
+            const int instSize = temp0.GetAssetSize();
+            const size_t dataSize = temp0.GetDataSize();
+            CompiledAssetInfo temp1(ONE, AssetInstanceDataPtr, AssetDataPtr, AlignmentIndex,
+                                    (_f35 ? 2 : 0), -1);
+            Vm4063C0Parse(*srcSlot, temp1);
+            *dstSlot &= ~3u;
+            *dstSlot = (uint32_t)(uintptr_t)GetDataPtr(flags); // 406A80 slot store
+            *dstSlot &= ~3u;
+            AssetDataPtr += dataSize;
+            AssetInstanceDataPtr += instSize;
+            break;
+        }
+        case TWO:
+            RememberBufferPosition((const uint8_t**)srcSlot, flags);
+            goto common;
+        case THREE:
+            OffsetToPtr((const uint8_t**)srcSlot, (tOffsetType)flags);
+            *srcSlot = (*srcSlot & ~2u) | 2u;
+            goto common;
+        case FOUR:
+            goto common;
+        default:
+            return;
+        common:
+            Vm4063C0Parse(*srcSlot, *this);
+            Vm406A50(dstSlot, srcSlot);
+        }
+    }
+    else if (dstSlot != srcSlot)
+    {
+        if (((*srcSlot ^ *dstSlot) & ~3u) != 0)
+            FreeTaggedTree4069F0(dstSlot);
+        *dstSlot = *srcSlot;
+        *srcSlot &= ~3u;
+    }
+}
+
 void CompiledAssetInfo::ParseAssetData(const uint8_t** assetdataptr, int* dataptr, int flags, int a4)
 {
     if (_f30 != -1 || a4 != -1 && _f30 != a4)
