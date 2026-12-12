@@ -2571,13 +2571,142 @@ public:
 		t->SetSleepTime(-1.0f, false);
 	}
 
-	// Proc_78A540 (method 0x36A; AddLocal x1 null type): SKIPPED
-	// (~0x280 bytes; gates x5, sends x2, TriggerGlobalScript x2).
+	// Native 0x78A540-0x78A7A0 ret (jump table @0x78A7A4),
+	// thread handler of method 0x36A and the Store target
+	// installed by State_78E8B0; AddLocal x1 null type.
+	// Purpose: the post-mission-list phase machine. State 0
+	// reads the current s_mission_data entry's Mission_type
+	// (word2 at params[0x38] index): type 0 sends -2 (args
+	// &index) to MasterControl params[0x14] then runs the
+	// gate1/trigger357/gate2 chain into the state-2 body;
+	// type 2 sends -2 then gate3/trigger357/gate4 to the
+	// sleep tail; any other type sleeps immediately.
+	// trigger357 fires TriggerGlobalScript(0x357) on the
+	// Cache params[0x388] node with args &{MasterControl
+	// params[0x14] node's params[0x04] word}. The state-2
+	// body zeroes params[0x58]/[0x60] (markers 0x13/0x15)
+	// and writes Cache+0x258 params[0xFC] = (params[0x38]
+	// == 0xC) (marker 0x2E on that node), then parks at
+	// state 5 (SetSleepTime(-1)). States 5/6 gate(6) to the
+	// same sleep tail; default pops the frame
+	// (PopFromCallstack @48E470, no stack-size decrement).
+	// Structure follows Proc_78D3F0: gate(n) is
+	// PopFromStackAndSetCurrent when [thread+0x3C] is set
+	// (-1 -> pop tail, 1 -> plain ret), bodies fall through
+	// gate labels in native address order (REA pseudocode
+	// ev_bd3466cd-session + objdump verified).
 	static void Proc_78A540(ScriptThread* t)
 	{
-		Trace("[master_mission_ctrl] thread 0x78A540 stub\n");
-		if (t)
+		Trace("[master_mission_ctrl] thread 0x78A540\n");
+		if (!t)
+			return;
+		Node* const node = t->CurrentCallStackNode();
+		const int state = t->CurrentStackState();
+		auto marker = [&](const uint32_t mark) {
+			if (node)
+				node->_86B4B0(mark);
+		};
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!t->HasSavedCallStack())
+				return true;
+			const int result = t->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
+			{
+				t->PopFromCallstack();
+				return false;
+			}
+			return result != 1;
+		};
+		auto sleepTail = [&]() {
+			t->SetCurrentStackState(5);
+			t->SetSleepTime(-1.0f, false);
+		};
+		auto trigger357 = [&]() {
+			Node* const inner = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x14);
+			uint32_t word = ParamWord(inner, 0x4);
+			if (Node* const recv = ParamNode(CacheScriptNode, 0x388))
+				recv->TriggerGlobalScript(0x357, &word);
+		};
+		auto sendMinus2 = [&]() {
+			uint32_t indexWord = ParamWord(node, 0x38);
+			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x14), -2, &indexWord);
+		};
+		auto missionType = [&]() -> uint32_t {
+			uint32_t elem[17] = {};
+			MissionListIndexWords(ParamWord(node, 0x1c), (int)ParamWord(node, 0x38), elem);
+			return elem[2];
+		};
+
+		switch (state)
+		{
+		case 1:
+			goto L78A686;
+		case 2:
+			goto L78A6DA;
+		case 3:
+			goto L78A5E4;
+		case 4:
+			goto L78A638;
+		case 5:
+		case 6:
+			goto L78A75E;
+		case 0:
+			break;
+		default:
 			t->PopFromCallstack();
+			return;
+		}
+
+		// State 0 body.
+		marker(4);
+		if (missionType() == 0)
+			goto L78A662;
+		marker(4);
+		if (missionType() != 2)
+		{
+			sleepTail();
+			return;
+		}
+		sendMinus2();
+		goto L78A5E4;
+
+	L78A662: // type 0: send -2, gate1, trigger357, gate2 chain
+		sendMinus2();
+	L78A686: // gate 1 (case 1 entry)
+		if (!gate(1))
+			return;
+		trigger357();
+	L78A6DA: // gate 2 (case 2 entry)
+		if (!gate(2))
+			return;
+		// State 2 body.
+		marker(0x13);
+		SetParamWord(node, 0x58, 0);
+		marker(0x15);
+		SetParamWord(node, 0x60, 0);
+		{
+			Node* const cache258 = ParamNode(CacheScriptNode, 0x258);
+			if (cache258)
+				cache258->_86B4B0(0x2e);
+			SetParamWord(cache258, 0xfc, ParamWord(node, 0x38) == 0xc ? 1 : 0);
+		}
+		sleepTail();
+		return;
+
+	L78A5E4: // gate 3 (case 3 entry)
+		if (!gate(3))
+			return;
+		trigger357();
+	L78A638: // gate 4 (case 4 entry)
+		if (!gate(4))
+			return;
+		sleepTail();
+		return;
+
+	L78A75E: // gate 6 (cases 5/6 entry)
+		if (!gate(6))
+			return;
+		sleepTail();
 	}
 
 	// Proc_78A3C0 (local-only, AddLocal x1: tNUMBER): SKIPPED
