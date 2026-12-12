@@ -1,5 +1,19 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-13 (fog mode corrected; remaining olive fill is not fog)**:
+> OGL fog mapping fixed to Dx9 semantics (0=linear; the mode-0
+> EXP2 default fogged everything at authored density ~1.0).
+> Live dump: FOG_Controller type1 start10 end1400 density1.0
+> color(0.467,0.475,0.322); GameCamera active at
+> (-514,-93,-2219) diag(-1,-1,1), 55u from
+> MM092_EscapeJungle_Teleport; no terrain model within 150u
+> (all 271 pivots at origin -- terrain extent is in vertex
+> data). Frame identical with fog force-disabled, so the
+> solid olive (71,74,40) fill is skybox/terrain texel, not
+> fog. Next: distinguish skybox-dominance vs camera-inside-
+> terrain (disable SkyBox submit test), then camera intro
+> move / player spawn chain.
+>
 > **Update 2026-12-13 (textures bind: mission frame textured olive)**:
 > Cherry-picked onto the converged upstream renderer work
 > (`2c17d45`): GetPivotMeshTexture refs fallback (TextureSets
