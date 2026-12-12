@@ -165,6 +165,13 @@ namespace
             state.color = true;
             offset += sizeof(unsigned int);
         }
+        else
+        {
+            //  No diffuse array: D3D falls back to the white default
+            //  diffuse material; GL would keep whatever current
+            //  color an earlier command left (often black).
+            glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+        }
         //  TEX2 layouts carry two UV sets starting at this offset;
         //  the first set feeds texture unit 0 (D3D stage 0), the
         //  second feeds unit 1. Binding only TEX1 to unit 0 left

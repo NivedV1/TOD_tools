@@ -1,6 +1,7 @@
 #pragma once
 #include "TextureAsset.h"
 #include <directxmath/include/DirectXMath.h>
+#include <string>
 
 class SkinnedMeshBuffer;
 
@@ -14,6 +15,11 @@ public:
     {
         TextureAsset   *m_TextureResource;
         int             m_Index;
+        //  Record name kept for lazy re-resolution: the parse-time
+        //  AssetLoader lookup returns null when the texture asset
+        //  has not been instantiated yet (block order), and the
+        //  slot would otherwise stay null forever.
+        std::string     m_Name;
     };
 
     struct Mesh

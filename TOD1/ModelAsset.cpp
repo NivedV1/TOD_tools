@@ -398,7 +398,7 @@ namespace
                 {
                     const uint8_t* const entry = texRefs + static_cast<size_t>(t) * 8;
                     std::string name = ReadRecordString(ResolveSelfRelative(entry + 4, window), window);
-                    textures.push_back({ ResolveTextureAsset(name), 0 });
+                    textures.push_back({ ResolveTextureAsset(name), 0, name });
                     textureNames.push_back(std::move(name));
                 }
             }
@@ -491,14 +491,23 @@ namespace
                                     const uint8_t* const entry = refs + static_cast<size_t>(r) * 8;
                                     const std::string name = ReadRecordString(ResolveSelfRelative(entry + 4, window), window);
                                     int index = -1;
-                                    if (!name.empty() && !IsInvisibleTextureName(name))
+                                    if (name.empty())
+                                    {
+                                        //  Empty-name entries carry a direct table index
+                                        //  in word 0 (observed live: sequential index
+                                        //  pairs (0,1),(2,3),(4,5) with no string at +4).
+                                        const int32_t directIndex = ReadI32(entry);
+                                        if (directIndex >= 0 && static_cast<size_t>(directIndex) < textures.size())
+                                            index = directIndex;
+                                    }
+                                    else if (!IsInvisibleTextureName(name))
                                     {
                                         const auto it = std::find(textureNames.begin(), textureNames.end(), name);
                                         if (it != textureNames.end())
                                             index = static_cast<int>(it - textureNames.begin());
                                         else if (textures.size() < 4096)
                                         {
-                                            textures.push_back({ ResolveTextureAsset(name), 0 });
+                                            textures.push_back({ ResolveTextureAsset(name), 0, name });
                                             textureNames.push_back(name);
                                             index = static_cast<int>(textures.size() - 1);
                                         }
@@ -584,8 +593,7 @@ void ModelAsset::GetPivotMatrix(DirectX::XMMATRIX& outMat, const int pivotIndex)
     //  @8543F0: the entry is a hot-patch thunk into .securom; its first six
     //  bytes ('sub esp, 0x11c') were overwritten and the body follows at
     //  0x8543F6. The body builds the pivot transform from the pivot's
-    //  orientation quaternion and position: the 3x3 part is the average of the
-    //  identity and the transposed rotation matrix, the position goes into the
+    //  orientation quaternion and position, the position going into the
     //  translation row. It then re-enters itself for Mesh::field_64, but the
     //  re-entered pass does not change the returned matrix.
     if (pivotIndex < 0)
@@ -599,8 +607,12 @@ void ModelAsset::GetPivotMatrix(DirectX::XMMATRIX& outMat, const int pivotIndex)
         pivot.m_Orientation.x, pivot.m_Orientation.y,
         pivot.m_Orientation.z, pivot.m_Orientation.w);
 
-    outMat = (DirectX::XMMatrixIdentity() +
-              DirectX::XMMatrixTranspose(DirectX::XMMatrixRotationQuaternion(quat))) * 0.5f;
+    //  The former (I + transpose(R)) * 0.5 form collapses to a
+    //  singular matrix for 180-degree pivots (diag(0,0,1) for a
+    //  z-flip quaternion, observed live), flattening every such
+    //  model; the native body (@8543F6) builds the rotation
+    //  directly from the quaternion components.
+    outMat = DirectX::XMMatrixRotationQuaternion(quat);
     outMat.r[3] = DirectX::XMVectorSet(pivot.m_Position.x, pivot.m_Position.y, pivot.m_Position.z, 1.f);
 }
 
@@ -715,15 +727,24 @@ Texture* ModelAsset::GetPivotMeshTexture(const unsigned int pivotIndex, const un
         return nullptr;
     const SkinnedMeshBuffer* skMesh = skinnedMeshes[skinnedMeshIndex];
 
-    if (!skMesh->m_TextureSets.size() || textureSetIndex >= skMesh->m_TextureSets.size())
+    //  Texture-set indices normally come from the +0x18 sets
+    //  list; when that list parsed empty (record layout puts the
+    //  per-set indices in the +0x08 references instead --
+    //  observed live: sets=0 refs=1), fall back to the
+    //  references' table indices, which GetNumberOfTextureSets
+    //  also counts.
+    int textureIndex;
+    if (textureSetIndex < skMesh->m_TextureSets.size())
+        textureIndex = skMesh->m_TextureSets[textureSetIndex];
+    else if (textureSetIndex < skMesh->m_TextureReferences.size())
+        textureIndex = skMesh->m_TextureReferences[textureSetIndex].m_Index;
+    else
         return nullptr;
-
-    const int textureIndex = skMesh->m_TextureSets[textureSetIndex];
     if (textureIndex < 0 || static_cast<size_t>(textureIndex) >= m_TextureResources.size())
         return nullptr;
 
     TextureAsset* textureResource = m_TextureResources[textureIndex].m_TextureResource;
-    if (!textureResource)
+    if (!textureResource || !textureResource->m_Texture_1)
     {
         //  Lazy resolve (see s_TextureFallbackPaths): the block
         //  texture asset has been instantiated since LoadTexture
@@ -736,6 +757,28 @@ Texture* ModelAsset::GetPivotMeshTexture(const unsigned int pivotIndex, const un
                 textureResource = (TextureAsset*)found;
                 const_cast<ModelAsset*>(this)->m_TextureResources[textureIndex].m_TextureResource = textureResource;
                 g_AssetManager->IncreaseResourceReferenceCount(found);
+            }
+        }
+        //  The parse-time AssetLoader twin may shadow the applied
+        //  block instance in the loaded list (duplicate instances
+        //  for one resource path, only one of them applied);
+        //  prefer any loaded instance whose texture was created.
+        TextureSet& slot = const_cast<TextureSet&>(m_TextureResources[textureIndex]);
+        if ((!textureResource || !textureResource->m_Texture_1) && !slot.m_Name.empty())
+        {
+            for (Asset* candidate : g_AssetManager->m_ResourcesInstancesList)
+            {
+                if (!candidate || !candidate->m_ResourcePath)
+                    continue;
+                if (strcasecmp(candidate->m_ResourcePath, slot.m_Name.c_str()) != 0)
+                    continue;
+                TextureAsset* texAsset = static_cast<TextureAsset*>(candidate);
+                if (texAsset->m_Texture_1)
+                {
+                    slot.m_TextureResource = texAsset;
+                    textureResource = texAsset;
+                    break;
+                }
             }
         }
     }
@@ -807,7 +850,7 @@ int ModelAsset::LoadTexture(const char* const texname)
 
     AssetLoader assload(texname);
     m_TextureResources.push_back(
-        { (TextureAsset*)assload.m_AssetPtr, 0 }
+        { (TextureAsset*)assload.m_AssetPtr, 0, texname ? texname : "" }
     );
     if (!assload.m_AssetPtr)
         s_TextureFallbackPaths[{ this, (unsigned int)(m_TextureResources.size() - 1) }] = respath;
