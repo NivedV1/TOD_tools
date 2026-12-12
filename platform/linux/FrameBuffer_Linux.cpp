@@ -46,14 +46,18 @@ FrameBuffer::~FrameBuffer()
 {
     MESSAGE_CLASS_DESTROYED(FrameBuffer);
 
+    //  Params buffers are allocator-owned (Allocate_A malloc in
+    //  RenderList); release through the allocator, not delete[]
+    //  (alloc-dealloc mismatch corrupts glibc heap metadata;
+    //  ASan tod/ASan-driven run + teardown abort).
     if (m_RenderBuffer[2].m_ParamsArray != RenderList::Buffer)
-        delete m_RenderBuffer[2].m_ParamsArray;
+        MemoryManager::ReleaseMemory(m_RenderBuffer[2].m_ParamsArray, false);
 
     if (m_RenderBuffer[1].m_ParamsArray != RenderList::Buffer)
-        delete m_RenderBuffer[1].m_ParamsArray;
+        MemoryManager::ReleaseMemory(m_RenderBuffer[1].m_ParamsArray, false);
 
     if (m_RenderBuffer[0].m_ParamsArray != RenderList::Buffer)
-        delete m_RenderBuffer[0].m_ParamsArray;
+        MemoryManager::ReleaseMemory(m_RenderBuffer[0].m_ParamsArray, false);
 }
 
 void FrameBuffer::_436040(const int a1, const float a2)
