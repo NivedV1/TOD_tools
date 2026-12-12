@@ -1843,20 +1843,23 @@ void Node::ResolveObjectUsingProbe_Impl(const Node* node, int* a1, CollisionProb
 
     //  TODO (blocked): the remaining native body (@8C73C0) builds a
     //  collision-query descriptor and runs it through the probe-contact
-    //  machinery. The QuadTree index itself is now ported (SeedBox
-    //  @488D30, CollectNodes @488A88, GetFirstNode @488880/@488890,
-    //  GetNextNode @488360, InsertEntryChecked/InsertEntry @8A6B20/
-    //  @8A6A30), but that is not what blocks this: @8C67A0 (the query
-    //  builder, @8C67A0-@8C73C0) and its callees still have no port
-    //  equivalents -- @8B62B0 CollisionProbe::Update_Impl is prologue-
-    //  only (its query loop, with IsLineColliding/GetClosestNode, is
-    //  still stubbed in CollisionProbe.cpp), the contact-record ops
-    //  @8C5F70 (splice onto the @A3DF9C free list) / @8C5E70 / @8C6170 /
-    //  @8C60D0 (grow-only push) / @8C8AD0 (tagged-array grow, 0xA0-byte
-    //  records) have no port record type, and the geometry helpers it
-    //  calls (@4684E0, @854130, @884860, @8A63E0, @8C8830) are unported.
-    //  Porting this needs that subsystem (in CollisionProbe/QuadTree
-    //  files), not a Node.cpp-local change.
+    //  machinery. Ported since this comment was first written: the
+    //  QuadTree index (SeedBox @488D30, CollectNodes @488A88,
+    //  GetFirstNode @488880/@488890, GetNextNode @488360,
+    //  InsertEntryChecked/InsertEntry @8A6B20/@8A6A30), the
+    //  ProbeContactRecord type (0x4C, AuxQuadTree.h) with its pool ops
+    //  (@8C5F00/@8C5F20/@8C5F40/@8C5F70 splice+release, dead-node pool
+    //  @8C54C0/@8C54E0/@8C5500, seed/grow @8610F0/@8C8A10 -- all in
+    //  AuxQuadTree.cpp and step8-tested), and TransposeBasisMatrix34
+    //  (@4684E0, CollisionProbe.cpp). Still blocking: @8C67A0 (the query
+    //  builder, @8C67A0-@8C73C0) and its callees @8C6170/@8C60D0/@8C8AD0;
+    //  @8B62B0 CollisionProbe::Update_Impl is prologue-only because its
+    //  query loop calls SecuROM slot thunks (@8A6470 [0x12B0018],
+    //  @8A64B0, @8B60D0, @88F1E0) with no plaintext bodies; and the plain
+    //  helpers @8B5E40/@8B5FB0/@8BC6C0/@8BD890/@8BD9C0/@8B3300/@854130/
+    //  @8C0A80/@884860/@8A63E0/@8C8830 are unported. Porting this needs
+    //  that subsystem (in CollisionProbe/QuadTree files), not a
+    //  Node.cpp-local change.
 }
 
 void Node::ResolveObject_Impl(const Node* node, const int a2)
@@ -1870,13 +1873,15 @@ void Node::ResolveObject_Impl(const Node* node, const int a2)
     }
 
     //  TODO (blocked): same collision-query subsystem as
-    //  ResolveObjectUsingProbe_Impl (@8C67A0 builder; @8C5F70/@8C5E70/
-    //  @8C6170/@8C60D0/@8C8AD0 contact-record ops), plus this variant's
-    //  own walk helpers @8BD890/@8BC640/@8BB260/@8C5190/@8C8BA0 and the
-    //  @488D30/@488880/@488360 tree walks (those three are ported, as is
-    //  Placeholder::GetCollisionPivot @891180). The Update_Impl query
-    //  loop, contact-record type and geometry helpers listed there are
-    //  still unported, so no faithful equivalent exists yet.
+    //  ResolveObjectUsingProbe_Impl (@8C67A0 builder; @8C6170/@8C60D0/
+    //  @8C8AD0 still unported -- the @8C5F70-family pool ops and the
+    //  ProbeContactRecord type ARE ported, see above), plus this
+    //  variant's own walk helpers @8BD890/@8BC640/@8BB260/@8C5190/
+    //  @8C8BA0 and the @488D30/@488880/@488360 tree walks (those three
+    //  are ported, as is Placeholder::GetCollisionPivot @891180). The
+    //  Update_Impl query loop (SecuROM callees) and geometry helpers
+    //  listed there are still unported, so no faithful equivalent
+    //  exists yet.
 }
 
 void Node::GetLocalSpaceDirection(Vector4f& outDir, const Vector4f& inOffset) const
