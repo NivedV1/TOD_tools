@@ -155,6 +155,27 @@ void Node::_484CC0(int)
     m_Id._3 = 1;
 }
 
+//  Purpose: exact case-insensitive name equality for FindNode.
+//  Native FindNodeSlowRecursive @88DFF0 inlines an unbounded
+//  exact compare (both strings must terminate together; the model
+//  file-name compare at @88E094 is the same shape), while the
+//  standalone helper String::EqualIgnoreCase @4177C0 is a bounded
+//  compare that returns true once `len` chars match. Passing
+//  len=strlen(candidate) to the bounded helper (the previous port
+//  code) prefix-matches: a node named "menu" matched a lookup for
+//  "Menu_TextSlot", "Misc" matched "Misc_PC_TextSlot", "L" matched
+//  "LoadTB_LowTB", poisoning every FindNode-based cache lookup.
+//  Passing len=max(len(a), len(b)) makes the bounded helper exact:
+//  if either string terminates first, the terminator is compared
+//  against the other string's next char and fails.
+static bool NodeNameEqualIgnoreCase(const char* const a, const char* const b)
+{
+    const size_t lenA = a ? strlen(a) : 0;
+    const size_t lenB = b ? strlen(b) : 0;
+    return String::EqualIgnoreCase(a ? a : "", b ? b : "",
+                                   (unsigned int)(lenA > lenB ? lenA : lenB));
+}
+
 Node* Node::FindNode(const char* nodeName)
 {
     if (!nodeName || !nodeName[0])
@@ -190,14 +211,9 @@ Node* Node::FindNode(const char* nodeName)
                 continue;
 
             bool matches = false;
-            //  Exact-name match only: comparing just strlen(m_Name)
-            //  chars prefix-matches shorter names (a plain Node named
-            //  "L" shadowed the real LoadTB_LowTB TextBox in the
-            //  menu-text bridge). The CRC prefilter above already
-            //  assumes exact names; keep both paths consistent.
-            if (node->m_Name && strlen(node->m_Name) == strlen(nodeName))
+            if (node->m_Name)
             {
-                matches = String::EqualIgnoreCase(node->m_Name, nodeName, strlen(nodeName));
+                matches = NodeNameEqualIgnoreCase(node->m_Name, nodeName);
             }
             else
             {
@@ -206,7 +222,7 @@ Node* Node::FindNode(const char* nodeName)
                 {
                     String fileName;
                     FileBuffer::ExtractFileName(fileName, modelEntity->m_ModelRes.m_AssetPtr->GetName());
-                    matches = String::EqualIgnoreCase(fileName.m_Str, nodeName, fileName.m_Length);
+                    matches = NodeNameEqualIgnoreCase(fileName.m_Str, nodeName);
                 }
             }
 
@@ -224,9 +240,9 @@ Node* Node::FindNode(const char* nodeName)
     }
     else
     {
-        if (m_Name && strlen(m_Name) == strlen(nodeName))
+        if (m_Name)
         {
-            if (String::EqualIgnoreCase(m_Name, nodeName, strlen(nodeName)))
+            if (NodeNameEqualIgnoreCase(m_Name, nodeName))
                 return this;
         }
         else
@@ -236,7 +252,7 @@ Node* Node::FindNode(const char* nodeName)
             {
                 String fileName;
                 FileBuffer::ExtractFileName(fileName, modelEntity->m_ModelRes.m_AssetPtr->GetName());
-                if (String::EqualIgnoreCase(fileName.m_Str, nodeName, fileName.m_Length))
+                if (NodeNameEqualIgnoreCase(fileName.m_Str, nodeName))
                     return this;
             }
         }
@@ -252,9 +268,9 @@ Node* Node::FindNodeSlowRecursive(const char* const nodeName)
     //  nodeName, then recurses into the child before moving to its sibling.
     for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
     {
-        if (child->m_Name && strlen(child->m_Name) == strlen(nodeName))
+        if (child->m_Name)
         {
-            if (String::EqualIgnoreCase(child->m_Name, nodeName, strlen(nodeName)))
+            if (NodeNameEqualIgnoreCase(child->m_Name, nodeName))
                 return child;
         }
         else
@@ -264,7 +280,7 @@ Node* Node::FindNodeSlowRecursive(const char* const nodeName)
             {
                 String fileName;
                 FileBuffer::ExtractFileName(fileName, modelEntity->m_ModelRes.m_AssetPtr->GetName());
-                if (String::EqualIgnoreCase(fileName.m_Str, nodeName, fileName.m_Length))
+                if (NodeNameEqualIgnoreCase(fileName.m_Str, nodeName))
                     return child;
             }
         }
