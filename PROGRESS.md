@@ -1,5 +1,47 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-12 (remaining-TODO sweep: debugger capture + script census;
+> 184 TODO lines left)**:
+> Every non-script TODO from the 2026-12-11 sweep is now resolved (fixed,
+> ported, or evidence-closed each in its own WSL-verified, fork-pushed
+> commit `823344b`..`e4fba0c`): SoundSlot dangling-buffer fix, AnimLayer
+> vec3 getter, SurroundGeometry transforms, KapowEngineClass background
+> `(float)(1/255)==0` bug, SceneSaveLoad field meanings, MockupBox
+> CollBoxList, StreamedWAV tag 0x69, InputGameController poll body +
+> 16-entry button tables, EnumDisplayModes 85Hz cap correction, CollMat.h,
+> AssetLoader.h, RenderLayer.h moves, and NOTE-resolutions for
+> AuxQuadTree/MemoryCard/Platform/ScriptDatabase/StreamedSoundBuffers/
+> restools/CompiledAssetInfo/DieselPower/MotionAnimSlot enums/RenderList.
+> step8_tests 116 → 118 PASS. Remaining non-script TODOs: **6 blocked**
+> (AssetManager @876500 PC-dead SecuROM branch; Node collision x2;
+> Scene @892B10/@894BF0/@893B30) + stdafx glossary/macro definitions +
+> descriptive test comment. Open TODO lines: **184** (was 213 at sweep
+> start), of which 174 are in scripts/ headers.
+> **Debugger capture (dbg_tod5, TOD_unpacked.exe, 240 s drive)**:
+> @8A6000 fired 4,854× writing exactly m_Bounds.a=10000.0f +
+> m_UserType bit31-set/bit28-clear (arg always nullptr) → ported as
+> AuxQuadTree::_8A6000 (`caaf20f`). @892B10 fired 15,572× with zero
+> writes to the instance's first 0x400 bytes (walk effects land on
+> child nodes; order/timing still VM-internal). ModelsList: 1,838
+> tagged Model* pointers, @884960 called 432× with untagged pointer
+> in ecx, array unchanged (effect on model object; body still VM).
+> **Script census correction**: the 2026-12-11 "139 VM-only" triage was
+> wrong. Recovering every stub registration from the reference image
+> (string xref → ctor disasm → AddMethod/AddLocal/field_60 triples):
+> **6,026 handler references across 137 scripts are ALL plaintext
+> entries, 0 SecuROM thunks** (1,912 methods, 2,065 locals, 137
+> field_60; parse log + addresses in the session census.tsv). Ported
+> proof cases since: Character_ctrl (`adf8b0f`), master_delivery_control
+> (`865a918`), master_game_time_ctrl (`62575f9`), IntroInputCtrl
+> (`e4fba0c`) -- 134 stub headers remain, all mechanically portable the
+> same way (handler addresses recoverable per script; smallest next:
+> master_control_LOD_ctrl -- recursive LOD walk helpers @74CA10/@74CAD0,
+> character_sync_ctrl, database_* smalls). Collision subsystem boundary
+> also refreshed: contact-record pool/type, QuadTree index, _8B6050
+> filter and TransposeBasisMatrix34 are ported; blockers are now
+> precisely the @8B62B0 loop's SecuROM callees + @8C67A0 builder callees
+> + @8B5E40/@8B5FB0/@8BC6C0/@8BD890/@8BD9C0/@8B3300/@854130/@8C0A80.
+
 > **Update 2026-12-11 (WSL build bring-up; archive/config fixes; TODO sweep)**:
 > WSL2 Ubuntu 26.04 (GCC 15) is now the verification environment
 > (`wsl -d Ubuntu -u root`, i386 multilib deps). Fixed en route:
