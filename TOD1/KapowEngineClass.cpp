@@ -119,7 +119,7 @@ KapowEngineClass::KapowEngineClass()
     m_SessionVariables = nullptr;
     field_4C = 0;
     m_ShouldStartGame = false;
-    m_Background;
+    m_BackgroundColor;
     m_PropertiesBuiltinChecksum = 0;
     m_CommandsBuiltinChecksum = 0;
     m_TypesBuiltinChecksum = 0;
@@ -444,10 +444,13 @@ void KapowEngineClass::Init(LPSTR, int, const char* configFileName, signed int i
     if (m_ConfigurationVariables->IsVariableSet("background"))
         m_ConfigurationVariables->GetParamValueVector3(BackgroundSizeVec, "background", ',');
 
-    m_Background.x = BackgroundSizeVec.x * (float)(1 / 255);
-    m_Background.y = BackgroundSizeVec.y * (float)(1 / 255);
-    m_Background.z = BackgroundSizeVec.z * (float)(1 / 255);
-    m_Background.a = 1.f;
+    //  NOTE: (float)(1 / 255) integer-divides to 0.0f, which silently
+    //  forced a black clear color regardless of config; the native
+    //  binary carries a float 1/255 constant for this scale.
+    m_BackgroundColor.x = BackgroundSizeVec.x * (1.0f / 255.0f);
+    m_BackgroundColor.y = BackgroundSizeVec.y * (1.0f / 255.0f);
+    m_BackgroundColor.z = BackgroundSizeVec.z * (1.0f / 255.0f);
+    m_BackgroundColor.a = 1.f;
 
     ScreenResolution ScreenSize;
     if (m_ConfigurationVariables->IsVariableSet("screensize"))
@@ -535,7 +538,7 @@ void KapowEngineClass::Init(LPSTR, int, const char* configFileName, signed int i
     if (m_ConfigurationVariables->IsVariableSet("screen_safe_area"))
         VirtualHud::VirtualHudInstance.SetSafeArea(m_ConfigurationVariables->GetParamValueFloat("screen_safe_area"));
 
-    g_GfxInternal->SetClearColorForBufferIndex(*((ColorRGB*)&m_Background), -1);
+    g_GfxInternal->SetClearColorForBufferIndex(*((ColorRGB*)&m_BackgroundColor), -1);
 
     // FrameBuffer::_A08704 (@A08704) is the static per-state-command
     // category table: FrameBuffer::Submit*Command() sets the matching
