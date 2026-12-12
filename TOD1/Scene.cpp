@@ -617,6 +617,13 @@ void Scene::Update()
                 //  it nodes that already carry a script entity.
                 if (!slotNode->m_ScriptEntity || !tbNode->m_ScriptEntity)
                     continue;
+                //  FindNode returns the first exact-name match, which
+                //  may still be a non-TextBox duplicate: casting it
+                //  and touching TextBox fields reads adjacent object
+                //  memory (observed plain Node "L" prefix-matching
+                //  LoadTB_LowTB and crashing in SetTextSlotIndex).
+                if (!EntityType::IsParentOf(tTextBox, tbNode))
+                    continue;
                 TextBox* const textBox = (TextBox*)tbNode;
                 int slotArg = (int)(uintptr_t)slotNode;
                 textBox->SetTextSlot(&slotArg);
