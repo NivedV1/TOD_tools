@@ -497,9 +497,14 @@ void GfxInternal_OGL::EnableFog(bool enabled)
 void GfxInternal_OGL::SetFogProperties(unsigned int mode, const ColorRGB& color,
                                        float start, float end, float density)
 {
-    GLint fogMode = GL_EXP2;
+    //  Mode mapping per GfxInternal_Dx9::SetFogProperties: 0 =
+    //  D3DFOG_LINEAR (start/end), 1 = EXP, 2 = EXP2 (density).
+    //  The former default (EXP2) made the common linear case
+    //  (Fog type 1, density authored ~1.0) fog out the whole
+    //  frame to the fog color.
+    GLint fogMode = GL_LINEAR;
     if (mode == 1) fogMode = GL_EXP;
-    else if (mode == 2) fogMode = GL_LINEAR;
+    else if (mode == 2) fogMode = GL_EXP2;
     glFogi(GL_FOG_MODE, fogMode);
     const GLfloat fogColor[4] = { color.r, color.g, color.b, 1.0f };
     glFogfv(GL_FOG_COLOR, fogColor);
