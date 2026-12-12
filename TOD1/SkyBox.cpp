@@ -48,6 +48,12 @@ SkyBox::SkyBox() : Model()
 {
     MESSAGE_CLASS_CREATED(SkyBox);
 
+    //  Native pool memory starts zeroed; the port allocator does
+    //  not, and Render's refresh path indexes the recorded matrix
+    //  slot through this field before the first record if the
+    //  dirty bit was cleared by an earlier bail-out.
+    m_ModelMatrixIndex = 0;
+
     m_QuadTree->m_UserType = m_QuadTree->m_UserType & 0xFFFFFF | m_QuadTree->m_UserType & 0xFF000000 | 0x80000000;
 
     if (!StaticMesh[0])
