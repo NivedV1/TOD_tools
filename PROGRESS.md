@@ -764,67 +764,37 @@
 > kept unchanged as the 2026-12-05 baseline until 2026-12-10, when it became a
 > cumulative checklist that retains resolved items as ticked entries.
 
-Snapshot: 2026-12-10 · source tree at `1592063` (fork `NivedV1/TOD_tools`, branch `linux-port`); resolved entries date back to the 2026-12-05 baseline
+Snapshot: 2026-12-12 · source tree at `e80f659` (fork `NivedV1/TOD_tools`, branch `linux-port`); resolved entries date back to the 2026-12-05 baseline
 
 This file inventories every `TODO` marker in the C++ sources so the remaining decompilation/port work can be tracked. It is a snapshot: line numbers drift as files are edited, so re-run the count in [How to update](#how-to-update) before relying on a specific line.
 
 ## Summary
 
-Counts below are **open** TODOs in the current source; the full checklist additionally retains `646` resolved entries as ticked history.
+Counts below are **open** TODOs in the current source; the full checklist additionally retains `799` resolved entries as ticked history.
 
 | Metric | Count |
 |---|---|
-| `TODO` occurrences (substring count, `.cpp` + `.h`) | 333 |
-| Lines containing `TODO` | 332 |
-| Files containing `TODO` | 323 |
+| `TODO` occurrences (substring count, `.cpp` + `.h`) | 183 |
+| Lines containing `TODO` | 182 |
+| Files containing `TODO` | 176 |
 | `#pragma message(TODO_IMPLEMENTATION)` lines | 0 |
-| Standalone `// TODO` comment lines | 321 |
-| Trailing `// TODO` on a code line | 11 |
-| Resolved entries retained in the full checklist | 646 |
+| Standalone `// TODO` comment lines | 179 |
+| Resolved entries retained in the full checklist | 799 |
 
 ### By directory (occurrences)
 
 | Directory | Occurrences |
 |---|---:|
-| `TOD1/` | 330 |
-| `restools/` | 2 |
+| `TOD1/` | 182 |
 | `tests/` | 1 |
 
 ### By extension (occurrences)
 
 | Extension | Occurrences |
 |---|---:|
-| `.cpp` | 21 |
-| `.h` | 312 |
-
-### What the kinds mean
-
-- **`#pragma message(TODO_IMPLEMENTATION)`** — the function was a stub whose body had not been recovered from the binary. The macro is defined in `TOD1/stdafx.h`. All 268 former stub sites are resolved and appear as ticked entries below; none remain in source.
-- **`// TODO` comments** — reversing notes left by the upstream decompilation: unknown types/names/purposes, guessed layouts, missing ctor addresses, bounds checks, "who deletes this?", possible bugs, and a handful of empty `TODO: ...` placeholders. Many now carry a `(blocked)` note recording the specific native address/VM thunk that prevents porting.
-- **Trailing comments** — same notes attached to a code line (e.g. `field_80 = new int[5];  //  TODO: turn into struct constructor call once known.`).
-- **`tests/` occurrences** — the word `TODO` appears in descriptive comments in test sources, not actionable markers; these are included for count parity with [How to update](#how-to-update).
-- **`- [ ]` / `- [x]`** — open items are re-scanned from source on each regeneration; resolved items are carried forward from the 2026-12-05 baseline and stamped with the commit that removed the marker. A marker that was reworded rather than deleted shows as resolved (old text) plus a new open entry (current text).
-
-## Heaviest files
-
-| TODO lines | File |
-| ---: | --- |
-| 3 | `TOD1/Node.cpp` |
-| 3 | `TOD1/Scene.cpp` |
-| 3 | `TOD1/stdafx.h` |
-| 2 | `TOD1/BaseAsset.h` |
-| 2 | `TOD1/KapowEngineClass.h` |
-| 2 | `TOD1/SceneSaveLoad.h` |
-
-The remaining 317 files have a single TODO line each; see the full checklist below.
-
-## Stub functions (`TODO_IMPLEMENTATION`)
-
-**None remain.** Zero `#pragma message(TODO_IMPLEMENTATION)` sites exist in the current tree — only the macro definition in `TOD1/stdafx.h` mentions it. All 268 stub sites from the 2026-12-05 snapshot are listed as ticked entries in the full checklist below with their resolution dates; the original site-to-signature table is preserved in git history.
-
+| `.cpp` | 7 |
+| `.h` | 176 |
 ## Full checklist
-
-Every tracked TODO line, grouped by file. `- [ ]` items are open in the current source; `- [x]` items were resolved and are stamped with the commit that removed the marker. Open items come from a fresh source scan; resolved items are carried forward from the 2026-12-05 baseline (`1f779d1:PROGRESS.md`) — see [How to update](#how-to-update).
 
 ### `TOD1/AnimLayer.cpp` (3 resolved)
 
@@ -832,9 +802,9 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L822 *(stub, resolved 2026-12-08, `ba8f9f8`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void AnimLayer::BlendTo_Impl(AnimSlot* animSlot, const uint32_t event)`
 - [x] L869 *(stub, resolved 2026-12-08, `ba8f9f8`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void AnimLayer::CalcAndSetGamePivot_Impl()`
 
-### `TOD1/AnimLayer.h` (1 open)
+### `TOD1/AnimLayer.h` (1 resolved)
 
-- [ ] L217 *(was L211)*: `void                        GetGamePivotPos(Vector4f& outPos) const;    //  @901730 //  TODO: the argument could be a vec3f since disassembly is explicit about it.`
+- [x] L217 *(resolved, `1313ebe`)*: `void                        GetGamePivotPos(Vector4f& outPos) const;    //  @901730 //  TODO: the argument could be a vec3f since disassembly is explicit about it.`
 
 ### `TOD1/AnimationAsset.cpp` (1 resolved)
 
@@ -842,7 +812,7 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 ### `TOD1/AssetManager.cpp` (1 open, 12 resolved)
 
-- [ ] L183: `// TODO: unverified -- the native body (@876500) is a SecuROM`
+- [ ] L183: `// TODO (blocked): unverified -- the native body (@876500) is a`
 - [x] L183 *(resolved 2026-12-10, `1640795`)*: `// TODO: check if this is correct.`
 - [x] L216 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void AssetManager::GetResourcePath(String& outStr, const char* path) const`
 - [x] L226 *(resolved 2026-12-08, `afe25a4`)*: `// TODO: what this does exactly?`
@@ -856,9 +826,9 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L1064 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void AssetManager::_8794B0(const char* const respath)`
 - [x] L1516 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void CompiledAssetInfo::_85E160(uint8_t** dataptr, uint8_t** a2, uint32_t flags, uint32_t a4)`
 
-### `TOD1/AssetManager.h` (1 open)
+### `TOD1/AssetManager.h` (1 resolved)
 
-- [ ] L50: `//  TODO: might be not related to asset exactly, possible name 'MultiPartStream'. This supports multiple 'caret' positions.`
+- [x] L50 *(resolved, `6ad99e9`)*: `//  TODO: might be not related to asset exactly, possible name 'MultiPartStream'. This supports multiple 'caret' positions.`
 
 ### `TOD1/AuxQuadTree.cpp` (14 resolved)
 
@@ -877,18 +847,18 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L235 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `Vector4f* AuxQuadTree::GetContactNormal(Vector4f& outNormal, const int index) const`
 - [x] L241 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `int AuxQuadTree::Contacts() const`
 
-### `TOD1/AuxQuadTree.h` (1 open)
+### `TOD1/AuxQuadTree.h` (1 resolved)
 
-- [ ] L56 *(was L7)*: `//  TODO: merge this class into 'QuadTree.h'! This is a mess!`
+- [x] L56 *(resolved, `7bff76e`)*: `//  TODO: merge this class into 'QuadTree.h'! This is a mess!`
 
 ### `TOD1/BaseAsset.cpp` (1 resolved)
 
 - [x] L163 *(stub, resolved 2026-12-08, `a79a410`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void Asset::GetInfoFilePath(String& outstr, const char* inpath, bool a3, bool a4) const`
 
-### `TOD1/BaseAsset.h` (2 open)
+### `TOD1/BaseAsset.h` (2 resolved)
 
-- [ ] L9: `//  TODO: move this somewhere.`
-- [ ] L10: `//  TODO: make this a template?`
+- [x] L9 *(resolved, `09c6708`)*: `//  TODO: move this somewhere.`
+- [x] L10 *(resolved, `09c6708`)*: `//  TODO: make this a template?`
 
 ### `TOD1/BestFitAllocator.cpp` (1 resolved)
 
@@ -904,13 +874,13 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L288 *(stub, resolved 2026-12-08, `ed7c1f9`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `static void BinkNextFrame(BINKPTR binkInterfacePtr)`
 - [x] L294 *(stub, resolved 2026-12-08, `ed7c1f9`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `static bool BinkWait(BINKPTR binkInterfacePtr)`
 
-### `TOD1/BuiltinType.cpp` (1 open, 4 resolved)
+### `TOD1/BuiltinType.cpp` (5 resolved)
 
-- [ ] L466 *(was L407)*: `*arg = new char[6]; // TODO: who deletes this?`
 - [x] L268 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void BuiltinType::QuadTreeQuery(int* arg)`
 - [x] L273 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void BuiltinType::AuxQuadTreeQuery(int* arg)`
 - [x] L584 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void BuiltinType::DumptableCreateFromFile(int* arg)`
 - [x] L784 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `int BuiltinType::GetSoundRenderer() const`
+- [x] L466 *(resolved, `9206930`)*: `*arg = new char[6]; // TODO: who deletes this?`
 
 ### `TOD1/Bullet.cpp` (3 resolved)
 
@@ -987,9 +957,9 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L27 *(stub, resolved 2026-12-08, `53ec61e`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `DieselPower::DieselPower()`
 
-### `TOD1/DieselPowerSound.h` (1 open)
+### `TOD1/DieselPowerSound.h` (1 resolved)
 
-- [ ] L59: `// TODO: complete these methods. There are 69 of them. Nice.`
+- [x] L59 *(resolved, `79b2f4c`)*: `// TODO: complete these methods. There are 69 of them. Nice.`
 
 ### `TOD1/DumpTable.cpp` (1 resolved)
 
@@ -1032,10 +1002,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L89 *(stub, resolved 2026-12-06, `1c2a13a`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void FragmentAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)`
 - [x] L245 *(stub, resolved 2026-12-06, `1c2a13a`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `uint32_t* FragmentAsset::FragmentInfo::FindFirstNode()`
 
-### `TOD1/FrameBuffer.cpp` (1 open, 1 resolved)
+### `TOD1/FrameBuffer.cpp` (2 resolved)
 
-- [ ] L26: `//  TODO: make this right.`
 - [x] L56 *(stub, resolved 2026-12-08, `85acff5`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void FrameBuffer::_436BF0()`
+- [x] L26 *(resolved, `7bb13c3`)*: `//  TODO: make this right.`
 
 ### `TOD1/GeometryEffect.cpp` (2 resolved)
 
@@ -1048,13 +1018,12 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L254 *(stub, resolved 2026-12-06, `7aa445d`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void GfxInternal::ExecuteRenderBuffer(int a1, int a2, int a3)`
 - [x] L281 *(stub, resolved 2026-12-06, `7aa445d`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `FrameBuffer* GfxInternal::_41F8F0(FrameBuffer* fb, unsigned int index)`
 
-### `TOD1/GfxInternal.h` (1 open)
+### `TOD1/GfxInternal.h` (1 resolved)
 
-- [ ] L17: `//  TODO: move this somewhere else.`
+- [x] L17 *(resolved, `ea14dca`)*: `//  TODO: move this somewhere else.`
 
-### `TOD1/GfxInternal_Dx9.cpp` (1 open, 16 resolved)
+### `TOD1/GfxInternal_Dx9.cpp` (17 resolved)
 
-- [ ] L542 *(was L541)*: `// TODO: display modes are hardcoded, maybe add option to change it?`
 - [x] L868 *(stub, resolved 2026-12-06, `2e00f16`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void GfxInternal_Dx9::RenderTexturedQuad2D_4(const Texture& texure, const Vector2<float>&, const Vec`
 - [x] L873 *(stub, resolved 2026-12-06, `2e00f16`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void GfxInternal_Dx9::RenderTexturedQuad_3(const Texture*, const Vector3<float>&, const Vector3<floa`
 - [x] L959 *(stub, resolved 2026-12-06, `2e00f16`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void GfxInternal_Dx9::RenderMeshBuffer(const MeshBuffer_Dx9* meshbuffer)`
@@ -1071,6 +1040,7 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L2102 *(stub, resolved 2026-12-06, `2e00f16`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void GfxInternal_Dx9::ToggleLight(Light_Properties* l, const bool enabled)`
 - [x] L2146 *(stub, resolved 2026-12-06, `2e00f16`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void GfxInternal_Dx9::_44E680(const DirectX::XMMATRIX*, Vector2<float>*, unsigned int*)`
 - [x] L2556 *(stub, resolved 2026-12-06, `2e00f16`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `GfxInternal_Dx9::RenderProperties::RenderProperties(const RenderProperties& rhs)`
+- [x] L542 *(resolved, `172e41f`)*: `// TODO: display modes are hardcoded, maybe add option to change it?`
 
 ### `TOD1/Globals.h` (1 resolved)
 
@@ -1080,11 +1050,11 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L131 *(stub, resolved 2026-12-08, `a67bb0d`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void IndexBuffer::CreateFromAssetData(void* asset)`
 
-### `TOD1/InputGameController.cpp` (1 open, 2 resolved)
+### `TOD1/InputGameController.cpp` (3 resolved)
 
-- [ ] L624: `// TODO (Windows-only): fill m_AxisPosition/m_AxisRotation/`
 - [x] L129 *(resolved 2026-12-10, `1640795`)*: `// TODO: these parameters are NOT what they are in exe.`
 - [x] L623 *(resolved 2026-12-10, `1640795`)*: `// TODO: poll device buttons and axis rotations and fill in structures.`
+- [x] L624 *(resolved, `1cf9d5c`)*: `// TODO (Windows-only): fill m_AxisPosition/m_AxisRotation/`
 
 ### `TOD1/KapowEngineClass.cpp` (11 resolved)
 
@@ -1100,10 +1070,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L1174 *(resolved 2026-12-06, `e78c1d6`)*: `// TODO: bounds check.`
 - [x] L1191 *(resolved 2026-12-06, `e78c1d6`)*: `// TODO: bounds check.`
 
-### `TOD1/KapowEngineClass.h` (2 open)
+### `TOD1/KapowEngineClass.h` (2 resolved)
 
-- [ ] L99: `Vector4f   m_Background; // TODO: better name?`
-- [ ] L152: `// TODO: move this to 'CollMat'.`
+- [x] L99 *(resolved, `c265644`)*: `Vector4f   m_Background; // TODO: better name?`
+- [x] L152 *(resolved, `8d90224`)*: `// TODO: move this to 'CollMat'.`
 
 ### `TOD1/LensFlare.cpp` (1 resolved)
 
@@ -1150,9 +1120,9 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L194 *(resolved 2026-12-06, `9aedd04`)*: `return true; // TODO: even if file was not found - return true. Bug or intent?`
 
-### `TOD1/MemoryCard.h` (1 open)
+### `TOD1/MemoryCard.h` (1 resolved)
 
-- [ ] L19: `// TODO: move this to 'MemoryCards' class.`
+- [x] L19 *(resolved, `4136148`)*: `// TODO: move this to 'MemoryCards' class.`
 
 ### `TOD1/MemoryCards.cpp` (1 resolved)
 
@@ -1174,9 +1144,8 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L5 *(stub, resolved 2026-12-06, `2e00f16`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `MeshColorAsset::MeshColorAsset() : Asset(false)`
 - [x] L11 *(stub, resolved 2026-12-06, `2e00f16`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `MeshColorAsset::~MeshColorAsset()`
 
-### `TOD1/MockupBox.cpp` (1 open, 7 resolved)
+### `TOD1/MockupBox.cpp` (8 resolved)
 
-- [ ] L111 *(was L108)*: `field_80 = new int[5];  //  TODO: turn into struct constructor call once known.`
 - [x] L118 *(stub, resolved 2026-12-06, `5eb7ffb`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `MockupBox::~MockupBox()`
 - [x] L134 *(stub, resolved 2026-12-06, `5eb7ffb`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void MockupBox::Instantiate()`
 - [x] L145 *(stub, resolved 2026-12-06, `5eb7ffb`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void MockupBox::Render()`
@@ -1184,10 +1153,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L159 *(stub, resolved 2026-12-06, `5eb7ffb`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `char MockupBox::ProcessCollision(int, int)`
 - [x] L165 *(stub, resolved 2026-12-06, `5eb7ffb`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `float MockupBox::_8F8650(int, int)`
 - [x] L178 *(stub, resolved 2026-12-06, `5eb7ffb`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void MockupBox::nullsub_3(int)`
+- [x] L111 *(resolved, `ea13854`)*: `field_80 = new int[5];  //  TODO: turn into struct constructor call once known.`
 
-### `TOD1/Model.cpp` (1 open, 8 resolved)
+### `TOD1/Model.cpp` (9 resolved)
 
-- [ ] L217 *(was L158)*: `//  TODO: flags...`
 - [x] L13 *(stub, resolved 2026-12-06, `1c2a13a`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `Model::Model() : Node(NODE_MASK_POSITION \| NODE_MASK_QUADTREE \| NODE_MASK_FRAGMENT)`
 - [x] L19 *(stub, resolved 2026-12-06, `1c2a13a`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `Model::~Model()`
 - [x] L91 *(stub, resolved 2026-12-06, `1c2a13a`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void Model::SetModelAsset(Model* model)`
@@ -1196,6 +1165,7 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L368 *(resolved 2026-12-06, `1c2a13a`)*: `//m_PivotHideList = list; // TODO: this is a struct, copy c-tor invocation here.`
 - [x] L371 *(stub, resolved 2026-12-06, `1c2a13a`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `const int* Model::GetPivotHideList()`
 - [x] L404 *(stub, resolved 2026-12-06, `1c2a13a`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void Model::GetPivotRelativePos_Impl(Vector4f& outPos, const unsigned int pivotId) const`
+- [x] L217 *(resolved, `9228ee4`)*: `//  TODO: flags...`
 
 ### `TOD1/ModelAsset.cpp` (6 resolved)
 
@@ -1206,9 +1176,9 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L236 *(stub, resolved 2026-12-06, `1c2a13a`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `ModelAsset::Mesh::Mesh(const Mesh& rhs)`
 - [x] L242 *(stub, resolved 2026-12-06, `1c2a13a`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `ModelAsset::Mesh::~Mesh()`
 
-### `TOD1/MotionAnimSlot.h` (1 open)
+### `TOD1/MotionAnimSlot.h` (1 resolved)
 
-- [ ] L4: `//  TODO: figure out meanings for each.`
+- [x] L4 *(resolved, `e44cbd6`)*: `//  TODO: figure out meanings for each.`
 
 ### `TOD1/MotionLayer.cpp` (3 resolved)
 
@@ -1220,21 +1190,20 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L429 *(stub, resolved 2026-12-06, `15177df`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void MoviePlayer::FrameInfo::ProcessFrame(FrameBuffer* fb)`
 
-### `TOD1/Navigator.cpp` (1 open, 6 resolved)
+### `TOD1/Navigator.cpp` (7 resolved)
 
-- [ ] L480 *(was L386)*: `//  TODO: check this! Not sure about what original code does!`
 - [x] L110 *(stub, resolved 2026-12-08, `faedca1`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void Navigator::GetNextTarget(Vector4f& position)`
 - [x] L119 *(stub, resolved 2026-12-08, `faedca1`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `const Vector4f& Navigator::CheckObstacle(const Vector4f& position)`
 - [x] L205 *(stub, resolved 2026-12-08, `faedca1`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `bool Navigator::ShouldTurn(const Vector4f& position) const`
 - [x] L612 *(stub, resolved 2026-12-08, `faedca1`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void Navigator::SetWayPointPath_Impl(Node* waypoint, const bool looping, const bool a3, const int fi`
 - [x] L638 *(stub, resolved 2026-12-08, `faedca1`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `//  NOTE: this code pretty much doesn't work, since 'FindNearestSignPost' method has no code.`
 - [x] L668 *(resolved 2026-12-08, `b93bc5d`)*: `//  TODO: no code is left. Maybe look somewhere for implementation?`
+- [x] L480 *(resolved, `1365037`)*: `//  TODO: check this! Not sure about what original code does!`
 
-### `TOD1/Node.cpp` (3 open, 27 resolved)
+### `TOD1/Node.cpp` (2 open, 28 resolved)
 
-- [ ] L715: `//  TODO (blocked): @8A6000 (this=m_QuadTree, arg='qdtree' here; the`
-- [ ] L1830: `//  TODO (blocked): the remaining native body (@8C73C0) builds a`
-- [ ] L1858: `//  TODO (blocked): same collision-query subsystem as`
+- [ ] L1873: `//  TODO (blocked): the remaining native body (@8C73C0) builds a`
+- [ ] L1904: `//  TODO (blocked): same collision-query subsystem as`
 - [x] L50 *(stub, resolved 2026-12-06, `caf1bb6`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void NodeMatrix::ApplyMatrixFromQuadTree()`
 - [x] L112 *(stub, resolved 2026-12-06, `caf1bb6`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `Node* Node::FindNode(const char* nodeName)`
 - [x] L147 *(stub, resolved 2026-12-06, `caf1bb6`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `Node* Node::FindNodeSlowRecursive(const char* const nodeName)`
@@ -1262,6 +1231,7 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L2306 *(stub, resolved 2026-12-06, `caf1bb6`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void Node::_88C310(CameraMatrix* cammat)`
 - [x] L2550 *(stub, resolved 2026-12-06, `caf1bb6`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `Orientation* NodePosition::GetWorldRotation(Orientation* rot)`
 - [x] L2556 *(resolved 2026-12-07, `8725019`)*: `//  TODO: convert rotation vector from world matrix to quaternion.`
+- [x] L715 *(resolved, `caaf20f`)*: `//  TODO (blocked): @8A6000 (this=m_QuadTree, arg='qdtree' here; the`
 
 ### `TOD1/OverdoseVehicle.cpp` (5 resolved)
 
@@ -1271,9 +1241,9 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L570 *(stub, resolved 2026-12-08, `d229186`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void OverdoseVehicle::CheckGroundContact()`
 - [x] L575 *(stub, resolved 2026-12-08, `d229186`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void OverdoseVehicle::CheckWheel_Impl(const Vector4f& a1, const Vector4f& a2, const unsigned int whe`
 
-### `TOD1/OverdoseVehicle.h` (1 open)
+### `TOD1/OverdoseVehicle.h` (1 resolved)
 
-- [ ] L170: `//  TODO: uncomment, once vectors's sizes are consistent.`
+- [x] L170 *(resolved, `2c6b5f0`)*: `//  TODO: uncomment, once vectors's sizes are consistent.`
 
 ### `TOD1/ParticleSystem.cpp` (9 resolved)
 
@@ -1298,25 +1268,25 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L116 *(stub, resolved 2026-12-08, `aafdd4a`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void PlaceHolder::SetCollisionPivotFromModelRes()`
 
-### `TOD1/Platform.h` (1 open)
+### `TOD1/Platform.h` (1 resolved)
 
-- [ ] L107: `// TODO: this stuff is not supposed to be here, but no appropriate namespace exists right now.`
+- [x] L107 *(resolved, `9a14ffa`)*: `// TODO: this stuff is not supposed to be here, but no appropriate namespace exists right now.`
 
 ### `TOD1/Progress.cpp` (1 resolved)
 
 - [x] L26 *(stub, resolved 2026-12-08, `9e6be5c`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void Progress::UpdateProgress(float time, bool unk)`
 
-### `TOD1/QuaternionType.cpp` (1 open, 4 resolved)
+### `TOD1/QuaternionType.cpp` (5 resolved)
 
-- [ ] L94 *(was L90)*: `//  TODO: this is ridiculous!`
 - [x] L99 *(stub, resolved 2026-12-06, `1c2a13a`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void QuaternionType::CallSetterFunction(const void* data, Node* callerNode, EntitySetterFunction set`
 - [x] L294 *(stub, resolved 2026-12-06, `1c2a13a`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void QuaternionType::PerformOperation(int operationId, void* params) const`
 - [x] L442 *(resolved 2026-12-08, `c1cc00a`)*: `// TODO: ...`
 - [x] L447 *(resolved 2026-12-08, `c1cc00a`)*: `// TODO: ...`
+- [x] L94 *(resolved, `ea6896a`)*: `//  TODO: this is ridiculous!`
 
-### `TOD1/RenderList.h` (1 open)
+### `TOD1/RenderList.h` (1 resolved)
 
-- [ ] L176: `//  TODO: unoptimised variant. In most cases we know how much parameters are being submitted, re-write and take it into account.`
+- [x] L176 *(resolved, `d854315`)*: `//  TODO: unoptimised variant. In most cases we know how much parameters are being submitted, re-write and take it into account.`
 
 ### `TOD1/RigidBody.cpp` (5 resolved)
 
@@ -1328,9 +1298,9 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 ### `TOD1/Scene.cpp` (3 open, 14 resolved)
 
-- [ ] L290: `//  TODO (blocked): @892B10 is a SecuROM slot thunk. Slot dword`
-- [ ] L354: `//  TODO (blocked): @894BF0 is a SecuROM slot thunk. Slot dword`
-- [ ] L369: `//  TODO (blocked): @893B30..@893BB4 is plaintext (sole caller @897B15,`
+- [ ] L293: `//  TODO (blocked): @892B10 is a SecuROM slot thunk. Slot dword`
+- [ ] L363: `//  TODO (blocked): @894BF0 is a SecuROM slot thunk. Slot dword`
+- [ ] L378: `//  TODO (blocked): @893B30..@893BB4 is plaintext (sole caller @897B15,`
 - [x] L245 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void Scene::Update()`
 - [x] L327 *(resolved 2026-12-10, `1640795`)*: `DynamicSurroundGeometry::_8FA270(DynamicSurroundGeometry::_A3E0DC); //  TODO: convert to object method once complete.`
 - [x] L356 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void Scene::ReleaseQuadTreeAndRenderlist()`
@@ -1346,31 +1316,31 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L1388 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void Scene::ResetRewindBuffer(bool)`
 - [x] L1393 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void Scene::_896BA0()`
 
-### `TOD1/SceneSaveLoad.cpp` (1 open, 5 resolved)
+### `TOD1/SceneSaveLoad.cpp` (6 resolved)
 
-- [ ] L552 *(was L274)*: `//  TODO: not sure if this is correct way.`
 - [x] L24 *(stub, resolved 2026-12-08, `d7cbd72`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void SceneSaveLoad::_874940()`
 - [x] L35 *(stub, resolved 2026-12-08, `d7cbd72`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `bool SceneSaveLoad::LoadSaveSummaryToBuffer(SavePoint* savepoint, SaveInfo* saveinfo)`
 - [x] L107 *(resolved 2026-12-08, `d7cbd72`)*: `// TODO: complete this!`
 - [x] L120 *(stub, resolved 2026-12-08, `d7cbd72`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `bool SceneSaveLoad::LoadSavePointData(class SavePoint* sp, EntityType* ent, class Node* readFinished`
 - [x] L126 *(stub, resolved 2026-12-08, `d7cbd72`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `bool SceneSaveLoad::ResetGame(Node** loadedBlocksArray)`
+- [x] L552 *(resolved, `0ec58a9`)*: `//  TODO: not sure if this is correct way.`
 
-### `TOD1/SceneSaveLoad.h` (2 open)
+### `TOD1/SceneSaveLoad.h` (2 resolved)
 
-- [ ] L30: `unsigned int m_BuffersCount; // TODO: or maybe 'BlocksCount' - how many 'blocks' are there. Default is 6, original code only reads 6 of these.`
-- [ ] L34: `unsigned int m_BuffersOffsets[7]; // TODO: blocks id's or smth, dunno.`
+- [x] L30 *(resolved, `e1cdcc9`)*: `unsigned int m_BuffersCount; // TODO: or maybe 'BlocksCount' - how many 'blocks' are there. Default is 6, original code only reads 6 of these.`
+- [x] L34 *(resolved, `e1cdcc9`)*: `unsigned int m_BuffersOffsets[7]; // TODO: blocks id's or smth, dunno.`
 
-### `TOD1/ScriptDatabase.cpp` (1 open, 4 resolved)
+### `TOD1/ScriptDatabase.cpp` (5 resolved)
 
-- [ ] L1675 *(was L1610)*: `//  TODO: probably, these should be moved on top of this source file, only call actual Create functions here.`
 - [x] L1018 *(stub, resolved 2026-12-06, `1c2a13a`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void LoadScripts()`
 - [x] L2571 *(stub, resolved 2026-12-06, `1c2a13a`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `bool Scriptbaked::_48A1B0(Node* a2, const int32_t scriptId, uint8_t* args)`
 - [x] L2766 *(stub, resolved 2026-12-06, `1c2a13a`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)`
 - [x] L2939 *(resolved 2026-12-06, `6c07fd6`)*: `//  TODO: int32_t -> uint32_t!`
+- [x] L1675 *(resolved, `aae933e`)*: `//  TODO: probably, these should be moved on top of this source file, only call actual Create functions here.`
 
-### `TOD1/ScriptDatabase.h` (1 open)
+### `TOD1/ScriptDatabase.h` (1 resolved)
 
-- [ ] L217 *(was L212)*: `extern void* GlobalScriptsArray[410]; // @A3B7A4 // TODO: this could be just a global 'scripts space' where mixed objects are contained.`
+- [x] L217 *(resolved, `8ab7237`)*: `extern void* GlobalScriptsArray[410]; // @A3B7A4 // TODO: this could be just a global 'scripts space' where mixed objects are contained.`
 
 ### `TOD1/ScriptThread.cpp` (1 resolved)
 
@@ -1399,10 +1369,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L52 *(stub, resolved 2026-12-08, `dbbde00`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void SoundFile::CopySoundPropertiesFromStreamedWav_1()`
 
-### `TOD1/SoundSlot.cpp` (1 open, 1 resolved)
+### `TOD1/SoundSlot.cpp` (2 resolved)
 
-- [ ] L109 *(was L108)*: `//  TODO: !`
 - [x] L569 *(stub, resolved 2026-12-08, `3efb5fe`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void SoundSlot::Play_Impl(const Vector4f& pos)`
+- [x] L109 *(resolved, `3dc5f4a`)*: `//  TODO: !`
 
 ### `TOD1/StackBasedSubAllocator.cpp` (1 resolved)
 
@@ -1436,14 +1406,14 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L501 *(stub, resolved 2026-12-06, `ab2d672`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void StreamedSoundBuffers::UpdateSoundBuffers()`
 - [x] L504 *(resolved 2026-12-08, `b94c6ad`)*: `// TODO: SoundBuffer class is not fully researched yet, so no implementation for now...`
 
-### `TOD1/StreamedSoundBuffers.h` (1 open)
+### `TOD1/StreamedSoundBuffers.h` (1 resolved)
 
-- [ ] L36: `// TODO: redo this class.`
+- [x] L36 *(resolved, `75ac079`)*: `// TODO: redo this class.`
 
-### `TOD1/StreamedWAV.cpp` (1 open, 1 resolved)
+### `TOD1/StreamedWAV.cpp` (2 resolved)
 
-- [ ] L348 *(was L343)*: `// TODO: what is this tag?`
 - [x] L219 *(stub, resolved 2026-12-08, `9af6a6f`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `int StreamedWAV::ReadNextPiece(const bool flushbuffers)`
+- [x] L348 *(resolved, `7f685b3`)*: `// TODO: what is this tag?`
 
 ### `TOD1/Surface.cpp` (5 resolved)
 
@@ -1459,9 +1429,9 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L23 *(stub, resolved 2026-12-08, `8c38202`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void SurroundGeometry::Instantiate()`
 - [x] L29 *(stub, resolved 2026-12-08, `8c38202`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void SurroundGeometry::Render()`
 
-### `TOD1/SurroundGeometry.h` (1 open)
+### `TOD1/SurroundGeometry.h` (1 resolved)
 
-- [ ] L22: `int field_64[320];  //  TODO: this is a struct of something, size is 32 bytes.`
+- [x] L22 *(resolved, `02830fa`)*: `int field_64[320];  //  TODO: this is a struct of something, size is 32 bytes.`
 
 ### `TOD1/SystemSubAllocator.cpp` (1 resolved)
 
@@ -1495,19 +1465,19 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L54: `//	TODO: unported 11 method handler(s) and 13 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to AA_chain_gun.`
 
-### `TOD1/scripts/AA_chain_gun_AICtrl.h` (1 open, 1 resolved)
+### `TOD1/scripts/AA_chain_gun_AICtrl.h` (2 resolved)
 
-- [ ] L10: `//	TODO: unported 2 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to AA_chain_gun_AICtrl.`
+- [x] L10 *(resolved, `1bd5b94`)*: `//	TODO: unported 2 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/AI_track.h` (1 resolved)
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to AI_track.`
 
-### `TOD1/scripts/AI_track_point.h` (1 open, 1 resolved)
+### `TOD1/scripts/AI_track_point.h` (2 resolved)
 
-- [ ] L17: `//	TODO: unported 2 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to AI_track_point.`
+- [x] L17 *(resolved, `38b66a6`)*: `//	TODO: unported 2 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/AirVentRoot.h` (1 resolved)
 
@@ -1523,19 +1493,19 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L21: `//	TODO: unported 5 method handler(s) and 12 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to Bullet_Manager.`
 
-### `TOD1/scripts/Character_ctrl.h` (1 open, 1 resolved)
+### `TOD1/scripts/Character_ctrl.h` (2 resolved)
 
-- [ ] L13: `//	TODO: unported 4 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to Character_ctrl.`
+- [x] L13 *(resolved, `adf8b0f`)*: `//	TODO: unported 4 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/ClothTextureAnimate.h` (1 resolved)
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to ClothTextureAnimate.`
 
-### `TOD1/scripts/CollisionWarning.h` (1 open, 1 resolved)
+### `TOD1/scripts/CollisionWarning.h` (2 resolved)
 
-- [ ] L9: `//	TODO: unported 4 method handler(s) and 22 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to CollisionWarning.`
+- [x] L9 *(resolved, `6a968c2`)*: `//	TODO: unported 4 method handler(s) and 22 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Combo_Ctrl.h` (1 open, 1 resolved)
 
@@ -1556,15 +1526,15 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L14: `//	TODO: unported 3 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to Combo_Score_Field_Ctrl.`
 
-### `TOD1/scripts/Controller_input.h` (1 open, 1 resolved)
+### `TOD1/scripts/Controller_input.h` (2 resolved)
 
-- [ ] L8: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to Controller_input.`
+- [x] L8 *(resolved, `6bd2463`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
-### `TOD1/scripts/Conveyor_root.h` (1 open, 1 resolved)
+### `TOD1/scripts/Conveyor_root.h` (2 resolved)
 
-- [ ] L31: `//	TODO: unported 3 method handler(s) and 10 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to Conveyor_root.`
+- [x] L31 *(resolved, `6a968c2`)*: `//	TODO: unported 3 method handler(s) and 10 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Database_Particle_ID.h` (1 resolved)
 
@@ -1622,10 +1592,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to Database_Sound_Weapon_Specific_ID.`
 
-### `TOD1/scripts/Default_Shutter.h` (1 open, 1 resolved)
+### `TOD1/scripts/Default_Shutter.h` (2 resolved)
 
-- [ ] L12: `//	TODO: unported 2 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to Default_Shutter.`
+- [x] L12 *(resolved, `4a4f9bd`)*: `//	TODO: unported 2 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Demo_Node.h` (1 open, 1 resolved)
 
@@ -1660,25 +1630,25 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L17: `//	TODO: unported 8 method handler(s) and 5 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to Destroyable_Objects_Sound_Ctrl.`
 
-### `TOD1/scripts/DoorRoot.h` (1 open, 1 resolved)
+### `TOD1/scripts/DoorRoot.h` (2 resolved)
 
-- [ ] L26: `//	TODO: unported 3 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to DoorRoot.`
+- [x] L26 *(resolved, `0975165`)*: `//	TODO: unported 3 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
-### `TOD1/scripts/Door_AICtrl.h` (1 open, 1 resolved)
+### `TOD1/scripts/Door_AICtrl.h` (2 resolved)
 
-- [ ] L18: `//	TODO: unported 4 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to Door_AICtrl.`
+- [x] L18 *(resolved, `17b9d46`)*: `//	TODO: unported 4 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/FOG_Controller.h` (1 open, 1 resolved)
 
 - [ ] L23: `//	TODO: unported 4 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to FOG_Controller.`
 
-### `TOD1/scripts/Fake_Elevator_Root.h` (1 open, 1 resolved)
+### `TOD1/scripts/Fake_Elevator_Root.h` (2 resolved)
 
-- [ ] L13: `//	TODO: unported 2 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to Fake_Elevator_Root.`
+- [x] L13 *(resolved, `d3c29be`)*: `//	TODO: unported 2 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/GFX_controller.h` (1 open, 1 resolved)
 
@@ -1689,10 +1659,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to GateRoot.`
 
-### `TOD1/scripts/Gate_AICtrl.h` (1 open, 1 resolved)
+### `TOD1/scripts/Gate_AICtrl.h` (2 resolved)
 
-- [ ] L21: `//	TODO: unported 4 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to Gate_AICtrl.`
+- [x] L21 *(resolved, `e7bb740`)*: `//	TODO: unported 4 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/Goodie_Default.h` (1 open, 1 resolved)
 
@@ -1797,10 +1767,12 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to HUD_menues.`
 
-### `TOD1/scripts/HUD_mission.h` (1 open, 1 resolved)
+### `TOD1/scripts/HUD_mission.h` (2 open, 2 resolved)
 
-- [ ] L11: `//	TODO: unported 4 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
+- [ ] L199: `//  TODO: unported 1 method handler (0x13B, native state`
+- [ ] L222: `//  see TODO above), 0x13C state 0x6D86D0, 0x341 state`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to HUD_mission.`
+- [x] L11 *(resolved, `add6f8e`)*: `//	TODO: unported 4 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_objective.h` (1 open, 1 resolved)
 
@@ -1867,10 +1839,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L10: `//	TODO: unported 5 method handler(s) and 8 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to HUD_text_bouncer.`
 
-### `TOD1/scripts/HUD_text_enlarger.h` (1 open, 1 resolved)
+### `TOD1/scripts/HUD_text_enlarger.h` (2 resolved)
 
-- [ ] L8: `//	TODO: unported 3 method handler(s) and 9 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to HUD_text_enlarger.`
+- [x] L8 *(resolved, `1b3eec5`)*: `//	TODO: unported 3 method handler(s) and 9 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/HUD_tutorial.h` (1 open, 1 resolved)
 
@@ -1885,10 +1857,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to IntroCommon.`
 
-### `TOD1/scripts/IntroInputCtrl.h` (1 open, 1 resolved)
+### `TOD1/scripts/IntroInputCtrl.h` (2 resolved)
 
-- [ ] L19: `//	TODO: unported 1 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to IntroInputCtrl.`
+- [x] L19 *(resolved, `e4fba0c`)*: `//	TODO: unported 1 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/IntroMain.h` (1 resolved)
 
@@ -1911,10 +1883,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to Lever_Root.`
 
-### `TOD1/scripts/LightFlashPlaceholder.h` (1 open, 1 resolved)
+### `TOD1/scripts/LightFlashPlaceholder.h` (2 resolved)
 
-- [ ] L12: `//	TODO: unported 2 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to LightFlashPlaceholder.`
+- [x] L12 *(resolved, `9119563`)*: `//	TODO: unported 2 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/LoopSoundPlaceholder.h` (1 open, 1 resolved)
 
@@ -1938,10 +1910,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L9: `//	TODO: unported 3 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to Material_interaction.`
 
-### `TOD1/scripts/MemoryCard.h` (1 open, 1 resolved)
+### `TOD1/scripts/MemoryCard.h` (2 resolved)
 
-- [ ] L8: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to MemoryCard.`
+- [x] L8 *(resolved, `cb918b7`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/MemorySummary.h` (1 resolved)
 
@@ -1951,173 +1923,173 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to Model_Animator.`
 
-### `TOD1/scripts/Neighborhood.h` (1 open)
+### `TOD1/scripts/Neighborhood.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Neighborhood.`
+- [x] L8 *(resolved, `6a968c2`)*: `//	TODO: add members and methods to Neighborhood.`
 
-### `TOD1/scripts/Particle_on_Hit.h` (1 open)
+### `TOD1/scripts/Particle_on_Hit.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Particle_on_Hit.`
+- [x] L8 *(resolved, `7b2f3fd`)*: `//	TODO: add members and methods to Particle_on_Hit.`
 
 ### `TOD1/scripts/Pathtype.h` (1 resolved)
 
 - [x] L8 *(resolved 2026-12-06, `6c04626`)*: `//	TODO: add members and methods to Pathtype.`
 
-### `TOD1/scripts/Pedestriansystem.h` (1 open)
+### `TOD1/scripts/Pedestriansystem.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Pedestriansystem.`
+- [x] L8 *(resolved, `6a968c2`)*: `//	TODO: add members and methods to Pedestriansystem.`
 
 ### `TOD1/scripts/Rotater.h` (1 resolved)
 
 - [x] L8 *(resolved 2026-12-06, `6c04626`)*: `//	TODO: add members and methods to Rotater.`
 
-### `TOD1/scripts/SessionLog.h` (1 open)
+### `TOD1/scripts/SessionLog.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to SessionLog.`
+- [x] L8 *(resolved, `1b3eec5`)*: `//	TODO: add members and methods to SessionLog.`
 
-### `TOD1/scripts/Soundtrigger.h` (1 open)
+### `TOD1/scripts/Soundtrigger.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Soundtrigger.`
+- [x] L8 *(resolved, `0467f82`)*: `//	TODO: add members and methods to Soundtrigger.`
 
-### `TOD1/scripts/Soundtrigger_advanced.h` (1 open)
+### `TOD1/scripts/Soundtrigger_advanced.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Soundtrigger_advanced.`
+- [x] L8 *(resolved, `0467f82`)*: `//	TODO: add members and methods to Soundtrigger_advanced.`
 
-### `TOD1/scripts/SpriteFader.h` (1 open)
+### `TOD1/scripts/SpriteFader.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to SpriteFader.`
+- [x] L8 *(resolved, `0467f82`)*: `//	TODO: add members and methods to SpriteFader.`
 
-### `TOD1/scripts/Subtitle.h` (1 open)
+### `TOD1/scripts/Subtitle.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Subtitle.`
+- [x] L8 *(resolved, `0467f82`)*: `//	TODO: add members and methods to Subtitle.`
 
-### `TOD1/scripts/Take_a_hit_forwarder.h` (1 open)
+### `TOD1/scripts/Take_a_hit_forwarder.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Take_a_hit_forwarder.`
+- [x] L8 *(resolved, `da5917f`)*: `//	TODO: add members and methods to Take_a_hit_forwarder.`
 
-### `TOD1/scripts/TargetVisibilityCtrl.h` (1 open)
+### `TOD1/scripts/TargetVisibilityCtrl.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to TargetVisibilityCtrl.`
+- [x] L8 *(resolved, `a8aaa3b`)*: `//	TODO: add members and methods to TargetVisibilityCtrl.`
 
-### `TOD1/scripts/Tracking_Ctrl.h` (1 open)
+### `TOD1/scripts/Tracking_Ctrl.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Tracking_Ctrl.`
+- [x] L8 *(resolved, `1b3eec5`)*: `//	TODO: add members and methods to Tracking_Ctrl.`
 
-### `TOD1/scripts/TraficLight_Blocker.h` (1 open)
+### `TOD1/scripts/TraficLight_Blocker.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to TraficLight_Blocker.`
+- [x] L8 *(resolved, `61e9b09`)*: `//	TODO: add members and methods to TraficLight_Blocker.`
 
 ### `TOD1/scripts/TraficLight_ctrl.h` (1 resolved)
 
 - [x] L8 *(resolved 2026-12-06, `6c04626`)*: `//	TODO: add members and methods to TraficLight_ctrl.`
 
-### `TOD1/scripts/Trig_disabler.h` (1 open)
+### `TOD1/scripts/Trig_disabler.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trig_disabler.`
+- [x] L8 *(resolved, `61e9b09`)*: `//	TODO: add members and methods to Trig_disabler.`
 
 ### `TOD1/scripts/Triger_Root_Mission.h` (1 resolved)
 
 - [x] L8 *(resolved 2026-12-09, `12f8ac3`)*: `//	TODO: add members and methods to Triger_Root_Mission.`
 
-### `TOD1/scripts/Trigger_Activate_Area_Damage.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Area_Damage.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Area_Damage.`
+- [x] L8 *(resolved, `61e9b09`)*: `//	TODO: add members and methods to Trigger_Activate_Area_Damage.`
 
-### `TOD1/scripts/Trigger_Activate_Camera.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Camera.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Camera.`
+- [x] L8 *(resolved, `da5917f`)*: `//	TODO: add members and methods to Trigger_Activate_Camera.`
 
-### `TOD1/scripts/Trigger_Activate_Color.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Color.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Color.`
+- [x] L8 *(resolved, `50ae0bf`)*: `//	TODO: add members and methods to Trigger_Activate_Color.`
 
-### `TOD1/scripts/Trigger_Activate_Combo.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Combo.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Combo.`
+- [x] L8 *(resolved, `50ae0bf`)*: `//	TODO: add members and methods to Trigger_Activate_Combo.`
 
-### `TOD1/scripts/Trigger_Activate_Countdown.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Countdown.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Countdown.`
+- [x] L8 *(resolved, `50ae0bf`)*: `//	TODO: add members and methods to Trigger_Activate_Countdown.`
 
-### `TOD1/scripts/Trigger_Activate_Cutscene.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Cutscene.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Cutscene.`
+- [x] L8 *(resolved, `50ae0bf`)*: `//	TODO: add members and methods to Trigger_Activate_Cutscene.`
 
-### `TOD1/scripts/Trigger_Activate_Door.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Door.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Door.`
+- [x] L8 *(resolved, `50ae0bf`)*: `//	TODO: add members and methods to Trigger_Activate_Door.`
 
-### `TOD1/scripts/Trigger_Activate_Dummy.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Dummy.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Dummy.`
+- [x] L8 *(resolved, `0d04312`)*: `//	TODO: add members and methods to Trigger_Activate_Dummy.`
 
-### `TOD1/scripts/Trigger_Activate_Enable_Disable.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Enable_Disable.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Enable_Disable.`
+- [x] L8 *(resolved, `0d04312`)*: `//	TODO: add members and methods to Trigger_Activate_Enable_Disable.`
 
-### `TOD1/scripts/Trigger_Activate_Faction.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Faction.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Faction.`
+- [x] L8 *(resolved, `0d04312`)*: `//	TODO: add members and methods to Trigger_Activate_Faction.`
 
-### `TOD1/scripts/Trigger_Activate_Fog.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Fog.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Fog.`
+- [x] L8 *(resolved, `0d04312`)*: `//	TODO: add members and methods to Trigger_Activate_Fog.`
 
-### `TOD1/scripts/Trigger_Activate_Lever.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Lever.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Lever.`
+- [x] L8 *(resolved, `0d04312`)*: `//	TODO: add members and methods to Trigger_Activate_Lever.`
 
-### `TOD1/scripts/Trigger_Activate_Load_Unload_Save.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Load_Unload_Save.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Load_Unload_Save.`
+- [x] L8 *(resolved, `0d04312`)*: `//	TODO: add members and methods to Trigger_Activate_Load_Unload_Save.`
 
-### `TOD1/scripts/Trigger_Activate_Loco_Move.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Loco_Move.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Loco_Move.`
+- [x] L8 *(resolved, `bad3603`)*: `//	TODO: add members and methods to Trigger_Activate_Loco_Move.`
 
-### `TOD1/scripts/Trigger_Activate_MiscEffect.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_MiscEffect.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_MiscEffect.`
+- [x] L8 *(resolved, `bad3603`)*: `//	TODO: add members and methods to Trigger_Activate_MiscEffect.`
 
-### `TOD1/scripts/Trigger_Activate_Mission.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Mission.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Mission.`
+- [x] L8 *(resolved, `bad3603`)*: `//	TODO: add members and methods to Trigger_Activate_Mission.`
 
-### `TOD1/scripts/Trigger_Activate_Mounted_Gun.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Mounted_Gun.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Mounted_Gun.`
+- [x] L8 *(resolved, `bad3603`)*: `//	TODO: add members and methods to Trigger_Activate_Mounted_Gun.`
 
-### `TOD1/scripts/Trigger_Activate_Objective.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Objective.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Objective.`
+- [x] L8 *(resolved, `bad3603`)*: `//	TODO: add members and methods to Trigger_Activate_Objective.`
 
-### `TOD1/scripts/Trigger_Activate_Overall_Score.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Overall_Score.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Overall_Score.`
+- [x] L8 *(resolved, `bad3603`)*: `//	TODO: add members and methods to Trigger_Activate_Overall_Score.`
 
-### `TOD1/scripts/Trigger_Activate_Particle.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Particle.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Particle.`
+- [x] L8 *(resolved, `c5128a5`)*: `//	TODO: add members and methods to Trigger_Activate_Particle.`
 
-### `TOD1/scripts/Trigger_Activate_Player.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Player.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Player.`
+- [x] L8 *(resolved, `c5128a5`)*: `//	TODO: add members and methods to Trigger_Activate_Player.`
 
-### `TOD1/scripts/Trigger_Activate_PlayerModel.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_PlayerModel.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_PlayerModel.`
+- [x] L8 *(resolved, `c5128a5`)*: `//	TODO: add members and methods to Trigger_Activate_PlayerModel.`
 
-### `TOD1/scripts/Trigger_Activate_Prop.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Prop.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Prop.`
+- [x] L8 *(resolved, `c5128a5`)*: `//	TODO: add members and methods to Trigger_Activate_Prop.`
 
-### `TOD1/scripts/Trigger_Activate_Racing_Countdown.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Racing_Countdown.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Racing_Countdown.`
+- [x] L8 *(resolved, `c5128a5`)*: `//	TODO: add members and methods to Trigger_Activate_Racing_Countdown.`
 
-### `TOD1/scripts/Trigger_Activate_Radar.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Radar.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Radar.`
+- [x] L8 *(resolved, `c5128a5`)*: `//	TODO: add members and methods to Trigger_Activate_Radar.`
 
 ### `TOD1/scripts/Trigger_Activate_Reset_Character.h` (1 open)
 
@@ -2191,9 +2163,9 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [ ] L8: `//	TODO: add members and methods to Trigger_Root.`
 
-### `TOD1/scripts/Trigger_Root_Menu.h` (1 open)
+### `TOD1/scripts/Trigger_Root_Menu.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Root_Menu.`
+- [x] L8 *(resolved, `eae2c09`)*: `//	TODO: add members and methods to Trigger_Root_Menu.`
 
 ### `TOD1/scripts/Trigger_Root_Mission.h` (1 open)
 
@@ -2232,19 +2204,20 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to barrel_catapult.`
 
-### `TOD1/scripts/barrel_respawn_manager.h` (1 resolved)
+### `TOD1/scripts/barrel_respawn_manager.h` (1 open, 1 resolved)
 
+- [ ] L419: `//  TODO (blocked): native op9 stores the list`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to barrel_respawn_manager.`
 
-### `TOD1/scripts/bird_aictrl.h` (1 open, 1 resolved)
+### `TOD1/scripts/bird_aictrl.h` (2 resolved)
 
-- [ ] L33: `//	TODO: unported 22 method handler(s) and 51 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to bird_aictrl.`
+- [x] L33 *(resolved, `7d16b1a`)*: `//	TODO: unported 22 method handler(s) and 51 local(s) and field_60 handler (binary-only function addresses).`
 
-### `TOD1/scripts/bird_movectrl.h` (1 open, 1 resolved)
+### `TOD1/scripts/bird_movectrl.h` (2 resolved)
 
-- [ ] L22: `//	TODO: unported 15 method handler(s) and 7 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to bird_movectrl.`
+- [x] L22 *(resolved, `a61df35`)*: `//	TODO: unported 15 method handler(s) and 7 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/bird_root.h` (1 resolved)
 
@@ -2254,29 +2227,29 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to cache.`
 
-### `TOD1/scripts/camera_basic_ai.h` (1 open, 1 resolved)
+### `TOD1/scripts/camera_basic_ai.h` (2 resolved)
 
-- [ ] L34: `//	TODO: unported 21 method handler(s) and 14 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to camera_basic_ai.`
+- [x] L34 *(resolved, `1431dfb`)*: `//	TODO: unported 21 method handler(s) and 14 local(s) and field_60 handler (binary-only function addresses).`
 
-### `TOD1/scripts/camera_gfx_ctrl.h` (1 open, 1 resolved)
+### `TOD1/scripts/camera_gfx_ctrl.h` (2 resolved)
 
-- [ ] L19: `//	TODO: unported 6 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to camera_gfx_ctrl.`
+- [x] L19 *(resolved, `544bd25`)*: `//	TODO: unported 6 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
-### `TOD1/scripts/camera_move_ctrl.h` (1 open, 1 resolved)
+### `TOD1/scripts/camera_move_ctrl.h` (2 resolved)
 
-- [ ] L50: `//	TODO: unported 13 method handler(s) and 5 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to camera_move_ctrl.`
+- [x] L50 *(resolved, `4bf2684`)*: `//	TODO: unported 13 method handler(s) and 5 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/camera_root.h` (1 resolved)
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to camera_root.`
 
-### `TOD1/scripts/camera_sound_ctrl.h` (1 open, 1 resolved)
+### `TOD1/scripts/camera_sound_ctrl.h` (2 resolved)
 
-- [ ] L79: `//	TODO: unported 70 method handler(s) and 115 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to camera_sound_ctrl.`
+- [x] L79 *(resolved, `7017b25`)*: `//	TODO: unported 70 method handler(s) and 115 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/camera_system.h` (1 resolved)
 
@@ -2356,10 +2329,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L38: `//	TODO: unported 12 method handler(s) and 6 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to character_deathpose_placeholder.`
 
-### `TOD1/scripts/character_face_ctrl.h` (1 open, 1 resolved)
+### `TOD1/scripts/character_face_ctrl.h` (2 resolved)
 
-- [ ] L12: `//	TODO: unported 3 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to character_face_ctrl.`
+- [x] L12 *(resolved, `41a2563`)*: `//	TODO: unported 3 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_goodie_ctrl.h` (1 open, 1 resolved)
 
@@ -2375,10 +2348,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L20: `//	TODO: unported 13 method handler(s) and 9 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to character_navigator.`
 
-### `TOD1/scripts/character_physic_ctrl.h` (1 open, 1 resolved)
+### `TOD1/scripts/character_physic_ctrl.h` (2 resolved)
 
-- [ ] L144: `//	TODO: unported 23 method handler(s) and 47 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to character_physic_ctrl.`
+- [x] L144 *(resolved, `4024cec`)*: `//	TODO: unported 23 method handler(s) and 47 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_placeholder.h` (1 open, 1 resolved)
 
@@ -2404,10 +2377,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to character_sentry_ai.`
 
-### `TOD1/scripts/character_sentry_draw.h` (1 open, 1 resolved)
+### `TOD1/scripts/character_sentry_draw.h` (2 resolved)
 
-- [ ] L14: `//	TODO: unported 3 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to character_sentry_draw.`
+- [x] L14 *(resolved, `96fdf80`)*: `//	TODO: unported 3 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/character_sound_ctrl.h` (1 open, 1 resolved)
 
@@ -2434,10 +2407,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L44: `//	TODO: unported 67 method handler(s) and 55 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to character_weapon_ctrl.`
 
-### `TOD1/scripts/civilian_enemies_parent.h` (1 open, 1 resolved)
+### `TOD1/scripts/civilian_enemies_parent.h` (2 resolved)
 
-- [ ] L11: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to civilian_enemies_parent.`
+- [x] L11 *(resolved, `beb63aa`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/common.h` (1 resolved)
 
@@ -2451,10 +2424,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to common_trigger.`
 
-### `TOD1/scripts/cutscene_camera.h` (1 open, 1 resolved)
+### `TOD1/scripts/cutscene_camera.h` (2 resolved)
 
-- [ ] L8: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to cutscene_camera.`
+- [x] L8 *(resolved, `48d3033`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/cutscene_ctrl.h` (1 open, 1 resolved)
 
@@ -2534,15 +2507,15 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_aim_bracket_ID.`
 
-### `TOD1/scripts/database_animslot.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_animslot.h` (2 resolved)
 
-- [ ] L23: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_animslot.`
+- [x] L23 *(resolved, `ccfd47e`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
-### `TOD1/scripts/database_animslot_actioninfo_for_motions.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_animslot_actioninfo_for_motions.h` (2 resolved)
 
-- [ ] L10: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_animslot_actioninfo_for_motions.`
+- [x] L10 *(resolved, `a5bd342`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_animslot_crossblend.h` (1 open, 1 resolved)
 
@@ -2573,10 +2546,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_combo_string_ID.`
 
-### `TOD1/scripts/database_combo_type.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_combo_type.h` (2 resolved)
 
-- [ ] L18: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_combo_type.`
+- [x] L18 *(resolved, `6b474bf`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_cutscene.h` (1 resolved)
 
@@ -2586,10 +2559,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_damage_modifier.`
 
-### `TOD1/scripts/database_decal.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_decal.h` (2 resolved)
 
-- [ ] L12: `//	TODO: unported 1 method handler(s) and 11 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_decal.`
+- [x] L12 *(resolved, `49de638`)*: `//	TODO: unported 1 method handler(s) and 11 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_destroyble_dict_ID.h` (1 resolved)
 
@@ -2599,10 +2572,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_dual_skill_index.`
 
-### `TOD1/scripts/database_enemy_speaks.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_enemy_speaks.h` (2 resolved)
 
-- [ ] L11: `//	TODO: unported 2 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_enemy_speaks.`
+- [x] L11 *(resolved, `1326b9d`)*: `//	TODO: unported 2 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_facial_ID.h` (1 resolved)
 
@@ -2642,10 +2615,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L9: `//	TODO: unported 2 method handler(s) and 8 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_map_specific.`
 
-### `TOD1/scripts/database_master_bullet_drop.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_master_bullet_drop.h` (2 resolved)
 
-- [ ] L38: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_master_bullet_drop.`
+- [x] L38 *(resolved, `2071623`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_melee_weapon_ID.h` (1 resolved)
 
@@ -2655,10 +2628,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_menu_gfx_index.`
 
-### `TOD1/scripts/database_mission_award.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_mission_award.h` (2 resolved)
 
-- [ ] L45: `//	TODO: unported 1 method handler(s) and 7 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_mission_award.`
+- [x] L45 *(resolved, `e3fbf91`)*: `//	TODO: unported 1 method handler(s) and 7 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_mission_award_info.h` (1 resolved)
 
@@ -2674,24 +2647,24 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L10: `//	TODO: unported 2 method handler(s) and 16 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_mission_specific.`
 
-### `TOD1/scripts/database_mod.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_mod.h` (2 resolved)
 
-- [ ] L12: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_mod.`
+- [x] L12 *(resolved, `405137b`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_model_resource.h` (1 resolved)
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_model_resource.`
 
-### `TOD1/scripts/database_model_stats.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_model_stats.h` (2 resolved)
 
-- [ ] L52: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_model_stats.`
+- [x] L52 *(resolved, `fd8afc4`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
-### `TOD1/scripts/database_mounted_weapon_type.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_mounted_weapon_type.h` (2 resolved)
 
-- [ ] L36: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_mounted_weapon_type.`
+- [x] L36 *(resolved, `7579fa3`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_number_ID.h` (1 resolved)
 
@@ -2701,15 +2674,15 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_overall_award.`
 
-### `TOD1/scripts/database_pedestrian_group.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_pedestrian_group.h` (2 resolved)
 
-- [ ] L22: `//	TODO: unported 2 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_pedestrian_group.`
+- [x] L22 *(resolved, `3cb7ce2`)*: `//	TODO: unported 2 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
-### `TOD1/scripts/database_pedestrian_speaks.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_pedestrian_speaks.h` (2 resolved)
 
-- [ ] L8: `//	TODO: unported 2 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_pedestrian_speaks.`
+- [x] L8 *(resolved, `4d2c31f`)*: `//	TODO: unported 2 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_pedestrian_type.h` (1 open, 1 resolved)
 
@@ -2725,25 +2698,25 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L130: `//	TODO: unported 16 method handler(s) and 7 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_player_status.`
 
-### `TOD1/scripts/database_ram_taunts.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_ram_taunts.h` (2 resolved)
 
-- [ ] L10: `//	TODO: unported 2 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_ram_taunts.`
+- [x] L10 *(resolved, `245a444`)*: `//	TODO: unported 2 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
-### `TOD1/scripts/database_road_folder.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_road_folder.h` (2 resolved)
 
-- [ ] L12: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_road_folder.`
+- [x] L12 *(resolved, `34e5709`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
-### `TOD1/scripts/database_settings_dict.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_settings_dict.h` (2 resolved)
 
-- [ ] L75: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_settings_dict.`
+- [x] L75 *(resolved, `2f52117`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
-### `TOD1/scripts/database_string_dict.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_string_dict.h` (2 resolved)
 
-- [ ] L78: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_string_dict.`
+- [x] L78 *(resolved, `47871f6`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_structure_type.h` (1 resolved)
 
@@ -2764,25 +2737,25 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L14: `//	TODO: unported 3 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_timeCtrl_Stamp.`
 
-### `TOD1/scripts/database_timeCtrl_root.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_timeCtrl_root.h` (2 resolved)
 
-- [ ] L9: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_timeCtrl_root.`
+- [x] L9 *(resolved, `76f49a7`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
-### `TOD1/scripts/database_trafficPlaceholderResources.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_trafficPlaceholderResources.h` (2 resolved)
 
-- [ ] L8: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_trafficPlaceholderResources.`
+- [x] L8 *(resolved, `5ee2c0e`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_traffic_point.h` (1 open, 1 resolved)
 
 - [ ] L19: `//	TODO: unported 4 method handler(s) and 14 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_traffic_point.`
 
-### `TOD1/scripts/database_unique_combo_move.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_unique_combo_move.h` (2 resolved)
 
-- [ ] L16: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_unique_combo_move.`
+- [x] L16 *(resolved, `4f3cc9c`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_unique_combo_sub_move.h` (1 resolved)
 
@@ -2797,10 +2770,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L39: `//	TODO: unported 1 method handler(s) and 5 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_vehicle_subtype.`
 
-### `TOD1/scripts/database_vehicle_type.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_vehicle_type.h` (2 resolved)
 
-- [ ] L53: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_vehicle_type.`
+- [x] L53 *(resolved, `6bc3cb2`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_weapon_ID.h` (1 resolved)
 
@@ -2810,10 +2783,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_weapon_ammo_ID.`
 
-### `TOD1/scripts/database_weapon_subtype.h` (1 open, 1 resolved)
+### `TOD1/scripts/database_weapon_subtype.h` (2 resolved)
 
-- [ ] L94: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to database_weapon_subtype.`
+- [x] L94 *(resolved, `5ba3c5d`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/database_weapon_type.h` (1 resolved)
 
@@ -2891,35 +2864,35 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L74: `//	TODO: unported 6 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to generic_object_effect.`
 
-### `TOD1/scripts/generic_particle_emitter.h` (1 open, 1 resolved)
+### `TOD1/scripts/generic_particle_emitter.h` (2 resolved)
 
-- [ ] L9: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to generic_particle_emitter.`
+- [x] L9 *(resolved, `352c519`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
-### `TOD1/scripts/global_prop_list.h` (1 open, 1 resolved)
+### `TOD1/scripts/global_prop_list.h` (2 resolved)
 
-- [ ] L8: `//	TODO: unported 3 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to global_prop_list.`
+- [x] L8 *(resolved, `0467f82`)*: `//	TODO: unported 3 method handler(s) and 3 local(s) and field_60 handler (binary-only function addresses).`
 
-### `TOD1/scripts/global_shell_list.h` (1 open, 1 resolved)
+### `TOD1/scripts/global_shell_list.h` (2 resolved)
 
-- [ ] L8: `//	TODO: unported 2 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to global_shell_list.`
+- [x] L8 *(resolved, `2acfabd`)*: `//	TODO: unported 2 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
-### `TOD1/scripts/global_weapon_list.h` (1 open, 1 resolved)
+### `TOD1/scripts/global_weapon_list.h` (2 resolved)
 
-- [ ] L8: `//	TODO: unported 3 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to global_weapon_list.`
+- [x] L8 *(resolved, `0467f82`)*: `//	TODO: unported 3 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/goodie_placeholder.h` (1 open, 1 resolved)
 
 - [ ] L16: `//	TODO: unported 12 method handler(s) and 9 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to goodie_placeholder.`
 
-### `TOD1/scripts/gotopoint.h` (1 open, 1 resolved)
+### `TOD1/scripts/gotopoint.h` (2 resolved)
 
-- [ ] L10: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to gotopoint.`
+- [x] L10 *(resolved, `c21582a`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/init_IntroCommon.h` (1 resolved)
 
@@ -2948,10 +2921,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L12: `//	TODO: unported 1 method handler(s) and 8 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to master_control_Bleed_Ctrl.`
 
-### `TOD1/scripts/master_control_LOD_ctrl.h` (1 open, 1 resolved)
+### `TOD1/scripts/master_control_LOD_ctrl.h` (2 resolved)
 
-- [ ] L19: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to master_control_LOD_ctrl.`
+- [x] L19 *(resolved, `f843d16`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_Probe_updater.h` (1 open, 1 resolved)
 
@@ -2991,10 +2964,10 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to master_control_load_ctrl.`
 
-### `TOD1/scripts/master_control_mouse_input_ctrl.h` (1 open, 1 resolved)
+### `TOD1/scripts/master_control_mouse_input_ctrl.h` (2 resolved)
 
-- [ ] L16: `//	TODO: unported 4 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to master_control_mouse_input_ctrl.`
+- [x] L16 *(resolved, `ffd61b8`)*: `//	TODO: unported 4 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_control_object_fade_ctrl.h` (1 resolved)
 
@@ -3092,19 +3065,19 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [ ] L14: `//	TODO: unported 3 method handler(s) and 2 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to master_ctrl_rumble_ctrl.`
 
-### `TOD1/scripts/master_delivery_control.h` (1 open, 1 resolved)
+### `TOD1/scripts/master_delivery_control.h` (2 resolved)
 
-- [ ] L10: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to master_delivery_control.`
+- [x] L10 *(resolved, `865a918`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_game_pulse_ctrl.h` (1 resolved)
 
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to master_game_pulse_ctrl.`
 
-### `TOD1/scripts/master_game_time_ctrl.h` (1 open, 1 resolved)
+### `TOD1/scripts/master_game_time_ctrl.h` (2 resolved)
 
-- [ ] L13: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to master_game_time_ctrl.`
+- [x] L13 *(resolved, `62575f9`)*: `//	TODO: unported 1 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).`
 
 ### `TOD1/scripts/master_mission_ctrl.h` (1 resolved)
 
@@ -3114,101 +3087,101 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 
 - [x] L8 *(resolved 2026-12-06, `6c04626`)*: `//	TODO: add members and methods to node_collision_damage.`
 
-### `TOD1/scripts/node_trigger_activator.h` (1 open)
+### `TOD1/scripts/node_trigger_activator.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to node_trigger_activator.`
+- [x] L8 *(resolved, `6a968c2`)*: `//	TODO: add members and methods to node_trigger_activator.`
 
-### `TOD1/scripts/pallet.h` (1 open)
+### `TOD1/scripts/pallet.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to pallet.`
+- [x] L8 *(resolved, `1b3eec5`)*: `//	TODO: add members and methods to pallet.`
 
-### `TOD1/scripts/particle_loop.h` (1 open)
+### `TOD1/scripts/particle_loop.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to particle_loop.`
+- [x] L8 *(resolved, `7b2f3fd`)*: `//	TODO: add members and methods to particle_loop.`
 
-### `TOD1/scripts/prop_ai_ctrl.h` (1 open)
+### `TOD1/scripts/prop_ai_ctrl.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to prop_ai_ctrl.`
+- [x] L8 *(resolved, `7b2f3fd`)*: `//	TODO: add members and methods to prop_ai_ctrl.`
 
-### `TOD1/scripts/prop_move_ctrl.h` (1 open)
+### `TOD1/scripts/prop_move_ctrl.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to prop_move_ctrl.`
+- [x] L8 *(resolved, `7b2f3fd`)*: `//	TODO: add members and methods to prop_move_ctrl.`
 
-### `TOD1/scripts/prop_root.h` (1 open)
+### `TOD1/scripts/prop_root.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to prop_root.`
+- [x] L8 *(resolved, `7b2f3fd`)*: `//	TODO: add members and methods to prop_root.`
 
-### `TOD1/scripts/reverse_sprite_fader.h` (1 open)
+### `TOD1/scripts/reverse_sprite_fader.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to reverse_sprite_fader.`
+- [x] L8 *(resolved, `0467f82`)*: `//	TODO: add members and methods to reverse_sprite_fader.`
 
-### `TOD1/scripts/target_ctrl.h` (1 open)
+### `TOD1/scripts/target_ctrl.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to target_ctrl.`
+- [x] L8 *(resolved, `6a968c2`)*: `//	TODO: add members and methods to target_ctrl.`
 
-### `TOD1/scripts/target_dummy_aictrl.h` (1 open)
+### `TOD1/scripts/target_dummy_aictrl.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to target_dummy_aictrl.`
+- [x] L8 *(resolved, `d18e8f5`)*: `//	TODO: add members and methods to target_dummy_aictrl.`
 
-### `TOD1/scripts/target_dummy_body_part.h` (1 open)
+### `TOD1/scripts/target_dummy_body_part.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to target_dummy_body_part.`
+- [x] L8 *(resolved, `d18e8f5`)*: `//	TODO: add members and methods to target_dummy_body_part.`
 
 ### `TOD1/scripts/target_dummy_movectrl.h` (1 resolved)
 
 - [x] L8 *(resolved 2026-12-06, `6c04626`)*: `//	TODO: add members and methods to target_dummy_movectrl.`
 
-### `TOD1/scripts/target_dummy_physic_ctrl.h` (1 open)
+### `TOD1/scripts/target_dummy_physic_ctrl.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to target_dummy_physic_ctrl.`
+- [x] L8 *(resolved, `d18e8f5`)*: `//	TODO: add members and methods to target_dummy_physic_ctrl.`
 
-### `TOD1/scripts/target_dummy_root.h` (1 open)
+### `TOD1/scripts/target_dummy_root.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to target_dummy_root.`
+- [x] L8 *(resolved, `d18e8f5`)*: `//	TODO: add members and methods to target_dummy_root.`
 
-### `TOD1/scripts/target_system_database.h` (1 open)
+### `TOD1/scripts/target_system_database.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to target_system_database.`
+- [x] L8 *(resolved, `d18e8f5`)*: `//	TODO: add members and methods to target_system_database.`
 
-### `TOD1/scripts/target_system_factiontable.h` (1 open)
+### `TOD1/scripts/target_system_factiontable.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to target_system_factiontable.`
+- [x] L8 *(resolved, `a8aaa3b`)*: `//	TODO: add members and methods to target_system_factiontable.`
 
-### `TOD1/scripts/target_system_probe.h` (1 open)
+### `TOD1/scripts/target_system_probe.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to target_system_probe.`
+- [x] L8 *(resolved, `a8aaa3b`)*: `//	TODO: add members and methods to target_system_probe.`
 
-### `TOD1/scripts/target_system_root.h` (1 open)
+### `TOD1/scripts/target_system_root.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to target_system_root.`
+- [x] L8 *(resolved, `d18e8f5`)*: `//	TODO: add members and methods to target_system_root.`
 
-### `TOD1/scripts/target_trig_forwarder.h` (1 open)
+### `TOD1/scripts/target_trig_forwarder.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to target_trig_forwarder.`
+- [x] L8 *(resolved, `a8aaa3b`)*: `//	TODO: add members and methods to target_trig_forwarder.`
 
-### `TOD1/scripts/test_fade_forwarder.h` (1 open)
+### `TOD1/scripts/test_fade_forwarder.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to test_fade_forwarder.`
+- [x] L8 *(resolved, `a8aaa3b`)*: `//	TODO: add members and methods to test_fade_forwarder.`
 
-### `TOD1/scripts/trackMoveCtrl.h` (1 open)
+### `TOD1/scripts/trackMoveCtrl.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to trackMoveCtrl.`
+- [x] L8 *(resolved, `1b3eec5`)*: `//	TODO: add members and methods to trackMoveCtrl.`
 
-### `TOD1/scripts/traffic_vehicle_placeholder.h` (1 open)
+### `TOD1/scripts/traffic_vehicle_placeholder.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to traffic_vehicle_placeholder.`
+- [x] L8 *(resolved, `61e9b09`)*: `//	TODO: add members and methods to traffic_vehicle_placeholder.`
 
-### `TOD1/scripts/trafficsystem_admin.h` (1 open)
+### `TOD1/scripts/trafficsystem_admin.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to trafficsystem_admin.`
+- [x] L8 *(resolved, `61e9b09`)*: `//	TODO: add members and methods to trafficsystem_admin.`
 
-### `TOD1/scripts/trafficsystem_vehicledata.h` (1 open)
+### `TOD1/scripts/trafficsystem_vehicledata.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to trafficsystem_vehicledata.`
+- [x] L8 *(resolved, `61e9b09`)*: `//	TODO: add members and methods to trafficsystem_vehicledata.`
 
-### `TOD1/scripts/trailer_ctrl.h` (1 open)
+### `TOD1/scripts/trailer_ctrl.h` (1 resolved)
 
-- [ ] L8: `//	TODO: add members and methods to trailer_ctrl.`
+- [x] L8 *(resolved, `a8aaa3b`)*: `//	TODO: add members and methods to trailer_ctrl.`
 
 ### `TOD1/scripts/tutorial_ctrl.h` (1 open)
 
@@ -3294,9 +3267,9 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L565 *(resolved 2026-12-10, `cc20967`)*: `//  TODO: replace this absurd.`
 - [x] L709 *(resolved 2026-12-06, `ab2d672`)*: `//  TODO: generate missing folders or give choice to user.`
 
-### `restools/AssetBlockReader.h` (1 open)
+### `restools/AssetBlockReader.h` (1 resolved)
 
-- [ ] L83: `//  TODO: merge derived classes with Kapow's.`
+- [x] L83 *(resolved, `0b8c45a`)*: `//  TODO: merge derived classes with Kapow's.`
 
 ### `restools/MapBlockReader.h` (6 resolved)
 
@@ -3307,99 +3280,14 @@ Every tracked TODO line, grouped by file. `- [ ]` items are open in the current 
 - [x] L386 *(resolved 2026-12-10, `cc20967`)*: `//  TODO: lots of stuff here. Don't care right now.`
 - [x] L452 *(resolved 2026-12-10, `cc20967`)*: `//  TODO: lots of stuff here. Don't care right now.`
 
-### `restools/TextureResourceReader.cpp` (1 open, 1 resolved)
+### `restools/TextureResourceReader.cpp` (2 resolved)
 
-- [ ] L212 *(was L208)*: `//	TODO: right now, fopen will try to locate this file in a folder where EXE is. Fix this so the search is where the executable is launched from (i.e. when launched through CMD or LNK).`
 - [x] L142 *(resolved 2026-12-06, `ab2d672`)*: `//	TODO: filename is fucked up, maybe change it sometime so this is not necessary.`
+- [x] L212 *(resolved, `79e7e55`)*: `//	TODO: right now, fopen will try to locate this file in a folder where EXE is. Fix this so the search is where the executable is launched from (i.e. when launched through CMD or LNK).`
 
 ### `tests/step8_tests.cpp` (1 open)
 
 - [ ] L1: `// Step 8 regression tests for TODO fixes in TOD1/.`
-
-## Resolved in Step 8 (2026-12-06)
-
-These TODOs were cleared from this checkout and pushed to `NivedV1/TOD_tools`
-`linux-port`. Each entry is backed by a Ghidra pseudocode / disassembly evidence ID
-produced with REA against the unpacked `TOD.exe` (SHA-256 `d0335df0…`).
-
-| File | Item | Native | REA evidence / outcome |
-|---|---|---|---|
-| `TOD1/DataType.cpp` | `ParseFloatNumberString` return TODO | @0x8628C0 | `ev_ce7d4eea…` — count was overwritten by the integer value; fixed. |
-| `TOD1/DataType.cpp` | `CopyValue` dword copy | @0x4893C0 | `ev_df719c66…` — copied `size` bytes, not DWORDs; fixed. |
-| `TOD1/Math.h` | `RoundWeird` purpose TODO | @0x465DA0 | `ev_c388e9c6…` — natural-log approximation; value-to-int cast fixed. |
-| `TOD1/Math.h` + `StreamedSoundBuffer.cpp` | two `SetPan` pan TODOs | @0x4435C0 | `ev_bb829087…` — `log10(pan) * 20`, now a tested helper. |
-| `TOD1/SystemSubAllocator.cpp` | `GetMemoryReserved` return type | @0x47AE00 | `ev_a6b34bcc…` — native body is void/EAX untouched. |
-| `TOD1/StackBasedSubAllocator.cpp` | `stub9` return type | @0x47AAC0 | `ev_de5e87a0…` — only walks `Previous`; void confirmed. |
-| `TOD1/GfxInternal.cpp` | `_41F8F0` stub marker | @0x41F8F0 | `ev_5eb5a341…` — existing swap body matches native. |
-| `TOD1/BuiltinType.cpp` | `GetSoundRenderer` stub | @0x485040 | `ev_09be17e2…` — native thunk targets an error stub. |
-| `TOD1/ScriptDatabase.cpp` | `AddProperty` signedness TODO | @0x4893C0 | `ev_df719c66…` — byte-wise copy is signedness-agnostic. |
-| `TOD1/MeshBuffer.cpp` | `FillFromMesh` max-coords TODO | @0x461090 | `ev_afde0301…` — center/radius/half-extents from vertex min/max, via tested `Math::FinalizeMeshBounds`. |
-| `TOD1/KapowEngineClass.cpp` | five `ConfigVariables::GetParamValueVector*` bounds-check TODOs | @0x410B50/@0x410BE0/@0x410C70/@0x410D90 | Thunks target unresolved stubs (`ev_716d0e24…`, `ev_c9f37162…`, `ev_327f4306…`); source-derived fix caps token writes at 2/2/2/3/4 components and passes a NUL-terminated delimiter string, with a canary test. |
-| `TOD1/File.cpp` | `OpenZip` EOCD byte-array TODO | @0x419100 | `ev_77660841…` — typed `ZipEndOfCentralDirectory::Parse` replaces the manual byte math; covered by a synthetic-record test. |
-| `TOD1/Globals.h` | `Utils` legacy TODO | @0x465840 | `ev_2882d7ef…` — `generic_crc32` is bit-for-bit correct; namespace kept for compatibility and covered by a reference CRC test. |
-| `TOD1/File.cpp` | `OpenZip` slot field TODO | @0x419100 | `ev_77660841…` — native slot byte has no `std::map` equivalent. |
-| `TOD1/stdafx.h` | `hook()` short-jump TODO | — | Implemented `EB rel8` patching with a range check. |
-
-Regression tests: `tests/step8_tests.cpp` (`step8_tests` CMake target), 22 assertions,
-all passing (the delimiter fix was verified stable across five consecutive runs).
-
-## Resolved in this session (2026-12-05)
-
-Nine `TODO_IMPLEMENTATION` stubs were completed from disassembly-verified implementations
-(ported from the public reconstruction, where each carries the native address and raw
-instruction evidence). Six more functions were corrected without removing a pragma, because
-their pragmas were already absent or the body was a `// TODO: this is ridiculous!` comment.
-Each is listed with the native function it reproduces:
-
-| File | Function | Native | Notes |
-|---|---|---|---|
-| `TOD1/IntegerType.cpp` | `CallGetterFunction` | @0x489450 | Getter returns `int` BY VALUE in EAX; old code dereferenced the return as a pointer. Slot is shared across the integer-family vtables. |
-| `TOD1/IntegerType.cpp` | `CallSetterFunction` | @0x4894A0 | Override was MISSING, so every integer property write was a silent no-op. |
-| `TOD1/TruthType.cpp` | `CallGetterFunction` | @0x8644B0 | Returns `bool` by value in AL; now stores a full DWORD (MOVZX + MOV dword) instead of one stale byte. |
-| `TOD1/TruthType.cpp` | `CallSetterFunction` | @0x864500 | Reads the full dword and normalizes to 0/1 (CMP/SETNZ). |
-| `TOD1/NumberType.cpp` | `CallGetterFunction` | @0x8638C0 | `FSTP` proves the getter returns `float` by value in ST(0), not a pointer. |
-| `TOD1/NumberType.cpp` | `CallSetterFunction` | — | Passes the float by value instead of the pointer. |
-| `TOD1/VectorType.cpp` | `CallGetterFunction` | @0x864850 | By-value struct return (hidden `&scratch` arg + pointer return); exactly 3 dwords marshalled. |
-| `TOD1/VectorType.cpp` | `CallSetterFunction` | @0x8648B0 | Copies 3 floats, zeroes the 4th lane, passes the local's address. |
-| `TOD1/BuiltinType.cpp` | `SetVolModifierOnGroup` | @0x85870 | Backs up the group target, sets the new one, resets `GroupVolume` to fade in. |
-| `TOD1/AuxQuadTree.cpp` | `Refresh` | @0x8A2EE0 | Eligibility walk, LOD classification into `m_UserType` bits 28–31, render-list add. |
-| `TOD1/ParticleSystem.cpp` | `GetParticleGravity` | @0x8E58D0 | 12-bit signed mini-float decode from `m_Properties` dword +0x04 bits 20–31. |
-| `TOD1/ParticleSystem.cpp` | `SetParticleGravity` | @0x8E5870 | Clamp to [-100, 100] then 12-bit signed pack into the same field. The packer encodes the magnitude and carries the sign in bit 0x10 so it round-trips with the decoder (round-trip verified to <0.4% over ±0.5…±100). |
-
-Five previously-stubbed `BestFitAllocator` functions were also completed (native FUN_00478F70 /
-FUN_00479350 / FUN_00478AE0 etc.):
-
-| File | Function | Notes |
-|---|---|---|
-| `TOD1/BestFitAllocator.cpp` | `_478F70` | Inserts a free block into the ascending-sorted free-list bucket. |
-| `TOD1/BestFitAllocator.cpp` | `Realloc` | Shrink-in-place, adjacent-block merge, then allocate-copy-free fallback. |
-| `TOD1/BestFitAllocator.cpp` | `GetBiggestUsedMemoryBlock` | Walks the free-list buckets and returns the largest free block. |
-| `TOD1/BestFitAllocator.cpp` | `PlacementNewAligned` | Align-pad split, tail split, remove from free list, mark in-use. |
-| `TOD1/BestFitAllocator.cpp` | `TryExpandBy` | In-place expand/merge; fixes the previous infinite loop when `ptr` was non-null. |
-
-Supporting additions: `Scene::AddNodeToRenderLists` (@896A60) plus the `friend class Scene`
-declaration in `ParticleSystem.h` that it requires.
-
-### Corrected vertex construction in `MeshBuffer::FillFromMesh`
-
-The body existed but was wrong in two places, both confirmed against the raw disassembly
-(`objdump -d --start-address=0x461090 --stop-address=0x4617d0 TOD.exe`):
-
-- **Position was overwritten by the normal.** The code wrote the position and then the normal to
-  the *same* `vb` address, so every vertex ended up holding the normal. The native loop stores the
-  position at +0x00, advances 12 bytes, then stores the normal (@0x461273 and @0x461331). The
-  vertex buffer is declared `D3DFVF_TEX1 | D3DFVF_NORMAL | D3DFVF_XYZ` (stride 32), which confirms
-  XYZ at 0 and NORMAL at 12.
-- **Texcoord count was hardcoded to 2.** The native loop count is `(flags >> 3) & 3` capped at 2
-  (@0x461408). Writing two coordinates into a single-texture layout (stride 32) ran past the vertex.
-  It now uses `TexCoordsLevel` capped at 2.
-
-This is the construction half of the scene-geometry path; the render half
-(`DrawMeshBuffer` → `DrawIndexedMesh`) was already wired.
-
-Verification: `cmake --build build` is green for every target; `gfx_smoke` renders under Xvfb.
-The remaining smoke programs that exit non-zero do so on the `dummy` SDL video driver or
-missing file arguments, not on these changes.
 
 ## How to update
 
