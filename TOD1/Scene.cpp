@@ -827,7 +827,9 @@ void Scene::Update()
                                 entityListType->PerformOperation(10, pp);
                                 Node* const cand = (Node*)(uintptr_t)out;
                                 if (cand && cand->GetName() && std::strcmp(cand->GetName(), "Map09_Jungle") == 0)
+                                {
                                     mapNode = cand;
+                                }
                             }
                         }
                     }
@@ -835,6 +837,33 @@ void Scene::Update()
                     {
                         uint32_t triggerArgs[1] = { (uint32_t)(uintptr_t)mapNode };
                         receiver->TriggerGlobalScript(0x273, triggerArgs);
+                    }
+                    //  Also stage the MM092 mission folder itself:
+                    //  natively the mission cascade sends 0x273 per
+                    //  folder (State_790770 shape). Map09's folder
+                    //  block_id reads 0 in the port, so its Branch-A
+                    //  staging aborts at State_746C40's GetBlockId
+                    //  gate, but MM092 (block_id 3, has Cache+0x140
+                    //  property 2) stages a real {pBlock,""} entry.
+                    if (receiver && entityListType && list450)
+                    {
+                        const int filled450 = entityListCount();
+                        for (int i = 0; i < filled450; ++i)
+                        {
+                            uint32_t out = 0;
+                            uint32_t word = list450;
+                            int idx = i;
+                            int* pp[3] = { (int*)&out, &idx, (int*)&word };
+                            entityListType->PerformOperation(10, pp);
+                            Node* const candMm = (Node*)(uintptr_t)out;
+                            if (candMm && candMm->GetName() &&
+                                std::strcmp(candMm->GetName(), "MM092_EscapeJungle") == 0)
+                            {
+                                uint32_t triggerArgs[1] = { (uint32_t)(uintptr_t)candMm };
+                                receiver->TriggerGlobalScript(0x273, triggerArgs);
+                                break;
+                            }
+                        }
                     }
                     missionBridgeStage2Done = true;
                 }
@@ -867,6 +896,113 @@ void Scene::Update()
                 {
                     missionNode->TriggerGlobalScript(0x36A, nullptr);
                     missionBridgeStage5Done = true;
+                }
+                //  Stage 6: load_ctrl's Proc_74BE10 parks at its
+                //  sleep tail (state 3) after State_746C40 staged
+                //  blockload entries; natively the VM completion
+                //  wake re-enters it and the tail pushes
+                //  Proc_74A8F0 (the blockload dispatcher) when the
+                //  staged list is non-empty. Emulate the wake once
+                //  the receiver254 node's params+0xC list is
+                //  non-empty and its thread sits at state 3.
+                static bool missionBridgeStage6Done = false;
+                if (!missionBridgeStage6Done && CacheScriptNode->m_Parameters)
+                {
+                    auto paramNode6 = [](Node* const n, const uint32_t byteOffset) -> Node* {
+                        if (!n || !n->m_Parameters)
+                            return nullptr;
+                        const uint32_t word = n->m_Parameters[byteOffset / sizeof(uint32_t)];
+                        return (word >= 0x1000000 && (word & 3) == 0) ? (Node*)(uintptr_t)word : nullptr;
+                    };
+                    Node* const loadNode = paramNode6(paramNode6(CacheScriptNode, 0x254), 0x4C);
+                    ScriptThread* const loadThread =
+                        (loadNode && loadNode->m_ScriptData && loadNode->m_ScriptData->m_ScriptThread)
+                        ? loadNode->m_ScriptData->m_ScriptThread : nullptr;
+                    if (loadNode && loadThread && loadThread->CurrentStackState() == 3)
+                    {
+                        DataType* const blockListType = (DataType*)GlobalScriptsArray[83];
+                        const uint32_t blockList = loadNode->m_Parameters[0xc / sizeof(uint32_t)];
+                        int blockCount = 0;
+                        if (blockListType && blockList)
+                        {
+                            uint32_t word = blockList;
+                            int* pp[2] = { &blockCount, (int*)&word };
+                            blockListType->PerformOperation(5, pp);
+                        }
+                        if (blockCount > 0)
+                        {
+                            loadThread->WakeWithRef();
+                            missionBridgeStage6Done = true;
+                        }
+                    }
+                }
+                //  Stage 7: perform the scene-load effects the
+                //  staged entries would reach through
+                //  Proc_74A8F0 (still a stub): its Loops 3/4 record
+                //  each folder via scene SetLoadedBlock
+                //  (0x4A,0x4F,{blockId-1,pBlock}) and then fires
+                //  UpdateLoadedBlocks (0x4B,0x50,{frameNode}), whose
+                //  port (Scene::UpdateLoadedBlocks_Impl) does
+                //  Folder::LoadAssetBlock + LoadFragment per slot.
+                //  The Map09 folder's block_id reads 0 in the port
+                //  (its staging aborted in State_746C40), so record
+                //  slots explicitly: Map=1->0, Mission=3->2.
+                static bool missionBridgeStage7Done = false;
+                if (!missionBridgeStage7Done && missionBridgeStage2Done &&
+                    entityListType && CacheScriptNode->m_Parameters)
+                {
+                    auto scanByName = [&](const uint32_t listWord, const char* const want) -> Node* {
+                        if (!listWord)
+                            return nullptr;
+                        int count = 0;
+                        { uint32_t word = listWord; int* pp[2] = { &count, (int*)&word }; entityListType->PerformOperation(5, pp); }
+                        for (int i = 0; i < count; ++i)
+                        {
+                            uint32_t out = 0;
+                            uint32_t word = listWord;
+                            int idx = i;
+                            int* pp[3] = { (int*)&out, &idx, (int*)&word };
+                            entityListType->PerformOperation(10, pp);
+                            Node* const cand = (Node*)(uintptr_t)out;
+                            if (cand && cand->GetName() && std::strcmp(cand->GetName(), want) == 0)
+                                return cand;
+                        }
+                        return nullptr;
+                    };
+                    Node* const mapNode7 = scanByName(CacheScriptNode->m_Parameters[0x460 / sizeof(uint32_t)], "Map09_Jungle");
+                    Node* const mmNode7 = scanByName(list450, "MM092_EscapeJungle");
+                    //  The Map09_Jungle descriptor (block_id 0, no
+                    //  fragment of its own) parents the real fragment
+                    //  folders: MAINMAP_Map09_Jungle (block_id 1) and
+                    //  SUBMAP01/02 (block_id 2). Record the MAINMAP
+                    //  folder in the Map slot; MM092 is itself the
+                    //  Mission fragment folder (block_id 3).
+                    Node* mainMapNode7 = nullptr;
+                    if (mapNode7)
+                    {
+                        for (Node* child7 = mapNode7->m_FirstChild; child7; child7 = child7->m_NextSibling)
+                        {
+                            if (EntityType::IsParentOf(tFolder, child7) &&
+                                ((Folder_*)child7)->GetBlockId() == 1)
+                            {
+                                mainMapNode7 = child7;
+                                break;
+                            }
+                        }
+                    }
+                    if (mainMapNode7 && mmNode7)
+                    {
+                        LoadMap(0, mainMapNode7);
+                        LoadMap(2, mmNode7);
+                        UpdateLoadedBlocks_Impl(1, nullptr);
+                        //  Refresh the fast-find vector for the
+                        //  enlarged tree, as Scene::Start does.
+                        g_AssetManager->DeleteFastFindNodeVector();
+                        AssetManager::FastFindInfo ffi = {};
+                        g_AssetManager->FillFastFindNodeVector(this, &ffi);
+                        g_AssetManager->m_FastFindNodeVector.push_back(ffi);
+                        missionBridgeStage7Done = true;
+                    }
                 }
             }
         }
