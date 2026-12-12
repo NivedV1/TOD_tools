@@ -1,5 +1,27 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-13 (mission geometry reaches the screen: white
+> untextured frame; texture binding is the remaining gap)**:
+> Model pivot submission modelled (native RenderIndexedPivot
+> @884980 is SecuROM-thunked), SetModelRes arg-load fix, squared
+> LOD distance (native @951640 is float->int64, not sqrt), signed
+> LOD fade math (native imul), Camera::GetMatrix row-0 restore
+> (was singular), GL view = inverse camera world (affine w-column
+> restored first), PushMatrix scalar 4x3 (+bounds guard),
+> SkyBox matrix-index init, Linux skinned submit, AddProperty
+> guard. Scene bridge: quadtrees-allocated flag no longer
+> invented in CreateQuadTrees (editor camera was winning
+> StoreGameCamera), stage-6 staged-entry snapshot, Loop5 sends
+> decoded (@74B261), direct player teleport to
+> MM092_EscapeJungle_Teleport + camera placement + fade-out
+> completion (Proc_7478E0 finish pass deliberately not fired:
+> its trailing triggers reset the scene in bridge context).
+> ASan drive clean, step8_tests 118 PASS. Draw census: mesh
+> commands execute with valid buffers and correct clip space,
+> but model textures resolve null at draw time (white frame);
+> texture binding for ModelAsset textures is next. Player
+> movement/camera-follow scripts remain the following layer.
+>
 > **Update 2026-12-13 (ASan-clean drive; 13 corruption fixes)**:
 > ASan build (`build_asan/`, `drive_asan.sh`) now plays the full
 > intro -> hub -> MM092/Map09 sequence with zero ASan errors and a
