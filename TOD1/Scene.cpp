@@ -1,4 +1,5 @@
 #include "Scene.h"
+#include <functional>
 #include "SceneSaveLoad.h"
 #include "LogDump.h"
 #include "Timer.h"
@@ -636,35 +637,123 @@ void Scene::Update()
         }
     }
 
-    //  First-mission bridge: natively the scene VM pushes
-    //  master_mission_ctrl's State_78EBD0 (method 0x208 paired state
-    //  on the parked Proc_788520 waiter frame) between the two
-    //  Proc_788520 ticks, which installs Proc_78D0E0 on the mission
-    //  thread (MissionIndexState_208 tail StoreMethodInformation).
-    //  The VM sender is unported and 0x208 never dispatches from
-    //  plaintext code in the port, so the thread sits at depth 2 /
-    //  state 1 / sleeping forever and MM092 never loads. Emulate the
-    //  push once, when exactly that park state is observed: dispatch
-    //  0x208 with first-mission args {0, 0} (arg1 == 0 keeps the
-    //  Proc_78D0E0 install over the Proc_788590 submap branch; the
-    //  follow loop in MissionIndexState_208 advances past invalid
-    //  entries itself). _48A7E0 selects State_78EBD0 by matching the
-    //  Proc_788520 frame already on the thread stack.
+    //  First-mission bridge: natively the scene VM (a) fills the
+    //  Cache+0x450 DB_MISSIONDICT_LIST entity list, (b) broadcasts
+    //  0x13B whose Helper_78C720 Loop-B then fills each
+    //  s_mission_data entry's word4 (Mission_Entity) from that list
+    //  (Loop-C stores the first type-2 mission index in
+    //  params+0x68), and (c) pushes State_78EBD0 (method 0x208
+    //  paired state on the parked Proc_788520 waiter frame)
+    //  between the two Proc_788520 ticks, installing Proc_78D0E0.
+    //  None of the VM senders are ported: Cache+0x450 stays empty,
+    //  Helper_78C720 builds placeholder entries with word4 == 0,
+    //  and Proc_78D3F0's entity watches all skip. The same VM walk
+    //  fills DB_MAP_LIST (+0x460) from the Maps root's MapXX
+    //  children and DB_SUBMAP_LIST (+0x464) from their SUBMAPxx
+    //  children, indexed by the watches' OptionValueType3/4 polls.
+    //  Emulate (a) here once from the scene's "Mission <n>" Trigger_Root_Menu nodes
+    //  (the mission-trigger population carrying the properties
+    //  Loop-B polls, in depth-first tree order), re-fire (b) on
+    //  MissionCtrl so the list rebuilds with entities, then
+    //  dispatch (c) with arg0 = params+0x68 from that rebuild
+    //  (arg1 == 0 keeps the Proc_78D0E0 install over the
+    //  Proc_788590 submap branch). _48A7E0 selects each paired
+    //  state by matching the frame already on the mission thread.
     {
-        static bool missionBridgeFired = false;
-        if (!missionBridgeFired && SceneInstance)
+        static bool missionBridgeDone = false;
+        if (!missionBridgeDone && SceneInstance && CacheScriptNode && CacheScriptNode->m_Parameters)
         {
             if (Node* const missionNode = SceneInstance->FindNode("MissionCtrl"))
             {
                 ScriptThread* const missionThread =
                     (missionNode->m_ScriptData && missionNode->m_ScriptData->m_ScriptThread)
                     ? missionNode->m_ScriptData->m_ScriptThread : nullptr;
-                if (missionThread && missionThread->CallStackDepth() == 2 &&
-                    missionThread->CurrentStackState() == 1)
+                DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
+                const uint32_t list450 = CacheScriptNode->m_Parameters[0x450 / sizeof(uint32_t)];
+                auto entityListCount = [&]() -> int {
+                    int count = 0;
+                    uint32_t word = list450;
+                    int* pp[2] = { &count, (int*)&word };
+                    if (entityListType)
+                        entityListType->PerformOperation(5, pp);
+                    return count;
+                };
+                if (missionThread && entityListType && list450 && entityListCount() == 0)
                 {
-                    uint32_t missionArgs[2] = { 0, 0 };
-                    missionNode->TriggerGlobalScript(0x208, missionArgs);
-                    missionBridgeFired = true;
+                    std::function<void(Node*)> collectMissionNodes = [&](Node* node) {
+                        for (; node; node = node->m_NextSibling)
+                        {
+                            const char* const name = node->GetName();
+                            bool isMissionNode = false;
+                            if (name && name[0] == 'M' && name[1] == 'i' && name[2] == 's' &&
+                                name[3] == 's' && name[4] == 'i' && name[5] == 'o' && name[6] == 'n' && name[7] == ' ')
+                            {
+                                isMissionNode = name[8] != '\0';
+                                for (const char* p = name + 8; isMissionNode && *p; ++p)
+                                    isMissionNode = (*p >= '0' && *p <= '9');
+                            }
+                            if (isMissionNode)
+                            {
+                                uint32_t word = list450;
+                                int* pp[2] = { (int*)(uintptr_t)node, (int*)&word };
+                                entityListType->PerformOperation(9, pp);
+                            }
+                            collectMissionNodes(node->m_FirstChild);
+                        }
+                    };
+                    collectMissionNodes(SceneInstance->m_FirstChild);
+                }
+                //  DB_MAP_LIST (+0x460) / DB_SUBMAP_LIST (+0x464):
+                //  the same VM walk fills these from the Maps root
+                //  (MapXX children, then their SUBMAPxx children);
+                //  Proc_78D3F0's watches index them by the mission
+                //  entity's OptionValueType3/4 polls.
+                for (const uint32_t listOff : { 0x460u, 0x464u })
+                {
+                    const uint32_t listWord = CacheScriptNode->m_Parameters[listOff / sizeof(uint32_t)];
+                    if (!entityListType || !listWord)
+                        continue;
+                    int count = 0;
+                    { uint32_t word = listWord; int* pp[2] = { &count, (int*)&word }; entityListType->PerformOperation(5, pp); }
+                    if (count > 0)
+                        continue;
+                    if (Node* const mapsRoot = SceneInstance->FindNode("Maps"))
+                    {
+                        for (Node* child = mapsRoot->m_FirstChild; child; child = child->m_NextSibling)
+                        {
+                            if (listOff == 0x460u)
+                            {
+                                uint32_t word = listWord;
+                                int* pp[2] = { (int*)(uintptr_t)child, (int*)&word };
+                                entityListType->PerformOperation(9, pp);
+                            }
+                            else
+                            {
+                                for (Node* sub = child->m_FirstChild; sub; sub = sub->m_NextSibling)
+                                {
+                                    const char* const subName = sub->GetName();
+                                    if (subName && subName[0] == 'S' && subName[1] == 'U' && subName[2] == 'B')
+                                    {
+                                        uint32_t word = listWord;
+                                        int* pp[2] = { (int*)(uintptr_t)sub, (int*)&word };
+                                        entityListType->PerformOperation(9, pp);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (missionThread && entityListType && list450 && entityListCount() > 0 &&
+                    missionThread->CallStackDepth() >= 2 && missionThread->CurrentStackState() == 1)
+                {
+                    missionNode->TriggerGlobalScript(0x13B, nullptr);
+                    const uint32_t missionIndex = missionNode->m_Parameters[0x68 / sizeof(uint32_t)];
+                    if ((int32_t)missionIndex >= 0)
+                    {
+                        uint32_t missionArgs[2] = { missionIndex, 0 };
+                        missionNode->TriggerGlobalScript(0x208, missionArgs);
+                        missionBridgeDone = true;
+                    }
                 }
             }
         }
