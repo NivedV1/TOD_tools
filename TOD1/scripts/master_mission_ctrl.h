@@ -2790,6 +2790,8 @@ public:
 			const uint32_t next = elem[14]; //  FollowUpMission
 			if ((int32_t)next == -1)
 				break;
+			if (next == index)
+				break; // port guard: self-follow would spin forever (native word14 is a valid next index or -1)
 			node->_86B4B0(0x14);
 			SetParamWord(node, 0x5c, next);
 			index = next;
