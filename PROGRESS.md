@@ -1,6 +1,27 @@
 # TODO progress — TOD_tools
 
-> **Update 2026-12-12 (first-mission chain mapped; broadcast bridge + Proc_78D0E0 ported)**:
+> **Update 2026-12-12 (FIRST MISSION LOADS: MM092/Map09 blocks read + applied)**:
+> `tod_native --engine`: intro -> hub -> mission chain (78D3F0 ->
+> 78A540 -> 78A7C0 -> 7886A0/78B410) -> load_ctrl staging ->
+> **BLOCK LOAD (1) MAINMAP_Map09_Jungle + (3) MM092_EscapeJungle**;
+> `Read asset block file: .../mainmap_map09_jungle.map` and
+> `.../mm092_escapejungle.mission` succeed; both fragments
+> instantiate (~13k entities); stable 110 s+ in Xvfb, no crash,
+> step8_tests 0 failures. Commits `b2a65ec..267c6d2`. What it took:
+> Scene bridge stages 6/7 (wake Proc_74BE10; record slots via
+> LoadMap(0, MAINMAP_Map09_Jungle)/LoadMap(2, MM092) +
+> UpdateLoadedBlocks_Impl, bypassing stub Proc_74A8F0);
+> Folder::SetBlockId restored to native @87E6A0 semantics
+> (AssetInfo alloc on nonzero block_id) + ctor bitfield zeroing;
+> DataType registry erase-this fix + walk guards; new
+> StringType::MakeFromString + CopyScriptParameters fallback.
+> **Remaining gap:** frame stays mostly black behind the
+> loading/fade layer under software GL (one "unsupported render
+> command 62"); jungle visuals/gameplay inputs are the next layer.
+> Also still stubbed upstream-side: Proc_74A8F0/Helper_745DA0
+> (@406AB0 VM callees), Proc_74B760.
+>
+> **Update 2026-12-12 (first-mission chain mapped; broadcast bridge + Proc_78D0E0 ported)**: 
 > Native mission-entry chain traced end-to-end (dbg_tod7/8/9 captures,
 > 300 s drives): scene-init broadcasts 0x13A/0x13B/0x161 (5,755 0x13B
 > dispatches, args=0, senders inside TriggerGlobalScript; helpers
