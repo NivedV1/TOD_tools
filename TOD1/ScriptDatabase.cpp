@@ -3023,6 +3023,15 @@ const int Scriptbaked::GetPropertiesListSize() const
 
 void Scriptbaked::GetEntityPropertyValue(Entity* ent, const unsigned int propertyindex, int* outPropValue)
 {
+    //  Native @489E50 indexes the property list unchecked; release
+    //  builds read adjacent heap slack for out-of-range indices.
+    //  Guard here instead: callers such as PollEntityProp_869E80
+    //  zero the out word first, so a missing property reads as 0
+    //  (observed abort: Helper_78C720 Loop-B polling index 12 on
+    //  6-property MissionDict award nodes tripped libstdc++
+    //  vector assertions in debug builds).
+    if (propertyindex >= m_PropertiesList.size())
+        return;
     unsigned int propertyvaluesize = m_PropertiesList[propertyindex].m_Info->m_PropertyType->Size;
     uint32_t* entpropertyvalue = &ent->m_Parameters[m_PropertiesList[propertyindex].m_Offset];
 
