@@ -46,8 +46,14 @@ struct AssetHeaderStruct_t
     } FingerprintKey;
 };
 
-//  NOTE: It looks like the purpose of this is just to fix raw compiled data that is inside an asset into game-ready data. Fix pointers, instantiate necessary classes etc. Could be templated.
-//  TODO: might be not related to asset exactly, possible name 'MultiPartStream'. This supports multiple 'caret' positions.
+//  NOTE: Per-asset compiled-data fixup state passed to every
+//  ApplyAssetData(CompiledAssetInfo*) implementation: asset type,
+//  instance/data sizes, alignment, and the DataPositionBuffer list of
+//  BufferPositionInfo "caret" slots (RememberBufferPosition @40CDA0)
+//  recording where relative offsets in the compiled record must be
+//  rebased to live pointers. It is asset-specific (not a generic
+//  multi-part stream) and stays untemplated because ApplyAssetData is
+//  virtual across asset types with this single concrete parameter.
 struct CompiledAssetInfo
 {
     struct BufferPositionInfo
