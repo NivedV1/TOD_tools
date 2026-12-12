@@ -541,7 +541,13 @@ public:
 		};
 		auto ctrlNode = [&]() -> Node* {
 			const uint32_t word = ParamWord(node, 0xd0);
-			return word ? (Node*)(uintptr_t)word : nullptr;
+			//  Unfilled slots hold the -1 sentinel (or other small
+			//  ints) until State_72C580 fills the controller slots;
+			//  polling Proc_72C650 can run before that fill, and the
+			//  previous word-only null check passed 0xFFFFFFFF
+			//  through as a ControlSetup* (segfault in the asm-shim
+			//  IsControlPressed_Impl call).
+			return (word >= 0x1000000 && (word & 3) == 0) ? (Node*)(uintptr_t)word : nullptr;
 		};
 		auto timerBlock = [&](Node* timerNode, const int floatOffset, const int flagOffset,
 		                      const uint32_t markA, const uint32_t markB) {
