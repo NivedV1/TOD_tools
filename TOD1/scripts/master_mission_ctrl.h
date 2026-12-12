@@ -1821,13 +1821,417 @@ public:
 	}
 
 	// Proc_78A7C0 (method 0x35E; AddLocal x8: tSTRING, tEntity x5,
-	// tINTEGER, tEntity): SKIPPED (~0xC50 bytes; gates x23, sends
-	// x14, GetScene x3, FindNode_Impl x5, Helper_62E140 x1).
+	// tINTEGER, tEntity): thread handler @0x78A7C0 (Ghidra +
+	// Hopper pseudocode/asm this session; gates x23, sends x14,
+	// GetScene x3, FindNode_Impl x5, Helper_62E140 x1 in native).
+	// Switch on state: 1 -> gate1 + %s_player find into
+	// params+0x7C (thread word) then gate2 chain; 2 -> gate2
+	// then the post-switch send chain; 3 -> gate3, send -7
+	// {1.0f} to Cache+0x280 node, gate4; 4 -> gate4, mission
+	// word2 checks with Cache+0x258 sends; 5 -> gate5, send -8
+	// to MasterControl; 6 -> gate6, poll5 into local4 (+0x2AB
+	// trigger and Helper_62E140 when nonzero), gate8, send -10
+	// {local3} to MasterControl+0x40; 9 -> gate9, poll9 string
+	// FindNode into local5, gate10, send -20 {local5} to
+	// Common+0x84 node's +0x48 node, gate11; 0xC -> gate12,
+	// send -9 {Cache254+0x2C node's +0x150 word, 0} to the
+	// Cache+0x260 node's +0x14 node; 0xD -> gate13, send -5 to
+	// Cache+0x2C4 (DeathPosePlaceholders); 0xE -> gate14, then
+	// Cache+0x2B0 flag clear + send -4 {node,0x16,3.0f} when
+	// params+0x78 and its +500 word are nonzero; 0xF -> gate15
+	// into the params+0x84 list loop (marker 0x1E per element,
+	// 0x216 trigger per element, gate16 per iteration);
+	// 0x11 -> gate17, then (params+0x7C == 0) send -14/-15/-10
+	// to Cache+0x260 nodes with gate18/19/20 between; 0x15 ->
+	// gate21, 0x35D trigger on the Conveyor find when present,
+	// gate22; 0x17 -> gate23 falls to the default pop tail.
+	// State 0: Adjust(8), local0=0, marker(0x1D) params+0x80=1,
+	// marker(0x1C) params+0x7C=0, marker(4), poll prop0x18;
+	// nonzero: marker(4), poll again, marker(0x18), string
+	// clone-self, release local0, local0=poll word, GetScene,
+	// VM tail (emulated by falling into gate1); zero: break to
+	// the post-switch send -10 chain. Default pop tail:
+	// ReleaseMemory(local0), StackSize -= 8, PopFromCallstack.
 	static void Proc_78A7C0(ScriptThread* t)
 	{
-		Trace("[master_mission_ctrl] thread 0x78A7C0 stub\n");
-		if (t)
+		Trace("[master_mission_ctrl] thread 0x78A7C0\n");
+		if (!t)
+			return;
+		Node* const node = t->CurrentCallStackNode();
+		const int state = t->CurrentStackState();
+		auto marker = [&](const uint32_t mark) {
+			if (node)
+				node->_86B4B0(mark);
+		};
+		auto popTail = [&]() {
+			ReleaseStringWord_4778D0(reinterpret_cast<uint32_t&>(t->CurrentLocalSlot(0)));
+			for (int i = 0; i < 8; ++i)
+				t->DecrementStackSize();
 			t->PopFromCallstack();
+		};
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!t->HasSavedCallStack())
+				return true;
+			const int result = t->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
+			{
+				popTail();
+				return false;
+			}
+			return result != 1;
+		};
+		auto sleepTail = [&]() {
+			t->SetCurrentStackState(5);
+			t->SetSleepTime(-1.0f, false);
+		};
+		auto trigger357 = [&]() {
+			Node* const inner = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x14);
+			const uint32_t word = ParamWord(inner, 0x4);
+			if (Node* const recv = ParamNode(CacheScriptNode, 0x388))
+				recv->TriggerGlobalScript(0x357, &word);
+		};
+		auto sendMinus2 = [&]() {
+			uint32_t indexWord = ParamWord(node, 0x38);
+			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x14), -2, &indexWord);
+		};
+		auto missionWord2 = [&]() -> uint32_t {
+			uint32_t elem[17] = {};
+			MissionListIndexWords(ParamWord(node, 0x1c), (int)ParamWord(node, 0x38), elem);
+			return elem[2];
+		};
+
+		switch (state)
+		{
+		case 1:
+			goto Gate1;
+		case 2:
+			goto Gate2;
+		case 3:
+			goto Gate3;
+		case 4:
+			goto Gate4;
+		case 5:
+			goto Gate5;
+		case 6:
+			goto Gate6;
+		case 7:
+			goto Gate7;
+		case 8:
+			goto Gate8;
+		case 9:
+			goto Gate9;
+		case 10:
+			goto Gate10Block;
+		case 11:
+			goto Gate11Block;
+		case 12:
+			goto Gate12;
+		case 13:
+			goto Gate13;
+		case 14:
+			goto Gate14;
+		case 15:
+			goto Gate15;
+		case 16:
+			goto LoopEntry;
+		case 17:
+			goto Gate17;
+		case 18:
+			goto Gate18;
+		case 19:
+			goto Gate19;
+		case 20:
+			goto Gate20;
+		case 21:
+		case 22:
+			goto Bottom21;
+		case 23:
+			goto Gate23;
+		case 0:
+			break;
+		default:
+			popTail();
+			return;
+		}
+
+		// State 0 body.
+		t->AdjustStackSize(8);
+		t->CurrentLocalSlot(0) = 0;
+		marker(0x1d);
+		SetParamWord(node, 0x80, 1);
+		marker(0x1c);
+		SetParamWord(node, 0x7c, 0);
+		marker(4);
+		{
+			uint32_t pollWord = 0;
+			PollEntityProp_869E80(node, 0x18, pollWord);
+			marker(0x18);
+			if (pollWord != 0)
+			{
+				marker(4);
+				uint32_t pollWord2 = 0;
+				PollEntityProp_869E80(node, 0x18, pollWord2);
+				marker(0x18);
+				StringCloneSelf_5145F0(pollWord2);
+				ReleaseStringWord_4778D0(reinterpret_cast<uint32_t&>(t->CurrentLocalSlot(0)));
+				t->CurrentLocalSlot(0) = (int)pollWord2;
+				SceneNode(node);
+				goto Gate1;
+			}
+		}
+		goto PostSwitch;
+
+	Gate1:
+		if (!gate(1))
+			return;
+		if (t->CurrentLocalSlot(1) != 0)
+		{
+			char buf[128] = {};
+			std::snprintf(buf, sizeof(buf), "%s_player",
+			              (const char*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(0));
+			Node* foundNode = nullptr;
+			if (Node* const sceneNode = SceneNode(node))
+			{
+				int fa[2] = { 0, (int)(uintptr_t)buf };
+				sceneNode->FindNode_Impl(fa);
+				foundNode = (Node*)(uintptr_t)(uint32_t)fa[0];
+			}
+			(void)foundNode;
+			marker(0x1c);
+			SetParamWord(node, 0x7c, (uint32_t)(uintptr_t)t);
+			goto Gate2;
+		}
+		goto PostSwitch;
+	Gate2:
+		if (!gate(2))
+			return;
+		goto PostSwitch;
+	PostSwitch:
+		SendScript(ParamNode(ParamNode(CacheScriptNode, 0x260), 0x14), -10, nullptr);
+	Gate3:
+		if (!gate(3))
+			return;
+		{
+			uint32_t argWord = 0x3f800000;
+			SendScript(ParamNode(CacheScriptNode, 0x280), -7, &argWord);
+		}
+	Gate4:
+		if (!gate(4))
+			return;
+		marker(4);
+		{
+			Node* const cache258 = ParamNode(CacheScriptNode, 0x258);
+			const uint32_t word24 = ParamWord(cache258, 0x24);
+			if (((missionWord2() != 2 || ParamWord(node, 0x3c) == 0x3c) && word24 != 0))
+			{
+				t->CurrentLocalSlot(3) = (int)word24;
+				uint32_t one = 1;
+				SendScript(cache258, -7, &one);
+				goto Gate5;
+			}
+			if (word24 == 0)
+			{
+				SendScript(cache258, -10, nullptr);
+				goto Gate12;
+			}
+		}
+		goto Send10Local3;
+	Gate5:
+		if (!gate(5))
+			return;
+		SendScript(ParamNode(CacheScriptNode, 0x254), -8, nullptr);
+	Gate6:
+		if (!gate(6))
+			return;
+		{
+			uint32_t pollWord = 0;
+			PollEntityProp_869E80(node, 5, pollWord);
+			t->CurrentLocalSlot(4) = (int)pollWord;
+			if (pollWord != 0)
+			{
+				if (node)
+					node->TriggerGlobalScript(0x2ab, nullptr);
+				goto Gate7;
+			}
+		}
+		goto Send10Local3;
+	Gate7:
+		if (!gate(7))
+			return;
+		{
+			int target = t->CurrentLocalSlot(4);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(t, &target);
+		}
+	Gate8:
+		if (!gate(8))
+			return;
+	Send10Local3:
+		{
+			uint32_t args[1] = { (uint32_t)t->CurrentLocalSlot(3) };
+			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x40), -10, args);
+		}
+	Gate9:
+		if (!gate(9))
+			return;
+		if (ParamWord(node, 0x3c) != 0x46)
+		{
+			SceneNode(node);
+			marker(4);
+			uint32_t strWord = 0;
+			PollEntityProp_869E80(node, 9, strWord);
+			marker(9);
+			Node* foundNode = nullptr;
+			if (Node* const sceneNode = SceneNode(node))
+			{
+				int fa[2] = { 0, (int)strWord };
+				sceneNode->FindNode_Impl(fa);
+				foundNode = (Node*)(uintptr_t)(uint32_t)fa[0];
+			}
+			t->CurrentLocalSlot(5) = (int)(uintptr_t)foundNode;
+			goto Gate10Block;
+		}
+		goto PostGate11Send10;
+	Gate10Block:
+		if (!gate(10))
+			return;
+		{
+			uint32_t args[1] = { (uint32_t)t->CurrentLocalSlot(5) };
+			SendScript(ParamNode(ParamNode(CommonScriptNode, 0x84), 0x48), -20, args);
+		}
+	Gate11Block:
+		if (!gate(11))
+			return;
+	PostGate11Send10:
+		SendScript(ParamNode(ParamNode(CacheScriptNode, 0x260), 0x14), -10, nullptr);
+	Gate12:
+		if (!gate(12))
+			return;
+		{
+			Node* const node2c = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x2c);
+			uint32_t args[2] = { ParamWord(node2c, 0x150), 0 };
+			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x260), 0x14), -9, args);
+		}
+	Gate13:
+		if (!gate(13))
+			return;
+		SendScript(ParamNode(CacheScriptNode, 0x2c4), -5, nullptr);
+	Gate14:
+		if (!gate(14))
+			return;
+		if (ParamWord(node, 0x78) != 0)
+		{
+			if (Node* const cache2b0 = ParamNode(CacheScriptNode, 0x2b0))
+			{
+				if (ParamWord(cache2b0, 500) != 0)
+				{
+					cache2b0->_86B4B0(0x75);
+					SetParamWord(cache2b0, 500, 0);
+					uint32_t args[3] = { (uint32_t)(uintptr_t)node, 0x16, 0x40400000 };
+					SendScript(cache2b0, -4, args);
+				}
+			}
+		Gate15:
+			if (!gate(15))
+				return;
+		}
+	LoopEntry:
+		if (ParamWord(node, 0x3c) != 0x46)
+		{
+			bool resumeGate16 = (state == 16);
+			if (!resumeGate16)
+				t->CurrentLocalSlot(6) = -1;
+			while (true)
+			{
+				Node* elemNode = nullptr;
+				if (resumeGate16)
+				{
+					resumeGate16 = false;
+				}
+				else
+				{
+					marker(0x1e);
+					const int idx = t->CurrentLocalSlot(6) + 1;
+					t->CurrentLocalSlot(6) = idx;
+					if (MissionEntityListCount(ParamWord(node, 0x84)) <= idx)
+						break;
+					elemNode = (Node*)(uintptr_t)MissionEntityListIndexWord(ParamWord(node, 0x84), idx);
+					t->CurrentLocalSlot(2) = (int)(uintptr_t)elemNode;
+					if (!elemNode)
+						continue;
+					uint32_t args[2] = { ParamWord(CommonScriptNode, 0x84), 6 };
+					elemNode->TriggerGlobalScript(0x216, args);
+				}
+				if (!gate(16))
+					return;
+			}
+		}
+		SendScript(ParamNode(CacheScriptNode, 0x290), -10, nullptr);
+	Gate17:
+		if (!gate(17))
+			return;
+		if (ParamWord(node, 0x7c) == 0)
+		{
+			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x260), 0x14), -14, nullptr);
+		Gate18:
+			if (!gate(18))
+				return;
+			{
+				uint32_t args[1] = { 0x3c23d70a };
+				SendScript(ParamNode(ParamNode(CacheScriptNode, 0x260), 0x14), -15, args);
+			}
+		Gate19:
+			if (!gate(19))
+				return;
+			{
+				uint32_t args[1] = { 0x3c23d70a };
+				SendScript(ParamNode(ParamNode(CacheScriptNode, 0x260), 0xC), -10, args);
+			}
+		Gate20:
+			if (!gate(20))
+				return;
+		}
+	Bottom21:
+		marker(0x1e);
+		MissionEntityListClear(ParamWord(node, 0x84));
+		{
+			Node* conveyorNode = nullptr;
+			if (state == 21 || state == 22)
+			{
+				conveyorNode = (Node*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(7);
+			}
+			else if (ParamWord(node, 0x38) == 0x1c)
+			{
+				if (Node* const sceneNode = SceneNode(node))
+				{
+					int fa[2] = { 0, (int)(uintptr_t)"Conveyor" };
+					sceneNode->FindNode_Impl(fa);
+					conveyorNode = (Node*)(uintptr_t)(uint32_t)fa[0];
+				}
+				t->CurrentLocalSlot(7) = (int)(uintptr_t)conveyorNode;
+			}
+			if (state != 22)
+			{
+				if ((state == 21 || ParamWord(node, 0x38) == 0x1c) && !gate(21))
+					return;
+				if (conveyorNode)
+				{
+					conveyorNode->TriggerGlobalScript(0x35d, nullptr);
+					if (!gate(22))
+						return;
+				}
+			}
+			else if (!gate(22))
+			{
+				return;
+			}
+		}
+		if (node)
+			node->TriggerGlobalScript(0x35e, nullptr);
+	Gate23:
+		if (!gate(23))
+			return;
+		popTail();
 	}
 
 	//  Native 0x78BF60-0x78C2EC (helper called from Proc_78D3F0
