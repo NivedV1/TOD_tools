@@ -532,6 +532,16 @@ void FrameBuffer::SubmitRenderMeshBufferCommand_1(const MeshBuffer_Dx9* mesh)
     m_RenderBuffer[0].push_back(mesh);
 }
 
+void FrameBuffer::SubmitRenderSkinnedMeshBufferCommand(const SkinnedMeshBuffer* skinnedmeshbuf)
+{
+    //  Purpose: record a skinned-mesh draw (native @432D70) into
+    //  this frame buffer list; the Linux executor draws
+    //  skinnedmeshbuf->m_MeshBuffer as an indexed mesh. Mirrors
+    //  the Dx9 body in TOD1/FrameBuffer.cpp.
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_RENDERSKINNEDMESHBUFFER);
+    m_RenderBuffer[0].push_back(skinnedmeshbuf);
+}
+
 void FrameBuffer::SubmitBeginTextCommand(const int textlen, const void* textprop, const Vector4f& textdimens)
 {
     m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_BEGINTEXT);
