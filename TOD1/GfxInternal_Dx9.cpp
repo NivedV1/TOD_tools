@@ -539,7 +539,13 @@ GfxInternal_Dx9::DisplayModeInfo* GfxInternal_Dx9::IsScreenResolutionAvailable(u
 
 void GfxInternal_Dx9::EnumDisplayModes()
 {
-    // TODO: display modes are hardcoded, maybe add option to change it?
+    //  NOTE: the candidate mode list is seeded in the ctor (native
+    //  @45E620; its continuation is VM-hidden in the dump, so the port
+    //  seeds the era modes 640x480..1600x1200, plus 1920x1080 under
+    //  INCLUDE_FIXES). Enumeration only marks seeded modes available
+    //  and records the best adapter refresh rate <= 85 Hz, per native
+    //  @4508F0 -- there is no mode-list config option in the engine
+    //  (the chosen mode comes from the registry/screensize config).
     int adapterModesTotal = m_Direct3DInterface->GetAdapterModeCount(D3DADAPTER_DEFAULT, D3DFMT_X8R8G8B8);
     int adapterMode = 0;
     D3DDISPLAYMODE adapterModes;
@@ -564,7 +570,10 @@ void GfxInternal_Dx9::EnumDisplayModes()
 
             DisplayModeInfo* mode_sel = &m_DisplayModesList[ind];
 
-            if (mode_sel->m_RefreshRate <= 85 && adapterModes.RefreshRate > mode_sel->m_RefreshRate)
+            //  Native @45096A: the 85 Hz cap applies to the adapter
+            //  refresh (cmp ecx,0x55 / ja skip), then only a strictly
+            //  better rate replaces the stored one.
+            if (adapterModes.RefreshRate <= 85 && adapterModes.RefreshRate > mode_sel->m_RefreshRate)
             {
                 mode_sel->m_Available = true;
                 mode_sel->m_RefreshRate = adapterModes.RefreshRate;
