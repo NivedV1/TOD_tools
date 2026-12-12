@@ -31,6 +31,8 @@
 // Proc_790180 with Helper_78C2F0 / Helper_788740 (the 0x501050 VM
 // thunk modelled as the Lever_Root no-op wake; see VmCall_501050),
 // State_78CDA0 (0x13B entry gate) with Helper_78C720,
+// Helper_789030 with Helper_62E110, State_789D10 (0x2ED @
+// Proc_788520), State_78E930 (0x35E), State_78EAB0 (0x285),
 // State_790120 (the -13 target, registration index 11),
 // State_7899C0 (0x360, pure Decrease tail), State_789B20 (0x223),
 // State_789B70 (0x1A0), State_790A20 (0x26A, the sole native
@@ -523,6 +525,23 @@ public:
 		target->SetFlags((int)((target->m_Flags.m_Flags & 0xffe) | 1));
 	}
 
+	// Native 0x62E110 helper (0x44F946 thunk body at 0x62E115;
+	// (thread, targetSlot)): unless CommonScriptNode params[0x88]
+	// is set, clear the target node's Disable bit via
+	// SetFlags(flags & 0xFFE). Mirrors master_control_load_ctrl
+	// Helper_62E110. Purpose: enable the node whose pointer word
+	// sits in *targetSlot (at Helper_789030 entry: the mission
+	// node's params[0x98] word).
+	static void Helper_62E110(ScriptThread*, int* targetSlot)
+	{
+		if (!CommonScriptNode || ParamWord(CommonScriptNode, 0x88) != 0)
+			return;
+		Node* const target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if (!target || !IsRegisteredNode(target))
+			return;
+		target->SetFlags((int)(target->m_Flags.m_Flags & 0xFFE));
+	}
+
 	// Native 0x789900 (field_60; thread handler for methods
 	// 0x13B/0x1A0/0x206/0x223/0x2BE/0x360/0x361, AddLocal x5:
 	// local0 s_mission_data, locals1-4 tINTEGER),
@@ -932,6 +951,191 @@ public:
 			ClearNodeThreadSuspendFlags(src18);
 			if (src18)
 				src18->TriggerGlobalScript(0x29e, nullptr);
+		}
+	}
+
+	// Native 0x789030 (entry sled: sub esp,0x34; jmp 0x6F140D
+	// pushf/clc/adc shuffle resolving eax := *(&[0xA3B75C]), the
+	// current node; jmp 0x789038), body 0x789038-0x7898F5 ret
+	// (REA pseudocode ev_2eea68d9... + objdump ecx tracking).
+	// Purpose: enable the node stored in the current node's
+	// params[0x98] (Helper_62E110 under
+	// CurrentScriptNode = CommonScriptNode, left set as native),
+	// then a fixed cascade over the Cache264 node's slots
+	// 0xC/0x10: poll working nodes, clear suspend bits while
+	// IsSuspended, fire TriggerGlobalScript ids 0x347/0x344
+	// (slotC poll 1), 0x348/0x343/0x344 (property 0xB3D poll),
+	// 0x344 (slot10 poll 0), VM-wake when a suspend flag was
+	// set, and finally rescale the slot10-chain sprite:
+	// size = GetSpriteSize(poll8(poll1(src10)) second chain),
+	// SetSpriteSize(first poll8-chain node,
+	// {scale, size.y, size.z, 0}) where scale is the poll-0xE
+	// float (Cache254[0x28] word != 0), (f1/f2)*poll0xE float
+	// (word28 == 0 and f1 > 0), or 0 (word28 == 0 and f1 <= 0);
+	// f1/f2 are the Common84->0x88 node's params[0x10]/[0xC]
+	// floats. Every Trigger site is followed by the
+	// [thread+0x3C] bail; working nodes are re-polled before
+	// each use (native reloads poll results from stack slots;
+	// Helper_788740 precedent).
+	static void Helper_789030(ScriptThread* t)
+	{
+		auto bail = [&]() { return t && t->HasSavedCallStack(); };
+		auto suspended = [](Node* n) {
+			bool out = false;
+			if (n)
+				n->IsSuspended(&out);
+			return out;
+		};
+		auto srcC = [&]() { return ParamNode(ParamNode(CacheScriptNode, 0x264), 0xC); };
+		auto src10 = [&]() { return ParamNode(ParamNode(CacheScriptNode, 0x264), 0x10); };
+
+		// Entry: enable the params[0x98] word's node under
+		// CurrentScriptNode = CommonScriptNode (sled eax).
+		{
+			int slotWord = (int)ParamWord(ScriptThread::CurrentScriptNode, 0x98);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110(t, &slotWord);
+		}
+		if (bail())
+			return;
+
+		bool flagC = false;
+		bool flagW = false;
+
+		// Block A (slotC poll 1): suspend-clear -> flagC;
+		// Trigger 0x347, Trigger 0x344 on fresh polls; wake on
+		// fresh poll when flagC set, then clear flagC.
+		{
+			if (suspended(PollPropNode_869E80(srcC(), 1)))
+			{
+				ClearNodeThreadSuspendFlags(PollPropNode_869E80(srcC(), 1));
+				flagC = true;
+			}
+			if (Node* const w = PollPropNode_869E80(srcC(), 1))
+				w->TriggerGlobalScript(0x347, nullptr);
+		}
+		if (bail())
+			return;
+		{
+			if (Node* const w = PollPropNode_869E80(srcC(), 1))
+				w->TriggerGlobalScript(0x344, nullptr);
+		}
+		if (bail())
+			return;
+		if (flagC)
+			WakeNodeThread501050(PollPropNode_869E80(srcC(), 1));
+		flagC = false;
+
+		// Block B: IsSuspended(slotC node) -> flagC + clear.
+		{
+			if (suspended(srcC()))
+			{
+				ClearNodeThreadSuspendFlags(srcC());
+				flagC = true;
+			}
+		}
+
+		// Block C (property 0xB3D on slotC): suspend-clear ->
+		// flagW; Trigger 0x348 (&Cache268 params[0x34] float),
+		// 0x343 (&Cache268 params[0x2C] float), 0x344 on fresh
+		// polls; wake flagC on direct slotC, flagW on fresh
+		// prop poll, then clear flagC.
+		{
+			if (suspended(PollPropNode_86A6A0(srcC(), 0xb3d)))
+			{
+				ClearNodeThreadSuspendFlags(PollPropNode_86A6A0(srcC(), 0xb3d));
+				flagW = true;
+			}
+			Node* const w = PollPropNode_86A6A0(srcC(), 0xb3d);
+			const uint32_t fbits = ParamWord(ParamNode(CacheScriptNode, 0x268), 0x34);
+			float f;
+			std::memcpy(&f, &fbits, sizeof(f));
+			if (w)
+				w->TriggerGlobalScript(0x348, &f);
+		}
+		if (bail())
+			return;
+		{
+			Node* const w = PollPropNode_86A6A0(srcC(), 0xb3d);
+			const uint32_t fbits = ParamWord(ParamNode(CacheScriptNode, 0x268), 0x2c);
+			float f;
+			std::memcpy(&f, &fbits, sizeof(f));
+			if (w)
+				w->TriggerGlobalScript(0x343, &f);
+		}
+		if (bail())
+			return;
+		{
+			if (Node* const w = PollPropNode_86A6A0(srcC(), 0xb3d))
+				w->TriggerGlobalScript(0x344, nullptr);
+		}
+		if (bail())
+			return;
+		if (flagC)
+			WakeNodeThread501050(srcC());
+		if (flagW)
+			WakeNodeThread501050(PollPropNode_86A6A0(srcC(), 0xb3d));
+		flagC = false;
+
+		// Block D (slot10 poll 0): suspend-clear -> flagC;
+		// Trigger 0x344 on fresh poll; wake on fresh poll.
+		{
+			if (suspended(PollPropNode_869E80(src10(), 0)))
+			{
+				flagC = true;
+				ClearNodeThreadSuspendFlags(PollPropNode_869E80(src10(), 0));
+			}
+			if (Node* const w = PollPropNode_869E80(src10(), 0))
+				w->TriggerGlobalScript(0x344, nullptr);
+		}
+		if (bail())
+			return;
+		if (flagC)
+			WakeNodeThread501050(PollPropNode_869E80(src10(), 0));
+
+		// Tail (sprite rescale): A1 = poll1(src10),
+		// B1 = poll8(A1), A2 = poll1(src10), B2 = poll8(A2);
+		// size = GetSpriteSize(B2); scale by branch (below);
+		// SetSpriteSize(B1, {scale, size.y, size.z, 0}).
+		{
+			Node* const a1 = PollPropNode_869E80(src10(), 1);
+			Node* const b1 = PollPropNode_869E80(a1, 8);
+			Node* const a2 = PollPropNode_869E80(src10(), 1);
+			Node* const b2 = PollPropNode_869E80(a2, 8);
+			Vector4f size(0.0f, 0.0f, 0.0f, 0.0f);
+			if (b2)
+				((Sprite*)b2)->GetSpriteSize(size);
+			float scale = 0.0f;
+			Node* const master = ParamNode(CacheScriptNode, 0x254);
+			if (ParamWord(ParamNode(master, 0x28), 0x28) == 0)
+			{
+				Node* const n88 = ParamNode(ParamNode(CommonScriptNode, 0x84), 0x88);
+				const uint32_t f1bits = ParamWord(n88, 0x10);
+				float f1;
+				std::memcpy(&f1, &f1bits, sizeof(f1));
+				if (f1 > 0.0f)
+				{
+					const uint32_t f2bits = ParamWord(n88, 0xC);
+					float f2;
+					std::memcpy(&f2, &f2bits, sizeof(f2));
+					Node* const a3 = PollPropNode_869E80(src10(), 1);
+					const uint32_t sbits = (uint32_t)(uintptr_t)PollPropNode_869E80(a3, 0xe);
+					float sf;
+					std::memcpy(&sf, &sbits, sizeof(sf));
+					scale = (f1 / f2) * sf;
+				}
+			}
+			else
+			{
+				Node* const a3 = PollPropNode_869E80(src10(), 1);
+				const uint32_t sbits = (uint32_t)(uintptr_t)PollPropNode_869E80(a3, 0xe);
+				std::memcpy(&scale, &sbits, sizeof(scale));
+			}
+			if (b1)
+			{
+				Vector4f out(scale, size.y, size.z, 0.0f);
+				((Sprite*)b1)->SetSpriteSize(out);
+			}
 		}
 	}
 
