@@ -488,6 +488,14 @@ void Node::_86B4B0(const uint32_t propertyId)
     if (m_Flags.HasFragment || m_Flags.Volatile)
         return;
 
+    //  Native indexes the script property list unchecked; guard the
+    //  port the same way as GetEntityPropertyValue (journaling a
+    //  property this node's type does not have is a no-op). Observed
+    //  abort: Proc_78D3F0 marker(7) on 1-property MainMissions nodes.
+    if (!m_ScriptEntity || !m_ScriptEntity->Script ||
+        propertyId >= m_ScriptEntity->Script->m_PropertiesList.size())
+        return;
+
     const unsigned int block = 2 * (propertyId & 15);
     uint32_t* propertyParamValue = &m_Parameters[propertyId / 16];
     const unsigned int slot = *propertyParamValue >> block;
