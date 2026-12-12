@@ -707,6 +707,87 @@ void GfxInternal_OGL::RenderTexturedQuad2D4(void* textureObject,
         glEnable(GL_DEPTH_TEST);
 }
 
+void GfxInternal_OGL::SetAxisAlign(int alignment)
+{
+    m_AxisAlign = alignment;
+}
+
+//  D3D9 RenderTexturedQuad_3 (@452750): replaces the world
+//  rotation with a billboard basis chosen by m_AxisAlign
+//  (4 = XY plane keeps object orientation; 1..3 constrain one
+//  world axis; 0/other = full camera-facing), keeping the
+//  world translation, then draws the quad with vertex colors
+//  whose alpha is scaled by m_EnvironmentMapOpacity. The
+//  basis persists (no restore), as in the Dx9 body.
+void GfxInternal_OGL::RenderTexturedQuad3D(void* textureObject,
+                                           const Vector3f& tl, const Vector3f& bl,
+                                           const Vector3f& tr, const Vector3f& br,
+                                           const Vector2f& textl, const Vector2f& texbl,
+                                           const Vector2f& textr, const Vector2f& texbr,
+                                           const ColorRGB& colorTl, const ColorRGB& colorBl,
+                                           const ColorRGB& colorTr, const ColorRGB& colorBr)
+{
+    if (!m_Context)
+        return;
+
+    DirectX::XMMATRIX basis = m_WorldMatrix;
+    if (m_AxisAlign != 4) // 4 == XY plane: keep the object orientation.
+    {
+        // Camera-facing orientation is the inverse of the view rotation.
+        basis = DirectX::XMMatrixTranspose(m_ViewMatrix);
+
+        if (m_AxisAlign >= 1 && m_AxisAlign <= 3)
+        {
+            // Constrained billboard: keep the requested world axis
+            // fixed and re-orthonormalize the two remaining axes.
+            const unsigned int axisIndex = static_cast<unsigned int>(m_AxisAlign - 1);
+            const DirectX::XMVECTOR axis = axisIndex == 0 ? DirectX::XMVectorSet(1.0f, 0, 0, 0)
+                                     : axisIndex == 1 ? DirectX::XMVectorSet(0, 1.0f, 0, 0)
+                                                      : DirectX::XMVectorSet(0, 0, 1.0f, 0);
+
+            const unsigned int index0 = (axisIndex + 1) % 3;
+            const unsigned int index1 = (axisIndex + 2) % 3;
+
+            basis.r[axisIndex] = axis;
+            const float dot0 = DirectX::XMVectorGetX(
+                DirectX::XMVector3Dot(basis.r[index0], axis));
+            basis.r[index0] = DirectX::XMVector3Normalize(
+                DirectX::XMVectorSubtract(basis.r[index0], DirectX::XMVectorScale(axis, dot0)));
+            basis.r[index1] = DirectX::XMVector3Normalize(
+                DirectX::XMVector3Cross(axis, basis.r[index0]));
+        }
+
+        basis.r[3] = m_WorldMatrix.r[3];
+    }
+
+    SetWorldMatrix(basis);
+
+    auto* texture = static_cast<Texture_OGL*>(textureObject);
+    if (texture)
+    {
+        glEnable(GL_TEXTURE_2D);
+        texture->Bind(0);
+    }
+    else
+        glDisable(GL_TEXTURE_2D);
+
+    const auto vertexColor = [this](const ColorRGB& color) {
+        glColor4f(color.r, color.g, color.b, color.a * m_EnvironmentMapOpacity);
+    };
+    glBegin(GL_QUADS);
+    vertexColor(colorTl);
+    glTexCoord2f(textl.x, textl.y); glVertex3f(tl.x, tl.y, tl.z);
+    vertexColor(colorBl);
+    glTexCoord2f(texbl.x, texbl.y); glVertex3f(bl.x, bl.y, bl.z);
+    vertexColor(colorBr);
+    glTexCoord2f(texbr.x, texbr.y); glVertex3f(br.x, br.y, br.z);
+    vertexColor(colorTr);
+    glTexCoord2f(textr.x, textr.y); glVertex3f(tr.x, tr.y, tr.z);
+    glEnd();
+
+    glDisable(GL_TEXTURE_2D);
+}
+
 namespace
 {
     // Signed power used by the Dx9 vignette ring (GfxInternal_Dx9.cpp:1638):
