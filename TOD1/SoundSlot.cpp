@@ -128,7 +128,13 @@ void SoundSlot::SetSound(const char* const sound)
         }
         else
         {
-            m_SoundResource = AssetLoader(sound);
+            //  Native @89E179-89E190: resolves the path through the
+            //  asset manager (@8773A0) and assigns ONLY m_Sound
+            //  ([esi+0x68]) — m_SoundResource is not loaded here; the
+            //  loader assign lives in LoadSoundResource (@89E000,
+            //  flags-bit-6 path above). Assigning it here put a raw
+            //  SoundAsset into the slot, whose +0x20 word StopSound
+            //  then misread as a buffer pointer after teardown.
             m_Sound = g_AssetManager->GetResourcePathSceneRelative(sound);
         }
     }
@@ -734,7 +740,11 @@ void SoundSlot::StopSound()
 {
     if ((m_SoundResource || m_StreamBuffer) && g_StreamedSoundBuffers)
     {
-        StreamedSoundBuffer* sndBuffer = m_StreamBuffer ? m_StreamBuffer : (StreamedSoundBuffer*)((StreamedSoundInfoAsset*)m_SoundResource.m_AssetPtr)->m_StreamBuffer;
+        //  Native @89D347-89D351: the asset buffer word carries 2 tag
+        //  bits — mask them off and bail when the result is null. The
+        //  port previously used the raw word unmasked.
+        StreamedSoundBuffer* sndBuffer = m_StreamBuffer ? m_StreamBuffer
+            : (StreamedSoundBuffer*)((uintptr_t)((StreamedSoundInfoAsset*)m_SoundResource.m_AssetPtr)->m_StreamBuffer & ~3u);
         if (!sndBuffer)
             return;
 
@@ -749,7 +759,11 @@ void SoundSlot::SetPause()
 {
     if ((m_SoundResource || m_StreamBuffer) && g_StreamedSoundBuffers)
     {
-        StreamedSoundBuffer* sndBuffer = m_StreamBuffer ? m_StreamBuffer : (StreamedSoundBuffer*)((StreamedSoundInfoAsset*)m_SoundResource.m_AssetPtr)->m_StreamBuffer;
+        //  Same & ~3 tag mask as StopSound (native buffer-word convention).
+        StreamedSoundBuffer* sndBuffer = m_StreamBuffer ? m_StreamBuffer
+            : (StreamedSoundBuffer*)((uintptr_t)((StreamedSoundInfoAsset*)m_SoundResource.m_AssetPtr)->m_StreamBuffer & ~3u);
+        if (!sndBuffer)
+            return;
         if (m_PausedInstanceIndex != m_StreamBufferIndex && m_PausedInstanceIndex >= 0)
         {
             LogDump::LogA("WARNING: A paused sound-instance was released, because a new instance is paused.\n");
@@ -765,7 +779,11 @@ void SoundSlot::SetUnPause()
 {
     if ((m_SoundResource || m_StreamBuffer) && g_StreamedSoundBuffers)
     {
-        StreamedSoundBuffer* sndBuffer = m_StreamBuffer ? m_StreamBuffer : (StreamedSoundBuffer*)((StreamedSoundInfoAsset*)m_SoundResource.m_AssetPtr)->m_StreamBuffer;
+        //  Same & ~3 tag mask as StopSound (native buffer-word convention).
+        StreamedSoundBuffer* sndBuffer = m_StreamBuffer ? m_StreamBuffer
+            : (StreamedSoundBuffer*)((uintptr_t)((StreamedSoundInfoAsset*)m_SoundResource.m_AssetPtr)->m_StreamBuffer & ~3u);
+        if (!sndBuffer)
+            return;
         if (m_PausedInstanceIndex >= 0)
         {
             sndBuffer->UnPause(m_PausedInstanceIndex, false);
@@ -896,6 +914,9 @@ void SoundSlot::DeallocateStream_Impl()
     m_SoundEmittersList.clear();
 
     delete m_StreamBuffer;
+    //  Null after delete: a dangling m_StreamBuffer made StopSound/
+    //  SetPause take the buffer branch on freed memory.
+    m_StreamBuffer = nullptr;
 }
 
 void SoundSlot::DumpStreamedSoundsToConsole()

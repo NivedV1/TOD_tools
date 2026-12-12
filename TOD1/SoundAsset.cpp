@@ -211,7 +211,10 @@ void SoundAsset::LoadResource(const char* const resPath)
         m_StreamBuffer->stub3();
     }
     else
+    {
         delete m_StreamBuffer;
+        m_StreamBuffer = nullptr;
+    }
 }
 
 void SoundAsset::CreateInstance()
