@@ -43,9 +43,26 @@ int DataType::GetSize(int* dummy, int* list) const
     return Size * 4;
 }
 
-void* DataType::ReturnNew(void*) const
+void* DataType::ReturnNew(void* outdataptr) const
 {
-    return nullptr;
+    //  Purpose: default-initialize a script property/member slot.
+    //  Native CopyScriptParameters @489BE0 allocates the parameter
+    //  buffer uninitialized, calls MakeFromString (default given) or
+    //  ReturnNew per property, then memsets only the first
+    //  m_PropertiesBlocksTotal dwords — so ReturnNew is the sole
+    //  initialization for slots beyond that block. Every overriding
+    //  type writes its default (0 for scalars, zero vector for
+    //  vector/quaternion, fresh storage for list/dict); the types
+    //  without an override (entity, struct, color, nothing) take
+    //  this base, whose slot default is zeroed storage: a null
+    //  entity pointer (TYPE_ENTITY stores one dword), zeroed
+    //  struct/color, and nothing for TYPE_NOTHING (Size 0). The
+    //  previous no-op left entity member slots holding stale heap
+    //  words (e.g. MasterControl params[0x64] read as 0x333A3233 by
+    //  camera_move_ctrl before master_control's init stored the
+    //  RumbleCtrl node there), crashing the send path.
+    memset(outdataptr, 0, Size * sizeof(uint32_t));
+    return outdataptr;
 }
 
 void DataType::Delete(char*)
