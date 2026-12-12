@@ -165,7 +165,11 @@ namespace
             state.color = true;
             offset += sizeof(unsigned int);
         }
-        if (fvf & kFvfTex1)
+        //  TEX2 layouts carry two UV sets starting at this offset;
+        //  the first set feeds texture unit 0 (D3D stage 0), the
+        //  second feeds unit 1. Binding only TEX1 to unit 0 left
+        //  TEX2 meshes sampling constant (0,0) texcoords.
+        if (fvf & (kFvfTex1 | kFvfTex2))
         {
             glEnableClientState(GL_TEXTURE_COORD_ARRAY);
             glTexCoordPointer(2, GL_FLOAT, static_cast<GLsizei>(stride), base + offset);
