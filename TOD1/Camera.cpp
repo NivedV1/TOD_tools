@@ -56,32 +56,25 @@ void Camera::Update()
 
 void Camera::GetMatrix(DirectX::XMMATRIX& outmat) const
 {
+    //  Native @87BC60: GetWorldMatrix into a stack temp, then a
+    //  multiply-accumulate against the identity constant matrix
+    //  at 0x9B70A4 (verified identity in the dump), with the
+    //  translation row offset by -m_Offset * forward row. Net
+    //  effect: rows 0-2 copy the node world matrix rows, row 3 is
+    //  position - m_Offset * row2. (The previous transcription
+    //  zeroed row 0's first two components through *0 terms,
+    //  making the matrix singular and clipping all 3D geometry.)
     DirectX::XMMATRIX nodeMatrix;
     GetWorldMatrix(nodeMatrix);
 
-    outmat.r[0] = DirectX::XMVectorSet(
-        (((XMMatrixComp(nodeMatrix, 3, 0) * 0) + (XMMatrixComp(nodeMatrix, 2, 0) * 0)) + (XMMatrixComp(nodeMatrix, 1, 0) * 0)) + (XMMatrixComp(nodeMatrix, 0, 0) * 0),
-        (((XMMatrixComp(nodeMatrix, 3, 1) * 0) + (XMMatrixComp(nodeMatrix, 2, 1) * 0)) + (XMMatrixComp(nodeMatrix, 1, 1) * 0)) + (XMMatrixComp(nodeMatrix, 0, 1) * 0),
-        (((XMMatrixComp(nodeMatrix, 1, 2) * 0) + (XMMatrixComp(nodeMatrix, 3, 2) * 0)) + (XMMatrixComp(nodeMatrix, 0, 2) * 1)) + (XMMatrixComp(nodeMatrix, 2, 2) * 0),
-        (((XMMatrixComp(nodeMatrix, 1, 3) * 0) + (XMMatrixComp(nodeMatrix, 0, 3) * 1)) + (XMMatrixComp(nodeMatrix, 3, 3) * 0)) + (XMMatrixComp(nodeMatrix, 2, 3) * 0));
-
-    outmat.r[1] = DirectX::XMVectorSet(
-        (((0 * XMMatrixComp(nodeMatrix, 0, 0)) + (0 * XMMatrixComp(nodeMatrix, 3, 0))) + (0 * XMMatrixComp(nodeMatrix, 2, 0))) + (1 * XMMatrixComp(nodeMatrix, 1, 0)),
-        (((0 * XMMatrixComp(nodeMatrix, 2, 1)) + (1 * XMMatrixComp(nodeMatrix, 1, 1))) + (0 * XMMatrixComp(nodeMatrix, 3, 1))) + (0 * XMMatrixComp(nodeMatrix, 0, 1)),
-        (((0 * XMMatrixComp(nodeMatrix, 2, 2)) + (1 * XMMatrixComp(nodeMatrix, 1, 2))) + (0 * XMMatrixComp(nodeMatrix, 3, 2))) + (0 * XMMatrixComp(nodeMatrix, 0, 2)),
-        (((0 * XMMatrixComp(nodeMatrix, 2, 3)) + (1 * XMMatrixComp(nodeMatrix, 1, 3))) + (0 * XMMatrixComp(nodeMatrix, 3, 3))) + (0 * XMMatrixComp(nodeMatrix, 0, 3)));
-
-    outmat.r[2] = DirectX::XMVectorSet(
-        (((0 * XMMatrixComp(nodeMatrix, 0, 0)) + (0 * XMMatrixComp(nodeMatrix, 3, 0))) + (1 * XMMatrixComp(nodeMatrix, 2, 0))) + (0 * XMMatrixComp(nodeMatrix, 1, 0)),
-        (((0 * XMMatrixComp(nodeMatrix, 1, 1)) + (1 * XMMatrixComp(nodeMatrix, 2, 1))) + (0 * XMMatrixComp(nodeMatrix, 3, 1))) + (0 * XMMatrixComp(nodeMatrix, 0, 1)),
-        (((0 * XMMatrixComp(nodeMatrix, 1, 2)) + (1 * XMMatrixComp(nodeMatrix, 2, 2))) + (0 * XMMatrixComp(nodeMatrix, 3, 2))) + (0 * XMMatrixComp(nodeMatrix, 0, 2)),
-        (((0 * XMMatrixComp(nodeMatrix, 1, 3)) + (1 * XMMatrixComp(nodeMatrix, 2, 3))) + (0 * XMMatrixComp(nodeMatrix, 3, 3))) + (0 * XMMatrixComp(nodeMatrix, 0, 3)));
-
+    outmat.r[0] = nodeMatrix.r[0];
+    outmat.r[1] = nodeMatrix.r[1];
+    outmat.r[2] = nodeMatrix.r[2];
     outmat.r[3] = DirectX::XMVectorSet(
-        (((0 * XMMatrixComp(nodeMatrix, 0, 0)) + (1 * XMMatrixComp(nodeMatrix, 3, 0))) + ((0 - m_Offset) * XMMatrixComp(nodeMatrix, 2, 0))) + (0 * XMMatrixComp(nodeMatrix, 1, 0)),
-        (((0 * XMMatrixComp(nodeMatrix, 1, 1)) + ((0 - m_Offset) * XMMatrixComp(nodeMatrix, 2, 1))) + (1 * XMMatrixComp(nodeMatrix, 3, 1))) + (0 * XMMatrixComp(nodeMatrix, 0, 1)),
-        (((0 * XMMatrixComp(nodeMatrix, 1, 2)) + ((0 - m_Offset) * XMMatrixComp(nodeMatrix, 2, 2))) + (1 * XMMatrixComp(nodeMatrix, 3, 2))) + (0 * XMMatrixComp(nodeMatrix, 0, 2)),
-        (((0 * XMMatrixComp(nodeMatrix, 1, 3)) + ((0 - m_Offset) * XMMatrixComp(nodeMatrix, 2, 3))) + (1 * XMMatrixComp(nodeMatrix, 3, 3))) + (0 * XMMatrixComp(nodeMatrix, 0, 3)));
+        XMMatrixComp(nodeMatrix, 3, 0) - m_Offset * XMMatrixComp(nodeMatrix, 2, 0),
+        XMMatrixComp(nodeMatrix, 3, 1) - m_Offset * XMMatrixComp(nodeMatrix, 2, 1),
+        XMMatrixComp(nodeMatrix, 3, 2) - m_Offset * XMMatrixComp(nodeMatrix, 2, 2),
+        XMMatrixComp(nodeMatrix, 3, 3));
 }
 
 float Camera::GetOffset() const
