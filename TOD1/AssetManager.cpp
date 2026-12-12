@@ -180,15 +180,19 @@ void AssetManager::CorrectTextureResourcePath(String& outPath, const char* respa
     {
         if (region != REGION_USA)
         {
-            // TODO: unverified -- the native body (@876500) is a SecuROM
-            // thunk, so this branch could not be checked statically. It is
-            // also unreachable in the PC/Linux build: the only caller
+            // TODO (blocked): unverified -- the native body (@876500) is a
+            // SecuROM slot thunk (jmp [0x12AF388] = 0x1313EA0 into
+            // .securom, re-verified by disassembly 2026-12-12), so this
+            // branch could not be checked statically. It is also
+            // unreachable in the PC/Linux build: the only caller
             // (LoadScreenInfo::LoadTexture) passes PlatformId::PC, and the
             // native PC caller at @88B205 passes platform 0 with region
-            // GfxInternal::GetRegion() (@420160, always 0). As written this
+            // GfxInternal::GetRegion() (@420160, always 0-family), so the
+            // region!=0 && !=REGION_USA arm never runs on PC and cannot be
+            // reached by a PC runtime capture either. As written this
             // appends the suffix to the full respath (duplicating it); the
             // XBOX branch above has an analogous gap for REGION_ASIA.
-            // Revisit only with a devirtualized @876500.
+            // Revisit only with a devirtualized @876500 (or a PS2/Xbox build).
             outPath = respath;
             outPath.Append(pathsuffix);
             return;
