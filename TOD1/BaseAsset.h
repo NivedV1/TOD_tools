@@ -1,63 +1,11 @@
 #pragma once
+#include "AssetLoader.h"
 #include "StringsPool.h"
 #include "Types.h"
 #include <vector>
 
 class Asset;
 struct CompiledAssetInfo;
-
-//  TODO: move this somewhere.
-//  TODO: make this a template?
-class AssetLoader
-{
-public:
-    Asset              *m_AssetPtr = nullptr;
-    int                *m_Empty;
-
-    inline AssetLoader(const char* const name)  //  NOTE: constructor inlined.
-    {
-        MESSAGE_CLASS_CREATED(AssetLoader);
-
-        m_Empty = (int*)1;
-        LoadAssetByName(name);
-    };
-
-    inline AssetLoader()
-    {
-        MESSAGE_CLASS_CREATED(AssetLoader);
-
-        m_Empty = (int*)1;
-    }
-
-    explicit operator bool() const
-    {
-        return m_AssetPtr != nullptr;
-    }
-
-    template <class C>
-    inline C*  GetAsset() const
-    {
-        return (C*)m_AssetPtr;
-    }
-
-    AssetLoader& operator=(const AssetLoader& rhs); //  @89F190
-
-    ~AssetLoader();
-
-    void* operator new(size_t size)
-    {
-        return MemoryManager::AllocatorsList[DEFAULT]->Allocate(size, __FILE__, __LINE__);
-    }
-    void operator delete(void* ptr)
-    {
-        if (ptr)
-            MemoryManager::ReleaseMemory(ptr, false);
-        ptr = nullptr;
-    }
-
-private:
-    void                LoadAssetByName(const char* const name);    //  @8FFC10
-};
 
 class AssetInstance
 {
