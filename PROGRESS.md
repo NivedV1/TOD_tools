@@ -1,5 +1,33 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-12 (critical-path script ports; 182 TODO lines left)**:
+> Owner chose critical-path-only for the script backlog. Ported (each
+> own commit, WSL-verified, pushed): Character_ctrl (`adf8b0f`, plus
+> CurrentScriptNode fix `9e0c019` -- [0xA3B75C] is CurrentScriptNode,
+> not CacheScriptNode; same fix in game_time/IntroInputCtrl),
+> master_delivery_control (`865a918`), master_game_time_ctrl
+> (`62575f9`), IntroInputCtrl (`e4fba0c`), character_sentry_draw
+> (`96fdf80`), HUD_mission thread+0x13C/0x341/0x461 (`add6f8e`; 0x13B
+> stub documented), master_control_mouse_input_ctrl (`ffd61b8`;
+> State_161's @74D330 helper is a SecuROM thunk, documented), and
+> master_control_LOD_ctrl (`f843d16`, recursive Helper_74CA10/
+> Helper_74CAD0 walks). step8_tests **118 PASS**. Next critical-path
+> targets, decoded but not yet written: HUD_overall_score (thread
+> procs @6DE350/@6DE3C0 are park shapes; State_461@6DE6E0 ->
+> Helper_6DE430 posits three sprites from Cache params+0x94/+0x98
+> with consts 0.5/2.0/10.0 (@9B3BA8) -- first SetPos is
+> {CacheP94, CacheP98, 0,0}, second/third need the @6DE4FE tail
+> shuffle traced; State_13A@6DF0A0 (init, strings
+> OverallScore_TB/Caption TB/Caption TB BG @9C3854/@9C3848/@9C3838,
+> journals 3/4, params+0x10=0.5/+0x14=0.75) and helper @6DE700
+> (score "%i" format via VM-thunk @485E20 -- snprintf precedent in
+> IntroMain Handler_7273E0; GlobalScriptsArray[290] list stride at
+> [0xA3BC2C]+0x24; Helper_62E140 disables; TriggerGlobal 0x460 with
+> vec {node,0,floats} from params+0x10/+0x14, const @9B3BE8=0.05),
+> HUD_health_bar (9 methods/10 locals, threads @6A6780/@6A8790/
+> @6A8820), master_control_save_ctrl* (25-28 methods each),
+> character_root/player_ai/animation_ctrl.
+>
 > **Update 2026-12-12 (remaining-TODO sweep: debugger capture + script census;
 > 184 TODO lines left)**:
 > Every non-script TODO from the 2026-12-11 sweep is now resolved (fixed,
