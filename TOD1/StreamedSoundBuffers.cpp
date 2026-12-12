@@ -518,7 +518,7 @@ void StreamedSoundBuffers::SetListener3DOrientation(const Orientation& orient)
 
     if (m_SoundSystem == SOUND_SYSTEM_DIESELPOWER)
     {
-        m_DieselPower_1->stub2(frontX, frontY, frontZ, topX, topY, topZ);
+        m_DieselPower_1->SetListener3DOrientation(frontX, frontY, frontZ, topX, topY, topZ);
         m_DieselPower_1->stub11();
     }
     else

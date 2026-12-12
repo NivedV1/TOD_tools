@@ -56,9 +56,15 @@ private:
     static bool CheckDllVersion(); // @940F30
 
 public:
-    // TODO: complete these methods. There are 69 of them. Nice.
+    //  NOTE: these 69 virtual slots are the DieselPower Level One
+    //  (v1.2.10) sound interface; the implementations live in
+    //  DieselPowerImplementation.dll behind the factory proc
+    //  (CallFactory @940A70), not in the exe. Slot order is ABI and
+    //  must not change; slots are named only where caller evidence in
+    //  the exe fixes the semantics (e.g. SetFrequency, SetPan,
+    //  SetListener3DOrientation), the rest stay stubN by design.
     virtual void stub1() {};
-    virtual void stub2(const float, const float, const float, const float, const float, const float) {};    //  NOTE: It's used in 'SetListener3DOrientation' method.
+    virtual void SetListener3DOrientation(const float, const float, const float, const float, const float, const float) {};
     virtual char* GetSoundBufferPtr() const { return nullptr; };
     virtual void stub4() {};
     virtual void stub5() {};
