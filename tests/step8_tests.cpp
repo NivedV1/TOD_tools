@@ -1,5 +1,6 @@
 // Step 8 regression tests for TODO fixes in TOD1/.
 // Each test covers a function whose decompiled body was corrected against REA evidence.
+#include "AnimLayer.h"
 #include "BestFitAllocator.h"
 #include "DataType.h"
 #include "DictType.h"
@@ -1228,6 +1229,28 @@ int main()
                   matrix.m_Rows[2].x == 3 && matrix.m_Rows[2].y == 6 && matrix.m_Rows[2].z == 9 && matrix.m_Rows[2].a == 0 &&
                   matrix.m_Rows[3].x == 102 && matrix.m_Rows[3].y == 225 && matrix.m_Rows[3].z == 348 && matrix.m_Rows[3].a == 1,
               "TransposeBasisMatrix34 transposes basis and transforms point (@4684E0)");
+    }
+
+    //  AnimLayer::GetGamePivotPos (@901730): native copies exactly 3 dwords
+    //  (GamePivotPos_1.xyz at +0x50..0x58) -- out is vec3f, w untouched by
+    //  definition since Vector3f has no w. Regression: the port took
+    //  Vector4f& and copied all 4 components.
+    {
+        //  AnimLayer cannot be constructed here (Entity ctor dereferences
+        //  the null g_AssetManager in this test binary), so exercise the
+        //  method on raw storage with GamePivotPos_1 written at its offset.
+        struct AnimLayerProbe : AnimLayer
+        {
+            static size_t GamePivotPos1Offset() { return offsetof(AnimLayerProbe, GamePivotPos_1); }
+        };
+        alignas(AnimLayer) unsigned char storage[sizeof(AnimLayer)] = {};
+        const Vector4f pos(1.5f, -2.5f, 3.5f, 99.f);
+        std::memcpy(storage + AnimLayerProbe::GamePivotPos1Offset(), &pos, sizeof(pos));
+        Vector3f outPos(9.f, 9.f, 9.f);
+        reinterpret_cast<AnimLayer*>(storage)->GetGamePivotPos(outPos);
+        check(outPos.x == 1.5f && outPos.y == -2.5f && outPos.z == 3.5f &&
+                  sizeof(Vector3f) == 12,
+              "AnimLayer::GetGamePivotPos copies vec3 xyz (@901730)");
     }
 
     std::printf("step8_tests: %d failure(s)\n", failures);

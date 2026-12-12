@@ -120,9 +120,12 @@ void AnimLayer::SetTargetAnim(const uint32_t targetAnim)
     TargetAnimationNodeIndex = targetAnim;
 }
 
-void AnimLayer::GetGamePivotPos(Vector4f& outPos) const
+void AnimLayer::GetGamePivotPos(Vector3f& outPos) const
 {
-    outPos = GamePivotPos_1;
+    //  Native @901730 copies only xyz from GamePivotPos_1 (+0x50..0x58).
+    outPos.x = GamePivotPos_1.x;
+    outPos.y = GamePivotPos_1.y;
+    outPos.z = GamePivotPos_1.z;
 }
 
 void AnimLayer::GetGamePivot(Vector4f& outPos) const
