@@ -32,7 +32,21 @@ DataType::~DataType()
 {
     MESSAGE_CLASS_DESTROYED(DataType);
 
-    RemoveTypeFromList(TypeName.m_Str);
+    //  Remove this exact entry from TypesList. The former
+    //  pop_back() assumed LIFO destruction; deleting any non-back
+    //  type left this dangling pointer in the list (and dropped
+    //  the live back entry), crashing GetTypeByName walks far
+    //  enough to reach it (observed: stale index 891 during the
+    //  Map09/MM092 fragment applies).
+    for (size_t i = 0; i < TypesList.size(); ++i)
+    {
+        if (TypesList[i] == this)
+        {
+            TypesList.erase(TypesList.begin() + (ptrdiff_t)i);
+            break;
+        }
+    }
+    TypesListCRCCalculated = false;
 }
 
 int DataType::GetSize(int* dummy, int* list) const
@@ -195,7 +209,21 @@ void DataType::CopyValue(int* to, const int* from, const size_t size)
 
 void DataType::RemoveTypeFromList(const char* const name)
 {
-    TypesList.pop_back();
+    //  Search by name and erase the match (the former pop_back()
+    //  removed the wrong entry whenever the named type was not
+    //  the list back; see ~DataType).
+    if (name)
+    {
+        for (size_t i = 0; i < TypesList.size(); ++i)
+        {
+            if (TypesList[i] && TypesList[i]->TypeName.m_Str &&
+                std::strcmp(TypesList[i]->TypeName.m_Str, name) == 0)
+            {
+                TypesList.erase(TypesList.begin() + (ptrdiff_t)i);
+                break;
+            }
+        }
+    }
     TypesListCRCCalculated = false;
 }
 
@@ -338,6 +366,17 @@ const bool DataType::IsSimpleType(const DataType* t)
         t->TypeId != TYPE_STRUCT;
 }
 
+//  Plausibility guard for TypesList walks (port precedent for
+//  unchecked native indexing): a live DataType always carries a
+//  vtable and a name buffer. Observed stale entry during the
+//  Map09/MM092 fragment applies: TypesList[891] pointed into a
+//  reused heap allocation (null vtable word, garbage TypeName),
+//  crashing the name walk. Skip such entries.
+static bool IsUsableTypeEntry(const DataType* const entry)
+{
+    return entry && *(void* const*)entry != nullptr && entry->TypeName.m_Str != nullptr;
+}
+
 DataType* DataType::GetTypeByName(const char* name)
 {
     if (!TypesList.size())
@@ -346,6 +385,8 @@ DataType* DataType::GetTypeByName(const char* name)
     const size_t nameLen = strlen(name);
     for (size_t i = 0; i < TypesList.size(); ++i)
     {
+        if (!IsUsableTypeEntry(TypesList[i]))
+            continue;
         int j = 0;
         while (true)
         {
@@ -441,7 +482,7 @@ EntityType* DataType::GetScriptEntityByName(const char* name)
         return nullptr;
 
     for (std::vector<DataType*>::iterator it = TypesList.begin(); it != TypesList.end(); ++it)
-        if ((*it)->TypeId == TYPE_ENTITY && strncmp((*it)->TypeName.m_Str, name, strlen(name)) == NULL)
+        if (IsUsableTypeEntry(*it) && (*it)->TypeId == TYPE_ENTITY && strncmp((*it)->TypeName.m_Str, name, strlen(name)) == NULL)
             return (EntityType*)(*it);
 
     return nullptr;
@@ -531,7 +572,7 @@ unsigned int DataType::GetTypesListChecksum()
     {
         for (std::vector<DataType*>::iterator it = TypesList.begin(); it != TypesList.end(); ++it)
         {
-            if ((*it)->TypeId != DataType::ScriptTypeId::TYPE_ENTITY)
+            if (!IsUsableTypeEntry(*it) || (*it)->TypeId != DataType::ScriptTypeId::TYPE_ENTITY)
                 continue;
 
             if (checksum_str_len + strlen((*it)->TypeName.m_Str) > sizeof(checksum_str))
