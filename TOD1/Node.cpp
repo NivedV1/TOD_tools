@@ -190,9 +190,14 @@ Node* Node::FindNode(const char* nodeName)
                 continue;
 
             bool matches = false;
-            if (node->m_Name)
+            //  Exact-name match only: comparing just strlen(m_Name)
+            //  chars prefix-matches shorter names (a plain Node named
+            //  "L" shadowed the real LoadTB_LowTB TextBox in the
+            //  menu-text bridge). The CRC prefilter above already
+            //  assumes exact names; keep both paths consistent.
+            if (node->m_Name && strlen(node->m_Name) == strlen(nodeName))
             {
-                matches = String::EqualIgnoreCase(node->m_Name, nodeName, strlen(node->m_Name));
+                matches = String::EqualIgnoreCase(node->m_Name, nodeName, strlen(nodeName));
             }
             else
             {
@@ -219,9 +224,9 @@ Node* Node::FindNode(const char* nodeName)
     }
     else
     {
-        if (m_Name)
+        if (m_Name && strlen(m_Name) == strlen(nodeName))
         {
-            if (String::EqualIgnoreCase(m_Name, nodeName, strlen(m_Name)))
+            if (String::EqualIgnoreCase(m_Name, nodeName, strlen(nodeName)))
                 return this;
         }
         else
@@ -247,9 +252,9 @@ Node* Node::FindNodeSlowRecursive(const char* const nodeName)
     //  nodeName, then recurses into the child before moving to its sibling.
     for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
     {
-        if (child->m_Name)
+        if (child->m_Name && strlen(child->m_Name) == strlen(nodeName))
         {
-            if (String::EqualIgnoreCase(child->m_Name, nodeName, strlen(child->m_Name)))
+            if (String::EqualIgnoreCase(child->m_Name, nodeName, strlen(nodeName)))
                 return child;
         }
         else
