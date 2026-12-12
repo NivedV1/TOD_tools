@@ -255,6 +255,13 @@ void Scene::Destroy()
     }
 }
 
+//  Forward declaration: defined below with the scene-init
+//  broadcasts (@721DE0 family); the first-mission bridge in
+//  Update also uses it for the load_ctrl exhausted walk.
+static void BroadcastInitMethod(Node* node, const int scriptId);
+
+
+
 void Scene::Update()
 {
     //  @897450. Frame timing and time scaling are recovered from the dump; the
@@ -906,6 +913,10 @@ void Scene::Update()
                 //  the receiver254 node's params+0xC list is
                 //  non-empty and its thread sits at state 3.
                 static bool missionBridgeStage6Done = false;
+                //  Snapshot of the staged s_blockload entries taken
+                //  at wake time: Proc_74BE10's tail clears
+                //  params[0xC] on re-entry, before stage 7 runs.
+                static std::vector<std::pair<uint32_t, uint32_t>> missionBridgeStagedEntries;
                 if (!missionBridgeStage6Done && CacheScriptNode->m_Parameters)
                 {
                     auto paramNode6 = [](Node* const n, const uint32_t byteOffset) -> Node* {
@@ -918,7 +929,7 @@ void Scene::Update()
                     ScriptThread* const loadThread =
                         (loadNode && loadNode->m_ScriptData && loadNode->m_ScriptData->m_ScriptThread)
                         ? loadNode->m_ScriptData->m_ScriptThread : nullptr;
-                    if (loadNode && loadThread && loadThread->CurrentStackState() == 3)
+                    if (loadNode && loadThread)
                     {
                         DataType* const blockListType = (DataType*)GlobalScriptsArray[83];
                         const uint32_t blockList = loadNode->m_Parameters[0xc / sizeof(uint32_t)];
@@ -931,8 +942,21 @@ void Scene::Update()
                         }
                         if (blockCount > 0)
                         {
-                            loadThread->WakeWithRef();
-                            missionBridgeStage6Done = true;
+                            if (missionBridgeStagedEntries.empty())
+                                for (int i = 0; i < blockCount; ++i)
+                                {
+                                    uint32_t elemWords[2] = {};
+                                    uint32_t word = blockList;
+                                    int idx = i;
+                                    int* pp[3] = { (int*)elemWords, &idx, (int*)&word };
+                                    blockListType->PerformOperation(10, pp);
+                                    missionBridgeStagedEntries.emplace_back(elemWords[0], elemWords[1]);
+                                }
+                            if (loadThread->CurrentStackState() == 3)
+                            {
+                                loadThread->WakeWithRef();
+                                missionBridgeStage6Done = true;
+                            }
                         }
                     }
                 }
@@ -1001,6 +1025,166 @@ void Scene::Update()
                         AssetManager::FastFindInfo ffi = {};
                         g_AssetManager->FillFastFindNodeVector(this, &ffi);
                         g_AssetManager->m_FastFindNodeVector.push_back(ffi);
+
+                        //  Loop5 emulation (native Proc_74A8F0
+                        //  @74B261, objdump 2026-12-13): per staged
+                        //  s_blockload entry, find the teleport node
+                        //  by sTeleportName and fire the native
+                        //  sends: ctrl = Cache[0x258] node ->
+                        //  params[0x24] node; if ctrl: send -43 with
+                        //  {foundNode} to ctrl->params[0x48] node and
+                        //  -9 with {0} to Common[0x84] node; else send
+                        //  -20 with {foundNode} to
+                        //  Common[0x84]->params[0x48] node. Empty names
+                        //  and missing nodes take the Helper tail
+                        //  directly (no sends). Helper_745DA0's
+                        //  asset-info copy tail is skipped: the
+                        //  bridge already applied the fragments via
+                        //  UpdateLoadedBlocks_Impl above. Entries come
+                        //  from the stage-6 snapshot (the list itself
+                        //  is cleared by Proc_74BE10's tail).
+                        {
+                            auto paramNodeBridge = [](Node* const n, const uint32_t byteOffset) -> Node* {
+                                if (!n || !n->m_Parameters)
+                                    return nullptr;
+                                const uint32_t word = n->m_Parameters[byteOffset / sizeof(uint32_t)];
+                                return (word >= 0x1000000 && (word & 3) == 0) ? (Node*)(uintptr_t)word : nullptr;
+                            };
+                            auto sendNegBridge = [](Node* target, const int id, void* args) {
+                                if (Node::IsLiveRegisteredNode(target) && target->m_ScriptEntity && target->m_ScriptEntity->Script)
+                                    target->m_ScriptEntity->Script->_48A7E0(target, id, args);
+                            };
+                            const int blockCountB = (int)missionBridgeStagedEntries.size();
+                            Node* const ctrlNodeB = paramNodeBridge(paramNodeBridge(CacheScriptNode, 0x258), 0x24);
+                            Node* const common84NodeB = paramNodeBridge(CommonScriptNode, 0x84);
+                            {
+                                //  Fade-out completion: the native fade
+                                //  registration (init_cache +
+                                //  object_fade_ctrl ticks driven by the
+                                //  Scene fade bridge) does not progress
+                                //  in the port yet, leaving the opaque
+                                //  black sprite covering the mission
+                                //  frame. Complete the fade-out here:
+                                //  zero opacity (Sprite::Render skips
+                                //  near-transparent sprites) and set the
+                                //  disable flag (processNode skips it).
+                                if (Node* const uberNode = paramNodeBridge(CacheScriptNode, 0x314))
+                                {
+                                    static_cast<Sprite*>(uberNode)->SetOpacity(0.f);
+                                    uberNode->SetFlags(uberNode->m_Flags.m_Flags | 1u);
+                                }
+                            }
+                            for (int i = 0; i < blockCountB; ++i)
+                            {
+                                const uint32_t elemWords[2] = { missionBridgeStagedEntries[i].first, missionBridgeStagedEntries[i].second };
+                                const char* const teleportName = (const char*)(uintptr_t)elemWords[1];
+                                if (!teleportName || !teleportName[0])
+                                    continue;
+                                Node* const foundNodeB = FindNode(teleportName);
+                                if (!foundNodeB)
+                                    continue;
+                                uint32_t foundWord = (uint32_t)(uintptr_t)foundNodeB;
+                                if (ctrlNodeB)
+                                {
+                                    sendNegBridge(paramNodeBridge(ctrlNodeB, 0x48), -43, &foundWord);
+                                    uint32_t zeroArg = 0;
+                                    sendNegBridge(common84NodeB, -9, &zeroArg);
+                                }
+                                else if (common84NodeB)
+                                {
+                                    sendNegBridge(paramNodeBridge(common84NodeB, 0x48), -20, &foundWord);
+                                }
+                            }
+
+                            //  Direct teleport fallback: the staged
+                            //  s_blockload list is never populated in
+                            //  the port (State_746C40 aborts on the
+                            //  Map09 folder), so Loop5 above sees no
+                            //  entries. The mission folder carries
+                            //  its spawn point as a child named
+                            //  "<Folder>_Teleport" (observed:
+                            //  MM092_EscapeJungle_Teleport); place the
+                            //  player character there directly, as the
+                            //  native Loop5 sends would via the player
+                            //  controller. Camera follow scripts then
+                            //  track the player per frame.
+                            if (mmNode7 && common84NodeB)
+                            {
+                                Node* teleportNodeB = nullptr;
+                                for (Node* child = mmNode7->m_FirstChild; child && !teleportNodeB; child = child->m_NextSibling)
+                                {
+                                    const char* nm = child->GetName();
+                                    if (nm && std::strstr(nm, "Teleport") && !std::strstr(nm, "after") && !std::strstr(nm, "Activate"))
+                                        teleportNodeB = child;
+                                }
+                                if (!teleportNodeB)
+                                {
+                                    const std::string wantName = std::string(mmNode7->GetName() ? mmNode7->GetName() : "") + "_Teleport";
+                                    teleportNodeB = FindNode(wantName.c_str());
+                                }
+                                if (teleportNodeB)
+                                {
+                                    Vector4f spawnPos;
+                                    teleportNodeB->GetWorldPos(spawnPos);
+                                    //  Move the Player root by the delta
+                                    //  (direct SetWorldPos on the character
+                                    //  landed at origin: its position is
+                                    //  parent-owned/conversion-dependent).
+                                    Node* const playerRoot = common84NodeB->m_Parent ? common84NodeB->m_Parent : common84NodeB;
+                                    Vector4f charBefore, rootBefore;
+                                    common84NodeB->GetWorldPos(charBefore);
+                                    playerRoot->GetWorldPos(rootBefore);
+                                    Vector4f rootTarget(rootBefore.x + (spawnPos.x - charBefore.x),
+                                                        rootBefore.y + (spawnPos.y - charBefore.y),
+                                                        rootBefore.z + (spawnPos.z - charBefore.z), 0.f);
+                                    //  Direct local SetPos (parent at
+                                    //  origin in this tree; SetWorldPos's
+                                    //  parent conversion landed at zero).
+                                    const bool charOwned = common84NodeB->m_Position && common84NodeB->m_Position->m_Owner == common84NodeB;
+                                    const bool rootOwned = playerRoot->m_Position && playerRoot->m_Position->m_Owner == playerRoot;
+                                    if (charOwned)
+                                        common84NodeB->SetPos(spawnPos);
+                                    else
+                                        playerRoot->SetPos(rootTarget);
+
+                                    //  Camera placement: the native
+                                    //  follow chain (camera_move_ctrl
+                                    //  timed sends to the Cache254
+                                    //  +0x64 holder) does not move the
+                                    //  game camera in the port yet, so
+                                    //  place it behind/above the spawn
+                                    //  point facing -Z (identity
+                                    //  orientation) where the follow
+                                    //  camera would sit at mission start.
+                                    if (m_GameCamera)
+                                    {
+                                        Vector4f camPos(spawnPos.x, spawnPos.y + 25.f, spawnPos.z + 55.f, 0.f);
+                                        m_GameCamera->SetPos(camPos);
+                                        m_GameCamera->SetOrient({ 0.f, 0.f, 0.f, 1.f });
+                                    }
+                                }
+                            }
+
+                            //  Exhausted walk (native Helper_7458C0
+                            //  after Loop5): broadcast 0x1D7 over the
+                            //  scene descendants, then the scene
+                            //  (0x4D,0x52,{0}) trigger (the trailing
+                            //  sends/finish-pass are skipped; see the
+                            //  Proc_74A8F0 census in
+                            //  master_control_load_ctrl.h).
+                            BroadcastInitMethod(m_FirstChild, 0x1D7);
+                            { uint32_t zeroWord = 0; TriggerScript(0x4D, 0x52, (const uint8_t*)&zeroWord); }
+
+                            //  The native exhausted sends (-9/-26)
+                            //  and gate-0x12 Proc_7478E0 finish pass
+                            //  are not fired here: in bridge context
+                            //  the finish pass's trailing global
+                            //  triggers reset the scene (observed:
+                            //  intro splash replay). The fade-out
+                            //  completion is applied directly above
+                            //  instead. See the Proc_74A8F0 census in
+                            //  master_control_load_ctrl.h.
+                        }
                         missionBridgeStage7Done = true;
                     }
                 }
@@ -1113,9 +1297,21 @@ void Scene::Render()
     //  (pure black) while the intro movie -- drawn directly by
     //  MoviePlayer::Render above -- still appeared.
     {
+        //  Native @8964D4: build a shifted temp CameraMatrix for
+        //  the walk -- ActiveCameraPosition -> m_Vec[0], then the
+        //  active camera's planes m_Vec[0..4] -> m_Vec[1..5]
+        //  (the layout _88C310/_8A1310 consume; SetupMatrix stores
+        //  pos in m_Vec[5] with planes in m_Vec[0..4]). MoviePlayer
+        //  and LoadScreenInfo already shift the same way; the
+        //  previous direct copy fed _88C310 a plane as the camera
+        //  position and the position slot as the far plane.
         CameraMatrix cammat = {};
         if (m_ActiveCamera)
-            cammat = m_ActiveCamera->m_CameraMatrix;
+        {
+            cammat.m_Vec[0] = Camera::ActiveCameraPosition;
+            for (int pi = 0; pi < 5; ++pi)
+                cammat.m_Vec[pi + 1] = m_ActiveCamera->m_CameraMatrix.m_Vec[pi];
+        }
         for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
             child->_88C310(&cammat);
     }
@@ -1998,7 +2194,13 @@ void Scene::CreateQuadTrees()
     for (Node* node = m_FirstChild; node; node = node->m_NextSibling)
         RefreshChildrenQuadTrees(node);
 
-    m_QuadTreesAllocated = true;
+    //  NOTE: m_QuadTreesAllocated (+0x68) is written only by
+    //  SyncEditorCamera (@89378D stores its bool arg there) in the
+    //  native binary; quad-tree creation does not set it. The
+    //  previous `= true` here made StoreGameCamera (@893480) pick
+    //  the editor camera during gameplay (native picks it only
+    //  when the flag is set, i.e. editor-synced sessions; the
+    //  shipping game leaves it clear and uses the game camera).
 }
 
 //  Scene-init broadcast walk (native helpers @721DE0/@721E40/
