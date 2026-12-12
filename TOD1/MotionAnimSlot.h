@@ -1,7 +1,17 @@
 #pragma once
 #include "AnimSlot.h"
 
-//  TODO: figure out meanings for each.
+//  NOTE: these four enums are opaque 2-bit selectors (valid values
+//  0..3; -1 = unset, returned by the ActionAnimInfoList getters when
+//  no current entry is selected). The native setters (@917DF0+ store
+//  the integer argument into the 2-bit field at +0xB0 with no
+//  translation, getters @630280+ extract `& 3`, and the values arrive
+//  from character fragment data as plain integers via the
+//  M_/G_/AL_/D_/HG_/SH_/MG_PassiveAnimType:integer (etc.) script
+//  properties -- the binary contains no symbolic names for the four
+//  values, so none are invented here. Each field selects which
+//  ActionAnim entity/dictionary the character script picks for that
+//  weapon class and action (passive/aim/shoot/default-dict).
 enum class ePassiveActionAnimType
 {
     UNKNOWN = -1
