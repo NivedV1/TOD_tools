@@ -146,6 +146,9 @@ Folder_::Folder_() : Node(NODE_MASK_EMPTY)
     MESSAGE_CLASS_CREATED(Folder_);
 
     m_BlockId = 0;
+    _29 = false;
+    m_TaggedForUnload = false;
+    _31 = false;
     m_AssetBlockInfo = nullptr;
 }
 
@@ -216,6 +219,17 @@ const int Folder_::GetBlockId() const
     return m_BlockId;
 }
 
+//  @87E6A0 block_id property setter. Purpose: record the
+//  folder's block type (All=0|Map=1|Submap=2|Mission=3|
+//  Cutscene=4|Playerdata=5) in the +0x50 word, clear
+//  HasFragment for a nonzero id, and maintain m_AssetBlockInfo:
+//  native allocates a zeroed 0x18 AssetInfo when the new id
+//  (bits 0-28 of the word) is nonzero and the allocator is not
+//  Released ([0xA3AFBC]), stores null when Released, and frees
+//  the block when the id becomes 0. (The former port condition
+//  on the _29/_31/tagged bits left m_AssetBlockInfo null for
+//  authored folders, crashing LoadAssetBlock; the ctor also
+//  left those bits uninitialized, hence run-to-run variance.)
 void Folder_::SetBlockId(unsigned int blockid)
 {
     if (m_BlockId == blockid)
@@ -225,10 +239,19 @@ void Folder_::SetBlockId(unsigned int blockid)
     if (blockid)
         m_Flags.HasFragment = false;
 
-    if (_29 || m_TaggedForUnload || _31)
-        m_AssetBlockInfo = new AssetInfo;
-    else
+    if (!blockid)
+    {
         delete m_AssetBlockInfo;
+        m_AssetBlockInfo = nullptr;
+    }
+    else if (MemoryManager::Released)
+    {
+        m_AssetBlockInfo = nullptr;
+    }
+    else
+    {
+        m_AssetBlockInfo = new AssetInfo;
+    }
 }
 
 void Folder_::UnloadAssets()
@@ -260,7 +283,12 @@ void Folder_::LoadAssetBlock()
     g_AssetManager->GetPlatformSpecificPath(fragmentPlatformPath, sceneFragmentName, nullptr, AssetManager::PlatformId::PC);
     strcat(fragmentPlatformPath, "/");
 
-    FileBuffer::ExtractFileName(folderFragmentName, m_Fragment->m_Name);
+    //  Guard: database descriptor folders (e.g. Map09_Jungle, whose
+    //  fragment folders are its MAINMAP/SUBMAP children) carry no
+    //  fragment of their own; natively only fragment folders reach
+    //  here. Port-side null guard (native dereferences unchecked).
+    if (m_Fragment && m_Fragment->m_Name)
+        FileBuffer::ExtractFileName(folderFragmentName, m_Fragment->m_Name);
     strcat(fragmentPlatformPath, folderFragmentName.m_Str);
 
 #ifdef PLATFORM_LINUX
