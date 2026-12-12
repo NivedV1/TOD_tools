@@ -1,5 +1,21 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-13 (textures bind: mission frame textured olive)**:
+> Cherry-picked onto the converged upstream renderer work
+> (`2c17d45`): GetPivotMeshTexture refs fallback (TextureSets
+> parse empty; References carry the indices), empty-name ref
+> direct-index fallback (word0 table indices), applied-twin
+> scan by resource path (duplicate TextureAsset instances per
+> path, only the block-instantiated one applied), plain
+> quaternion pivot rotation (the (I+R^T)/2 form collapses
+> 180-degree pivots to diag(0,0,1)), white diffuse reset for
+> diffuse-less FVF layouts. Texture binds 22k ok vs 3k fail
+> (was 1.7k/19k); hub and MM092 frames render textured olive
+> instead of flat white. Remaining: hard olive fill says
+> camera/fog placement still off (solid fog color vs inside-
+> terrain vs single-texel UVs indistinguishable at this zoom);
+> player movement/camera-follow scripts next.
+>
 > **Update 2026-12-13 (mission geometry reaches the screen: white
 > untextured frame; texture binding is the remaining gap)**:
 > Model pivot submission modelled (native RenderIndexedPivot
