@@ -1,5 +1,41 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-12 (first-mission chain mapped; broadcast bridge + Proc_78D0E0 ported)**:
+> Native mission-entry chain traced end-to-end (dbg_tod7/8/9 captures,
+> 300 s drives): scene-init broadcasts 0x13A/0x13B/0x161 (5,755 0x13B
+> dispatches, args=0, senders inside TriggerGlobalScript; helpers
+> @721DE0/@721E40/@721EA0 in IntroMain, twins @745A30/@745A90 in
+> load_ctrl) -> State_78CDA0 (0x13B) installs Proc_788520 ->
+> Proc_788520 ticks -> Proc_78D0E0 ticks (same thread) ->
+> **0x2ED self-send from inside Proc_78D0E0** (@78D2E2/@78D36F,
+> args=0, exactly 1 dispatch) -> State_790120 installs Proc_78D3F0 ->
+> ticks -> TriggerGlobalScript(0x273) x3 (@78DF54/@78E050/@78E7B0) ->
+> load_ctrl blockload. **0x26A/0x208/0x365/0x366 never dispatch**
+> (0 in ~160k dispatches): the 0x26A install edge is not on the
+> first-mission path at all. Port progress this round: scene-init
+> broadcast bridge in Scene::Start (`a2b00ba`, boot-smoke clean),
+> Proc_78D0E0 fully ported (`038521c`), State_78D010 ported
+> (`23444cc`). Remaining links to MM092, in order: (1) who installs
+> Proc_78D0E0 -- tod10/tod11 @48CDF0-filter captures stalled at intro
+> (focus race; tod8/9 base works), static candidates are the ported
+> installers State_78ED50 (0x363), State_78FE50/State_78FFE0 (0x368)
+> and MissionIndexState_208 (0x208, never dispatched) -- likely a VM
+> push of State_78EBD0 onto the mission thread stack between the two
+> Proc_788520 ticks; (2) Helper_789030 (~0x900B cascade @789038,
+> ported-shape callees @62E110/@869E80/@88E430/@86A340) needed by
+> State_789D10 (0x2ED@788520) and State_78EAB0 (0x285, installs
+> Proc_78B410); (3) Proc_7886A0 (~0x1260B poll cascade, stubbed) and
+> Proc_78B410 (stubbed) if the 0x285 path is the installer;
+> (4) load_ctrl Proc_74A8F0/Proc_74B760 blocked on @406AB0's
+> VM-thunked callees @4063C0/@406A50 (entry itself plaintext,
+> 2,630 capture hits with args (ptr,ptr,6,-1) from load_ctrl
+> Helper_745DA0 @745E1E and AssetManager @8FFC9C). All remaining
+> bodies are plaintext-portable; no new VM-only walls found beyond
+> the already-known @406AB0 callees and Helper_78BC50's ret-trampoline
+> dispatch idiom. Still **cannot reach first mission** until
+> (1)+(2) land; links (broadcast -> 788520 -> 78D0E0 -> 0x2ED ->
+> 78D3F0 -> 0x273) are otherwise in the port.
+>
 > **Update 2026-12-12 (critical-path script ports; 182 TODO lines left)**:
 > Owner chose critical-path-only for the script backlog. Ported (each
 > own commit, WSL-verified, pushed): Character_ctrl (`adf8b0f`, plus
