@@ -74,7 +74,7 @@ public:
 	//  Purpose: intro input poller local @0x723280 (registered
 	//  local; transition target installed by State_7233E0;
 	//  objdump, jump table @0x7233C8 for states 0..5): polls the
-	//  three stored control ids (Cache params +0x10/+0x14/+0x18
+	//  three stored control ids (current-node params +0x10/+0x14/+0x18
 	//  via IsControlPressed_Impl @925370 on the params+0x04 node),
 	//  triggering globals 0x452/0x451/0x453 on the IntroCommon
 	//  params+0x20 node when pressed, with gate pop(1)/(2)/(3)
@@ -229,12 +229,13 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x13A (@0x7233E0,
-	//  objdump): resolves the "TwoStickSetup" node under the Cache
-	//  node's scene (GetScene @88C570 + FindNode_Impl @88EB60),
-	//  stores it at Cache params+0x04, resolves the five menu
+	//  objdump): resolves the "TwoStickSetup" node under the current
+	//  node's scene (GetScene @88C570 + FindNode_Impl @88EB60; the
+	//  node is CurrentScriptNode [0xA3B75C], not the Cache node),
+	//  stores it at current-node params+0x04, resolves the five menu
 	//  control ids by name (@9250E0 GetControlId_Impl on that node:
 	//  menu_up/menu_down/menu_select/cutscene_fast_fwd/
-	//  menu_freeblocks) into params+0x08..+0x18 with Cache journal
+	//  menu_freeblocks) into params+0x08..+0x18 with journal
 	//  markers 0..5 (_86B4B0) interleaved and callstack-ref gates
 	//  between each, then installs Handler_723210 -> Local_723280
 	//  via StoreMethodInformation (@48CE10, dummy
@@ -242,14 +243,14 @@ public:
 	//  DecreaseStateMessageCount tail. Null guards port-side.
 	static void State_7233E0(ScriptThread* thread, void*)
 	{
-		Node* cache = CacheScriptNode;
-		uint32_t* parameters = cache ? cache->m_Parameters : nullptr;
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node ? node->m_Parameters : nullptr;
 
-		Entity* scene = cache ? cache->GetScene() : nullptr;
+		Entity* scene = node ? node->GetScene() : nullptr;
 		Node* twoStick = FindNodeOn((Node*)scene, "TwoStickSetup");
 
-		if (cache)
-			cache->_86B4B0(0);
+		if (node)
+			node->_86B4B0(0);
 		if (parameters)
 			parameters[0x04 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)twoStick;
 		if (thread->HasCallStackRef())
@@ -263,8 +264,8 @@ public:
 			const uint32_t controlId = twoStick
 				? (uint32_t)((IntroInputCtrl*)(void*)twoStick)->GetControlId_Impl_9250E0(name)
 				: 0;
-			if (cache)
-				cache->_86B4B0(marker);
+			if (node)
+				node->_86B4B0(marker);
 			if (parameters)
 				parameters[paramOffset / sizeof(uint32_t)] = controlId;
 			return !thread->HasCallStackRef();
@@ -281,7 +282,7 @@ public:
 		}
 
 		thread->StoreMethodInformation(&Handler_723210, 0, &Local_723280,
-		                               cache,
+		                               node,
 		                               (Scriptbaked*)GlobalScriptsArray[330]);
 		thread->DecreaseStateMessageCount();
 	}
