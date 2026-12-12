@@ -1340,31 +1340,280 @@ public:
 			t->PopFromCallstack();
 	}
 
-	// Proc_78D0E0 (method 0x2EDa -- the -13 thread; AddLocal x1:
-	// tEntity): SKIPPED handler (State_790120 itself is ported
-	// below). Census: 0x78D0E0-0x78D3A2 ret, byte-clamped jump
-	// table (cmp state,0x1B; byte table @0x78D3CC states 0..27 ->
-	// slots [0,9,9,9,1,2,3,9x15,4,5,5,6,7,8]) into dwords
-	// @0x78D3A4 -> 78D118,78D14F,78D1A5,78D1F8,78D2B3,78D31B,
-	// 78D353,78D37B,78D2F0,78D30A(pop). State 0: Adjust(1),
-	// _86B4B0(0x22), params[0x94]=0, params[0xAC]==0 ->
-	// Helper_78C2F0 (large send cascade over Common params[0x84]
-	// node params[0x8C]/[0x1C] and Cache params[0x258]/[0x264]/
-	// [0x268], gates bailing to its ret), gate 4, _86B4B0(0x28),
-	// params[0xAC]=0; then TriggerGlobalScript(0x1EE) on Cache264
-	// params[0x20] and params[0x24] nodes (gates 5/6), local0 =
-	// Cache254 params[0x5C] node params[0x48]; property 4 poll
-	// (0x869E80) on Cache params[0x398] node: ==1 -> property
-	// 0x16 set (0x869EA0, word=2) and send -7 on that node, gate
-	// 0x16, _86B4B0(0x26), params[0xA4]=1, sleep tail (state
-	// 0x17); !=1 -> TriggerGlobalScript(0x2ED) on frame node,
-	// strict gate-0x1B pop. Stub pops its own frame (as the
-	// native pop tail does), so the -13 dispatch unwinds here.
+	// Native 0x78D0E0-0x78D3A2 ret (thread handler for method
+	// 0x2EDa -- the -13 thread; AddLocal x1 tEntity; objdump):
+	// byte-clamped jump table (state cmp 0x1B, byte@0x78D3CC ->
+	// slots [0,9,9,9,1,2,3,9x15,4,5,5,6,7,8] -> dwords @0x78D3A4).
+	// Slot 0 (state 0): AdjustStackSize(1), node journal 0x22,
+	// params[0x94]=0; params[0xAC]==0 -> Helper_78C2F0 (with
+	// CurrentScriptNode=node), gate pop(4); journal 0x28,
+	// params[0xAC]=0. Slot 2: TriggerGlobalScript(0x1EE) on the
+	// Cache params+0x264 node's params+0x20 and +0x24 nodes with
+	// gates pop(5)/(6). Slot 3: local0 = Cache params+0x254 node
+	// params+0x5C node params+0x48 word; property 4 poll
+	// (@869E80) on the Cache params+0x398 node: ==1 with
+	// params+0x5C set -> CallPropertySetter(0x16, 2) (@869EA0) on
+	// the +0x5C node's params+0x48 node and send -7 (@869E60) to
+	// the +0x5C node, gate pop(0x16), journal 0x26,
+	// params[0xA4]=1, sleep tail (state 0x17,
+	// SetSleepTime(-1,false)); ==1 with params+0x5C clear ->
+	// slot 6 gate pop(0x19) then TriggerGlobalScript(0x2ED) on
+	// the frame node into slot 7; !=1 -> TriggerGlobalScript
+	// (0x2ED) on the frame node (slot 8, strict gate pop(0x1B)
+	// then pop). Slot 1 (state 4): gate pop(4) into the journal
+	// 0x28 block. Slot 5 (states 23/24): gate pop(0x18) into the
+	// sleep tail. Slot 7 (state 26): pop unless gate pop(0x1A)
+	// returns 1. Slot 9 (states 1-3,7-21): pop tail
+	// (StackSize -= 1 + PopFromCallstack).
 	static void Proc_78D0E0(ScriptThread* t)
 	{
-		Trace("[master_mission_ctrl] thread 0x78D0E0 stub\n");
-		if (t)
+		Trace("[master_mission_ctrl] thread 0x78D0E0\n");
+		if (!t || !t->GetCurrentStackElement())
+			return;
+		Node* const node = t->CurrentCallStackNode();
+		uint32_t* const parameters = node ? node->m_Parameters : nullptr;
+		const int state = t->CurrentStackState();
+
+		auto gate = [&](const int gateIndex) -> int {
+			if (!t->HasSavedCallStack())
+				return 0;
+			const int result = t->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
+				return -1;
+			if (result == 1)
+				return 1;
+			return 0;
+		};
+		auto popTail = [&]() {
+			t->DecrementStackSize();
 			t->PopFromCallstack();
+		};
+		auto sleepTail = [&]() {
+			t->SetCurrentStackState(0x17);
+			t->SetSleepTime(-1.0f, false);
+		};
+
+		if (state < 0 || state > 0x1B)
+		{
+			popTail();
+			return;
+		}
+
+		//  Byte-table slot for entry states other than 0.
+		int slot = -1;
+		switch (state)
+		{
+		case 4: slot = 1; break;
+		case 5: slot = 2; break;
+		case 6: slot = 3; break;
+		case 22: slot = 4; break;
+		case 23:
+		case 24: slot = 5; break;
+		case 25: slot = 6; break;
+		case 26: slot = 7; break;
+		case 27: slot = 8; break;
+		default: break;
+		}
+		if (slot == 9 || (state != 0 && slot < 0))
+		{
+			popTail();
+			return;
+		}
+
+		if (state == 0)
+		{
+			t->AdjustStackSize(1);
+			if (node)
+				node->_86B4B0(0x22);
+			SetParamWord(node, 0x94, 0);
+			if (ParamWord(node, 0xac) == 0)
+			{
+				ScriptThread::CurrentScriptNode = node;
+				Helper_78C2F0(t, nullptr);
+				if (t->HasSavedCallStack())
+				{
+					const int g = gate(4);
+					if (g < 0)
+					{
+						popTail();
+						return;
+					}
+					if (g > 0)
+						return;
+				}
+				if (node)
+					node->_86B4B0(0x28);
+				SetParamWord(node, 0xac, 0);
+			}
+			slot = 2;
+		}
+		else if (slot == 1)
+		{
+			if (t->HasSavedCallStack())
+			{
+				const int g = gate(4);
+				if (g < 0)
+				{
+					popTail();
+					return;
+				}
+				if (g > 0)
+					return;
+			}
+			if (node)
+				node->_86B4B0(0x28);
+			SetParamWord(node, 0xac, 0);
+			slot = 2;
+		}
+
+		if (slot == 2)
+		{
+			//  Direct state-5 entry lands at the gate-5 check
+			//  (@78D1A5), past the first 0x1EE trigger (@78D184),
+			//  which only the slot-0/1 fallthrough runs.
+			if (state == 0 || state == 4)
+			{
+				if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x20))
+					target->TriggerGlobalScript(0x1EE, nullptr);
+			}
+			if (t->HasSavedCallStack())
+			{
+				const int g = gate(5);
+				if (g < 0)
+				{
+					popTail();
+					return;
+				}
+				if (g > 0)
+					return;
+			}
+			if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x24))
+				target->TriggerGlobalScript(0x1EE, nullptr);
+			slot = 3;
+		}
+
+		if (slot == 3)
+		{
+			if (t->HasSavedCallStack())
+			{
+				const int g = gate(6);
+				if (g < 0)
+				{
+					popTail();
+					return;
+				}
+				if (g > 0)
+					return;
+			}
+
+			t->CurrentLocalSlot(0) = ParamWord(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x5C), 0x48);
+
+			uint32_t prop4 = 0;
+			PollEntityProp_869E80(ParamNode(CacheScriptNode, 0x398), 4, prop4);
+			if (prop4 != 1)
+			{
+				slot = 8;
+			}
+			else if (ParamWord(node, 0x5c) != 0)
+			{
+				Node* const node5c = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x5C);
+				if (Node* const setterNode = ParamNode(node5c, 0x48))
+				{
+					int two = 2;
+					setterNode->CallPropertySetter(0x16, &two);
+				}
+				SendScript(node5c, -7, nullptr);
+				slot = 4;
+			}
+			else
+			{
+				slot = 6;
+			}
+		}
+
+		if (slot == 4)
+		{
+			if (t->HasSavedCallStack())
+			{
+				const int g = gate(0x16);
+				if (g < 0)
+				{
+					popTail();
+					return;
+				}
+				if (g > 0)
+					return;
+			}
+			if (node)
+				node->_86B4B0(0x26);
+			SetParamWord(node, 0xa4, 1);
+			sleepTail();
+			return;
+		}
+
+		if (slot == 5)
+		{
+			if (t->HasSavedCallStack())
+			{
+				const int g = gate(0x18);
+				if (g < 0)
+				{
+					popTail();
+					return;
+				}
+				if (g > 0)
+					return;
+			}
+			sleepTail();
+			return;
+		}
+
+		if (slot == 6)
+		{
+			if (t->HasSavedCallStack())
+			{
+				const int g = gate(0x19);
+				if (g < 0)
+				{
+					popTail();
+					return;
+				}
+				if (g > 0)
+					return;
+			}
+			if (node)
+				node->TriggerGlobalScript(0x2ED, nullptr);
+			slot = 7;
+		}
+
+		if (slot == 7)
+		{
+			if (!t->HasSavedCallStack())
+			{
+				popTail();
+				return;
+			}
+			const int result = t->PopFromStackAndSetCurrent(0x1A);
+			if (result == 1)
+				return;
+			popTail();
+			return;
+		}
+
+		//  Slot 8 (state 27 entry and the prop4 != 1 path).
+		if (node)
+			node->TriggerGlobalScript(0x2ED, nullptr);
+		if (!t->HasSavedCallStack())
+		{
+			popTail();
+			return;
+		}
+		{
+			const int result = t->PopFromStackAndSetCurrent(0x1B);
+			if (result == 1)
+				return;
+			popTail();
+		}
 	}
 
 	// Proc_78A7C0 (method 0x35E; AddLocal x8: tSTRING, tEntity x5,
