@@ -96,7 +96,7 @@ protected:
     bool    m_ShouldStartGame;
     ConfigCallback* m_UninitialiseCallback;
     String    m_SceneName;
-    Vector4f   m_Background; // TODO: better name?
+    Vector4f   m_BackgroundColor; //  NOTE: clear color parsed from the "background" config RGB triple in Init, scaled 0..255 -> 0..1 (a=1) and pushed via SetClearColorForBufferIndex(-1).
 
     int     m_PropertiesBuiltinChecksum;
     int     m_CommandsBuiltinChecksum;
