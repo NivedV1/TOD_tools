@@ -37,13 +37,15 @@ namespace Input
     int Gamepad::DirectInputGamepadsFound = -1;
     Gamepad** Gamepad::GamepadsArray = nullptr;
     LPDIRECTINPUT8 Gamepad::DirectInput8Interface = nullptr;
+    //  Native @A08FD8/@A09018: full 16-entry logical->actual button
+    //  permutations (values read from the reference image .data).
     unsigned int Gamepad::GamepadNormalButtons[] =
     {
-        8, 9, 10, 11
+        8, 9, 10, 11, 12, 13, 14, 15, 4, 5, 6, 7, 0, 1, 2, 3
     };
     unsigned int Gamepad::SmartJoyButtons[] =
     {
-        9, 10, 11, 8
+        9, 10, 11, 8, 12, 13, 14, 15, 4, 5, 6, 7, 0, 1, 2, 3
     };
 
     Gamepad::Gamepad(int controllerIndex, int unk1)
@@ -606,58 +608,135 @@ namespace Input
 
     void Gamepad::ProcessController()
     {
-        if (m_DirectInputDevice)
+        //  Native @439E00: the CreateDevice block is the device==nullptr
+        //  entry path (@43A0EF) and returns without polling that frame;
+        //  the poll path below runs only with a live device. Dead on
+        //  Linux (see file header): input/InputGamepad_Linux.cpp polls
+        //  SDL instead, so this body serves the Windows build only.
+        if (!m_DirectInputDevice)
         {
-            DIJOYSTATE joyState;
-            memset(&joyState, NULL, sizeof(DIJOYSTATE));
-
-            m_DirectInputDevice->Poll();
-            HRESULT devstate = m_DirectInputDevice->GetDeviceState(sizeof(DIJOYSTATE), &joyState);
-
-            if (devstate == DIERR_INPUTLOST || devstate == DIERR_NOTACQUIRED)
+            if (FAILED(DirectInput8Interface->CreateDevice(m_GUID, &m_DirectInputDevice, NULL)))
+            {
+                m_DirectInputDevice = nullptr;
                 return;
-            if (m_DirectInputDevice)
-                m_DirectInputDevice->Acquire();
-            if (FAILED(m_DirectInputDevice->GetDeviceState(sizeof(DIJOYSTATE), &joyState)))
-                return;
+            }
 
-            // TODO (Windows-only): fill m_AxisPosition/m_AxisRotation/
-            // m_ButtonsStates from joyState, per the native @439E00 body:
-            // axes are stored as joyAxis * (1/32768) - 1 (constant @9B4CE8)
-            // into m_AxisPosition (lX,lY,lZ,lRx) and m_AxisRotation.x/.y
-            // (lRy,lRz); for SmartJoy pads (field_B4 == 1) the POV hat
-            // (hundredths of a degree: 0/4500/.../31500) sets D-pad buttons
-            // 4..7 through TranslateToActualGamepadButton; finally
-            // rgdwButtons[32] folds into m_ButtonsStates with bit1 (2) =
-            // currently pressed (0x80) and bit0 (1) = changed this poll.
-            // The CreateDevice block below is NOT part of native
-            // ProcessController's device-present path: it is the
-            // device == nullptr entry path (@439E00+0xEF: CreateDevice,
-            // SetDataFormat(c_dfDIJoystick), SetCooperativeLevel) and must
-            // only run when m_DirectInputDevice is null, not on every poll
-            // as transcribed here. Dead on Linux (see file header): the
-            // Linux ProcessController in
-            // input/InputGameController_Linux.cpp already polls SDL via
-            // InputGamepad_Linux, so this body is left for a Windows build
-            // rather than wiring SDL into the DInput path.
-        }
+            if (FAILED(m_DirectInputDevice->SetDataFormat(&c_dfDIJoystick)))
+            {
+                MessageBox(g_Platform->m_WindowHandle, "Unable to set game controller data format", "Error", MB_OK);
+                RELEASE_SAFE(m_DirectInputDevice);
+            }
 
-        if (FAILED(DirectInput8Interface->CreateDevice(m_GUID, &m_DirectInputDevice, NULL)))
-        {
-            m_DirectInputDevice = nullptr;
+            if (FAILED(m_DirectInputDevice->SetCooperativeLevel(g_Platform->m_WindowHandle, DISCL_NONEXCLUSIVE | DISCL_BACKGROUND)))
+            {
+                MessageBox(g_Platform->m_WindowHandle, "Unable to set game controller cooperative level", "Error", MB_OK);
+                RELEASE_SAFE(m_DirectInputDevice);
+            }
+
             return;
         }
 
-        if (FAILED(m_DirectInputDevice->SetDataFormat(&c_dfDIJoystick)))
+        DIJOYSTATE joyState;
+        memset(&joyState, NULL, sizeof(DIJOYSTATE));
+
+        m_DirectInputDevice->Poll();
+        HRESULT devstate = m_DirectInputDevice->GetDeviceState(sizeof(DIJOYSTATE), &joyState);
+
+        //  Native retries only on DIERR_NOTACQUIRED (0x8007001E) /
+        //  DIERR_INPUTLOST (0x8007000C); any other result (success or
+        //  error) proceeds to the fill below from the zeroed state.
+        if (devstate == DIERR_NOTACQUIRED || devstate == DIERR_INPUTLOST)
         {
-            MessageBox(g_Platform->m_WindowHandle, "Unable to set game controller data format", "Error", MB_OK);
-            RELEASE_SAFE(m_DirectInputDevice);
+            m_DirectInputDevice->Acquire();
+            if (FAILED(m_DirectInputDevice->GetDeviceState(sizeof(DIJOYSTATE), &joyState)))
+                return;
         }
 
-        if (FAILED(m_DirectInputDevice->SetCooperativeLevel(g_Platform->m_WindowHandle, DISCL_NONEXCLUSIVE | DISCL_BACKGROUND)))
+        //  Axes: joy * (1/32768) - 1 (constants @9B4CE8/@9B33EC).
+        const float axisScale = 1.0f / 32768.0f;
+        m_AxisPosition.x = joyState.lX * axisScale - 1.0f;
+        m_AxisPosition.y = joyState.lY * axisScale - 1.0f;
+        m_AxisPosition.z = joyState.lZ * axisScale - 1.0f;
+        m_AxisRotation.x = joyState.lRx * axisScale - 1.0f;
+        m_AxisRotation.y = joyState.lRy * axisScale - 1.0f;
+        m_AxisRotation.z = joyState.lRz * axisScale - 1.0f;
+
+        //  Native reuses the rgbButtons bytes as the pressed-flags
+        //  buffer: the POV/SmartJoy handling below edits it in place,
+        //  then the fold converts it to m_ButtonsStates edge bits.
+        BYTE* const pressed = joyState.rgbButtons;
+
+        if (field_B4 == 1)
         {
-            MessageBox(g_Platform->m_WindowHandle, "Unable to set game controller cooperative level", "Error", MB_OK);
-            RELEASE_SAFE(m_DirectInputDevice);
+            if (m_SmartJoyGamepad == 1)
+            {
+                //  POV hat in hundredths of a degree (@439F18..439FAE):
+                //  sets D-pad logical buttons 4..7 (up/right/down/left)
+                //  through TranslateToActualGamepadButton.
+                switch (joyState.rgdwPOV[0])
+                {
+                case 0:     // up
+                    pressed[TranslateToActualGamepadButton(4)] = 1;
+                    break;
+                case 4500:  // up-right
+                    pressed[TranslateToActualGamepadButton(4)] = 1;
+                    pressed[TranslateToActualGamepadButton(5)] = 1;
+                    break;
+                case 9000:  // right
+                    pressed[TranslateToActualGamepadButton(5)] = 1;
+                    break;
+                case 13500: // down-right
+                    pressed[TranslateToActualGamepadButton(6)] = 1;
+                    pressed[TranslateToActualGamepadButton(5)] = 1;
+                    break;
+                case 18000: // down
+                    pressed[TranslateToActualGamepadButton(6)] = 1;
+                    break;
+                case 22500: // down-left
+                    pressed[TranslateToActualGamepadButton(6)] = 1;
+                    pressed[TranslateToActualGamepadButton(7)] = 1;
+                    break;
+                case 27000: // left
+                    pressed[TranslateToActualGamepadButton(7)] = 1;
+                    break;
+                case 31500: // up-left
+                    pressed[TranslateToActualGamepadButton(4)] = 1;
+                    pressed[TranslateToActualGamepadButton(7)] = 1;
+                    break;
+                default:    // -1 (centered) and any other value: no D-pad
+                    break;
+                }
+            }
+
+            //  SmartJoy remap clears (@439FAE..43A044): when the raw
+            //  button at the mode-selected index is pressed, clear the
+            //  translated 6 (first block) / 5 (second block) flags.
+            const int clearIndex6 = m_SmartJoyGamepad == 0 ? (int)GamepadNormalButtons[4]
+                                : m_SmartJoyGamepad == 1 ? (int)SmartJoyButtons[4] : 4;
+            if (pressed[clearIndex6])
+            {
+                const int actual6 = TranslateToActualGamepadButton(6);
+                if (pressed[actual6])
+                    pressed[TranslateToActualGamepadButton(6)] = 0;
+            }
+
+            const int clearIndex7 = m_SmartJoyGamepad == 0 ? (int)GamepadNormalButtons[7]
+                                : m_SmartJoyGamepad == 1 ? (int)SmartJoyButtons[7] : 7;
+            if (pressed[clearIndex7])
+            {
+                const int actual5 = TranslateToActualGamepadButton(5);
+                if (pressed[actual5])
+                    pressed[TranslateToActualGamepadButton(5)] = 0;
+            }
+        }
+
+        //  Fold (@43A044..43A0E2): bit1 (2) = currently pressed,
+        //  bit0 (1) = changed since the previous poll.
+        for (int i = 0; i < 32; ++i)
+        {
+            const int wasPressed = m_ButtonsStates[i] & 2;
+            const int nowPressed = pressed[i] ? 2 : 0;
+            m_ButtonsStates[i] = nowPressed | (wasPressed != nowPressed ? 1 : 0);
         }
     }
     const int Gamepad::TranslateToActualGamepadButton(const unsigned int buttonIndex) const
