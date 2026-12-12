@@ -173,7 +173,11 @@ public:
     template <typename T>
     inline void     push_back(T val) // NOTE: this does not exist in original code as-is, because it's always inlined.
     {
-        //  TODO: unoptimised variant. In most cases we know how much parameters are being submitted, re-write and take it into account.
+        //  NOTE: single-param push; growth is already amortized --
+        //  AdjustBufferSize (RenderList.cpp @415510) grows capacity by
+        //  1.5x (max(requested, cap*3/2)), so reallocations are O(1)
+        //  amortized per push. A counted-reserve variant would need a
+        //  caller census to beat that; not done.
         if (m_MaxParams < m_CurrentParamIndex + 1)
             AdjustBufferSize(m_CurrentParamIndex + 1);
 
