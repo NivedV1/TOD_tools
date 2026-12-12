@@ -5,6 +5,8 @@
 #include "TextureAsset.h"
 #include <vector>
 
+struct CollBoxList;
+
 class MockupBox : public Node
 {
 private:
@@ -19,7 +21,7 @@ private:
     MeshBuffer         *m_MeshBuffer;
     char                m_MetricTextureMode;
     float               m_MetricTextureMultiplier;
-    int                *field_80;
+    CollBoxList        *field_80;
     union
     {
         struct

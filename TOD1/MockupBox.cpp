@@ -9,6 +9,7 @@
 #include "GfxInternal.h"
 #include "MeshBuffer_Dx9.h"
 #include "CollisionList.h"
+#include "CollisionBox.h"
 
 unsigned int MockupBox::TotalCreated;
 MeshBuffer* MockupBox::MeshBufferPtr;
@@ -108,7 +109,10 @@ MockupBox::MockupBox() : Node(NODE_MASK_POSITION | NODE_MASK_QUADTREE)
     m_Flags.CameraBlock = true;
     m_Flags.Physics = true;
 
-    field_80 = new int[5];  //  TODO: turn into struct constructor call once known.
+    //  Native @8D0327 allocates the same 20-byte contact-list object as
+    //  CollisionBox (@8AEC30): CollBoxList's ctor zeroes the container
+    //  and applies the attributable 0x10 flags half.
+    field_80 = new CollBoxList;
     m_QuadTree->_8A3810(field_80);
 
     m_Flags.DynamicallyLit = true;
@@ -130,7 +134,7 @@ MockupBox::~MockupBox()
         delete MeshBufferPtr;
 
     delete m_MeshBuffer;
-    delete[] field_80;
+    delete field_80;
 }
 
 //  REA: 0x8D0420 (MockupBox::Instantiate). Observed: Node::Instantiate() then a
