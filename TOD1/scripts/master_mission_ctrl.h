@@ -3112,16 +3112,69 @@ public:
 		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x78EAB0 (method id 0x285, thread Proc_7886A0):
-	// SKIPPED. Census: 0x78EAB0-0x78EBC8 (tail jmp), int3 pad to
-	// 0x78EBD0. Callees: GetScene x2, TriggerScript
-	// (0x86A2B0) x2, sends (0x869E60) x2, script-local helper
-	// 0x789030 x1, 0x48CDF0 Store tail. Stub runs the Decrease tail.
+	// Native 0x78EAB0 (method id 0x285, thread Proc_7886A0),
+	// 0x78EAB0-0x78EBC8 (tail jmp), int3 pad to 0x78EBD0
+	// (REA pseudocode + objdump): clear params[0x7C], zero the
+	// Cache+0x274 node's params[0xC] (marker 2 on that node),
+	// TriggerScript(0x47,0x4C) on the scene, send -7 (args &1)
+	// to the Cache+0x264 node, TriggerScript(0x45,0x4A,&0) on
+	// the scene, Helper_789030, send -16 (args &4.0f) to the
+	// Cache+0x254 (MasterControl) node, then
+	// StoreMethodInformation via 0x48CDF0 (Proc_7886A0, -1,
+	// Proc_78B410, CurrentScriptNode, GlobalScriptsArray[194]);
+	// DecreaseStateMessageCount tail. Every send/trigger is
+	// followed by the [thread+0x3C] bail to the tail.
 	static void State_78EAB0(ScriptThread* t, void*)
 	{
-		Trace("[master_mission_ctrl] state 0x78EAB0 stub\n");
-		if (t)
+		Trace("[master_mission_ctrl] state 0x78EAB0\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+			node->_86B4B0(0x1c);
+		SetParamWord(node, 0x7c, 0);
+		Node* const cache274 = ParamNode(CacheScriptNode, 0x274);
+		if (cache274)
+			cache274->_86B4B0(2);
+		SetParamWord(cache274, 0xc, 0);
+		if (Node* const scene = SceneNode(node))
+			scene->TriggerScript(0x47, 0x4c, nullptr);
+		if (t->HasCallStackRef())
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		int one = 1;
+		SendScript(ParamNode(CacheScriptNode, 0x264), -7, &one);
+		if (t->HasCallStackRef())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		int zero = 0;
+		if (Node* const scene = SceneNode(node))
+			scene->TriggerScript(0x45, 0x4a, (const uint8_t*)&zero);
+		if (t->HasCallStackRef())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		ScriptThread::CurrentScriptNode = node;
+		Helper_789030(t);
+		if (t->HasCallStackRef())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		float four = 4.0f; // [0x9B355C]
+		SendScript(ParamNode(CacheScriptNode, 0x254), -16, &four);
+		if (t->HasCallStackRef())
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		t->StoreMethodInformation(&Proc_7886A0, -1, &Proc_78B410,
+		                          node,
+		                          (Scriptbaked*)GlobalScriptsArray[194]);
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x78D010 (method id 0x2BE, thread Proc_789900),
@@ -3209,26 +3262,154 @@ public:
 		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x789D10 (method id 0x2ED, thread Proc_788520):
-	// SKIPPED. Census: 0x789D10-0x789E1E ret, int3 pad to
-	// 0x789E20. Callees: GetScene x2, TriggerScript x2, sends x2,
-	// helper 0x789030 x1, Decrease tail. Stub runs the Decrease tail.
+	// Native 0x789D10 (method id 0x2ED, thread Proc_788520),
+	// 0x789D10-0x789E1E ret, int3 pad to 0x789E20 (REA
+	// pseudocode ev_bd3466cd... + objdump): when params[0xA4]
+	// is 0, send -7 (args &1) to the Cache+0x264 node,
+	// TriggerScript(0x45,0x4A,&0) then (0x46,0x4B,&0) on the
+	// scene, run Helper_789030 under the restored current
+	// node, set params[0x80]=1 (marker 0x1D on this node),
+	// zero MasterControl (Cache+0x254) params[0x110] (marker
+	// 0x3F on the MasterControl node), and send -15 (null
+	// args) to MasterControl; DecreaseStateMessageCount tail.
+	// Every send/trigger/helper site is followed by the
+	// [thread+0x3C] bail to the tail.
 	static void State_789D10(ScriptThread* t, void*)
 	{
-		Trace("[master_mission_ctrl] state 0x789D10 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_mission_ctrl] state 0x789D10\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (ParamWord(node, 0xa4) == 0)
+		{
+			int one = 1;
+			SendScript(ParamNode(CacheScriptNode, 0x264), -7, &one);
+			if (t->HasCallStackRef())
+			{
+				t->DecreaseStateMessageCount();
+				return;
+			}
+			int zero = 0;
+			if (Node* const scene = SceneNode(node))
+				scene->TriggerScript(0x45, 0x4a, (const uint8_t*)&zero);
+			if (t->HasCallStackRef())
+			{
+				t->DecreaseStateMessageCount();
+				return;
+			}
+			if (Node* const scene = SceneNode(node))
+				scene->TriggerScript(0x46, 0x4b, (const uint8_t*)&zero);
+			if (t->HasCallStackRef())
+			{
+				t->DecreaseStateMessageCount();
+				return;
+			}
+			ScriptThread::CurrentScriptNode = node;
+			Helper_789030(t);
+			if (t->HasCallStackRef())
+			{
+				t->DecreaseStateMessageCount();
+				return;
+			}
+			if (node)
+				node->_86B4B0(0x1d);
+			SetParamWord(node, 0x80, 1);
+			Node* const master = ParamNode(CacheScriptNode, 0x254);
+			if (master)
+				master->_86B4B0(0x3f);
+			SetParamWord(master, 0x110, 0);
+			SendScript(master, -15, nullptr);
+		}
+		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x78E930 (method id 0x35E, thread Proc_78A7C0):
-	// SKIPPED. Census: 0x78E930-~0x78EAB0 (48CDF0 Store tail).
-	// Callees: GetScene x3, TriggerScript x3, sends x3, helper
-	// 0x789030 x1, _86B4B0 x2, Store tail. Stub runs Decrease tail.
+	// Native 0x78E930 (method id 0x35E, thread Proc_78A7C0),
+	// 0x78E930-0x78EAA2 (tail jmp), int3 pad to 0x78EAB0
+	// (REA pseudocode + objdump): send -34 (null args) to the
+	// node at MasterControl (Cache+0x254) params[0x3C]; then,
+	// when params[0x7C] != 0, StoreMethodInformation via
+	// 0x48CDF0 (Proc_78A7C0, -1, Proc_7886A0, CurrentScriptNode,
+	// GlobalScriptsArray[194]) and finish. Otherwise set
+	// params[0x80]=1 (marker 0x1D on this node), zero the
+	// Cache+0x274 node's params[0xC] (marker 2 on that node),
+	// TriggerScript(0x47,0x4C) on the scene, send -7 (args &1)
+	// to the Cache+0x264 node, TriggerScript(0x45,0x4A,&0) and
+	// (0x46,0x4B,&0) on the scene, Helper_789030, send -16
+	// (args &4.0f) to MasterControl, then Store (Proc_78A7C0,
+	// -1, Proc_78B410, node, Global[194]); Decrease tail.
+	// Every send/trigger/helper site is followed by the
+	// [thread+0x3C] bail to the tail.
 	static void State_78E930(ScriptThread* t, void*)
 	{
-		Trace("[master_mission_ctrl] state 0x78E930 stub\n");
-		if (t)
+		Trace("[master_mission_ctrl] state 0x78E930\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x3c), -34, nullptr);
+		if (t->HasCallStackRef())
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		if (ParamWord(node, 0x7c) != 0)
+		{
+			t->StoreMethodInformation(&Proc_78A7C0, -1, &Proc_7886A0,
+			                          node,
+			                          (Scriptbaked*)GlobalScriptsArray[194]);
+		}
+		else
+		{
+			if (node)
+				node->_86B4B0(0x1d);
+			SetParamWord(node, 0x80, 1);
+			Node* const cache274 = ParamNode(CacheScriptNode, 0x274);
+			if (cache274)
+				cache274->_86B4B0(2);
+			SetParamWord(cache274, 0xc, 0);
+			if (Node* const scene = SceneNode(node))
+				scene->TriggerScript(0x47, 0x4c, nullptr);
+			if (t->HasCallStackRef())
+			{
+				t->DecreaseStateMessageCount();
+				return;
+			}
+			int one = 1;
+			SendScript(ParamNode(CacheScriptNode, 0x264), -7, &one);
+			if (t->HasCallStackRef())
+			{
+				t->DecreaseStateMessageCount();
+				return;
+			}
+			int zero = 0;
+			if (Node* const scene = SceneNode(node))
+				scene->TriggerScript(0x45, 0x4a, (const uint8_t*)&zero);
+			if (t->HasCallStackRef())
+			{
+				t->DecreaseStateMessageCount();
+				return;
+			}
+			if (Node* const scene = SceneNode(node))
+				scene->TriggerScript(0x46, 0x4b, (const uint8_t*)&zero);
+			if (t->HasCallStackRef())
+			{
+				t->DecreaseStateMessageCount();
+				return;
+			}
+			ScriptThread::CurrentScriptNode = node;
+			Helper_789030(t);
+			if (t->HasCallStackRef())
+			{
+				t->DecreaseStateMessageCount();
+				return;
+			}
+			float four = 4.0f; // [0x9B355C]
+			SendScript(ParamNode(CacheScriptNode, 0x254), -16, &four);
+			if (t->HasCallStackRef())
+			{
+				t->DecreaseStateMessageCount();
+				return;
+			}
+			t->StoreMethodInformation(&Proc_78A7C0, -1, &Proc_78B410,
+			                          node,
+			                          (Scriptbaked*)GlobalScriptsArray[194]);
+		}
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x7899C0 (method id 0x360, thread Proc_789900),
