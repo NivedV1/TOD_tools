@@ -3124,6 +3124,15 @@ void Scriptbaked::AddLocal(void(*procPtr)(ScriptThread*), DataType* localType)
 
 void Scriptbaked::AddProperty(Node* scriptNode, const unsigned int propertyIndex, const int* const propertyValue)
 {
+    //  Port-side bounds guard: native indexes m_PropertiesList
+    //  unchecked; callers such as camera_sound_ctrl State_4BE0A0's
+    //  AddProperty tail (Global[184] AddProperty(Cache, 0x151, ""))
+    //  pass indices past this script's registered members in the
+    //  port (member registration incomplete vs native), which
+    //  aborts on libstdc++ bounds assertions. Skip the store.
+    if (propertyIndex >= m_PropertiesList.size())
+        return;
+
     DataType* propertyType = m_PropertiesList[propertyIndex].m_Info->m_PropertyType;
     uint32_t* nodePropertyPtr = &scriptNode->m_Parameters[m_PropertiesList[propertyIndex].m_Offset];
     const uint32_t slot = scriptNode->m_Parameters[propertyIndex / 16];
