@@ -76,30 +76,32 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x13A (@0x53F750,
-	//  objdump): polls the Cache parent's property 0x13
-	//  (@869E80), journals Cache markers 4/0/1/2/3 (_86B4B0)
+	//  objdump): polls the current node's parent property 0x13
+	//  (@869E80), journals markers 4/0/1/2/3 (_86B4B0)
 	//  interleaved with FindNode_Impl (@88EB60) lookups for
-	//  "EyeR"/"EyeL"/"Eyelid"/"Chin" on the Cache node, and stores
-	//  the polled word into Cache params +0x14/+0x04/+0x08/+0x0C/
-	//  +0x10 (the find results themselves are discarded), bailing
-	//  to the DecreaseStateMessageCount tail whenever the thread
-	//  callstack ref (thread+0x3C) is set. Null guards port-side.
+	//  "EyeR"/"EyeL"/"Eyelid"/"Chin" on the current node, and stores
+	//  the polled word into current-node params +0x14/+0x04/+0x08/
+	//  +0x0C/+0x10 (the find results themselves are discarded),
+	//  bailing to the DecreaseStateMessageCount tail whenever the
+	//  thread callstack ref (thread+0x3C) is set. Null guards
+	//  port-side. (Node here is CurrentScriptNode [0xA3B75C], not
+	//  the Cache node [0xA3B58C].)
 	static void State_53F750(ScriptThread* thread, void*)
 	{
-		Node* cache = CacheScriptNode;
-		uint32_t* parameters = cache ? cache->m_Parameters : nullptr;
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node ? node->m_Parameters : nullptr;
 
 		uint32_t poll13 = 0;
-		PollWord_869E80(cache ? cache->m_Parent : nullptr, 0x13, poll13);
+		PollWord_869E80(node ? node->m_Parent : nullptr, 0x13, poll13);
 
-		if (cache)
-			cache->_86B4B0(4);
+		if (node)
+			node->_86B4B0(4);
 		if (parameters)
 			parameters[0x14 / sizeof(uint32_t)] = poll13;
 
-		FindNodeOn(cache, "EyeR");
-		if (cache)
-			cache->_86B4B0(0);
+		FindNodeOn(node, "EyeR");
+		if (node)
+			node->_86B4B0(0);
 		if (parameters)
 			parameters[0x04 / sizeof(uint32_t)] = poll13;
 		if (thread->HasCallStackRef())
@@ -108,9 +110,9 @@ public:
 			return;
 		}
 
-		FindNodeOn(cache, "EyeL");
-		if (cache)
-			cache->_86B4B0(1);
+		FindNodeOn(node, "EyeL");
+		if (node)
+			node->_86B4B0(1);
 		if (parameters)
 			parameters[0x08 / sizeof(uint32_t)] = poll13;
 		if (thread->HasCallStackRef())
@@ -119,9 +121,9 @@ public:
 			return;
 		}
 
-		FindNodeOn(cache, "Eyelid");
-		if (cache)
-			cache->_86B4B0(2);
+		FindNodeOn(node, "Eyelid");
+		if (node)
+			node->_86B4B0(2);
 		if (parameters)
 			parameters[0x0C / sizeof(uint32_t)] = poll13;
 		if (thread->HasCallStackRef())
@@ -130,9 +132,9 @@ public:
 			return;
 		}
 
-		FindNodeOn(cache, "Chin");
-		if (cache)
-			cache->_86B4B0(3);
+		FindNodeOn(node, "Chin");
+		if (node)
+			node->_86B4B0(3);
 		if (parameters)
 			parameters[0x10 / sizeof(uint32_t)] = poll13;
 
@@ -141,18 +143,18 @@ public:
 
 	//  Purpose: paired state for method 0x5A (@0x53F860,
 	//  objdump): sends global script 0x65E (@86A340) on the node
-	//  stored at Cache params+0x14 when set; always ends with
-	//  DecreaseStateMessageCount.
+	//  stored at current-node ([0xA3B75C]) params+0x14 when set;
+	//  always ends with DecreaseStateMessageCount.
 	static void State_53F860(ScriptThread* thread, void*)
 	{
-		Node* target = ParamNode(CacheScriptNode, 0x14);
+		Node* target = ParamNode(ScriptThread::CurrentScriptNode, 0x14);
 		if (target)
 			target->TriggerGlobalScript(0x65E, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x65F (@0x53F890,
-	//  objdump): polls the Cache parent's property 0x372
+	//  objdump): polls the current node's parent's property 0x372
 	//  (@86A6A0 GetScriptEntityPropertyValue) as a node pointer,
 	//  sends global script 0x63B (@86A340) on it with an argument
 	//  word holding *state (the handler's second argument word),
@@ -160,7 +162,7 @@ public:
 	static void State_53F890(ScriptThread* thread, void* state)
 	{
 		uint32_t value = 0;
-		Node* parent = CacheScriptNode ? CacheScriptNode->m_Parent : nullptr;
+		Node* parent = ScriptThread::CurrentScriptNode ? ScriptThread::CurrentScriptNode->m_Parent : nullptr;
 		if (parent)
 			parent->GetScriptEntityPropertyValue(0x372, (uint8_t*)&value);
 
@@ -172,14 +174,14 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x51C (@0x53F8D0,
-	//  objdump): polls the Cache parent's property 0x372
+	//  objdump): polls the current node's parent's property 0x372
 	//  (@86A6A0) as a node pointer, sends global script 0x51C
 	//  (@86A340) on it, then DecreaseStateMessageCount. Null
 	//  guards port-side.
 	static void State_53F8D0(ScriptThread* thread, void*)
 	{
 		uint32_t value = 0;
-		Node* parent = CacheScriptNode ? CacheScriptNode->m_Parent : nullptr;
+		Node* parent = ScriptThread::CurrentScriptNode ? ScriptThread::CurrentScriptNode->m_Parent : nullptr;
 		if (parent)
 			parent->GetScriptEntityPropertyValue(0x372, (uint8_t*)&value);
 

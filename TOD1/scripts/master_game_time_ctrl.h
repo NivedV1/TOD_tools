@@ -43,16 +43,18 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x356 (@0x788420,
-	//  objdump): journals Cache marker 0 (_86B4B0), stores the
-	//  second-argument word (*state) into Cache params+0x04, then
+	//  objdump): journals marker 0 (_86B4B0) on the current node
+	//  ([0xA3B75C], not the Cache node [0xA3B58C]), stores the
+	//  second-argument word (*state) into its params+0x04, then
 	//  DecreaseStateMessageCount.
 	static void State_788420(ScriptThread* thread, void* state)
 	{
-		if (CacheScriptNode)
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (node)
 		{
-			CacheScriptNode->_86B4B0(0);
-			if (CacheScriptNode->m_Parameters)
-				CacheScriptNode->m_Parameters[0x04 / sizeof(uint32_t)] =
+			node->_86B4B0(0);
+			if (node->m_Parameters)
+				node->m_Parameters[0x04 / sizeof(uint32_t)] =
 					state ? *(uint32_t*)state : 0;
 		}
 		thread->DecreaseStateMessageCount();
