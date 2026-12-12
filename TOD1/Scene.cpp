@@ -299,6 +299,12 @@ void Scene::Update()
         //  needs the CB86D0 VM block decrypted/emulated (or a plaintext
         //  dump) to recover the realtime walk's node order/timing; the
         //  port's per-node Update walk below covers the subtree meanwhile.
+        //  Runtime capture 2026-12-12 (dbg_tod5, 240 s drive): 15,572
+        //  hits; entry->return snapshots of the instance's first 0x400
+        //  bytes show zero changed bytes in sampled pairs, so whatever
+        //  the walk writes goes to child nodes/other objects, not the
+        //  folder object itself -- instance-side observation cannot
+        //  recover its node order/timing.
     }
 
     //  ---- time scaling (@8975E8..@89764A) ----
@@ -375,14 +381,18 @@ void Scene::Update()
     //  in ecx to @884960, all others have bit1 cleared; a scratch block
     //  (align64(4*count+127) via the @A3AFDC vtable+0xC, freed by @477D40)
     //  brackets the loop but its result is never read in the loop body.
+    //  Runtime capture 2026-12-12 (dbg_tod5): the buffer holds 1,838
+    //  tagged Model* pointers (e.g. 0x65EC898, with tag-1 entries like
+    //  0x6613165); @884960 receives the untagged model pointer in ecx
+    //  (432 calls captured; the array itself is unchanged by the call --
+    //  any effect is on the model object).
     //  Two prerequisites are missing, both outside this file: (1) the tags
-    //  are written only by @894850 (`entry |= 3`, called from Model code
-    //  @884F62 with the model's GlobalId index) and read by @894860
-    //  (@884F3A) -- neither is ported, and the port's ModelsList is
-    //  std::vector<Model*> built untagged in InstantiateAssetsToLists
-    //  (the index lives in Model::m_AlphaFlags.GlobalId), so there are no
-    //  tag bits to clear here; (2) the tag-1 action @884960 is itself a
-    //  SecuROM slot thunk (jmp [0x12B0124] = 0x013184A0), body unrecovered.
+    //  are written only by @894850 (`entry |= 3` at a slot index, called
+    //  from Model code @884F62) and read by @894860 (@884F3A) -- neither
+    //  is ported, and the port's ModelsList is std::vector<Model*> built
+    //  untagged in InstantiateAssetsToLists, so there are no tag bits to
+    //  clear here; (2) the tag-1 action @884960 is itself a SecuROM slot
+    //  thunk (jmp [0x12B0124] = 0x013184A0), body unrecovered.
     //  A faithful port needs tagged ModelsList storage (Scene.h/Model
     //  code) plus that body; the rewind transaction-buffer update
     //  (@897B1A..@897E2E) that follows is likewise unported.
