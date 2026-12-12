@@ -2574,8 +2574,11 @@ GlobalCommand::~GlobalCommand()
 {
     MESSAGE_CLASS_DESTROYED(GlobalCommand);
 
-    delete m_ArgumentsString;
-    delete m_CommandName;
+    //  Both strings are _strdup (malloc) allocations in the ctor;
+    //  release with free(), not operator delete (ASan
+    //  alloc-dealloc-mismatch at teardown clear).
+    free(m_ArgumentsString);
+    free(m_CommandName);
 }
 
 Scriptbaked::Scriptbaked(const char* const scriptName, const char* const parentName, bool a3, bool a4)
