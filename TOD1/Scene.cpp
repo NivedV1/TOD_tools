@@ -1622,6 +1622,22 @@ void Scene::CreateQuadTrees()
     m_QuadTreesAllocated = true;
 }
 
+//  Scene-init broadcast walk (native helpers @721DE0/@721E40/
+//  @721EA0 in IntroMain's init, twins @745A30/@745A90 in load_ctrl):
+//  depth-first (node, then children, then siblings) sending one
+//  TriggerGlobalScript method (null args) to every node. The native
+//  callers gate between the three walks on the thread callstack
+//  ref; the bridge has no thread, so the walks run ungated in the
+//  native 0x13A -> 0x13B -> 0x161 order.
+static void BroadcastInitMethod(Node* node, const int scriptId)
+{
+    for (; node; node = node->m_NextSibling)
+    {
+        node->TriggerGlobalScript(scriptId, nullptr);
+        BroadcastInitMethod(node->m_FirstChild, scriptId);
+    }
+}
+
 void Scene::Start()
 {
     if (m_PlayMode != MODE_STOP)
@@ -1661,6 +1677,20 @@ void Scene::Start()
     const int startCommandId = GetCommandByName("start");
     if (startCommandId >= 0)
         TriggerScriptForAllChildren(startCommandId, this, nullptr);
+
+    //  Scene-init broadcast bridge (native IntroMain init @7221F0 /
+    //  load_ctrl Helper_745A30): natively the init walks the whole
+    //  node tree sending TriggerGlobalScript 0x13A, 0x13B and 0x161
+    //  (null args) to every node -- 5,755 0x13B dispatches captured
+    //  2026-12-12 (dbg_tod8). Those calls are the per-node init
+    //  states (e.g. master_mission_ctrl's 0x13B installing its
+    //  thread); the port's IntroMain/load_ctrl broadcast callers are
+    //  not ported, so no node ever received them. Replay the three
+    //  walks here once per scene activation, in native order;
+    //  remove once the native callers are ported.
+    BroadcastInitMethod(m_FirstChild, 0x13A);
+    BroadcastInitMethod(m_FirstChild, 0x13B);
+    BroadcastInitMethod(m_FirstChild, 0x161);
 
     InstantiateAssetsToLists();
     g_SceneSaveLoad->_874940();
