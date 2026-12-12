@@ -80,7 +80,12 @@ public:
 
     //	Compiled assets structs.
     //	NOTE: it's basically same as regular assets structs that are in Kapow, but instead of pointers we have their relative positions.
-    //  TODO: merge derived classes with Kapow's.
+    //  Deliberately NOT merged with Kapow's derived classes: restools is a
+    //  standalone offline extractor whose structs mirror the on-disk
+    //  compiled records (relative offsets, skip/dump traversal), while
+    //  Kapow's are the in-memory instantiated objects (pointers, vtables,
+    //  ApplyAssetData). Sharing them would couple this Windows tool to
+    //  the engine build for no extraction benefit.
     struct CompiledAsset
     {
         tAssetType  AssetType;
