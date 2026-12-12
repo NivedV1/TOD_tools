@@ -2107,7 +2107,14 @@ public:
 			return;
 		}
 
-		int auxBuf[6] = {0,
+		//  QuadTreeQuery_Impl reads a 7-word argument block
+		//  {out, x, y, z, radius, mask, useBounds} (Trigger_
+		//  Activate_Area_Damage precedent). Slots 14/15/16 hold
+		//  vec.x/y/z above, slot13 the 70.0f radius, slot12 the
+		//  0x400000 mask; the x word was previously omitted,
+		//  shifting every field and overrunning the buffer.
+		int auxBuf[7] = {0,
+		                 thread->CurrentLocalSlot(14),
 		                 thread->CurrentLocalSlot(15),
 		                 thread->CurrentLocalSlot(16),
 		                 thread->CurrentLocalSlot(13),
