@@ -1976,14 +1976,36 @@ public:
 			if (r10 == 1) return;
 
 			Node* introTextSlot = (Node*)(uintptr_t)parameters[0x9C / sizeof(uint32_t)];
+			//  Stale-pointer guard: ASan caught SetTextSlotIndex
+			//  writing into a reused AuxQuadTree chunk via this
+			//  stored word (the IntroTextSlot TextBox was freed
+			//  and its params[0x9C] slot not refreshed). Only
+			//  apply the index sets when the word still names a
+			//  live registered TextBox node.
+			{
+				bool registered = false;
+				for (int b = 0; b < 6 && !registered; ++b)
+					for (Entity* e : g_AssetManager->m_NodesList[b])
+						if ((Node*)e == introTextSlot) { registered = true; break; }
+				bool isTextBox = false;
+				if (registered && introTextSlot->m_ScriptEntity)
+					for (EntityType* et = introTextSlot->m_ScriptEntity; et; et = et->Parent)
+						if (et == tTextBox) { isTextBox = true; break; }
+				if (!isTextBox)
+					introTextSlot = nullptr;
+			}
 			node->_86B4B0(0x12);
-			static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[8]);
+			if (introTextSlot)
+				static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[8]);
 			node->_86B4B0(0x12);
-			static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[8]);
+			if (introTextSlot)
+				static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[8]);
 			node->_86B4B0(0x12);
-			static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[0x14]);
+			if (introTextSlot)
+				static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[0x14]);
 			node->_86B4B0(0x12);
-			static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[0x14]);
+			if (introTextSlot)
+				static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[0x14]);
 
 			uint32_t slot2Value = (uint32_t)slotGet(2);
 			{
