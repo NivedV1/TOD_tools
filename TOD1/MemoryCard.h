@@ -16,7 +16,11 @@ enum MemoryCardIndex
     SAVE_SLOT_LAST
 };
 
-// TODO: move this to 'MemoryCards' class.
+// NOTE: intentionally not nested into MemoryCards. MemoryCard is the
+// per-slot file helper (dtor @93F480, instances in MemoryCardInfo[],
+// slots 0/1 PS2 + 8 PC -- see KapowEngineClass.cpp Init), while
+// MemoryCards (MemoryCards.h) is the separate script Node entity that
+// drives savepoint creation/loads (@926540+). Distinct native classes.
 class MemoryCard
 {
 public:
