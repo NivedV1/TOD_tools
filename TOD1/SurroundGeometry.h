@@ -19,7 +19,7 @@ protected:
     int m_Category;
     std::vector<int>    m_List_1;
 
-    int field_64[320];  //  TODO: this is a struct of something, size is 32 bytes.
+    int m_QuadTransforms[320];  //  NOTE: 20 randomly oriented quads, each a column-major 4x4 transform (20*16 ints). Built in Instantiate (@8F94D5..@8F9CA1, see SurroundGeometry.cpp) and copied into the transient render mesh by Render (@8FB9F8).
 
     FrameBuffer* m_FrameBuffers[8];
     MeshLightingInformation    m_LightingInformation;
