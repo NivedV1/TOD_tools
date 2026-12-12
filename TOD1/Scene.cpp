@@ -651,11 +651,12 @@ void Scene::Update()
     //  fills DB_MAP_LIST (+0x460) from the Maps root's MapXX
     //  children and DB_SUBMAP_LIST (+0x464) from their SUBMAPxx
     //  children, indexed by the watches' OptionValueType3/4 polls.
-    //  Emulate (a) here once from the scene's "Mission <n>" Trigger_Root_Menu nodes
-    //  (the mission-trigger population carrying the properties
-    //  Loop-B polls, in depth-first tree order), re-fire (b) on
+    //  Emulate (a) here once from the MainMissions root's mission
+    //  definition children in sibling order, re-fire (b) on
     //  MissionCtrl so the list rebuilds with entities, then
-    //  dispatch (c) with arg0 = params+0x68 from that rebuild
+    //  dispatch (c) with arg0 = the MM092 entry's filled index
+    //  (scanned by name; Loop-C's params+0x68 stays 0 on this
+    //  population, which would select the first entry instead)
     //  (arg1 == 0 keeps the Proc_78D0E0 install over the
     //  Proc_788590 submap branch). _48A7E0 selects each paired
     //  state by matching the frame already on the mission thread.
@@ -663,11 +664,26 @@ void Scene::Update()
         static bool missionBridgeDone = false;
         if (!missionBridgeDone && SceneInstance && CacheScriptNode && CacheScriptNode->m_Parameters)
         {
-            if (Node* const missionNode = SceneInstance->FindNode("MissionCtrl"))
+            //  Locate the mission thread via the registry rather than
+            //  FindNode: duplicate exact-name MissionCtrl nodes exist
+            //  (intro residual vs overdose script node) and FindNode
+            //  returns the first match, which may have no live thread.
+            Node* missionNode = nullptr;
+            ScriptThread* missionThread = nullptr;
+            for (const auto& entry : Node::NodesWithUpdateOrBlockingScripts)
             {
-                ScriptThread* const missionThread =
-                    (missionNode->m_ScriptData && missionNode->m_ScriptData->m_ScriptThread)
-                    ? missionNode->m_ScriptData->m_ScriptThread : nullptr;
+                Node* const candidate = entry.m_Node;
+                if (candidate && candidate->m_ScriptData && candidate->m_ScriptData->m_ScriptThread &&
+                    candidate->GetName() && std::strcmp(candidate->GetName(), "MissionCtrl") == 0)
+                {
+                    missionNode = candidate;
+                    missionThread = candidate->m_ScriptData->m_ScriptThread;
+                    if (missionThread->CallStackDepth() >= 2 && missionThread->CurrentStackState() == 1)
+                        break;
+                }
+            }
+            if (missionNode)
+            {
                 DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
                 const uint32_t list450 = CacheScriptNode->m_Parameters[0x450 / sizeof(uint32_t)];
                 auto entityListCount = [&]() -> int {
@@ -680,28 +696,19 @@ void Scene::Update()
                 };
                 if (missionThread && entityListType && list450 && entityListCount() == 0)
                 {
-                    std::function<void(Node*)> collectMissionNodes = [&](Node* node) {
-                        for (; node; node = node->m_NextSibling)
+                    //  DB_MISSIONDICT_LIST (+0x450) entries are the
+                    //  MainMissions root's mission definition nodes
+                    //  in sibling order (MM120 first, MM010 last in
+                    //  the authored tree).
+                    if (Node* const mainMissions = SceneInstance->FindNode("MainMissions"))
+                    {
+                        for (Node* child = mainMissions->m_FirstChild; child; child = child->m_NextSibling)
                         {
-                            const char* const name = node->GetName();
-                            bool isMissionNode = false;
-                            if (name && name[0] == 'M' && name[1] == 'i' && name[2] == 's' &&
-                                name[3] == 's' && name[4] == 'i' && name[5] == 'o' && name[6] == 'n' && name[7] == ' ')
-                            {
-                                isMissionNode = name[8] != '\0';
-                                for (const char* p = name + 8; isMissionNode && *p; ++p)
-                                    isMissionNode = (*p >= '0' && *p <= '9');
-                            }
-                            if (isMissionNode)
-                            {
-                                uint32_t word = list450;
-                                int* pp[2] = { (int*)(uintptr_t)node, (int*)&word };
-                                entityListType->PerformOperation(9, pp);
-                            }
-                            collectMissionNodes(node->m_FirstChild);
+                            uint32_t word = list450;
+                            int* pp[2] = { (int*)(uintptr_t)child, (int*)&word };
+                            entityListType->PerformOperation(9, pp);
                         }
-                    };
-                    collectMissionNodes(SceneInstance->m_FirstChild);
+                    }
                 }
                 //  DB_MAP_LIST (+0x460) / DB_SUBMAP_LIST (+0x464):
                 //  the same VM walk fills these from the Maps root
@@ -747,13 +754,89 @@ void Scene::Update()
                     missionThread->CallStackDepth() >= 2 && missionThread->CurrentStackState() == 1)
                 {
                     missionNode->TriggerGlobalScript(0x13B, nullptr);
-                    const uint32_t missionIndex = missionNode->m_Parameters[0x68 / sizeof(uint32_t)];
+                    //  Select the MM092 (first-mission) entry explicitly:
+                    //  Loop-C's params+0x68 stays 0 when no filled entry
+                    //  matches its type-2/valid pair on the ported
+                    //  population, which would select the first entry
+                    //  (MM120 in tree order) instead. Scan the filled
+                    //  list by node name (op10 index reads).
+                    uint32_t missionIndex = missionNode->m_Parameters[0x68 / sizeof(uint32_t)];
+                    {
+                        const int filled = entityListCount();
+                        for (int i = 0; i < filled; ++i)
+                        {
+                            uint32_t out = 0;
+                            uint32_t word = list450;
+                            int idx = i;
+                            int* pp[3] = { (int*)&out, &idx, (int*)&word };
+                            entityListType->PerformOperation(10, pp);
+                            const Node* const entryNode = (Node*)(uintptr_t)out;
+                            if (entryNode && entryNode->GetName() &&
+                                std::strcmp(entryNode->GetName(), "MM092_EscapeJungle") == 0)
+                            {
+                                missionIndex = (uint32_t)i;
+                                break;
+                            }
+                        }
+                    }
                     if ((int32_t)missionIndex >= 0)
                     {
                         uint32_t missionArgs[2] = { missionIndex, 0 };
                         missionNode->TriggerGlobalScript(0x208, missionArgs);
                         missionBridgeDone = true;
                     }
+                }
+                //  Stage 2: Proc_78D0E0 parks at its sleep tail
+                //  (state 0x17/23) after its slot-3 send; natively
+                //  master_control's timer expiry sends -13 (method
+                //  0x2ED, State_790120) which installs Proc_78D3F0.
+                //  That timer never expires in the port, so dispatch
+                //  0x2ED once when the park state is observed.
+                //  Stage 3: Proc_78D3F0's watches index the filled
+                //  map lists by polls on the mission entity, but the
+                //  ported MM092 node carries no map-index property
+                //  (index reads 0 -> wrong map), so send the
+                //  triggerElem equivalent directly: 0x273 on the
+                //  receiver254 node (load_ctrl) with the Map09_Jungle
+                //  node from the filled DB_MAP_LIST.
+                static bool missionBridgeStage2Done = false;
+                if (!missionBridgeStage2Done && missionThread &&
+                    missionThread->CallStackDepth() == 2 && missionThread->CurrentStackState() == 23)
+                {
+                    missionNode->TriggerGlobalScript(0x2ED, nullptr);
+                    auto paramNode = [](Node* const node, const uint32_t byteOffset) -> Node* {
+                        if (!node || !node->m_Parameters)
+                            return nullptr;
+                        const uint32_t word = node->m_Parameters[byteOffset / sizeof(uint32_t)];
+                        return (word >= 0x1000000 && (word & 3) == 0) ? (Node*)(uintptr_t)word : nullptr;
+                    };
+                    Node* const receiver = paramNode(paramNode(CacheScriptNode, 0x254), 0x4C);
+                    Node* mapNode = nullptr;
+                    {
+                        const uint32_t list460 = CacheScriptNode->m_Parameters[0x460 / sizeof(uint32_t)];
+                        if (entityListType && list460)
+                        {
+                            int count460 = 0;
+                            { uint32_t word = list460; int* pp[2] = { &count460, (int*)&word }; entityListType->PerformOperation(5, pp); }
+                            for (int i = 0; i < count460 && !mapNode; ++i)
+                            {
+                                uint32_t out = 0;
+                                uint32_t word = list460;
+                                int idx = i;
+                                int* pp[3] = { (int*)&out, &idx, (int*)&word };
+                                entityListType->PerformOperation(10, pp);
+                                Node* const cand = (Node*)(uintptr_t)out;
+                                if (cand && cand->GetName() && std::strcmp(cand->GetName(), "Map09_Jungle") == 0)
+                                    mapNode = cand;
+                            }
+                        }
+                    }
+                    if (receiver && mapNode)
+                    {
+                        uint32_t triggerArgs[1] = { (uint32_t)(uintptr_t)mapNode };
+                        receiver->TriggerGlobalScript(0x273, triggerArgs);
+                    }
+                    missionBridgeStage2Done = true;
                 }
             }
         }
