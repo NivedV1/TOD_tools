@@ -853,6 +853,21 @@ void Scene::Update()
                     missionNode->TriggerGlobalScript(0x369, nullptr);
                     missionBridgeStage4Done = true;
                 }
+                //  Stage 5: Proc_78A540 parks at its sleep tail
+                //  (state 5) above Proc_78D3F0 (installing it popped
+                //  Proc_78D3F0, leaving depth 2); natively the next
+                //  master_control timer expiry dispatches 0x36A
+                //  (State_78E900), which installs Proc_78A7C0 above
+                //  it. That timer never expires in the port, so
+                //  dispatch 0x36A once when that park state (depth 2,
+                //  top state 5) is observed on the mission thread.
+                static bool missionBridgeStage5Done = false;
+                if (!missionBridgeStage5Done && missionThread &&
+                    missionThread->CallStackDepth() == 2 && missionThread->CurrentStackState() == 5)
+                {
+                    missionNode->TriggerGlobalScript(0x36A, nullptr);
+                    missionBridgeStage5Done = true;
+                }
             }
         }
     }
