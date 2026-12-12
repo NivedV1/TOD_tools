@@ -108,8 +108,14 @@ void* ListType::ReturnNew(void* outdataptr) const
 void ListType::Delete(char* data)
 {
     ListStorage* list = *(ListStorage**)data;
-    if (!list)
+    //  Plausibility guard (Clone/op3-clear precedent in this file):
+    //  unfilled script slots can hold small ints or stale words
+    //  that are not ListStorage pointers.
+    if (!list || list < (ListStorage*)0x1000000)
+    {
+        *(ListStorage**)data = nullptr;
         return;
+    }
 
     const unsigned int stride = m_ListElementSize * 4;
     if (stride)
