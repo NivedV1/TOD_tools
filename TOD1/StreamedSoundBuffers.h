@@ -33,7 +33,13 @@ struct SoundBufferStatus
 };
 
 //-------------- Handles streamed game sounds ----------------
-// TODO: redo this class.
+// NOTE: global streamed-sound manager (singleton g_StreamedSoundBuffers
+// @A35EC0, native size 300 asserted below). Owns the DirectSound and
+// DieselPower backends (selected by SoundRendererId/speaker config),
+// the preallocated StreamedSoundBuffer pool (vSoundBuffers @A09314),
+// listener 3D state, and the default volume levels. Layout mirrors the
+// native object field-for-field; a from-scratch redesign would diverge
+// from the .cpp ports that address these fields by native offset.
 class StreamedSoundBuffers
 {
 public:
