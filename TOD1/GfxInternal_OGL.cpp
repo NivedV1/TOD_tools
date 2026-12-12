@@ -1163,7 +1163,20 @@ void GfxInternal_OGL::SetWorldMatrix(const DirectX::XMMATRIX& matrix)
 
 void GfxInternal_OGL::SetViewMatrix(const DirectX::XMMATRIX& matrix)
 {
-    m_ViewMatrix = matrix;
+    //  Layer view matrices arrive as the camera's world matrix
+    //  (Camera::GetMatrix via UpdateCameraMatrix; 3x4 storage has
+    //  a zero w column, making it singular as a 4x4). Restore the
+    //  affine w column, then invert: the GL view transform needs
+    //  the inverse camera matrix. Identity stays identity.
+    DirectX::XMFLOAT4X4 values;
+    DirectX::XMStoreFloat4x4(&values, matrix);
+    values.m[0][3] = 0.f;
+    values.m[1][3] = 0.f;
+    values.m[2][3] = 0.f;
+    values.m[3][3] = 1.f;
+    DirectX::XMMATRIX affine = DirectX::XMLoadFloat4x4(&values);
+    DirectX::XMVECTOR det;
+    m_ViewMatrix = DirectX::XMMatrixInverse(&det, affine);
     ApplyModelView();
 }
 
