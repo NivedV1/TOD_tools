@@ -99,6 +99,7 @@ struct CompiledAssetInfo
 
     void                ParseInfo(const uint8_t** assetPtr, CompiledAssetInfo** assetBufferPtr, const size_t assetClassSize, const int32_t a4, const int32_t a5);    //  @85AE90
     void                ParseAssetData(const uint8_t** assetdataptr, int* dataptr, int flags, int a4); //  @40D0C0
+    void                _406AB0(uint32_t* srcSlot, uint32_t* dstSlot, int flags, int filter); //  @406AB0
     int                 GetAssetSize() const;   //  @40CB00
     void                AlignDataOrSize(unsigned int alignment, unsigned char flags, int a3);  //  @40CC10
     void                RememberBufferPosition(const uint8_t** dataptr, const int32_t flags);  //  @40CDA0
