@@ -27,11 +27,11 @@ struct SaveFile
     unsigned int m_EngineBuildVersion; // NOTE: default is 1925.
     unsigned int m_HeaderCRC;
     unsigned int field_10;
-    unsigned int m_BuffersCount; // TODO: or maybe 'BlocksCount' - how many 'blocks' are there. Default is 6, original code only reads 6 of these.
+    unsigned int m_BuffersCount; // NOTE: number of loaded-folder buffers in the save header; always SAVEPOINT_FILE_BUFFERS (6) -- WriteSavePointFileData writes folderstosave=6 here and LoadSaveSummaryToBuffer rejects any other value.
     unsigned int field_18;
     unsigned int m_SummaryDataSize;
     char*   m_Summary; // NOTE: size is 'SummaryDataSize'.
-    unsigned int m_BuffersOffsets[7]; // TODO: blocks id's or smth, dunno.
+    unsigned int m_BuffersOffsets[7]; // NOTE: despite the name, the file slot holds the loaded-folder entity ids: after the summary script data the writer stores m_LoadedFolders[0..5] ids here (LoadSaveSummaryToBuffer reads them back as folderids); restools' SaveResourceReader reads the same 6 dwords as "buffers offsets". Slot 7 is unused by the writer (count is always 6).
     unsigned int m_SavedGameTimeMs;
     unsigned int m_SavedFrameNumber;
     unsigned int field_44;
