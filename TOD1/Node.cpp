@@ -2316,9 +2316,7 @@ void Node::SetOrient(const Orientation& orient)
     for (Node* sibling = m_FirstChild; sibling; sibling = sibling->m_NextSibling)
     {
         sibling->_484CC0(0);
-
-        for (Node* siblingA = sibling->m_FirstChild; siblingA; siblingA = siblingA->m_NextSibling)
-            siblingA->_484CC0(0);
+        sibling->_88D230(0);
     }
 }
 
@@ -2523,14 +2521,7 @@ void Node::SetPos(const Vector4f& newpos)
                 for (Node* sibling = m_FirstChild; sibling; sibling = sibling->m_NextSibling)
                 {
                     sibling->_484CC0(0);
-                    //if (sibling->m_QuadTree)
-                        //sibling->m_QuadTree->_8A3320();
-
-                    for (Node* siblingA = sibling->m_FirstChild; siblingA; siblingA = siblingA->m_NextSibling)
-                    {
-                        siblingA->_484CC0(0);
-                        //siblingA->_88D230(0);
-                    }
+                    sibling->_88D230(0);
                 }
 
                 if (m_QuadTree ||
@@ -2583,8 +2574,7 @@ void Node::SetPos(const Vector4f& newpos)
                     for (Node* sibling = m_FirstChild; sibling; sibling = sibling->m_NextSibling)
                     {
                         sibling->_484CC0(0);
-                        for (Node* siblingA = sibling->m_FirstChild; siblingA; siblingA = siblingA->m_NextSibling)
-                            siblingA->_484CC0(0);
+                        sibling->_88D230(0);
                     }
 
                     if (m_QuadTree ||
@@ -2606,14 +2596,7 @@ void Node::SetPos(const Vector4f& newpos)
     for (Node* sibling = m_FirstChild; sibling; sibling = sibling->m_NextSibling)
     {
         sibling->_484CC0(0);
-        //if (sibling->m_QuadTree)
-            //sibling->m_QuadTree->_8A3320();
-
-        for (Node* siblingA = sibling->m_FirstChild; siblingA; siblingA = siblingA->m_NextSibling)
-        {
-            siblingA->_484CC0(0);
-            //siblingA->_88D230(0);
-        }
+        sibling->_88D230(0);
     }
 
     if (m_QuadTree ||
