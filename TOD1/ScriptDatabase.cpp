@@ -2851,6 +2851,14 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
         scriptId = i;
     }
 
+    //  Port-side guard: the negative-id path indexes MethodsList
+    //  directly (native targets always have the entry). Cascade
+    //  sends reaching scripts without that index (observed live:
+    //  operator[] assertion abort after the 0x208 select cascade)
+    //  must no-op like a missing method, not read out of bounds.
+    if (scriptId < 0 || scriptId >= (int)m_MethodsList.size())
+        return false;
+
     if (!scriptThread)
         return _48A1B0(node, scriptId, (uint8_t*)args);
 
