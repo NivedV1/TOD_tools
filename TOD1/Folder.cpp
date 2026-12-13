@@ -11,9 +11,17 @@
 EntityType* tFolder;
 
 int Folder_::CurrentBlockId = -1;
+//  Native table @0xA11B84 (TOD-GOG.exe .data): index by block id
+//  gives the sibling block id _87E640 searches for (Submap 2 -> Map 1;
+//  Map 1 -> 0 = none). Index 0 holds the adjacent global's value
+//  (10171222); block-id-0 folders never match it and still resolve
+//  to null. The former port table was shifted by one slot
+//  ({0,1,0,...}), which made _87E640(SUBMAP) return null and
+//  LoadMap's slot-0 recursion clear the submap slot before its
+//  asset block ever loaded (jungle geometry missing).
 int Folder_::_A11B84[9] =
 {
-    0, 1, 0, 0, 0, -1, -1, -1
+    10171222, 0, 1, 0, 0, 0, -1, -1, -1
 };
 
 void Folder_::DestroyAllChildren()

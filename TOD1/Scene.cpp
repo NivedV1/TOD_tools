@@ -1029,13 +1029,18 @@ void Scene::Update()
                         //  SUBMAP01 fragment (MAINMAP carries only
                         //  logic/lighting entities -- verified by
                         //  census: no terrain Models anywhere).
-                        //  Record it in the Submap slot first:
-                        //  LoadMap(1, ...) may reset slot 0 to the
-                        //  parent map folder via _87E640, so the
-                        //  MAINMAP record below must come after.
+                        //  Record MAINMAP before SUBMAP: LoadMap(1, sub)
+                        //  early-returns when slot 0 already holds
+                        //  sub->_87E640() (the MAINMAP folder, native
+                        //  table _A11B84[2]=1), leaving slot 1 intact;
+                        //  recording the submap first instead lets the
+                        //  slot-0 recursion clear slot 1 again
+                        //  (LoadMap(0, x) unloads a submap whose parent
+                        //  folder is not x), so SUBMAP01's asset block
+                        //  never loads and the jungle stays missing.
+                        LoadMap(0, mainMapNode7);
                         if (subMapNode7)
                             LoadMap(1, subMapNode7);
-                        LoadMap(0, mainMapNode7);
                         LoadMap(2, mmNode7);
                         UpdateLoadedBlocks_Impl(1, nullptr);
                         //  Refresh the fast-find vector for the
@@ -1330,11 +1335,18 @@ void Scene::Update()
                                         //  Look toward the spawn point:
                                         //  yaw 180 about Y (identity looks +Z,
                                         //  spawn is at -Z from here).
-                                        //  Orientation is (w,x,y,z).
-                                        const DirectX::XMVECTOR q =
-                                            DirectX::XMQuaternionRotationRollPitchYaw(0.f, 3.14159265f, 0.f);
-                                        m_GameCamera->SetOrient({ DirectX::XMVectorGetW(q), DirectX::XMVectorGetX(q),
-                                                                  DirectX::XMVectorGetY(q), DirectX::XMVectorGetZ(q) });
+                                        //  Scene quaternions store XYZW in
+                                        //  memory despite the Orientation
+                                        //  field names w,x,y,z (see
+                                        //  NodeMatrix::ApplyMatrixFromQuadTree),
+                                        //  so yaw-pi about Y (x,y,z,w =
+                                        //  0,1,0,0) is aggregate {0,1,0,0}.
+                                        //  The former RollPitchYaw mapping
+                                        //  permuted components into a roll
+                                        //  about Z (verified live: fwd +Z,
+                                        //  up -Y), aiming the camera away
+                                        //  from the spawn, upside down.
+                                        m_GameCamera->SetOrient(Orientation{0.f, 1.f, 0.f, 0.f});
                                     }
                                 }
                             }
