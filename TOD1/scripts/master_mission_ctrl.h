@@ -28,6 +28,10 @@
 // per proc (native order below) are preserved exactly.
 //
 // Ported below: Proc_789900 (field_60), Proc_788520, Proc_788590,
+// Proc_789E20 / Proc_78ED80 (the 0x208/0x368 launch resolvers,
+// with Helper_78B770), Proc_78A3C0 (Cache314 fade timer),
+// State_78CE00 (0x206, with Helper_78BC50), State_7899D0 (0x361),
+// State_789C10 (0x362),
 // Proc_790180 with Helper_78C2F0 / Helper_788740 (the 0x501050 VM
 // thunk modelled as the Lever_Root no-op wake; see VmCall_501050),
 // State_78CDA0 (0x13B entry gate) with Helper_78C720,
@@ -49,10 +53,8 @@
 // GlobalScriptsArray[194] ([0xA3BAAC]) as the script argument
 // (GetGlobalScriptById(116), preserved not nulled). Native code
 // dereferences the current node and params unchecked; null
-// guards here are port-side. Every other handler/body is an
-// env-gated (TOD_SCRIPT_TRACE) stub preserving registration
-// order and dispatch shape, with a census of the skipped native
-// body in its comment.
+// guards here are port-side. All registered handlers/bodies
+// in this file are ported; no stubs remain.
 #include <cstddef>
 #include <cstring>
 
@@ -402,6 +404,25 @@ public:
 		listType->PerformOperation(10, pp);
 		return out;
 	}
+	//  list(entity) op7 (index-of), State_7899D0's ObjectiveList
+	//  membership test (native PerformOperation(7) via Global[65]
+	//  vtable+0x44 @0x789AB1), repo pp convention as in
+	//  load_ctrl's BlockListIndexOf. Purpose: first index of the
+	//  value word in the entity list, or -1.
+	static int MissionEntityListIndexOf(const uint32_t listWord, const uint32_t valueWord)
+	{
+		if (!listWord)
+			return -1;
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listType)
+			return -1;
+		uint32_t word = listWord;
+		uint32_t val = valueWord;
+		int idx = -1;
+		int* pp[3] = { &idx, (int*)&val, (int*)&word };
+		listType->PerformOperation(7, pp);
+		return idx;
+	}
 	static void MissionEntityListDeleteWord(uint32_t& word)
 	{
 		DataType* const listType = (DataType*)GlobalScriptsArray[65];
@@ -692,31 +713,1089 @@ public:
 		t->SetSleepTime(-1.0f, false);
 	}
 
-	// Stubbed thread handlers (env-gated pop-frame stubs; see
-	// their census comments). Proc_789E20 (methods 0x208a/0x368a;
-	// AddLocal x2: tEntity, tTRUTH): SKIPPED large dispatcher
-	// (~0x5A0 bytes; census in the next known function span:
-	// _86B4B0 x21, gates x6, TriggerGlobalScript x3, sends x1,
-	// property get/set x4, string ReleaseMemory/strdup
-	// (0x4778D0/0x488290) x2, StoreMethodInformation phase -1 x1).
+	// Native 0x789E20 (thread handler for methods
+	// 0x208a/0x368a; AddLocal x2: tEntity, tTRUTH),
+	// 0x789E20-0x78A397 ret, jump table states 0..7 (states
+	// 6/7 share the sleep-tail gate 7). Purpose: resolve the
+	// mission to launch from params[0x40]/[0x68] and stamp
+	// its name strings into params[0x30]/[0x34]. State 0:
+	// Adjust(2); local0 = Cache254 params[0x2C] node's
+	// params[0x168] word; when nonzero, AddScriptProperty
+	// (0x869EA0, prop 0x20={1}) on it and send -7 (null args)
+	// to the Cache254 node, then gate 1 (TriggerGlobalScript
+	// 0x21D on local0) and gate 2; a zero local0 jumps
+	// straight to the gate-2 tail. Gate-2 tail: when
+	// params[0x38] == 0xC, marker(0x2E) on the Cache258 node
+	// and its params[0xFC] = 0; TriggerGlobalScript(0x345)
+	// on Cache264 params[0x14]. Gate 3: marker(0xC),
+	// params[0x3C] = params[0x38]; marker(3) on Cache258 and
+	// its params[0x20] = 0; poll prop 1 (0x869E80) on
+	// Cache264 params[0x10], TriggerGlobalScript(0x22D) on
+	// the poll result. Gate 4: params[0x40] == -1 walks
+	// params[0x68]: marker(0x14), params[0x5C] = params[0x68],
+	// marker(0x11), params[0x50] = 0, then for i in
+	// 0..params[0x68] stamp elem[i].word5 (Mission_complete)
+	// = 1 (marker(4) before, marker(0x11) after the store).
+	// Otherwise follow FollowUpMission word14 links from
+	// params[0x40]: local1 (truth) tracks validity -- loop
+	// top exits to the name tail when local1 != 0; each step
+	// marker(4), reads word14, marker(4)+marker(0x14),
+	// params[0x5C] = word14, marker(4), and when the new
+	// elem's word0 (Mission_Valid) == 0 stamps its word5 = 1
+	// (marker(4) first) leaving local1 = 0, else local1 = 1.
+	// A -1 word14 breaks to: params[0x88] == 1 ->
+	// marker(0x14), params[0x5C] = 0x50 and loop again; else
+	// StoreMethodInformation via 0x48CDF0 (789E20, 0, node,
+	// 0) -- a null next proc in port terms -- then gate 5
+	// loop-backs to the loop top (state 5 enters at gate 5).
+	// Name tail: params[0x88] == 1 -> marker(0x14),
+	// params[0x5C] = 0x50; marker(4); poll prop 7 on the
+	// current mission's Mission_Entity (word4); marker(7)
+	// on it; owned strdup (0x488290) or 0; marker(9);
+	// ReleaseMemory + params[0x30] = that string; marker(4);
+	// poll prop 9; marker(9) on the entity; strdup-or-0;
+	// marker(10); ReleaseMemory + params[0x34] = string;
+	// sleep tail (state=6, SetSleepTime(-1,false) shape:
+	// flags & 0xFDFFFFFF | 0x1000000, deadline -1). States
+	// 6/7 enter at gate 7 into the sleep tail. Pop tail:
+	// StackSize -= 2, PopFromCallstack. List290 reads/writes
+	// go through MissionListIndexWords/AssignWords (raw
+	// struct-pointer words in native).
 	static void Proc_789E20(ScriptThread* t)
 	{
-		Trace("[master_mission_ctrl] thread 0x789E20 stub\n");
-		if (t)
+		Trace("[master_mission_ctrl] thread 0x789E20\n");
+		if (!t)
+			return;
+		Node* const node = t->CurrentCallStackNode();
+		const int state = t->CurrentStackState();
+		auto popTail = [&]() {
+			t->DecrementStackSize();
+			t->DecrementStackSize();
 			t->PopFromCallstack();
+		};
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!t->HasSavedCallStack())
+				return true;
+			const int result = t->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
+			{
+				popTail();
+				return false;
+			}
+			return result != 1;
+		};
+		auto sleepTail = [&]() {
+			t->SetCurrentStackState(6);
+			t->SetSleepTime(-1.0f, false);
+		};
+		auto elemWord = [&](const uint32_t index, const int wordIndex) -> uint32_t {
+			uint32_t elem[17] = {};
+			MissionListIndexWords(ParamWord(node, 0x1c), (int)index, elem);
+			return elem[wordIndex];
+		};
+		auto assignWord = [&](const uint32_t index, const int wordIndex, const uint32_t value) {
+			uint32_t elem[17] = {};
+			MissionListIndexWords(ParamWord(node, 0x1c), (int)index, elem);
+			elem[wordIndex] = value;
+			MissionListAssignWords(ParamWord(node, 0x1c), (int)index, elem);
+		};
+		if (state < 0 || state > 7)
+		{
+			popTail();
+			return;
+		}
+		if (state == 5)
+			goto Gate5;
+		if (state >= 6)
+			goto Gate7;
+		if (state == 4)
+			goto Gate4;
+		if (state == 3)
+			goto Gate3;
+		if (state == 2)
+			goto Gate2;
+		if (state == 1)
+			goto Gate1;
+		// State 0 body.
+		t->AdjustStackSize(2);
+		t->CurrentLocalSlot(0) = (int)ParamWord(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x2c), 0x168);
+		if (t->CurrentLocalSlot(0) != 0)
+		{
+			uint32_t one = 1;
+			if (Node* const local0Node = ParamNode(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x2c), 0x168))
+				local0Node->AddScriptProperty(0x20, &one);
+			SendScript(ParamNode(CacheScriptNode, 0x254), -7, nullptr);
+		}
+		else
+		{
+			goto Gate2Body;
+		}
+	Gate1:
+		if (!gate(1))
+			return;
+		if (Node* const local0Node = (Node*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(0))
+			if (IsRegisteredNode(local0Node))
+				local0Node->TriggerGlobalScript(0x21d, nullptr);
+	Gate2:
+		if (!gate(2))
+			return;
+	Gate2Body:
+		if (ParamWord(node, 0x38) == 0xc)
+		{
+			Node* const cache258 = ParamNode(CacheScriptNode, 0x258);
+			if (cache258)
+				cache258->_86B4B0(0x2e);
+			SetParamWord(cache258, 0xfc, 0);
+		}
+		if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x14))
+			target->TriggerGlobalScript(0x345, nullptr);
+	Gate3:
+		if (!gate(3))
+			return;
+		if (node)
+			node->_86B4B0(0xc);
+		SetParamWord(node, 0x3c, ParamWord(node, 0x38));
+		if (Node* const cache258 = ParamNode(CacheScriptNode, 0x258))
+		{
+			cache258->_86B4B0(3);
+			SetParamWord(cache258, 0x20, 0);
+		}
+		{
+			uint32_t pollWord = 0;
+			PollEntityProp_869E80(ParamNode(ParamNode(CacheScriptNode, 0x264), 0x10), 1, pollWord);
+			if (Node* const pollNode = (Node*)(uintptr_t)pollWord)
+				if (IsRegisteredNode(pollNode))
+					pollNode->TriggerGlobalScript(0x22d, nullptr);
+		}
+	Gate4:
+		if (!gate(4))
+			return;
+		if ((int32_t)ParamWord(node, 0x40) == -1)
+		{
+			if (node)
+				node->_86B4B0(0x14);
+			SetParamWord(node, 0x5c, ParamWord(node, 0x68));
+			if (node)
+				node->_86B4B0(0x11);
+			SetParamWord(node, 0x50, 0);
+			if ((int32_t)ParamWord(node, 0x68) > -1)
+			{
+				do
+				{
+					if (node)
+						node->_86B4B0(4);
+					assignWord(ParamWord(node, 0x50), 5, 1); //  Mission_complete
+					if (node)
+						node->_86B4B0(0x11);
+					SetParamWord(node, 0x50, ParamWord(node, 0x50) + 1);
+				} while ((int32_t)ParamWord(node, 0x50) <= (int32_t)ParamWord(node, 0x68));
+			}
+			goto NameTail;
+		}
+		t->CurrentLocalSlot(1) = 0;
+		if (node)
+			node->_86B4B0(0x14);
+		SetParamWord(node, 0x5c, ParamWord(node, 0x40));
+	LoopTop:
+		if (t->CurrentLocalSlot(1) != 0)
+			goto NameTail;
+		if (node)
+			node->_86B4B0(4);
+		if ((int32_t)elemWord(ParamWord(node, 0x5c), 14) == -1) //  FollowUpMission
+			goto BreakFollow;
+		if (node)
+			node->_86B4B0(4);
+		if (node)
+			node->_86B4B0(0x14);
+		SetParamWord(node, 0x5c, elemWord(ParamWord(node, 0x5c), 14));
+		if (node)
+			node->_86B4B0(4);
+		if (elemWord(ParamWord(node, 0x5c), 0) == 0) //  Mission_Valid
+		{
+			if (node)
+				node->_86B4B0(4);
+			assignWord(ParamWord(node, 0x5c), 5, 1); //  Mission_complete
+			t->CurrentLocalSlot(1) = 0;
+		}
+		else
+		{
+			t->CurrentLocalSlot(1) = 1;
+		}
+		goto LoopTop;
+	BreakFollow:
+		if (ParamWord(node, 0x88) == 1)
+		{
+			if (node)
+				node->_86B4B0(0x14);
+			SetParamWord(node, 0x5c, 0x50);
+			goto LoopTop;
+		}
+		t->StoreMethodInformation(&Proc_789E20, -1, nullptr, node, nullptr);
+	Gate5:
+		if (!gate(5))
+			return;
+		goto LoopTop;
+	NameTail:
+		if (ParamWord(node, 0x88) == 1)
+		{
+			if (node)
+				node->_86B4B0(0x14);
+			SetParamWord(node, 0x5c, 0x50);
+		}
+		if (node)
+			node->_86B4B0(4);
+		{
+			Node* const entityNode = (Node*)(uintptr_t)elemWord(ParamWord(node, 0x5c), 4);
+			uint32_t slot = 0;
+			PollEntityProp_869E80(entityNode, 7, slot);
+			if (entityNode && IsRegisteredNode(entityNode))
+				entityNode->_86B4B0(7);
+			slot = slot ? PoolStrdup_488290((const char*)(uintptr_t)slot) : 0;
+			if (node)
+				node->_86B4B0(9);
+			{
+				uint32_t oldWord = ParamWord(node, 0x30);
+				ReleaseStringWord_4778D0(oldWord);
+			}
+			SetParamWord(node, 0x30, slot);
+			if (node)
+				node->_86B4B0(4);
+			slot = 0;
+			PollEntityProp_869E80(entityNode, 9, slot);
+			if (entityNode && IsRegisteredNode(entityNode))
+				entityNode->_86B4B0(9);
+			slot = slot ? PoolStrdup_488290((const char*)(uintptr_t)slot) : 0;
+			if (node)
+				node->_86B4B0(10);
+			{
+				uint32_t oldWord = ParamWord(node, 0x34);
+				ReleaseStringWord_4778D0(oldWord);
+			}
+			SetParamWord(node, 0x34, slot);
+		}
+		sleepTail();
+		return;
+	Gate7:
+		if (!gate(7))
+			return;
+		sleepTail();
 	}
 
-	// Proc_78ED80 (methods 0x208b/0x368b; AddLocal x5: tEntity,
-	// tSTRING, tINTEGER, tTRUTH, tEntity): SKIPPED large
-	// dispatcher (~0x10D0 bytes; _86B4B0 x81, gates x13,
-	// TriggerGlobalScript x3, sends x2, property polls x8,
-	// StoreMethodInformation phase -1 x5, helpers 0x78B770 /
-	// 0x78BF60, string ops x5).
+
+	//  Native 0x78BF60-0x78C2EC (helper called from Proc_78D3F0
+	//  state 1 @0x78D4AD with (thread, &index), also used by
+	//  Proc_78ED80). Purpose: refresh one s_mission_data entry of
+	//  CurrentScriptNode params+0x1C list290 at the given index.
+	//  Sequence (objdump): Current_Score (word 10) = params+0x4C;
+	//  if not (Highest_Score (word 9) > params+0x4C): Highest_Score
+	//  = params+0x4C, marker(4), Award_achived (word 3) = 2, then
+	//  marker(0xF4)+poll 0xF on the index's Cache params+0x450
+	//  entity: if Highest_Score < poll marker(4)+award=5 else
+	//  marker(0xF4)+poll 0x13: < poll -> marker(0xF4)+poll 0x16
+	//  (< poll -> continue, else marker(4)+award=3) else
+	//  marker(4)+award=4. Then marker(4); if not (params+0x20
+	//  float < L_Combo (word 11)): marker(4), L_Combo =
+	//  params+0x20, marker(4), release Best_Move_string (word 12),
+	//  = "", marker(4), Best_Move (word 13) = params+0x24.
+	//  Tail: marker(7), params+0x28 = 0, marker(8), params+0x2C = 0.
+	//  The params+0x48 <= 0 early path goes straight to the tail.
+	//  Reads/writes use the MissionList* op10/op11 helpers so the
+	//  element is updated in place, as native's raw pointer writes.
+	static void Helper_78BF60(ScriptThread*, uint32_t* indexWord)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !indexWord)
+			return;
+		const int index = (int)*indexWord;
+		const uint32_t listWord = ParamWord(node, 0x1c);
+		auto marker = [&](const uint32_t mark) { node->_86B4B0(mark); };
+		auto tail = [&]() {
+			marker(7);
+			SetParamWord(node, 0x28, 0);
+			marker(8);
+			SetParamWord(node, 0x2c, 0);
+		};
+		if ((int32_t)ParamWord(node, 0x48) <= 0 ||
+		    !listWord || index < 0 || index >= MissionListCount(listWord))
+		{
+			tail();
+			return;
+		}
+		uint32_t elem[17] = {};
+		MissionListIndexWords(listWord, index, elem);
+		const uint32_t score = ParamWord(node, 0x4c);
+		elem[10] = score; //  Current_Score
+		if ((int32_t)elem[9] <= (int32_t)score)
+		{
+			elem[9] = score; //  Highest_Score
+			elem[3] = 2;     //  Award_achived
+			marker(4);
+			const uint32_t entity =
+			    MissionEntityListIndexWord(ParamWord(CacheScriptNode, 0x450), index);
+			uint32_t poll = 0;
+			marker(0xf4);
+			PollEntityProp_869E80((Node*)(uintptr_t)entity, 0xf, poll);
+			if ((int32_t)score < (int32_t)poll)
+			{
+				marker(0xf4);
+				PollEntityProp_869E80((Node*)(uintptr_t)entity, 0x13, poll);
+				if ((int32_t)score < (int32_t)poll)
+				{
+					marker(0xf4);
+					PollEntityProp_869E80((Node*)(uintptr_t)entity, 0x16, poll);
+					if ((int32_t)score < (int32_t)poll)
+						goto comboSection;
+					marker(4);
+					elem[3] = 3;
+				}
+				else
+				{
+					marker(4);
+					elem[3] = 4;
+				}
+			}
+			else
+			{
+				marker(4);
+				elem[3] = 5;
+			}
+		}
+	comboSection:
+		{
+			marker(4);
+			const float combo = *reinterpret_cast<const float*>(&node->m_Parameters[0x20 / 4]);
+			const float listed = *reinterpret_cast<const float*>(&elem[11]);
+			if (!(combo < listed))
+			{
+				marker(4);
+				elem[11] = node->m_Parameters[0x20 / 4];
+				marker(4);
+				ReleaseStringWord_4778D0(elem[12]);
+				elem[12] = PoolStrdup_488290("");
+				marker(4);
+				elem[13] = ParamWord(node, 0x24);
+			}
+			MissionListAssignWords(listWord, index, elem);
+		}
+		tail();
+	}
+
+	// Native 0x78B770-0x78BC41 ret, int3 pad to 0x78BC50
+	// (helper called only from Proc_78ED80 after its word2==2
+	// block, with CurrentScriptNode = the mission node;
+	// REA/Ghidra pseudocode + objdump). Purpose: recompute
+	// Mission_open (word6) for every entry of the params[0x1C]
+	// list290: marker(0x11), params[0x50]=0, marker(4); for
+	// i in 0..count-1 (count re-read per iteration): marker(4);
+	// when elem[i].word4 (Mission_Entity) != 0: marker(4);
+	// ok = (elem[i].word5 == 0) -- a complete mission is not
+	// re-opened; when ok, marker(4) and: word2==0 missions
+	// either scan their MissionConditions (word15 list) when
+	// params[0x58]==1, or (otherwise) poll prop 0x1D on the
+	// entity -- poll==0 with i!=0 walks back to the previous
+	// word2==0 entry j and ok requires elem[j].word5==1;
+	// word2!=0 missions scan conditions directly. The scan
+	// (shared body, counters local8/local_c in native): entry
+	// counter=-1, marker(4), counter++ (=0); while counter <
+	// conditions count: element = conditions[counter];
+	// marker(4); poll prop 0xB43 on the element (mission
+	// index), poll prop 1 on it; when
+	// elem[poll].word3 (Award_achived) < poll1 the scan fails
+	// (ok=0); else marker(4), counter++. Open test: ok ->
+	// marker(4); elem[i].word0 (Mission_Valid)==1 ->
+	// marker(4), elem[i].word6 = 1; otherwise marker(4),
+	// elem[i].word6 = 0. Loop tail: marker(0x11), i++,
+	// marker(4). The native s_mission_data ReturnNew/Delete
+	// temp (0x87AE70/0x87AE10 on &buf) holds only scratch
+	// words here and is modelled with plain locals. List290
+	// reads/writes go through MissionListIndexWords/
+	// AssignWords; conditions through MissionEntityList*.
+	static void Helper_78B770(ScriptThread* t)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!t || !node || !node->m_Parameters)
+			return;
+		auto marker = [&](const uint32_t mark) { node->_86B4B0(mark); };
+		auto elemWord = [&](const uint32_t index, const int wordIndex) -> uint32_t {
+			uint32_t elem[17] = {};
+			MissionListIndexWords(ParamWord(node, 0x1c), (int)index, elem);
+			return elem[wordIndex];
+		};
+		auto assignWord = [&](const uint32_t index, const int wordIndex, const uint32_t value) {
+			uint32_t elem[17] = {};
+			MissionListIndexWords(ParamWord(node, 0x1c), (int)index, elem);
+			elem[wordIndex] = value;
+			MissionListAssignWords(ParamWord(node, 0x1c), (int)index, elem);
+		};
+		auto scanConditions = [&]() -> bool {
+			int counter = -1;
+			marker(4);
+			++counter;
+			while (counter < (int)MissionEntityListCount(elemWord(ParamWord(node, 0x50), 15)))
+			{
+				Node* const elemNode = (Node*)(uintptr_t)MissionEntityListIndexWord(elemWord(ParamWord(node, 0x50), 15), counter);
+				marker(4);
+				uint32_t pollB43 = 0;
+				if (elemNode && IsRegisteredNode(elemNode) && elemNode->m_ScriptEntity)
+					elemNode->GetScriptEntityPropertyValue(0xb43, (uint8_t*)&pollB43);
+				uint32_t poll1 = 0;
+				PollEntityProp_869E80(elemNode, 1, poll1);
+				if ((int32_t)elemWord(pollB43, 3) < (int32_t)poll1)
+					return false;
+				marker(4);
+				++counter;
+			}
+			return true;
+		};
+		marker(0x11);
+		SetParamWord(node, 0x50, 0);
+		marker(4);
+		if ((int32_t)ParamWord(node, 0x50) <= MissionListCount(ParamWord(node, 0x1c)) - 1)
+		{
+			do
+			{
+				marker(4);
+				if (elemWord(ParamWord(node, 0x50), 4) != 0)
+				{
+					marker(4);
+					bool ok = elemWord(ParamWord(node, 0x50), 5) == 0; //  Mission_complete
+					bool opened = false;
+					if (ok)
+					{
+						marker(4);
+						if (elemWord(ParamWord(node, 0x50), 2) == 0) //  Mission_type
+						{
+							if (ParamWord(node, 0x58) == 1)
+							{
+								ok = scanConditions();
+							}
+							else
+							{
+								marker(4);
+								uint32_t poll1D = 0;
+								PollEntityProp_869E80((Node*)(uintptr_t)elemWord(ParamWord(node, 0x50), 4), 0x1d, poll1D);
+								if (poll1D == 0 && ParamWord(node, 0x50) != 0)
+								{
+									int j = (int)ParamWord(node, 0x50) - 1;
+									marker(4);
+									uint32_t typeWord = elemWord((uint32_t)j, 2);
+									while (typeWord != 0)
+									{
+										--j;
+										marker(4);
+										if (j < 0)
+											break;
+										typeWord = elemWord((uint32_t)j, 2);
+									}
+									marker(4);
+									ok = elemWord((uint32_t)j, 5) == 1;
+								}
+								else
+								{
+									ok = false;
+								}
+							}
+						}
+						else
+						{
+							ok = scanConditions();
+						}
+					}
+					if (ok)
+					{
+						marker(4);
+						if (elemWord(ParamWord(node, 0x50), 0) == 1) //  Mission_Valid
+						{
+							marker(4);
+							assignWord(ParamWord(node, 0x50), 6, 1); //  Mission_open
+							opened = true;
+						}
+					}
+					if (!opened)
+					{
+						marker(4);
+						assignWord(ParamWord(node, 0x50), 6, 0); //  Mission_open
+					}
+				}
+				marker(0x11);
+				SetParamWord(node, 0x50, ParamWord(node, 0x50) + 1);
+				marker(4);
+			} while ((int32_t)ParamWord(node, 0x50) <= MissionListCount(ParamWord(node, 0x1c)) - 1);
+		}
+	}
+
+	// Native 0x78ED80 (thread handler for methods
+	// 0x208b/0x368b; AddLocal x5: tEntity, tSTRING, tINTEGER,
+	// tTRUTH, tEntity), 0x78ED80-0x78F02C + 0x78F030-0x78FDFC,
+	// jump table @0x78FE00 states 0..16 -> 78EDB3, 78EE45,
+	// 78EE85, 78EF14, 78F21B, pop, pop, 78F2A6, 78F5CA,
+	// 78F7AD, 78F8B5, 78F690, 78FC63, 78FCC6, 78FD72,
+	// 78FD9E, 78FD9E. Purpose: the type-aware mission launch
+	// resolver. State 0: Adjust(5); local1 (string) = 0;
+	// local0 = Cache254 params[0x2C] node's params[0x168]
+	// word; when nonzero AddScriptProperty(0x20,{1}) on it
+	// and send -7 to Cache254, gate 1 triggers 0x21D on
+	// local0; zero local0 jumps to the gate-2 body. Gates
+	// 2/3/4 mirror Proc_789E20 (0x2E/0xFC stamp on Cache258
+	// for params[0x38]==0xC, Trigger 0x345 on Cache264
+	// params[0x14]; params[0x3C]=params[0x38] stamping prior
+	// word2==0 missions complete, then the FollowUp walk
+	// stamping word5 on invalid successors, Helper_78BF60
+	// on params[0x3C]; Cache258 marker(3)+params[0x20]=0,
+	// poll 1 on Cache264 params[0x10], Trigger 0x22D).
+	// Gate 7 branches on elem[params[0x3C]].word2
+	// (Mission_type): ==1 polls prop 0x1B on its entity --
+	// when 0 and params[0x88]==0, marker(0x15), params[0x60]
+	// ++, local2 (int) = FollowUp of params[0x40] (or of
+	// elem[0] when params[0x40]==-1), clamped >= 0, then
+	// follows word14 while word2 != 0 (word14==-1 peeks
+	// elem[word14].word2, modelled invalid-index -> break);
+	// word14==-1 at the end stamps params[0x58]=1
+	// (marker(0x13)), else poll 0x1D on elem[local2] entity:
+	// params[0x60] < poll -> marker(0x13), params[0x58]=0;
+	// otherwise marker(0x13), params[0x58]=1 and when the
+	// Cache2B0 node's params[0x1F8] != 0: marker(0x76) on
+	// it, clear it, send -4 {node,0x17,3.0f} to Cache254
+	// params[0x50], gate 8. Then (params[0x88]==0) the
+	// Proc_789E20-style resolution: params[0x40]==-1 stamps
+	// 0..params[0x68] complete; else follow word14 from
+	// params[0x40] with local3 (truth) validity (Store
+	// null-next + gate 9 loop-back on -1). word2==0 missions
+	// follow word14 from params[0x3C] (params[0x3C]==0x1C
+	// sets params[0x88]=1 via marker(0x1F) and params[0x5C]
+	// =0x50 with local3=1; Store + gate 10 otherwise);
+	// other types Store null-next + gate 11. Tail:
+	// params[0x88]==1 -> marker(0x14), params[0x5C]=0x50;
+	// marker(4), poll 7 / marker(7) on the entity,
+	// strdup-or-0 into params[0x30] (marker(9)); params[0x3C]
+	// ==0x46 uses the "Teleport_After_Tutorial" literal
+	// (StringCloneSelf), else poll 9 / marker(9) on the
+	// entity (marker(4) first) with StringCloneSelf; both
+	// marker(10) + Release + params[0x34]. marker(4): when
+	// elem[params[0x5C]].word2==2, poll 0x2D on Cache264
+	// params[0x30]; poll==1 && params[0x8C]==0 stamps
+	// word5=1/word3=5 on valid missions before
+	// params[0x3C]; Helper_78B770; gate 12. elem word2==0 ->
+	// Store(78ED80,-1,78D0E0,node,Global[194]) + gate 13.
+	// elem word2==2: marker(4), poll 0x17; poll==1 or
+	// params[0x5C]==0x50 -> same Store + gate 14. Sleep tail
+	// (state=0xF, SetSleepTime(-1,false)); states 15/16 gate
+	// 16 into it. Pop tail: ReleaseMemory(local1),
+	// StackSize -= 5, PopFromCallstack. Mid-loop gate entries
+	// (8/9/10/12/13/14) are bottom labels jumping back to
+	// their continuation points, as in Proc_747090.
 	static void Proc_78ED80(ScriptThread* t)
 	{
-		Trace("[master_mission_ctrl] thread 0x78ED80 stub\n");
-		if (t)
+		Trace("[master_mission_ctrl] thread 0x78ED80\n");
+		if (!t)
+			return;
+		Node* const node = t->CurrentCallStackNode();
+		const int state = t->CurrentStackState();
+		uint32_t slotWord = 0;
+		uint32_t pollWord = 0;
+		uint32_t typeVar = 0;
+		auto popTail = [&]() {
+			uint32_t stringWord = (uint32_t)t->CurrentLocalSlot(1);
+			ReleaseStringWord_4778D0(stringWord);
+			for (int i = 0; i < 5; ++i)
+				t->DecrementStackSize();
 			t->PopFromCallstack();
+		};
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!t->HasSavedCallStack())
+				return true;
+			const int result = t->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
+			{
+				popTail();
+				return false;
+			}
+			return result != 1;
+		};
+		auto sleepTail = [&]() {
+			t->SetCurrentStackState(0xf);
+			t->SetSleepTime(-1.0f, false);
+		};
+		auto elemWord = [&](const uint32_t index, const int wordIndex) -> uint32_t {
+			uint32_t elem[17] = {};
+			MissionListIndexWords(ParamWord(node, 0x1c), (int)index, elem);
+			return elem[wordIndex];
+		};
+		auto assignWord = [&](const uint32_t index, const int wordIndex, const uint32_t value) {
+			uint32_t elem[17] = {};
+			MissionListIndexWords(ParamWord(node, 0x1c), (int)index, elem);
+			elem[wordIndex] = value;
+			MissionListAssignWords(ParamWord(node, 0x1c), (int)index, elem);
+		};
+		auto marker = [&](const uint32_t mark) {
+			if (node)
+				node->_86B4B0(mark);
+		};
+		if (state < 0 || state > 16)
+		{
+			popTail();
+			return;
+		}
+		switch (state)
+		{
+		case 1: goto Gate1;
+		case 2: goto Gate2;
+		case 3: goto Gate3;
+		case 4: goto Gate4;
+		case 5:
+		case 6:
+			popTail();
+			return;
+		case 7: goto Gate7;
+		case 8: goto Gate8Entry;
+		case 9: goto Gate9Entry;
+		case 10: goto Gate10Entry;
+		case 11: goto Gate11;
+		case 12: goto Gate12Entry;
+		case 13: goto Gate13Entry;
+		case 14: goto Gate14Entry;
+		case 15:
+		case 16: goto Gate16;
+		case 0: break;
+		}
+		// State 0 body.
+		t->AdjustStackSize(5);
+		t->CurrentLocalSlot(1) = 0;
+		t->CurrentLocalSlot(0) = (int)ParamWord(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x2c), 0x168);
+		if (t->CurrentLocalSlot(0) != 0)
+		{
+			uint32_t one = 1;
+			if (Node* const local0Node = ParamNode(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x2c), 0x168))
+				local0Node->AddScriptProperty(0x20, &one);
+			SendScript(ParamNode(CacheScriptNode, 0x254), -7, nullptr);
+		}
+		else
+		{
+			goto Gate2Body;
+		}
+	Gate1:
+		if (!gate(1))
+			return;
+		if (Node* const local0Node = (Node*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(0))
+			if (IsRegisteredNode(local0Node))
+				local0Node->TriggerGlobalScript(0x21d, nullptr);
+	Gate2:
+		if (!gate(2))
+			return;
+	Gate2Body:
+		if (ParamWord(node, 0x38) == 0xc)
+		{
+			Node* const cache258 = ParamNode(CacheScriptNode, 0x258);
+			if (cache258)
+				cache258->_86B4B0(0x2e);
+			SetParamWord(cache258, 0xfc, 0);
+		}
+		if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x14))
+			target->TriggerGlobalScript(0x345, nullptr);
+	Gate3:
+		if (!gate(3))
+			return;
+		marker(0xc);
+		SetParamWord(node, 0x3c, ParamWord(node, 0x38));
+		marker(4);
+		if (elemWord(ParamWord(node, 0x3c), 2) == 0)
+		{
+			marker(0x11);
+			SetParamWord(node, 0x50, 0);
+			if ((int32_t)ParamWord(node, 0x3c) > -1)
+			{
+				do
+				{
+					marker(4);
+					if (elemWord(ParamWord(node, 0x50), 2) == 0)
+					{
+						marker(4);
+						assignWord(ParamWord(node, 0x50), 5, 1); //  Mission_complete
+					}
+					marker(0x11);
+					SetParamWord(node, 0x50, ParamWord(node, 0x50) + 1);
+				} while ((int32_t)ParamWord(node, 0x50) <= (int32_t)ParamWord(node, 0x3c));
+			}
+		}
+		marker(0x11);
+		SetParamWord(node, 0x50, ParamWord(node, 0x3c));
+		marker(4);
+		if ((int32_t)ParamWord(node, 0x50) < MissionListCount(ParamWord(node, 0x1c)))
+		{
+			do
+			{
+				marker(4);
+				bool badType = false;
+				if (elemWord(ParamWord(node, 0x50), 2) != 0)
+				{
+					marker(4);
+					badType = elemWord(ParamWord(node, 0x50), 2) != 2;
+				}
+				if (badType)
+					break;
+				marker(4);
+				if ((int32_t)elemWord(ParamWord(node, 0x50), 14) == -1)
+					break;
+				marker(4);
+				marker(4);
+				if (elemWord(elemWord(ParamWord(node, 0x50), 14), 2) == 0)
+				{
+					marker(4);
+					marker(4);
+					if (elemWord(elemWord(ParamWord(node, 0x50), 14), 0) != 0)
+						break;
+					marker(4);
+					marker(4);
+					assignWord(elemWord(ParamWord(node, 0x50), 14), 5, 1); //  Mission_complete
+					marker(4);
+					marker(0x11);
+					SetParamWord(node, 0x50, elemWord(ParamWord(node, 0x50), 14));
+				}
+				else
+				{
+					marker(4);
+					marker(0x11);
+					SetParamWord(node, 0x50, elemWord(ParamWord(node, 0x50), 14));
+				}
+				marker(4);
+			} while ((int32_t)ParamWord(node, 0x50) < MissionListCount(ParamWord(node, 0x1c)));
+		}
+		{
+			uint32_t indexWord = ParamWord(node, 0x3c);
+			ScriptThread::CurrentScriptNode = node;
+			Helper_78BF60(t, &indexWord);
+		}
+	Gate4:
+		if (!gate(4))
+			return;
+		if (Node* const cache258 = ParamNode(CacheScriptNode, 0x258))
+		{
+			cache258->_86B4B0(3);
+			SetParamWord(cache258, 0x20, 0);
+		}
+		PollEntityProp_869E80(ParamNode(ParamNode(CacheScriptNode, 0x264), 0x10), 1, pollWord);
+		if (Node* const pollNode = (Node*)(uintptr_t)pollWord)
+			if (IsRegisteredNode(pollNode))
+				pollNode->TriggerGlobalScript(0x22d, nullptr);
+	Gate7:
+		if (!gate(7))
+			return;
+		marker(4);
+		if (elemWord(ParamWord(node, 0x3c), 2) == 1)
+			goto Gate7Type1;
+		marker(4);
+		if (elemWord(ParamWord(node, 0x3c), 2) == 0)
+			goto Gate7Type0;
+		t->StoreMethodInformation(&Proc_78ED80, -1, nullptr, node, nullptr);
+		goto Gate11;
+	Gate7Type1:
+		marker(4);
+		PollEntityProp_869E80((Node*)(uintptr_t)elemWord(ParamWord(node, 0x3c), 4), 0x1b, pollWord);
+		if (pollWord != 0)
+			goto Type1Tail337;
+		if (ParamWord(node, 0x88) != 0)
+			goto Type1Tail337;
+		marker(0x15);
+		SetParamWord(node, 0x60, ParamWord(node, 0x60) + 1);
+		if ((int32_t)ParamWord(node, 0x40) == -1)
+		{
+			marker(4);
+			t->CurrentLocalSlot(2) = (int)elemWord(0, 14);
+		}
+		else
+		{
+			marker(4);
+			t->CurrentLocalSlot(2) = (int)elemWord(ParamWord(node, 0x40), 14);
+		}
+		if (t->CurrentLocalSlot(2) < 0)
+			t->CurrentLocalSlot(2) = 0;
+		marker(4);
+		typeVar = elemWord((uint32_t)t->CurrentLocalSlot(2), 2);
+		while (typeVar != 0)
+		{
+			marker(4);
+			const uint32_t w14 = elemWord((uint32_t)t->CurrentLocalSlot(2), 14);
+			if ((int32_t)w14 == -1)
+			{
+				marker(4);
+				marker(4);
+				//  Native indexes elem[w14] with w14 == -1 (reads
+				//  before the list data); modelled invalid -> word2 0.
+				if (elemWord(w14, 2) != 2)
+					break;
+				marker(4);
+				t->CurrentLocalSlot(2) = (int)w14;
+			}
+			else
+			{
+				marker(4);
+				t->CurrentLocalSlot(2) = (int)w14;
+			}
+			marker(4);
+			typeVar = elemWord((uint32_t)t->CurrentLocalSlot(2), 2);
+		}
+		marker(4);
+		if ((int32_t)elemWord((uint32_t)t->CurrentLocalSlot(2), 14) == -1)
+		{
+			marker(0x13);
+			SetParamWord(node, 0x58, 1);
+		}
+		else
+		{
+			marker(4);
+			PollEntityProp_869E80((Node*)(uintptr_t)elemWord((uint32_t)t->CurrentLocalSlot(2), 4), 0x1d, pollWord);
+			if ((int32_t)ParamWord(node, 0x60) < (int32_t)pollWord)
+				goto LabF631;
+			marker(0x13);
+			SetParamWord(node, 0x58, 1);
+			if (Node* const cache2B0 = ParamNode(CacheScriptNode, 0x2b0))
+			{
+				if (ParamWord(cache2B0, 0x1f8) != 0)
+				{
+					cache2B0->_86B4B0(0x76);
+					SetParamWord(cache2B0, 0x1f8, 0);
+					uint32_t buf[3] = { (uint32_t)(uintptr_t)node, 0x17, 0x40400000u };
+					SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x50), -4, buf);
+					if (!gate(8))
+						return;
+					goto Type1Tail337;
+				}
+			}
+		}
+		goto Type1Tail337;
+	LabF631:
+		marker(0x13);
+		SetParamWord(node, 0x58, 0);
+	Type1Tail337:
+		if (ParamWord(node, 0x88) == 0)
+		{
+			if ((int32_t)ParamWord(node, 0x40) == -1)
+			{
+				marker(0x14);
+				SetParamWord(node, 0x5c, ParamWord(node, 0x68));
+				marker(0x11);
+				SetParamWord(node, 0x50, 0);
+				if ((int32_t)ParamWord(node, 0x68) > -1)
+				{
+					do
+					{
+						marker(4);
+						assignWord(ParamWord(node, 0x50), 5, 1); //  Mission_complete
+						marker(0x11);
+						SetParamWord(node, 0x50, ParamWord(node, 0x50) + 1);
+					} while ((int32_t)ParamWord(node, 0x50) <= (int32_t)ParamWord(node, 0x68));
+				}
+				goto AfterGate7;
+			}
+			goto Loop40Init;
+		}
+		goto AfterGate7;
+	Loop40Init:
+		t->CurrentLocalSlot(3) = 0;
+		marker(0x14);
+		SetParamWord(node, 0x5c, ParamWord(node, 0x40));
+	Loop40Top:
+		while (t->CurrentLocalSlot(3) == 0)
+		{
+			marker(4);
+			if ((int32_t)elemWord(ParamWord(node, 0x5c), 14) == -1)
+			{
+				t->StoreMethodInformation(&Proc_78ED80, -1, nullptr, node, nullptr);
+				if (!gate(9))
+					return;
+				continue;
+			}
+			marker(4);
+			marker(0x14);
+			SetParamWord(node, 0x5c, elemWord(ParamWord(node, 0x5c), 14));
+			marker(4);
+			if (elemWord(ParamWord(node, 0x5c), 0) == 0)
+			{
+				marker(4);
+				assignWord(ParamWord(node, 0x5c), 5, 1); //  Mission_complete
+				t->CurrentLocalSlot(3) = 0;
+			}
+			else
+			{
+				t->CurrentLocalSlot(3) = 1;
+			}
+		}
+		goto AfterGate7;
+	Gate7Type0:
+		t->CurrentLocalSlot(3) = 0;
+		marker(0x14);
+		SetParamWord(node, 0x5c, ParamWord(node, 0x3c));
+	Loop3CTop:
+		while (t->CurrentLocalSlot(3) == 0)
+		{
+			marker(4);
+			if ((int32_t)elemWord(ParamWord(node, 0x5c), 14) == -1)
+			{
+				if (ParamWord(node, 0x3c) == 0x1c)
+				{
+					marker(0x1f);
+					SetParamWord(node, 0x88, 1);
+					marker(0x14);
+					SetParamWord(node, 0x5c, 0x50);
+					t->CurrentLocalSlot(3) = 1;
+					break;
+				}
+				t->StoreMethodInformation(&Proc_78ED80, -1, nullptr, node, nullptr);
+				if (!gate(10))
+					return;
+				continue;
+			}
+			marker(4);
+			marker(0x14);
+			SetParamWord(node, 0x5c, elemWord(ParamWord(node, 0x5c), 14));
+			marker(4);
+			if (elemWord(ParamWord(node, 0x5c), 0) == 0)
+			{
+				marker(4);
+				assignWord(ParamWord(node, 0x5c), 5, 1); //  Mission_complete
+				t->CurrentLocalSlot(3) = 0;
+			}
+			else
+			{
+				t->CurrentLocalSlot(3) = 1;
+			}
+		}
+	Gate11:
+		goto AfterGate7;
+	AfterGate7:
+		if (ParamWord(node, 0x88) == 1)
+		{
+			marker(0x14);
+			SetParamWord(node, 0x5c, 0x50);
+		}
+		marker(4);
+		{
+			Node* const entityNode = (Node*)(uintptr_t)elemWord(ParamWord(node, 0x5c), 4);
+			PollEntityProp_869E80(entityNode, 7, slotWord);
+			if (entityNode && IsRegisteredNode(entityNode))
+				entityNode->_86B4B0(7);
+			slotWord = slotWord ? PoolStrdup_488290((const char*)(uintptr_t)slotWord) : 0;
+			marker(9);
+			{
+				uint32_t oldWord = ParamWord(node, 0x30);
+				ReleaseStringWord_4778D0(oldWord);
+			}
+			SetParamWord(node, 0x30, slotWord);
+			if (ParamWord(node, 0x3c) == 0x46)
+			{
+				slotWord = (uint32_t)(uintptr_t)"Teleport_After_Tutorial";
+				StringCloneSelf_5145F0(slotWord);
+				marker(10);
+				uint32_t oldWord = ParamWord(node, 0x34);
+				ReleaseStringWord_4778D0(oldWord);
+				SetParamWord(node, 0x34, slotWord);
+			}
+			else
+			{
+				marker(4);
+				slotWord = 0;
+				PollEntityProp_869E80(entityNode, 9, slotWord);
+				if (entityNode && IsRegisteredNode(entityNode))
+					entityNode->_86B4B0(9);
+				StringCloneSelf_5145F0(slotWord);
+				marker(10);
+				uint32_t oldWord = ParamWord(node, 0x34);
+				ReleaseStringWord_4778D0(oldWord);
+				SetParamWord(node, 0x34, slotWord);
+			}
+		}
+		marker(4);
+		if (elemWord(ParamWord(node, 0x5c), 2) == 2)
+		{
+			PollEntityProp_869E80(ParamNode(ParamNode(CacheScriptNode, 0x264), 0x30), 0x2d, pollWord);
+			if (pollWord == 1 && ParamWord(node, 0x8c) == 0)
+			{
+				marker(0x11);
+				SetParamWord(node, 0x50, 0);
+				marker(4);
+				if ((int32_t)ParamWord(node, 0x50) <= MissionListCount(ParamWord(node, 0x1c)) - 1)
+				{
+					do
+					{
+						marker(4);
+						if (elemWord(ParamWord(node, 0x50), 0) == 1)
+						{
+							marker(4);
+							if (elemWord(ParamWord(node, 0x3c), 2) == 0 && (int32_t)ParamWord(node, 0x50) < (int32_t)ParamWord(node, 0x3c))
+							{
+								marker(4);
+								assignWord(ParamWord(node, 0x50), 5, 1); //  Mission_complete
+								marker(4);
+								assignWord(ParamWord(node, 0x50), 3, 5); //  Award_achived
+							}
+						}
+						marker(0x11);
+						SetParamWord(node, 0x50, ParamWord(node, 0x50) + 1);
+						marker(4);
+					} while ((int32_t)ParamWord(node, 0x50) <= MissionListCount(ParamWord(node, 0x1c)) - 1);
+				}
+			}
+			ScriptThread::CurrentScriptNode = node;
+			Helper_78B770(t);
+			if (!gate(12))
+				return;
+		}
+	AfterGate12:
+		marker(4);
+		if (elemWord(ParamWord(node, 0x5c), 2) == 0)
+		{
+			t->StoreMethodInformation(&Proc_78ED80, -1, &Proc_78D0E0,
+			                          node,
+			                          (Scriptbaked*)GlobalScriptsArray[194]);
+			if (!gate(13))
+				return;
+		}
+	AfterGate13:
+		marker(4);
+		if (elemWord(ParamWord(node, 0x5c), 2) == 2)
+		{
+			marker(4);
+			PollEntityProp_869E80((Node*)(uintptr_t)elemWord(ParamWord(node, 0x5c), 4), 0x17, pollWord);
+			if (pollWord == 1 || ParamWord(node, 0x5c) == 0x50)
+			{
+				t->StoreMethodInformation(&Proc_78ED80, -1, &Proc_78D0E0,
+				                          node,
+				                          (Scriptbaked*)GlobalScriptsArray[194]);
+				if (!gate(14))
+					return;
+			}
+		}
+		goto SleepTail;
+	Gate16:
+		if (!gate(16))
+			return;
+	SleepTail:
+		sleepTail();
+		return;
+	Gate8Entry:
+		if (!gate(8))
+			return;
+		goto Type1Tail337;
+	Gate9Entry:
+		if (!gate(9))
+			return;
+		goto Loop40Top;
+	Gate10Entry:
+		if (!gate(10))
+			return;
+		goto Loop3CTop;
+	Gate12Entry:
+		if (!gate(12))
+			return;
+		goto AfterGate12;
+	Gate13Entry:
+		if (!gate(13))
+			return;
+		goto AfterGate13;
+	Gate14Entry:
+		if (!gate(14))
+			return;
+		goto SleepTail;
 	}
 
 	// Native 0x788740-0x78902B ret, int3 pad to 0x789030
@@ -1148,7 +2227,7 @@ public:
 	// Native 0x78C2F0-0x78C713 ret, int3 pad to 0x78C720
 	// (helper called from Proc_790180 @7902CE with (thread, 0)
 	// and CurrentScriptNode = the thread handler's node; also
-	// from Proc_78D0E0, still stubbed). Purpose: drive the
+	// from Proc_78D0E0). Purpose: drive the
 	// Common84 node's 0x8C child (sends -12/-16, marker/journal
 	// and zeroing on its 0x88 sibling), the Cache264/268/258
 	// working nodes (triggers 0x22D/0x269/0x247, suspend-bit
@@ -2274,104 +3353,6 @@ public:
 		popTail();
 	}
 
-	//  Native 0x78BF60-0x78C2EC (helper called from Proc_78D3F0
-	//  state 1 @0x78D4AD with (thread, &index), also used by
-	//  Proc_78ED80). Purpose: refresh one s_mission_data entry of
-	//  CurrentScriptNode params+0x1C list290 at the given index.
-	//  Sequence (objdump): Current_Score (word 10) = params+0x4C;
-	//  if not (Highest_Score (word 9) > params+0x4C): Highest_Score
-	//  = params+0x4C, marker(4), Award_achived (word 3) = 2, then
-	//  marker(0xF4)+poll 0xF on the index's Cache params+0x450
-	//  entity: if Highest_Score < poll marker(4)+award=5 else
-	//  marker(0xF4)+poll 0x13: < poll -> marker(0xF4)+poll 0x16
-	//  (< poll -> continue, else marker(4)+award=3) else
-	//  marker(4)+award=4. Then marker(4); if not (params+0x20
-	//  float < L_Combo (word 11)): marker(4), L_Combo =
-	//  params+0x20, marker(4), release Best_Move_string (word 12),
-	//  = "", marker(4), Best_Move (word 13) = params+0x24.
-	//  Tail: marker(7), params+0x28 = 0, marker(8), params+0x2C = 0.
-	//  The params+0x48 <= 0 early path goes straight to the tail.
-	//  Reads/writes use the MissionList* op10/op11 helpers so the
-	//  element is updated in place, as native's raw pointer writes.
-	static void Helper_78BF60(ScriptThread*, uint32_t* indexWord)
-	{
-		Node* const node = ScriptThread::CurrentScriptNode;
-		if (!node || !node->m_Parameters || !indexWord)
-			return;
-		const int index = (int)*indexWord;
-		const uint32_t listWord = ParamWord(node, 0x1c);
-		auto marker = [&](const uint32_t mark) { node->_86B4B0(mark); };
-		auto tail = [&]() {
-			marker(7);
-			SetParamWord(node, 0x28, 0);
-			marker(8);
-			SetParamWord(node, 0x2c, 0);
-		};
-		if ((int32_t)ParamWord(node, 0x48) <= 0 ||
-		    !listWord || index < 0 || index >= MissionListCount(listWord))
-		{
-			tail();
-			return;
-		}
-		uint32_t elem[17] = {};
-		MissionListIndexWords(listWord, index, elem);
-		const uint32_t score = ParamWord(node, 0x4c);
-		elem[10] = score; //  Current_Score
-		if ((int32_t)elem[9] <= (int32_t)score)
-		{
-			elem[9] = score; //  Highest_Score
-			elem[3] = 2;     //  Award_achived
-			marker(4);
-			const uint32_t entity =
-			    MissionEntityListIndexWord(ParamWord(CacheScriptNode, 0x450), index);
-			uint32_t poll = 0;
-			marker(0xf4);
-			PollEntityProp_869E80((Node*)(uintptr_t)entity, 0xf, poll);
-			if ((int32_t)score < (int32_t)poll)
-			{
-				marker(0xf4);
-				PollEntityProp_869E80((Node*)(uintptr_t)entity, 0x13, poll);
-				if ((int32_t)score < (int32_t)poll)
-				{
-					marker(0xf4);
-					PollEntityProp_869E80((Node*)(uintptr_t)entity, 0x16, poll);
-					if ((int32_t)score < (int32_t)poll)
-						goto comboSection;
-					marker(4);
-					elem[3] = 3;
-				}
-				else
-				{
-					marker(4);
-					elem[3] = 4;
-				}
-			}
-			else
-			{
-				marker(4);
-				elem[3] = 5;
-			}
-		}
-	comboSection:
-		{
-			marker(4);
-			const float combo = *reinterpret_cast<const float*>(&node->m_Parameters[0x20 / 4]);
-			const float listed = *reinterpret_cast<const float*>(&elem[11]);
-			if (!(combo < listed))
-			{
-				marker(4);
-				elem[11] = node->m_Parameters[0x20 / 4];
-				marker(4);
-				ReleaseStringWord_4778D0(elem[12]);
-				elem[12] = PoolStrdup_488290("");
-				marker(4);
-				elem[13] = ParamWord(node, 0x24);
-			}
-			MissionListAssignWords(listWord, index, elem);
-		}
-		tail();
-	}
-
 	// Native 0x78D3F0-0x78E80C ret (int3 pad to 0x78E819), thread
 	// handler of method 0x369 and the Store target installed by
 	// State_790120 for the -13 thread; AddLocal x4: tEntity x4.
@@ -3153,14 +4134,93 @@ public:
 		sleepTail();
 	}
 
-	// Proc_78A3C0 (local-only, AddLocal x1: tNUMBER): SKIPPED
-	// (~0x180 bytes; Adjust(1), IsDisabled (0x88C8D0),
-	// CallPropertySetter (0x86A6C0), send (0x869E60), gates x2).
+	// Native 0x78A3C0 (local-only proc, AddLocal x1: tNUMBER;
+	// jump table @0x78A52C states 0..3 -> 78A3EC, 78A48D,
+	// 78A4B5, 78A4B5), 0x78A3C0-0x78A52B ret. Purpose: arm the
+	// Cache314 node's property 0x28 fade (setter 1.0f at
+	// [0x9B33EC], then send -4 {Cache314 word, 0.3f [0x9B74EC]}
+	// to Cache254 params[0x60]) when that node IsDisabled
+	// (0x88C8D0), then run a 0.3 float timer in local0 that
+	// frame-waits (state=2, [thread+0x30] = frame counter +1
+	// by the SceneTimeSynced-after bit) until it expires
+	// (local0 -= RealTimePassed [0xA3DCC0] at gate 3) and pops
+	// (decw [thread+0x34] StackSize -= 1, PopFromCallstack).
+	// Gate 1 (post-arm) seeds local0 = 0.3f. Same shape as
+	// Proc_78B410's timer tails.
 	static void Proc_78A3C0(ScriptThread* t)
 	{
-		Trace("[master_mission_ctrl] thread 0x78A3C0 stub\n");
-		if (t)
+		Trace("[master_mission_ctrl] thread 0x78A3C0\n");
+		if (!t)
+			return;
+		const int state = t->CurrentStackState();
+		auto popTail = [&]() {
+			t->DecrementStackSize();
 			t->PopFromCallstack();
+		};
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!t->HasSavedCallStack())
+				return true;
+			const int result = t->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
+			{
+				popTail();
+				return false;
+			}
+			return result != 1;
+		};
+		auto frameWaitTail = [&]() {
+			t->SetCurrentStackState(2);
+			t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+		};
+		switch (state)
+		{
+		case 1:
+			goto Gate1;
+		case 2:
+		case 3:
+			goto Gate3;
+		case 0:
+			break;
+		default:
+			popTail();
+			return;
+		}
+		// State 0 body.
+		t->AdjustStackSize(1);
+		{
+			Node* const node314 = ParamNode(CacheScriptNode, 0x314);
+			bool disabled = false;
+			if (node314)
+				node314->IsDisabled(&disabled);
+			if (!disabled)
+			{
+				popTail();
+				return;
+			}
+			const float one = 1.0f;
+			node314->CallPropertySetter(0x28, &one);
+			uint32_t buf[2] = { ParamWord(CacheScriptNode, 0x314), 0x3e99999au };
+			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x60), -4, buf);
+		}
+	Gate1:
+		if (!gate(1))
+			return;
+		reinterpret_cast<float&>(t->CurrentLocalSlot(0)) = 0.3f;
+		frameWaitTail();
+		return;
+	Gate3:
+		if (!gate(3))
+			return;
+		{
+			float& timer = reinterpret_cast<float&>(t->CurrentLocalSlot(0));
+			timer -= Scene::RealTimePassed;
+			if (timer <= 0.0f)
+			{
+				popTail();
+				return;
+			}
+		}
+		frameWaitTail();
 	}
 
 	// Proc_78B410 (local-only, AddLocal x1: tNUMBER): thread
@@ -3634,17 +4694,197 @@ public:
 		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x78CE00 (method id 0x206, thread Proc_789900):
-	// SKIPPED. Census: 0x78CE00-0x78D00D (rets at 0x78CF97 /
-	// 0x78D00D), next function 0x78D010. Callees: GetScene x1,
-	// property polls (0x86A6A0) x4, TriggerGlobalScript x2,
-	// Helper_78BC50 x1, VM bodies 0x62E110/0x62E140, _86B4B0 x4.
-	// Stub runs the DecreaseStateMessageCount tail.
-	static void State_78CE00(ScriptThread* t, void*)
+	// Native 0x78BC50-0x78BF52 ret, int3 pad to 0x78BF60
+	// (helper called from State_78CE00 with (thread, &buf)
+	// where buf[0] is the args node word; REA/Ghidra
+	// pseudocode ev_ (file-offset 0x38BC50) + objdump).
+	// Purpose: tell the Cache264 params[0x2C] node (method
+	// 0x207) how to launch the mission named by the args
+	// node's property 0x7FE words: resolve the mission index
+	// (prop 0x7FE on the args node) in the params[0x1C]
+	// list290; when its Mission_type word2 == 1, poll
+	// property 0x1B (0x869E80) on its Mission_Entity word4,
+	// else jump straight to the prop-0x7FF selection. The
+	// 0x207 buffer is {argsNode, tag, word}: tag is 0xE when
+	// word2==1 and poll 0x1B != 0, 0 when word2==1 and
+	// poll 0x1B == 0, 1 otherwise; word is the mission's
+	// word8 (Mission_start_submap, list290 re-read by a
+	// fresh prop-0x7FE poll) when the first prop-0x7FF poll
+	// is -1, else a second prop-0x7FF poll on the args node.
+	// Markers (0x4 on the current node) precede the first
+	// 0x7FE poll, the word2==1 re-poll, and each word8-path
+	// re-poll. List290 element reads are raw
+	// [[list+4]+4] struct-pointer words in native; modelled
+	// through MissionListIndexWords (op10) as elsewhere.
+	static void Helper_78BC50(ScriptThread* t, uint32_t* argSlot)
 	{
-		Trace("[master_mission_ctrl] state 0x78CE00 stub\n");
-		if (t)
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!t || !node || !node->m_Parameters)
+			return;
+		Node* const argNode = argSlot ? (Node*)(uintptr_t)*argSlot : nullptr;
+		auto pollArg = [&](const uint32_t propId) -> uint32_t {
+			uint32_t outWord = 0;
+			if (argNode && IsRegisteredNode(argNode) && argNode->m_ScriptEntity)
+				argNode->GetScriptEntityPropertyValue((const int)propId, (uint8_t*)&outWord);
+			return outWord;
+		};
+		auto elemWord = [&](const uint32_t index, const int wordIndex) -> uint32_t {
+			uint32_t elem[17] = {};
+			MissionListIndexWords(ParamWord(node, 0x1c), (int)index, elem);
+			return elem[wordIndex];
+		};
+		auto trigger207 = [&](const uint32_t tag, const uint32_t word) {
+			uint32_t buf[3] = { (uint32_t)(uintptr_t)argNode, tag, word };
+			if (Node* const receiver = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x2c))
+				receiver->TriggerGlobalScript(0x207, buf);
+		};
+		node->_86B4B0(4);
+		uint32_t tag = 0;
+		if (elemWord(pollArg(0x7fe), 2) == 1)
+		{
+			node->_86B4B0(4);
+			const uint32_t index = pollArg(0x7fe);
+			uint32_t poll1B = 0;
+			PollEntityProp_869E80((Node*)(uintptr_t)elemWord(index, 4), 0x1b, poll1B);
+			if (poll1B != 0)
+			{
+				tag = 0xe;
+				if ((int32_t)pollArg(0x7ff) == -1)
+				{
+					node->_86B4B0(4);
+					trigger207(tag, elemWord(pollArg(0x7fe), 8));
+					return;
+				}
+				trigger207(tag, pollArg(0x7ff));
+				return;
+			}
+			tag = 0;
+			if ((int32_t)pollArg(0x7ff) == -1)
+			{
+				node->_86B4B0(4);
+				trigger207(tag, elemWord(pollArg(0x7fe), 8));
+				return;
+			}
+		}
+		else
+		{
+			tag = 1;
+			if ((int32_t)pollArg(0x7ff) == -1)
+			{
+				node->_86B4B0(4);
+				trigger207(tag, elemWord(pollArg(0x7fe), 8));
+				return;
+			}
+		}
+		trigger207(tag, pollArg(0x7ff));
+	}
+
+	// Native 0x78CE00 (method id 0x206, thread Proc_789900),
+	// 0x78CE00-0x78D00D (rets at 0x78CF97 / 0x78D00D), next
+	// function 0x78D010 (objdump). Purpose: gate the mission
+	// launch on the current mission's flags: bail to the
+	// Decrease tail when the scene word at +0x5C == 1; else
+	// resolve the args node's mission (prop 0x7FE) -- when
+	// its Mission_open word6 == 1, or when the re-polled
+	// mission has Mission_complete word5 == 1 and a second
+	// re-polled mission has Mission_type word2 == 1, hand
+	// off to Helper_78BC50 (when the third poll's mission
+	// word6 == 1) or fire TriggerGlobalScript(0x200, {args
+	// node}) on the Cache264 params[0x2C] node; that path
+	// then enables the args node's parent under Common
+	// (Helper_62E110). When the word5/word2 tests fail,
+	// fire 0x200 the same way and, unless params[0x88] is
+	// set, disable the parent (Helper_62E140). Saved-
+	// callstack bails go to the Decrease tail. Markers
+	// (0x4 on the current node): before the first poll,
+	// before the second/third polls, and at the hand-off.
+	static void State_78CE00(ScriptThread* t, void* args)
+	{
+		Trace("[master_mission_ctrl] state 0x78CE00\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!t || !node || !node->m_Parameters)
+		{
+			if (t)
+				t->DecreaseStateMessageCount();
+			return;
+		}
+		{
+			Node* const scene = SceneNode(node);
+			uint32_t sceneWord = 0;
+			if (scene)
+				sceneWord = *reinterpret_cast<const uint32_t*>(reinterpret_cast<const char*>(scene) + 0x5c);
+			if (sceneWord == 1)
+			{
+				t->DecreaseStateMessageCount();
+				return;
+			}
+		}
+		Node* const argNode = (Node*)(uintptr_t)ArgWord(args);
+		auto poll7FE = [&]() -> uint32_t {
+			uint32_t outWord = 0;
+			if (argNode && IsRegisteredNode(argNode) && argNode->m_ScriptEntity)
+				argNode->GetScriptEntityPropertyValue((const int)0x7fe, (uint8_t*)&outWord);
+			return outWord;
+		};
+		auto elemWord = [&](const uint32_t index, const int wordIndex) -> uint32_t {
+			uint32_t elem[17] = {};
+			MissionListIndexWords(ParamWord(node, 0x1c), (int)index, elem);
+			return elem[wordIndex];
+		};
+		auto parentWord = [&]() -> uint32_t {
+			return (argNode && IsRegisteredNode(argNode) && argNode->m_Parent)
+				? (uint32_t)(uintptr_t)argNode->m_Parent : 0;
+		};
+		auto trigger200 = [&]() {
+			uint32_t buf[1] = { ArgWord(args) };
+			if (Node* const receiver = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x2c))
+				receiver->TriggerGlobalScript(0x200, buf);
+		};
+		node->_86B4B0(4);
+		bool handoff = elemWord(poll7FE(), 6) == 1;
+		if (!handoff)
+		{
+			node->_86B4B0(4);
+			const uint32_t index2 = poll7FE();
+			node->_86B4B0(4);
+			const uint32_t index3 = poll7FE();
+			if (elemWord(index2, 5) != 1 || elemWord(index3, 2) != 1)
+			{
+				trigger200();
+				if (t->HasSavedCallStack() || ParamWord(node, 0x88) != 0)
+				{
+					t->DecreaseStateMessageCount();
+					return;
+				}
+				int slot = (int)parentWord();
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(t, &slot);
+				t->DecreaseStateMessageCount();
+				return;
+			}
+		}
+		node->_86B4B0(4);
+		if (elemWord(poll7FE(), 6) == 1)
+		{
+			uint32_t buf[1] = { ArgWord(args) };
+			ScriptThread::CurrentScriptNode = node;
+			Helper_78BC50(t, buf);
+		}
+		else
+		{
+			trigger200();
+		}
+		if (t->HasSavedCallStack())
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		{
+			int slot = (int)parentWord();
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110(t, &slot);
+		}
+		t->DecreaseStateMessageCount();
 	}
 
 	//  Shared body of the four method-0x208 paired states. Purpose:
@@ -4142,41 +5382,135 @@ public:
 		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x7899D0 (method id 0x361, thread Proc_789900):
-	// SKIPPED. Census: 0x7899D0-0x789B17 ret, int3 pad to
-	// 0x789B20. Callees: HasPropertyId (0x86A130) x1, property
-	// poll (0x86A6A0) x1, _86B4B0 x2, Decrease tail. Stub runs
-	// the Decrease tail.
-	static void State_7899D0(ScriptThread* t, void*)
+	// Native 0x7899D0 (method id 0x361, thread Proc_789900),
+	// 0x7899D0-0x789B17 ret, int3 pad to 0x789B20 (objdump).
+	// Purpose: register the args node's parent mission in
+	// the current mission's ObjectiveList (word16 list),
+	// de-duplicated. Logic: *args == 0 -> Decrease tail.
+	// Local3 (L3 integer) = params[0x38]; when the args
+	// node's parent ([node+0x40]) exists and passes
+	// HasPropertyId (0x86A130) against Cache params[0x15C],
+	// local3 is replaced by a prop-0xB43 poll (0x86A6A0) on
+	// that parent. local3 < 0 -> tail. Else marker(4),
+	// list290 elem = params[0x1C][local3] (raw
+	// [[list+4]+4] struct-pointer word), op7 PerformOperation
+	// (Global[65] vtable+0x44) index-of the args word in
+	// elem word16 (+0x40) -> local4 (L4); when local4 == -1:
+	// marker(4) again and op9-push the args word into that
+	// list (elem re-read). Decrease tail. The raw elem/list
+	// words are modelled through MissionListIndexWords
+	// (op10) and MissionEntityListIndexOf/PushWord (op7/op9
+	// on Global[65]) as elsewhere in this file.
+	static void State_7899D0(ScriptThread* t, void* args)
 	{
-		Trace("[master_mission_ctrl] state 0x7899D0 stub\n");
-		if (t)
+		Trace("[master_mission_ctrl] state 0x7899D0\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!t || !node || !node->m_Parameters || ArgWord(args) == 0)
+		{
+			if (t)
+				t->DecreaseStateMessageCount();
+			return;
+		}
+		t->CurrentLocalSlot(3) = (int)ParamWord(node, 0x38);
+		Node* const argNode = (Node*)(uintptr_t)ArgWord(args);
+		Node* const parent = (argNode && IsRegisteredNode(argNode)) ? argNode->m_Parent : nullptr;
+		if (parent && parent->m_ScriptEntity)
+		{
+			int ga[2] = { 0, (int)ParamWord(CacheScriptNode, 0x15c) };
+			parent->HasPropertyId(ga);
+			if (ga[0] != 0)
+			{
+				uint32_t outWord = 0;
+				parent->GetScriptEntityPropertyValue(0xb43, (uint8_t*)&outWord);
+				t->CurrentLocalSlot(3) = (int)outWord;
+			}
+		}
+		if (t->CurrentLocalSlot(3) < 0)
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		node->_86B4B0(4);
+		auto elemWord16 = [&]() -> uint32_t {
+			uint32_t elem[17] = {};
+			MissionListIndexWords(ParamWord(node, 0x1c), t->CurrentLocalSlot(3), elem);
+			return elem[16];
+		};
+		const int index = MissionEntityListIndexOf(elemWord16(), ArgWord(args));
+		t->CurrentLocalSlot(4) = index;
+		if (index == -1)
+		{
+			node->_86B4B0(4);
+			MissionEntityListPushWord(elemWord16(), ArgWord(args));
+		}
+		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x789C10 (method id 0x362, thread Proc_788520):
-	// SKIPPED. Census: 0x789C10-0x789CFC (tail jmp), int3 pad to
-	// 0x789D10. Purpose: mark every mission before the current
-	// one (params[0x38] index) complete-but-not-open with award
-	// 2. Logic: node _86B4B0(4); elem=list290[params[0x38]]
-	// (raw [[params+0x1C]+4] indexing scaled by [Global[290]
-	// +0x24]); if elem word2 (+8 Mission_type) != 0 -> Decrease
+	// Native 0x789C10 (method id 0x362, thread Proc_788520),
+	// 0x789C10-0x789CFC (tail jmp), int3 pad to 0x789D10
+	// (objdump). Purpose: mark every mission before the
+	// current one (params[0x38] index) complete-but-not-open
+	// with award 2. Logic: node _86B4B0(4);
+	// elem=list290[params[0x38]] (raw [[params+0x1C]+4]
+	// indexing scaled by [Global[290]+0x24], struct-pointer
+	// word); if elem word2 (+8 Mission_type) != 0 -> Decrease
 	// tail. Else _86B4B0(0x11), params[0x50](i)=0, and if
-	// params[0x38]-1 < 0 -> tail; else loop i=0..params[0x38]-1:
-	// _86B4B0(4), elem[i] word5 (+0x14 Mission_complete)=1,
-	// _86B4B0(4) [store precedes its marker], elem[i] word6
-	// (+0x18 Mission_open)=0, _86B4B0(4), elem[i] word3 (+0xC
-	// Award_achived)=2, _86B4B0(0x11), i++. Callees are only
-	// _86B4B0 x6 and the Decrease tail, but the in-place struct
-	// element writes use raw native-layout list addressing with
-	// no repo-safe write-back precedent in this file
-	// (MissionListIndexWords above is clone-read only).
-	// Stub runs the Decrease tail.
+	// params[0x38]-1 < 0 -> tail; else loop
+	// i=0..params[0x38]-1: _86B4B0(4), elem[i] word5 (+0x14
+	// Mission_complete)=1, _86B4B0(4) [the store instruction
+	// precedes this marker call], elem[i] word6 (+0x18
+	// Mission_open)=0, _86B4B0(4), elem[i] word3 (+0xC
+	// Award_achived)=2, _86B4B0(0x11), i++. The raw
+	// struct-pointer writes are modelled through the
+	// op10/op11 clone-read/assign helpers (each write
+	// re-reads the element, as native re-loads the pointer).
 	static void State_789C10(ScriptThread* t, void*)
 	{
-		Trace("[master_mission_ctrl] state 0x789C10 stub\n");
-		if (t)
+		Trace("[master_mission_ctrl] state 0x789C10\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!t || !node || !node->m_Parameters)
+		{
+			if (t)
+				t->DecreaseStateMessageCount();
+			return;
+		}
+		node->_86B4B0(4);
+		auto elemWord = [&](const int index, const int wordIndex) -> uint32_t {
+			uint32_t elem[17] = {};
+			MissionListIndexWords(ParamWord(node, 0x1c), index, elem);
+			return elem[wordIndex];
+		};
+		if (elemWord((int)ParamWord(node, 0x38), 2) != 0)
+		{
 			t->DecreaseStateMessageCount();
+			return;
+		}
+		node->_86B4B0(0x11);
+		SetParamWord(node, 0x50, 0);
+		if ((int32_t)ParamWord(node, 0x38) - 1 < 0)
+		{
+			t->DecreaseStateMessageCount();
+			return;
+		}
+		auto assignWord = [&](const int index, const int wordIndex, const uint32_t value) {
+			uint32_t elem[17] = {};
+			MissionListIndexWords(ParamWord(node, 0x1c), index, elem);
+			elem[wordIndex] = value;
+			MissionListAssignWords(ParamWord(node, 0x1c), index, elem);
+		};
+		while ((int32_t)ParamWord(node, 0x50) <= (int32_t)ParamWord(node, 0x38) - 1)
+		{
+			const int index = (int)ParamWord(node, 0x50);
+			node->_86B4B0(4);
+			assignWord(index, 5, 1); //  Mission_complete
+			node->_86B4B0(4);
+			assignWord(index, 6, 0); //  Mission_open
+			node->_86B4B0(4);
+			assignWord(index, 3, 2); //  Award_achived
+			node->_86B4B0(0x11);
+			SetParamWord(node, 0x50, ParamWord(node, 0x50) + 1);
+		}
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x78ED50 (method id 0x363, thread Proc_788590),
