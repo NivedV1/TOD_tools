@@ -126,6 +126,7 @@ private:
     void                _884530();  //  @884530
     void                _8848B0();  //  @8848B0
     void                _884960();  //  @884960
+    std::vector<int>*   _884860(int pivotIndex);  //  @884860
     void                FindPivot(int* args) const; //  @88A110
     void                SetModelResFromModel(int* args);  //  @88AAB0
     void                ForceInstantiate();   //  @883EB0

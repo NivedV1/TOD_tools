@@ -142,6 +142,35 @@ void Model::_884960()
     QuadTreeLodValue = 6;
 }
 
+//  Purpose: fetch one pivot's surface-list pointer (Mesh+0x44,
+//  field_44) for the model material passes (@88F2xx/@88F3xx
+//  callers). Null when the model node is Disabled (native tests
+//  flags byte +0x14 bit 0). With no solo pivot (m_SoloPivot == 0)
+//  the requested pivot's list is returned (native indexes the
+//  pivot array unchecked; the port bounds-guards instead); with a
+//  solo pivot the solo pivot's list is returned, null when
+//  solo-1 is outside the pivot count. The native tagged word is
+//  returned untagged (& ~3).
+std::vector<int>* Model::_884860(int pivotIndex)
+{
+    if (m_Flags.Disable)
+        return nullptr;
+
+    ModelAsset* const asset = m_ModelRes ? (ModelAsset*)m_ModelRes.m_AssetPtr : nullptr;
+    if (!asset)
+        return nullptr;
+
+    if (m_SoloPivot == 0)
+        return pivotIndex >= 0 && (size_t)pivotIndex < asset->m_PivotsList.size()
+            ? asset->m_PivotsList[(size_t)pivotIndex].field_44
+            : nullptr;
+
+    const int soloIndex = (int)m_SoloPivot - 1;
+    if (soloIndex < 0 || (size_t)soloIndex >= asset->m_PivotsList.size())
+        return nullptr;
+    return asset->m_PivotsList[(size_t)soloIndex].field_44;
+}
+
 Vector4f* Model::GetBounds(Vector4f& unk)
 {
     if (0)
