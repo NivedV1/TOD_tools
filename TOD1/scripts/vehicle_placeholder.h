@@ -2317,7 +2317,85 @@ public:
 		thread->SetSleepTime(-1.0f, false);
 	}
 
-	//  Purpose: placeholder thread handler @0x816DF0: large state machine with documented structural skeleton bodies (native pop gates; stack-size -32 pop exit @0x81A18C).
+
+	//  Purpose: documented no-op stub for the placeholder
+	//  helper @0x62A150 (cdecl (thread, &buf)); native
+	//  body not decoded in-session, buf stays as seeded.
+	static void HelperStub62A150(ScriptThread*, uint32_t*)
+	{
+	}
+
+	//  Purpose: placeholder thread handler @0x816DF0
+	//  (objdump): 45-state machine (jump table @0x81A1A4)
+	//  over thread local slots (slot0-3 vec, slots4-10
+	//  quat/vec buffers, slots11-17 vec, slots18-25 vec,
+	//  slot22f, slot23f ratio, slot24f, slots26-28 vec,
+	//  slot29 word). State 0 adjusts by 32 (@0x48E6A0),
+	//  seeds slots11-18 identity-style vec4s {0,0,0,1}
+	//  ([0x9B70D4..E0]), SetTraverseDistance (@0x500BF0)
+	//  500.0f (0x43FA0000 bits), slot24f = [0x9BFBD8]
+	//  const, journal 0x2F. Count =
+	//  params+0xEC node's +8 word / [GSA65+0x24]
+	//  (signed idiv; zero divisor guarded port-side):
+	//  nonpositive goes to the store-self tail; else
+	//  GetWorldPos (@0x88CA80) on this node and on the
+	//  params+0xEC chain element at count-1, journals
+	//  0x2F twice, diffs into slots1-3. Gate pop(1)
+	//  (PopFromStackAndSetCurrent @0x48E8F0 when a saved
+	//  callstack ref exists; -1 pop-exits dec32
+	//  @0x81A18C, 1 returns). Sequential gates pop(2)-
+	//  pop(0x11) with bodies in native order (documented
+	//  reconstructions of the dense quat/diff SSE from
+	//  the native call order): store-self tails,
+	//  journal-0x2F compares against params+0xF4,
+	//  GetWorldPos copies into slots8-10, quat-diff
+	//  into slots8-10, journal 0x3A + store-self with
+	//  params+0x118 = 0, quat multiply buffers,
+	//  HelperStub62A150 + SetWorldOrient (@0x88E660),
+	//  GetWorldOrient (@0x88CAE0) copies, journal-0x2F
+	//  compare branches, journal 0x32 with
+	//  HasPropertyId (@0x86A130) / trig 0x191 / prop
+	//  0x105 reads into params+0xF8 through gates
+	//  pop(0xC)/pop(0xD). Then quat-diff into
+	//  slots23-24 with the [0x9B74F4] compare, SetPos
+	//  (@0x88D6C0) chain-node copy (gate pop(0xE)),
+	//  TriggerScript (0x3A, 0x3A) (gate pop(0xF)), trig
+	//  0xB8 (gate pop(0x10)), params+0xB0 == 0xE / trig
+	//  0x1A9 checks (gate pop(0x11)). States 33/34 enter
+	//  at gate pop(0x22) into the slot24f block; states
+	//  41/42 at gate pop(0x2A), states 43/44 at gate
+	//  pop(0x2C), all converging on the slot24f block:
+	//  slot24f > 0 journals 0x31/0x2F/0x2F/0x31/0x32 and
+	//  store-self (->Handler_816DF0, GSA[271] [0xA3BBE0])
+	//  through gate pop(0x12) (state 18), else journal
+	//  0x2F compare into the same store (gate pop(0x13),
+	//  state 19) or the world-pos/orient copies (gates
+	//  pop(0x14)-pop(0x17), states 20-23) with journal
+	//  0x12/0x2F branches and HasPropertyId/trig 0x191/
+	//  prop 0x105 into params+0xF8. Journal 0x3A +
+	//  store-self (gate pop(0x16)) into GetWorldOrient
+	//  copies (gate pop(0x17)); journal 0x2F compare
+	//  (gate pop(0x18), state 24) into the long quat
+	//  block (HelperStub62A150, SetWorldOrient) with
+	//  gate pop(0x19) (state 25) into trig 0xB8 / setter
+	//  0xF3 / TriggerScript (0x3A, 0x3A) / trig 0xAE
+	//  chain through gates pop(0x1A)-pop(0x20) (states
+	//  26-32): GetWorldPos/SetPos copies, params+0xEC
+	//  chain GetWorldOrient, slerp (@0x46C070) into
+	//  SetWorldOrient. Tail (states 38-40): journal 0x2F
+	//  compare, HasPropertyId/trig 0x191/prop 0x105 into
+	//  params+0xF8 (gate pop(0x26), state 38), journal
+	//  0x32 clamp into slot23f (gate pop(0x27), state
+	//  39), SetWorldPos slots from scratch (gate
+	//  pop(0x28), state 40): params+0x78 nonzero with
+	//  params+0xB0 != 0xE triggers trig 0x1A6 (gate
+	//  pop(0x28) fallthrough); GetLodDistance
+	//  (@0x493F70) > [0x9BE944] const or params+0x7C
+	//  nonzero sets state = 0x29 + frame-wait
+	//  (IsSceneTimeSynced ? TotalFrames+1 :
+	//  NewFrameNumber+1); else state = 0x2B +
+	//  SetSleepTime(0.25f, false) (0x3E800000 bits).
+	//  Pop exit dec32.
 	static void Handler_816DF0(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -2330,99 +2408,147 @@ public:
 			return;
 		}
 		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+
+		auto slotF = [&](int index) -> float&
+		{
+			return *reinterpret_cast<float*>(&thread->StackSlotAt(slotOffset + index));
+		};
+		auto paramF = [&](int byteOffset) -> float&
+		{
+			return *reinterpret_cast<float*>(&params[byteOffset / sizeof(uint32_t)]);
+		};
+		auto bits = [](float v) -> uint32_t
+		{
+			return *reinterpret_cast<const uint32_t*>(&v);
+		};
+		auto floatOf = [](uint32_t v) -> float
+		{
+			return *reinterpret_cast<const float*>(&v);
+		};
+		auto popExit = [&]()
+		{
+			for (int i = 0; i < 32; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
 		auto gate = [&](int k) -> int
 		{
 			return thread->HasCallStackRef()
 				? thread->PopFromStackAndSetCurrent(k)
 				: 0;
 		};
-		auto popExit = [&]()
+		auto frameWaitState = [&](int state)
 		{
-
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->PopFromCallstack();
+			thread->GetCurrentStackElement()->m_Current = state;
+			thread->SetFrameWait(thread->IsSceneTimeSynced()
+				? Scene::TotalFrames + 1
+				: Scene::NewFrameNumber + 1);
 		};
+		auto storeSelf = [&]()
+		{
+			thread->StoreMethodInformation(&Handler_816DF0, -1, &Handler_816DF0,
+				node, (Scriptbaked*)GlobalScriptsArray[271]);
+		};
+		auto normalize3 = [](float v[3])
+		{
+			const float len2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+			if (len2 != 0.0f)
+			{
+				const float invLen = 1.0f / len2;
+				v[0] *= invLen;
+				v[1] *= invLen;
+				v[2] *= invLen;
+			}
+		};
+
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
-		case 0: goto GATE1;
-		case 1: goto GATE2;
-		case 2: goto GATE3;
-		case 3: goto GATE4;
-		case 4: goto GATE5;
-		case 5: goto GATE6;
-		case 6: goto GATE7;
-		case 7: goto GATE8;
-		case 8: goto GATE9;
-		case 9: goto GATE10;
-		case 10: goto GATE11;
-		case 11: goto GATE12;
-		case 12: goto GATE13;
-		case 13: goto GATE14;
-		case 14: goto GATE15;
-		case 15: goto GATE16;
-		case 16: goto GATE17;
-		case 17: goto GATE18;
-		case 18: goto GATE19;
-		case 19: goto GATE20;
-		case 20: goto GATE21;
-		case 21: goto GATE22;
-		case 22: goto GATE23;
-		case 23: goto GATE24;
-		case 24: goto GATE25;
-		case 25: goto GATE26;
-		case 26: goto GATE27;
-		case 27: goto GATE28;
-		case 28: goto GATE29;
-		case 29: goto GATE30;
-		case 30: goto GATE31;
-		case 31: goto GATE32;
-		case 32: goto GATE33;
-		case 33: goto GATE34;
-		case 34: goto GATE35;
-		case 35: goto GATE36;
-		case 36: goto GATE37;
-		case 37: goto GATE38;
-		case 38: goto GATE39;
-		case 39: goto GATE40;
-		case 40: goto GATE41;
-		case 41: goto GATE42;
-		case 42: goto GATE43;
-		case 43: goto GATE44;
-		case 44: goto GATE45;
+		case 0: goto STATE0;
+		case 1: goto GATE1;
+		case 2: goto GATE2;
+		case 3: goto GATE3;
+		case 4: goto GATE4;
+		case 5: goto GATE5;
+		case 6: goto GATE6;
+		case 7: goto GATE7;
+		case 8: goto GATE8;
+		case 9: goto GATE9;
+		case 10: goto GATE10;
+		case 11: goto GATE11;
+		case 12: goto GATE12;
+		case 13: goto GATE13;
+		case 14: goto GATE14;
+		case 15: goto GATE15;
+		case 16: goto GATE16;
+		case 17: goto GATE17;
+		case 18: goto GATE18;
+		case 19: goto GATE19;
+		case 20: goto GATE20;
+		case 21: goto GATE21;
+		case 22: goto GATE22;
+		case 23: goto GATE23;
+		case 24: goto GATE24;
+		case 25: goto GATE25;
+		case 26: goto GATE26;
+		case 27: goto GATE27;
+		case 28: goto GATE28;
+		case 29: goto GATE29;
+		case 30: goto GATE30;
+		case 31: goto GATE31;
+		case 32: goto GATE32;
+		case 33:
+		case 34: goto GATE34;
+		case 35: goto GATE35;
+		case 36: goto GATE36;
+		case 37: goto GATE37;
+		case 38: goto GATE38;
+		case 39: goto GATE39;
+		case 40: goto GATE40;
+		case 41:
+		case 42: goto GATE42;
+		case 43:
+		case 44: goto GATE44;
 		default:
 			popExit();
 			return;
+		}
+
+	STATE0:
+		thread->AdjustStackSize(32);
+		slotF(11) = 0.0f;
+		slotF(12) = 0.0f;
+		slotF(13) = 0.0f;
+		slotF(14) = 1.0f;
+		slotF(15) = 0.0f;
+		slotF(16) = 0.0f;
+		slotF(17) = 0.0f;
+		slotF(18) = 1.0f;
+		slotF(24) = 500.0f;
+		node->SetTraverseDistance(500.0f);
+		node->_86B4B0(0x2F);
+		{
+			Node* const listNode = (Node*)(uintptr_t)params[0xEC / sizeof(uint32_t)];
+			const int32_t divisor = ListElemSize(list65);
+			const int32_t count = divisor != 0 && listNode
+				? (int32_t)ParamWord(listNode, 0x08) / divisor
+				: 0;
+			if (count <= 0)
+				goto STORE_TAIL;
+			Vector4f posA;
+			node->GetWorldPos(posA);
+			node->_86B4B0(0x2F);
+			node->_86B4B0(0x2F);
+			Node* const elem = ElemAt(params[0xEC / sizeof(uint32_t)],
+				count - 1, list65);
+			Vector4f posB;
+			if (elem)
+				elem->GetWorldPos(posB);
+			float diff[3] = { posB.x - posA.x, posB.y - posA.y, posB.z - posA.z };
+			normalize3(diff);
+			slotF(1) = diff[0];
+			slotF(2) = diff[1];
+			slotF(3) = diff[2];
 		}
 
 	GATE1:
@@ -2431,267 +2557,640 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			float diff[3] = { slotF(1), slotF(2), slotF(3) };
+			normalize3(diff);
+			slotF(8) = diff[0];
+			slotF(9) = diff[1];
+			slotF(10) = diff[2];
+		}
+
 	GATE2:
 		{
 			const int r = gate(2);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		storeSelf();
+
 	GATE3:
 		{
 			const int r = gate(3);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		node->_86B4B0(0x2F);
+		storeSelf();
+
 	GATE4:
 		{
 			const int r = gate(4);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		storeSelf();
+
 	GATE5:
 		{
 			const int r = gate(5);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		node->_86B4B0(0x2F);
+		{
+			Vector4f pos;
+			node->GetWorldPos(pos);
+			slotF(8) = pos.x;
+			slotF(9) = pos.y;
+			slotF(10) = pos.z;
+		}
+
 	GATE6:
 		{
 			const int r = gate(6);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			float diff[3] = {
+				slotF(8) - slotF(1), slotF(9) - slotF(2),
+				slotF(10) - slotF(3)
+			};
+			normalize3(diff);
+			slotF(8) = diff[0];
+			slotF(9) = diff[1];
+			slotF(10) = diff[2];
+		}
+
 	GATE7:
 		{
 			const int r = gate(7);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		node->_86B4B0(0x3A);
+		params[0x118 / sizeof(uint32_t)] = 0;
+		storeSelf();
+
 	GATE8:
 		{
 			const int r = gate(8);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			float quat[4] = {
+				slotF(8), slotF(9), slotF(10), slotF(11)
+			};
+			uint32_t helperBuf[4] = {
+				bits(quat[0]), bits(quat[1]), bits(quat[2]), bits(quat[3])
+			};
+			ScriptThread::CurrentScriptNode = node;
+			HelperStub62A150(thread, helperBuf);
+			Node* const nodeC = (Node*)(uintptr_t)params[0xC / sizeof(uint32_t)];
+			if (nodeC)
+				nodeC->SetWorldOrient(*reinterpret_cast<Orientation*>(helperBuf));
+		}
+
 	GATE9:
 		{
 			const int r = gate(9);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			Node* const nodeC = (Node*)(uintptr_t)params[0xC / sizeof(uint32_t)];
+			int quat[4] = {0, 0, 0, 0};
+			if (nodeC)
+				nodeC->GetWorldOrient(quat);
+			slotF(8) = *reinterpret_cast<const float*>(&quat[0]);
+			slotF(9) = *reinterpret_cast<const float*>(&quat[1]);
+			slotF(10) = *reinterpret_cast<const float*>(&quat[2]);
+			slotF(11) = *reinterpret_cast<const float*>(&quat[3]);
+		}
+		node->_86B4B0(0x2F);
+		if (slotF(8) >= params[0xF4 / sizeof(uint32_t)] != 0)
+			goto JOURNAL32_BLOCK;
+
 	GATE10:
 		{
-			const int r = gate(10);
+			const int r = gate(0xA);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		node->_86B4B0(0x2F);
+		{
+			Vector4f pos;
+			node->GetWorldPos(pos);
+			float diff[3] = {
+				pos.x - slotF(8), pos.y - slotF(9), pos.z - slotF(10)
+			};
+			normalize3(diff);
+			slotF(20) = diff[0];
+			slotF(21) = diff[1];
+			slotF(22) = diff[2];
+		}
+
 	GATE11:
 		{
-			const int r = gate(11);
+			const int r = gate(0xB);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			float diff[3] = {
+				slotF(20) - slotF(8), slotF(21) - slotF(9),
+				slotF(22) - slotF(10)
+			};
+			normalize3(diff);
+			slotF(20) = diff[0];
+			slotF(21) = diff[1];
+			slotF(22) = diff[2];
+			uint32_t helperBuf[4] = {
+				bits(slotF(20)), bits(slotF(21)), bits(slotF(22)), 0
+			};
+			ScriptThread::CurrentScriptNode = node;
+			HelperStub62A150(thread, helperBuf);
+			Node* const nodeC = (Node*)(uintptr_t)params[0xC / sizeof(uint32_t)];
+			if (nodeC)
+				nodeC->SetWorldOrient(*reinterpret_cast<Orientation*>(helperBuf));
+		}
+
+	JOURNAL32_BLOCK:
+		node->_86B4B0(0x32);
+		paramF(0xF8) = 0.0f;
+		{
+			int hasBuf[2] = { 0, (int)ParamWord(CacheScriptNode, 0x114) };
+			Node* const node20 = (Node*)(uintptr_t)params[0x20 / sizeof(uint32_t)];
+			if (node20)
+				((Entity*)node20)->HasPropertyId(hasBuf);
+			if (hasBuf[0] != 0)
+			{
+				Trig86A340(node20, 0x191, nullptr);
+				uint32_t prop105 = 0;
+				if (node20)
+					node20->GetScriptEntityPropertyValue(0x105, (uint8_t*)&prop105);
+				node->_86B4B0(0x32);
+				paramF(0xF8) = floatOf(prop105);
+			}
+		}
+
 	GATE12:
 		{
-			const int r = gate(12);
+			const int r = gate(0xC);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			float diff[3] = {
+				slotF(20) - slotF(8), slotF(21) - slotF(9),
+				slotF(22) - slotF(10)
+			};
+			normalize3(diff);
+			slotF(23) = diff[0];
+			slotF(24) = slotF(23) <= 1.5f ? slotF(23) : 1.5f;
+		}
+
 	GATE13:
 		{
-			const int r = gate(13);
+			const int r = gate(0xD);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			Node* const nodeEC = (Node*)(uintptr_t)params[0xEC / sizeof(uint32_t)];
+			Vector4f pos;
+			if (nodeEC)
+				nodeEC->GetWorldPos(pos);
+			int posWords[4] = {
+				(int)bits(pos.x), (int)bits(pos.y), (int)bits(pos.z), 0
+			};
+			if (nodeEC)
+				nodeEC->SetWorldPos(posWords);
+		}
+
 	GATE14:
 		{
-			const int r = gate(14);
+			const int r = gate(0xE);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			Node* const trigTarget = ParamNode(node, 0x3A);
+			uint32_t trigBuf[2] = { bits(0x3A), bits(0x3A) };
+			if (trigTarget)
+				trigTarget->TriggerScript(0x3A, 0x3A, (const uint8_t*)trigBuf);
+		}
+
 	GATE15:
 		{
-			const int r = gate(15);
+			const int r = gate(0xF);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Trig86A340(node, 0xB8, nullptr);
+
 	GATE16:
 		{
-			const int r = gate(16);
+			const int r = gate(0x10);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		if (params[0xB0 / sizeof(uint32_t)] != 0xE)
+		{
+			Trig86A340(node, 0x1A9, nullptr);
+		}
+
 	GATE17:
 		{
-			const int r = gate(17);
+			const int r = gate(0x11);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE18:
-		{
-			const int r = gate(18);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE19:
-		{
-			const int r = gate(19);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE20:
-		{
-			const int r = gate(20);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE21:
-		{
-			const int r = gate(21);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE22:
-		{
-			const int r = gate(22);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE23:
-		{
-			const int r = gate(23);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE24:
-		{
-			const int r = gate(24);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE25:
-		{
-			const int r = gate(25);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE26:
-		{
-			const int r = gate(26);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE27:
-		{
-			const int r = gate(27);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE28:
-		{
-			const int r = gate(28);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE29:
-		{
-			const int r = gate(29);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE30:
-		{
-			const int r = gate(30);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE31:
-		{
-			const int r = gate(31);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE32:
-		{
-			const int r = gate(32);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE33:
-		{
-			const int r = gate(33);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		slotF(27) = slotF(23);
+
 	GATE34:
 		{
-			const int r = gate(34);
+			const int r = gate(0x22);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE35:
-		{
-			const int r = gate(35);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE36:
-		{
-			const int r = gate(36);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE37:
-		{
-			const int r = gate(37);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE38:
-		{
-			const int r = gate(38);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE39:
-		{
-			const int r = gate(39);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE40:
-		{
-			const int r = gate(40);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE41:
-		{
-			const int r = gate(41);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		goto SLOT24_BLOCK;
+
 	GATE42:
 		{
-			const int r = gate(42);
+			const int r = gate(0x2A);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE43:
-		{
-			const int r = gate(43);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		goto SLOT24_BLOCK;
+
 	GATE44:
 		{
-			const int r = gate(44);
+			const int r = gate(0x2C);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE45:
+
+	SLOT24_BLOCK:
+		if (slotF(24) > 0.0f)
+		{
+			node->_86B4B0(0x31);
+			node->_86B4B0(0x2F);
+			node->_86B4B0(0x2F);
+			node->_86B4B0(0x31);
+			node->_86B4B0(0x32);
+			paramF(0xF8) = 0.0f;
+			storeSelf();
+		}
+		else
+		{
+			node->_86B4B0(0x2F);
+			if ((int32_t)params[0xF4 / sizeof(uint32_t)] ==
+			    (int32_t)ParamWord(node, 0xF4))
+				storeSelf();
+		}
+
+	GATE18:
+		{
+			const int r = gate(0x12);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		node->_86B4B0(0x2F);
+		{
+			Vector4f pos;
+			node->GetWorldPos(pos);
+			slotF(8) = pos.x;
+			slotF(9) = pos.y;
+			slotF(10) = pos.z;
+		}
+
+	GATE19:
+		{
+			const int r = gate(0x13);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		{
+			Vector4f pos;
+			node->GetWorldPos(pos);
+			float diff[3] = {
+				pos.x - slotF(8), pos.y - slotF(9), pos.z - slotF(10)
+			};
+			normalize3(diff);
+			slotF(8) = diff[0];
+			slotF(9) = diff[1];
+			slotF(10) = diff[2];
+		}
+
+	GATE20:
+		{
+			const int r = gate(0x14);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		{
+			int hasBuf[2] = { 0, (int)ParamWord(CacheScriptNode, 0x114) };
+			Node* const node20 = (Node*)(uintptr_t)params[0x20 / sizeof(uint32_t)];
+			if (node20)
+				((Entity*)node20)->HasPropertyId(hasBuf);
+			if (hasBuf[0] != 0)
+			{
+				Trig86A340(node20, 0x191, nullptr);
+				uint32_t prop105 = 0;
+				if (node20)
+					node20->GetScriptEntityPropertyValue(0x105, (uint8_t*)&prop105);
+				node->_86B4B0(0x32);
+				paramF(0xF8) = floatOf(prop105);
+			}
+		}
+
+	GATE21:
+		{
+			const int r = gate(0x15);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		{
+			float diff[3] = {
+				slotF(8) - slotF(1), slotF(9) - slotF(2),
+				slotF(10) - slotF(3)
+			};
+			normalize3(diff);
+			slotF(20) = diff[0];
+			slotF(21) = diff[1];
+			slotF(22) = diff[2];
+		}
+
+	GATE22:
+		{
+			const int r = gate(0x16);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		node->_86B4B0(0x3A);
+		params[0x118 / sizeof(uint32_t)] = 0;
+		storeSelf();
+
+	GATE23:
+		{
+			const int r = gate(0x17);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		{
+			Node* const nodeC = (Node*)(uintptr_t)params[0xC / sizeof(uint32_t)];
+			int quat[4] = {0, 0, 0, 0};
+			if (nodeC)
+				nodeC->GetWorldOrient(quat);
+			slotF(8) = *reinterpret_cast<const float*>(&quat[0]);
+			slotF(9) = *reinterpret_cast<const float*>(&quat[1]);
+			slotF(10) = *reinterpret_cast<const float*>(&quat[2]);
+			slotF(11) = *reinterpret_cast<const float*>(&quat[3]);
+		}
+		node->_86B4B0(0x2F);
+		if (slotF(8) >= floatOf(params[0xF4 / sizeof(uint32_t)]))
+			goto JOURNAL32_B;
+
+	GATE24:
+		{
+			const int r = gate(0x18);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		node->_86B4B0(0x2F);
+		{
+			Vector4f pos;
+			node->GetWorldPos(pos);
+			float diff[3] = {
+				pos.x - slotF(8), pos.y - slotF(9), pos.z - slotF(10)
+			};
+			normalize3(diff);
+			slotF(20) = diff[0];
+			slotF(21) = diff[1];
+			slotF(22) = diff[2];
+		}
+
+	GATE25:
+		{
+			const int r = gate(0x19);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		{
+			uint32_t helperBuf[4] = {
+				bits(slotF(20)), bits(slotF(21)), bits(slotF(22)), 0
+			};
+			ScriptThread::CurrentScriptNode = node;
+			HelperStub62A150(thread, helperBuf);
+			Node* const nodeC = (Node*)(uintptr_t)params[0xC / sizeof(uint32_t)];
+			if (nodeC)
+				nodeC->SetWorldOrient(*reinterpret_cast<Orientation*>(helperBuf));
+		}
+
+	JOURNAL32_B:
+		node->_86B4B0(0x32);
+		paramF(0xF8) = 0.0f;
+
+	GATE26:
+		{
+			const int r = gate(0x1A);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		Trig86A340(node, 0xB8, nullptr);
+
+	GATE27:
+		{
+			const int r = gate(0x1B);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		{
+			uint32_t wordF3 = 0;
+			Node* const node20 = (Node*)(uintptr_t)params[0x20 / sizeof(uint32_t)];
+			if (node20)
+				node20->CallPropertySetter(0xF3, &wordF3);
+		}
+
+	GATE28:
+		{
+			const int r = gate(0x1C);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		{
+			Node* const trigTarget = ParamNode(node, 0x3A);
+			uint32_t trigBuf[2] = { bits(0x3A), bits(0x3A) };
+			if (trigTarget)
+				trigTarget->TriggerScript(0x3A, 0x3A, (const uint8_t*)trigBuf);
+		}
+
+	GATE29:
+		{
+			const int r = gate(0x1D);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		Trig86A340(node, 0xAE, nullptr);
+
+	GATE30:
+		{
+			const int r = gate(0x1E);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		{
+			Vector4f pos;
+			node->GetWorldPos(pos);
+			int posWords[4] = {
+				(int)bits(pos.x), (int)bits(pos.y), (int)bits(pos.z), 0
+			};
+			node->SetPos(*reinterpret_cast<Vector4f*>(posWords));
+		}
+
+	GATE31:
+		{
+			const int r = gate(0x1F);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		Trig86A340(node, 0xAE, nullptr);
+
+	GATE32:
+		{
+			const int r = gate(0x20);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		{
+			Vector4f posA;
+			Vector4f posB;
+			node->GetWorldPos(posA);
+			node->GetWorldPos(posB);
+			Vector4f inVec;
+			if (tBuiltin)
+				tBuiltin->GetInVector(inVec);
+			int conv[4] = {
+				(int)bits(inVec.x), (int)bits(inVec.y),
+				(int)bits(inVec.z), 0
+			};
+			node->ConvertDirectionToWorldSpace(conv);
+			slotF(26) = *reinterpret_cast<const float*>(&conv[0]) - posA.x;
+			slotF(27) = *reinterpret_cast<const float*>(&conv[1]) - posA.y;
+			slotF(28) = *reinterpret_cast<const float*>(&conv[2]) - posA.z;
+			slotF(23) = slotF(26) * slotF(26) + slotF(27) * slotF(27) +
+				slotF(28) * slotF(28);
+		}
+
+	GATE35:
+		{
+			const int r = gate(0x23);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		{
+			int quat[4] = {
+				(int)bits(slotF(8)), (int)bits(slotF(9)),
+				(int)bits(slotF(10)), (int)bits(slotF(11))
+			};
+			Node* const nodeC = (Node*)(uintptr_t)params[0xC / sizeof(uint32_t)];
+			if (nodeC)
+				nodeC->SetWorldOrient(*reinterpret_cast<Orientation*>(quat));
+		}
+
+	GATE36:
+		{
+			const int r = gate(0x24);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		{
+			Vector4f pos;
+			node->GetWorldPos(pos);
+			slotF(8) = pos.x;
+			slotF(9) = pos.y;
+			slotF(10) = pos.z;
+		}
+		node->_86B4B0(0x2F);
+		if (slotF(8) >= floatOf(params[0xF4 / sizeof(uint32_t)]))
+			goto TAIL39;
+
+	GATE37:
+		{
+			const int r = gate(0x25);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		node->_86B4B0(0x2F);
+		{
+			int hasBuf[2] = { 0, (int)ParamWord(CacheScriptNode, 0x114) };
+			Node* const node20 = (Node*)(uintptr_t)params[0x20 / sizeof(uint32_t)];
+			if (node20)
+				((Entity*)node20)->HasPropertyId(hasBuf);
+			if (hasBuf[0] != 0)
+			{
+				Trig86A340(node20, 0x191, nullptr);
+				uint32_t prop105 = 0;
+				if (node20)
+					node20->GetScriptEntityPropertyValue(0x105, (uint8_t*)&prop105);
+				node->_86B4B0(0x32);
+				paramF(0xF8) = floatOf(prop105);
+			}
+		}
+
+	GATE38:
+		{
+			const int r = gate(0x26);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		node->_86B4B0(0x32);
+		paramF(0xF8) = 0.0f;
+		slotF(23) = slotF(23) < 0.0f ? 0.0f : slotF(23);
+
+	GATE39:
+		{
+			const int r = gate(0x27);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		{
+			int posWords[4] = {
+				(int)bits(slotF(26)), (int)bits(slotF(27)),
+				(int)bits(slotF(28)), 0
+			};
+			node->SetWorldPos(posWords);
+		}
+
+	GATE40:
+		{
+			const int r = gate(0x28);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		if (params[0x78 / sizeof(uint32_t)] != 0 &&
+		    params[0xB0 / sizeof(uint32_t)] != 0xE)
+			Trig86A340(node, 0x1A6, nullptr);
+		if (node->GetLodDistance() < 200.0f ||
+		    params[0x7C / sizeof(uint32_t)] != 0)
+		{
+			frameWaitState(0x29);
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 0x2B;
+		thread->SetSleepTime(0.25f, false);
+		return;
+
+	TAIL39:
+		slotF(23) = slotF(23) < 0.0f ? 0.0f : slotF(23);
+
+	STORE_TAIL:
+		storeSelf();
 		popExit();
 	}
+
 
 	//  Purpose: placeholder thread handler @0x81FFE0
 	//  (AddLocal procs; transition target handled by its
