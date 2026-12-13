@@ -1412,6 +1412,9 @@ public:
 		db->m_ScriptEntity->Script->GetEntityPropertyValue(db, property, &index);
 		int slot = params[0x9C/4];
 		auto* text = static_cast<TextBox*>(target);
+		// Title and loading labels use top-left screen coordinates. A flipped
+		// basis moves the pen to the opposite corner of the text box.
+		text->SetOrient(Orientation{1.f, 0.f, 0.f, 0.f});
 		text->SetTextSlot(&slot);
 		text->SetTextSlotIndex(index);
 	}
@@ -1542,10 +1545,6 @@ public:
 			node->_86B4B0(0x12);
 			Node* label = (Node*)(uintptr_t)slotGet(0);
 			BindIntroText(label, parameters, 0xF);
-			// LoadingTB is a screen-space label. Its flipped basis moves the
-			// text origin to the opposite corner and clips the centered line.
-			if (label && EntityType::IsParentOf(tTextBox, label))
-				label->SetOrient(Orientation{1.f, 0.f, 0.f, 0.f});
 			uint32_t labelValue = (uint32_t)(uintptr_t)label;
 			{
 				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
@@ -2208,6 +2207,10 @@ public:
 			node->CallPropertySetter(0x28, &one);
 
 			uint32_t startScreen = parameters[0x6C / sizeof(uint32_t)];
+			// Display the title artwork upright at its authored screen position.
+			Node* artwork = (Node*)(uintptr_t)startScreen;
+			if (artwork && EntityType::IsParentOf(tSprite, artwork))
+				artwork->SetOrient(Orientation{1.f, 0.f, 0.f, 0.f});
 			parameters[0xA4 / sizeof(uint32_t)] = 0;
 			{
 				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
