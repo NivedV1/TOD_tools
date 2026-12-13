@@ -1173,6 +1173,21 @@ void Scene::Update()
                         missionBridgeStage7Done = true;
                     }
                 }
+                //  Bridge watchdog (2026-12-13): one line every 300
+                //  frames while a MissionCtrl thread exists, so a
+                //  single headless New Game run shows exactly which
+                //  bridge stage the load parks at. Log-only; no game
+                //  state is touched.
+                static int bridgeWatchdogTicks = 0;
+                if (missionThread && (++bridgeWatchdogTicks % 300) == 0)
+                {
+                    LogDump::LogA((char*)"BRIDGE watchdog: tick=%d depth=%d state=%d lists=%d s2=%d s4=%d s5=%d s6=%d s7=%d\n",
+                                  bridgeWatchdogTicks, missionThread->CallStackDepth(),
+                                  missionThread->CurrentStackState(), missionListsReady ? 1 : 0,
+                                  missionBridgeStage2Done ? 1 : 0, missionBridgeStage4Done ? 1 : 0,
+                                  missionBridgeStage5Done ? 1 : 0, missionBridgeStage6Done ? 1 : 0,
+                                  missionBridgeStage7Done ? 1 : 0);
+                }
             }
         }
     }

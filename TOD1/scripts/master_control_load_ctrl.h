@@ -1354,6 +1354,16 @@ public:
 			return result != 1;
 		};
 		auto sceneTrigger = [&](const uint16_t id, const uint16_t idA, uint32_t* buf) {
+			//  Gate-chain probe (2026-12-13): one line per attempted
+			//  scene trigger while the load gate chain runs, so a
+			//  headless New Game run shows where it stops. Node::TriggerScript
+			//  silently no-ops when the scene's sorted ScriptsList has no
+			//  entry at index `id` with key `idA`.
+			static int sceneTriggerLogged = 0;
+			if (sceneTriggerLogged < 80)
+				LogDump::LogA((char*)"LOAD gate scene trigger id=%d key=%d state=%d\n",
+				              (int)id, (int)idA, state);
+			++sceneTriggerLogged;
 			if (Node* const scene = SceneNode(node))
 				scene->TriggerScript(id, idA, (const uint8_t*)buf);
 		};
