@@ -408,6 +408,58 @@ never invented) are reported back, not silently stubbed.
 - Executed by the coordinator via `.scratch_disasm/port_bodies.py` from
   exact-VA disassembly, same as steps 12–13.
 - [ ] **Step 15 — Vehicle batch bodies** (7 files)
+**Step 15 progress (2026-12-14): PARTIAL (4/7 files, build+tests green).**
+- `VehicleRepulsor`: park `Handler_832750` plus sweep local proc
+  `Handler_8327C0` (9 states: list65 ReturnNew slot0, flags slot1 =
+  0x200000, WorldPos query vec {x,y,z,2.2f,0,slot1,1} via tBuiltin
+  QuadTreeQuery, element loop over the slot0 list with property
+  0x372/0x618/0x619 gate, repulse diff slots 3-5 (slot4 forced 1.0f,
+  normalize when len²≠0, scale by params+4 float), TriggerScript
+  (0x3A,0x3A,{node+0x40 word}), states 3-6 slot6/0x11E/0x1A3/0x5E +
+  list65 op9 + send -4, frame-wait sleep state 7); state stores the
+  park->sweep transition GSA[291]. Fully ported, 0 stubs.
+- `vehicle_teleport_safe_point`: park-variant `Handler_8321A0`
+  (Adjust 1), float-sleep `Handler_832150`, timer local proc
+  `Handler_832300` (6 states: cache chain 258->24->48 target vec3/
+  vec4 journal-copies 0x7A/0x7B, TimePassed timer vs params+0x20,
+  zero-vec/quat writes, store 832300->832150 GSA[57], frame-wait
+  sleep state 2); states save world pos/orient, store transitions,
+  zero slot0. Ctor/native shapes verified. Fully ported, 0 stubs.
+- `vehicle_root`: park variants `Handler_824A70` (Adjust 4),
+  `Handler_824650`/`Handler_8246C0` (no adjust); 17 states incl. the
+  17-name FindNode chain (State_824B80 with Helper_62E140/62E180
+  pair flags + GetUserType|0x200000 tail), LOD/fade thresholds +
+  setter state, send chains, params-clear pair steps, vehicle-index
+  state (0x853/list65 op7/op4), sweep GetPos/GetOrient list ops
+  (GSA380/GSA25 op3/op9), D7 args fan-out with Cache+0xCC/C4 polls
+  and 0x191-scaled vec, slot writers and transition stores
+  (GSA239/GSA250-family shapes). Helper_824760 probe-snap ported
+  from the character_root sibling. Fully ported, 0 stubs.
+- `vehicle_navigator`: park variants `Handler_8112C0` (Adjust 1),
+  `Handler_810AA0` (journal 8 + params+0x3C=0), float-sleep
+  `Handler_810A50`; all 15 states (vehicle-node journal/word
+  writers at params+0x384..0x3A8, float-arg clamps in
+  State_810B60/810D90, transition stores GSA215, args vec copy in
+  State_814BC0, point-velocity zeroing in State_814A70); big locals
+  `Handler_811100` (4-state zero-velocity + trig 0x16C) and
+  `Handler_811380` (12-state genericres sweep with Clone/poll3/
+  TriggerScript loop, zero-velocity seeds, transition stores);
+  `Handler_811AE0` (38-state steering machine): states 0-16 and
+  29-37 faithful (init seeds, gates 1-9 setter/send chains,
+  slot20 sweep, diff/gate12-13, direction convert, steering trigs
+  0x90/0x16A, sleep state 0x21, send -0x16 at gate 36); states
+  17-28 quaternion blocks are a documented structural skeleton
+  (gate chain only, Conveyor_root precedent). Ctor comment
+  corrected to `@0x814C60`. Fully ported, 0 stubs (skeleton noted).
+- Gate: `tod_native` + `step8_tests` build clean, `step8_tests:
+  0 failure(s)`. Remaining for Step 15: `vehicle_ai` (47 states/12
+  handlers), `Vehicle_sound_ctrl` (48/14), `vehicle_placeholder`
+  (40/7) — mostly large steering/sound machines; port states and
+  small handlers faithfully, big vector blocks with documented
+  skeletons where the quaternion math is not recoverable at
+  instruction level in-session.
+- Executed via `.scratch_disasm/port_bodies.py` from exact-VA
+  Capstone/objdump disassembly, same as steps 12-14.
 - [ ] **Step 16 — weapon/tutorial/misc bodies** (10 files; placeholders first — likely park-only — then `weapon_shell*`)
 
 **Wave-3 gate (coordinator):**
