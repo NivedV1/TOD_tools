@@ -1064,6 +1064,38 @@ void Scene::Update()
                                     static_cast<Sprite*>(uberNode)->SetOpacity(0.f);
                                     uberNode->SetFlags(uberNode->m_Flags.m_Flags | 1u);
                                 }
+                                //  Menu close-page dispatch: natively
+                                //  fade completion drives the HUD page
+                                //  close (State_11F @6D2B30 disables
+                                //  menu_bg_ram and the page nodes).
+                                //  The fade registration never completes
+                                //  port-side, so dispatch 0x11F to the
+                                //  InterMission_HUD node here, with the
+                                //  same fade-completion emulation.
+                                Node* hudNode = nullptr;
+                                for (const auto& hudEntry : Node::NodesWithUpdateOrBlockingScripts)
+                                {
+                                    Node* const candidate = hudEntry.m_Node;
+                                    if (candidate && candidate->m_ScriptData && candidate->m_ScriptData->m_ScriptThread &&
+                                        candidate->GetName() && std::strcmp(candidate->GetName(), "InterMission_HUD") == 0)
+                                    {
+                                        hudNode = candidate;
+                                        break;
+                                    }
+                                }
+                                if (!hudNode)
+                                    hudNode = FindNode("InterMission_HUD");
+                                if (hudNode)
+                                {
+                                    ScriptThread* hudThread = (hudNode->m_ScriptData && hudNode->m_ScriptData->m_ScriptThread)
+                                        ? hudNode->m_ScriptData->m_ScriptThread : nullptr;
+                                    LogDump::LogA((char*)"BRIDGE 0x11F dispatch: hud=%p thread=%p frames=%d\n",
+                                                  (void*)hudNode, (void*)hudThread,
+                                                  hudThread ? hudThread->CallStackDepth() : -1);
+                                    hudNode->TriggerGlobalScript(0x11F, nullptr);
+                                }
+                                else
+                                    LogDump::LogA((char*)"BRIDGE 0x11F dispatch: InterMission_HUD not found\n");
                             }
                             for (int i = 0; i < blockCountB; ++i)
                             {
