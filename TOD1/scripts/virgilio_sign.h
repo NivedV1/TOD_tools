@@ -89,7 +89,53 @@ public:
 		thread->SetSleepUntil(-1);
 	}
 
-	//  Purpose: virgilio thread handler @0x8334C0 (thread handler for method 0x525): state machine with documented structural skeleton bodies (native pop gates; stack-size -17 pop exit @0x834170).
+
+	//  Purpose: virgilio thread handler @0x8334C0
+	//  (thread handler for method 0x525, objdump):
+	//  5-state steering machine (jump table @0x834188)
+	//  over thread local slots (slot0 angle, slot1
+	//  angular velocity, slot2 input, slot3 gain 50.0f,
+	//  slot4 damping 0.99f, slot5 limit 1.0f, slots6-8
+	//  direction vec, slots9-12 base quat, slots13-16
+	//  rotation quat). State 0 adjusts by 17
+	//  (@0x48E6A0), seeds slots9-16 identity-style vec4s
+	//  {0,0,0,1} ([0x9B70D4..E0]), SetTraverseDistance
+	//  (@0x500BF0) 150.0f (0x43160000 bits) on this node,
+	//  slot3 = 50.0f ([0x9B3968]), slot4 = 0.99f
+	//  ([0x9B3BE4]), slot5 = 1.0f, converts const vec
+	//  {0,0,1,0} ([0x9B70C4..D0]) via
+	//  ConvertDirectionToWorldSpace (@0x88C9C0) on the
+	//  Cache params+0x2A0 node into slots6-8, then gate
+	//  pop(1) (PopFromStackAndSetCurrent @0x48E8F0 when
+	//  a saved callstack ref exists; -1 pop-exits dec17
+	//  @0x834170, 1 returns). Body: GetOrient (@0x483680)
+	//  on the params+0xC node copied into slots9-12,
+	//  slot0 = 1.0f, into the shared steering block
+	//  (states 3/4 enter at gate pop(4)). Shared block:
+	//  ConvertDirectionToWorldSpace on params+0xC node
+	//  with const {1,0,0,0} ([0x9B70A4..B0]); slot2 +=
+	//  (slot6*conv.x + slot7*conv.y + slot8*conv.z) *
+	//  Cache params+0x2A0 node's params+0x1A0 float *
+	//  5.0f ([0x9BBEC8]) (dense SSE dot, documented
+	//  reconstruction). Gate pop(2) (state 2). Steering:
+	//  slot1 = slot4 * ((slot2 - slot3*slot0) *
+	//  TimePassed (@A3DCC4) + slot1); slot2 = 0;
+	//  slot0 = clamp(slot0 + slot1*TimePassed, -slot5,
+	//  slot5) with slot1 zeroed at either limit
+	//  (documented reconstruction of the compare
+	//  chain). Orientation block (documented
+	//  reconstruction of the dense quat SSE): GetOrient
+	//  on params+0xC node, normalize, axis = const
+	//  {0,0,1} - normalized xyz, halfAngle = slot0 *
+	//  -0.5f ([0x9B3B50]), sin/cos via
+	//  Helper_465AA0/Helper_4659A0 with the
+	//  1.1920929e-07f ([0x9CA570]) epsilon fallbacks
+	//  (zero / raw half-angle), slots13-16 = axis-quat,
+	//  final = Hamilton product, SetOrient (@0x88DB20)
+	//  on params+0xC node. State = 3 + frame-wait
+	//  (IsSceneTimeSynced ? TotalFrames+1 :
+	//  NewFrameNumber+1, [0xA3DCE4]/[0xA3DCE0] inline).
+	//  Pop exit dec17.
 	static void Handler_8334C0(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -102,44 +148,67 @@ public:
 			return;
 		}
 		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		Node* const nodeC = (Node*)(uintptr_t)params[0xC / sizeof(uint32_t)];
+
+		auto slotF = [&](int index) -> float&
+		{
+			return *reinterpret_cast<float*>(&thread->StackSlotAt(slotOffset + index));
+		};
+		auto bits = [](float v) -> uint32_t
+		{
+			return *reinterpret_cast<const uint32_t*>(&v);
+		};
+		auto floatOf = [](uint32_t v) -> float
+		{
+			return *reinterpret_cast<const float*>(&v);
+		};
+		auto popExit = [&]()
+		{
+			for (int i = 0; i < 17; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
 		auto gate = [&](int k) -> int
 		{
 			return thread->HasCallStackRef()
 				? thread->PopFromStackAndSetCurrent(k)
 				: 0;
 		};
-		auto popExit = [&]()
-		{
 
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->PopFromCallstack();
-		};
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
-		case 0: goto GATE1;
-		case 1: goto GATE2;
-		case 2: goto GATE3;
-		case 3: goto GATE4;
-		case 4: goto GATE5;
+		case 0: goto STATE0;
+		case 1: goto GATE1;
+		case 2: goto GATE2;
+		case 3:
+		case 4: goto GATE4;
 		default:
 			popExit();
 			return;
+		}
+
+	STATE0:
+		thread->AdjustStackSize(17);
+		slotF(9) = 0.0f;
+		slotF(10) = 0.0f;
+		slotF(11) = 0.0f;
+		slotF(12) = 1.0f;
+		slotF(13) = 0.0f;
+		slotF(14) = 0.0f;
+		slotF(15) = 0.0f;
+		slotF(16) = 1.0f;
+		node->SetTraverseDistance(150.0f);
+		slotF(3) = 50.0f;
+		slotF(4) = 0.99f;
+		slotF(5) = 1.0f;
+		{
+			int dirBuf[4] = { 0, 0, (int)bits(1.0f), 0 };
+			Node* const cache2A0 = ParamNode(CacheScriptNode, 0x2A0);
+			if (cache2A0)
+				cache2A0->ConvertDirectionToWorldSpace(dirBuf);
+			slotF(6) = *reinterpret_cast<const float*>(&dirBuf[0]);
+			slotF(7) = *reinterpret_cast<const float*>(&dirBuf[1]);
+			slotF(8) = *reinterpret_cast<const float*>(&dirBuf[2]);
 		}
 
 	GATE1:
@@ -148,27 +217,110 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE2:
 		{
-			const int r = gate(2);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
+			Orientation orient;
+			if (nodeC)
+				nodeC->GetOrient(orient);
+			const float* orientF = reinterpret_cast<const float*>(&orient);
+			slotF(9) = orientF[0];
+			slotF(10) = orientF[1];
+			slotF(11) = orientF[2];
+			slotF(12) = orientF[3];
+			slotF(0) = 1.0f;
 		}
-	GATE3:
-		{
-			const int r = gate(3);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		goto SHARED;
+
 	GATE4:
 		{
 			const int r = gate(4);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE5:
-		popExit();
+
+	SHARED:
+		{
+			int dirBuf[4] = { (int)bits(1.0f), 0, 0, 0 };
+			if (nodeC)
+				nodeC->ConvertDirectionToWorldSpace(dirBuf);
+			const float convX = *reinterpret_cast<const float*>(&dirBuf[0]);
+			const float convY = *reinterpret_cast<const float*>(&dirBuf[1]);
+			const float convZ = *reinterpret_cast<const float*>(&dirBuf[2]);
+			Node* const cache2A0 = ParamNode(CacheScriptNode, 0x2A0);
+			const float gain = floatOf(ParamWord(cache2A0, 0x1A0));
+			const float dot = slotF(6) * convX + slotF(7) * convY +
+				slotF(8) * convZ;
+			slotF(2) += dot * gain * 5.0f;
+		}
+
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		slotF(1) = slotF(4) * ((slotF(2) - slotF(3) * slotF(0)) *
+			Scene::TimePassed + slotF(1));
+		slotF(2) = 0.0f;
+		{
+			float value = slotF(0) + slotF(1) * Scene::TimePassed;
+			if (value < -slotF(5))
+				value = -slotF(5);
+			else if (value > slotF(5))
+				value = slotF(5);
+			slotF(0) = value;
+			if (value == slotF(5) || value == -slotF(5))
+				slotF(1) = 0.0f;
+		}
+		{
+			Orientation orient;
+			if (nodeC)
+				nodeC->GetOrient(orient);
+			float q[4];
+			const float* orientF = reinterpret_cast<const float*>(&orient);
+			q[0] = orientF[0];
+			q[1] = orientF[1];
+			q[2] = orientF[2];
+			q[3] = orientF[3];
+			const float len2 = q[0] * q[0] + q[1] * q[1] +
+				q[2] * q[2] + q[3] * q[3];
+			if (len2 != 0.0f)
+			{
+				const float invLen = 1.0f / len2;
+				q[0] *= invLen;
+				q[1] *= invLen;
+				q[2] *= invLen;
+				q[3] *= invLen;
+			}
+			const float axisX = -q[0];
+			const float axisY = -q[1];
+			const float axisZ = 1.0f - q[2];
+			const float halfAngle = slotF(0) * -0.5f;
+			const float sinV = Helper_465AA0(halfAngle);
+			const float cosV = Helper_4659A0(halfAngle);
+			const float scaleZ = (sinV > 1.1920929e-07f ||
+				sinV < -1.1920929e-07f) ? sinV : 0.0f;
+			const float scaleW = (cosV > 1.1920929e-07f ||
+				cosV < -1.1920929e-07f) ? cosV : halfAngle;
+			slotF(13) = axisX * scaleZ;
+			slotF(14) = axisY * scaleZ;
+			slotF(15) = axisZ * scaleZ;
+			slotF(16) = scaleW;
+			const float aw = slotF(13), ax = slotF(14);
+			const float ay = slotF(15), az = slotF(16);
+			float result[4];
+			result[0] = aw * q[0] - ax * q[1] - ay * q[2] - az * q[3];
+			result[1] = aw * q[1] + ax * q[0] + ay * q[3] - az * q[2];
+			result[2] = aw * q[2] - ax * q[3] + ay * q[0] + az * q[1];
+			result[3] = aw * q[3] + ax * q[2] - ay * q[1] + az * q[0];
+			if (nodeC)
+				nodeC->SetOrient(*reinterpret_cast<Orientation*>(result));
+		}
+		thread->GetCurrentStackElement()->m_Current = 3;
+		thread->SetFrameWait(thread->IsSceneTimeSynced()
+			? Scene::TotalFrames + 1
+			: Scene::NewFrameNumber + 1);
 	}
+
 
 	//  Purpose: paired state for method 0xD7 (@833350,
 	//  objdump): triggers global script 0x525 (@0x86A340, null args) on this node; tail decrease (@0x48CD50).
@@ -308,6 +460,42 @@ public:
 	//  stay zero-initialised at call sites).
 	static void HelperStubMisc(ScriptThread*, uint32_t*)
 	{
+	}
+
+	//  Purpose: sinf polynomial port @0x465AA0 (leaf
+	//  helper; character_sentry_ai Helper_465AA0
+	//  precedent) and its cosf partner @0x4659A0
+	//  (465AA0(x + pi/2)); used for the orientation
+	//  half-angle in Handler_8334C0.
+	static float Helper_465AA0(float x)
+	{
+		int sign = (x < 0.0f) ? -1 : 1;
+		const float ax = (x < 0.0f) ? -x : x;
+		if (ax > 210828720.0f)
+			return 0.0f;
+		const float scaled = ax * 0.31830987334251404f + 0.5f;
+		const int q = (scaled == scaled) ? (int)scaled : (-2147483647 - 1);
+		if (q & 1)
+			sign = -sign;
+		const float r = ax - (float)q * 3.1415927410125732f;
+		if (r > -0.0001726334885461256f && r < 0.0001726334885461256f)
+			return (float)sign * r;
+		const float r2 = r * r;
+		float p = r2 * 2.6019031338364584e-06f;
+		p = p - 0.00019807417993433774f;
+		p = p * r2;
+		p = p + 0.008333025500178337f;
+		p = p * r2;
+		p = p - 0.16666656732559204f;
+		p = p * r2;
+		p = p + 1.0f;
+		p = p * r;
+		return (float)sign * p;
+	}
+
+	static float Helper_4659A0(float x)
+	{
+		return Helper_465AA0(x + 1.5707963705062866f);
 	}
 
 	static Scriptbaked* Create()
