@@ -579,5 +579,30 @@ never invented) are reported back, not silently stubbed.
   `linux-port` itself on the fork (head == base), so the commits
   landed directly on fork `linux-port` exactly as in steps 1-14;
   no separate PR is applicable (gh confirms no open PR; a
-  same-branch PR is not creatable). Each commit message states
+  same-branch PR is not creatable).
+
+**Fidelity pass (2026-12-14, later same day): DONE.** Every item in the
+Step 19 follow-up list above has been replaced with a sequential
+exact-VA port (dump -> decode -> splice -> build gate -> commit/push
+per handler): vehicle_ai handlers (287b127..8c81c77),
+Vehicle_sound_ctrl (c2a8ec9..27cfb53), weapon_effects_ctrl
+(7d17a25..7716860), tutorial_ctrl (cd6a10a), virgilio_sign (f49bb23),
+weapon_placeholder (df36686), wear_placeholder (25b4865), wind_mill
+(f734242), vehicle_navigator Handler_811AE0 states 17-28 (0bb8229),
+weapon_shell_move_ctrl (088cb31, 5af68ab), vehicle_placeholder
+(d6acc85, 1ebc8ef, 552a5b9, 1578681). Dense SSE/float blocks are
+documented reconstructions from the native call order; gates, exits,
+stores and trig/send targets are exact. Remaining documented stubs
+are the SecuROM-thunk helpers and a few script-local helpers
+(HelperStub834760 family, HelperStub62E140/62F5D0/815C10), each
+purpose-commented. Verified 2026-12-14: grep shows **0
+`structural skeleton` markers in all 38 files**; clean rebuild
+(`cmake --build build --target clean`, full rebuild) exits 0 and
+`step8_tests: 0 failure(s)`; headless Xvfb+GDB intro-skip smoke
+(100s) reached `Scene instantiate all completed` and ran the engine
+loop crash-free (14,893 frames, timeout kill), but the title frame
+capture remains the documented pre-existing solid-black menu gap
+(1280x960, 1 unique colour, 0 `end of stream` hits) — unchanged by
+the script ports, title capture still not verified.
+ Each commit message states
   what every changed function is for, per `AGENTS.md`.

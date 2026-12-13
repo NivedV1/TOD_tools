@@ -22,6 +22,16 @@
 > (.cpp+.h), down from 181/175 at the 2026-12-12 snapshot
 > (the 38 placeholder lines are gone).
 
+> **Update 2026-12-14 (later, fidelity pass complete)**: every
+> Step-19 follow-up skeleton in the 38 placeholder files replaced
+> with sequential exact-VA ports (per-handler commits
+> `287b127..1578681`, all pushed to fork `linux-port`; see
+> `PLACEHOLDER_SCRIPTS_PLAN.md` Step 19). Verified: **0
+> `structural skeleton` markers in all 38 files**; clean rebuild
+> exits 0, `step8_tests: 0 failure(s)`; 100s headless smoke ran
+> crash-free to `Scene instantiate all completed` (title capture
+> still the documented pre-existing black menu frame, unchanged).
+
 > **Update 2026-12-13 (mission init complete; player script chain
 > landed)**: master_mission_ctrl: last stubs ported (Proc_789E20,
 > Proc_78ED80 + Helper_78B770, Proc_78A3C0, State_78CE00 +
