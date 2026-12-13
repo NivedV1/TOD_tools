@@ -189,7 +189,13 @@ void SkyBox::CreateStaticMesh() const
 
     for (int meshIndex = 0; meshIndex < 5; ++meshIndex)
     {
-        Mesh mesh(1, false, 0);
+        //  Native @8F20D0 pushes 1,0,0 => Mesh(0, false, 1): triangle
+        //  strip off, no diffuse, TexCoordsLevel=1 so FillFromMesh
+        //  picks the TEX1 layout (decl 6) and writes the AddVertex
+        //  UVs. The transposed (1,false,0) picked TEX2 (decl 7) and
+        //  skipped the UV writes, leaving garbage texcoords -> the
+        //  skybox texture striping seen in mission frames.
+        Mesh mesh(0, false, 1);
 
         for (int vertexIndex = 0; vertexIndex < 4; ++vertexIndex)
         {
