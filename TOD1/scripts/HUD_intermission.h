@@ -27,6 +27,13 @@ public:
 		params[0x174/4] = hud->GetParent()->m_Parameters[0x50/4]; // CurrentMenuType
 		if (params[0x174/4] == 1 && thread->CallStackDepth() == 1)
 		{
+			// The start page uses screen coordinates. Its parent carries a
+			// scene translation that would shift every border and label
+			// relative to the separately loaded StartMap artwork.
+			Vector4f origin;
+			hud->GetPos(origin);
+			origin.x = origin.y = 0.f;
+			hud->SetPos(origin);
 			params[0x254/4] = 1;
 			thread->PushToCallStack(&Update, 0, hud, nullptr);
 			thread->SetSleepFlags(false, false);
