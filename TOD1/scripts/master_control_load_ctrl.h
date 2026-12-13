@@ -48,29 +48,19 @@
 // [0x110] property gates on the args node, duplicate-scans the
 // params[0xC] list and op9-pushes when GetBlockId != 0, else
 // sends -5 {Cache[0x314], 0.3f} to Cache254 params[0x60]).
-// Proc_74A8F0 remains
-// stubbed on re-census: its op9 s_blockload pushes are now
-// modelled script-locally (BlockLoadListPushClone: deep
-// clone + op9 placeholder + op11 assign fixup), but
-// Helper_745DA0's VM-frame `this` binding is undetermined
-// (ret-4 epilogue + caller add esp,8 imply one VM-inserted
-// slot; thread/pBlock/&buf are none of them a valid
-// CompiledAssetInfo*) and its second tail-call @0x406AB0
-// (fully decoded as a CompiledAssetInfo method) calls
-// three SecuROM VM thunks (0x4063C0/0x406A50/0x406A80).
-// Re-census: 0x4063C0's continuation and its tail
-// @0x4250C0 decode (see below), but 0x406A50/0x406A80 are
-// anti-tamper decoys and the VM-slot content is set only
-// inside the encrypted VM body -- still no faithful port
-// (see its census).
+// Proc_74A8F0 (the main blockload staging driver) and
+// Proc_74B760 (its single-block variant) are ported below
+// (2026-12-13 GOG re-census): the old SecuROM blocker
+// Helper_745DA0/@406AB0 does not occur in TOD-GOG.exe --
+// @0x745DA0 is four plaintext descendant walks
+// (0x13A/0x13B/0x161/0x1DA), ported as Helper_745DA0 above
+// the walk helpers; its op9 s_blockload pushes use the
+// script-local BlockLoadListPushClone modelling (deep
+// clone + op9 placeholder + op11 assign fixup).
 // Native code dereferences
 // the current node and params unchecked; null guards in this
-// file are port-side. Every other handler/body is an env-gated
-// (TOD_SCRIPT_TRACE) stub preserving registration order and
-// dispatch shape -- bodies run the native
-// DecreaseStateMessageCount (0x48CD50) tail, handlers pop their
-// own frame -- with a census of the skipped native body in its
-// comment.
+// file are port-side. All registered handlers/bodies in this
+// file are ported; no stubs remain.
 #include <cstddef>
 #include <cstring>
 
@@ -760,9 +750,50 @@ public:
 		WalkDescendants(t, root, saved, 0x144);
 	}
 
+	// Native 0x745DA0-0x745E2C ret (plain ret; callers add esp,8
+	// for the two stack args), int3 pad to 0x745E80. Purpose:
+	// broadcast the scene-init method ids to every descendant
+	// of the buf[0] node (the pBlock word from the callers in
+	// Proc_74A8F0 Loop5 / Proc_74B760): when *buf == 0 return;
+	// otherwise walk descendants with TriggerGlobalScript
+	// 0x13A (helper @0x7459D0), bail on a gained saved callstack
+	// ([thread+0x3C]), restore CurrentScriptNode to the entry
+	// node, walk 0x13B (@0x745A30), bail, restore, walk 0x161
+	// (@0x745A90), bail, restore, walk 0x1DA (@0x745AF0). The
+	// four walk helpers are the same recursive shape as
+	// Helper_745B50 (first-child +0x44, sibling +0x34, bail on
+	// saved callstack, CurrentScriptNode restored before the
+	// recursion), differing only in the trigger id, so they
+	// are modelled through WalkDescendants. GOG decode
+	// (2026-12-13): this body is plaintext in TOD-GOG.exe --
+	// the old dump's SecuROM continuation reading (a
+	// CompiledAssetInfo ParseInfo/@0x406AB0 tail-call with an
+	// undetermined VM `this`) does not occur here; @0x406AB0
+	// is never called from this helper.
+	static void Helper_745DA0(ScriptThread* t, uint32_t* buf)
+	{
+		if (!buf || buf[0] == 0)
+			return;
+		Node* const saved = ScriptThread::CurrentScriptNode;
+		Node* const root = (Node*)(uintptr_t)buf[0];
+		WalkDescendants(t, root, saved, 0x13a);
+		if (t && t->HasSavedCallStack())
+			return;
+		ScriptThread::CurrentScriptNode = saved;
+		WalkDescendants(t, root, saved, 0x13b);
+		if (t && t->HasSavedCallStack())
+			return;
+		ScriptThread::CurrentScriptNode = saved;
+		WalkDescendants(t, root, saved, 0x161);
+		if (t && t->HasSavedCallStack())
+			return;
+		ScriptThread::CurrentScriptNode = saved;
+		WalkDescendants(t, root, saved, 0x1da);
+	}
+
 	// Native 0x7458C0 (script-local helper called from
-	// Proc_745E80's tail and from Proc_747090 / the stubbed
-	// Proc_74A8F0 / Proc_74B760): entry at 0x7458C0 loads
+	// Proc_745E80's tail and from Proc_747090 / Proc_74A8F0 /
+	// Proc_74B760): entry at 0x7458C0 loads
 	// ecx=*buf and push ebx, then jmp *[0x12AE908] -- a .securom
 	// VM thunk; the plaintext continuation @0x7458CD (with the
 	// saved CurrentScriptNode in ebx, as in its clean twin
@@ -2772,217 +2803,789 @@ public:
 	// Native 0x74A8F0 (local-only proc, pushed by Proc_74BE10 /
 	// State_74C240; AddLocal x9: s_blockload, tINTEGER,
 	// list(s_blockload), tEntity, tINTEGER, tSTRING, tEntity,
-	// tINTEGER, tEntity), 0x74A8F0-0x74B70B ret, jump table
-	// @0x74B70C states 0..0x14 -> 74A92F,74A991,74A991,74A9DC,
-	// 74AB3E,74ACD6,74B0AB,74AF94,74B1B6,74B1FC,74B3A7,74B417,
-	// 74B46B,74B4AB,74B23F,74B50D,74B553,74B5C9,74B613,74B65C,
-	// 74B65C (read from the table dwords); int3 pad to
-	// 0x74B760. Re-censused in full (direct calls: _86B4B0
-	// x19, gates 0x48E8F0 x17, GetScene x10, TriggerScript
-	// 0x86A2B0 x8, sends 0x869E60 x5, GetBlockId 0x87E630 x7,
-	// struct Delete/Clone/ReturnNew 0x87AE10/0x87AD80/0x87AE70
-	// x7/x5/x2, 0x48F360 Helper_745B50 broadcasts x3,
-	// PushToCallStack 0x48E700 x2, ReleaseMemory x2,
-	// AdjustStackSize(9), List ReturnNew 0x4C8A50, poll
-	// 0x869E80, HasPropertyId, FindNode_Impl, Helper_7458C0,
-	// List Delete 0x8718D0, PopFromCallstack; otherwise known
-	// idioms via the BlockLoad helpers above): locals L0
-	// s_blockload*, L1 idx (params[0xC] loop), L2
-	// list(s_blockload), L3 pBlock, L4 blockId-1, L5 teleport
-	// string, L6 found node, L7 idx (L2 loop), L8 unused.
-	// state0: AdjustStackSize(9), ReturnNew L0/L2, L5=0,
-	// state=1, PushToCallStack(Proc_748840) ret. Loop1 over
-	// frame params[0xC]: clone elem->L0 (BlockId==1 -> scene
-	// (0x49,0x4E,{0,1}) + broadcast); gate3 op9-push L0 into
-	// L2. Loop2 (BlockId==2 -> same trigger; gate4 op9-push,
-	// poll prop2 -> Common params[0x594]). Loop3 gate5:
-	// op7 index-of L0 in L2 (-1 only) -> scene (0x49,0x4E,
-	// {blockId-1,pBlock}) + broadcast. Loop4 over L2:
-	// HasPropertyId(Cache[0x140]) gate; BlockId==3 @0x74B06F
-	// (id-1 -> L4 @0x74B067) -> scene (0x4A,0x4F,{L4,L3})
-	// @0x74B096, gate6; BlockId 1/2 record L3 to Cache25C
-	// params[0xA0] (@0x74B139, marker 0x25) / [0x9C]
-	// (@0x74B10C, marker 0x24), then share (0x4A,0x4F,{L4,L3})
-	// @0x74B16D. Post-loop scene (0x4B,0x50,{frameNode})
-	// @0x74B1A1, (0x4C,0x51,{0}). Loop5 over L2 (@0x74B261):
-	// clone elem->L0, pool-strdup cloned sTeleportName into
-	// L5, tSTRING op2 {"",L5}; out==0 -> Helper_745DA0 tail
-	// (@0x74B4CD); else FindNode(L5) -> L6, gates 0xA..0xD
-	// sends (-43/-9/-20 by Cache258 params[0x24]) then the
-	// same Helper tail. Exhausted: Helper_7458C0 scene walk,
-	// (0x4D,0x52,{0}), sends -9/-26, gate 0x12 pushes
-	// Proc_7478E0; states 0x13/0x14 clear params[0xC] and L2,
-	// marker(0x10), params[0x4C]=0, pop tail (Delete L0, list
-	// Delete L2, ReleaseMemory L5, StackSize-=9). SKIPPED --
-	// re-censused in full (switch/loops above verified
-	// against the disassembly; no op11 sites exist here --
-	// the sole 0xB push @0x74B41E is gate 0xB). The op9
-	// blocker is now modelled (BlockLoadListPushClone
-	// above: BlockLoadCloneWords deep clone + op9
-	// placeholder push + op11 assign fixup, matching the
-	// native params layouts {L0 struct word, L2 list word}
-	// at all four sites; the op11 step is repo-only because
-	// repo ListType op9 shallow-clones from the params
-	// array), but Helper_745DA0 still blocks (no half-port):
-	// (1a) @0x406AB0 fully decoded (0x406AB0-0x406CF7 ret
-	// 0x10, table @0x406CFC cases 0..4 ->
-	// 406B5C/406BD3/406CAD/406CC1/406CDB, dwords verified):
-	// a CompiledAssetInfo thiscall (this, uint32_t*
-	// srcSlot, uint32_t* dstSlot, flags, filter) mirroring
-	// the ParseInfo gate (_f30 == -1 || filter == -1 &&
-	// _f30 == filter -> switch; else move *srcSlot ->
-	// *dstSlot, 0x4069F0-freeing the dest tagged tree when
-	// the aligned words differ, srcSlot low bits cleared).
-	// Switch: *srcSlot aligned == 0 -> clear *dstSlot
-	// (0x4069F0-free if tagged); else by AssetType: 0:
-	// temp CompiledAssetInfo(ZERO,0,0,AlignmentIndex,
-	// (_f35?2:0)|(_f34?1:0),-1) via 0x40CCD0,
-	// 0x4063C0(*srcSlot&~3, &temp), Instance/DataSize +=
-	// temp sizes (0x40CB00/0x40CB10), 0x406A50(dstSlot,
-	// srcSlot), 0x406300(&temp); 1: *dstSlot &= ~3, temp0
-	// as case 0, temp1 ONE(this->AssetInstanceDataPtr
-	// @+0x20, this->AssetDataPtr @+0x24, AlignmentIndex,
-	// _f35?2:0,-1), 0x4063C0 x2, GetDataPtr(0x4062E0)
-	// stored via 0x406A80, ptr/size accumulate into
-	// this+0x20/+0x24, 0x406300 x2; 2:
-	// RememberBufferPosition(srcSlot, flags) (0x40CDA0)
-	// then common; 3: OffsetToPtr(srcSlot, flags)
-	// (0x40CB20), *srcSlot = (w & ~2) | 2, then common; 4/
-	// common: 0x4063C0(*srcSlot&~3, this),
-	// 0x406A50(dstSlot, srcSlot). Callees with repo ports:
-	// 0x4069F0/0x4069C0 (FragmentInfo::_4069F0/_4069C0,
-	// FragmentAsset.cpp:388/422 -- tagged-word tree free),
-	// 0x406300 (temp vector-buffer free; the repo temp
-	// dtor is equivalent), and the CompiledAssetInfo
-	// methods 0x4062E0/0x40CB00/0x40CB10/0x40CDA0/0x40CB20/
-	// 0x40CCD0 (AssetManager.cpp, ParseInfo at :1409;
-	// 0x40CB80 is an empty ret-8 stub). BLOCKING callees
-	// (SecuROM VM thunks, no clean plaintext body, grep
-	// zero repo ports): 0x4063C0 (jmp *[0x12B0258];
-	// continuation @0x4063D0 toggles [this+0x94] bit 0x200
-	// by its bool arg, ecx += 0x60, tail-jmps the VM
-	// function @0x4250C0 -- `this` there is a larger
-	// record than CompiledAssetInfo), 0x406A50 (jmp
-	// *[0x12AFB40]; continuation @0x406A56 is an
-	// anti-tamper pushf/xor/popfl stub jmp-ing into
-	// mid-Proc_74B760 bytes @0x74B854), 0x406A80 (jmp
-	// *[0x12B018C]; continuation @0x406A86 junk jmp
-	// 0x96A0B1). @0x406AB0 therefore cannot be ported
-	// cleanly. (1b) Helper_745DA0 VM-frame `this` binding
-	// undetermined: callers (@0x74B4CD here, @0x74BAB8 in
-	// Proc_74B760) push (thread, &buf{struct word0}) with
-	// ecx = pBlock and CurrentScriptNode = frame node;
-	// the continuation @0x745DB0 loads edi = [esp+0x14]
-	// (entry+4) as `this` for BOTH tail-calls and
-	// esi = ecx (pBlock -- certain; VM preserves ecx per
-	// Helper_7458C0). ParseInfo args are otherwise
-	// certain (assetPtr = &{pBlock}, assetBufferPtr =
-	// &{0}, size 0x18, a4 = 7, a5 = -1; repo port
-	// CompiledAssetInfo::ParseInfo matches), and callback
-	// @0x745DEB (cmp [edi],1 -> [eax+4] = 0, eax =
-	// [esp+8] = the same entry+4 slot) tail-calls
-	// @0x406AB0(edi, esi=pBlock, eax, 6, -1). But the
-	// epilogue is ret 4 @0x745E1E while both callers
-	// add esp,8: the VM frame must insert one slot at
-	// entry+4 (edi's source) for the stack to stay
-	// neutral. Identity (edi = thread) is excluded --
-	// ret 4 + add 8 would drift esp by 4 per call, and
-	// ScriptThread/Node both begin with a vtable ptr
-	// (AssetType > 4, ParseInfo default). Contrast the
-	// plaintext sibling @0x8FFC10 (same ParseInfo/
-	// 0x406820/0x406AB0 pattern): there the identity
-	// frame is verified (caller pushes one
-	// CompiledAssetInfo* arg, edi = entry+4 = that arg,
-	// ret 4 cleans it, no caller cleanup). The inserted
-	// slot's content is set only by the encrypted
-	// .securom thunk (slot [0x12B07F8] = 0x013152C0);
-	// thread/pBlock/&buf are none of them a valid
-	// CompiledAssetInfo*, so neither tail-call binding
-	// is certain -- Helper cannot be modelled faithfully.
-	// Re-census (2026-12-10): (a) @0x4250C0, the tail target
-	// of 0x4063C0's continuation, decodes standalone
-	// (ParticleSystemInfo::CalculateEmitterLength; bounds
-	// 0x4250C0-0x425124, entry jmp *[0x12AE8EC] =
-	// 0x012F9F00, body @0x4250CD: FLT_MAX [0x9B3B78] =
-	// 0x7F7FFFFF default unless the +0x10 dword has bits
-	// 0xFFF00, Is3D set and Has2DEmitter clear, else
-	// (CharToFloatLimited(radius,100) /
-	// (fadeThreshold * 0.8f/255))^2 into +0x2C) -- a clean
-	// port, but for ParticleSystem.cpp (empty repo stub),
-	// outside this slice. (b) 0x4063C0's continuation
-	// @0x4063D0 also decodes ([this+0x94] bit 0x200 :=
-	// arg bit 0, ecx += 0x60, fake-ret 0x406406 ret 4,
-	// tail-jmp @0x4250C0; twin @0x8E6CC0 with bit 0x100):
-	// `this` there is a record with ParticleSystemInfo at
-	// +0x60, NOT a CompiledAssetInfo. But @0x406AB0 passes
-	// a CompiledAssetInfo* as the stack arg at all four
-	// 0x4063C0 sites, so the bool at [esp+4] on resume is a
-	// VM-body transform of that pointer (which field --
-	// _f34/_f35 -- is inside the encrypted body at slot
-	// [0x12B0258] = 0x0131A190). (c) 0x406A50/0x406A80
-	// continuations are anti-tamper decoys: @0x406A56
-	// computes a pointer from [0x12AE2E0]/[0x8730F4] and
-	// jmps into mid-Proc_74B760 @0x74B854 (that block needs
-	// Proc_74B760's esi/esp frame); @0x406A86 ror/xchg jmps
-	// to 0x96A0B1, an unrelated mid-function fragment.
-	// Neither body decodes, so @0x406AB0's case table
-	// (re-verified: case0 4063C0+406A50; case1 4063C0x2 +
-	// 406A80; case2 Remember+common; case3 OffsetToPtr +
-	// common; case4/common 4063C0+406A50) stays blocked.
-	// The one VM-free path (move path, filter=-1 &&
-	// _f30!=-1) cannot be isolated faithfully because the
-	// slot's _f30 is VM-set. (d) This-binding refined:
-	// neutrality (ret 4 @0x745E23 + caller add esp,8 at
-	// both @0x74B4E6 and @0x74BACF) forces resume
-	// esp = entry-4, with edi = [resume+4] taken from the
-	// VM-built frame (caller retaddr at [resume]). Every
-	// caller-visible candidate fails: thread (arg1),
-	// &buf (arg2) and pBlock (ecx) all begin with a
-	// vtable/pointer word > 4, so ParseInfo would take its
-	// default and leave locals0 = 0, and the following
-	// @0x406AB0 (filter=-1 move path) would dereference
-	// dstSlot = 0 at @0x406AF0 (xor (%edi)) -- crash. The
-	// continuation prologue @0x745DB0-@0x745DEB constructs
-	// no CompiledAssetInfo temp (locals {0, pBlock} only;
-	// no 0x40CCD0 call before the ParseInfo tail-jmp), so
-	// the slot must be VM-constructed; its AssetType/_f30
-	// live in the encrypted body (slot [0x12B07F8] =
-	// 0x013152C0 in .securom). Contrast @0x8FFC10: its
-	// callers push one arg and clean nothing (e.g.
-	// @0x888EA2: push ebp, ecx = &temp, call, no add esp),
-	// so its resume esp = entry (ret 4 neutral) -- the VM
-	// frame differs per thunk. Stack accounting from both
-	// Helper callers: @0x74B4CD (eax = *(esi_elem), ecx =
-	// *eax = pBlock, lea edx,[esp+0x20], push edx, push
-	// edi=thread, [esp+0x28] = ecx buf[0], call @0x74B4E1,
-	// add 8) and @0x74BAB8 (ecx = *(edi_elem), lea
-	// edx,[esp+0x10], push edx, push esi=thread,
-	// [esp+0x18] = ecx, call @0x74BACA, add 8) -- identical
-	// shape, both confirmed by disasm.
-	// Resolved (unused while blocked): the inline pool
-	// strdup @0x74B2FA (AllocatorsList[DEFAULT]
-	// ([0xA3AFC0]) vtable+8 Allocate(len+1, "" @0x9B3356, 0)
-	// under the Released gate [0xA3AFBC], strcpy loop, old
-	// L5 freed via ReleaseMemory 0x4778D0 @0x74B334 --
-	// mechanical in repo terms). Stub pops its frame.
+	// tINTEGER, tINTEGER), 0x74A8F0-0x74B70B ret, jump table
+	// @0x74B70C states 0..0x14. Purpose: the main blockload
+	// staging driver. State 0: AdjustStackSize(9), ReturnNew
+	// L0/L2, L5=0, state=1, PushToCallStack(Proc_748840) and
+	// return. Gate 2 clears L2, then Loop1 over the frame
+	// params[0xC] list (marker(0) in the condition and at the
+	// body top): clone elem -> L0 (L3 = pBlock); BlockId==1 ->
+	// scene TriggerScript(0x49,0x4E,{0,0}) and on a nonzero
+	// result broadcast Helper_745B50 (marker(4), params[0x1C]
+	// =0); gate 3 op9-pushes the clone into L2. Loop2 mirrors
+	// it for BlockId==2 with buf {0,1}, gate 4, then poll
+	// prop 2 (0x869E80) on L3, marker(0x145) on Cache and
+	// Cache params[0x594] = poll. Loop3: op7 index-of the
+	// clone in L2 (Global[83]); only when -1: scene
+	// (0x49,0x4E,{0,blockId-1}) + broadcast, gate 5, op9 push.
+	// Then marker(0x27) on the Cache25C node appends every
+	// elem of its params[0xA8] list into L2 (same push) and
+	// clears that list. Loop4 over L2: HasPropertyId(
+	// Cache[0x140]) gate on L3; L4 = blockId-1; BlockId==3 ->
+	// scene (0x4A,0x4F,{L4,L3}) + gate 6; BlockId==1 records
+	// L3 to Cache25C params[0xA0] (marker(0x25)), ==2 to
+	// params[0x9C] (marker(0x24)), then the same trigger +
+	// gate 7. Post-loop scene (0x4B,0x50,{frameNode}), gate 8,
+	// (0x4C,0x51,null), gate 9. Loop5 over L2 (L7 pre-increment
+	// condition): clone elem -> L0 (Delete first), pool-strdup
+	// its sTeleportName into L5 (ReleaseMemory of the old
+	// first), tSTRING op2 != "" gate (modelled as a nonempty
+	// string test, Proc_78A7C0 precedent); when nonempty,
+	// FindNode_Impl(scene, L5) -> L6, gate 10, and when L6:
+	// Cache258 params[0x24]==0 -> send -20 {L6} to Common
+	// params[0x84] node's params[0x48], gate 13; else send
+	// -43 {L6} to Cache258 params[0x24] node's params[0x48],
+	// gate 11, send -9 {0} to Common params[0x84], gate 12.
+	// Common tail: Helper_745DA0(thread, {L0.pBlock}) with
+	// CurrentScriptNode = frame node, gate 14. Exhausted:
+	// Helper_7458C0 walk on the scene node, gate 15, scene
+	// (0x4D,0x52,null), gate 16, send -9
+	// {Cache254 params[0x2C] node's params[0x150], 0} to
+	// Cache260 params[0x14] node, gate 17, send -26 (null)
+	// to Cache params[0x25C] node, gate 18, state=0x13 +
+	// PushToCallStack(Proc_7478E0). States 0x13/0x14: gate
+	// 0x14, marker(0), clear params[0xC] and L2 (op3), marker
+	// (0x10), params[0x4C]=0, pop tail. Pop tail (gate -1 or
+	// state >0x14): Delete L0, list Delete L2, ReleaseMemory
+	// L5, StackSize -= 9, PopFromCallstack. Mid-loop gate
+	// entries are bottom labels jumping to their native
+	// continuation points. GOG re-census (2026-12-13): the
+	// old SecuROM blocker Helper_745DA0/@406AB0 is plaintext
+	// in TOD-GOG.exe -- @0x745DA0 is four descendant walks
+	// (0x13A/0x13B/0x161/0x1DA via @0x7459D0/@0x745A30/
+	// @0x745A90/@0x745AF0), ported above the walk helpers;
+	// @0x406AB0 is not called from this proc at all.
 	static void Proc_74A8F0(ScriptThread* t)
 	{
-		Trace("[master_control_load_ctrl] thread 0x74A8F0 stub\n");
-		if (t)
+		Trace("[master_control_load_ctrl] thread 0x74A8F0\n");
+		Node* const node = t->CurrentCallStackNode();
+		const int state = t->CurrentStackState();
+		uint32_t elemW[2] = {};
+		uint32_t* clonedBuf = nullptr;
+		uint32_t sendBuf[2] = {};
+		uint32_t pollWord = 0;
+		int fa[2] = {};
+		auto slot = [&](const int index) -> int& { return t->CurrentLocalSlot(index); };
+		auto l0buf = [&]() -> uint32_t* {
+			return (uint32_t*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(0);
+		};
+		auto l2word = [&]() -> uint32_t { return (uint32_t)t->CurrentLocalSlot(2); };
+		auto l3node = [&]() -> Node* { return (Node*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(3); };
+		auto marker = [&](const uint32_t mark) {
+			if (node)
+				node->_86B4B0(mark);
+		};
+		auto popTail = [&]() {
+			BlockLoadDelete(t->CurrentLocalSlot(0));
+			if (DataType* const listType = (DataType*)GlobalScriptsArray[83])
+				listType->Delete((char*)&t->CurrentLocalSlot(2));
+			ReleaseStringWord_4778D0(reinterpret_cast<uint32_t&>(t->CurrentLocalSlot(5)));
+			for (int i = 0; i < 9; ++i)
+				t->DecrementStackSize();
 			t->PopFromCallstack();
+		};
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!t->HasSavedCallStack())
+				return true;
+			const int result = t->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
+			{
+				popTail();
+				return false;
+			}
+			return result != 1;
+		};
+		auto sceneTrigger49 = [&](const uint32_t arg1) -> uint32_t {
+			uint32_t buf[2] = { 0, arg1 };
+			if (Node* const scene = SceneNode(node))
+				scene->TriggerScript(0x49, 0x4e, (const uint8_t*)buf);
+			return buf[0];
+		};
+		auto broadcast = [&](const uint32_t resultWord) {
+			marker(4);
+			SetParamWord(node, 0x1c, 0);
+			ScriptThread::CurrentScriptNode = node;
+			uint32_t buf[1] = { resultWord };
+			Helper_745B50(t, buf);
+		};
+		auto cloneElemToL0 = [&](const uint32_t listWord, const int index) {
+			BlockListIndexWords(listWord, index, elemW);
+			clonedBuf = BlockLoadCloneWords(elemW);
+			BlockLoadDelete(t->CurrentLocalSlot(0));
+			t->CurrentLocalSlot(0) = (int)(uintptr_t)clonedBuf;
+			t->CurrentLocalSlot(3) = clonedBuf ? (int)clonedBuf[0] : 0;
+		};
+		auto pushL0ToL2 = [&]() {
+			if (uint32_t* const buf = l0buf())
+				BlockLoadListPushClone(l2word(), buf);
+		};
+		auto poll2Stamp = [&]() {
+			PollEntityProp(l3node(), 2, pollWord);
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(0x145);
+			SetParamWord(CacheScriptNode, 0x594, pollWord);
+		};
+		if (state < 0 || state > 0x14)
+		{
+			popTail();
+			return;
+		}
+		switch (state)
+		{
+		case 1:
+		case 2: goto Gate2;
+		case 3: goto Gate3Entry;
+		case 4: goto Gate4Entry;
+		case 5: goto Gate5Entry;
+		case 6: goto Gate6Entry;
+		case 7: goto Gate7Entry;
+		case 8: goto Gate8Entry;
+		case 9: goto Gate9Entry;
+		case 10: goto Gate10Entry;
+		case 11: goto Gate11Entry;
+		case 12: goto Gate12Entry;
+		case 13: goto Gate13Entry;
+		case 14: goto Gate14Entry;
+		case 15: goto Gate15Entry;
+		case 16: goto Gate16Entry;
+		case 17: goto Gate17Entry;
+		case 18: goto Gate18Entry;
+		case 19:
+		case 20: goto ClearPop;
+		case 0: break;
+		}
+		// State 0 body.
+		t->AdjustStackSize(9);
+		BlockLoadNew(t->CurrentLocalSlot(0));
+		{
+			DataType* const listType = (DataType*)GlobalScriptsArray[83];
+			if (listType)
+				listType->ReturnNew(&t->CurrentLocalSlot(2));
+		}
+		t->CurrentLocalSlot(5) = 0;
+		t->SetCurrentStackState(1);
+		t->PushToCallStack(&Proc_748840, 0, node, (void*)GlobalScriptsArray[360]);
+		return;
+	Gate2:
+		if (!gate(2))
+			return;
+		BlockListClear(l2word());
+		t->CurrentLocalSlot(1) = 0;
+	Loop1Top:
+		marker(0);
+		if (!(t->CurrentLocalSlot(1) <= BlockListCount(ParamWord(node, 0xc)) - 1))
+			goto Loop2Setup;
+		marker(0);
+		cloneElemToL0(ParamWord(node, 0xc), t->CurrentLocalSlot(1));
+		if (BlockIdOf(l3node()) == 1)
+		{
+			if (const uint32_t result = sceneTrigger49(0))
+				broadcast(result);
+			if (!gate(3))
+				return;
+			pushL0ToL2();
+		}
+	Loop1Next:
+		++t->CurrentLocalSlot(1);
+		goto Loop1Top;
+	Loop2Setup:
+		t->CurrentLocalSlot(1) = 0;
+	Loop2Top:
+		marker(0);
+		if (!(t->CurrentLocalSlot(1) <= BlockListCount(ParamWord(node, 0xc)) - 1))
+			goto Loop3Setup;
+		marker(0);
+		cloneElemToL0(ParamWord(node, 0xc), t->CurrentLocalSlot(1));
+		if (BlockIdOf(l3node()) == 2)
+		{
+			if (const uint32_t result = sceneTrigger49(1))
+				broadcast(result);
+			if (!gate(4))
+				return;
+			pushL0ToL2();
+			poll2Stamp();
+		}
+	Loop2Next:
+		++t->CurrentLocalSlot(1);
+		goto Loop2Top;
+	Loop3Setup:
+		t->CurrentLocalSlot(1) = 0;
+	Loop3Top:
+		marker(0);
+		if (!(t->CurrentLocalSlot(1) <= BlockListCount(ParamWord(node, 0xc)) - 1))
+			goto AfterLoop3;
+		marker(0);
+		cloneElemToL0(ParamWord(node, 0xc), t->CurrentLocalSlot(1));
+		if (uint32_t* const buf = l0buf())
+		{
+			if (BlockListIndexOf(l2word(), buf) == -1)
+			{
+				if (const uint32_t result = sceneTrigger49((uint32_t)(BlockIdOf(l3node()) - 1)))
+					broadcast(result);
+				if (!gate(5))
+					return;
+				pushL0ToL2();
+			}
+		}
+	Loop3Next:
+		++t->CurrentLocalSlot(1);
+		goto Loop3Top;
+	AfterLoop3:
+		{
+			Node* const cache25C = ParamNode(CacheScriptNode, 0x25c);
+			if (cache25C)
+				cache25C->_86B4B0(0x27);
+			if (BlockListCount(ParamWord(cache25C, 0xa8)) != 0)
+			{
+				t->CurrentLocalSlot(1) = 0;
+				if (cache25C)
+					cache25C->_86B4B0(0x27);
+				if (t->CurrentLocalSlot(1) <= BlockListCount(ParamWord(cache25C, 0xa8)) - 1)
+				{
+					do
+					{
+						if (cache25C)
+							cache25C->_86B4B0(0x27);
+						BlockListIndexWords(ParamWord(cache25C, 0xa8), t->CurrentLocalSlot(1), elemW);
+						BlockLoadListPushClone(l2word(), elemW);
+						++t->CurrentLocalSlot(1);
+						if (cache25C)
+							cache25C->_86B4B0(0x27);
+					} while (t->CurrentLocalSlot(1) <= BlockListCount(ParamWord(cache25C, 0xa8)) - 1);
+				}
+				if (cache25C)
+					cache25C->_86B4B0(0x27);
+				BlockListClear(ParamWord(cache25C, 0xa8));
+			}
+			t->CurrentLocalSlot(1) = 0;
+		}
+	Loop4Top:
+		if (!(BlockListCount(l2word()) - 1 >= t->CurrentLocalSlot(1)))
+			goto PostLoop;
+		cloneElemToL0(l2word(), t->CurrentLocalSlot(1));
+		if (t->CurrentLocalSlot(3) != 0)
+		{
+			bool hasProp = false;
+			if (Node* const l3 = l3node())
+			{
+				int ga[2] = { 0, (int)ParamWord(CacheScriptNode, 0x140) };
+				if (l3->m_ScriptEntity)
+					l3->HasPropertyId(ga);
+				hasProp = ga[0] != 0;
+			}
+			if (hasProp)
+			{
+				t->CurrentLocalSlot(4) = BlockIdOf(l3node()) - 1;
+				if (BlockIdOf(l3node()) == 3)
+				{
+					uint32_t buf[2] = { (uint32_t)t->CurrentLocalSlot(4), (uint32_t)t->CurrentLocalSlot(3) };
+					if (Node* const scene = SceneNode(node))
+						scene->TriggerScript(0x4a, 0x4f, (const uint8_t*)buf);
+					if (!gate(6))
+						return;
+				}
+				else
+				{
+					if (BlockIdOf(l3node()) == 1)
+					{
+						if (Node* const cache25C = ParamNode(CacheScriptNode, 0x25c))
+						{
+							cache25C->_86B4B0(0x25);
+							SetParamWord(cache25C, 0xa0, (uint32_t)t->CurrentLocalSlot(3));
+						}
+					}
+					else if (BlockIdOf(l3node()) == 2)
+					{
+						if (Node* const cache25C = ParamNode(CacheScriptNode, 0x25c))
+						{
+							cache25C->_86B4B0(0x24);
+							SetParamWord(cache25C, 0x9c, (uint32_t)t->CurrentLocalSlot(3));
+						}
+					}
+					uint32_t buf[2] = { (uint32_t)t->CurrentLocalSlot(4), (uint32_t)t->CurrentLocalSlot(3) };
+					if (Node* const scene = SceneNode(node))
+						scene->TriggerScript(0x4a, 0x4f, (const uint8_t*)buf);
+					if (!gate(7))
+						return;
+				}
+			}
+		}
+	Loop4Next:
+		++t->CurrentLocalSlot(1);
+		goto Loop4Top;
+	PostLoop:
+		{
+			uint32_t buf[1] = { (uint32_t)(uintptr_t)node };
+			if (Node* const scene = SceneNode(node))
+				scene->TriggerScript(0x4b, 0x50, (const uint8_t*)buf);
+		}
+		if (!gate(8))
+			return;
+	PostLoop4C:
+		if (Node* const scene = SceneNode(node))
+			scene->TriggerScript(0x4c, 0x51, nullptr);
+		if (!gate(9))
+			return;
+	Loop5Setup:
+		t->CurrentLocalSlot(7) = -1;
+		BlockLoadDelete(t->CurrentLocalSlot(0));
+		BlockLoadNew(t->CurrentLocalSlot(0));
+	Loop5Top:
+		while (++t->CurrentLocalSlot(7) < BlockListCount(l2word()))
+		{
+			BlockListIndexWords(l2word(), t->CurrentLocalSlot(7), elemW);
+			clonedBuf = BlockLoadCloneWords(elemW);
+			BlockLoadDelete(t->CurrentLocalSlot(0));
+			t->CurrentLocalSlot(0) = (int)(uintptr_t)clonedBuf;
+			{
+				uint32_t* const buf = l0buf();
+				const uint32_t clonedStr = buf ? buf[1] : 0;
+				const uint32_t newWord = clonedStr ? PoolStrdup_488290((const char*)(uintptr_t)clonedStr) : 0;
+				ReleaseStringWord_4778D0(reinterpret_cast<uint32_t&>(t->CurrentLocalSlot(5)));
+				t->CurrentLocalSlot(5) = (int)newWord;
+			}
+			//  tSTRING PerformOperation(2) != "" gate (modelled
+			//  as a nonempty-string test, Proc_78A7C0 precedent).
+			if (t->CurrentLocalSlot(5) != 0 && ((const char*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(5))[0] != '\0')
+			{
+				fa[0] = 0;
+				fa[1] = t->CurrentLocalSlot(5);
+				if (Node* const scene = SceneNode(node))
+					scene->FindNode_Impl(fa);
+				t->CurrentLocalSlot(6) = fa[0];
+				if (!gate(10))
+					return;
+			Loop5FoundCheck:
+				if (t->CurrentLocalSlot(6) != 0)
+				{
+					if (ParamWord(ParamNode(CacheScriptNode, 0x258), 0x24) == 0)
+					{
+						sendBuf[0] = (uint32_t)t->CurrentLocalSlot(6);
+						SendScript(ParamNode(ParamNode(CommonScriptNode, 0x84), 0x48), -20, sendBuf);
+						if (!gate(13))
+							return;
+					}
+					else
+					{
+						sendBuf[0] = (uint32_t)t->CurrentLocalSlot(6);
+						SendScript(ParamNode(ParamNode(ParamNode(CacheScriptNode, 0x258), 0x24), 0x48), -43, sendBuf);
+						if (!gate(11))
+							return;
+					SendMinus9_5:
+						sendBuf[0] = 0;
+						SendScript(ParamNode(CommonScriptNode, 0x84), -9, sendBuf);
+						if (!gate(12))
+							return;
+					}
+				}
+			}
+		Loop5HelperTail:
+			{
+				uint32_t* const buf = l0buf();
+				uint32_t tailBuf[1] = { buf ? buf[0] : 0 };
+				ScriptThread::CurrentScriptNode = node;
+				Helper_745DA0(t, tailBuf);
+			}
+			if (!gate(14))
+				return;
+		}
+		{
+			uint32_t sceneWord = (uint32_t)(uintptr_t)SceneNode(node);
+			ScriptThread::CurrentScriptNode = node;
+			Helper_7458C0(t, &sceneWord);
+		}
+		if (!gate(15))
+			return;
+	PostWalkTrigger:
+		if (Node* const scene = SceneNode(node))
+			scene->TriggerScript(0x4d, 0x52, nullptr);
+		if (!gate(16))
+			return;
+	SendTail9:
+		{
+			uint32_t buf[2] = { ParamWord(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x2c), 0x150), 0 };
+			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x260), 0x14), -9, buf);
+		}
+		if (!gate(17))
+			return;
+	SendTail26:
+		SendScript(ParamNode(CacheScriptNode, 0x25c), -26, nullptr);
+		if (!gate(18))
+			return;
+	Push7478E0:
+		t->SetCurrentStackState(0x13);
+		t->PushToCallStack(&Proc_7478E0, 0, node, (void*)GlobalScriptsArray[360]);
+		return;
+	ClearPop:
+		if (!gate(0x14))
+			return;
+		marker(0);
+		BlockListClear(ParamWord(node, 0xc));
+		BlockListClear(l2word());
+		marker(0x10);
+		SetParamWord(node, 0x4c, 0);
+		popTail();
+		return;
+	Gate3Entry:
+		if (!gate(3))
+			return;
+		pushL0ToL2();
+		goto Loop1Next;
+	Gate4Entry:
+		if (!gate(4))
+			return;
+		pushL0ToL2();
+		poll2Stamp();
+		goto Loop2Next;
+	Gate5Entry:
+		if (!gate(5))
+			return;
+		pushL0ToL2();
+		goto Loop3Next;
+	Gate6Entry:
+		if (!gate(6))
+			return;
+		goto Loop4Next;
+	Gate7Entry:
+		if (!gate(7))
+			return;
+		goto Loop4Next;
+	Gate8Entry:
+		if (!gate(8))
+			return;
+		goto PostLoop4C;
+	Gate9Entry:
+		if (!gate(9))
+			return;
+		goto Loop5Setup;
+	Gate10Entry:
+		if (!gate(10))
+			return;
+		goto Loop5FoundCheck;
+	Gate11Entry:
+		if (!gate(11))
+			return;
+		goto SendMinus9_5;
+	Gate12Entry:
+		if (!gate(12))
+			return;
+		goto Loop5HelperTail;
+	Gate13Entry:
+		if (!gate(13))
+			return;
+		goto Loop5HelperTail;
+	Gate14Entry:
+		if (!gate(14))
+			return;
+		goto Loop5Top;
+	Gate15Entry:
+		if (!gate(15))
+			return;
+		goto PostWalkTrigger;
+	Gate16Entry:
+		if (!gate(16))
+			return;
+		goto SendTail9;
+	Gate17Entry:
+		if (!gate(17))
+			return;
+		goto SendTail26;
+	Gate18Entry:
+		if (!gate(18))
+			return;
+		goto Push7478E0;
 	}
 
 	// Native 0x74B760 (local-only proc, installed by
 	// State_74C100's Store; AddLocal x4: tEntity, tSTRING,
-	// tINTEGER, tEntity): SKIPPED (large, ~0x6B0 bytes). Callees:
-	// GetScene x9, TriggerScript x7, sends x3, helpers
-	// 0x7458C0/0x745DA0, Folder::GetBlockId x3, 14 gates. Stub
-	// pops its own frame.
+	// tINTEGER, tEntity), 0x74B760-0x74BE0D ret, jump table
+	// @0x74BDC0 states 0..0x10. Purpose: stage one folder
+	// block (the s_blockload struct State_74C100 cloned over
+	// params[0x30]) through the scene slot chain. State 0:
+	// AdjustStackSize(4), L1 (string) = 0, state=1,
+	// PushToCallStack(Proc_748840) and return. States 1/2:
+	// gate 2, then marker(9), L0 = params[0x30] struct word0
+	// (pBlock), marker(9), adopt its word1 string into L1
+	// (StringType Clone self-assign @0x5145F0, old L1 freed).
+	// When L0 != 0 and HasPropertyId(Cache params[0x140]):
+	// L2 = GetBlockId(L0)-1; scene TriggerScript(0x49,0x4E,
+	// {0,L2}); when L0 != result word: trigger again
+	// ({0,L2}) and on a nonzero result broadcast
+	// Helper_745B50 (marker(4), params[0x1C]=0), then gate 3:
+	// BlockId==1 records L0 to Cache25C params[0xA0]
+	// (marker(0x25)), ==2 to params[0x9C] (marker(0x24));
+	// scene (0x4A,0x4F,{L2,L0}), gate 4, (0x4B,0x50,{node}),
+	// gate 5, (0x4C,0x51,null), gate 6, Helper_745DA0({L0}),
+	// gate 7, scene (0x4D,0x52,null), gate 8. When L0 equals
+	// the first trigger result, jump straight to the string
+	// gate. String gate (LAB @0x74BB3A): tSTRING op2 != ""
+	// on L1 (modelled nonempty test); when nonempty,
+	// FindNode_Impl(scene, L1) -> L3, gate 9, and when L3:
+	// Cache258 params[0x24]==0 -> send -20 {L3} to Common
+	// params[0x84] node's params[0x48], gate 12; else send
+	// -43 {L3} to Cache258 params[0x24] node's params[0x48],
+	// gate 10, send -9 {0} to Common params[0x84], gate 11.
+	// Then Helper_7458C0 walk on the scene node, gate 13.
+	// Tail (LAB @0x74BD10, also the L0==0 / no-property
+	// entry): scene TriggerScript(0x46,0x4B,{0}); gate 14;
+	// state=0xF + PushToCallStack(Proc_7478E0). States
+	// 0xF/0x10: gate 0x10 into the pop tail. Pop tail:
+	// ReleaseMemory(L1), StackSize -= 4, PopFromCallstack.
+	// Mid-chain gate entries are bottom labels jumping to
+	// their native continuation points. GOG decode
+	// (2026-12-13, REA pseudocode + objdump): the
+	// Helper_745DA0 tail-call here is the same plaintext
+	// four-walk broadcast as in Proc_74A8F0.
 	static void Proc_74B760(ScriptThread* t)
 	{
-		Trace("[master_control_load_ctrl] thread 0x74B760 stub\n");
-		if (t)
+		Trace("[master_control_load_ctrl] thread 0x74B760\n");
+		Node* const node = t->CurrentCallStackNode();
+		const int state = t->CurrentStackState();
+		uint32_t sendBuf[2] = {};
+		int fa[2] = {};
+		auto slot = [&](const int index) -> int& { return t->CurrentLocalSlot(index); };
+		auto marker = [&](const uint32_t mark) {
+			if (node)
+				node->_86B4B0(mark);
+		};
+		auto popTail = [&]() {
+			uint32_t stringWord = (uint32_t)t->CurrentLocalSlot(1);
+			ReleaseStringWord_4778D0(stringWord);
+			for (int i = 0; i < 4; ++i)
+				t->DecrementStackSize();
 			t->PopFromCallstack();
+		};
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!t->HasSavedCallStack())
+				return true;
+			const int result = t->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
+			{
+				popTail();
+				return false;
+			}
+			return result != 1;
+		};
+		auto sceneTrigger49 = [&]() -> uint32_t {
+			uint32_t buf[2] = { 0, (uint32_t)t->CurrentLocalSlot(2) };
+			if (Node* const scene = SceneNode(node))
+				scene->TriggerScript(0x49, 0x4e, (const uint8_t*)buf);
+			return buf[0];
+		};
+		if (state < 0 || state > 0x10)
+		{
+			popTail();
+			return;
+		}
+		switch (state)
+		{
+		case 1:
+		case 2: goto Gate2;
+		case 3: goto Gate3Entry;
+		case 4: goto Gate4Entry;
+		case 5: goto Gate5Entry;
+		case 6: goto Gate6Entry;
+		case 7: goto Gate7Entry;
+		case 8: goto Gate8Entry;
+		case 9: goto Gate9Entry;
+		case 10: goto Gate10Entry;
+		case 11: goto Gate11Entry;
+		case 12: goto Gate12Entry;
+		case 13: goto Gate13Entry;
+		case 14: goto Gate14Entry;
+		case 15:
+		case 16: goto Gate16Entry;
+		case 0: break;
+		}
+		// State 0 body.
+		t->AdjustStackSize(4);
+		t->CurrentLocalSlot(1) = 0;
+		t->SetCurrentStackState(1);
+		t->PushToCallStack(&Proc_748840, 0, node, (void*)GlobalScriptsArray[360]);
+		return;
+	Gate2:
+		if (!gate(2))
+			return;
+		marker(9);
+		{
+			uint32_t* const staged = (uint32_t*)(uintptr_t)ParamWord(node, 0x30);
+			t->CurrentLocalSlot(0) = staged ? (int)staged[0] : 0;
+		}
+		marker(9);
+		{
+			uint32_t* const staged = (uint32_t*)(uintptr_t)ParamWord(node, 0x30);
+			uint32_t strWord = staged ? staged[1] : 0;
+			StringCloneSelf_5145F0(strWord);
+			ReleaseStringWord_4778D0(reinterpret_cast<uint32_t&>(t->CurrentLocalSlot(1)));
+			t->CurrentLocalSlot(1) = (int)strWord;
+		}
+		if (t->CurrentLocalSlot(0) != 0)
+		{
+			Node* const l0Node = (Node*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(0);
+			bool hasProp = false;
+			{
+				int ga[2] = { 0, (int)ParamWord(CacheScriptNode, 0x140) };
+				if (l0Node && IsRegisteredNode(l0Node) && l0Node->m_ScriptEntity)
+					l0Node->HasPropertyId(ga);
+				hasProp = ga[0] != 0;
+			}
+			if (!hasProp)
+				goto LabBd10;
+			t->CurrentLocalSlot(2) = BlockIdOf(l0Node) - 1;
+			if ((uint32_t)t->CurrentLocalSlot(0) == sceneTrigger49())
+				goto StringGate;
+			{
+				const uint32_t result = sceneTrigger49();
+				ScriptThread::CurrentScriptNode = node;
+				if (result != 0)
+				{
+					marker(4);
+					SetParamWord(node, 0x1c, 0);
+					uint32_t buf[1] = { result };
+					Helper_745B50(t, buf);
+				}
+			}
+		}
+		else
+		{
+			goto LabBd10;
+		}
+	Gate3Entry:
+		if (!gate(3))
+			return;
+	BidRecord:
+		if (BlockIdOf((Node*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(0)) == 1)
+		{
+			if (Node* const cache25C = ParamNode(CacheScriptNode, 0x25c))
+			{
+				cache25C->_86B4B0(0x25);
+				SetParamWord(cache25C, 0xa0, (uint32_t)t->CurrentLocalSlot(0));
+			}
+		}
+		else if (BlockIdOf((Node*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(0)) == 2)
+		{
+			if (Node* const cache25C = ParamNode(CacheScriptNode, 0x25c))
+			{
+				cache25C->_86B4B0(0x24);
+				SetParamWord(cache25C, 0x9c, (uint32_t)t->CurrentLocalSlot(0));
+			}
+		}
+		{
+			uint32_t buf[2] = { (uint32_t)t->CurrentLocalSlot(2), (uint32_t)t->CurrentLocalSlot(0) };
+			if (Node* const scene = SceneNode(node))
+				scene->TriggerScript(0x4a, 0x4f, (const uint8_t*)buf);
+		}
+	Gate4Entry:
+		if (!gate(4))
+			return;
+	Trigger4B:
+		{
+			uint32_t buf[1] = { (uint32_t)(uintptr_t)node };
+			if (Node* const scene = SceneNode(node))
+				scene->TriggerScript(0x4b, 0x50, (const uint8_t*)buf);
+		}
+	Gate5Entry:
+		if (!gate(5))
+			return;
+	Trigger4C:
+		if (Node* const scene = SceneNode(node))
+			scene->TriggerScript(0x4c, 0x51, nullptr);
+	Gate6Entry:
+		if (!gate(6))
+			return;
+	HelperDA0:
+		{
+			uint32_t buf[1] = { (uint32_t)t->CurrentLocalSlot(0) };
+			ScriptThread::CurrentScriptNode = node;
+			Helper_745DA0(t, buf);
+		}
+	Gate7Entry:
+		if (!gate(7))
+			return;
+	Trigger4D:
+		if (Node* const scene = SceneNode(node))
+			scene->TriggerScript(0x4d, 0x52, nullptr);
+	Gate8Entry:
+		if (!gate(8))
+			return;
+	StringGate:
+		//  tSTRING PerformOperation(2) != "" gate (modelled
+		//  as a nonempty-string test, Proc_78A7C0 precedent).
+		if (t->CurrentLocalSlot(1) != 0 && ((const char*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(1))[0] != '\0')
+		{
+			fa[0] = 0;
+			fa[1] = t->CurrentLocalSlot(1);
+			if (Node* const scene = SceneNode(node))
+				scene->FindNode_Impl(fa);
+			t->CurrentLocalSlot(3) = fa[0];
+			if (!gate(9))
+				return;
+		FoundCheck:
+			if (t->CurrentLocalSlot(3) != 0)
+			{
+				sendBuf[0] = (uint32_t)t->CurrentLocalSlot(3);
+				if (ParamWord(ParamNode(CacheScriptNode, 0x258), 0x24) == 0)
+				{
+					SendScript(ParamNode(ParamNode(CommonScriptNode, 0x84), 0x48), -20, sendBuf);
+					if (!gate(12))
+						return;
+				}
+				else
+				{
+					SendScript(ParamNode(ParamNode(ParamNode(CacheScriptNode, 0x258), 0x24), 0x48), -43, sendBuf);
+					if (!gate(10))
+						return;
+				SendMinus9_B:
+					sendBuf[0] = 0;
+					SendScript(ParamNode(CommonScriptNode, 0x84), -9, sendBuf);
+					if (!gate(11))
+						return;
+				}
+			}
+		}
+	Helper7458C0Label:
+		{
+			uint32_t sceneWord = (uint32_t)(uintptr_t)SceneNode(node);
+			ScriptThread::CurrentScriptNode = node;
+			Helper_7458C0(t, &sceneWord);
+		}
+	Gate13Entry:
+		if (!gate(13))
+			return;
+	LabBd10:
+		{
+			uint32_t buf[1] = { 0 };
+			if (Node* const scene = SceneNode(node))
+				scene->TriggerScript(0x46, 0x4b, (const uint8_t*)buf);
+		}
+	Gate14Entry:
+		if (!gate(14))
+			return;
+	Push7478E0Label:
+		t->SetCurrentStackState(0xf);
+		t->PushToCallStack(&Proc_7478E0, 0, node, (void*)GlobalScriptsArray[360]);
+		return;
+	Gate9Entry:
+		if (!gate(9))
+			return;
+		goto FoundCheck;
+	Gate10Entry:
+		if (!gate(10))
+			return;
+		goto SendMinus9_B;
+	Gate11Entry:
+		if (!gate(11))
+			return;
+		goto Helper7458C0Label;
+	Gate12Entry:
+		if (!gate(12))
+			return;
+		goto Helper7458C0Label;
+	Gate16Entry:
+		if (!gate(16))
+			return;
+		popTail();
+		return;
 	}
 
 	// Native 0x7467E0 (method id 0x53, thread Proc_74BE10),
@@ -3707,13 +4310,9 @@ public:
 		inst->AddMember(0xd04, (char*)"false", 0);
 		//	Registrations extracted from native ctor 0x74C2F0
 		//	(field_60 0x746410 above; 14 methods and 33 locals
-		//	below in native order). Ported handlers/states are
-		//	above (incl. State_74C2A0 0x13A via Helper_747FA0,
-		//	Proc_747090 and State_746C40 0x273); the rest are
-		//	stubs preserving registration indices and dispatch
-		//	shape (see their censuses; Proc_74A8F0 stays stubbed on
-		//	Helper_745DA0's undetermined VM `this` binding
-		//	and @0x406AB0's VM-thunk callees).
+		//	below in native order). All handlers/bodies are
+		//	ported above (incl. Proc_74A8F0/Proc_74B760 via
+		//	Helper_745DA0's GOG plaintext walks).
 		inst->AddMethod(0x53, &Proc_74BE10, &State_7467E0);
 		inst->AddMethod(0x54, &Proc_74BE10, &State_746820);
 		inst->AddMethod(0x13A, &Proc_746410, &State_74C2A0);
