@@ -1,0 +1,199 @@
+# Placeholder scripts plan — 38 stub files, 20 steps, parallel subagents
+
+> Tick boxes as steps complete (`- [ ]` → `- [x]`). Goal: replace every
+> `// TODO: add members and methods to <Class>.` placeholder in
+> `TOD1/scripts/*.h` with a native-order registration plus ported handler
+> bodies, following the `Trigger_Root_Menu.h` precedent.
+
+## Scope (verified 2026-12-13)
+
+38 files, all currently 16-line stubs (`Scriptbaked` ctor + TODO +
+`CalculateSize()`, zero `AddMember`/`AddMethod`). All 38 classes are already
+`#include`d in `TOD1/ScriptDatabase.cpp` (399 script includes total) and each
+file ends with `Class::Create();`, so filling `Create()` registers the class
+with **no shared-file edits** — this is what makes parallel ownership safe.
+
+| Family | Count | Files |
+|---|---|---|
+| `Trigger_Root*` + siblings | 5 | `Trigger_Root.h`, `Trigger_Root_Mission.h`, `Trigger_Root_ZAP.h`, `Trigger_direct.h`, `Trigger_Lock_To_Mounted_Weapon.h` |
+| `Trigger_Activate_*` | 8 | `Trigger_Activate_Reset_Character.h`, `Trigger_Activate_Sound.h`, `Trigger_Activate_Text_Effect.h`, `Trigger_Activate_Trig_Noaction_Reactivate.h`, `Trigger_Activate_Tutorial.h`, `Trigger_Activate_Tutorial_Ctrl.h`, `Trigger_Activate_Vignette.h`, `Trigger_Activate_Weapons.h` |
+| `Trigger_Condition_*` | 8 | `Trigger_Condition.h`, `Trigger_Condition_Base_Type.h`, `Trigger_Condition_Counter.h`, `Trigger_Condition_Logical.h`, `Trigger_Condition_Mission.h`, `Trigger_Condition_Mission_More.h`, `Trigger_Condition_UserType.h`, `Trigger_Condition_Vehicle.h` |
+| Vehicle | 7 | `VehicleRepulsor.h`, `Vehicle_sound_ctrl.h`, `vehicle_ai.h`, `vehicle_navigator.h`, `vehicle_placeholder.h`, `vehicle_root.h`, `vehicle_teleport_safe_point.h` |
+| weapon + tutorial + misc | 10 | `weapon_effects_ctrl.h`, `weapon_placeholder.h`, `weapon_shell.h`, `weapon_shell_move_ctrl.h`, `Tutorial_pc_index_root.h`, `tutorial_ctrl.h`, `vaporize_object_placeholder.h`, `virgilio_sign.h`, `wear_placeholder.h`, `wind_mill.h` |
+
+## Global rules (every subagent prompt embeds these)
+
+- **Reference binary is `TOD-GOG.exe`** (repo root; see `AGENTS.md`). Same
+  2005 build/VAs as the old dump, SecuROM stripped — former thunk sites hold
+  real bodies in place. Never use `TOD_full.exe` addresses for new work.
+- **Disjoint ownership:** each subagent edits only its batch's files (plus its
+  own census fragment, wave 1). No edits to `ScriptDatabase.cpp`, shared
+  headers, or this plan file — results go back to the coordinator, who merges.
+- **Precedents to copy, in order:** `TOD1/scripts/Trigger_Root_Menu.h`
+  (ctor `@0x7FF830` header comment, native-order `AddMember`/`AddMethod`/
+  `AddLocal`, shared `ParkHandler`, `PollWord_869E80` helpers) →
+  `character_root.h` (full dispatcher port) → `character_player_ai.h`
+  (park-shaped registration + TODO census format).
+- **Extraction recipe** (the method behind the 2026-12-12 census,
+  `PROGRESS.md:262-271`): class-name string xref in `.rdata` → ctor disasm
+  (`objdump -d TOD-GOG.exe`) → the ctor calling the `Scriptbaked` ctor
+  `@0x48A530` → read off `AddMember` (id, default/null, arg3), `AddMethod`
+  triples (push order: state, thread VA, method id), `AddLocal`
+  (thread VA, type), and the `field_60` handler VA.
+- **Purpose comments:** every new function gets a purpose comment (role in
+  engine/game, when it runs, what it operates on) + native `@VA`, per
+  `AGENTS.md` commit/comment habit. No invented bodies for thunk/blocked
+  callees — document the blocker at the call site instead.
+- **Builds are coordinator-serial:** subagents do not run CMake (parallel
+  builds collide); the coordinator builds once per wave gate (steps 7, 12, 17).
+
+## Wave structure — 20 steps
+
+```
+Step 1  (serial)   Playbook + census harness
+  ├─ Steps 2–6     (parallel ×5)  Wave 1: extraction census per family
+  ├─ Steps 7–11    (parallel ×5)  Wave 2: registration scaffolding
+  ├─ Steps 12–16   (parallel ×5)  Wave 3: handler body ports
+  └─ Steps 17–20   (serial)       Build, smoke, recount, land
+```
+
+Launch each wave as five `general` subagents in a single turn (one per
+message). Reuse the wave-1 `sessionID` for the same family's wave-2/3 steps
+when available, so extracted context carries over.
+
+---
+
+### Step 1 — Playbook + census harness (serial, coordinator or 1 subagent)
+
+- [x] Write the shared subagent brief (global rules above + precedents) as a
+      reusable prompt block; confirm `objdump -d TOD-GOG.exe` works and time
+      it (full `.text` disasm is ~1.7M lines — cache it under
+      `/tmp/opencode/todgog.asm` and grep it, don't re-disassemble per file).
+- [x] Define the census fragment format (one TSV per wave-1 subagent,
+      `.scratch_disasm/placeholder_<family>.tsv`):
+      `class, ctor_va, scriptbaked_base, n_members, n_methods, n_locals, field60_va, handler_vas`
+- [x] Verify the recipe end-to-end on `Trigger_Root_Menu` (known answer:
+      ctor `@0x7FF830`, 31 members, 5 methods, 3 locals, `field_60=@0x7FE2B0`)
+      — the harness must reproduce it exactly before wave 1 launches.
+
+**Step 1 results (2026-12-13):**
+- `TOD-GOG.exe` SHA-256 `84c2d453…c30` matches `AGENTS.md`.
+- `objdump -d TOD-GOG.exe` → `/tmp/opencode/todgog_step1.asm`, 1,735,069
+  lines in 4.8 s; md5 identical to the earlier cache (`5a902be7…`).
+- Harness: `.scratch_disasm/extract_ctor.py` (gitignored scratch, shared by
+  all wave subagents in this workspace) — finds the name-string VA, follows
+  the `push` to the `call 0x48A530` (`Scriptbaked` ctor,
+  `ScriptDatabase.h:171`), walks back to the int3-aligned function start,
+  segments to the first `ret` after `call 0x48AA60` (`CalculateSize`), counts
+  `AddMember @0x48AF10` / `AddMethod @0x48A690` / `AddLocal @0x48A700`
+  (`ScriptDatabase.h:175-177`) and the `movl $va,0x60(%reg)` field_60 store.
+  Native `AddMethod` push order is (state, thread, id); port order is
+  `AddMethod(id, methodHandler=thread, stateHandler=state)`.
+- Known-answer check PASSES exactly: `Trigger_Root_Menu  ctor=7ff830
+  string=9c9f90 members=31 methods=5 locals=3 field60=7fe2b0`, methods
+  `0x13a/7fe2b0/7ff7c0, 0x13c/7fe2b0/7fe320, 0x212/7fe2b0/7ff790,
+  0x213/7fe2b0/7fe7c0, 0x214/7fe3b0/7ff800`, and all 31 member ids/defaults
+  in native order match the ported `Trigger_Root_Menu.h` `Create()`.
+
+### Wave 1 — extraction census (steps 2–6, all parallel)
+
+Each subagent: for every file in its batch, run the extraction recipe against
+the cached disasm, write its TSV fragment, and return a per-class summary
+(ctor VA, counts, handler VA list, shared-shape notes vs. siblings). No
+source edits in this wave. Watch for: name strings referenced from more than
+one ctor (pin the one calling `@0x48A530`), and classes sharing one ctor body
+with different name strings.
+
+- [ ] **Step 2 — Root batch (5):** `Trigger_Root`, `Trigger_Root_Mission`,
+      `Trigger_Root_ZAP`, `Trigger_direct`, `Trigger_Lock_To_Mounted_Weapon`.
+      Anchor: `Trigger_Root_Menu.h` (park bodies byte-identical — flag any
+      handler VA that matches a Menu handler).
+- [ ] **Step 3 — Activate batch (8):** all `Trigger_Activate_*`. Note which
+      thread/proc VAs are shared across the batch (likely one shape,
+      differing poll/send targets).
+- [ ] **Step 4 — Condition batch (8):** `Trigger_Condition` + all
+      `Trigger_Condition_*`. Establish the `Base_Type` dispatch shape first;
+      the other seven likely hang off it.
+- [ ] **Step 5 — Vehicle batch (7):** `VehicleRepulsor`, `Vehicle_sound_ctrl`,
+      `vehicle_ai`, `vehicle_navigator`, `vehicle_placeholder`,
+      `vehicle_root`, `vehicle_teleport_safe_point`. Note `vehicle_placeholder`
+      is also referenced from `Node.cpp` — record where.
+- [ ] **Step 6 — weapon/tutorial/misc batch (10):** `weapon_effects_ctrl`,
+      `weapon_placeholder`, `weapon_shell`, `weapon_shell_move_ctrl`,
+      `Tutorial_pc_index_root`, `tutorial_ctrl`, `vaporize_object_placeholder`,
+      `virgilio_sign`, `wear_placeholder`, `wind_mill`.
+
+**Wave-1 gate (coordinator):**
+- [ ] Merge the 5 TSV fragments into one census (38 rows); sanity-check totals
+      against the 2026-12-12 census scale (avg ≈ 14 methods + 15 locals +
+      field_60 per stub script → expect roughly 500–600 methods, 550–650
+      locals across the 38). Rebalance wave-3 batches by extracted handler
+      count if a family is heavily skewed.
+
+### Wave 2 — registration scaffolding (steps 7–11, all parallel)
+
+Each subagent rewrites only its batch's files to the scaffolded shape:
+
+1. Header comment: native ctor VA, `Scriptbaked` base, counts, one-line purpose.
+2. `Create()`: `AddMember` calls in **native order** (ids/defaults from the
+   census), `AddMethod`/`AddLocal` registrations, `CalculateSize()`.
+3. `field_60` (+ any thread handlers the census shows are pure park bodies):
+   port the park shape (`ParkHandler` precedent) with the native Adjust value.
+4. Replace the placeholder TODO with the quantified census line used by the
+   other 126 script files:
+   `// TODO: unported N method handler(s) and M local(s) and field_60 handler (native @VA...).`
+   — using this wave's extracted counts. Bodies beyond park shape are **not**
+   ported in this wave.
+
+- [ ] **Step 7 — Root batch scaffolding** (same 5 files as step 2; reuse session)
+- [ ] **Step 8 — Activate batch scaffolding** (same 8 files as step 3)
+- [ ] **Step 9 — Condition batch scaffolding** (same 8 files as step 4)
+- [ ] **Step 10 — Vehicle batch scaffolding** (same 7 files as step 5)
+- [ ] **Step 11 — weapon/tutorial/misc scaffolding** (same 10 files as step 6)
+
+**Wave-2 gate (coordinator):**
+- [ ] Build `tod_native` + `step8_tests` once; fix any cross-file compile
+      errors centrally. Confirm the registration checksum/build didn't regress
+      (912+ members added across 38 `Create()` calls — watch stack/ctor order
+      issues in `ScriptDatabase.cpp`).
+
+### Wave 3 — handler body ports (steps 12–16, all parallel)
+
+Each subagent ports real bodies for its batch (same files/sessions as
+steps 7–11), working leaf-first: `Helper_*` → paired `State_*` → thread
+`Proc_*`/`Handler_*`. Per function: purpose comment + `@VA`, constants from
+the `@9Bxxxx` pools, established helper precedents (`PollWord_869E80`,
+`SendScript869E60`, serialise/journal idioms from `master_control_LOD_ctrl.h`).
+As each handler lands, decrement the header's census TODO counts; delete the
+TODO line entirely when a file is fully ported. Thunk/blocked callees
+(documented in place, bodies left as documented no-op/park with the reason —
+never invented) are reported back, not silently stubbed.
+
+- [ ] **Step 12 — Root batch bodies** (5 files; `Trigger_Root_Menu` helpers are the starting toolbox)
+- [ ] **Step 13 — Activate batch bodies** (8 files; exploit shared thread shape from step 3 census)
+- [ ] **Step 14 — Condition batch bodies** (8 files; `Base_Type` first, then the typed conditions)
+- [ ] **Step 15 — Vehicle batch bodies** (7 files)
+- [ ] **Step 16 — weapon/tutorial/misc bodies** (10 files; placeholders first — likely park-only — then `weapon_shell*`)
+
+**Wave-3 gate (coordinator):**
+- [ ] Rebuild; run `step8_tests`. Collect blocked-callee reports from all five
+      subagents into one list (candidates for the `MENU_DUMP_CHECKLIST.md`
+      Windows/GOG-dump queue if any body isn't plaintext in GOG).
+
+### Landing (steps 17–20, serial, coordinator)
+
+- [ ] **Step 17 — Full verification:** clean build of `tod_native` +
+      `step8_tests`, 0 failures. Headless smoke per `AGENTS.md` (Xvfb +
+      GDB intro-skip, reach title, no crash) — regression check only; most of
+      these 38 scripts are mission-side and won't exercise in the intro path.
+- [ ] **Step 18 — Recount + `PROGRESS.md`:** re-grep TODO census (expect the
+      38 placeholder lines gone; script TODO count drops accordingly), update
+      the summary table and tick the 38 entries, copy the final census totals
+      into this plan.
+- [ ] **Step 19 — Tick this file:** mark steps 1–18 done with dates/commits;
+      note any files left partially ported (with remaining census counts) as
+      follow-up batches.
+- [ ] **Step 20 — Commit + PR:** one commit per family batch (steps 12–16
+      outputs), each commit/PR description stating what each changed function
+      is for (per `AGENTS.md`). Push to `fork` only (`NivedV1/TOD_tools`),
+      base `linux-port`, head = working branch. Never push/PR to `origin`.
