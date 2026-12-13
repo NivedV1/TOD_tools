@@ -1,5 +1,20 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-13 (olive = SkyBox; terrain entities absent from tree)**:
+> SkyBox-off test build: mission frame goes pure black (sprite
+> only), proving the olive fill was the SkyBox night cube and
+> terrain geometry still does not rasterize. Census of the live
+> 13,008-node tree: only 74 Model nodes (props at origin), zero
+> SurroundGeometry/DynamicSurroundGeometry, nearest terrain-ish
+> nodes are markers 60-180u from GameCamera; MAINMAP_Map09_Models
+> nested fragment applies (HasFragment=1) but creates only
+> Folder/TrackPoint/placeholder records -- no Model creates.
+> Native Node::Render (@8CB190) and Folder vtable slots are the
+> empty base body, so block static meshes must submit via a
+> path not yet ported (folder/fragment mesh buffers). Next:
+> trace how .map block mesh assets are submitted (Scene/
+> AssetManager render lists from InstantiateAssetsToLists).
+>
 > **Update 2026-12-13 (fog mode corrected; remaining olive fill is not fog)**:
 > OGL fog mapping fixed to Dx9 semantics (0=linear; the mode-0
 > EXP2 default fogged everything at authored density ~1.0).
