@@ -349,7 +349,64 @@ never invented) are reported back, not silently stubbed.
 - Executed by the coordinator via `.scratch_disasm/port_bodies.py` from
   exact-VA disassembly, same as step 12.
 
-- [ ] **Step 14 — Condition batch bodies** (8 files; `Base_Type` first, then the typed conditions)
+- [x] **Step 14 — Condition batch bodies** (8 files; `Base_Type` first, then the typed conditions)
+**Step 14 results (2026-12-14): DONE.**
+- All 8 Condition files fully ported (70 method states, 47 locals, all
+  thread/local handlers and script-local helpers); zero stubs/TODOs remain
+  in the batch (grep clean). `tod_native` + `step8_tests` build clean,
+  `step8_tests: 0 failure(s)`.
+- `Trigger_Condition.h` / `_Counter` / `_Logical`: dispatcher park/body
+  handlers plus resolve helpers (`Helper_7F8620` logical resolve,
+  `Helper_7F7170` counter mode resolver, journal/poll/list idioms shared
+  with `Trigger_Root`).
+- `Trigger_Condition_Mission`: park-variant `Handler_7F8D10` (pop-wait,
+  no stack adjust) and local proc `Handler_7F8E20` (journal 4, params+0x14
+  = 1, trigger 0x219 on node+0x40, then pop(1) gate); states clear
+  params+0x1C via `ClearNodePairIfTaggedForUnload` under
+  `CommonScriptNode`, journal/zero params+0x14, copy params+0x10 →
+  params+0x18, and store the `Handler_7F8D10`→`Handler_7F8E20` transition
+  (`GlobalScriptsArray[167]`) when args match the cache 0x25C word.
+- `Trigger_Condition_Mission_More`: park-variant `Handler_7F93A0` (Adjust
+  4, stack-size −4 pop paths) and 4-state `Handler_7F9120` (journal 0xA,
+  params+0x2C = 1, trigger 0x219, pop(1)/pop(3) gates, sleep state 2);
+  `Helper_7F9230` (list216 op3/op9 push of params+0x10..0x20 by mode
+  count); states run the helper, zero slot0, clear params+0x34, and scan
+  the params+0x24 list against the cache 0x25C→0x1C list (GSA[290]) to
+  store the `Handler_7F93A0`→`Handler_7F9120` transition (GSA[180]) on
+  exactly one hit.
+- `Trigger_Condition_UserType`: park-variant `Handler_7F98D0` (Adjust 1,
+  stack-size −1 pops) and 4-state `Handler_7F9A50`; sweep local proc
+  `Handler_7F9B40` (worldpos diff of this node vs params+0x20 object into
+  slots 1–3, distance in slot4 vs float params+0x18, sleep 0.2s state 3 or
+  store the `Handler_7F9B40`→`Handler_7F9A50` transition GSA[110]);
+  `Helper_7F9850` (GetScene + FindNode by params+0x1C into params+0x20,
+  nonzero-result out flag); ctor comment corrected to `@0x7F9F20`.
+- `Trigger_Condition_Vehicle`: park-variant `Handler_7FA680` (Adjust 3,
+  stack-size −3 pops) and 6-state `Handler_7FA140` (journal 0xF,
+  params+0x40 = 1, `@0x631E90` thunk under `CommonTriggerScriptNode`,
+  pop(1)/pop(2)/pop(3)/pop(5) gates, trigger 0x200 on the cache
+  params+0x264→0x2C object {params+0x20} when params+0x18 == 3,
+  trigger 0x219 on node+0x40 {params+0x34, params+0x3C}, sleep state 4);
+  float-sleep `Handler_7FAD20` (Adjust 2, `SetSleepTime(-1.0f)`, −2 pops);
+  sweep local proc `Handler_7FAA40` (frame-wait state 0 via
+  `Scene::TotalFrames`/`NewFrameNumber` + 1; params+0x18 == 3 mode check,
+  Cache+0xCC HasPropertyId, property 0 == 9 → 0x853 read/write + list65
+  op9 push, else shared body: property 0x372 into slot0, Cache+0xC4
+  HasPropertyId, 0x619−0x618 floats, then journal 0xC/0xE, params+0x34 =
+  params+0x20, params+0x3C = 3, store `Handler_7FAA40`→`Handler_7FA140`
+  transition GSA[250], sleep 0.5s state 4); self-store local proc
+  `Handler_7FA2A0` (store self→null transition, pop(1) gate);
+  `Helper_7FA300` (mode resolver: params+0x0C 0/1/2/4 against
+  props/cache words into *out) and `Helper_7FA4D0` (`Helper_632060`
+  name resolve + tSTRING op2 "" gates + scene FindNode into
+  params+0x20/0x24); states: resolve-cache-slot state (0x13A), four-step
+  params clear (0x13C, journals 7/9/0xA/0xC gated on saved callstack
+  ref), 0x144 vehicle-index state (0x853 + list65 op7 into slot2, op4
+  push when > −1), transition stores for 0x13E/0x161/0x1D7/0x215/0x218,
+  and slot0 = 0 / slot1 = 2 writers (0x21F/0x220); ctor comment corrected
+  to `@0x7FAEE0`.
+- Executed by the coordinator via `.scratch_disasm/port_bodies.py` from
+  exact-VA disassembly, same as steps 12–13.
 - [ ] **Step 15 — Vehicle batch bodies** (7 files)
 - [ ] **Step 16 — weapon/tutorial/misc bodies** (10 files; placeholders first — likely park-only — then `weapon_shell*`)
 
