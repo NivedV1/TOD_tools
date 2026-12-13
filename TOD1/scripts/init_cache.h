@@ -1578,6 +1578,9 @@ public:
 		{
 		case 0:
 		{
+			// @713477 reserves the probe, StartMap and block-index locals
+			// released by popDefault3. Without them slotPtr can return null.
+			thread->AdjustStackSize(3);
 			Entity* scene = node->GetScene();
 			*(uint8_t*)((char*)scene + 0x110) = 1;
 			static_cast<Node*>(scene)->TriggerScript(0x4C, 0x51, nullptr);
@@ -1678,14 +1681,15 @@ public:
 			if (slot0 && *slot0)
 			{
 				((Node*)(uintptr_t)*slot0)->TriggerGlobalScript(0x3F8, nullptr);
-				const int r9 = popWait(9);
-				if (r9 == -1) { popDefault3(); return; }
-				if (r9 == 1) return;
 			}
 		}
-			//  fallthrough to case 9 tail
-
+			// fallthrough
+		case 9:
 		{
+			const int r9 = popWait(9);
+			if (r9 == -1) { popDefault3(); return; }
+			if (r9 == 1) return;
+
 			if (int* slot1 = slotPtr(1))
 				*slot1 = (int)(uintptr_t)findNodeByName("StartMap");
 		}
@@ -1698,37 +1702,38 @@ public:
 			if (r == 1) return;
 
 			int* slot1 = slotPtr(1);
-			if (slot1 && *slot1)
-			{
-				//  Native reads CacheScriptNode param +0x140 through
-				//  _86A130 (string property read); the REA flow then
-				//  resolves an index via _87E630 and stores idx-1 in
-				//  slot 2 before triggering (0x4A,0x4F). The string
-				//  read/index resolution are VM-dispatch calls whose
-				//  observable slot effect is preserved best-effort:
-				//  slot2 = resolved index - 1 (0 when unresolved).
-				int* slot2 = slotPtr(2);
-				const int resolvedIndex = 0;
-				if (slot2)
-					*slot2 = resolvedIndex - 1;
-				struct TriggerArgs { int index; int nodePtr; };
-				TriggerArgs triggerArgs = {slot2 ? *slot2 : 0, *slot1};
-				Node* startMap = (Node*)(uintptr_t)*slot1;
-				startMap->TriggerScript(0x4A, 0x4F, (const uint8_t*)&triggerArgs);
+			Node* startMap = slot1 ? (Node*)(uintptr_t)*slot1 : nullptr;
+			if (!startMap || !EntityType::IsParentOf(tFolder, startMap))
+				goto InitModeDone;
 
-				const int rB = popWait(0xB);
-				if (rB == -1) { popDefault3(); return; }
-				if (rB == 1) return;
-
-				int32_t selfSlot = (int32_t)(uintptr_t)node;
-				Entity* scene = node->GetScene();
-				static_cast<Node*>(scene)->TriggerScript(0x4B, 0x50, (const uint8_t*)&selfSlot);
-
-				const int rC = popWait(0xC);
-				if (rC == -1) { popDefault3(); return; }
-				if (rC == 1) return;
-			}
+			// @713774..@7137AD selects the folder on the scene. Folder
+			// block IDs are one-based, while setloadedblock uses a slot.
+			const int blockId = static_cast<Folder_*>(startMap)->GetBlockId();
+			int* slot2 = slotPtr(2);
+			if (!slot2 || blockId < 1 || blockId > 8)
+				goto InitModeDone;
+			*slot2 = blockId - 1;
+			int args[] = {*slot2, *slot1};
+			static_cast<Node*>(node->GetScene())->TriggerScript(0x4A, 0x4F, (const uint8_t*)args);
 		}
+			// fallthrough
+		case 0xB:
+		{
+			const int rB = popWait(0xB);
+			if (rB == -1) { popDefault3(); return; }
+			if (rB == 1) return;
+
+			int32_t selfSlot = (int32_t)(uintptr_t)node;
+			static_cast<Node*>(node->GetScene())->TriggerScript(0x4B, 0x50, (const uint8_t*)&selfSlot);
+		}
+			// fallthrough
+		case 0xC:
+		{
+			const int rC = popWait(0xC);
+			if (rC == -1) { popDefault3(); return; }
+			if (rC == 1) return;
+		}
+	InitModeDone:
 			//  fallthrough to case 0xE
 
 		case 0xE:

@@ -69,8 +69,10 @@ slot table static→runtime, and disassemble the runtime target.
 - [ ] Verify confirm at runtime through the intermission handler for New Game
   (entry type 13), Load Game (15), Options (9), Credits (16) and Quit
   Game (14). Verify the next page for each action.
-- [ ] Resolve the start-screen background lookup for `menu_bg_ram`
-  at @705350.
+- [x] Resolve the start-screen background lookup for `menu_bg_ram`
+  at @705350. The startup script reserves three locals at @713477,
+  selects `StartMap` in scene slot 0 and loads `startmap.map`. Verified
+  that the menu displays the original `menu_startgame512.bmp` artwork.
 
 ### Earlier Windows investigation and static selection trace
 

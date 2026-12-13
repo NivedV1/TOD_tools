@@ -104,7 +104,17 @@ public:
 					}
 					Show(gfx->FindNode("scroll_pc_spr"), true);
 				}
-				Show(scene->FindNode("menu_bg_ram"), true);
+				// @700E51 caches the StartMap folder. @705354 resolves the
+				// artwork inside that fragment so later HUD calls can hide it.
+				Node* startMap = scene->FindNode("StartMap");
+				settings->_86B4B0(0x24);
+				settings->m_Parameters[0xA4/4] = (uint32_t)(uintptr_t)startMap;
+				settings->_86B4B0(0x25);
+				settings->m_Parameters[0xA8/4] = !startMap;
+				Node* background = startMap ? startMap->FindNode("menu_bg_ram") : nullptr;
+				settings->_86B4B0(0x23);
+				settings->m_Parameters[0xA0/4] = (uint32_t)(uintptr_t)background;
+				Show(background, true);
 				hud->TriggerGlobalScript(0x465, nullptr);
 			}
 		}
