@@ -866,9 +866,25 @@ const int Node::GetRepresentation() const
     return representation;
 }
 
+//  Scene-node quaternions are stored XYZW in memory (identity
+//  0,0,0,1), despite the Orientation fields being named w,x,y,z
+//  (see ApplyMatrixFromQuadTree). Writers/readers that build or
+//  consume semantic (w,x,y,z) values must permute at the storage
+//  boundary; authored data loaded by memcpy is already stored-form.
+static Orientation OrientStoredFromSemantic(const Orientation& o)
+{
+    return { o.x, o.y, o.z, o.w };
+}
+
+static Orientation OrientSemanticFromStored(const Orientation& s)
+{
+    return { s.z, s.w, s.x, s.y };
+}
+
 void Node::GetOrient(Orientation& orientation) const
 {
-    orientation = m_Position ? m_Position->m_Orientation : BuiltinType::Orient;
+    orientation = m_Position ? OrientSemanticFromStored(m_Position->m_Orientation)
+                             : BuiltinType::Orient;
 }
 
 const bool Node::ShouldUseAuxQuadTree() const
@@ -1273,10 +1289,11 @@ void Node::SetOrientFast_Impl(const Orientation& orient)
     if (m_Position->m_Owner != this)
         return;
 
-    const float deltaW = fabsf(orient.w - m_Position->m_Orientation.w);
-    const float deltaX = fabsf(orient.x - m_Position->m_Orientation.x);
-    const float deltaY = fabsf(orient.y - m_Position->m_Orientation.y);
-    const float deltaZ = fabsf(orient.z - m_Position->m_Orientation.z);
+    const Orientation currentStored = OrientSemanticFromStored(m_Position->m_Orientation);
+    const float deltaW = fabsf(orient.w - currentStored.w);
+    const float deltaX = fabsf(orient.x - currentStored.x);
+    const float deltaY = fabsf(orient.y - currentStored.y);
+    const float deltaZ = fabsf(orient.z - currentStored.z);
     float deltaMin = 0;
 
     //  NOTE: maybe a better way to do this? Minimum out of four.
@@ -1294,11 +1311,12 @@ void Node::SetOrientFast_Impl(const Orientation& orient)
 
     if (0 < deltaMin)
     {
+        const Orientation stored = OrientStoredFromSemantic(orient);
         StoreProperty(4, &m_Position, tQUATERNION);
         if (m_Collision)
-            m_Collision->m_Orientation = orient;
+            m_Collision->m_Orientation = stored;
 
-        m_Position->m_Orientation = orient;
+        m_Position->m_Orientation = stored;
     }
 }
 
@@ -1825,7 +1843,8 @@ void Node::SetOrientation(const Orientation& orient)
     //  passes the result to SetOrient (@88DB20). The native code expands the
     //  product through two rotation matrices; the quaternion product below is
     //  the equivalent operation.
-    const Orientation currentOrient = m_Position ? m_Position->m_Orientation : BuiltinType::Orient;
+    Orientation currentOrient;
+    GetOrient(currentOrient);
 
     SetOrient(MultiplyOrientation(currentOrient, orient));
 }
@@ -2358,7 +2377,7 @@ void Node::SetOrient(const Orientation& orient)
     if (m_Position->m_Owner != this)
         return;
 
-    const Orientation& current = m_Position->m_Orientation;
+    const Orientation current = OrientSemanticFromStored(m_Position->m_Orientation);
     float maxDelta = fabsf(orient.x - current.x);
     if (fabsf(orient.y - current.y) > maxDelta)
         maxDelta = fabsf(orient.y - current.y);
@@ -2370,9 +2389,10 @@ void Node::SetOrient(const Orientation& orient)
     if (maxDelta < 0.0001f)
         return;
 
-    m_Position->m_Orientation = orient;
+    const Orientation stored = OrientStoredFromSemantic(orient);
+    m_Position->m_Orientation = stored;
     _484CC0(0);
-    _869EC0(4, &orient, *tQUATERNION);
+    _869EC0(4, &stored, *tQUATERNION);
 
     for (Node* sibling = m_FirstChild; sibling; sibling = sibling->m_NextSibling)
     {
