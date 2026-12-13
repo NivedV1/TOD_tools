@@ -1,5 +1,27 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-13 (mission init complete; player script chain
+> landed)**: master_mission_ctrl: last stubs ported (Proc_789E20,
+> Proc_78ED80 + Helper_78B770, Proc_78A3C0, State_78CE00 +
+> Helper_78BC50, State_7899D0, State_789C10). master_control_load_ctrl:
+> Proc_74A8F0 + Helper_745DA0 + Proc_74B760 ported — the old
+> SecuROM blocker is plaintext in TOD-GOG.exe (@0x745DA0 = four
+> descendant walks 0x13A/0x13B/0x161/0x1DA; @0x406AB0 never called
+> here), so the Scene bridge bypass of Proc_74A8F0 can retire.
+> character_root: full Handler_5C3DB0 29-state dispatcher + all 23
+> paired states ported (Handler_5C3060 verified natively park-shaped
+> via REA), helpers 5C1590/5C1C90/5C2DD0/5C7E50/5C1C20/5C1560.
+> character_player_ai (92 methods/76 locals/21 handlers) and
+> character_Normal_Move_ctrl (99/118/18): registration extracted
+> from GOG ctors (@0x5B8C80/@0x5705E0) with park-shaped handlers
+> (native Adjust values) + Decrease stub states — bodies remain
+> the TODO census in those files. ScriptDatabase.cpp gained
+> AnimLayer.h/MotionLayer.h complete-type includes (precedent:
+> Character.h). Verified: full build + step8_tests 0 failures;
+> headless GDB-skip run reaches title and accepts Enter into the
+> menu transition with no crash (black menu frame is the known
+> pre-existing gap).
+
 > **Update 2026-12-13 (GL matrix transpose fixed; world-matrix
 > propagation fixed; jungle renders correctly framed)**:
 > LoadGlMatrix no longer transposes: uploading row-major DX
