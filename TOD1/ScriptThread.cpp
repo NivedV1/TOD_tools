@@ -201,6 +201,25 @@ void ScriptThread::RunActiveThreadFunction()
     if (m_ThreadFlags.Suspended)
         return;
 
+    //  Purpose: run the top callstack handler with this frame's local and
+    //  parameter offsets published in the thread globals, as the native
+    //  dispatcher (@48E390) does on entry. The _48A7E0/_48A1B0 dispatch
+    //  paths set the globals before calling a paired state directly, but
+    //  handlers pumped from here (NodeTick wakeups, RunRestAndReset after
+    //  EnqueueScriptMethod pushes a frame) previously inherited whatever
+    //  offset the last dispatch left behind -- e.g. Proc_74BE10 state 0
+    //  initialized its s_blockload locals at offset 0 (the field_60
+    //  frame's words) instead of its own frame offset, so later paired
+    //  states read garbage heap pointers out of the flat stack.
+    const auto invokeCurrent = [this]() {
+        if (m_CurrentStackElement)
+        {
+            CurrentLocalOffset = m_CurrentStackElement->m_LocalOffset;
+            CurrentParameterOffset = m_CurrentStackElement->m_ParameterOffset;
+        }
+        m_CurrentStackElement->m_FuncPtr(this);
+    };
+
     if (m_ThreadFlags.Sleeping)
     {
         int nextWakeTimeMs;
@@ -222,14 +241,14 @@ void ScriptThread::RunActiveThreadFunction()
             m_WaitForFrame = -1;
             m_ThreadFlags.Sleeping = false;
             Threads[CurrentThread++] = this;
-            m_CurrentStackElement->m_FuncPtr(this);
+            invokeCurrent();
 
             while (m_CallStack.size())
             {
                 if (m_ThreadFlags.Sleeping || m_WaitForFrame != -1)
                     break;
 
-                m_CurrentStackElement->m_FuncPtr(this);
+                invokeCurrent();
             }
 
             --CurrentThread;
@@ -250,14 +269,14 @@ void ScriptThread::RunActiveThreadFunction()
             m_WaitForFrame = -1;
             m_ThreadFlags.Sleeping = false;
             Threads[CurrentThread++] = this;
-            m_CurrentStackElement->m_FuncPtr(this);
+            invokeCurrent();
 
             while (m_CallStack.size())
             {
                 if (m_ThreadFlags.Sleeping || m_WaitForFrame != -1)
                     break;
 
-                m_CurrentStackElement->m_FuncPtr(this);
+                invokeCurrent();
             }
 
             --CurrentThread;

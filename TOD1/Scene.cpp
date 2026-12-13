@@ -62,6 +62,7 @@ int Scene::NextUpdateTime;
 int Scene::TotalFrames;
 int Scene::NewFrameNumber;
 bool Scene::IsRewindBufferInUse = true;
+bool Scene::NewGameRequested;
 bool Scene::LoadingAssetBlock;
 float Scene::RealTimePassed;
 float Scene::TimePassed;
@@ -747,22 +748,9 @@ void Scene::Update()
                     missionNode->TriggerGlobalScript(0x13B, nullptr);
                     missionListsReady = true;
                 }
-                //  Stage 1.5: emulate the mission-select send. The
-                //  0x13B dispatch above runs Helper_78C720 (building
-                //  the params+0x1C mission-data list from the filled
-                //  Cache+0x450) and installs the Proc_788520 park
-                //  frame. Natively master_control then sends method
-                //  0x208 (State_78EBD0 on that frame) selecting the
-                //  mission, which installs Proc_78D0E0. That cascade
-                //  is stubbed port-side and no code sends 0x208, so
-                //  the thread parks at depth 2 / state 1 forever
-                //  (census 2026-12-13). Send {index, 0} once the park
-                //  is observed: index = MM092_EscapeJungle's position
-                //  in the filled Cache+0x450 list (params+0x5C feeds
-                //  Proc_78D3F0's cascade; index 0 stalls it), arg1 0
-                //  keeping the Proc_78D0E0 install.
-                static bool missionBridgeStage15Done = false;
-                if (missionListsReady && !missionBridgeStage15Done && missionThread &&
+                // MissionCtrl waits here for a selection. Only the confirmed
+                // New Game action should select MM092, never list initialization.
+                if (NewGameRequested && missionListsReady && missionThread &&
                     missionThread->CallStackDepth() == 2 && missionThread->CurrentStackState() == 1)
                 {
                     uint32_t missionIndex15 = 0;
@@ -787,8 +775,8 @@ void Scene::Update()
                     }
                     LogDump::LogA((char*)"BRIDGE stage1.5: sending 0x208 select index=%u\n", missionIndex15);
                     uint32_t selectArgs[2] = { missionIndex15, 0 };
+                    NewGameRequested = false;
                     missionNode->TriggerGlobalScript(0x208, selectArgs);
-                    missionBridgeStage15Done = true;
                 }
                 //  Stage 2: Proc_78D0E0 parks at its sleep tail
                 //  (state 0x17/23) after its slot-3 send; natively
@@ -2507,6 +2495,7 @@ void Scene::Start()
     if (m_PlayMode != MODE_STOP)
         return;
 
+    NewGameRequested = false;
     m_PlayMode = MODE_INGAME;
     UpdateLoadedBlocks_Impl(1, nullptr);
     EnumSceneCamerasAndUpdate();

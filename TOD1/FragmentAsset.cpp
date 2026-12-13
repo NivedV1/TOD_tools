@@ -4,6 +4,7 @@
 #include "StringType.h"
 #include <cassert>
 #include <cstdlib>
+#include <cstring>
 #include <utility>
 #include <vector>
 
@@ -168,6 +169,7 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
     //  property id, the same namespace as propertyIndex in the walk.
     //  Deliberately not static-cached: a -1 result before canonical
     //  builtin registration must not disable buffering for later calls.
+    const int orientPropertyId = GetPropertyIdByName("orient:quaternion");
     const int parentPropertyId = GetPropertyIdByName("parent:Entity");
 
     auto currentEntitiesIdsMap = g_AssetManager->m_EntityIdsMap;
@@ -307,7 +309,16 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
                 //  BlockId==0 restriction silently dropped all nested
                 //  fragment properties (positions, sizes, ...) leaving
                 //  HUD/menu sprites at the origin.
-                if (existingNode)
+                if (existingNode && (int32_t)propertyIndex == orientPropertyId)
+                {
+                    // Fragments store XYZW. Node::SetOrient expects WXYZ and
+                    // converts to scene storage itself, including for HUD parents.
+                    float xyzw[4];
+                    std::memcpy(xyzw, nodePropertyData, sizeof(xyzw));
+                    const Orientation rotation{xyzw[3], xyzw[0], xyzw[1], xyzw[2]};
+                    existingNode->CallPropertySetter(propertyIndex, &rotation);
+                }
+                else if (existingNode)
                     existingNode->CallPropertySetter(propertyIndex, nodePropertyData);
 
                 nodeProperty->Delete(nodePropertyData);

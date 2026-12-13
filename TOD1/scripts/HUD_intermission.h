@@ -1343,6 +1343,9 @@ public:
 							// Proven-load fallback (see header comment).
 							if (p[0x174 / 4] == 1 && p[0x32C / 4] != 0)
 							{
+								// The first pass only arms the action. Request the first
+								// mission when the start page actually executes New Game.
+								Scene::NewGameRequested = true;
 								Node* const receiver = ParamNode(Cache254Node(), 0x4C);
 								uint32_t zero = 0;
 								Trig86A340(receiver, 0x403, &zero);
