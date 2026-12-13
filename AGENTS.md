@@ -30,3 +30,44 @@ Node::_88D230(a1)
 
 Apply the same habit to comments on newly added functions in code:
 state the function's purpose, not only its provenance address.
+
+## Headless verification: skip the intro movies with GDB
+
+For screenshot/log verification runs against the real engine/assets, do
+not wait through the full intro cutscenes. Shorten them debugger-side
+only (nothing committed, nothing on disk): launch `tod_native` under
+GDB with a breakpoint on `MoviePlayer::PlayWithStopEventAllocated`
+that sets the Bink handle's reported frame count to 3:
+
+```
+set pagination off
+set confirm off
+break MoviePlayer::PlayWithStopEventAllocated
+commands
+silent
+if MoviePlayer::BinkHandle != 0
+  set MoviePlayer::BinkHandle->Frames = 3
+end
+continue
+end
+run
+```
+
+Run it as `gdb -batch -x <script> --args ./build/tod_native --engine`
+in the background, then poll the log for `end of stream` (3 hits =
+all intros skipped, ~7s instead of ~3min).
+
+`PlayWithStopEventAllocated` runs each time a cutscene movie starts
+(the `playwithstopevent_allocated` script method). With `Frames = 3` the
+player hits end-of-stream after ~3 frames and fires its normal stop
+events, so the scripted sequence still runs in order — SCI intro →
+deadline vignette → game intro → original title screen — just without
+waiting through the footage (~60s saved per cycle).
+
+Typical flow: run under Xvfb with Mesa software OpenGL
+(`DISPLAY=:99 SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1 tod_native
+--engine` from the game-data dir), apply the breakpoint, poll the log
+for `end of stream`, `xdotool` Enter to confirm, and capture with
+ImageMagick (`import -window root`) before/after. The breakpoint poke
+is test-only: never bake frame-shortening into shipped code, so real
+runs still play the full intros.
