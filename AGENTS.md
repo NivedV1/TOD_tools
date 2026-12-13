@@ -71,3 +71,14 @@ for `end of stream`, `xdotool` Enter to confirm, and capture with
 ImageMagick (`import -window root`) before/after. The breakpoint poke
 is test-only: never bake frame-shortening into shipped code, so real
 runs still play the full intros.
+
+## Windows-side help: always a tickable checklist
+
+When a task genuinely needs the Windows/original-exe side (runtime
+dumps, native watchpoints, anything only the Windows session can
+do), write it as a checkbox list (`- [ ]`) in the reply **and** in
+the relevant checklist file (e.g. `MENU_DUMP_CHECKLIST.md`), one
+item per function/task with the exact VA, thunk slot, callers and
+questions to answer — so each item can be ticked off (`- [x]`) when
+finished and the list itself tracks what remains. Update the file's
+checkboxes as items complete; don't bury Windows asks inside prose.
