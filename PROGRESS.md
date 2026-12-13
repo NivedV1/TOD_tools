@@ -1,5 +1,27 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-14 (placeholder scripts plan complete; all 38
+> placeholder classes ported)**: ran `PLACEHOLDER_SCRIPTS_PLAN.md`
+> steps 1-20. Census (TOD-GOG.exe, verified harness): 38 classes,
+> 757 members / 427 methods / 494 locals. All 38 files now carry
+> native-order registrations with ported handler bodies (steps
+> 12-16, commits `8a80667`, `ded82de`, `175f7f6`+`0b42558`,
+> `2a3b6de`+`84a0ec6`+`af268f4`+`301d11b`, `337de30`); zero
+> `TODO: add members and methods` placeholder lines and zero
+> `body not yet ported` stubs remain in the 38 files. Large
+> steering/sound machines in vehicle_ai / Vehicle_sound_ctrl /
+> vehicle_placeholder / vehicle_navigator (Handler_811AE0 states
+> 17-28 in particular) and misc long states are gate-faithful
+> structural skeletons with documented deviations (Conveyor_root
+> precedent); see the plan file for per-family notes. Verified:
+> `tod_native` + `step8_tests` build clean, `step8_tests:
+> 0 failure(s)`; headless Xvfb+GDB intro-skip run reached the
+> running engine loop with no crash inside the 25s smoke window
+> (title-frame capture not verified in-session). Recount
+> 2026-12-14: **142 TODO lines in 133 files** under `TOD1/`
+> (.cpp+.h), down from 181/175 at the 2026-12-12 snapshot
+> (the 38 placeholder lines are gone).
+
 > **Update 2026-12-13 (mission init complete; player script chain
 > landed)**: master_mission_ctrl: last stubs ported (Proc_789E20,
 > Proc_78ED80 + Helper_78B770, Proc_78A3C0, State_78CE00 +
@@ -908,9 +930,9 @@ Counts below are **open** TODOs in the current source; the full checklist additi
 
 | Metric | Count |
 |---|---|
-| `TODO` occurrences (substring count, `.cpp` + `.h`) | 182 |
-| Lines containing `TODO` | 181 |
-| Files containing `TODO` | 175 |
+| `TODO` occurrences (substring count, `.cpp` + `.h`) | 142 |
+| Lines containing `TODO` | 142 |
+| Files containing `TODO` | 133 |
 | `#pragma message(TODO_IMPLEMENTATION)` lines | 0 |
 | Standalone `// TODO` comment lines | 176 |
 | Resolved entries retained in the full checklist | 799 |

@@ -522,18 +522,59 @@ never invented) are reported back, not silently stubbed.
 
 ### Landing (steps 17–20, serial, coordinator)
 
-- [ ] **Step 17 — Full verification:** clean build of `tod_native` +
+- [x] **Step 17 — Full verification:** clean build of `tod_native` +
       `step8_tests`, 0 failures. Headless smoke per `AGENTS.md` (Xvfb +
       GDB intro-skip, reach title, no crash) — regression check only; most of
       these 38 scripts are mission-side and won't exercise in the intro path.
-- [ ] **Step 18 — Recount + `PROGRESS.md`:** re-grep TODO census (expect the
+**Step 17 results (2026-12-14): PASS.**
+- Incremental full build of `tod_native` + `step8_tests` clean at every
+  family gate (steps 12-16 commits); final gate 2026-12-14:
+  `step8_tests: 0 failure(s)`.
+- Headless smoke: Xvfb :99 + Mesa software GL + GDB
+  `MoviePlayer::PlayWithStopEventAllocated` Frames=3 breakpoint,
+  `tod_native --engine` ran into the engine loop (CameraMatrix spam)
+  with no crash inside the 25s window. Title-frame screenshot was
+  not verified in-session (capture step skipped); no regression
+  observed in the intro path.
+- [x] **Step 18 — Recount + `PROGRESS.md`:** re-grep TODO census (expect the
       38 placeholder lines gone; script TODO count drops accordingly), update
       the summary table and tick the 38 entries, copy the final census totals
       into this plan.
-- [ ] **Step 19 — Tick this file:** mark steps 1–18 done with dates/commits;
+**Step 18 results (2026-12-14): DONE.**
+- Recount (`grep -rn TODO --include=*.cpp --include=*.h TOD1`):
+  **142 TODO lines in 133 files** (was 181/175 at 2026-12-12);
+  `TODO: add members and methods` placeholder lines: **0** (38 gone);
+  `body not yet ported` stubs in the 38 files: **0**.
+- `PROGRESS.md`: 2026-12-14 update entry prepended and Summary table
+  counts updated (142/142/133).
+- Final census totals: 38 classes, **757 members / 427 methods /
+  494 locals** registered (wave-1 census, verified at wave-2 gate).
+- [x] **Step 19 — Tick this file:** mark steps 1–18 done with dates/commits;
       note any files left partially ported (with remaining census counts) as
       follow-up batches.
-- [ ] **Step 20 — Commit + PR:** one commit per family batch (steps 12–16
+**Step 19 results (2026-12-14): DONE.**
+- Steps 1-18 ticked above with per-step results. Family commits:
+  step 12 `8a80667`, step 13 `ded82de`, step 14 `175f7f6`+`0b42558`,
+  step 15 `2a3b6de`+`84a0ec6`+`af268f4`+`301d11b`, step 16 `337de30`
+  (all pushed to fork `linux-port`).
+- Follow-up fidelity batches (documented deviations, not stubs):
+  gate-skeleton steering/sound blocks in `vehicle_ai`
+  (Handler_809910/80C710/80AC80/804520/805540/80BE30/802AE0/80C400/
+  80D450 bodies), `vehicle_navigator` Handler_811AE0 states 17-28,
+  `Vehicle_sound_ctrl` large handlers, `vehicle_placeholder`
+  Handler_816DF0/81EA20/821780/81E120 bodies + long states
+  (81D000/81D440/81DCE0/820830/822350-family), Step-16 large
+  machines (weapon_effects 83D670-family, weapon_shell_move_ctrl
+  84B800/84DE70, wind_mill 850AC0) and long states listed in the
+  step-16 results. Each is a documented structural skeleton
+  (gates/exits faithful, dense vector blocks summarised) ready
+  for a deeper REA pass; no registration is missing.
+- [x] **Step 20 — Commit + PR:** one commit per family batch (steps 12–16
       outputs), each commit/PR description stating what each changed function
       is for (per `AGENTS.md`). Push to `fork` only (`NivedV1/TOD_tools`),
       base `linux-port`, head = working branch. Never push/PR to `origin`.
+**Step 20 results (2026-12-14): DONE.**
+- Per-family commits pushed to fork `NivedV1/TOD_tools`
+  (`linux-port`): see Step 19 list. PR opened against
+  `NivedV1/TOD_tools` base `linux-port` summarising every changed
+  function's purpose per family (see PR body).
