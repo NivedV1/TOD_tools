@@ -571,7 +571,7 @@ void FrameBuffer::SubmitRenderTextCommand(const Vector2f& topleft, const Vector2
     m_RenderBuffer[0].push_back(bottomright.x);
     m_RenderBuffer[0].push_back(bottomright.y);
 
-    m_RenderBuffer[0].push_back(a5 != false);
+    m_RenderBuffer[0].push_back(static_cast<int>(a5));
 }
 
 void FrameBuffer::SubmitRenderText2Command(const Vector2f& p1, const Vector2f& p2, const Vector2f& p3, const Vector2f& p4, const Vector2f& p5, const Vector2f& p6, const Vector2f& p7, const Vector2f& p8, const bool a9)
@@ -602,7 +602,7 @@ void FrameBuffer::SubmitRenderText2Command(const Vector2f& p1, const Vector2f& p
     m_RenderBuffer[0].push_back(p8.x);
     m_RenderBuffer[0].push_back(p8.y);
 
-    m_RenderBuffer[0].push_back(a9 != false);
+    m_RenderBuffer[0].push_back(static_cast<int>(a9));
 }
 
 void FrameBuffer::SubmitEnableEnvironmentMapCommand(const bool enabled)

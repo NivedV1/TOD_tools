@@ -277,28 +277,34 @@ void TextAsset::GetTextContents(String& outString, const unsigned int ind) const
 
 void TextAsset::GetGameString(const unsigned short indicieslistindex, unsigned short* outString, const unsigned int maxlength, const bool contents) const
 {
-    //  NOTE: argument 'contents' decides what information should be in the output - only text identifier OR actual contents.
+    if (!outString || !maxlength)
+        return;
+    outString[0] = 0;
+    if (indicieslistindex >= m_List_3.size() || !field_50)
+        return;
+
     _A3CE80 = (char*)&m_List_3[indicieslistindex];
     _A3CE84 = 0;
+    // Each entry encodes its identifier followed by its localized contents.
+    if (contents)
+        while (GetCharacterInfo(field_50)->m_Contents != 0) {}
 
     unsigned int i = 0;
-    for (Dictionary* charinfo = GetCharacterInfo(field_50); (char)charinfo->m_Contents; charinfo = GetCharacterInfo(field_50))
-        if (!contents)
-            outString[i++] = charinfo->m_Contents;
-
-    if (contents)
-        for (Dictionary* charinfo = GetCharacterInfo(field_50); (char)charinfo->m_Contents; charinfo = GetCharacterInfo(field_50))
-            outString[i++] = charinfo->m_Contents;
+    while (i + 1 < maxlength)
+    {
+        const unsigned short ch = GetCharacterInfo(field_50)->m_Contents;
+        if (!ch)
+            break;
+        outString[i++] = ch;
+    }
+    outString[i] = 0;
 }
 
 int TextAsset::GetGameStringLength(const unsigned short* str)
 {
     int len = 0;
-    unsigned short* strLocal = (unsigned short*)str;
-
-    while (*strLocal)
-        len++;
-
+    while (str && str[len])
+        ++len;
     return len;
 }
 

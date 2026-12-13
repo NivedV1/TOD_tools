@@ -369,40 +369,16 @@ Vector4f* TextBox::GetActualBoxSize(Vector4f& outSize) const
     }
     else
     {
-        uint16_t* text = nullptr;
-        if (m_TextSlotIndexList)
+        uint16_t textBuffer[1024] = {};
+        if (!m_TextSlotIndexList)
         {
-            text = m_TextSlotIndexList;
-        }
-        else
-        {
-            uint16_t textBuffer[1024] = {};
-            text = textBuffer;
-
             if (m_Flags.UseSlotIndex)
-            {
-                m_TextSlot->GetCurrentLoadedText(textBuffer, sizeof(textBuffer));
-            }
-            else
-            {
-                if (m_Flags.TextSlotIndex == -1)
-                    textBuffer[0] = NULL;
-                else
-                    m_TextSlot->GetTextByIndex(m_Flags.TextSlotIndex, textBuffer, sizeof(textBuffer));
-            }
+                m_TextSlot->GetCurrentLoadedText(textBuffer, 1024);
+            else if (m_Flags.TextSlotIndex != -1)
+                m_TextSlot->GetTextByIndex(m_Flags.TextSlotIndex, textBuffer, 1024);
         }
-
-        uint32_t textLength = TextAsset::GetGameStringLength(text);
-        if (textLength > 1023)
-            textLength = 1023;
-
-        uint16_t textBufferSecond[1024] = {};
-        memcpy(textBufferSecond, text, 2 * textLength + 2);
-        for (uint32_t i = 0; i < textLength; ++i)
-            textBufferSecond[i] = textBufferSecond[i] + text - textBufferSecond;
-
         uint16_t finalText[1024];
-        ParseFormattedText(textBufferSecond, finalText, sizeof(finalText));
+        ParseFormattedText(m_TextSlotIndexList ? m_TextSlotIndexList : textBuffer, finalText, 1024);
         font->GetTextDimensions_A(outSize, finalText, m_SpriteSize_X);
 
         return &outSize;
@@ -556,6 +532,17 @@ void TextBox::ParseFormatting(char* key, float* linescale, int* colorindex, eHor
 // no body that could be reconstructed here.
 void TextBox::ParseFormattedText(const unsigned short* text, unsigned short* outText, const size_t maxLength) const
 {
+    // Preserve game-string code units for the font. Substitution of
+    // formatted parameters is still unported.
+    if (!outText || !maxLength)
+        return;
+    size_t i = 0;
+    while (text && i + 1 < maxLength && text[i])
+    {
+        outText[i] = text[i];
+        ++i;
+    }
+    outText[i] = 0;
 }
 
 const char* TextBox::GetText() const
@@ -843,12 +830,12 @@ const int TextBox::GetStringWidth() const
         textBufferPtr = textBuffer;
 
         if (m_Flags.UseSlotIndex)
-            m_TextSlot->GetCurrentLoadedText(textBuffer, sizeof(textBuffer));
+            m_TextSlot->GetCurrentLoadedText(textBuffer, 1024);
         else
             if (m_Flags.TextSlotIndex == -1)
                 textBuffer[0] = 0;
             else
-                m_TextSlot->GetTextByIndex(m_Flags.TextSlotIndex, textBuffer, sizeof(textBuffer));
+                m_TextSlot->GetTextByIndex(m_Flags.TextSlotIndex, textBuffer, 1024);
     }
     else
     {
@@ -856,7 +843,7 @@ const int TextBox::GetStringWidth() const
     }
 
     unsigned short parsedTextBuffer[1024];
-    ParseFormattedText(textBufferPtr, parsedTextBuffer, sizeof(parsedTextBuffer));
+    ParseFormattedText(textBufferPtr, parsedTextBuffer, 1024);
     return (int)asFont->GetGameTextWidth(parsedTextBuffer);
 }
 
@@ -939,7 +926,7 @@ void TextBox::SetTextSlotIndexList(int* args)
             textIndex = (int)textAsset->m_TextIndicies.size() - 1;
 
         unsigned short gamestring[0x400] = {};
-        textAsset->GetGameString((unsigned short)textIndex, gamestring, 0x400, true);
+        textAsset->GetGameString(textAsset->m_TextIndicies[textIndex], gamestring, 0x400, true);
 
         for (unsigned int j = 0; j < 0x400 && gamestring[j]; ++j)
             indices.push_back(gamestring[j]);
@@ -993,7 +980,7 @@ void TextBox::SetTextSlotParamFromTextSlot_Impl(const int paramIndex, TextSlot* 
     if (asText)
     {
         if ((size_t)textIndex < asText->m_TextIndicies.size())
-            asText->GetGameString(asText->m_TextIndicies[textIndex], text, sizeof(text), true);
+            asText->GetGameString(asText->m_TextIndicies[textIndex], text, 1024, true);
         else
             text[0] = 0;
     }

@@ -404,12 +404,23 @@ void GfxInternal::ExecuteRenderBuffer(int first, int last, int)
                                          layer.ProjectionMatrixParams.NearClip,
                                          layer.ProjectionMatrixParams.FarClip);
 
-        // GfxInternal::_41F8F0 links each new FrameBuffer in front of the
-        // previous one (field_58), so render the newest buffer first.
-        unsigned int chainGuard = 0;
-        for (FrameBuffer* buffer = layer._f10; buffer && chainGuard < 64;
-             buffer = buffer->field_58, ++chainGuard)
-            buffer->CmdCall();
+        // The 2D text plane (priority 4 + 23, skipped by Sprite) has
+        // overlapping labels and shadows. _41F8F0 prepends each buffer,
+        // so replay this plane in submission order to draw shadows first.
+        constexpr int textPlane = 27;
+        FrameBuffer* labels[64];
+        unsigned int count = 0;
+        for (FrameBuffer* buffer = layer._f10; buffer && count < 64;
+             buffer = buffer->field_58, ++count)
+        {
+            if (i == textPlane)
+                labels[count] = buffer;
+            else
+                buffer->CmdCall();
+        }
+        if (i == textPlane)
+            while (count)
+                labels[--count]->CmdCall();
     }
 }
 

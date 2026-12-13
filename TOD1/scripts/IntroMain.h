@@ -1128,8 +1128,14 @@ public:
 				Node* stringDbNode = (Node*)stringDbArgs[0];
 				if (stringDbNode)
 				{
+					// Fragment insertion prepends siblings. Restore authored
+					// order so language zero addresses StringDB_UK.
+					std::vector<Node*> databases;
 					for (Node* child = stringDbNode->m_FirstChild; child; child = child->m_NextSibling)
+						databases.push_back(child);
+					for (auto it = databases.rbegin(); it != databases.rend(); ++it)
 					{
+						Node* child = *it;
 						scriptNode->_86B4B0(0x12);
 						pushBackChild(child, 0x54);
 					}

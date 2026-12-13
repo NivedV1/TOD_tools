@@ -166,7 +166,7 @@ const float Font::GetTextWidth(const char* const text) const
     size_t i = 0;
     const size_t textLength = strlen(text);
 
-    while (i++ < textLength)
+    for (; i < textLength; ++i)
     {
         const Glyph* glyph = GetGlyph((short)text[i]);
         if (glyph)
@@ -184,7 +184,7 @@ const float Font::GetGameTextWidth(const unsigned short* const text) const
     size_t i = 0;
     const size_t textLength = TextAsset::GetGameStringLength(text);
 
-    while (i++ < textLength)
+    for (; i < textLength; ++i)
     {
         const Glyph* glyph = GetGlyph(text[i]);
         if (glyph)
@@ -199,6 +199,10 @@ const float Font::GetGameTextWidth(const unsigned short* const text) const
 const Font::Glyph* Font::GetGlyph(const uint16_t letter) const
 {
     auto it = GlyphsMap->find(letter);
+    // Some menu atlases only contain capitals. Prefer an exact glyph
+    // so mixed-case fonts retain their authored appearance.
+    if (it == GlyphsMap->end() && letter >= 'a' && letter <= 'z')
+        it = GlyphsMap->find(letter - 'a' + 'A');
     if (it != GlyphsMap->end())
         return it->second;
     else
@@ -290,99 +294,45 @@ namespace
         uint16_t    m_Characters[256];
     };
 
-    //  @9B38E0 holds the in-band control characters. That table is inside the
-    //  truncated .rdata section, so low ASCII control codes (except newline)
-    //  are treated as commands - the native parser copies them verbatim.
-    bool IsControlCharacter(const uint16_t character)
-    {
-        return character < 0x20 && character != '\n';
-    }
-
-    void AppendCharacter(uint16_t* const dest, const uint16_t character)
-    {
-        uint16_t* end = dest;
-        while (*end)
-            ++end;
-
-        *end++ = character;
-        *end = 0;
-    }
-
-    void AppendString(uint16_t* const dest, const uint16_t* src)
-    {
-        uint16_t* end = dest;
-        while (*end)
-            ++end;
-
-        while ((*end = *src++) != 0)
-            ++end;
-    }
-
-    //  @41C9F0: split the game string into wrapped lines. Control sequences are
-    //  copied verbatim, '-'/'_' stay attached to the current word and a word is
-    //  moved to the next line once it would exceed the given width.
-    void BuildTextLines(Font* const font, const float maxWidth, const uint16_t* text, std::vector<TextLine>& outLines)
+    // @41C9F0 wraps localized text into the font renderer's 256-unit
+    // lines. Keep a word together when possible and reserve a terminator.
+    void BuildTextLines(Font* font, float maxWidth, const uint16_t* text, std::vector<TextLine>& outLines)
     {
         TextLine line = {};
-        TextLine word = {};
-        float lineWidth = 0.f;
-
+        size_t used = 0;
+        float width = 0.f;
+        auto flush = [&]() {
+            outLines.push_back(line);
+            line = {};
+            used = 0;
+            width = 0.f;
+        };
         while (*text)
         {
-            while (*text && IsControlCharacter(*text))
-                AppendCharacter(word.m_Characters, *text++);
-
-            const uint16_t character = *text;
-
-            if (character == '-')
-                AppendCharacter(word.m_Characters, '-');
-
-            float characterWidth = 0.f;
-            if (character == '_' || character == ' ')
-            {
-                const Font::Glyph* const glyph = font->GetGlyph(character == '_' ? '-' : ' ');
-                if (glyph)
-                    characterWidth = (font->field_54 & 4 ? font->GlyphsTotalWidth : glyph->Width) * font->ScaleX;
-            }
-
-            lineWidth += font->GetGameTextWidth(word.m_Characters);
-
-            if (lineWidth + characterWidth > maxWidth)
-            {
-                if (character == '_')
-                    AppendCharacter(word.m_Characters, '_');
-
-                outLines.push_back(line);
-                line = {};
-                lineWidth = font->GetGameTextWidth(word.m_Characters);
-            }
-            else if (character == ' ')
-            {
-                AppendCharacter(word.m_Characters, ' ');
-
-                const Font::Glyph* const glyph = font->GetGlyph(' ');
-                if (glyph)
-                    lineWidth += (font->field_54 & 4 ? font->GlyphsTotalWidth : glyph->Width) * font->ScaleX;
-            }
-
-            AppendString(line.m_Characters, word.m_Characters);
-            word = {};
-
             if (*text == '\n')
             {
-                outLines.push_back(line);
-                line = {};
-                lineWidth = 0.f;
+                flush();
+                ++text;
+                continue;
             }
-
-            ++text;
+            uint16_t word[256] = {};
+            size_t length = 0;
+            while (*text && *text != '\n' && length < 255)
+            {
+                const auto ch = *text++;
+                word[length++] = ch;
+                if (ch == ' ' || ch == '-' || ch == '_')
+                    break;
+            }
+            const float wordWidth = font->GetGameTextWidth(word);
+            if (used && (used + length > 255 || width + wordWidth > maxWidth))
+                flush();
+            std::copy_n(word, length, line.m_Characters + used);
+            used += length;
+            width += wordWidth;
         }
-
-        if (line.m_Characters[0])
-            outLines.push_back(line);
-
-        if (!outLines.empty() && !outLines[0].m_Characters[0])
-            outLines.erase(outLines.begin());
+        if (used)
+            flush();
     }
 
     //  @41B9C0: emit one line of glyphs as text quads. The native body derives
@@ -415,11 +365,11 @@ namespace
             const float screenRight = screenLeft + glyph->X2 * textureWidth * font->ScaleX;
             const float screenBottom = screenTop + font->field_24 * textureHeight * font->ScaleY;
 
-            //  Native body: u1 = X1 + field_24, v1 = Height + X2.
-            const float textureLeft = glyph->X1 * font->field_5C;
-            const float textureTop = glyph->Height * font->field_60;
-            const float textureRight = (glyph->X1 + font->field_24) * font->field_5C;
-            const float textureBottom = (glyph->Height + glyph->X2) * font->field_60;
+            // X2 is the normalized glyph width and field_24 the cell height.
+            const float textureLeft = glyph->Height * font->field_5C;
+            const float textureTop = glyph->X1 * font->field_60;
+            const float textureRight = (glyph->Height + glyph->X2) * font->field_5C;
+            const float textureBottom = (glyph->X1 + font->field_24) * font->field_60;
 
             Vector2f screenCorners[4] =
             {
@@ -520,12 +470,12 @@ void Font::DrawText(FrameBuffer* fb, const uint16_t* text, const Vector2f& a3, c
         field_34 = _9B38D8;
     }
 
-    //  Native layout: the color bytes are stored low to high.
+    // TextBox packs the color as D3DCOLOR (ARGB).
     const Vector4f color =
     {
-        (float)(Color & 0xFF) * BYTE_COLOR_SCALE,
-        (float)((Color >> 8) & 0xFF) * BYTE_COLOR_SCALE,
         (float)((Color >> 16) & 0xFF) * BYTE_COLOR_SCALE,
+        (float)((Color >> 8) & 0xFF) * BYTE_COLOR_SCALE,
+        (float)(Color & 0xFF) * BYTE_COLOR_SCALE,
         (float)((Color >> 24) & 0xFF) * BYTE_COLOR_SCALE
     };
 

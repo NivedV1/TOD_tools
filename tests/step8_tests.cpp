@@ -14,6 +14,8 @@
 #include "AuxQuadTree.h"
 #include "CollisionProbe.h"
 #include "Folder.h"
+#include "Font.h"
+#include "TextAsset.h"
 #include "QuadTree.h"
 #include "QuaternionType.h"
 #include "Scene.h"
@@ -59,6 +61,21 @@ namespace
 
 int main()
 {
+    {
+        const uint16_t label[] = { 'P', 'R', 0, 'X' };
+        check(TextAsset::GetGameStringLength(label) == 2 &&
+              TextAsset::GetGameStringLength(label + 2) == 0,
+              "Game strings stop at the first terminator");
+        Font font;
+        font.GlyphsList = { { 'P', 0, 0, 7 }, { 'R', 0, 0, 9 } };
+        font.FillGlyphMapInfo();
+        check(close(font.GetGameTextWidth(label), 16.f),
+              "Title label width includes the first and last glyph");
+        check(font.GetGlyph('p') == font.GetGlyph('P') && font.GetGlyph('x') == nullptr,
+              "Capital-only menu atlas resolves lowercase letters");
+        delete font.GlyphsMap;
+    }
+
     DataTypeProbe probe;
 
     float value = -99.f;

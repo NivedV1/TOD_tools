@@ -105,8 +105,15 @@ void FontAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)
         if (!alreadyCreated && fontTarget > 0 && fontTarget < 0x100000)
         {
             const uint8_t* fontRec = base + static_cast<size_t>(fontTarget);
-            const uint8_t* gfxRec = fontRec + 0x64;
-            const uint8_t* glyphsRec = gfxRec + 0x2c;
+            // The atlas is aligned separately after the font header.
+            // Follow both serialized pointers instead of reading padding as glyphs.
+            const auto gfxOffset = RelativeTarget(fontRec, 0x3C);
+            const auto glyphOffset = RelativeTarget(fontRec, 0x40);
+            if (gfxOffset < 0x64 || gfxOffset > 0x100000 ||
+                glyphOffset < gfxOffset + 0x2c || glyphOffset > 0x100000)
+                return;
+            const uint8_t* gfxRec = fontRec + gfxOffset;
+            const uint8_t* glyphsRec = fontRec + glyphOffset;
             uint32_t glyphCount = 0;
             std::memcpy(&glyphCount, fontRec + 0x44, sizeof(glyphCount));
             if (glyphCount <= 0x1000)
@@ -132,17 +139,18 @@ void FontAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)
                 font->field_4 = wordAt(0x04);
                 font->field_8 = wordAt(0x08);
                 font->field_C = wordAt(0x0C);
-                font->HorizontalSpacing = floatAt(0x10);
-                font->VerticalSpacing = floatAt(0x14);
-                font->ScaleX = floatAt(0x18);
-                font->ScaleY = floatAt(0x1C);
-                font->field_24 = floatAt(0x20);
-                font->field_28 = floatAt(0x24);
-                font->field_2C = floatAt(0x28);
-                font->field_30 = floatAt(0x2C);
-                font->field_34 = floatAt(0x30);
-                font->field_38 = shortAt(0x34);
-                font->field_3A = shortAt(0x36);
+                font->Color = wordAt(0x10);
+                font->HorizontalSpacing = floatAt(0x14);
+                font->VerticalSpacing = floatAt(0x18);
+                font->ScaleX = floatAt(0x1C);
+                font->ScaleY = floatAt(0x20);
+                font->field_24 = floatAt(0x24);
+                font->field_28 = floatAt(0x28);
+                font->field_2C = floatAt(0x2C);
+                font->field_30 = floatAt(0x30);
+                font->field_34 = floatAt(0x34);
+                font->field_38 = shortAt(0x38);
+                font->field_3A = shortAt(0x3A);
                 font->field_54 = wordAt(0x54);
                 font->GlyphsTotalWidth = floatAt(0x58);
                 font->field_5C = floatAt(0x5C);

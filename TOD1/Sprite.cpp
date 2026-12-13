@@ -235,10 +235,19 @@ void Sprite::Render2D()
         return;
 
     // Sprite properties run clockwise. FrameBuffer expects TL, BL, TR, BR.
-    const Vector2f uvs[4] = { Vector2f(m_v1u, m_v1v),
+    Vector2f uvs[4] = { Vector2f(m_v1u, m_v1v),
                               Vector2f(m_v2u, m_v2v),
                               Vector2f(m_v3u, m_v3v),
                               Vector2f(m_v4u, m_v4v) };
+    // Authored UVs span the image, excluding power-of-two padding.
+    if (tex && tex->m_SurfaceSize.x && tex->m_SurfaceSize.y)
+    {
+        for (auto& uv : uvs)
+        {
+            uv.x *= (float)tex->m_Resolution.x / tex->m_SurfaceSize.x;
+            uv.y *= (float)tex->m_Resolution.y / tex->m_SurfaceSize.y;
+        }
+    }
     const ColorRGB colors[4] = { CornerColor(m_ColorRGB_1.ColorDword),
                                  CornerColor(m_ColorRGB_2.ColorDword),
                                  CornerColor(m_ColorRGB_3.ColorDword),
