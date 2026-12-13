@@ -88,6 +88,10 @@ public:
     bool   TryLocateCurrentStreamFile() const; // @40F5A0
     void   RemoveSoundBuffer(); // @40F640
     int    ReadNextPiece(const bool flushbuffers); // @40F9F0
+    //  Linux backend helper (not native): decode the whole stream
+    //  to 16-bit PCM for one-shot playback (see
+    //  StreamedSoundBuffers_Linux.cpp).
+    bool   DecodeAllPcm(std::vector<int16_t>& outSamples, int& outRate, int& outChannels);
 
     void* operator new(size_t);
     void* operator new[](size_t size);

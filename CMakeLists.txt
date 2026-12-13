@@ -24,6 +24,7 @@ target_include_directories(tod_core PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/TOD1
     ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty
     ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/directxmath/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/audio
 )
 
 # Keep the initializer and its platform-facing scene dependencies outside the
@@ -66,6 +67,7 @@ target_include_directories(tod_engine_scene PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/TOD1
     ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty
     ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/directxmath/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/audio
 )
 
 # Step 3: SDL2 platform layer + POSIX file helpers.

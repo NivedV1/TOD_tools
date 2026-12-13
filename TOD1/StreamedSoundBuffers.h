@@ -129,6 +129,12 @@ public:
     float      GetDefaultVolumeForType(int type); // @43D180
     void      SetGlobalPause(bool pause); // @43D1D0
     void      _43D200(LPDIRECTSOUNDBUFFER, const float, const int, const int, const int); // @43D200 //  NOTE: used, but empty.
+#ifdef PLATFORM_LINUX
+    //  Linux one-shot backend (StreamedSoundBuffers_Linux.cpp):
+    //  decode + play via Audio_Linux voices at Play()/Stop().
+    bool      PlayOneShotLinux(StreamedSoundBuffer* soundBuffer, bool looped);
+    void      StopOneShotLinux(StreamedSoundBuffer* soundBuffer);
+#endif
 
     static void     RememberSoundRenderer(SoundSystemType soundRendererId); // @43D210
     static SoundSystemType  GetSoundRenderer(); // @43D280

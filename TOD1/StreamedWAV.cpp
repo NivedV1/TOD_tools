@@ -272,6 +272,60 @@ bool StreamedWAV::OpenOGG(bool createnew)
     return true;
 }
 
+//  Purpose: decode the entire stream to 16-bit PCM (Linux
+//  one-shot backend helper; the native path feeds chunks to the
+//  DieselPower stream thread instead). Opens a fresh FileBuffer
+//  by name (the OggCloseCallback owns/deletes it via ov_clear,
+//  mirroring OpenOGG), decodes with vorbisfile and caps at
+//  32M samples so long music streams stay silent rather than
+//  buffering unboundedly.
+bool StreamedWAV::DecodeAllPcm(std::vector<int16_t>& outSamples, int& outRate, int& outChannels)
+{
+    outSamples.clear();
+    outRate = 0;
+    outChannels = 0;
+
+    FileBuffer* f = new FileBuffer(m_FileName.m_Str, 0x21, true);
+    if (!f->IsFileOpen())
+    {
+        delete f;
+        return false;
+    }
+
+    OggVorbis_File vf;
+    ov_callbacks callbacks;
+    callbacks.read_func = OggReadCallback;
+    callbacks.seek_func = OggSeekCallback;
+    callbacks.tell_func = OggTellCallback;
+    callbacks.close_func = OggCloseCallback;
+    if (ov_open_callbacks(f, &vf, nullptr, 0, callbacks) < 0)
+        return false; // close callback owns f in all paths below
+
+    vorbis_info* vi = ov_info(&vf, -1);
+    if (!vi || vi->rate <= 0 || vi->channels <= 0)
+    {
+        ov_clear(&vf);
+        return false;
+    }
+    outRate = vi->rate;
+    outChannels = vi->channels;
+
+    int16_t buf[8192];
+    int bytes = 0;
+    while ((bytes = ov_read(&vf, (char*)buf, sizeof(buf), 0, 2, 1, nullptr)) > 0)
+    {
+        if (outSamples.size() + (size_t)(bytes / 2) > (size_t)32 * 1024 * 1024)
+        {
+            ov_clear(&vf);
+            outSamples.clear();
+            return false;
+        }
+        outSamples.insert(outSamples.end(), buf, buf + bytes / 2);
+    }
+    ov_clear(&vf);
+    return !outSamples.empty();
+}
+
 bool StreamedWAV::OpenWAV(bool createnew)
 {
     if (!m_WavFile)

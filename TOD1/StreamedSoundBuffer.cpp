@@ -115,6 +115,14 @@ int StreamedSoundBuffer::Play(const uint32_t streamIndex, bool looped, int)
         Flags.PlayRequest = true;
     }
 
+#ifdef PLATFORM_LINUX
+    //  Linux one-shot backend: the DieselPower/DirectSound stream
+    //  thread has no device here; play the decoded buffer through
+    //  the SDL voice mixer instead (see StreamedSoundBuffers_Linux).
+    if (g_StreamedSoundBuffers)
+        g_StreamedSoundBuffers->PlayOneShotLinux(this, looped);
+#endif
+
     return 0;
 }
 
@@ -174,6 +182,10 @@ void StreamedSoundBuffer::_440850(int startIndex)
 
 void StreamedSoundBuffer::Stop(const uint32_t streamIndex)
 {
+#ifdef PLATFORM_LINUX
+    if (g_StreamedSoundBuffers)
+        g_StreamedSoundBuffers->StopOneShotLinux(this);
+#endif
     field_54 = field_54 & 0xFF00FFFF | (((unsigned short)field_54 + 1) << 16) & 0xFF0000;
     Flags.StopRequest = true;
     Flags._4 = true;
