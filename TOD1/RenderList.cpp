@@ -89,7 +89,11 @@ void RenderList::PushModelMatrix(const DirectX::XMMATRIX& mat)
 {
     constexpr size_t matsize = sizeof(mat) / 4;
     if (m_MaxParams < m_CurrentParamIndex + matsize)
-        AdjustBufferSize(matsize);
+        //  Growth must cover the current index plus the item
+        //  (every other Push* passes Current+size); passing
+        //  matsize alone overflows when CurrentParamIndex > 0
+        //  (observed heap-buffer-overflow via Character::Render).
+        AdjustBufferSize(m_CurrentParamIndex + matsize);
 
     for (unsigned int r = 0; r < 4; ++r)
         for (unsigned int c = 0; c < 3; ++c)
