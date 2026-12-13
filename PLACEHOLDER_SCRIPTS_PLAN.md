@@ -247,17 +247,49 @@ Each subagent rewrites only its batch's files to the scaffolded shape:
    — using this wave's extracted counts. Bodies beyond park shape are **not**
    ported in this wave.
 
-- [ ] **Step 7 — Root batch scaffolding** (same 5 files as step 2; reuse session)
-- [ ] **Step 8 — Activate batch scaffolding** (same 8 files as step 3)
-- [ ] **Step 9 — Condition batch scaffolding** (same 8 files as step 4)
-- [ ] **Step 10 — Vehicle batch scaffolding** (same 7 files as step 5)
-- [ ] **Step 11 — weapon/tutorial/misc scaffolding** (same 10 files as step 6)
+- [x] **Step 7 — Root batch scaffolding** (same 5 files as step 2; reuse session)
+- [x] **Step 8 — Activate batch scaffolding** (same 8 files as step 3)
+- [x] **Step 9 — Condition batch scaffolding** (same 8 files as step 4)
+- [x] **Step 10 — Vehicle batch scaffolding** (same 7 files as step 5)
+- [x] **Step 11 — weapon/tutorial/misc scaffolding** (same 10 files as step 6)
 
 **Wave-2 gate (coordinator):**
-- [ ] Build `tod_native` + `step8_tests` once; fix any cross-file compile
+- [x] Build `tod_native` + `step8_tests` once; fix any cross-file compile
       errors centrally. Confirm the registration checksum/build didn't regress
       (912+ members added across 38 `Create()` calls — watch stack/ctor order
       issues in `ScriptDatabase.cpp`).
+
+**Wave-2 gate results (2026-12-14): PASS.**
+- Executed deterministically by the coordinator (wave-1 subagents died on
+  model quota; the work is mechanical once the generator is verified):
+  `.scratch_disasm/scaffold_ctor.py` derives each `Create()` (native-order
+  AddMember/AddMethod/AddLocal, field_60, base, a3/a4) and is gated on the
+  known answer — it regenerates `Trigger_Root_Menu::Create()` byte-for-byte
+  (`VERIFIED ... matches Trigger_Root_Menu.h exactly`). `.scratch_disasm/
+  apply_scaffold.py` emits the header comment, handler stubs and TODO line.
+- All 38 files rewritten: independent grep recount of the generated files
+  matches the wave-1 census exactly — **757 members, 427 methods, 494
+  locals registered**; every `&Handler_`/`&State_` reference defined exactly
+  once (144 Handler_ defs, 427 State_ defs — no state VA is shared by any
+  two methods, so wave 3 owes 427 state bodies).
+- Park classification by normalized Capstone decode from the exact VA
+  vs. the `@0x7FE2B0` Menu park body (objdump's linear sweep desyncs in a
+  few spots, e.g. `@0x835610`, so wave 3 must decode from exact VAs):
+  **15 handler symbols are park-exact** and share each file's `ParkHandler`
+  (Menu precedent); everything else is a documented empty stub. Park
+  variants found for wave 3: len-42 park + decrement message-count word
+  `[thread+0x34]` + pop on result==1 (26 thread VAs), and len-35/30
+  float-sleep-until epilogues via `0x48F2E0`. Only the exact shape was
+  ported in this wave.
+- **Correction to a wave-1 subagent flag:** `Trigger_Root_ZAP` native ctor
+  pushes `0,0` (@0x8007D2/0x8007D4), so `Scriptbaked(..., false, false)` is
+  correct — the earlier "a4=true" note was a misread.
+- State-handler signature is `void(ScriptThread*, void*)`
+  (`ScriptDatabase.h:175`); stubs use unnamed parameters.
+- Gate: `tod_native` + `step8_tests` build clean (only pre-existing
+  `Globals.h` unused warnings); `step8_tests: 0 failure(s)`.
+- Every file carries the quantified TODO line counting what remains
+  (all 427 method states, non-park local procs, non-park field_60).
 
 ### Wave 3 — handler body ports (steps 12–16, all parallel)
 
