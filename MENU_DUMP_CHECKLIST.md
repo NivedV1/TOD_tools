@@ -12,6 +12,23 @@ letting it self-decrypt in memory):
   (present at `Videos\TOD\unpacked_no_dvd\TOD.exe`; verified by hash)
 - 32-bit image, preferred base `0x400000`; all addresses below are VA.
 
+**GOG build comparison (verified 2026-12-13):** a genuine GOG
+`TOD.exe` (SHA-256 `84c2d453acd1c0a0c70e30401e7ddf5add02e39b3b1455ef2456338bdfc6ec30`,
+6,860,800 bytes, present at
+`C:\Program Files (x86)\DODI-Repacks\Total Overdose\TOD.exe`) is the
+same code without SecuROM: identical entry RVA (`0x5536C0`,
+byte-identical entry code), identical original-section RVAs, plus a
+`.reloc` section where retail has the SecuROM-added sections.
+Sampled same-VA comparisons: non-virtualized functions are
+byte-identical (`@500BE0` SetFlags thunk identical); retail thunk
+sites hold the real bodies in GOG (`@722810` disable body with the
+immediate `0xFFE` mask at the thunk VA itself; `@892B10`/`@894BF0`
+Scene bodies plaintext; `@485620` GetRegion body at its VA;
+`@62E110` body from +5 onward). 722/1458 first-`.text` pages are
+byte-identical (differing pages contain the virtualized subset).
+So remaining SecuROM-blocked ports can be decompiled directly from
+the GOG image at the *same* VAs used in this port.
+
 How dumping actually works here (corrected 2026-12-13): code pages do
 **not** decrypt in place — `.text`/`.securom` are byte-identical
 between the static image and runtime dumps taken at the title screen
@@ -65,28 +82,23 @@ slot table static→runtime, and disassemble the runtime target.
   these rows using the scene's text slot and selection sprite.
 - [ ] Complete the realtime input controller and menu mode notification.
   Linux currently observes the mode change and sends keyboard arrow
-  presses to `command_navigate_menu` (0x3C2).
+  presses to `command_navigate_menu` (0x3C2). HUD_intermission's own
+  handlers are now ported (see below); `master_control_realtime_input_ctrl`
+  (35 methods / 44 locals) is still unported, so the `Update` keyboard-edge
+  bridge remains. Deviation: native realtime input fills params+0x2D8 per
+  focused row before raising the +0x2C0 one-shot; the port falls through
+  to the entry-action switch when +0x2D8 == 0.
 - [ ] Verify confirm at runtime through the intermission handler for New Game
   (entry type 13), Load Game (15), Options (9), Credits (16) and Quit
   Game (14). Verify the next page for each action.
-  Status 2026-12-13 (Linux): Enter confirm is bridged in
-  `HUD_intermission::Update` (same direct-poll pattern as Navigate):
-  reads the focused entry action, plays the confirm sound, sets the
-  native one-shot slots, and for New Game (13) sends method `0x403`
-  {0} to the load_ctrl receiver (Cache params+0x254 -> params+0x4C,
-  node "LoadCtrl") — verified headless: `State_74C0A0` runs,
-  `Proc_747090` installs, mission threads start
-  (`master_mission_ctrl` 0x788520/0x789900). The loader then parks:
-  its gate chain drives scene `TriggerScript(0x45..0x50)` callbacks
-  that are not yet ported, so no mission block loads yet. Load (15),
-  Options (9), Credits (16) and Quit (14) currently no-op (sound
-  only); their page dispatch in `@6CA2D0`/`@6CD890` (per-action
-  branches, incl. the MenuType!=1 `0x403` send at `@6CA723` and the
-  type-1 `-21` send chain at `@6CA645`) still needs porting.
-  Note: `@6CA2D0`'s static continuation at `0x6CA2DD` is coherent
-  plaintext (entries[focus] read, `0x403` send at `0x6CA723`) and is
-  likely the runtime slot target — confirm slot `[0x12AE994]` on
-  Windows (below) before trusting it.
+  Port state (2026-12-13): `Confirm` raises the +0x2C0 one-shot and
+  `Helper_6CA2D0` dispatches every action (two-phase arm/execute via
+  params+0x32C). Headless runtime check: menu opens, Down navigation
+  moves focus, and instrumentation confirmed arm->execute passes for
+  Load (15) and New Game (13) with sends reaching the native receivers
+  (disasm-verified `ecx` targets). Remaining: Load page appearance and
+  mission-load progression after the `Trig(0x403)` / holder sends depend
+  on the holder/load-ctrl threads ticking — not yet observed on screen.
 - [x] Resolve the start-screen background lookup for `menu_bg_ram`
   at @705350. The startup script reserves three locals at @713477,
   selects `StartMap` in scene slot 0 and loads `startmap.map`. Verified
@@ -138,8 +150,20 @@ slot table static→runtime, and disassemble the runtime target.
     `Wow64*` APIs are required). Do not attach at launch; any retry
     needs the tracer validated on a dummy first.
   - Menu controller identified: **HUD_intermission** (ctor
-    `@0x6D6B82` region, name str `@9C3588`; port `Create()` has 32
-    method handlers + 31 locals + field_60 unported). It registers
+    `@0x6D6B82` region, name str `@9C3588`). Port update (2026-12-13):
+    all 31 methods + 31 locals are now registered and ported in
+    `TOD1/scripts/HUD_intermission.h` — helpers `@6CA2D0`/`@6CD890`/
+    `@6C5CE0` (full dispatch), thread `@6CECE0` case-0 one-shots,
+    machine `@6D5800`, threads `@6D55B0`/`@6AE540`/`@6AE490`, states
+    `0x11F`/`0x20E`-`0x211`/`0x29A`/`0x34E`/`0x3D8`/`0x3FE`/`0x403`/
+    `0x464`/`0x466`/`0x467`/`0x49D`-`0x4AB`. Documented deviations:
+    script-local sub-helpers (@6B2130/@6B1260/@6C5FE0/…) are no-op
+    stubs; thread `@6CECE0` beyond case-0 one-shots and threads
+    `@6D32E0`/`@6D3860`/`@6D3A30`/`@6D4270` park; `&Update` mirror
+    registrations cover HUD self-sends (native pushes a `@6CECE0`
+    element instead) with `StoreInstall` skipping installs on the
+    mirror; action-13 keeps the proven direct `Trig(0x403)` fallback.
+    It registers
     methods `0x20E` (thread `@6CECE0`, state `@6D3290`), `0x20F`
     (thread `@6CECE0`, state `@6D6600`), `0x210`/`0x211` (thread
     `@6CECE0`, states `@6D5CA0`/`@6D5CC0` inside machine `@6D5800`)
@@ -162,10 +186,11 @@ slot table static→runtime, and disassemble the runtime target.
     `@6D5800` (0x210/0x211 entry) sends globals `0x472`/`0x473`/
     `0x474` and calls screen-mode helper `thunk_13169B0` (slot
     `[0x12AFD24]` → body `@946920`, resolution setter
-    1600x1200/1280x1024 by mode). Porting HUD_intermission's
-    handlers is the remaining port-side work for menu open +
-    selection; its init/enable path for `RealMenu` is among its
-    32 unported methods/thread `@6CECE0` one-shots.
+    1600x1200/1280x1024 by mode). HUD_intermission's handlers are
+    ported (see deviations above); remaining port-side work for full
+    menu fidelity is the realtime input controller, the stubbed
+    script-local sub-helpers, and thread `@6CECE0`'s post-one-shot
+    body (cases 1..0x5C).
   - Live-tracing diagnosis (2026-12-13, dummy-validated on
     SysWOW64 ping.exe): from a 64-bit debugger on a WOW64 target,
     `WaitForDebugEvent` delivers **native DBGUI codes** (1 =
@@ -213,6 +238,15 @@ slot table static→runtime, and disassemble the runtime target.
     params+0xA0..0xAC nodes. Which of these is the menu-open
     path (if any) is unresolved — none fired SetFlags on menu
     nodes during the traced open.
+  - External check (2026-12-13): `TODVita-src.zip` (static
+    recompilation port) inspected — contains no reusable port code
+    for this: game code is generated at build time from the GOG
+    TOD.exe (SHA `84c2d453…`, a different, DRM-free build from
+    ours `d0335df0…`) and is excluded from the zip; its hand-written
+    glue (input bridge, trophies, display) has no HUD/menu logic
+    beyond the standard control-name table. Their recompiler could
+    in principle decompile GOG-build equivalents, but no GOG exe
+    is present on this host.
   - Remaining Windows-side tasks:
     - [x] Exact enabler PC: **there is none for the menu nodes'
       flag words** (see findings above: DR-verified zero writes
@@ -239,13 +273,6 @@ slot table static→runtime, and disassemble the runtime target.
       master_control_load_ctrl method `0x403`. `@6CA2D0` body
       still needs a post-selection dump (slot `[0x12AE994]`
       unresolved at menu).
-    - [ ] Windows: confirm slot `[0x12AE994]` runtime target after a
-      menu selection (Enter on New Game at the start page), via a
-      ReadProcessMemory slot-table diff — expected `0x6CA2DD`
-      continuation or its decrypted equivalent. Needed to port
-      `@6CA2D0`'s per-action dispatch (Load/Options/Credits/Quit
-      pages) faithfully; the Linux bridge currently covers only
-      New Game's `0x403` send.
 
 
 ## P1 — secondary SecuROM thunks in the same handlers

@@ -123,11 +123,14 @@ public:
 
 	// The up/down branches of command_navigate_menu (@6CE3C0) wrap
 	// ZapMenuFocus at both ends and refresh the selection on a change.
-	static void Navigate(ScriptThread* thread, void* args)
+	// Purpose: move the menu focus by one row (direction 0 = up,
+	// 1 = down) with wraparound, journal 0x83 on a successful move,
+	// and reposition the SelectionSpr strip via Focus. Called by the
+	// 0x3C2 state handlers (Update-hack bridge and native @6D3190).
+	static void NavigateCore(ScriptThread* thread, const int direction)
 	{
 		Node* hud = thread->CurrentCallStackNode();
 		auto* params = hud->m_Parameters;
-		const int direction = args ? *static_cast<int*>(args) : -1;
 		auto* list = (std::vector<char>*)(uintptr_t)params[0x240/4];
 		const int count = list ? list->size() / sizeof(Node*) : 0;
 		if (params[0x258/4] && count > 0 && (direction == 0 || direction == 1))
@@ -142,6 +145,12 @@ public:
 				Focus(hud, row);
 			}
 		}
+	}
+
+	static void Navigate(ScriptThread* thread, void* args)
+	{
+		const int direction = args ? *static_cast<int*>(args) : -1;
+		NavigateCore(thread, direction);
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -156,14 +165,18 @@ public:
 	}
 
 	// Confirm the focused row (Enter). Native flow: the realtime input
-	// controller sets the params+0x2C0 one-shot and @6CECE0 dispatches
-	// @6CA2D0, which reads the focused entry (@6CA2DD) and, per action,
-	// sends to master_control_load_ctrl. That controller is unported,
-	// so poll the Enter edge here (same bridge as Navigate) and dispatch
-	// on the entry action from @704D10 (13=New Game, 15=Load, 9=Options,
-	// 16=Credits, 14=Quit).
+	// controller sets the params+0x2C0 one-shot and thread @6CECE0
+	// case 0 dispatches @6CA2D0 (journal 0xA0), which reads the
+	// focused entry (@6CA2DD) and, per action, arms/dispatches the
+	// page. That controller is unported, so poll the Enter edge here
+	// (same bridge as Navigate) and raise the one-shot; Update (and
+	// Thread_6CECE0 case 0) then run Helper_6CA2D0, whose two-phase
+	// arm/execute protocol (params+0x32C) dispatches every row:
+	// 13=New Game, 15=Load, 9=Options, 16=Credits, 14=Quit.
 	static void Confirm(Node* hud)
 	{
+		if (!hud || !hud->m_Parameters)
+			return;
 		auto* params = hud->m_Parameters;
 		auto* entries = (std::vector<char>*)(uintptr_t)params[0x23C/4];
 		if (!entries || !params[0x258/4])
@@ -172,30 +185,8 @@ public:
 		const unsigned focus = params[0x24C/4];
 		if (focus >= entries->size() / sizeof(Entry))
 			return;
-		Entry item;
-		std::memcpy(&item, entries->data() + focus * sizeof(Entry), sizeof(item));
 
-		hud->_86B4B0(0xA1);
-		params[0x29C/4] = item.action; // confirm-pending action slot (@6CA2D0)
-		params[0x2C0/4] = 1;           // @6CA2D0 one-shot (@6CECE0 case 0)
-
-		switch (item.action)
-		{
-		case 13: // New Game: master_control_load_ctrl method 0x403
-			// (@6CA723 / @6CE1CA send {0} to the receiver at
-			// Cache params+0x254 -> params+0x4C).
-			if (Node* receiver = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x4C))
-			{
-				uint32_t args[1] = {0};
-				receiver->TriggerGlobalScript(0x403, args);
-			}
-			break;
-		default:
-			// Load/Options/Credits/Quit page dispatch (@6CA2D0 branches
-			// per action) is not ported yet; keep the menu responsive.
-			hud->_86B4B0(0x83);
-			break;
-		}
+		params[0x2C0/4] = 1; // @6CA2D0 one-shot (@6CECE0 case 0)
 	}
 
 	// Run the startup branch of the menu thread (@6CECE0, call site @6CF37D).
@@ -212,6 +203,27 @@ public:
 		}
 		else if (params[0x258/4] && g_InputKeyboard && g_InputKeyboard->m_Acquired)
 		{
+			// Native @6CECE0 case-0 one-shots, raised by Confirm (and by
+			// the helpers' own arm phase): journal, clear, dispatch.
+			if (params[0x2C0/4])
+			{
+				hud->_86B4B0(0xA0);
+				params[0x2C0/4] = 0;
+				Helper_6CA2D0(thread);
+			}
+			else if (params[0x2C4/4])
+			{
+				hud->_86B4B0(0xA1);
+				params[0x2C4/4] = 0;
+				Helper_6CD890(thread);
+			}
+			else if (params[0x2C8/4])
+			{
+				hud->_86B4B0(0xA2);
+				params[0x2C8/4] = 0;
+				Helper_6C5CE0(thread);
+			}
+
 			// PC arrow press edges until RealTimeInputCtrl populates the
 			// ControlDict bindings. Keep navigation on the script command.
 			const auto* keys = g_InputKeyboard->m_ButtonStates;
@@ -225,6 +237,3346 @@ public:
 		}
 		thread->SetCurrentStackState(1);
 		thread->SetFrameWait((thread->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+	}
+
+	// ------------------------------------------------------------------
+	// Remaining HUD_intermission handlers ported from the GOG image
+	// (same VAs as retail; see MENU_DUMP_CHECKLIST.md). Native helpers
+	// take (thread, ...) with CurrentScriptNode (DAT_00A3B75C) as the
+	// HUD node and [node+0x18] as its parameters block.
+	// ------------------------------------------------------------------
+
+	// Purpose: read one parameters word (byte offset); zero when the
+	// node or its parameters are missing (port guard).
+	static uint32_t ParamWord(Node* node, unsigned byteOffset)
+	{
+		return (node && node->m_Parameters) ? node->m_Parameters[byteOffset / sizeof(uint32_t)] : 0;
+	}
+
+	// Purpose: reinterpret a parameters word as a node pointer,
+	// returning nullptr unless it is a live registered node.
+	static Node* WordNode(uint32_t word)
+	{
+		if (word < 0x1000000 || (word & 3) != 0)
+			return nullptr;
+		Node* node = (Node*)(uintptr_t)word;
+		return Node::IsLiveRegisteredNode(node) ? node : nullptr;
+	}
+
+	// Purpose: poll one entity property word (@0x869E80 thunk):
+	// Script->GetEntityPropertyValue(node, id, &out), out zeroed first.
+	static void PollWord869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
+		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+	}
+
+	// Purpose: poll one script-entity property (@0x86A6A0):
+	// node->GetScriptEntityPropertyValue(id, &out), out zeroed first.
+	static void PollSelf86A6A0(Node* node, uint32_t propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (node && Node::IsLiveRegisteredNode(node))
+			node->GetScriptEntityPropertyValue((int)propertyIndex, (uint8_t*)&out);
+	}
+
+	// Purpose: AddScriptProperty (@0x869EA0) storing one dword
+	// property on the target node, with null guards.
+	static void AddProp869EA0(Node* node, uint32_t propertyIndex, uint32_t value)
+	{
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
+		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->AddScriptProperty(propertyIndex, &value);
+	}
+
+	// Purpose: direct script send (@0x869E60 thunk): forwards to the
+	// target node's script _48A7E0(node, scriptId, args).
+	static void Send869E60(Node* node, int scriptId, void* args)
+	{
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
+		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
+	}
+
+	// Purpose: TriggerGlobalScript (@0x86A340) on a node.
+	static void Trig86A340(Node* node, int scriptId, void* args)
+	{
+		if (node)
+			node->TriggerGlobalScript(scriptId, args);
+	}
+
+	// Purpose: CacheScriptNode parameters word / node-slot accessors
+	// (native DAT_00A3B58C chains used throughout the helpers).
+	static uint32_t CacheWord(unsigned byteOffset) { return ParamWord(CacheScriptNode, byteOffset); }
+	static Node* Cache254Node() { return ParamNode(CacheScriptNode, 0x254); }
+	static Node* Cache25CNode() { return ParamNode(CacheScriptNode, 0x25C); }
+	static Node* Cache264Node() { return ParamNode(CacheScriptNode, 0x264); }
+	static Node* Cache398Node() { return ParamNode(CacheScriptNode, 0x398); }
+	static Node* Cache254Child(unsigned byteOffset) { return ParamNode(Cache254Node(), byteOffset); }
+
+	// Purpose: native 0x62E140 disable-flag helper ((thread,
+	// targetSlot); thread unused): node = CurrentScriptNode; bail
+	// when target == node params[0x84], node params[0x88] != 0, or
+	// target == 0; else target SetFlags((flags & 0xFFE) | 1).
+	// Mirrors master_control_load_ctrl Helper_62E140.
+	static void Helper_62E140(ScriptThread*, int* targetSlot)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		Node* const target = targetSlot ? WordNode((uint32_t)*targetSlot) : nullptr;
+		if (!target)
+			return;
+		if ((uint32_t)(uintptr_t)target == ParamWord(node, 0x84))
+			return;
+		if (ParamWord(node, 0x88) != 0)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFE) | 1));
+	}
+
+	// Purpose: native 0x62E110 enable-flag helper (0x44F946 thunk
+	// body at 0x62E115): unless CommonScriptNode params[0x88] is
+	// set, clear the target node's Disable bit via
+	// SetFlags(flags & 0xFFE). Mirrors master_control_load_ctrl.
+	static void Helper_62E110(ScriptThread*, int* targetSlot)
+	{
+		if (!CommonScriptNode || ParamWord(CommonScriptNode, 0x88) != 0)
+			return;
+		Node* const target = targetSlot ? WordNode((uint32_t)*targetSlot) : nullptr;
+		if (!target)
+			return;
+		target->SetFlags((int)(target->m_Flags.m_Flags & 0xFFE));
+	}
+
+	// Purpose: disable the node word under CommonScriptNode (native
+	// DAT_00A3B75C = DAT_00A3B590 around @6CA2D0/@6CD890/@6D5800
+	// Helper_62E140 calls), restoring CurrentScriptNode afterwards.
+	static void DisableWord(ScriptThread* thread, Node* hud, uint32_t word)
+	{
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E140(thread, (int*)&word);
+		ScriptThread::CurrentScriptNode = hud;
+	}
+
+	// Purpose: enable the node word under CommonScriptNode (native
+	// @62E110 call sites), restoring CurrentScriptNode afterwards.
+	static void EnableWord(ScriptThread* thread, Node* hud, uint32_t word)
+	{
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E110(thread, (int*)&word);
+		ScriptThread::CurrentScriptNode = hud;
+	}
+
+	// DEVIATION (documented stub, Lever_Root precedent): script-local
+	// sub-helpers of HUD_intermission that are not yet ported. Each
+	// is a no-op leaving the thread state untouched, so callers'
+	// HasCallStackRef gates fall through; the surrounding journals,
+	// parameter stores and sends in the ported helpers are preserved.
+	static void Helper_6B2130(ScriptThread*, int*) {}
+	static void Helper_6B1260(ScriptThread*, int*) {}
+	static void Helper_6C5FE0(ScriptThread*, int*) {}
+	static void Helper_6C1BD0(ScriptThread*, int*) {}
+	static void Helper_6B02A0(ScriptThread*, int*) {}
+	static void Helper_6B1820(ScriptThread*, int*) {}
+	static void Helper_6B1320(ScriptThread*, int*) {}
+	static void Helper_6C9B20(ScriptThread*, int*) {}
+	static void Helper_6B9960(ScriptThread*, int*) {}
+	static void Helper_6C58F0(ScriptThread*, int*) {}
+	static void Helper_6B9DA0(ScriptThread*, int*) {}
+	static void Helper_6B2530(ScriptThread*, int*) {}
+	static void Helper_6B2610(ScriptThread*, int*) {}
+	static void Helper_6B4B80(ScriptThread*, int*) {}
+	static void Helper_6C43E0(ScriptThread*, int*) {}
+	static void Helper_6B9FD0(ScriptThread*, int*) {}
+	static void Helper_6B0F80(ScriptThread*, int*) {}
+	static void Helper_6C0C50(ScriptThread*, int*) {}
+	static void Helper_6C4530(ScriptThread*, int*) {}
+	static void Helper_6C14F0(ScriptThread*, int*) {}
+	static void Helper_6C2210(ScriptThread*, int*) {}
+	static void Helper_6C2670(ScriptThread*, int*) {}
+	static void Helper_6BAC70(ScriptThread*, int*) {}
+	static void Helper_6AEBA0(ScriptThread*, int*) {}
+	static void Helper_6CC920(ScriptThread*, int*) {}
+
+	// Purpose: @6C8D00 page-word resolver stub (unported): writes 0
+	// to *out so callers' AddProp paths stay deterministic.
+	static void Helper_6C8D00(ScriptThread*, int* out) { if (out) *out = 0; }
+
+	// Purpose: @6BA420 stub taking a buf pointer (unported no-op).
+	static void Helper_6BA420(ScriptThread*, int*) {}
+
+	// Purpose: @4AB940 stub (unported no-op; called under Cache as
+	// CurrentScriptNode with a parameters-word copy).
+	static void Helper_4AB940(ScriptThread*, int*) {}
+
+	// Purpose: builtin @485110/@4850E0/@484FE0 stubs used by state
+	// @6D2B30 / helper @6CA2D0 (unported no-ops).
+	static void Helper_485110(int*) {}
+	static void Helper_4850E0(int) {}
+	static void Helper_484FE0(int*) {}
+
+	// Purpose: one-shot helper @6C5CE0 (thread case-0 +0x2C8 slot):
+	// page-consume logic. params+0x28C selects the @6C58F0/@6B9DA0
+	// sub-helpers; menu-type-1 (+0x154==1) polls prop 0x1B on the
+	// params+0x13C node and either closes the page (journal
+	// 0x95/0x96/0xE5, +0x3EC=0x138) or arms (+0x32C) and on the
+	// second pass sends -19 {0x5F,1.0f} to Cache254->0x3C, -5
+	// {params+0x150,0} to Cache+0x25C and Trig(0x11F); the
+	// type-7 (+0x154==2, +0x174==7) branch disables params+0x58
+	// and enables params+0x70 via the @62E pair. Every exit tails
+	// Trig(0x49D) on the HUD unless the thread gained a callstack
+	// ref (native [thread+0x3C] checks).
+	static void Helper_6C5CE0(ScriptThread* thread)
+	{
+		Node* const hud = thread->CurrentCallStackNode();
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		ScriptThread::CurrentScriptNode = hud;
+
+		auto tail = [&]() { Trig86A340(hud, 0x49D, nullptr); };
+		auto bailed = [&]() { return thread->HasCallStackRef(); };
+
+		if (p[0x28C / 4] != 0)
+		{
+			if ((int32_t)p[0x130 / 4] < 3)
+				Helper_6C58F0(thread, nullptr);
+			else
+				Helper_6B9DA0(thread, nullptr);
+			if (bailed())
+				return;
+			tail();
+			return;
+		}
+
+		if (p[0x154 / 4] == 1)
+		{
+			uint32_t poll = 0;
+			PollWord869E80(WordNode(p[0x13C / 4]), 0x1B, poll);
+			if (poll != 0)
+			{
+				tail();
+				return;
+			}
+			if (p[0x294 / 4] == 1)
+			{
+				hud->_86B4B0(0x95);
+				p[0x294 / 4] = 0;
+				hud->_86B4B0(0x9A);
+				p[0x2A8 / 4] = 1;
+				ScriptThread::CurrentScriptNode = hud;
+				Helper_6B9960(thread, nullptr);
+				if (bailed())
+					return;
+				hud->_86B4B0(0x96);
+				p[0x298 / 4] = 1;
+				hud->_86B4B0(0xE5);
+				p[0x3EC / 4] = 0x138;
+				tail();
+				return;
+			}
+			if (p[0x330 / 4] != 1 || p[0x26C / 4] != 1)
+			{
+				tail();
+				return;
+			}
+			if (p[0x32C / 4] == 0)
+			{
+				hud->_86B4B0(0xAC);
+				p[0x2F0 / 4] = 0;
+				hud->_86B4B0(0xB9);
+				p[0x32C / 4] = 1;
+				hud->_86B4B0(0xA2);
+				p[0x2C8 / 4] = 1;
+				Trig86A340(hud, 0x29A, nullptr);
+			}
+			else
+			{
+				uint32_t buf[2] = { 0x5F, 0 };
+				*(float*)&buf[1] = 1.0f; // @0x9B33EC
+				Send869E60(Cache254Child(0x3C), -19, buf);
+				if (bailed())
+					return;
+				uint32_t buf2[2] = { p[0x150 / 4], 0 };
+				Send869E60(Cache25CNode(), -5, buf2);
+				if (bailed())
+					return;
+				Trig86A340(hud, 0x11F, nullptr);
+			}
+			if (bailed())
+				return;
+			tail();
+			return;
+		}
+
+		// params+0x154 == 2 && +0x174 == 7 && +0x294 == 1 branch.
+		if (p[0x154 / 4] != 2 || p[0x174 / 4] != 7 || p[0x294 / 4] != 1)
+		{
+			tail();
+			return;
+		}
+		hud->_86B4B0(0x95);
+		{
+			const uint32_t word = p[0x58 / 4];
+			p[0x294 / 4] = 0;
+			DisableWord(thread, hud, word);
+		}
+		if (bailed())
+			return;
+		if (ParamWord(Cache25CNode(), 0x88) == 0)
+		{
+			hud->_86B4B0(0x88);
+			p[0x260 / 4] = 1;
+			tail();
+			return;
+		}
+		hud->_86B4B0(0x8D);
+		p[0x274 / 4] = 1;
+		hud->_86B4B0(0x9D);
+		{
+			const uint32_t word = p[0x70 / 4];
+			p[0x2B4 / 4] = 1;
+			EnableWord(thread, hud, word);
+		}
+		if (bailed())
+			return;
+		tail();
+	}
+
+	// Purpose: one-shot helper @6CD890 (thread case-0 +0x2C4 slot):
+	// per-menu-type page-consume dispatch on params+0x174. Type 2
+	// sub-dispatches on params+0x2DC (10 = Trig(0x403) load,
+	// 0xB/3/2 = close sends + Trig(0x11F), arming via journals
+	// 0xAC/0xB9/0xA1 + Trig(0x29A) while params+0x32C is clear) and
+	// closes params+0x5C/params+0x60 with Trig(0x472/0x473); types
+	// 5/6/9 arm or send -20/-9; types 7/1 handle the params+0x29C
+	// confirm-pending slot (journals 0x97/0x4F, @62E pair on
+	// params+0x78/params+0x70). Tails Trig(0x49D) unless bailed.
+	static void Helper_6CD890(ScriptThread* thread)
+	{
+		Node* const hud = thread->CurrentCallStackNode();
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		ScriptThread::CurrentScriptNode = hud;
+
+		auto tail = [&]() { Trig86A340(hud, 0x49D, nullptr); };
+		auto bailed = [&]() { return thread->HasCallStackRef(); };
+		auto arm = [&](uint32_t f0Value) {
+			hud->_86B4B0(0xAC);
+			p[0x2F0 / 4] = f0Value;
+			hud->_86B4B0(0xB9);
+			p[0x32C / 4] = 1;
+			hud->_86B4B0(0xA1);
+			p[0x2C4 / 4] = 1;
+			Trig86A340(hud, 0x29A, nullptr);
+		};
+
+		const int32_t menuType = (int32_t)p[0x174 / 4];
+		if (menuType == 2)
+		{
+			if (p[0x330 / 4] != 0 && p[0x26C / 4] == 0)
+			{
+				const int32_t sub = (int32_t)p[0x2DC / 4];
+				if (sub == 10)
+				{
+					if (p[0x32C / 4] != 0)
+					{
+						Trig86A340(Cache254Child(0x4C), 0x403, nullptr);
+						if (bailed())
+							return;
+						Trig86A340(hud, 0x11F, nullptr);
+					}
+					else
+					{
+						hud->_86B4B0(0xA9);
+						p[0x2E4 / 4] = 0;
+						hud->_86B4B0(0xAC);
+						p[0x2F0 / 4] = 0;
+						hud->_86B4B0(0xB9);
+						p[0x32C / 4] = 1;
+						hud->_86B4B0(0xA1);
+						p[0x2C4 / 4] = 1;
+						Trig86A340(hud, 0x29A, nullptr);
+					}
+				}
+				else if (sub == 0xB)
+				{
+					if (p[0x32C / 4] == 0)
+					{
+						hud->_86B4B0(0xAC);
+						p[0x2F0 / 4] = 0;
+						hud->_86B4B0(0xB9);
+						p[0x32C / 4] = 1;
+						hud->_86B4B0(0xA1);
+						p[0x2C4 / 4] = 1;
+						Trig86A340(hud, 0x29A, nullptr);
+					}
+					else
+					{
+						Node* const page = Cache254Child(0x5C);
+						uint32_t one = 1;
+						AddProp869EA0(ParamNode(page, 0x48), 0x16, one);
+						Send869E60(page, -18, nullptr);
+						if (bailed())
+							return;
+						Trig86A340(hud, 0x11F, nullptr);
+					}
+				}
+				else if (sub == 3)
+				{
+					if (p[0x32C / 4] == 0)
+					{
+						hud->_86B4B0(0xAC);
+						p[0x2F0 / 4] = 0;
+						hud->_86B4B0(0xB9);
+						p[0x32C / 4] = 1;
+						hud->_86B4B0(0xA1);
+						p[0x2C4 / 4] = 1;
+						Trig86A340(hud, 0x29A, nullptr);
+					}
+					else
+					{
+						uint32_t buf[2] = { 0x5F, 0 };
+						*(float*)&buf[1] = 1.0f;
+						Send869E60(Cache254Child(0x3C), -19, buf);
+						if (bailed())
+							return;
+						uint32_t buf2[2] = { p[0x150 / 4], 0 };
+						Send869E60(Cache25CNode(), -5, buf2);
+						if (bailed())
+							return;
+						Trig86A340(hud, 0x11F, nullptr);
+					}
+				}
+				else if (sub == 2)
+				{
+					if (p[0x32C / 4] != 0)
+					{
+						Send869E60(Cache25CNode(), -23, nullptr);
+						if (bailed())
+							return;
+						Send869E60(Cache25CNode(), -24, nullptr);
+						if (bailed())
+							return;
+						Trig86A340(hud, 0x11F, nullptr);
+					}
+					else
+					{
+						hud->_86B4B0(0xAC);
+						p[0x2F0 / 4] = 0;
+						hud->_86B4B0(0xA1);
+						p[0x2C4 / 4] = 1;
+						hud->_86B4B0(0xB9);
+						p[0x32C / 4] = 1;
+						Trig86A340(hud, 0x29A, nullptr);
+					}
+				}
+				if (bailed())
+					return;
+			}
+			if ((int32_t)p[0x14C / 4] >= 1 && p[0x26C / 4] != 0)
+			{
+				hud->_86B4B0(0x8B);
+				{
+					const uint32_t word = p[0x5C / 4];
+					p[0x26C / 4] = 0;
+					DisableWord(thread, hud, word);
+				}
+				if (bailed())
+					return;
+				ScriptThread::CurrentScriptNode = hud;
+				Helper_6B02A0(thread, nullptr);
+				if (bailed())
+					return;
+				ScriptThread::CurrentScriptNode = hud;
+				Helper_6B1820(thread, nullptr);
+				if (bailed())
+					return;
+				EnableWord(thread, hud, p[0x60 / 4]);
+				if (bailed())
+					return;
+				uint32_t poll = 0;
+				PollWord869E80(hud, 0x3B, poll);
+				uint32_t buf[4] = { poll, 0, 0, 0 };
+				Trig86A340(hud, 0x472, buf);
+				if (bailed())
+					return;
+				uint32_t prop = 0;
+				PollSelf86A6A0(hud, 0xC4B, prop);
+				Trig86A340(hud, 0x473, &prop);
+				if (bailed())
+					return;
+				ScriptThread::CurrentScriptNode = hud;
+				Helper_6C5FE0(thread, nullptr);
+			}
+			if (bailed())
+				return;
+			tail();
+			return;
+		}
+
+		if (menuType == 5)
+		{
+			if (p[0x32C / 4] == 0)
+				arm(1);
+			else
+				Send869E60(Cache25CNode(), -20, nullptr);
+			if (bailed())
+				return;
+			tail();
+			return;
+		}
+		if (menuType == 6)
+		{
+			if (p[0x32C / 4] == 0)
+				arm(1);
+			else
+			{
+				Trig86A340(hud, 0x475, nullptr);
+				if (bailed())
+					return;
+				uint32_t zero = 0;
+				Send869E60(ParamNode(CacheScriptNode, 0x294), -9, &zero);
+			}
+			if (bailed())
+				return;
+			tail();
+			return;
+		}
+		if (menuType == 9)
+		{
+			if (p[0x32C / 4] == 0)
+				arm(1);
+			if (bailed())
+				return;
+			tail();
+			return;
+		}
+		if (menuType == 7)
+		{
+			if (p[0x29C / 4] == 0)
+			{
+				if (p[0x250 / 4] != 0)
+				{
+					Helper_6C9B20(thread, nullptr);
+				}
+				else if (p[0x268 / 4] == 0)
+				{
+					if (p[0x25C / 4] == 0)
+					{
+						if (p[0x32C / 4] != 0)
+						{
+							tail();
+							return;
+						}
+						arm(1);
+					}
+					else
+					{
+						hud->_86B4B0(0x87);
+						p[0x25C / 4] = 0;
+						hud->_86B4B0(0x95);
+						{
+							const uint32_t word = p[0x78 / 4];
+							p[0x294 / 4] = 1;
+							DisableWord(thread, hud, word);
+						}
+						if (bailed())
+							return;
+						ScriptThread::CurrentScriptNode = hud;
+						Helper_6B1320(thread, nullptr);
+						if (bailed())
+							return;
+						Trig86A340(hud, 0x475, nullptr);
+						if (bailed())
+							return;
+						ScriptThread::CurrentScriptNode = hud;
+						Helper_6C1BD0(thread, nullptr);
+					}
+				}
+				else
+				{
+					hud->_86B4B0(0x8A);
+					p[0x268 / 4] = 0;
+					hud->_86B4B0(0x95);
+					{
+						const uint32_t word = p[0x78 / 4];
+						p[0x294 / 4] = 1;
+						DisableWord(thread, hud, word);
+					}
+					if (bailed())
+						return;
+					ScriptThread::CurrentScriptNode = hud;
+					Helper_6C1BD0(thread, nullptr);
+				}
+			}
+			else
+			{
+				if (p[300 / 4] == 1)
+				{
+					uint32_t poll = 0;
+					PollWord869E80(hud, 0x21, poll);
+					DisableWord(thread, hud, poll);
+					if (bailed())
+						return;
+				}
+				hud->_86B4B0(0x97);
+				p[0x29C / 4] = 0;
+				hud->_86B4B0(0x4F);
+				{
+					const uint32_t word = p[0x78 / 4];
+					p[0x17C / 4] = 0;
+					DisableWord(thread, hud, word);
+				}
+				if (bailed())
+					return;
+				if (p[0x420 / 4] == 1)
+				{
+					hud->_86B4B0(0xEE);
+					p[0x420 / 4] = 0;
+					hud->_86B4B0(0x8E);
+					{
+						const uint32_t word = p[0x78 / 4];
+						p[0x278 / 4] = 1;
+						DisableWord(thread, hud, word);
+					}
+					if (bailed())
+						return;
+					EnableWord(thread, hud, p[0x70 / 4]);
+				}
+				else if (p[0x2A8 / 4] == 0)
+				{
+					hud->_86B4B0(0x89);
+					p[0x264 / 4] = 1;
+					if (bailed())
+						return;
+					tail();
+					return;
+				}
+				else
+				{
+					hud->_86B4B0(0x8A);
+					p[0x268 / 4] = 0;
+					hud->_86B4B0(0x95);
+					p[0x294 / 4] = 1;
+					ScriptThread::CurrentScriptNode = hud;
+					Helper_6C1BD0(thread, nullptr);
+				}
+			}
+			if (bailed())
+				return;
+			tail();
+			return;
+		}
+		if (menuType == 1)
+		{
+			if (p[0x29C / 4] == 0)
+			{
+				if (p[0x250 / 4] != 0)
+				{
+					Helper_6C9B20(thread, nullptr);
+				}
+				else if (p[0x2A4 / 4] != 0)
+				{
+					hud->_86B4B0(0x99);
+					p[0x2A4 / 4] = 0;
+					hud->_86B4B0(0x4F);
+					p[0x17C / 4] = 0;
+					hud->_86B4B0(0x85);
+					{
+						const uint32_t word = p[0x64 / 4];
+						p[0x254 / 4] = 1;
+						DisableWord(thread, hud, word);
+					}
+				}
+			}
+			else
+			{
+				if (p[300 / 4] == 1)
+				{
+					uint32_t poll = 0;
+					PollWord869E80(hud, 0x21, poll);
+					DisableWord(thread, hud, poll);
+					if (bailed())
+						return;
+				}
+				hud->_86B4B0(0x97);
+				p[0x29C / 4] = 0;
+				hud->_86B4B0(0x4F);
+				{
+					const uint32_t word = p[0x78 / 4];
+					p[0x17C / 4] = 0;
+					DisableWord(thread, hud, word);
+				}
+				if (bailed())
+					return;
+				if (p[0x420 / 4] == 1)
+				{
+					hud->_86B4B0(0xEE);
+					p[0x420 / 4] = 0;
+					hud->_86B4B0(0x8E);
+					{
+						const uint32_t word = p[0x78 / 4];
+						p[0x278 / 4] = 1;
+						DisableWord(thread, hud, word);
+					}
+					if (bailed())
+						return;
+					EnableWord(thread, hud, p[0x70 / 4]);
+				}
+				else
+				{
+					hud->_86B4B0(0x85);
+					p[0x254 / 4] = 1;
+					uint32_t v31 = 0, v3f = 0, v30 = 0;
+					PollWord869E80(hud, 0x31, v31);
+					PollWord869E80(hud, 0x3F, v3f);
+					PollWord869E80(hud, 0x30, v30);
+					uint32_t buf[4] = { v31, v3f, v30, 0 };
+					Trig86A340(hud, 0x472, buf);
+					if (bailed())
+						return;
+					uint32_t prop = 0;
+					PollSelf86A6A0(hud, 0xC4B, prop);
+					Trig86A340(hud, 0x473, &prop);
+				}
+			}
+			if (bailed())
+				return;
+			tail();
+			return;
+		}
+		tail();
+	}
+
+	// Purpose: confirm/page dispatch helper @6CA2D0 (thread case-0
+	// +0x2C0 slot). Journals 0x4E, then branches on the
+	// confirm-pending slot params+0x29C, the page slots
+	// +0x280/+0x284, the arm slot +0x32C and the focused
+	// s_TaxiZapOptions entry action (@6CA2DD: entry+0x10, detail
+	// +0x14, active +0x20, node +0x0): 1/2/3 arm-then-send close
+	// sequences, 4/7/8/9/16/20 page journals and @62E pair ops,
+	// 0xB (Load) Trig(0x406) to Cache254->0x4C, 0xC Trig(499) to
+	// Cache+0x310, 0xD (New Game) Trig(0x46C/0x469) + close sends,
+	// 0xE/0xF property sends + Trig(0x474/0x11F), 0 back-navigation.
+	// The params+0x2D8 sub-switch (10/0xB load paths) and the
+	// params+0x29C!=0 second-press path are preserved; the
+	// params+0x28C==0 page dispatch on the params+0x178 list word
+	// sets +0x250/+0x130 page slots. Tails Trig(0x49D). DEVIATION
+	// (documented): for action 0xD on menu type 1 the proven
+	// direct Trig(0x403) load send is kept after the native close
+	// sends (native delegates the load to the @86A2B0(0x4A,0x10C)/
+	// -5 sends whose receivers are unported SettingsMenu pages).
+	static void Helper_6CA2D0(ScriptThread* thread)
+	{
+		Node* const hud = thread->CurrentCallStackNode();
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		ScriptThread::CurrentScriptNode = hud;
+
+		auto tail = [&]() { Trig86A340(hud, 0x49D, nullptr); };
+		auto bailed = [&]() { return thread->HasCallStackRef(); };
+
+		hud->_86B4B0(0x4E);
+
+		// Top entry word: params+0x178 list record[index] field +0xC
+		// (native DAT_00A3B7C4 elem-size stride; guarded best effort).
+		int32_t pageId = 0;
+		{
+			auto* pageList = (std::vector<char>*)(uintptr_t)p[0x178 / 4];
+			const int stride = 16;
+			const unsigned index = p[0x17C / 4];
+			if (pageList && index * (unsigned)stride + 0x10 <= pageList->size())
+			{
+				uint32_t word = 0;
+				std::memcpy(&word, pageList->data() + index * stride + 0xC, sizeof(word));
+				pageId = (int32_t)word;
+			}
+		}
+
+		using Entry = HUD_SettingsMenu::Entry;
+		auto* entries = (std::vector<char>*)(uintptr_t)p[0x23C / 4];
+		Entry entry{};
+		const unsigned focus = p[0x24C / 4];
+		bool haveEntry = false;
+		if (entries && focus < entries->size() / sizeof(Entry))
+		{
+			std::memcpy(&entry, entries->data() + focus * sizeof(Entry), sizeof(entry));
+			haveEntry = true;
+		}
+
+		auto armCg = [&](uint32_t f0Value) {
+			// Shared arm tail: journals 0xAC/0xB9, sets +0x32C/+0x2C0,
+			// re-raises the +0x2C0 one-shot and Trig(0x29A).
+			hud->_86B4B0(0xAC);
+			p[0x2F0 / 4] = f0Value;
+			hud->_86B4B0(0xB9);
+			p[0x32C / 4] = 1;
+			hud->_86B4B0(0xA0);
+			p[0x2C0 / 4] = 1;
+			Trig86A340(hud, 0x29A, nullptr);
+		};
+
+		if (p[0x29C / 4] == 0)
+		{
+			if (p[0x280 / 4] == 0 && p[0x284 / 4] == 0)
+			{
+				if (p[0x294 / 4] == 0)
+				{
+					// DEVIATION (documented): at startup +0x330 is set
+					// and native realtime input fills +0x2D8 per focused
+					// row before raising +0x2C0; that controller is
+					// unported and leaves +0x2D8 = 0, which natively
+					// tails immediately. Fall through to the
+					// entry-action switch when +0x2D8 == 0.
+					const int32_t subWord = (int32_t)p[0x2D8 / 4];
+					if (p[0x330 / 4] == 0 || subWord == 0)
+					{
+						if (p[0x174 / 4] == 5)
+						{
+							hud->_86B4B0(0xAC);
+							p[0x2F0 / 4] = 0;
+							if (p[0x32C / 4] == 0)
+							{
+								hud->_86B4B0(0xAC);
+								p[0x2F0 / 4] = 0;
+								hud->_86B4B0(0xB9);
+								p[0x32C / 4] = 1;
+								hud->_86B4B0(0xA0);
+								p[0x2C0 / 4] = 1;
+								Trig86A340(hud, 0x29A, nullptr);
+							}
+							else
+							{
+								Send869E60(Cache25CNode(), -19, nullptr);
+							}
+							if (bailed())
+								return;
+							tail();
+							return;
+						}
+						if (p[0x174 / 4] == 3)
+						{
+							ScriptThread::CurrentScriptNode = hud;
+							Helper_6C43E0(thread, nullptr);
+							if (bailed())
+								return;
+							Trig86A340(hud, 0x49F, nullptr);
+							if (bailed())
+								return;
+							tail();
+							return;
+						}
+
+						// Focused-entry action dispatch.
+						if (!haveEntry || entry.active == 0)
+						{
+							tail();
+							return;
+						}
+						hud->_86B4B0(0x7F);
+						switch (entry.action)
+						{
+						case 1:
+							if (p[0x32C / 4] == 0)
+							{
+								armCg(1);
+							}
+							else
+							{
+								Trig86A340(hud, 0x475, nullptr);
+								if (bailed())
+									return;
+								uint32_t buf = entry.node;
+								Send869E60(ParamNode(CacheScriptNode, 0x294), -9, &buf);
+							}
+							break;
+						case 2:
+							if (p[0x32C / 4] == 0)
+							{
+								armCg(0);
+							}
+							else
+							{
+								hud->_86B4B0(0xA9);
+								p[0x2E4 / 4] = 0;
+								uint32_t buf[2] = { 0x5F, 0 };
+								*(float*)&buf[1] = 1.0f;
+								Send869E60(Cache254Child(0x3C), -19, buf);
+								if (bailed())
+									return;
+								uint32_t one = 1;
+								Send869E60(Cache25CNode(), -10, &one);
+								if (bailed())
+									return;
+								uint32_t prop = 0;
+								PollSelf86A6A0(hud, 0xB43, prop);
+								uint32_t buf2[2] = { prop, 0 };
+								Send869E60(Cache25CNode(), -5, buf2);
+								if (bailed())
+									return;
+								Trig86A340(hud, 0x11F, nullptr);
+							}
+							break;
+						case 3:
+							if (p[0x32C / 4] != 0)
+							{
+								Send869E60(Cache25CNode(), -24, nullptr);
+							}
+							else
+							{
+								armCg(1);
+							}
+							break;
+						case 4:
+							hud->_86B4B0(0x88);
+							p[0x260 / 4] = 1;
+							hud->_86B4B0(0x8A);
+							p[0x268 / 4] = 0;
+							break;
+						case 7:
+							hud->_86B4B0(0xAC);
+							p[0x2F0 / 4] = 0;
+							hud->_86B4B0(0xB9);
+							p[0x32C / 4] = 1;
+							Trig86A340(hud, 0x475, nullptr);
+							if (bailed())
+								return;
+							{
+								uint32_t zero = 0;
+								Send869E60(Cache25CNode(), -10, &zero);
+							}
+							if (bailed())
+								return;
+							Send869E60(Cache25CNode(), -23, nullptr);
+							if (bailed())
+								return;
+							Send869E60(Cache25CNode(), -24, nullptr);
+							break;
+						case 8:
+						{
+							hud->_86B4B0(0xAC);
+							p[0x2F0 / 4] = 0;
+							hud->_86B4B0(0xB9);
+							p[0x32C / 4] = 1;
+							Node* const holder = Cache254Child(0x5C);
+							uint32_t zero = 0;
+							AddProp869EA0(ParamNode(holder, 0x48), 0x16, zero);
+							Send869E60(holder, -7, nullptr);
+							break;
+						}
+						case 9:
+							if (p[0x174 / 4] == 1)
+							{
+								uint32_t poll = 0;
+								PollWord869E80(hud, 2, poll);
+								EnableWord(thread, hud, poll);
+								if (bailed())
+									return;
+								Trig86A340(hud, 0x46C, nullptr);
+								if (bailed())
+									return;
+								Trig86A340(hud, 0x469, nullptr);
+								if (bailed())
+									return;
+								if (entry.detail == 6)
+								{
+									Trig86A340(hud, 0x3D8, nullptr);
+									if (bailed())
+										return;
+								}
+							}
+							if (entry.detail == 6)
+							{
+								hud->_86B4B0(0x8D);
+								p[0x274 / 4] = 1;
+							}
+							else
+							{
+								hud->_86B4B0(0x8E);
+								p[0x278 / 4] = 1;
+							}
+							break;
+						case 0x10:
+							if (p[0x174 / 4] == 1)
+							{
+								uint32_t poll = 0;
+								PollWord869E80(hud, 2, poll);
+								EnableWord(thread, hud, poll);
+								if (bailed())
+									return;
+								Trig86A340(hud, 0x46C, nullptr);
+								if (bailed())
+									return;
+								Trig86A340(hud, 0x469, nullptr);
+								if (bailed())
+									return;
+							}
+							hud->_86B4B0(0x98);
+							p[0x2A0 / 4] = 1;
+							hud->_86B4B0(0x86);
+							p[600 / 4] = 0; // params+0x258 = 0 (menu input off)
+							break;
+						case 0x14:
+							DisableWord(thread, hud, p[0x54 / 4]);
+							if (bailed())
+								return;
+							hud->_86B4B0(0x9E);
+							p[0x2B8 / 4] = 1;
+							hud->_86B4B0(0xAC);
+							p[0x2F0 / 4] = 1;
+							hud->_86B4B0(0xB9);
+							p[0x32C / 4] = 1;
+							break;
+						case 0xB:
+							if (p[0x32C / 4] == 0)
+							{
+								hud->_86B4B0(0xAC);
+								p[0x2F0 / 4] = 1;
+								hud->_86B4B0(0xB9);
+								p[0x32C / 4] = 1;
+								hud->_86B4B0(0xA0);
+								p[0x2C0 / 4] = 1;
+								Trig86A340(hud, 0x29A, nullptr);
+							}
+							else
+							{
+								Node* const c254 = Cache254Node();
+								if (c254 && c254->m_Parameters)
+								{
+									c254->_86B4B0(0x3F);
+									c254->m_Parameters[0x110 / 4] = 1;
+								}
+								uint32_t buf = entry.node;
+								Trig86A340(ParamNode(c254, 0x4C), 0x406, &buf);
+								if (bailed())
+									return;
+								DisableWord(thread, hud, p[0x78 / 4]);
+								if (bailed())
+									return;
+								DisableWord(thread, hud, p[0x58 / 4]);
+							}
+							break;
+						case 0xC:
+							if (p[0x32C / 4] == 0)
+							{
+								armCg(1);
+							}
+							else
+							{
+								Trig86A340(hud, 0x475, nullptr);
+								if (bailed())
+									return;
+								uint32_t buf = entry.node;
+								hud->_86B4B0(0x7F);
+								Trig86A340(ParamNode(CacheScriptNode, 0x310), 499, &buf);
+							}
+							break;
+						case 0xD:
+						{
+							uint32_t poll = 0;
+							PollWord869E80(hud, 2, poll);
+							EnableWord(thread, hud, poll);
+							if (bailed())
+								return;
+							Trig86A340(hud, 0x46C, nullptr);
+							if (bailed())
+								return;
+							Trig86A340(hud, 0x469, nullptr);
+							if (bailed())
+								return;
+							uint32_t v62 = 0, v61 = 0;
+							PollSelf86A6A0(hud, 0xB62, v62);
+							PollSelf86A6A0(hud, 0xB61, v61);
+							uint32_t sbuf[3] = { poll, v61, 0 };
+							hud->TriggerScript(0x4A, 0x10C, (const uint8_t*)sbuf);
+							if (bailed())
+								return;
+							bool loaded = false;
+							if (sbuf[0] != 0)
+							{
+								uint32_t v4 = 0;
+								PollWord869E80(Cache398Node(), 4, v4);
+								if (v4 != 0)
+								{
+									hud->_86B4B0(0x96);
+									p[0x298 / 4] = 1;
+									hud->_86B4B0(0xE5);
+									p[0x3EC / 4] = p[0x3E4 / 4];
+									AddProp869EA0(hud, 0x26, p[0x3B0 / 4]);
+									Trig86A340(hud, 0x474, nullptr);
+									loaded = true;
+								}
+							}
+							if (!loaded)
+							{
+								if (p[0x32C / 4] != 0)
+								{
+									uint32_t buf[2] = { 0x5F, 0 };
+									*(float*)&buf[1] = 1.0f;
+									Send869E60(Cache254Child(0x3C), -19, buf);
+									if (bailed())
+										return;
+									uint32_t zbuf[2] = { 0, 0 };
+									Send869E60(Cache25CNode(), -5, zbuf);
+									if (bailed())
+										return;
+								}
+								else
+								{
+									hud->_86B4B0(0xAC);
+									p[0x2F0 / 4] = 0;
+									hud->_86B4B0(0xB9);
+									p[0x32C / 4] = 1;
+									hud->_86B4B0(0xA0);
+									p[0x2C0 / 4] = 1;
+									Trig86A340(hud, 0x29A, nullptr);
+									if (bailed())
+										return;
+									break;
+								}
+							}
+							// Proven-load fallback (see header comment).
+							if (p[0x174 / 4] == 1 && p[0x32C / 4] != 0)
+							{
+								Node* const receiver = ParamNode(Cache254Node(), 0x4C);
+								uint32_t zero = 0;
+								Trig86A340(receiver, 0x403, &zero);
+							}
+							break;
+						}
+						case 0xE:
+							if (p[0x174 / 4] != 1)
+							{
+								hud->_86B4B0(0xB3);
+								p[0x30C / 4] = 0;
+								hud->_86B4B0(0x96);
+								p[0x298 / 4] = 1;
+								hud->_86B4B0(0x8A);
+								p[0x268 / 4] = 0;
+								hud->_86B4B0(0xE5);
+								p[0x3EC / 4] = 0x84;
+								AddProp869EA0(hud, 0x26, 0x50);
+								Trig86A340(hud, 0x474, nullptr);
+							}
+							else if (p[0x398 / 4] == 1 && (int32_t)entry.text == 0x50)
+							{
+								// Native FUN_00485660(0) builtin (unported no-op).
+							}
+							else if (p[0x32C / 4] == 0)
+							{
+								hud->_86B4B0(0xA9);
+								p[0x2E4 / 4] = 0;
+								hud->_86B4B0(0xAC);
+								p[0x2F0 / 4] = 1;
+								hud->_86B4B0(0xB9);
+								p[0x32C / 4] = 1;
+								hud->_86B4B0(0xA0);
+								p[0x2C0 / 4] = 1;
+								Trig86A340(hud, 0x29A, nullptr);
+							}
+							break;
+						case 0xF:
+							if (p[0x32C / 4] == 0)
+							{
+								hud->_86B4B0(0xAC);
+								p[0x2F0 / 4] = 0;
+								hud->_86B4B0(0xB9);
+								p[0x32C / 4] = 1;
+								hud->_86B4B0(0xA0);
+								p[0x2C0 / 4] = 1;
+								Trig86A340(hud, 0x29A, nullptr);
+							}
+							else
+							{
+								Node* const holder = Cache254Child(0x5C);
+								uint32_t one = 1;
+								AddProp869EA0(ParamNode(holder, 0x48), 0x16, one);
+								Send869E60(holder, -18, nullptr);
+								if (bailed())
+									return;
+								Trig86A340(hud, 0x11F, nullptr);
+							}
+							break;
+						case 0:
+							if (p[0x174 / 4] == 5)
+							{
+								if (p[0x32C / 4] == 0)
+								{
+									hud->_86B4B0(0xAC);
+									p[0x2F0 / 4] = 1;
+									hud->_86B4B0(0xB9);
+									p[0x32C / 4] = 1;
+									hud->_86B4B0(0xA0);
+									p[0x2C0 / 4] = 1;
+									Trig86A340(hud, 0x29A, nullptr);
+								}
+								else
+								{
+									Send869E60(Cache25CNode(), -20, nullptr);
+								}
+								if (bailed())
+									return;
+							}
+							if (p[0x174 / 4] != 6 && p[0x174 / 4] != 9)
+							{
+								tail();
+								return;
+							}
+							if (p[0x32C / 4] != 0)
+							{
+								tail();
+								return;
+							}
+							hud->_86B4B0(0xAC);
+							p[0x2F0 / 4] = 1;
+							hud->_86B4B0(0xB9);
+							p[0x32C / 4] = 1;
+							hud->_86B4B0(0xA0);
+							p[0x2C0 / 4] = 1;
+							Trig86A340(hud, 0x29A, nullptr);
+							break;
+						default:
+							break;
+						}
+						if (bailed())
+							return;
+						tail();
+						return;
+					}
+
+					// params+0x294 == 0 && params+0x330 != 0: +0x2D8 switch.
+					const int32_t sub = subWord;
+					if (sub == 1)
+					{
+						if (p[0x26C / 4] == 0)
+						{
+							hud->_86B4B0(0xBA);
+							p[0x330 / 4] = 1;
+							hud->_86B4B0(0x8B);
+							p[0x26C / 4] = 1;
+							hud->_86B4B0(0x8C);
+							p[0x270 / 4] = 1;
+							ScriptThread::CurrentScriptNode = hud;
+							Helper_6B2130(thread, nullptr);
+							if (bailed())
+								return;
+							DisableWord(thread, hud, p[0x60 / 4]);
+							if (bailed())
+								return;
+							uint32_t v3b = 0, v3f = 0;
+							PollWord869E80(hud, 0x3B, v3b);
+							PollWord869E80(hud, 0x3F, v3f);
+							uint32_t buf[4] = { v3b, v3f, 0, 0 };
+							if (p[0x154 / 4] == 1)
+							{
+								uint32_t v40 = 0;
+								PollWord869E80(hud, 0x40, v40);
+								buf[2] = v40;
+								buf[3] = p[0x2F8 / 4];
+							}
+							Trig86A340(hud, 0x472, buf);
+							if (bailed())
+								return;
+							uint32_t prop = 0;
+							PollSelf86A6A0(hud, 0xC4B, prop);
+							Trig86A340(hud, 0x473, &prop);
+						}
+						else if (p[0x32C / 4] == 0)
+						{
+							uint32_t v4 = 0;
+							PollWord869E80(Cache398Node(), 4, v4);
+							if (v4 != 0)
+							{
+								Send869E60(Cache25CNode(), -21, nullptr);
+								if (bailed())
+									return;
+							}
+							hud->_86B4B0(0xAC);
+							p[0x2F0 / 4] = 0;
+							hud->_86B4B0(0xB9);
+							p[0x32C / 4] = 1;
+							hud->_86B4B0(0xA0);
+							p[0x2C0 / 4] = 1;
+							Trig86A340(hud, 0x29A, nullptr);
+						}
+						else
+						{
+							uint32_t v4 = 0;
+							PollWord869E80(Cache398Node(), 4, v4);
+							if (v4 == 0)
+							{
+								Send869E60(Cache25CNode(), -21, nullptr);
+								if (bailed())
+									return;
+							}
+							Send869E60(Cache25CNode(), -24, nullptr);
+							if (bailed())
+								return;
+							Trig86A340(hud, 0x11F, nullptr);
+						}
+						if (bailed())
+							return;
+						DisableWord(thread, hud, p[0x5C / 4]);
+						if (bailed())
+							return;
+						tail();
+						return;
+					}
+					if (sub == 3)
+					{
+						if (p[0x32C / 4] == 0)
+						{
+							armCg(0);
+						}
+						else
+						{
+							Node* const c25 = Cache25CNode();
+							Node* const c254 = Cache254Node();
+							if (ParamWord(c25, 0x38) == 0)
+							{
+								uint32_t one = 1;
+								AddProp869EA0(ParamNode(c254, 0x4C), 0x24, one);
+								Trig86A340(ParamNode(c254, 0x4C), 0x403, nullptr);
+								if (bailed())
+									return;
+								hud->_86B4B0(0x9F);
+								p[700 / 4] = 1;
+								tail();
+								return;
+							}
+							uint32_t buf[2] = { 0x5F, 0 };
+							*(float*)&buf[1] = 1.0f;
+							Send869E60(ParamNode(c254, 0x3C), -19, buf);
+							if (bailed())
+								return;
+							hud->_86B4B0(0xA9);
+							p[0x2E4 / 4] = 0;
+							uint32_t buf2[2] = { p[0x150 / 4], 0 };
+							Send869E60(Cache25CNode(), -5, buf2);
+							if (bailed())
+								return;
+							Trig86A340(hud, 0x11F, nullptr);
+						}
+						if (bailed())
+							return;
+						tail();
+						return;
+					}
+					if (sub == 10)
+					{
+						if (p[0x32C / 4] == 0)
+						{
+							armCg(0);
+						}
+						else
+						{
+							Trig86A340(ParamNode(Cache254Node(), 0x4C), 0x403, nullptr);
+							if (bailed())
+								return;
+							Trig86A340(hud, 0x11F, nullptr);
+						}
+						if (bailed())
+							return;
+						tail();
+						return;
+					}
+					if (sub == 0xB)
+					{
+						if (p[0x32C / 4] == 0)
+						{
+							hud->_86B4B0(0xAC);
+							p[0x2F0 / 4] = 0;
+							hud->_86B4B0(0xB9);
+							p[0x32C / 4] = 1;
+							hud->_86B4B0(0xA0);
+							p[0x2C0 / 4] = 1;
+							hud->_86B4B0(0xA9);
+							p[0x2E4 / 4] = 0;
+							Trig86A340(hud, 0x29A, nullptr);
+						}
+						else
+						{
+							Node* const holder = Cache254Child(0x5C);
+							uint32_t one = 1;
+							AddProp869EA0(ParamNode(holder, 0x48), 0x16, one);
+							Send869E60(holder, -18, nullptr);
+							if (bailed())
+								return;
+							Trig86A340(hud, 0x11F, nullptr);
+						}
+						if (bailed())
+							return;
+						tail();
+						return;
+					}
+					tail();
+					return;
+				}
+
+				// params+0x294 != 0 branch.
+				hud->_86B4B0(0x95);
+				p[0x294 / 4] = 0;
+				hud->_86B4B0(0x8A);
+				{
+					const uint32_t word = p[0x70 / 4];
+					p[0x268 / 4] = 1;
+					EnableWord(thread, hud, word);
+				}
+				if (bailed())
+					return;
+				DisableWord(thread, hud, p[0x58 / 4]);
+				if (bailed())
+					return;
+				uint32_t v31 = 0, v3f = 0, v30 = 0;
+				PollWord869E80(hud, 0x31, v31);
+				PollWord869E80(hud, 0x3F, v3f);
+				PollWord869E80(hud, 0x30, v30);
+				uint32_t buf[4] = { v31, v3f, v30, 0 };
+				Trig86A340(hud, 0x472, buf);
+				if (bailed())
+					return;
+				uint32_t prop = 0;
+				PollSelf86A6A0(hud, 0xC4B, prop);
+				Trig86A340(hud, 0x473, &prop);
+				if (bailed())
+					return;
+				Trig86A340(hud, 0x47C, nullptr);
+				if (bailed())
+					return;
+				ScriptThread::CurrentScriptNode = hud;
+				Helper_6C5FE0(thread, nullptr);
+				if (bailed())
+					return;
+				tail();
+				return;
+			}
+
+			// params+0x280/+0x284 page slots set.
+			if (p[0x28C / 4] == 0)
+			{
+				if (p[0x174 / 4] == 7 && p[0x280 / 4] == 1 &&
+				    ParamWord(Cache25CNode(), 0x88) == 0 && p[0x17C / 4] == 0)
+				{
+					tail();
+					return;
+				}
+				auto pageSetup = [&](uint32_t page250, uint32_t page130) {
+					hud->_86B4B0(0x84);
+					p[0x250 / 4] = page250;
+					hud->_86B4B0(0x3C);
+					p[0x130 / 4] = page130;
+				};
+				bool dispatched = true;
+				switch (pageId)
+				{
+				case 5:
+					pageSetup(4, 0);
+					ScriptThread::CurrentScriptNode = hud;
+					Helper_6B2610(thread, nullptr);
+					if (bailed())
+						return;
+					{
+						uint32_t local10 = 0;
+						Helper_6C8D00(thread, (int*)&local10);
+						uint32_t poll = 0;
+						PollWord869E80(hud, 0xC, poll);
+						AddProp869EA0(hud, 0x26, poll);
+					}
+					Trig86A340(hud, 0x474, nullptr);
+					break;
+				case 6:
+					pageSetup(3, 0);
+					ScriptThread::CurrentScriptNode = hud;
+					Helper_6B2610(thread, nullptr);
+					if (bailed())
+						return;
+					{
+						uint32_t local10 = 1;
+						Helper_6C8D00(thread, (int*)&local10);
+						uint32_t poll = 0;
+						PollWord869E80(hud, 0xD, poll);
+						AddProp869EA0(hud, 0x26, poll);
+					}
+					Trig86A340(hud, 0x474, nullptr);
+					break;
+				case 7:
+					pageSetup(6, 1);
+					{
+						uint32_t local10 = 2;
+						ScriptThread::CurrentScriptNode = hud;
+						Helper_6C8D00(thread, (int*)&local10);
+					}
+					if (bailed())
+						return;
+					AddProp869EA0(hud, 0x26, 0x94);
+					Trig86A340(hud, 0x474, nullptr);
+					if (bailed())
+						return;
+					hud->_86B4B0(0x9B);
+					p[0x2AC / 4] = 1;
+					{
+						uint32_t poll = 0;
+						PollWord869E80(Cache398Node(), 8, poll);
+						hud->_86B4B0(0x38);
+						p[0x120 / 4] = poll;
+						hud->_86B4B0(0x37);
+						p[0x11C / 4] = p[0x120 / 4];
+					}
+					break;
+				case 8:
+					pageSetup(7, 2);
+					{
+						uint32_t local10 = 3;
+						ScriptThread::CurrentScriptNode = hud;
+						Helper_6C8D00(thread, (int*)&local10);
+					}
+					if (bailed())
+						return;
+					AddProp869EA0(hud, 0x26, 0x92);
+					Trig86A340(hud, 0x474, nullptr);
+					if (bailed())
+						return;
+					hud->_86B4B0(0x9B);
+					p[0x2AC / 4] = 1;
+					{
+						uint32_t poll21 = 0, pollF = 0;
+						PollWord869E80(hud, 0x21, poll21);
+						hud->_86B4B0(0xE9);
+						PollWord869E80(hud, 0xF, pollF);
+						if (hud && EntityType::IsParentOf(tTextBox, hud))
+							static_cast<TextBox*>(hud)->SetTextSlotIndex((int)pollF);
+						PollWord869E80(hud, 0x21, poll21);
+						EnableWord(thread, hud, poll21);
+					}
+					break;
+				case 9:
+					hud->_86B4B0(0x84);
+					p[0x250 / 4] = 5;
+					hud->_86B4B0(0x8F);
+					p[0x27C / 4] = 1;
+					hud->_86B4B0(0x9B);
+					p[0x2AC / 4] = 1;
+					hud->_86B4B0(0x3C);
+					p[0x130 / 4] = (uint32_t)-1;
+					break;
+				case 0xD:
+					pageSetup(0xB, 3);
+					{
+						uint32_t local10 = 4;
+						ScriptThread::CurrentScriptNode = hud;
+						Helper_6C8D00(thread, (int*)&local10);
+					}
+					if (bailed())
+						return;
+					ScriptThread::CurrentScriptNode = hud;
+					Helper_6B9FD0(thread, nullptr);
+					if (bailed())
+						return;
+					AddProp869EA0(hud, 0x26, 0x13A);
+					Trig86A340(hud, 0x474, nullptr);
+					break;
+				case 0xC:
+					pageSetup(8, 4);
+					{
+						uint32_t local10 = 5;
+						ScriptThread::CurrentScriptNode = hud;
+						Helper_6C8D00(thread, (int*)&local10);
+					}
+					if (bailed())
+						return;
+					ScriptThread::CurrentScriptNode = hud;
+					Helper_6B9FD0(thread, nullptr);
+					if (bailed())
+						return;
+					AddProp869EA0(hud, 0x26, 0x139);
+					Trig86A340(hud, 0x474, nullptr);
+					break;
+				case 0xE:
+					pageSetup(9, 5);
+					{
+						uint32_t local10 = 6;
+						ScriptThread::CurrentScriptNode = hud;
+						Helper_6C8D00(thread, (int*)&local10);
+					}
+					if (bailed())
+						return;
+					ScriptThread::CurrentScriptNode = hud;
+					Helper_6B9FD0(thread, nullptr);
+					if (bailed())
+						return;
+					AddProp869EA0(hud, 0x26, 0x13B);
+					Trig86A340(hud, 0x474, nullptr);
+					break;
+				case 0xF:
+					pageSetup(10, 6);
+					{
+						uint32_t local10 = 7;
+						ScriptThread::CurrentScriptNode = hud;
+						Helper_6C8D00(thread, (int*)&local10);
+					}
+					if (bailed())
+						return;
+					ScriptThread::CurrentScriptNode = hud;
+					Helper_6B9FD0(thread, nullptr);
+					if (bailed())
+						return;
+					AddProp869EA0(hud, 0x26, 0x13C);
+					Trig86A340(hud, 0x474, nullptr);
+					break;
+				default:
+					dispatched = false;
+					break;
+				}
+				(void)dispatched;
+				if (bailed())
+					return;
+				// LAB_006cb0e2 tail.
+				if ((int32_t)p[0x130 / 4] == 1 || (int32_t)p[0x130 / 4] == 2)
+				{
+					EnableWord(thread, hud, p[0x8C / 4]);
+					if (bailed())
+						return;
+				}
+				if ((int32_t)p[0x130 / 4] > 2)
+				{
+					EnableWord(thread, hud, p[0x84 / 4]);
+					if (bailed())
+						return;
+				}
+				if ((int32_t)p[0x130 / 4] == -1)
+				{
+					tail();
+					return;
+				}
+				ScriptThread::CurrentScriptNode = hud;
+				Helper_6B1260(thread, nullptr);
+				if (bailed())
+					return;
+				tail();
+				return;
+			}
+			if (p[0x284 / 4] == 0)
+			{
+				hud->_86B4B0(0xA9);
+				p[0x2E4 / 4] = 0;
+				hud->_86B4B0(0x1D);
+				Trig86A340(hud, 0x214, nullptr);
+				if (bailed())
+					return;
+				tail();
+				return;
+			}
+			hud->_86B4B0(0x9B);
+			p[0x2AC / 4] = 0;
+			if ((int32_t)p[0x130 / 4] < 3)
+			{
+				if (p[0x180 / 4] != 2 && p[0x180 / 4] != 3)
+				{
+					tail();
+					return;
+				}
+				hud->_86B4B0(0x1D);
+				Trig86A340(hud, 0x214, nullptr);
+			}
+			else
+			{
+				hud->_86B4B0(0x1D);
+				uint32_t prop = 0;
+				PollSelf86A6A0(hud, 0x5B7, prop);
+				if ((int32_t)prop != 4)
+				{
+					tail();
+					return;
+				}
+				Trig86A340(hud, 0x49E, nullptr);
+			}
+			if (bailed())
+				return;
+			tail();
+			return;
+		}
+
+		// params+0x29C != 0 path.
+		if (p[300 / 4] == 1)
+		{
+			uint32_t poll = 0;
+			PollWord869E80(Cache398Node(), 0xF, poll);
+			uint32_t word = poll;
+			Helper_484FE0((int*)&word);
+			PollWord869E80(hud, 0x21, poll);
+			DisableWord(thread, hud, poll);
+			if (bailed())
+				return;
+		}
+		if (p[0x420 / 4] == 1)
+		{
+			uint32_t word = (uint32_t)(uintptr_t)hud;
+			Send869E60(Cache254Child(0x5C), -21, &word);
+			if (bailed())
+				return;
+			hud->_86B4B0(0xAC);
+			p[0x2F0 / 4] = 0;
+			hud->_86B4B0(0xB9);
+			p[0x32C / 4] = 1;
+			hud->_86B4B0(0xA9);
+			p[0x2E4 / 4] = 0;
+			tail();
+			return;
+		}
+		if (p[0x42C / 4] == 1)
+		{
+			DisableWord(thread, hud, p[0x78 / 4]);
+			if (bailed())
+				return;
+			hud->_86B4B0(0x97);
+			p[0x29C / 4] = 0;
+			hud->_86B4B0(0x8E);
+			p[0x278 / 4] = 1;
+			hud->_86B4B0(0x4F);
+			{
+				const uint32_t word = p[0x70 / 4];
+				p[0x17C / 4] = 0;
+				EnableWord(thread, hud, word);
+			}
+			if (bailed())
+				return;
+			hud->_86B4B0(0xEE);
+			p[0x420 / 4] = 0;
+			hud->_86B4B0(0xF1);
+			p[0x42C / 4] = 0;
+			tail();
+			return;
+		}
+		if (p[0x2A8 / 4] == 0)
+		{
+			if (p[0x32C / 4] == 0)
+			{
+				hud->_86B4B0(0xA9);
+				p[0x2E4 / 4] = 0;
+				hud->_86B4B0(0xAC);
+				p[0x2F0 / 4] = 0;
+				hud->_86B4B0(0xB9);
+				p[0x32C / 4] = 1;
+				hud->_86B4B0(0xA0);
+				p[0x2C0 / 4] = 1;
+				Trig86A340(hud, 0x29A, nullptr);
+			}
+			else if (p[0x174 / 4] == 1)
+			{
+				uint32_t buf[2] = { 0x5F, 0 };
+				*(float*)&buf[1] = 1.0f;
+				Send869E60(Cache254Child(0x3C), -19, buf);
+				if (bailed())
+					return;
+				uint32_t v62 = 0, v61 = 0;
+				PollSelf86A6A0(hud, 0xB62, v62);
+				PollSelf86A6A0(hud, 0xB61, v61);
+				uint32_t sbuf[3] = { 0, v61, 0 };
+				hud->TriggerScript(0x5B, 0x11D, (const uint8_t*)sbuf);
+				if (bailed())
+					return;
+				uint32_t zbuf[2] = { 0, 0 };
+				Send869E60(Cache25CNode(), -5, zbuf);
+			}
+			else
+			{
+				Trig86A340(ParamNode(Cache254Node(), 0x4C), 0x403, nullptr);
+			}
+			if (bailed())
+				return;
+			tail();
+			return;
+		}
+		if (p[0x32C / 4] == 0)
+		{
+			hud->_86B4B0(0xAC);
+			p[0x2F0 / 4] = 0;
+			hud->_86B4B0(0xB9);
+			p[0x32C / 4] = 1;
+			hud->_86B4B0(0xA0);
+			p[0x2C0 / 4] = 1;
+			Trig86A340(hud, 0x29A, nullptr);
+			if (bailed())
+				return;
+			tail();
+			return;
+		}
+		hud->_86B4B0(0x9A);
+		p[0x2A8 / 4] = 0;
+		Trig86A340(hud, 0x475, nullptr);
+		if (bailed())
+			return;
+		{
+			Node* const c25 = Cache25CNode();
+			if (c25 && c25->m_Parameters)
+			{
+				hud->_86B4B0(0x22);
+				c25->m_Parameters[0x94 / 4] = 1;
+			}
+		}
+		{
+			uint32_t zero = 0;
+			Send869E60(Cache25CNode(), -10, &zero);
+		}
+		if (bailed())
+			return;
+		Send869E60(Cache25CNode(), -23, nullptr);
+		if (bailed())
+			return;
+		Send869E60(Cache25CNode(), -24, nullptr);
+		if (bailed())
+			return;
+		tail();
+	}
+
+	// Purpose: shared gate for the @6CECE0/@6D5800/@6D55B0/@6AE540
+	// state machines (native @48E8F0): -1 pop-exit, 1 return,
+	// otherwise continue (0/other). No callstack ref means the send
+	// completed synchronously and execution continues inline.
+	enum class GateResult { Pop, Ret, Next };
+	static GateResult Gate(ScriptThread* thread, int gateIndex)
+	{
+		if (!thread->HasCallStackRef())
+			return GateResult::Next;
+		const int result = thread->PopFromStackAndSetCurrent(gateIndex);
+		if (result == -1)
+			return GateResult::Pop;
+		if (result == 1)
+			return GateResult::Ret;
+		return GateResult::Next;
+	}
+	static void PopExit(ScriptThread* thread)
+	{
+		thread->DecrementStackSize();
+		thread->PopFromCallstack();
+	}
+	static bool GateNext(ScriptThread* thread, int gateIndex)
+	{
+		const GateResult result = Gate(thread, gateIndex);
+		if (result == GateResult::Pop)
+			PopExit(thread);
+		return result == GateResult::Next;
+	}
+	static void FrameWaitNext(ScriptThread* thread)
+	{
+		thread->SetFrameWait((thread->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+	}
+	static Scriptbaked* Script263() { return (Scriptbaked*)GlobalScriptsArray[263]; } // DAT_00A3BBC0
+
+	// Purpose: StoreMethodInformation install pairing old=Thread_6CECE0
+	// (native states @6D3290/@6D6600/@6D6AC0/@6D6AF0/@6D3260/@6D6B20/
+	// @6D6A90, @48CE10 field 0 / @48CDF0 field -1) -> newFunc on hud.
+	// DEVIATION (documented): when dispatched through the port's
+	// &Update mirror registrations the @6CECE0 element does not
+	// exist and installing would leave a stale callstack ref that
+	// poisons HasCallStackRef gates in the synchronous tick loop;
+	// skip the install then (the installed stub/return threads are
+	// not driven in the port's Update loop anyway).
+	static void StoreInstall(ScriptThread* thread, int field4, void (*newFunc)(ScriptThread*), Node* hud)
+	{
+		auto* elem = thread->GetCurrentStackElement();
+		if (elem && elem->m_FuncPtr == &Thread_6CECE0)
+			thread->StoreMethodInformation(&Thread_6CECE0, field4, newFunc, hud, Script263());
+	}
+
+	// Purpose: thread handler @6AE490 (idea/state thread for methods
+	// 0x464/0x4A5/0x4A6): states 1/2 pop-wait via gate 2 (-1
+	// pop-exit, 1 return), other states pop; tail parks (state 1,
+	// Sleeping, scene-time read, sleep-until -1).
+	static void Thread_6AE490(ScriptThread* thread)
+	{
+		const int state = thread->CurrentStackState();
+		if (state != 0)
+		{
+			if (state != 1 && state != 2)
+			{
+				thread->PopFromCallstack();
+				return;
+			}
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+		}
+		thread->SetCurrentStackState(1);
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	// DEVIATION (documented stub): thread handlers @6D32E0,
+	// @6D3860, @6D3A30 and @6D4270 are installed by states
+	// 0x4A1/0x29A/0x49D/0x49E but their bodies are not yet ported.
+	// The park body preserves method dispatch (state handlers are
+	// selected by matching this thread pointer in the callstack).
+	static void Thread_6D32E0(ScriptThread* thread) { Park(thread); }
+	static void Thread_6D3860(ScriptThread* thread) { Park(thread); }
+	static void Thread_6D3A30(ScriptThread* thread) { Park(thread); }
+	static void Thread_6D4270(ScriptThread* thread) { Park(thread); }
+
+	// Purpose: menu thread handler @6CECE0 (the HUD_intermission
+	// main thread; locals x11). Case 0 adjusts the stack by 15,
+	// zeroes locals 0/14, journals 0x40 on Cache+0x254 (clearing
+	// its +0x114), consumes the +0x418/+0x41C slots (the latter
+	// re-sends 0x3C2 with params+0x434), Trig(0x49D) when +0x2E0
+	// is set, then the one-shots +0x2C0/+0x2C4/+0x2C8 gated 3/4/5,
+	// the Cache+0x314 fade-in (prop 0x28 = 1.0f, send -5 to
+	// Cache254->0x60) and the +0x2EC close branch. The remaining
+	// case-0 body (float setup + menu-type dispatch, natives
+	// @6CEDxx onward) and cases 1..0x5C continuations are not yet
+	// ported: they gate and park (Update drives the tick loop).
+	static void Thread_6CECE0(ScriptThread* thread)
+	{
+		Node* const hud = thread->CurrentCallStackNode();
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		const int state = thread->CurrentStackState();
+		if (state != 0)
+		{
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(state);
+				if (result == -1)
+				{
+					PopExit(thread);
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			thread->SetCurrentStackState(1);
+			thread->SetSleepFlags(true, false);
+			thread->GetSceneTime();
+			thread->SetSleepUntil(-1);
+			return;
+		}
+
+		thread->AdjustStackSize(0xF);
+		thread->CurrentLocalSlot(0xE) = 0;
+		thread->CurrentLocalSlot(0) = 0;
+		ScriptThread::CurrentScriptNode = hud;
+
+		Node* const c254 = Cache254Node();
+		if (c254)
+			c254->_86B4B0(0x40);
+		if (c254 && c254->m_Parameters)
+			c254->m_Parameters[0x114 / 4] = 0;
+		if (p[0x418 / 4] == 1)
+		{
+			hud->_86B4B0(0xEC);
+			p[0x418 / 4] = 0;
+		}
+		if (p[0x41C / 4] == 1)
+		{
+			hud->_86B4B0(0xED);
+			uint32_t buf = p[0x434 / 4];
+			p[0x41C / 4] = 0;
+			hud->TriggerGlobalScript(0x3C2, &buf);
+			if (!GateNext(thread, 1))
+				return;
+		}
+		if (p[0x2E0 / 4] != 0)
+		{
+			Trig86A340(hud, 0x49D, nullptr);
+			if (!GateNext(thread, 2))
+				return;
+		}
+		if (p[0x2C0 / 4] != 0)
+		{
+			hud->_86B4B0(0xA0);
+			p[0x2C0 / 4] = 0;
+			Helper_6CA2D0(thread);
+			if (!GateNext(thread, 3))
+				return;
+		}
+		else if (p[0x2C4 / 4] != 0)
+		{
+			hud->_86B4B0(0xA1);
+			p[0x2C4 / 4] = 0;
+			Helper_6CD890(thread);
+			if (!GateNext(thread, 4))
+				return;
+		}
+		else if (p[0x2C8 / 4] != 0)
+		{
+			hud->_86B4B0(0xA2);
+			p[0x2C8 / 4] = 0;
+			Helper_6C5CE0(thread);
+			if (!GateNext(thread, 5))
+				return;
+		}
+		{
+			Node* const c314 = ParamNode(CacheScriptNode, 0x314);
+			if (c314)
+			{
+				bool disabled = false;
+				c314->IsDisabled(&disabled);
+				uint32_t fbits = 0;
+				PollSelf86A6A0(c314, 0x28, fbits);
+				if (!disabled && *(const float*)&fbits > 0.f)
+				{
+					float one = 1.0f;
+					c314->CallPropertySetter(0x28, &one);
+					uint32_t buf[2] = { (uint32_t)(uintptr_t)c314, 0x3E99999A };
+					Send869E60(Cache254Child(0x60), -5, buf);
+					if (!GateNext(thread, 6))
+						return;
+				}
+			}
+		}
+		if (p[0x2EC / 4] != 0)
+		{
+			hud->_86B4B0(0xAB);
+			p[0x2EC / 4] = 0;
+			DisableWord(thread, hud, CacheWord(0x29C));
+			if (!GateNext(thread, 7))
+				return;
+			uint32_t prop = 0;
+			PollSelf86A6A0(hud, 0xC3C, prop);
+			DisableWord(thread, hud, prop);
+			if (!GateNext(thread, 8))
+				return;
+			hud->_86B4B0(0xBA);
+			// Remaining case-0 body unported (see header comment).
+		}
+		thread->SetCurrentStackState(1);
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	// Purpose: close machine @6D5800 (thread for 0x3C2/0x3C3 first
+	// registrations; locals truth + number). Case 0 disables the
+	// +0x7C/+0x8C/+0x70 nodes and prop 0xE74, TrigScript
+	// (0x48,0xD3) with Cache+0x2D4, positions the countdown sprite
+	// (SetPos {87,184}, SetSpriteSize {669,380,1}), formats the
+	// 15-second countdown into TrigScript(0x46,0xD1), Trig(0x472/
+	// 0x473) value sends, AddProp 0x26 + Trig(0x474), and the
+	// LAB_006d5dfa decrement loop (slot1 -= RealTimePassed per
+	// tick, gate 0x11 frame-waits at state 0x12); the tail
+	// re-enables the page nodes, Trig(0x470), AddProp 0x26=0x94 +
+	// Trig(0x474), Helper_6C5FE0 stub, and re-stores @6CECE0.
+	static void Machine_6D5800(ScriptThread* thread)
+	{
+		Node* const hud = thread->CurrentCallStackNode();
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		ScriptThread::CurrentScriptNode = hud;
+		int& slot0 = thread->CurrentLocalSlot(0);
+		float& slot1 = *(float*)&thread->CurrentLocalSlot(1);
+		const int state = thread->CurrentStackState();
+		char textBuf[32] = {};
+
+		switch (state)
+		{
+		case 0:
+			thread->AdjustStackSize(2);
+			slot0 = 0;
+			slot1 = 15.0f; // 0x41700000
+			DisableWord(thread, hud, p[0x7C / 4]);
+			[[fallthrough]];
+		case 1:
+			if (!GateNext(thread, 1))
+				return;
+			DisableWord(thread, hud, p[0x8C / 4]);
+			[[fallthrough]];
+		case 2:
+			if (!GateNext(thread, 2))
+				return;
+			DisableWord(thread, hud, p[0x70 / 4]);
+			[[fallthrough]];
+		case 3:
+			if (!GateNext(thread, 3))
+				return;
+			{
+				uint32_t prop = 0;
+				PollSelf86A6A0(hud, 0xE74, prop);
+				DisableWord(thread, hud, prop);
+			}
+			[[fallthrough]];
+		case 4:
+			if (!GateNext(thread, 4))
+				return;
+			{
+				uint32_t buf = CacheWord(0x2D4);
+				hud->TriggerScript(0x48, 0xD3, (const uint8_t*)&buf);
+			}
+			[[fallthrough]];
+		case 5:
+			if (!GateNext(thread, 5))
+				return;
+			hud->SetPos(Vector4f(87.f, 184.f, 0.f, 0.f));
+			static_cast<Sprite*>(hud)->SetSpriteSize(Vector4f(669.f, 380.f, 1.f, 0.f));
+			std::snprintf(textBuf, sizeof(textBuf), "%d", (int)slot1);
+			{
+				uint32_t buf[2] = { 0, (uint32_t)(uintptr_t)textBuf };
+				hud->TriggerScript(0x46, 0xD1, (const uint8_t*)buf);
+			}
+			[[fallthrough]];
+		case 6:
+			if (!GateNext(thread, 6))
+				return;
+			if (EntityType::IsParentOf(tTextBox, hud))
+				static_cast<TextBox*>(hud)->SetTextSlotIndex(0x160);
+			EnableWord(thread, hud, p[0x78 / 4]);
+			[[fallthrough]];
+		case 7:
+			if (!GateNext(thread, 7))
+				return;
+			{
+				uint32_t buf[4] = { 0, 0, 0, 0 };
+				Trig86A340(hud, 0x472, buf);
+			}
+			[[fallthrough]];
+		case 8:
+			if (!GateNext(thread, 8))
+				return;
+			{
+				uint32_t buf = 0xC2C80000; // -100.0f
+				Trig86A340(hud, 0x473, &buf);
+			}
+			[[fallthrough]];
+		case 9:
+			if (!GateNext(thread, 9))
+				return;
+			{
+				uint32_t v35 = 0, v36 = 0;
+				PollWord869E80(hud, 0x35, v35);
+				PollWord869E80(hud, 0x36, v36);
+				uint32_t buf[4] = { v35, v36, 0, 1 };
+				Trig86A340(hud, 0x472, buf);
+			}
+			[[fallthrough]];
+		case 10:
+			if (!GateNext(thread, 10))
+				return;
+			{
+				uint32_t prop = 0;
+				PollSelf86A6A0(hud, 0xC4B, prop);
+				Trig86A340(hud, 0x473, &prop);
+			}
+			[[fallthrough]];
+		case 11:
+			if (!GateNext(thread, 11))
+				return;
+			AddProp869EA0(hud, 0x26, 0xCD);
+			Trig86A340(hud, 0x474, nullptr);
+			[[fallthrough]];
+		case 12:
+			if (!GateNext(thread, 12))
+				return;
+			{
+				uint32_t word = p[0x11C / 4];
+				ScriptThread::CurrentScriptNode = CacheScriptNode;
+				Helper_4AB940(thread, (int*)&word);
+				ScriptThread::CurrentScriptNode = hud;
+			}
+			[[fallthrough]];
+		case 13:
+			if (!GateNext(thread, 13))
+				return;
+			{
+				uint32_t poll = 0;
+				PollWord869E80(hud, 0x20, poll);
+				DisableWord(thread, hud, poll);
+			}
+			[[fallthrough]];
+		case 14:
+			if (!GateNext(thread, 14))
+				return;
+			if (p[300 / 4] == 1)
+			{
+				uint32_t poll = 0;
+				PollWord869E80(hud, 0x21, poll);
+				if (EntityType::IsParentOf(tTextBox, hud))
+					static_cast<TextBox*>(hud)->SetTextSlotIndex(0x150);
+				PollWord869E80(hud, 0x21, poll);
+				EnableWord(thread, hud, poll);
+			}
+			[[fallthrough]];
+		case 15:
+			if (!GateNext(thread, 15))
+				return;
+			goto lab_dfa;
+		case 0x12:
+		case 0x13:
+			if (!GateNext(thread, 0x13))
+				return;
+			goto lab_dfa;
+		case 0x14:
+			if (!GateNext(thread, 0x14))
+				return;
+			{
+				uint32_t word = p[0x120 / 4];
+				ScriptThread::CurrentScriptNode = CacheScriptNode;
+				Helper_4AB940(thread, (int*)&word);
+				ScriptThread::CurrentScriptNode = hud;
+			}
+			[[fallthrough]];
+		case 0x15:
+			if (!GateNext(thread, 0x15))
+				return;
+			goto lab_dfa_addprops;
+		case 0x16:
+			if (!GateNext(thread, 0x16))
+				return;
+			goto gate16_block;
+		case 0x17:
+			if (!GateNext(thread, 0x17))
+				return;
+			goto gate17_block;
+		case 0x18:
+			if (!GateNext(thread, 0x18))
+				return;
+			goto gate18_block;
+		case 0x19:
+			if (!GateNext(thread, 0x19))
+				return;
+			goto gate19_block;
+		case 0x1A:
+			if (!GateNext(thread, 0x1A))
+				return;
+			goto gate1a_block;
+		case 0x1B:
+			if (!GateNext(thread, 0x1B))
+				return;
+			goto gate1b_block;
+		case 0x1C:
+			if (!GateNext(thread, 0x1C))
+				return;
+			goto gate1c_block;
+		case 0x1D:
+			if (!GateNext(thread, 0x1D))
+				return;
+			goto gate1d_block;
+		case 0x1E:
+			if (thread->HasCallStackRef() && thread->PopFromStackAndSetCurrent(0x1E) == 1)
+				return;
+			PopExit(thread);
+			return;
+		default:
+			PopExit(thread);
+			return;
+		}
+
+	lab_dfa:
+		if (slot1 > 0.f)
+		{
+			slot1 -= Scene::RealTimePassed;
+			std::snprintf(textBuf, sizeof(textBuf), "%d", (int)slot1);
+			{
+				uint32_t buf[2] = { 0, (uint32_t)(uintptr_t)textBuf };
+				hud->TriggerScript(0x46, 0xD1, (const uint8_t*)buf);
+			}
+			if (!GateNext(thread, 0x10))
+				return;
+			if (EntityType::IsParentOf(tTextBox, hud))
+				static_cast<TextBox*>(hud)->SetTextSlotIndex(0x160);
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6AEBA0(thread, nullptr);
+			if (!GateNext(thread, 0x11))
+				return;
+			thread->SetCurrentStackState(0x12);
+			FrameWaitNext(thread);
+			return;
+		}
+		if (slot0 == 1)
+		{
+			hud->_86B4B0(0x38);
+			p[0x120 / 4] = p[0x11C / 4];
+		}
+		else
+		{
+			uint32_t local10 = 0x14;
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6BA420(thread, (int*)&local10);
+			if (!GateNext(thread, 0x14))
+				return;
+			{
+				uint32_t word = p[0x120 / 4];
+				ScriptThread::CurrentScriptNode = CacheScriptNode;
+				Helper_4AB940(thread, (int*)&word);
+				ScriptThread::CurrentScriptNode = hud;
+			}
+			if (!GateNext(thread, 0x15))
+				return;
+		}
+
+	lab_dfa_addprops:
+		AddProp869EA0(Cache398Node(), 8, p[0x120 / 4]);
+		hud->_86B4B0(0x1D);
+		AddProp869EA0(Cache398Node(), 0x11, p[0x120 / 4]);
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6BAC70(thread, nullptr);
+		if (!GateNext(thread, 0x16))
+			return;
+
+	gate16_block:
+		hud->_86B4B0(0xC2);
+		{
+			const uint32_t word = p[0x7C / 4];
+			p[0x360 / 4] = 0;
+			EnableWord(thread, hud, word);
+		}
+		if (!GateNext(thread, 0x17))
+			return;
+
+	gate17_block:
+		EnableWord(thread, hud, p[0x8C / 4]);
+		if (!GateNext(thread, 0x18))
+			return;
+
+	gate18_block:
+		EnableWord(thread, hud, p[0x70 / 4]);
+		if (!GateNext(thread, 0x19))
+			return;
+
+	gate19_block:
+		DisableWord(thread, hud, p[0x78 / 4]);
+		if (!GateNext(thread, 0x1A))
+			return;
+
+	gate1a_block:
+		hud->_86B4B0(0x23);
+		p[0xCC / 4] = 0;
+		Trig86A340(hud, 0x470, nullptr);
+		if (!GateNext(thread, 0x1B))
+			return;
+
+	gate1b_block:
+		AddProp869EA0(hud, 0x26, 0x94);
+		Trig86A340(hud, 0x474, nullptr);
+		if (!GateNext(thread, 0x1C))
+			return;
+
+	gate1c_block:
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6C5FE0(thread, nullptr);
+		if (!GateNext(thread, 0x1D))
+			return;
+
+	gate1d_block:
+		thread->StoreMethodInformation(&Machine_6D5800, -1, &Thread_6CECE0, hud, Script263());
+		if (thread->HasCallStackRef() && thread->PopFromStackAndSetCurrent(0x1E) == 1)
+			return;
+		PopExit(thread);
+	}
+
+	// Purpose: fade thread @6D55B0 (installed by state 0x20F;
+	// locals truth + number). Case 0 zeroes slot0, sets slot1 =
+	// -1.0f, SetTextSlotIndex(0x12) and enables params+0x78, then
+	// sleeps 3s (state 2); the wake path sends -21 to the HUD and
+	// loops on slot0/slot1 (frame-wait at state 5, timed sleep at
+	// state 7) before re-storing @6CECE0 (gate 9).
+	static void Thread_6D55B0(ScriptThread* thread)
+	{
+		Node* const hud = thread->CurrentCallStackNode();
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		ScriptThread::CurrentScriptNode = hud;
+		int& slot0 = thread->CurrentLocalSlot(0);
+		float& slot1 = *(float*)&thread->CurrentLocalSlot(1);
+		const int state = thread->CurrentStackState();
+
+		switch (state)
+		{
+		case 0:
+			thread->AdjustStackSize(2);
+			slot0 = 0;
+			slot1 = -1.0f; // 0xBF800000
+			if (EntityType::IsParentOf(tTextBox, hud))
+				static_cast<TextBox*>(hud)->SetTextSlotIndex(0x12);
+			EnableWord(thread, hud, p[0x78 / 4]);
+			[[fallthrough]];
+		case 1:
+			if (!GateNext(thread, 1))
+				return;
+			thread->SetCurrentStackState(2);
+			thread->SetSleepTime(3.0f, true); // 0x40400000
+			return;
+		case 2:
+		case 3:
+			if (!GateNext(thread, 3))
+				return;
+			{
+				uint32_t word = (uint32_t)(uintptr_t)hud;
+				Send869E60(hud, -21, &word);
+			}
+			[[fallthrough]];
+		case 4:
+			if (!GateNext(thread, 4))
+				return;
+			goto lab_loop;
+		case 5:
+		case 6:
+			if (!GateNext(thread, 6))
+				return;
+			goto lab_loop;
+		case 7:
+		case 8:
+			if (!GateNext(thread, 8))
+				return;
+			goto lab_restore;
+		case 9:
+			if (thread->HasCallStackRef() && thread->PopFromStackAndSetCurrent(9) == 1)
+				return;
+			PopExit(thread);
+			return;
+		default:
+			PopExit(thread);
+			return;
+		}
+
+	lab_loop:
+		if (slot0 == 0)
+		{
+			thread->SetCurrentStackState(5);
+			FrameWaitNext(thread);
+			return;
+		}
+		if (slot1 > 0.f)
+		{
+			thread->SetCurrentStackState(7);
+			thread->SetSleepTime(slot1, true);
+			return;
+		}
+
+	lab_restore:
+		thread->StoreMethodInformation(&Thread_6D55B0, -1, &Thread_6CECE0, hud, Script263());
+		if (thread->HasCallStackRef() && thread->PopFromStackAndSetCurrent(9) == 1)
+			return;
+		PopExit(thread);
+	}
+
+	// Purpose: return thread @6AE540 (installed by state 0x20E;
+	// one null local). Case 0 sets prop 0x28 = 1.0f on Cache+0x314
+	// and sends -4 {Cache314, 0.3f} to Cache254->0x60, sleeps 0.3s
+	// (state 2), frame-waits through states 4/6, then sends
+	// -10 {1} and -5 {params+0x444,0} to Cache+0x25C and
+	// Trig(0x11F) before pop-exit (gate 10).
+	static void Thread_6AE540(ScriptThread* thread)
+	{
+		Node* const hud = thread->CurrentCallStackNode();
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		ScriptThread::CurrentScriptNode = hud;
+		const int state = thread->CurrentStackState();
+
+		switch (state)
+		{
+		case 0:
+		{
+			Node* const c314 = ParamNode(CacheScriptNode, 0x314);
+			if (c314)
+			{
+				float one = 1.0f;
+				c314->CallPropertySetter(0x28, &one);
+			}
+			uint32_t buf[2] = { (uint32_t)(uintptr_t)c314, 0x3E99999A };
+			Send869E60(Cache254Child(0x60), -4, buf);
+			[[fallthrough]];
+		}
+		case 1:
+			if (!GateNext(thread, 1))
+				return;
+			thread->SetCurrentStackState(2);
+			thread->SetSleepTime(0.3f, true); // 0x3E99999A
+			return;
+		case 2:
+		case 3:
+			if (!GateNext(thread, 3))
+				return;
+			thread->SetCurrentStackState(4);
+			FrameWaitNext(thread);
+			return;
+		case 4:
+		case 5:
+			if (!GateNext(thread, 5))
+				return;
+			thread->SetCurrentStackState(6);
+			FrameWaitNext(thread);
+			return;
+		case 6:
+		case 7:
+			if (!GateNext(thread, 7))
+				return;
+			{
+				uint32_t one = 1;
+				Send869E60(Cache25CNode(), -10, &one);
+			}
+			[[fallthrough]];
+		case 8:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(8);
+				if (result == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			goto lab_send5;
+		case 9:
+			if (!GateNext(thread, 9))
+				return;
+			Trig86A340(hud, 0x11F, nullptr);
+			[[fallthrough]];
+		case 10:
+			if (thread->HasCallStackRef() && thread->PopFromStackAndSetCurrent(10) == 1)
+				return;
+			thread->PopFromCallstack();
+			return;
+		default:
+			thread->PopFromCallstack();
+			return;
+		}
+
+	lab_send5:
+		{
+			uint32_t buf[2] = { p[0x444 / 4], 0 };
+			Send869E60(Cache25CNode(), -5, buf);
+		}
+		if (!GateNext(thread, 9))
+			return;
+		Trig86A340(hud, 0x11F, nullptr);
+		if (thread->HasCallStackRef() && thread->PopFromStackAndSetCurrent(10) == 1)
+			return;
+		thread->PopFromCallstack();
+	}
+
+	// Purpose: list(element) count/element through Global[65]
+	// (list(entity)); perform ops 5/10 as in Trigger_Root_Menu.
+	static int ListCount65(uint32_t listWord)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listType || !listWord)
+			return 0;
+		int count = 0;
+		int* pp[2] = { &count, (int*)&listWord };
+		listType->PerformOperation(5, pp);
+		return count;
+	}
+	static uint32_t ListElem65(uint32_t listWord, int index)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listType || !listWord)
+			return 0;
+		uint32_t out = 0;
+		int idx = index;
+		int* pp[3] = { (int*)&out, &idx, (int*)&listWord };
+		listType->PerformOperation(10, pp);
+		return out;
+	}
+	static uint32_t ArgWord(void* args) { return args ? *(const uint32_t*)args : 0; }
+
+	// Purpose: state for method 0x20E (@6D3290): journals 0xF7,
+	// stores the arg word at params+0x444, re-stores
+	// Thread_6CECE0 (@48CE10, field 0) -> Thread_6AE540.
+	static void State_20E(ScriptThread* thread, void* args)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		hud->_86B4B0(0xF7);
+		hud->m_Parameters[0x444 / 4] = ArgWord(args);
+		StoreInstall(thread, 0, &Thread_6AE540, hud);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x20F (@6D6600): re-stores
+	// Thread_6CECE0 (@48CDF0, field -1) -> Thread_6D55B0.
+	static void State_20F(ScriptThread* thread, void*)
+	{
+		StoreInstall(thread, -1, &Thread_6D55B0, ScriptThread::CurrentScriptNode);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x210 (@6C5CA0): runs helper
+	// @6C4530 (stub), then the Decrease tail.
+	static void State_210(ScriptThread* thread, void*)
+	{
+		Helper_6C4530(thread, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x211 (@6C5CC0): runs helper
+	// @6C58F0 (stub), then the Decrease tail.
+	static void State_211(ScriptThread* thread, void*)
+	{
+		Helper_6C58F0(thread, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x11F (@6D2B30): close-page handler.
+	// Enables the Cache+0x29C node, Trig(0x475), disables
+	// params+0x8C/+0x84 by +0x130 phase, finds "menu_bg_ram" on a
+	// type-1 menu (prop 0x24 node), helper @6B0F80 (stub),
+	// Trig(0x46E/0x46F), disables params+0xA0/+0xA4/+0xA8/+0xAC,
+	// walks the params+0xB0 list (journal 0x1C/0xF5,
+	// SetTextSlotIndex(0)), clears Cache+0x264 params+0x50,
+	// sends -39/-45 by +0x440/+0x2E4 phase, re-enables prop 0 on
+	// Cache264->0x40, Trig(0x3BB/0x3BA/0x457) to Cache264 children,
+	// Helper_62E140 on the HUD, send -10 to Cache254->0x38, the
+	// +0x2F0 close sends, send -9 to Common+0x84->0x74, and
+	// re-stores @6AEEB0 (@48CDF0). Each step bails to the Decrease
+	// tail on a gained callstack ref.
+	static void State_11F(ScriptThread* thread, void*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		auto done = [&]() { thread->DecreaseStateMessageCount(); };
+		auto bailed = [&]() { return thread->HasCallStackRef(); };
+
+		EnableWord(thread, hud, CacheWord(0x29C));
+		if (bailed())
+		{
+			done();
+			return;
+		}
+		Trig86A340(hud, 0x475, nullptr);
+		if (bailed())
+		{
+			done();
+			return;
+		}
+		if (p[0x28C / 4] == 1)
+		{
+			const uint32_t word = ((int32_t)p[0x130 / 4] < 3) ? p[0x8C / 4] : p[0x84 / 4];
+			DisableWord(thread, hud, word);
+			if (bailed())
+			{
+				done();
+				return;
+			}
+		}
+		uint32_t v25 = 0;
+		PollWord869E80(hud, 0x25, v25);
+		if (p[0x174 / 4] == 1 && v25 == 0)
+		{
+			uint32_t v24 = 0;
+			PollWord869E80(hud, 0x24, v24);
+			Node* const base = WordNode(v24);
+			Node* found = nullptr;
+			if (base)
+				found = base->FindNode("menu_bg_ram");
+			const uint32_t foundWord = found ? (uint32_t)(uintptr_t)found : 0;
+			thread->CurrentLocalSlot(1) = (int)foundWord;
+			if (bailed())
+			{
+				done();
+				return;
+			}
+			if (foundWord)
+			{
+				DisableWord(thread, hud, foundWord);
+				if (bailed())
+				{
+					done();
+					return;
+				}
+			}
+		}
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6B0F80(thread, nullptr);
+		if (bailed())
+		{
+			done();
+			return;
+		}
+		Trig86A340(hud, 0x46E, nullptr);
+		if (bailed())
+		{
+			done();
+			return;
+		}
+		Trig86A340(hud, 0x46F, nullptr);
+		if (bailed())
+		{
+			done();
+			return;
+		}
+		hud->_86B4B0(0x32);
+		{
+			const uint32_t word = p[0xA0 / 4];
+			p[0x108 / 4] = 0;
+			DisableWord(thread, hud, word);
+		}
+		if (bailed())
+		{
+			done();
+			return;
+		}
+		DisableWord(thread, hud, p[0xA4 / 4]);
+		if (bailed())
+		{
+			done();
+			return;
+		}
+		DisableWord(thread, hud, p[0xA8 / 4]);
+		if (bailed())
+		{
+			done();
+			return;
+		}
+		DisableWord(thread, hud, p[0xAC / 4]);
+		if (bailed())
+		{
+			done();
+			return;
+		}
+
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		hud->_86B4B0(0x1C);
+		{
+			const int count = ListCount65(p[0xB0 / 4]);
+			for (int i = 0; (int32_t)p[0x43C / 4] <= count - 1; ++i)
+			{
+				hud->_86B4B0(0x1C);
+				if (EntityType::IsParentOf(tTextBox, hud))
+					static_cast<TextBox*>(hud)->SetTextSlotIndex(0);
+				hud->_86B4B0(0xF5);
+				p[0x43C / 4] += 1;
+				hud->_86B4B0(0x1C);
+				if (i > 4096)
+					break; // port guard (native list is finite)
+			}
+		}
+		{
+			Node* const c264 = Cache264Node();
+			const uint32_t word = ParamWord(CacheScriptNode, 0x264);
+			hud->_86B4B0(0x12);
+			if (c264 && c264->m_Parameters)
+				c264->m_Parameters[0x50 / 4] = 0;
+			(void)word;
+		}
+		{
+			int local4 = 0;
+			Helper_485110(&local4);
+			Helper_4850E0(0);
+		}
+		if (p[0x440 / 4] != 0)
+		{
+			Send869E60(Cache254Child(0x3C), -39, nullptr);
+			if (bailed())
+			{
+				done();
+				return;
+			}
+			hud->_86B4B0(0xF6);
+			p[0x440 / 4] = 0;
+		}
+		if (p[0x2E4 / 4] == 1)
+		{
+			Send869E60(Cache254Child(0x3C), -45, nullptr);
+			if (bailed())
+			{
+				done();
+				return;
+			}
+		}
+		{
+			uint32_t poll = 0;
+			PollWord869E80(ParamNode(Cache264Node(), 0x40), 0, poll);
+			EnableWord(thread, hud, poll);
+		}
+		if (!bailed())
+		{
+			Trig86A340(ParamNode(Cache264Node(), 0x14), 0x3BB, nullptr);
+			if (!bailed())
+			{
+				Trig86A340(ParamNode(Cache264Node(), 0x18), 0x3BA, nullptr);
+				if (!bailed())
+				{
+					Trig86A340(ParamNode(Cache264Node(), 0x20), 0x457, nullptr);
+					if (!bailed())
+					{
+						Trig86A340(ParamNode(Cache264Node(), 0x24), 0x457, nullptr);
+						if (!bailed())
+						{
+							DisableWord(thread, hud, (uint32_t)(uintptr_t)hud);
+							if (!bailed())
+							{
+								Send869E60(Cache254Child(0x38), -10, nullptr);
+								if (!bailed())
+								{
+									if (p[0x2F0 / 4] != 0)
+									{
+										uint32_t zero = 0;
+										Send869E60(Cache264Node(), -7, &zero);
+										if (!bailed())
+										{
+											Node* const c25 = Cache25CNode();
+											hud->_86B4B0(0x1D);
+											if (c25 && c25->m_Parameters)
+												c25->m_Parameters[0x80 / 4] = 1;
+											Send869E60(Cache254Node(), -15, nullptr);
+											if (!bailed())
+											{
+												Node* scene = static_cast<Node*>(hud->GetScene());
+												uint32_t z = 0;
+												if (scene)
+												{
+													scene->TriggerScript(0x46, 0x4B, (const uint8_t*)&z);
+													if (!bailed())
+														scene->TriggerScript(0x45, 0x4A, (const uint8_t*)&z);
+												}
+											}
+										}
+									}
+									if (!bailed())
+									{
+										Node* const n74 = ParamNode(ParamNode(CommonScriptNode, 0x84), 0x74);
+										Send869E60(n74, -9, nullptr);
+										if (!bailed())
+											StoreInstall(thread, -1, &Park, hud);
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		done();
+	}
+
+	// Purpose: state for method 0x403 (@6AEF90): writes 2 into
+	// thread local slot 1, then the Decrease tail.
+	static void State_403(ScriptThread* thread, void*)
+	{
+		thread->CurrentLocalSlot(1) = 2;
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x29A (@6D6AC0): re-stores
+	// Thread_6CECE0 (@48CDF0) -> Thread_6D3860 (stub park).
+	static void State_29A(ScriptThread* thread, void*)
+	{
+		StoreInstall(thread, -1, &Thread_6D3860, ScriptThread::CurrentScriptNode);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x34E (@6B3280): journals 0x3E,
+	// clears params+0x138, runs helper @6B2530 (stub), then
+	// Trig(0x46E) on the HUD when no callstack ref resulted.
+	static void State_34E(ScriptThread* thread, void*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		hud->_86B4B0(0x3E);
+		hud->m_Parameters[0x138 / 4] = 0;
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6B2530(thread, nullptr);
+		if (!thread->HasCallStackRef())
+			Trig86A340(hud, 0x46E, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x3D8 (@6B3240): journals 0x2D,
+	// sets params+0xF4 = 1, runs helper @6B2610 (stub).
+	static void State_3D8(ScriptThread* thread, void*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		hud->_86B4B0(0x2D);
+		hud->m_Parameters[0xF4 / 4] = 1;
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6B2610(thread, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x3FE (@6AEF60): journals 0xCF,
+	// stores the arg word at params+0x394.
+	static void State_3FE(ScriptThread* thread, void* args)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		hud->_86B4B0(0xCF);
+		hud->m_Parameters[0x394 / 4] = ArgWord(args);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x464 (@6C0C10): runs helper
+	// @6B4B80 (stub), then the Decrease tail.
+	static void State_464(ScriptThread* thread, void*)
+	{
+		Helper_6B4B80(thread, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x466 (@6B32E0): runs helper
+	// @6B1260 (stub), then the Decrease tail.
+	static void State_466(ScriptThread* thread, void*)
+	{
+		Helper_6B1260(thread, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x467 (@6B3300): runs helper
+	// @6B2130 (stub), then the Decrease tail.
+	static void State_467(ScriptThread* thread, void*)
+	{
+		Helper_6B2130(thread, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x49D (@6D6630): consumes the
+	// page-close latches in order (+0x260/+0x264 Trig(0x47B/0x47C)
+	// + Helper_6C5FE0 stub, +0x270 enables params+0x5C, +0x274/
+	// +0x278 Helper_6C0C50 stub, +0x27C Helper_6C14F0 stub,
+	// +0x254 Trig(0x47F/0x46B/0x46A), +0x298 Helper_6C2210 stub,
+	// +0x2A0 Helper_6C2670 stub) and, when armed (+0x32C), either
+	// re-stores @6D3A30 (stub) for the load latches or sends -9
+	// for menu type 6 before Trig(0x11F). Bails to Decrease on
+	// any gained callstack ref.
+	static void State_49D(ScriptThread* thread, void*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		auto bailed = [&]() { return thread->HasCallStackRef(); };
+		auto done = [&]() { thread->DecreaseStateMessageCount(); };
+
+		if (p[0x260 / 4] != 0)
+		{
+			hud->_86B4B0(0x88);
+			p[0x260 / 4] = 0;
+			hud->_86B4B0(0x87);
+			p[0x25C / 4] = 1;
+			Trig86A340(hud, 0x47B, nullptr);
+			if (bailed()) { done(); return; }
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C5FE0(thread, nullptr);
+			if (bailed()) { done(); return; }
+		}
+		if (p[0x264 / 4] != 0)
+		{
+			hud->_86B4B0(0x89);
+			p[0x264 / 4] = 0;
+			hud->_86B4B0(0x8A);
+			p[0x268 / 4] = 1;
+			Trig86A340(hud, 0x47C, nullptr);
+			if (bailed()) { done(); return; }
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C5FE0(thread, nullptr);
+			if (bailed()) { done(); return; }
+		}
+		if (p[0x270 / 4] != 0)
+		{
+			hud->_86B4B0(0x8C);
+			p[0x270 / 4] = 0;
+			hud->_86B4B0(0x8B);
+			{
+				const uint32_t word = p[0x5C / 4];
+				p[0x26C / 4] = 1;
+				EnableWord(thread, hud, word);
+			}
+			if (bailed()) { done(); return; }
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C5FE0(thread, nullptr);
+			if (bailed()) { done(); return; }
+		}
+		if (p[0x274 / 4] != 0)
+		{
+			hud->_86B4B0(0x8D);
+			p[0x274 / 4] = 0;
+			hud->_86B4B0(0x90);
+			p[0x280 / 4] = 1;
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C0C50(thread, nullptr);
+			if (bailed()) { done(); return; }
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C5FE0(thread, nullptr);
+			if (bailed()) { done(); return; }
+		}
+		if (p[0x278 / 4] != 0)
+		{
+			hud->_86B4B0(0x8E);
+			p[0x278 / 4] = 0;
+			hud->_86B4B0(0x91);
+			p[0x284 / 4] = 1;
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C0C50(thread, nullptr);
+			if (bailed()) { done(); return; }
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C5FE0(thread, nullptr);
+			if (bailed()) { done(); return; }
+		}
+		if (p[0x27C / 4] != 0)
+		{
+			hud->_86B4B0(0x8F);
+			p[0x27C / 4] = 0;
+			hud->_86B4B0(0x92);
+			p[0x288 / 4] = 1;
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C14F0(thread, nullptr);
+			if (bailed()) { done(); return; }
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C5FE0(thread, nullptr);
+			if (bailed()) { done(); return; }
+		}
+		if (p[0x254 / 4] != 0)
+		{
+			hud->_86B4B0(0x85);
+			p[0x254 / 4] = 0;
+			hud->_86B4B0(0x86);
+			p[600 / 4] = 1; // params+0x258 = 1
+			Trig86A340(hud, 0x47F, nullptr);
+			if (bailed()) { done(); return; }
+			Trig86A340(hud, 0x46B, nullptr);
+			if (bailed()) { done(); return; }
+			Trig86A340(hud, 0x46A, nullptr);
+			if (bailed()) { done(); return; }
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C5FE0(thread, nullptr);
+			if (bailed()) { done(); return; }
+		}
+		if (p[0x298 / 4] != 0)
+		{
+			hud->_86B4B0(0x96);
+			p[0x298 / 4] = 0;
+			hud->_86B4B0(0x97);
+			p[0x29C / 4] = 1;
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C2210(thread, nullptr);
+			if (bailed()) { done(); return; }
+		}
+		if (p[0x2A0 / 4] != 0)
+		{
+			hud->_86B4B0(0x98);
+			p[0x2A0 / 4] = 0;
+			hud->_86B4B0(0x99);
+			p[0x2A4 / 4] = 1;
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C2670(thread, nullptr);
+			if (bailed()) { done(); return; }
+		}
+		if (p[0x32C / 4] != 0)
+		{
+			if (p[0x330 / 4] == 1 || p[0x2B8 / 4] == 1 || p[700 / 4] == 1)
+			{
+				if (p[0x2E0 / 4] == 0)
+				{
+					StoreInstall(thread, -1, &Thread_6D3A30, hud);
+					done();
+					return;
+				}
+			}
+			else if (p[0x174 / 4] == 6)
+			{
+				uint32_t zero = 0;
+				Send869E60(Cache25CNode(), -9, &zero);
+				if (bailed()) { done(); return; }
+			}
+			Trig86A340(hud, 0x11F, nullptr);
+		}
+		done();
+	}
+
+	// Purpose: state for method 0x49E (@6D6AF0): re-stores
+	// Thread_6CECE0 (@48CDF0) -> Thread_6D4270 (stub park).
+	static void State_49E(ScriptThread* thread, void*)
+	{
+		StoreInstall(thread, -1, &Thread_6D4270, ScriptThread::CurrentScriptNode);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x49F (@6D3260): re-stores
+	// Thread_6CECE0 (@48CDF0) -> Thread_6CECE0.
+	static void State_49F(ScriptThread* thread, void*)
+	{
+		StoreInstall(thread, -1, &Thread_6CECE0, ScriptThread::CurrentScriptNode);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x4A0 (@6D6B20): re-stores
+	// Thread_6CECE0 (@48CDF0) -> Machine_6D5800.
+	static void State_4A0(ScriptThread* thread, void*)
+	{
+		StoreInstall(thread, -1, &Machine_6D5800, ScriptThread::CurrentScriptNode);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x4A1 (@6D6A90): re-stores
+	// Thread_6CECE0 (@48CDF0) -> Thread_6D32E0 (stub park).
+	static void State_4A1(ScriptThread* thread, void*)
+	{
+		StoreInstall(thread, -1, &Thread_6D32E0, ScriptThread::CurrentScriptNode);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x4A5 (@6AE500): journals 0xAD,
+	// sets params+0x2F4 = 1.
+	static void State_4A5(ScriptThread* thread, void*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		hud->_86B4B0(0xAD);
+		hud->m_Parameters[0x2F4 / 4] = 1;
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x4A6 (@6AE530): bare Decrease tail.
+	static void State_4A6(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x4A7 (@6AEFB0): journals 0x9C,
+	// sets params+0x2B0 = 1.
+	static void State_4A7(ScriptThread* thread, void*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		hud->_86B4B0(0x9C);
+		hud->m_Parameters[0x2B0 / 4] = 1;
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x4A8 (@6AEFE0): writes 1 into
+	// thread local slot 0, frame-wait -1 ([thread+0x30]), clears
+	// the Sleeping bit ([thread+0x34] &= ~bit24).
+	static void State_4A8(ScriptThread* thread, void*)
+	{
+		thread->CurrentLocalSlot(0) = 1;
+		thread->ClearSleepingAndFrameWait();
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x4A9 (@6AF010): journals 0xAA,
+	// sets params+0x2E8 = 1.
+	static void State_4A9(ScriptThread* thread, void*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		hud->_86B4B0(0xAA);
+		hud->m_Parameters[0x2E8 / 4] = 1;
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x4AA (@6AF040): walks the
+	// params+0xB4 list(entity) (Global[65] op5 count / op10
+	// elements), formatting each through args[1] (native tSTRING
+	// op 0x44; modelled as a nonzero test) and keeping the last
+	// match in thread local slot 8, returned via *args.
+	// Journals 0xF5/0x1D around the params+0x43C cursor.
+	static void State_4AA(ScriptThread* thread, void* args)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		hud->_86B4B0(0x1D);
+		const int count = ListCount65(p[0xB4 / 4]);
+		const bool formatted = args && ((const int*)args)[1] != 0;
+		for (int index = 0; index <= count - 1; ++index)
+		{
+			if (formatted)
+			{
+				hud->_86B4B0(0x1D);
+				thread->CurrentLocalSlot(8) = (int)ListElem65(p[0xB4 / 4], index);
+			}
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] += 1;
+			hud->_86B4B0(0x1D);
+		}
+		if (args)
+			*(uint32_t*)args = (uint32_t)thread->CurrentLocalSlot(8);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x4AB (@6B3320): journals 0xF2,
+	// stores the arg word at params+0x430, maps 0xE/0xC/0x13/0x17
+	// to SetTextSlotIndex 0x12E/0xB/0x130/0x13 (0x17 also writes
+	// 1.5f into local slot 1), then local slot 0 = 1.
+	static void State_4AB(ScriptThread* thread, void* args)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		hud->_86B4B0(0xF2);
+		const uint32_t value = ArgWord(args);
+		hud->m_Parameters[0x430 / 4] = value;
+		uint32_t index = 0;
+		bool apply = true;
+		switch (value)
+		{
+		case 0xE: index = 0x12E; break;
+		case 0xC: index = 0xB; break;
+		case 0x13: index = 0x130; break;
+		case 0x17:
+			thread->CurrentLocalSlot(1) = 0x3FC00000; // 1.5f
+			index = 0x13;
+			break;
+		default: apply = false; break;
+		}
+		if (apply && EntityType::IsParentOf(tTextBox, hud))
+			static_cast<TextBox*>(hud)->SetTextSlotIndex((int)index);
+		thread->CurrentLocalSlot(0) = 1;
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x3C2 first registration (@6AF160,
+	// thread @6D5800): cursor-sound state. Arg 4/6 sends -19
+	// {0x5A,1.0f} to Cache254->0x3C; arg 8 branches on
+	// params+0x38C (6: -19 {0x5A,1.0f} + slot0=1; 5: -19
+	// {0x5A,0.5f} + slot0=0; 0/other: tail). Local slot 1 = 0.
+	static void State_3C2Machine(ScriptThread* thread, void* args)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		const uint32_t value = ArgWord(args);
+		Node* const sink = Cache254Child(0x3C);
+		auto send19 = [&](uint32_t bits) {
+			uint32_t buf[2] = { 0x5A, bits };
+			Send869E60(sink, -19, buf);
+		};
+		if (value == 4)
+		{
+			send19(0x3F800000);
+			if (thread->HasCallStackRef())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+			thread->CurrentLocalSlot(0) = 1;
+		}
+		else if (value == 8)
+		{
+			const uint32_t mode = hud->m_Parameters[0x38C / 4];
+			if (mode == 0)
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+			if (mode == 6)
+			{
+				send19(0x3F800000);
+				if (thread->HasCallStackRef())
+				{
+					thread->DecreaseStateMessageCount();
+					return;
+				}
+				thread->CurrentLocalSlot(0) = 1;
+			}
+			else if (mode == 5)
+			{
+				send19(0x3F000000);
+				if (thread->HasCallStackRef())
+				{
+					thread->DecreaseStateMessageCount();
+					return;
+				}
+				thread->CurrentLocalSlot(0) = 0;
+			}
+			else
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+		}
+		else if (value == 6)
+		{
+			send19(0x3F800000);
+			if (thread->HasCallStackRef())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+			thread->CurrentLocalSlot(0) = 0;
+		}
+		else
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		thread->CurrentLocalSlot(1) = 0;
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: state for method 0x3C2 second registration (@6D3190,
+	// thread @6CECE0): when params+0x2D4 is clear, journals 0x50,
+	// stores the arg word at params+0x180 (arg 8 with
+	// params+0x384 > -1 and +0x388 clear remaps to 4), runs the
+	// navigate helper @6CE3C0 (NavigateCore on the +0x180 word
+	// 0/1), then the +0x1A0/+0x184==4 tail stores.
+	static void State_3C2Thread(ScriptThread* thread, void* args)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		if (p[0x2D4 / 4] == 0)
+		{
+			hud->_86B4B0(0x50);
+			const uint32_t value = ArgWord(args);
+			p[0x180 / 4] = value;
+			if (value == 8 && (int32_t)p[900 / 4] > -1 && p[0x388 / 4] == 0)
+			{
+				hud->_86B4B0(0x50);
+				p[0x180 / 4] = 4;
+			}
+			ScriptThread::CurrentScriptNode = hud;
+			NavigateCore(thread, (int)p[0x180 / 4]);
+			if (!thread->HasCallStackRef() && p[0x1A0 / 4] != 0 && p[0x184 / 4] == 4)
+			{
+				hud->_86B4B0(0x59);
+				p[0x1A4 / 4] = 1;
+				hud->_86B4B0(0x5A);
+				p[0x1A8 / 4] = 0;
+				hud->_86B4B0(0x57);
+				p[0x19C / 4] = p[0x198 / 4];
+			}
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Purpose: states for method 0x3C3 (@6CD840 / @6CD7F0,
+	// byte-identical): journals 0xCA, stores args[1] at
+	// params+0x380, runs helper @6CC920 (stub) on args[0].
+	static void State_3C3(ScriptThread* thread, void* args)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters || !args)
+			return;
+		const uint32_t* const words = (const uint32_t*)args;
+		hud->_86B4B0(0xCA);
+		hud->m_Parameters[0x380 / 4] = words[1];
+		int word = (int)words[0];
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6CC920(thread, &word);
+		thread->DecreaseStateMessageCount();
 	}
 
 	static Scriptbaked* Create()
@@ -480,13 +3832,92 @@ public:
 		inst->AddMember(0x1039, (char*)"false", 0);
 		inst->AddMember(0x103a, (char*)"0", 0);
 		inst->SetField60(&Park);
+		// Native ctor @6D7D05..@6D7FAF registrations (ascending id;
+		// dispatch groups consecutive duplicates by thread pointer).
+		// The 0x161/0x465/0x482 pairs and the 0x3C2 Update/Navigate
+		// bridge pair keep the parallel session's thread pointers.
+		// DEVIATION: HUD self-sends (0x11F/0x29A/0x49D tails, 0x20E-0x211
+		// from Trigger_Root_Menu) dispatch by matching the thread
+		// pointer in the callstack; the live menu element is the
+		// port's &Update tick loop (native pushes @6CECE0 instead),
+		// so mirror those states on &Update as well.
+		inst->AddMethod(0x11f, &Thread_6CECE0, &State_11F);
+		inst->AddMethod(0x11f, &Update, &State_11F);
 		inst->AddMethod(0x161, &Park, &Initialize);
+		inst->AddMethod(0x20e, &Thread_6CECE0, &State_20E);
+		inst->AddMethod(0x20e, &Update, &State_20E);
+		inst->AddMethod(0x20f, &Thread_6CECE0, &State_20F);
+		inst->AddMethod(0x20f, &Update, &State_20F);
+		inst->AddMethod(0x210, &Thread_6CECE0, &State_210);
+		inst->AddMethod(0x210, &Update, &State_210);
+		inst->AddMethod(0x211, &Thread_6CECE0, &State_211);
+		inst->AddMethod(0x211, &Update, &State_211);
+		inst->AddMethod(0x29a, &Thread_6CECE0, &State_29A);
+		inst->AddMethod(0x29a, &Update, &State_29A);
+		inst->AddMethod(0x34e, &Thread_6CECE0, &State_34E);
 		inst->AddMethod(0x3c2, &Update, &Navigate);
+		inst->AddMethod(0x3c2, &Machine_6D5800, &State_3C2Machine);
+		inst->AddMethod(0x3c2, &Thread_6CECE0, &State_3C2Thread);
+		inst->AddMethod(0x3c3, &Machine_6D5800, &State_3C3);
+		inst->AddMethod(0x3c3, &Thread_6CECE0, &State_3C3);
+		inst->AddMethod(0x3d8, &Thread_6CECE0, &State_3D8);
+		inst->AddMethod(0x3d8, &Update, &State_3D8);
+		inst->AddMethod(0x3fe, &Thread_6CECE0, &State_3FE);
+		inst->AddMethod(0x403, &Thread_6CECE0, &State_403);
+		inst->AddMethod(0x403, &Update, &State_403);
+		inst->AddMethod(0x464, &Thread_6AE490, &State_464);
 		inst->AddMethod(0x465, &Park, &SetupEntries);
+		inst->AddMethod(0x466, &Thread_6CECE0, &State_466);
+		inst->AddMethod(0x467, &Thread_6CECE0, &State_467);
 		inst->AddMethod(0x482, &Park, &Open);
-		inst->AddLocal(&Park, nullptr);
-		inst->AddLocal(&Update, nullptr);
-		// Remaining non-startup handlers are still unported.
+		inst->AddMethod(0x49d, &Thread_6CECE0, &State_49D);
+		inst->AddMethod(0x49d, &Update, &State_49D);
+		inst->AddMethod(0x49e, &Thread_6CECE0, &State_49E);
+		inst->AddMethod(0x49f, &Thread_6CECE0, &State_49F);
+		inst->AddMethod(0x49f, &Update, &State_49F);
+		inst->AddMethod(0x4a0, &Thread_6CECE0, &State_4A0);
+		inst->AddMethod(0x4a1, &Thread_6CECE0, &State_4A1);
+		inst->AddMethod(0x4a5, &Thread_6AE490, &State_4A5);
+		inst->AddMethod(0x4a6, &Thread_6AE490, &State_4A6);
+		inst->AddMethod(0x4a7, &Thread_6CECE0, &State_4A7);
+		inst->AddMethod(0x4a8, &Thread_6CECE0, &State_4A8);
+		inst->AddMethod(0x4a9, &Thread_6CECE0, &State_4A9);
+		inst->AddMethod(0x4aa, &Thread_6D4270, &State_4AA);
+		inst->AddMethod(0x4ab, &Thread_6D55B0, &State_4AB);
+		// Native ctor @6D7FBD..@6D81E4 locals (31, native order;
+		// @6AEEB0 maps to the port's Park thread, @6D32E0/@6D3860/
+		// @6D3A30/@6D4270 to their stub park threads).
+		inst->AddLocal(&Thread_6AE490, nullptr);
+		inst->AddLocal(&Park, tINTEGER);
+		inst->AddLocal(&Thread_6CECE0, tTRUTH);
+		inst->AddLocal(&Thread_6CECE0, tEntity);
+		inst->AddLocal(&Thread_6CECE0, tINTEGER);
+		inst->AddLocal(&Thread_6CECE0, tEntity);
+		inst->AddLocal(&Thread_6CECE0, tNUMBER);
+		inst->AddLocal(&Thread_6CECE0, tNUMBER);
+		inst->AddLocal(&Thread_6CECE0, tVECTOR);
+		inst->AddLocal(&Thread_6CECE0, tVECTOR);
+		inst->AddLocal(&Thread_6CECE0, tNUMBER);
+		inst->AddLocal(&Thread_6CECE0, tEntity);
+		inst->AddLocal(&Thread_6CECE0, tSTRING);
+		inst->AddLocal(&Thread_6D32E0, tEntity);
+		inst->AddLocal(&Thread_6D32E0, tVECTOR);
+		inst->AddLocal(&Thread_6D32E0, tVECTOR);
+		inst->AddLocal(&Thread_6D32E0, tVECTOR);
+		inst->AddLocal(&Thread_6D3860, nullptr);
+		inst->AddLocal(&Thread_6AE540, nullptr);
+		inst->AddLocal(&Thread_6D3A30, tTRUTH);
+		inst->AddLocal(&Thread_6D3A30, tINTEGER);
+		inst->AddLocal(&Thread_6D4270, tTRUTH);
+		inst->AddLocal(&Thread_6D4270, tSTRING);
+		inst->AddLocal(&Thread_6D4270, tVECTOR);
+		inst->AddLocal(&Thread_6D4270, tVECTOR);
+		inst->AddLocal(&Thread_6D4270, tEntity);
+		inst->AddLocal(&Thread_6D4270, tEntity);
+		inst->AddLocal(&Thread_6D55B0, tTRUTH);
+		inst->AddLocal(&Thread_6D55B0, tNUMBER);
+		inst->AddLocal(&Machine_6D5800, tTRUTH);
+		inst->AddLocal(&Machine_6D5800, tNUMBER);
 		inst->CalculateSize();
 		
 		return inst;
