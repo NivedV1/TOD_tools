@@ -1615,6 +1615,12 @@ void Scene::_895F50()
 
 Folder_* Scene::GetLoadedBlockByIndex(const unsigned int index) const
 {
+    //  Port-side bounds guard: native trusts the caller's slot
+    //  index; loader states running ahead of their VM setups in
+    //  the port can pass garbage indices (observed SIGSEGV at
+    //  GetLoadedBlock from the menu-confirm loader path).
+    if (index >= 8)
+        return nullptr;
     return (Folder_*)m_LoadedBlocks[index];
 }
 
@@ -2021,7 +2027,10 @@ void Scene::ResetGame(const int* args)
 
 void Scene::GetLoadedBlock(int* args)
 {
-    *args = (int)m_LoadedBlocks[args[1]];
+    //  Script entry @89A4F0: args[1] is the block slot index.
+    //  Port-side bounds guard (see GetLoadedBlockByIndex): an
+    //  out-of-range index reads back as no block loaded.
+    *args = (args[1] >= 0 && args[1] < 8) ? (int)m_LoadedBlocks[args[1]] : 0;
 }
 
 void Scene::SetLoadedBlock(int* args)
