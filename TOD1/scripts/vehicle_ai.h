@@ -1045,7 +1045,36 @@ public:
 		popExit();
 	}
 
-	//  Purpose: vehicle thread handler @0x80C400 (thread handler for methods 0x16D/0x17E/0x17F): 11-state machine (jump table @0x80C680) with documented structural skeleton bodies (native gate chain pop(1)..pop(0xA) and no-decrement pop exit @0x80C66F).
+	//  Purpose: vehicle thread handler @0x80C400 (thread
+	//  handler for methods 0x16D/0x17E/0x17F, objdump):
+	//  11-state machine (jump table @0x80C680). State 0
+	//  runs Helper_62E1B0 on pair {node+0x40 params+0xAC
+	//  word, 4} under CommonScriptNode (documented stub
+	//  Helper_62E1B0 below), then gate pop(1)
+	//  (PopFromStackAndSetCurrent @0x48E8F0 when a saved
+	//  callstack ref exists; -1 pops with no decrement
+	//  @0x80C66F, 1 returns). Body: direct-sends
+	//  (@0x869E60) script -2 to the CacheScriptNode
+	//  params+0x290 node with buf {0}; a nonzero result
+	//  direct-sends -0x2D (null args) to the params+0x54
+	//  node. State 2 gates pop(2) into Helper_803700
+	//  (settle helper) under this node. State 3 gates
+	//  pop(3) into Helper_803570 (documented stub) under
+	//  this node. State 4 gates pop(4): a nonzero
+	//  params+0x74 word triggers global script 0x11E
+	//  (@0x86A340, null args) on it, gate pop(5) then
+	//  journals 2 and sets params+0x18 = 2. A nonzero
+	//  params+0x100 word triggers 0x151 on it, gate
+	//  pop(6), triggers 0x149 on it, gate pop(7) into
+	//  sleep state 8 (SetSleepTime(-1.0f, false)
+	//  @0x48F2E0); a zero params+0x100 word sleeps
+	//  directly. State 9 gates pop(9): journals 0x36,
+	//  params+0x10C float = 3.0f, stores method
+	//  information pairing Handler_80C400 ->
+	//  Handler_80BE30 with GlobalScriptsArray[126]
+	//  (@0xA3BA9C) via @0x48CDF0 (field_4 = -1), gate
+	//  pop(0xA) to the pop exit. State 10 enters at gate
+	//  pop(0xA).
 	static void Handler_80C400(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -1057,7 +1086,8 @@ public:
 			thread->PopFromCallstack();
 			return;
 		}
-		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+
 		auto gate = [&](int k) -> int
 		{
 			return thread->HasCallStackRef()
@@ -1066,21 +1096,28 @@ public:
 		};
 		auto popExit = [&]()
 		{
-
 			thread->PopFromCallstack();
 		};
+
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
-		case 0: goto GATE1;
-		case 1: goto GATE2;
-		case 2: goto GATE3;
-		case 3: goto GATE4;
-		case 4: goto GATE5;
-		case 5: goto GATE6;
-		case 6: goto GATE7;
-		case 7: goto GATE8;
-		case 8: goto GATE9;
-		case 9: goto GATE10;
+		case 0:
+		{
+			int pair180[2] = { (int)ParamWord(node40, 0xAC), 4 };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E1B0(thread, pair180);
+			goto GATE1;
+		}
+
+		case 1: goto GATE1;
+		case 2: goto GATE2;
+		case 3: goto GATE3;
+		case 4: goto GATE4;
+		case 5: goto GATE5;
+		case 6: goto GATE6;
+		case 7: goto GATE7;
+		case 8: goto GATE8;
+		case 9: goto GATE9;
 		case 10: goto GATE10;
 		default:
 			popExit();
@@ -1093,62 +1130,115 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			int sendBuf[1] = {0};
+			SendScript869E60(
+				(Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x290),
+				-2, sendBuf);
+			if (sendBuf[0] != 0)
+			{
+				SendScript869E60(
+					(Node*)(uintptr_t)ParamWord(node40, 0x54),
+					-0x2D, nullptr);
+			}
+		}
+
 	GATE2:
 		{
 			const int r = gate(2);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		ScriptThread::CurrentScriptNode = node;
+		Helper_803700(thread);
+
 	GATE3:
 		{
 			const int r = gate(3);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		ScriptThread::CurrentScriptNode = node;
+		Helper_803570(thread);
+
 	GATE4:
 		{
 			const int r = gate(4);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		if (ParamWord(node40, 0x74) != 0)
+		{
+			Trig86A340((Node*)(uintptr_t)ParamWord(node40, 0x74),
+			           0x11E, nullptr);
+		}
+
 	GATE5:
 		{
 			const int r = gate(5);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		node->_86B4B0(2);
+		params[0x18 / sizeof(uint32_t)] = 2;
+		if (params[0x100 / sizeof(uint32_t)] != 0)
+		{
+			Trig86A340((Node*)(uintptr_t)params[0x100 / sizeof(uint32_t)],
+			           0x151, nullptr);
+		}
+		else
+		{
+			goto SLEEP8;
+		}
+
 	GATE6:
 		{
 			const int r = gate(6);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Trig86A340((Node*)(uintptr_t)params[0x100 / sizeof(uint32_t)],
+		           0x149, nullptr);
+
 	GATE7:
 		{
 			const int r = gate(7);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+
+	SLEEP8:
+		thread->GetCurrentStackElement()->m_Current = 8;
+		thread->SetSleepTime(-1.0f, false);
+		return;
+
 	GATE8:
 		{
-			const int r = gate(8);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
+			//  state 8 entry is the sleep tail itself;
+			//  native falls through to it directly.
 		}
+		goto SLEEP8;
+
 	GATE9:
 		{
 			const int r = gate(9);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		node->_86B4B0(0x36);
+		*reinterpret_cast<float*>(&params[0x10C / sizeof(uint32_t)]) = 3.0f;
+		thread->StoreMethodInformation(&Handler_80C400, -1, &Handler_80BE30,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+
 	GATE10:
 		{
-			const int r = gate(10);
-			if (r == -1) { popExit(); return; }
+			const int r = gate(0xA);
 			if (r == 1) return;
 		}
 		popExit();
 	}
+
 
 	//  Purpose: vehicle thread handler @0x80AC80 (thread handler for method 0x17E): 26-state machine with documented structural skeleton bodies (native pop gates; pop exit Deletes slot2 list65, stack-size -6 @0x80BD09).
 	static void Handler_80AC80(ScriptThread* thread)
@@ -3517,6 +3607,20 @@ public:
 		if (!target)
 			return;
 		target->SetFlags((int)((target->m_Flags.m_Flags & 0xfff) | (uint32_t)pair[1]));
+	}
+
+	//  Purpose: documented no-op stub for the pair helper
+	//  @0x62E1B0 (cdecl (thread, pair); native body not
+	//  decoded in-session; sibling of Helper_62E180).
+	static void Helper_62E1B0(ScriptThread*, int*)
+	{
+	}
+
+	//  Purpose: documented no-op stub for the vehicle_ai
+	//  helper @0x803570 (cdecl (thread, 0); native body
+	//  not decoded in-session).
+	static void Helper_803570(ScriptThread*)
+	{
 	}
 
 	static void Helper_62E140AI(ScriptThread*, int* targetSlot)
