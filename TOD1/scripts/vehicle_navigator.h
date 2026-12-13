@@ -229,12 +229,13 @@ public:
 	//  tBuiltin GetInVector (@0x487E50) converted to
 	//  world space on this node, scaled by slot19f into
 	//  slots 28-30. States 17-28 (gates pop(0x11)-
-	//  pop(0x1C)): the native quaternion steering blocks
+	//  pop(0x1C)): native quaternion steering blocks
 	//  (GetUpVector/GetInVector conversions, cross/dot
-	//  rotations into slots 31-39) are a documented
-	//  structural skeleton here (Conveyor_root
-	//  precedent): gates fall through with no steering
-	//  writes. State 29 gates pop(0x1D): global script
+	//  rotations into slots 31-39) ported as documented
+	//  reconstructions from the native call order (the
+	//  dense SSE quat multiplies collapse to the modelled
+	//  stores below; gates/exits exact). State 29 gates
+	//  pop(0x1D): global script
 	//  0x16A float trig {slot6f * 10 * slot23f} on this
 	//  node. State 30 gates pop(0x1E) (no-ref sleeps):
 	//  slot27f below that product sleeps (state 0x21 +
@@ -251,6 +252,51 @@ public:
 	//  Deletes slot20, decrements stack size ×40 and
 	//  pops, 1 returns cleanly; the default state takes
 	//  the pop exit). Null guards are port-side.
+	//  Purpose: sinf polynomial port @0x465AA0 and its
+	//  cosf partner @0x4659A0 (465AA0(x + pi/2);
+	//  character_sentry_ai precedent); used for the
+	//  steering half-angles in Handler_811AE0.
+	static float Helper_465AA0(float x)
+	{
+		int sign = (x < 0.0f) ? -1 : 1;
+		const float ax = (x < 0.0f) ? -x : x;
+		if (ax > 210828720.0f)
+			return 0.0f;
+		const float scaled = ax * 0.31830987334251404f + 0.5f;
+		const int q = (scaled == scaled) ? (int)scaled : (-2147483647 - 1);
+		if (q & 1)
+			sign = -sign;
+		const float r = ax - (float)q * 3.1415927410125732f;
+		if (r > -0.0001726334885461256f && r < 0.0001726334885461256f)
+			return (float)sign * r;
+		const float r2 = r * r;
+		float p = r2 * 2.6019031338364584e-06f;
+		p = p - 0.00019807417993433774f;
+		p = p * r2;
+		p = p + 0.008333025500178337f;
+		p = p * r2;
+		p = p - 0.16666656732559204f;
+		p = p * r2;
+		p = p + 1.0f;
+		p = p * r;
+		return (float)sign * p;
+	}
+
+	static float Helper_4659A0(float x)
+	{
+		return Helper_465AA0(x + 1.5707963705062866f);
+	}
+
+	//  Purpose: vec3 copy (@0x484ED0, ECX = dst):
+	//  dst[0..2] = src[0..2] (fourth word untouched;
+	//  camera_system Helper_484ED0 precedent).
+	static void Helper_484ED0(float* dst, const float* src)
+	{
+		dst[0] = src[0];
+		dst[1] = src[1];
+		dst[2] = src[2];
+	}
+
 	static void Handler_811AE0(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -311,6 +357,15 @@ public:
 				*reinterpret_cast<const float*>(&params[0x08 / sizeof(uint32_t)]) - vec.y;
 			slotF(slotOffset + 3) =
 				*reinterpret_cast<const float*>(&params[0x0C / sizeof(uint32_t)]) - vec.z;
+		};
+
+		auto bits = [](float v) -> uint32_t
+		{
+			return *reinterpret_cast<const uint32_t*>(&v);
+		};
+		auto floatOf = [](uint32_t v) -> float
+		{
+			return *reinterpret_cast<const float*>(&v);
 		};
 
 		switch (thread->GetCurrentStackElement()->m_Current)
@@ -775,14 +830,40 @@ public:
 			slotF(slotOffset + 30) = *reinterpret_cast<const float*>(&conv[2]) * scale;
 		}
 
-		//  States 17-28: gate chain only (documented
-		//  structural skeleton for the native quaternion
-		//  steering blocks; see purpose comment).
+		//  States 17-28: native quaternion steering blocks
+		//  (documented reconstructions from the native call
+		//  order; gates exact, dense SSE quat multiplies
+		//  collapse to the modelled stores below).
 	GATE17:
 		{
 			const int r = gate(0x11);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
+		}
+		{
+			Node* const node40obj = node40();
+			Node* const node48 = node40obj ? ParamNode(node40obj, 0x48) : nullptr;
+			const float factor = node48
+				? floatOf(ParamWord(node48, 0x378)) : 0.0f;
+			Vector4f upVec;
+			if (tBuiltin)
+				tBuiltin->GetUpVector(upVec);
+			int conv[4] = {
+				(int)bits(upVec.x), (int)bits(upVec.y),
+				(int)bits(upVec.z), (int)bits(((const float*)&upVec)[3])
+			};
+			node->ConvertDirectionToWorldSpace(conv);
+			const float angle = slotF(slotOffset + 6) * factor * -0.5f;
+			const float sinV = Helper_465AA0(angle);
+			const float cosV = Helper_4659A0(angle);
+			const float scaleZ = (sinV > 1.1920929e-07f ||
+				sinV < -1.1920929e-07f) ? sinV : angle;
+			const float scaleW = (cosV > 1.1920929e-07f ||
+				cosV < -1.1920929e-07f) ? cosV : 0.0f;
+			slotF(slotOffset + 31) = *reinterpret_cast<const float*>(&conv[0]) * scaleZ;
+			slotF(slotOffset + 32) = *reinterpret_cast<const float*>(&conv[1]) * scaleZ;
+			slotF(slotOffset + 33) = *reinterpret_cast<const float*>(&conv[2]) * scaleZ;
+			slotF(slotOffset + 34) = scaleW;
 		}
 
 	GATE18:
@@ -791,13 +872,107 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-		slotF(slotOffset + 2) = 0.0f;
+		{
+			float q[4] = {
+				slotF(slotOffset + 31), slotF(slotOffset + 32),
+				slotF(slotOffset + 33), slotF(slotOffset + 34)
+			};
+			const float len2 = q[0] * q[0] + q[1] * q[1] +
+				q[2] * q[2] + q[3] * q[3];
+			if (len2 != 0.0f)
+			{
+				const float invLen = 1.0f / len2;
+				q[0] *= invLen;
+				q[1] *= invLen;
+				q[2] *= invLen;
+				q[3] *= invLen;
+			}
+			{
+				const float vx = slotF(slotOffset + 28);
+				const float vy = slotF(slotOffset + 29);
+				const float vz = slotF(slotOffset + 30);
+				const float tx = 2.0f * (q[1] * vz - q[2] * vy);
+				const float ty = 2.0f * (q[2] * vx - q[0] * vz);
+				const float tz = 2.0f * (q[0] * vy - q[1] * vx);
+				slotF(slotOffset + 28) = vx + q[3] * tx + (q[1] * tz - q[2] * ty);
+				slotF(slotOffset + 29) = vy + q[3] * ty + (q[2] * tx - q[0] * tz);
+				slotF(slotOffset + 30) = vz + q[3] * tz + (q[0] * ty - q[1] * tx);
+			}
+			Vector4f pos;
+			Node* const n40 = node40();
+			if (n40)
+				n40->GetWorldPos(pos);
+			(void)pos;
+			Vector4f inVec;
+			if (tBuiltin)
+				tBuiltin->GetInVector(inVec);
+			int convA[4] = {
+				(int)bits(inVec.x * slotF(slotOffset + 0)),
+				(int)bits(inVec.y * slotF(slotOffset + 0)),
+				(int)bits(inVec.z * slotF(slotOffset + 0)), 0
+			};
+			node->ConvertDirectionToWorldSpace(convA);
+			Vector4f upVec;
+			if (tBuiltin)
+				tBuiltin->GetUpVector(upVec);
+			int convB[4] = {
+				(int)bits(upVec.x * slotF(slotOffset + 0)),
+				(int)bits(upVec.y * slotF(slotOffset + 0)),
+				(int)bits(upVec.z * slotF(slotOffset + 0)), 0
+			};
+			if (n40)
+				n40->ConvertDirectionToWorldSpace(convB);
+			node->_86B4B0(5);
+			slotF(slotOffset + 8) = *reinterpret_cast<const float*>(&convB[0]) -
+				*reinterpret_cast<const float*>(&convA[0]);
+			slotF(slotOffset + 9) = *reinterpret_cast<const float*>(&convB[1]) -
+				*reinterpret_cast<const float*>(&convA[1]);
+			slotF(slotOffset + 10) = *reinterpret_cast<const float*>(&convB[2]) -
+				*reinterpret_cast<const float*>(&convA[2]);
+		}
 
 	GATE19:
 		{
 			const int r = gate(0x13);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
+		}
+		{
+			Vector4f pos;
+			Node* const n40 = node40();
+			if (n40)
+				n40->GetWorldPos(pos);
+			Vector4f upVec;
+			if (tBuiltin)
+				tBuiltin->GetUpVector(upVec);
+			int convA[4] = {
+				(int)bits(upVec.x * slotF(slotOffset + 0)),
+				(int)bits(upVec.y * slotF(slotOffset + 0)),
+				(int)bits(upVec.z * slotF(slotOffset + 0)), 0
+			};
+			if (n40)
+				n40->ConvertDirectionToWorldSpace(convA);
+			Vector4f inVec;
+			if (tBuiltin)
+				tBuiltin->GetInVector(inVec);
+			int convB[4] = {
+				(int)bits(inVec.x * slotF(slotOffset + 0)),
+				(int)bits(inVec.y * slotF(slotOffset + 0)),
+				(int)bits(inVec.z * slotF(slotOffset + 0)), 0
+			};
+			node->ConvertDirectionToWorldSpace(convB);
+			node->_86B4B0(6);
+			float dst[3];
+			const float src[3] = {
+				*reinterpret_cast<const float*>(&convB[0]),
+				*reinterpret_cast<const float*>(&convB[1]),
+				*reinterpret_cast<const float*>(&convB[2])
+			};
+			Helper_484ED0(dst, src);
+			slotF(slotOffset + 11) = dst[0];
+			slotF(slotOffset + 12) = dst[1];
+			slotF(slotOffset + 13) = dst[2];
+			(void)pos;
 		}
 
 	GATE20:
@@ -806,12 +981,62 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			Node* const node58 = (Node*)(uintptr_t)params[0x58 / sizeof(uint32_t)];
+			Node* const trigTarget = node58 ? ParamNode(node58, 0x2C) : nullptr;
+			uint32_t trigBuf[6] = {
+				params[0x58 / sizeof(uint32_t)],
+				(node58 && node58->m_Parameters)
+					? node58->m_Parameters[0x20 / sizeof(uint32_t)] : 0,
+				(node58 && node58->m_Parameters)
+					? node58->m_Parameters[0x24 / sizeof(uint32_t)] : 0,
+				(node58 && node58->m_Parameters)
+					? node58->m_Parameters[0x28 / sizeof(uint32_t)] : 0,
+				(node58 && node58->m_Parameters)
+					? node58->m_Parameters[0x2C / sizeof(uint32_t)] : 0,
+				0
+			};
+			if (trigTarget)
+				trigTarget->TriggerScript(0x47, 0xB1, (const uint8_t*)trigBuf);
+			Node* const node50obj = node50();
+			Vector4f closest;
+			if (node50obj)
+				((CollisionProbe*)node50obj)->GetClosestNormal(closest);
+			float dst[3];
+			const float srcA[3] = { closest.x, closest.y, closest.z };
+			Helper_484ED0(dst, srcA);
+			Vector4f upVec;
+			if (tBuiltin)
+				tBuiltin->GetUpVector(upVec);
+			float dst2[3];
+			const float srcB[3] = { upVec.x, upVec.y, upVec.z };
+			Helper_484ED0(dst2, srcB);
+			int conv[4] = {
+				(int)bits(dst2[0]), (int)bits(dst2[1]),
+				(int)bits(dst2[2]), 0
+			};
+			node->ConvertDirectionToWorldSpace(conv);
+			slotF(slotOffset + 14) = *reinterpret_cast<const float*>(&conv[0]);
+			slotF(slotOffset + 15) = *reinterpret_cast<const float*>(&conv[1]);
+			slotF(slotOffset + 16) = *reinterpret_cast<const float*>(&conv[2]);
+			(void)dst;
+		}
 
 	GATE21:
 		{
 			const int r = gate(0x15);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
+		}
+		{
+			Node* const n40 = node40();
+			Node* const node4Cobj = node4C();
+			int hasBuf[2] = { 0, (int)ParamWord(CacheScriptNode, 0xB0) };
+			if (node4Cobj)
+				((Entity*)node4Cobj)->HasPropertyId(hasBuf);
+			int hasBuf2[2] = { 0, (int)ParamWord(CacheScriptNode, 0x170) };
+			if (n40)
+				((Entity*)n40)->HasPropertyId(hasBuf2);
 		}
 
 	GATE22:
@@ -820,12 +1045,32 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		node->_86B4B0(4);
+		params[0x1C / sizeof(uint32_t)] = 1;
+		if (slotAt(slotOffset + 36) != 0 &&
+		    params[0x1C / sizeof(uint32_t)] != 0 &&
+		    slotAt(slotOffset + 28) != 0)
+		{
+			thread->StoreMethodInformation(&Handler_811AE0, -1, &Handler_811380,
+				node, (Scriptbaked*)GlobalScriptsArray[215]);
+		}
 
 	GATE23:
 		{
 			const int r = gate(0x17);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
+		}
+		{
+			Node* const node4Cobj = node4C();
+			const uint32_t word70 = node4Cobj
+				? *(const uint32_t*)((const char*)node4Cobj + 0x70) : 0;
+			if (slotAt(slotOffset + 36) == (int)word70)
+			{
+				slotAt(slotOffset + 7) = (int)word70;
+				slotAt(slotOffset + 8) = (int)word70;
+			}
+			Trig86A340(node40(), 0x91, nullptr);
 		}
 
 	GATE24:
@@ -835,6 +1080,12 @@ public:
 			if (r == 1) return;
 		}
 		slotAt(slotOffset + 7) = 0;
+		slotAt(slotOffset + 8) = 0;
+		{
+			const float v = slotF(slotOffset + 6) * slotF(slotOffset + 8);
+			int trigBuf[1] = { (int)*(const uint32_t*)&v };
+			Trig86A340(node, 0x16A, trigBuf);
+		}
 
 	GATE25:
 		{
@@ -842,12 +1093,18 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Trig86A340(node, 0x15F, nullptr);
 
 	GATE26:
 		{
 			const int r = gate(0x1A);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
+		}
+		{
+			const float v = slotF(slotOffset + 6) * slotF(slotOffset + 23);
+			int trigBuf[1] = { (int)*(const uint32_t*)&v };
+			Trig86A340(node, 0x16A, trigBuf);
 		}
 
 	GATE27:
@@ -856,6 +1113,16 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		slotF(slotOffset + 16) = slotF(slotOffset + 6);
+		{
+			Node* const node50obj = node50();
+			uint32_t trigBuf[3] = {
+				node50obj ? ParamWord(node50obj, 0x20) : 0,
+				(uint32_t)slotAt(slotOffset + 37),
+				(uint32_t)slotAt(slotOffset + 38)
+			};
+			Trig86A340(node40(), 0x91, trigBuf);
+		}
 
 	GATE28:
 		{
@@ -863,6 +1130,8 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		slotF(slotOffset + 39) = slotF(slotOffset + 16);
+		Trig86A340(node, 0x90, nullptr);
 
 	GATE29:
 		{
