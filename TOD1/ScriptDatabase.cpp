@@ -28,6 +28,8 @@
 #include "VectorType.h" // complete VectorType for character_sentry_ai AddLocal(tVECTOR)
 #include "QuaternionType.h" // complete QuaternionType for character_sentry_ai AddLocal(tQUATERNION)
 #include "Character.h" // complete Character for bird_root opacity timer (@4A5BA0 SetOpacity)
+#include "AnimLayer.h" // complete AnimLayer for character_root Helper_5C7E50 SetIsFrozen (@5010E0)
+#include "MotionLayer.h" // complete MotionLayer for character_root State_5C53B0 track calls (@543B40 et al.)
 
 //  NOTE: actual source path "/data_baked/tnt/production/_c++_/scriptresource.cpp".
 std::vector<GlobalProperty>  GlobalPropertiesList;
