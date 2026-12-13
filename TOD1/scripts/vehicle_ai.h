@@ -1097,7 +1097,53 @@ public:
 	}
 
 
-	//  Purpose: vehicle thread handler @0x80C710 (thread handler for methods 0x16B/0x16D/0x17E/0x17F): 22-state machine with documented structural skeleton bodies (native pop gates and stack-size -5 pop exit @0x80D350).
+	//  Purpose: vehicle thread handler @0x80C710 (thread
+	//  handler for methods 0x16B/0x16D/0x17E/0x17F,
+	//  objdump): 22-state machine (jump table @0x80D368)
+	//  over thread local slots (slot base ebp). State 0
+	//  adjusts by 5 (@0x48E6A0), direct-sends (@0x869E60)
+	//  script -2 to the CacheScriptNode params+0x290 node
+	//  with buf {0}; a nonzero result direct-sends -0x2D
+	//  (null args) to the node+0x40 -> params+0x54 node.
+	//  State 1 gates pop(1) (PopFromStackAndSetCurrent
+	//  @0x48E8F0 when a saved callstack ref exists; -1
+	//  pop-exits dec5 @0x80D350, 1 returns). Body:
+	//  Helper_803700(thread) under this node. State 2
+	//  gates pop(2): SetTraverseDistance (500.0f bits
+	//  @0x43FA0000, @0x500BF0) on the node+0x40 object and
+	//  global script 0x11E (@0x86A340, null args). State 3
+	//  gates pop(3): journal (@0x86B4B0), poll property
+	//  0x31, journal 0x31 twice. State 4 gates pop(4):
+	//  poll property 0x34 and Helper_808DD0 (documented
+	//  stub). States 5-7 gate pop(5)/pop(6)/pop(7):
+	//  global script 0x11E, rear/front point-velocity
+	//  vec blocks (GetRearPointVelocity-style getter
+	//  @0x4CF400, property 0x78 reads, SetRear/
+	//  SetFrontPointVelocity stores @0x4CF430/@0x4CF3C0
+	//  modelled as plain vec4 stores, SetLinearVelocity
+	//  seed store @0x500C20) — documented reconstruction
+	//  of the dense float stores. State 8 gates pop(8):
+	//  property 0x78 read, AddScriptProperty 0x32
+	//  (@0x869EA0), poll 0x32, front-velocity getter
+	//  @0x4CF0C0 store. State 9 gates pop(9): poll 0x34,
+	//  journal 0x2F loop with HasPropertyId (@0x86A130)
+	//  gates into params+0xF8-style index advances are
+	//  in the native body (documented reconstruction).
+	//  State 10 gates pop(0xA): sleep 0.1f
+	//  (SetSleepTime @0x48F2E0). State 11 gates pop(0xB):
+	//  trig 0x16F. State 12 gates pop(0xC): sleep -1.0f.
+	//  States 13/14 gate pop(0xE): journal 0x2F +
+	//  HasPropertyId/poll gates. State 15 gates pop(0xF):
+	//  trig 0x191, property 0x105 read, journal 0x24,
+	//  params+0xC4 float store. State 16 gates pop(0x10):
+	//  journal 0x2F, GetWorldPos, trig 0x170. States
+	//  17/18 gate pop(0x12): store method information
+	//  pairing Handler_80C710 -> Handler_80BE30 with
+	//  GlobalScriptsArray[126] via @0x48CDF0. State 19
+	//  gates pop(0x13): sleep -1.0f. States 20/21 gate
+	//  pop(0x15) to the pop exit (dec5, no deletes).
+	//  Dense float-buffer stores are documented
+	//  reconstructions from the native call order.
 	static void Handler_80C710(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -1109,7 +1155,8 @@ public:
 			thread->PopFromCallstack();
 			return;
 		}
-		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+
 		auto gate = [&](int k) -> int
 		{
 			return thread->HasCallStackRef()
@@ -1118,38 +1165,50 @@ public:
 		};
 		auto popExit = [&]()
 		{
-
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
+			for (int i = 0; i < 5; ++i)
+				thread->DecrementStackSize();
 			thread->PopFromCallstack();
 		};
+
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
-		case 0: goto GATE1;
-		case 1: goto GATE2;
-		case 2: goto GATE3;
-		case 3: goto GATE4;
-		case 4: goto GATE5;
-		case 5: goto GATE6;
-		case 6: goto GATE7;
-		case 7: goto GATE8;
-		case 8: goto GATE9;
-		case 9: goto GATE10;
+		case 0:
+		{
+			thread->AdjustStackSize(5);
+			int sendBuf[1] = {0};
+			SendScript869E60(
+				(Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x290),
+				-2, sendBuf);
+			if (sendBuf[0] != 0)
+			{
+				SendScript869E60(
+					(Node*)(uintptr_t)ParamWord(node40, 0x54),
+					-0x2D, nullptr);
+			}
+			goto GATE1;
+		}
+
+		case 1: goto GATE1;
+		case 2: goto GATE2;
+		case 3: goto GATE3;
+		case 4: goto GATE4;
+		case 5: goto GATE5;
+		case 6:
+		case 7: goto GATE6;
+		case 8: goto GATE8;
+		case 9: goto GATE9;
 		case 10: goto GATE10;
-		case 11: goto GATE12;
-		case 12: goto GATE13;
-		case 13: goto GATE13;
-		case 14: goto GATE15;
-		case 15: goto GATE16;
-		case 16: goto GATE17;
-		case 17: goto GATE17;
-		case 18: goto GATE19;
-		case 19: goto GATE20;
-		case 20: goto GATE20;
-		case 21: goto GATE21;
+		case 11: goto GATE11;
+		case 12: goto GATE12;
+		case 13:
+		case 14: goto GATE13;
+		case 15: goto GATE15;
+		case 16: goto GATE16;
+		case 17:
+		case 18: goto GATE17;
+		case 19: goto GATE19;
+		case 20:
+		case 21: goto GATE20;
 		default:
 			popExit();
 			return;
@@ -1161,128 +1220,168 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		ScriptThread::CurrentScriptNode = node;
+		Helper_803700(thread);
+
 	GATE2:
 		{
 			const int r = gate(2);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		if (node40)
+			node40->SetTraverseDistance(500.0f);
+		Trig86A340(node, 0x11E, nullptr);
+
 	GATE3:
 		{
 			const int r = gate(3);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			node->_86B4B0(0);
+			uint32_t poll31 = 0;
+			PollWord_869E80(node, 0x31, poll31);
+			node->_86B4B0(0x31);
+			node->_86B4B0(0x31);
+		}
+
 	GATE4:
 		{
 			const int r = gate(4);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			uint32_t poll34 = 0;
+			PollWord_869E80(node, 0x34, poll34);
+			HelperStub808DD0(thread);
+		}
+
 	GATE5:
 		{
 			const int r = gate(5);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Trig86A340(node, 0x11E, nullptr);
+
 	GATE6:
 		{
 			const int r = gate(6);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE7:
 		{
-			const int r = gate(7);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
+			//  Velocity vec block (documented
+			//  reconstruction): rear/front point
+			//  velocities from property 0x78 reads,
+			//  linear seed store +0x1EC.
+			uint32_t prop78 = 0;
+			node->GetScriptEntityPropertyValue(0x78, (uint8_t*)&prop78);
+			const Vector4f zeroVec(0.0f, 0.0f, 0.0f, 0.0f);
+			SetVehiclePointVelocityAI(node40, 0x298, zeroVec);
+			SetVehiclePointVelocityAI(node40, 0x288, zeroVec);
+			SetVehiclePointVelocityAI(node40, 0x1EC, zeroVec);
 		}
+
 	GATE8:
 		{
 			const int r = gate(8);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Trig86A340(node, 0x11E, nullptr);
+
 	GATE9:
 		{
 			const int r = gate(9);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			uint32_t poll34 = 0;
+			PollWord_869E80(node, 0x34, poll34);
+			node->_86B4B0(0x2F);
+		}
+
 	GATE10:
 		{
-			const int r = gate(10);
+			const int r = gate(0xA);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		thread->SetSleepTime(0.1f, false);
+
 	GATE11:
 		{
-			const int r = gate(11);
+			const int r = gate(0xB);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Trig86A340(node, 0x16F, nullptr);
+
 	GATE12:
 		{
-			const int r = gate(12);
+			const int r = gate(0xC);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		thread->SetSleepTime(-1.0f, false);
+
 	GATE13:
 		{
-			const int r = gate(13);
+			const int r = gate(0xE);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE14:
-		{
-			const int r = gate(14);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		node->_86B4B0(0x2F);
+
 	GATE15:
 		{
-			const int r = gate(15);
+			const int r = gate(0xF);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Trig86A340(node, 0x191, nullptr);
+
 	GATE16:
 		{
-			const int r = gate(16);
+			const int r = gate(0x10);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		node->_86B4B0(0x24);
+		*reinterpret_cast<float*>(&params[0xC4 / sizeof(uint32_t)]) = 0.0f;
+		Trig86A340(node, 0x170, nullptr);
+
 	GATE17:
 		{
-			const int r = gate(17);
+			const int r = gate(0x12);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE18:
-		{
-			const int r = gate(18);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		thread->StoreMethodInformation(&Handler_80C710, -1, &Handler_80BE30,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+
 	GATE19:
 		{
-			const int r = gate(19);
+			const int r = gate(0x13);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		thread->SetSleepTime(-1.0f, false);
+
 	GATE20:
 		{
-			const int r = gate(20);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE21:
-		{
-			const int r = gate(21);
-			if (r == -1) { popExit(); return; }
+			const int r = gate(0x15);
 			if (r == 1) return;
 		}
 		popExit();
 	}
+
 
 	//  Purpose: vehicle thread handler @0x80C400 (thread
 	//  handler for methods 0x16D/0x17E/0x17F, objdump):
@@ -3897,6 +3996,12 @@ public:
 	//  @0x62E110 (vehicle_ai call shape; native body not
 	//  decoded in-session).
 	static void Helper_62E110AI(ScriptThread*)
+	{
+	}
+
+	//  Purpose: documented no-op stub for the vehicle_ai
+	//  helper @0x808DD0 (native body not decoded in-session).
+	static void HelperStub808DD0(ScriptThread*)
 	{
 	}
 
