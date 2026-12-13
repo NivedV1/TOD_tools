@@ -121,6 +121,111 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
+	//  Purpose: read one parameter word by byte offset (settings-menu
+	//  scripts run on the HUD/Common nodes; mirrors the HUD_intermission
+	//  ParamWord idiom).
+	static uint32_t ParamWord(Node* node, unsigned byteOffset)
+	{
+		return (node && node->m_Parameters) ? node->m_Parameters[byteOffset / sizeof(uint32_t)] : 0;
+	}
+
+	//  Purpose: element count of a list(entity) parameter word
+	//  (Global[65] op5; native divides the list byte size at +8 by the
+	//  list type's element size at @A3B8A8+0x24).
+	static int ListCount(uint32_t listWord)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listType || !listWord)
+			return 0;
+		int count = 0;
+		int* pp[2] = { &count, (int*)&listWord };
+		listType->PerformOperation(5, pp);
+		return count;
+	}
+
+	//  Purpose: index-th element word of a list(entity) parameter
+	//  (Global[65] op10).
+	static uint32_t ListElem(uint32_t listWord, int index)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listType || !listWord)
+			return 0;
+		uint32_t out = 0;
+		int idx = index;
+		int* pp[3] = { (int*)&out, &idx, (int*)&listWord };
+		listType->PerformOperation(10, pp);
+		return out;
+	}
+
+	//  Purpose: native @62E140 disable-flag helper (mirrors
+	//  HUD_intermission's copy): unless the current node's params+0x88
+	//  is set, set the target node's Disable bit, skipping the node's
+	//  own params+0x84/0x88 self-references.
+	static void Helper_62E140(ScriptThread*, uint32_t word)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		if (word < 0x1000000 || (word & 3) != 0)
+			return;
+		Node* const target = (Node*)(uintptr_t)word;
+		if (!Node::IsLiveRegisteredNode(target))
+			return;
+		if (word == ParamWord(node, 0x84))
+			return;
+		if (ParamWord(node, 0x88) != 0)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFE) | 1));
+	}
+
+	//  Purpose: disable every node in the Common params+0xC8 list
+	//  (@6FDA20, helper for settings state 0x46C): journals 0x4E/0x2D
+	//  on Common around a params+0x14C cursor walk, running the
+	//  disable helper (@62E140) under CommonScriptNode per element.
+	//  Called when the start page tears its entries down (Options /
+	//  Credits confirm in Helper_6CA2D0 sends 0x46C first).
+	static void Helper_6FDA20(ScriptThread* thread)
+	{
+		Node* const common = CommonScriptNode;
+		if (!common || !common->m_Parameters)
+			return;
+		uint32_t* const p = common->m_Parameters;
+		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+
+		common->_86B4B0(0x4E);
+		p[0x14C / sizeof(uint32_t)] = 0;
+		common->_86B4B0(0x2D);
+
+		if ((int)p[0x14C / sizeof(uint32_t)] > ListCount(p[0xC8 / sizeof(uint32_t)]) - 1)
+			return;
+
+		for (;;)
+		{
+			common->_86B4B0(0x2D);
+			const uint32_t elem = ListElem(p[0xC8 / sizeof(uint32_t)], (int)p[0x14C / sizeof(uint32_t)]);
+			ScriptThread::CurrentScriptNode = common;
+			Helper_62E140(thread, elem);
+			ScriptThread::CurrentScriptNode = settings;
+			if (!thread || thread->HasCallStackRef())
+				return;
+
+			common->_86B4B0(0x4E);
+			p[0x14C / sizeof(uint32_t)] += 1;
+			common->_86B4B0(0x2D);
+			if ((int)p[0x14C / sizeof(uint32_t)] > ListCount(p[0xC8 / sizeof(uint32_t)]) - 1)
+				return;
+		}
+	}
+
+	//  Purpose: settings state for method 0x46C (@6FE800): runs the
+	//  Common-list disable walk (@6FDA20) and pops the state message.
+	static void State_6FE800(ScriptThread* thread, void*)
+	{
+		Helper_6FDA20(thread);
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("HUD_SettingsMenu", "Node", false, false);
@@ -206,8 +311,10 @@ public:
 		inst->AddMember(0x84d, nullptr, 0);
 		inst->SetField60(&Park);
 		inst->AddMethod(0x47f, &Park, &SetupGameStartMenu);
+		inst->AddMethod(0x46c, &Park, &State_6FE800);
 		inst->AddLocal(&Park, nullptr);
-		// Remaining non-startup handlers are still unported.
+		// Remaining non-startup handlers are still unported (0x469's
+		// @6FD660 walk additionally positions via @5422D0/@8F3AA0).
 		inst->CalculateSize();
 		
 		return inst;
