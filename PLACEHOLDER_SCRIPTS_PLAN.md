@@ -330,7 +330,25 @@ never invented) are reported back, not silently stubbed.
   Capstone/objdump disassembly (objdump linear sweep desyncs near
   `0x835610`-class regions, so starts must be instruction-aligned).
 
-- [ ] **Step 13 — Activate batch bodies** (8 files; exploit shared thread shape from step 3 census)
+- [x] **Step 13 — Activate batch bodies** (8 files; exploit shared thread shape from step 3 census)
+**Step 13 results (2026-12-14): DONE.**
+- All 8 Activate files fully ported (49 method states, 9 thread handler
+  bodies, 20 script-local helpers); zero stubs/TODOs remain (grep clean).
+  `tod_native` + `step8_tests` build clean, `step8_tests: 0 failure(s)`.
+- Thread handlers are park variants (Adjust(1) state 0, stack-size-word
+  pop paths) except `Handler_7F16B0` (6-state timer + PushToCallStack to
+  `Handler_7F1580`) — no exact-Menu park bodies in this batch.
+- Helpers ported: per-class resolve helpers (FindNode-phase →
+  VmPair/Helper_632060 shape, or pure pair-resolve), settle helpers
+  (mode trigger → 631E90 thunk → 0x5B9 poll), timer helpers (631F90
+  thunk → float timer send -6 or settle), mode dispatchers
+  (`Helper_7EF620` 10 cases, `Helper_7F0960` 18 cases incl. 0xD7
+  worldpos trig buffers with documented slot-alias reconstruction,
+  `Helper_7F3040` 9 cases incl. poll-pair/op11 loops with per-iteration
+  count reloads), `Helper_632000` (AICtrl name-match walk).
+- Executed by the coordinator via `.scratch_disasm/port_bodies.py` from
+  exact-VA disassembly, same as step 12.
+
 - [ ] **Step 14 — Condition batch bodies** (8 files; `Base_Type` first, then the typed conditions)
 - [ ] **Step 15 — Vehicle batch bodies** (7 files)
 - [ ] **Step 16 — weapon/tutorial/misc bodies** (10 files; placeholders first — likely park-only — then `weapon_shell*`)
