@@ -1,5 +1,8 @@
 #include "Scene.h"
 #include <functional>
+#ifdef PLATFORM_LINUX
+#include <SDL2/SDL.h>
+#endif
 #include "SceneSaveLoad.h"
 #include "LogDump.h"
 #include "Timer.h"
@@ -1220,6 +1223,66 @@ void Scene::Update()
             }
         }
     }
+
+#ifdef PLATFORM_LINUX
+    //  First-mission bridge stage 9 (Linux): character_root is an
+    //  unported stub (no field_60 thread handler), so the player
+    //  node never gets a script thread and cannot move through
+    //  its native control chain. Until that port lands, drive
+    //  the teleported player (Common[0x84]) and the follow
+    //  camera directly from keyboard state: WASD/arrows move
+    //  playerRoot in camera-relative ground directions, and the
+    //  game camera translates by the same delta.
+    if (m_LoadedBlocks[2] && m_GameCamera && CommonScriptNode && CommonScriptNode->m_Parameters)
+    {
+        const uint32_t playerWord = CommonScriptNode->m_Parameters[0x84 / sizeof(uint32_t)];
+        Node* const playerNode = (playerWord >= 0x1000000 && (playerWord & 3) == 0)
+            ? (Node*)(uintptr_t)playerWord : nullptr;
+        Node* const playerRoot = playerNode ? (playerNode->m_Parent ? playerNode->m_Parent : playerNode) : nullptr;
+        const Uint8* keys = SDL_GetKeyboardState(nullptr);
+        if (playerNode && playerRoot && keys)
+        {
+            const float fwdIn = (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP] ? 1.0f : 0.0f)
+                - (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN] ? 1.0f : 0.0f);
+            const float strafeIn = (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT] ? 1.0f : 0.0f)
+                - (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT] ? 1.0f : 0.0f);
+            if (fwdIn != 0.0f || strafeIn != 0.0f)
+            {
+                DirectX::XMMATRIX camMat;
+                m_GameCamera->GetMatrix(camMat);
+                const float fwdLen = std::sqrt(DirectX::XMVectorGetX(camMat.r[2]) * DirectX::XMVectorGetX(camMat.r[2]) + DirectX::XMVectorGetZ(camMat.r[2]) * DirectX::XMVectorGetZ(camMat.r[2]));
+                const float rightLen = std::sqrt(DirectX::XMVectorGetX(camMat.r[0]) * DirectX::XMVectorGetX(camMat.r[0]) + DirectX::XMVectorGetZ(camMat.r[0]) * DirectX::XMVectorGetZ(camMat.r[0]));
+                if (fwdLen > 0.001f && rightLen > 0.001f)
+                {
+                    const float speed = 12.0f * RealTimePassed;
+                    const float dx = (DirectX::XMVectorGetX(camMat.r[0]) / rightLen * strafeIn + DirectX::XMVectorGetX(camMat.r[2]) / fwdLen * fwdIn) * speed;
+                    const float dz = (DirectX::XMVectorGetZ(camMat.r[0]) / rightLen * strafeIn + DirectX::XMVectorGetZ(camMat.r[2]) / fwdLen * fwdIn) * speed;
+                    //  Move whichever node owns its position (the
+                    //  Player folder root usually has none; the
+                    //  character node owns its matrix -- same
+                    //  ownership split as the stage-7 teleport).
+                    const bool charOwned = playerNode->m_Position && playerNode->m_Position->m_Owner == playerNode;
+                    const bool rootOwned = playerRoot->m_Position && playerRoot->m_Position->m_Owner == playerRoot;
+                    if (charOwned)
+                    {
+                        Vector4f charPos;
+                        playerNode->GetWorldPos(charPos);
+                        playerNode->SetPos(Vector4f(charPos.x + dx, charPos.y, charPos.z + dz, 0.f));
+                    }
+                    else if (rootOwned)
+                    {
+                        Vector4f rootPos;
+                        playerRoot->GetWorldPos(rootPos);
+                        playerRoot->SetPos(Vector4f(rootPos.x + dx, rootPos.y, rootPos.z + dz, 0.f));
+                    }
+                    Vector4f camPosNow;
+                    m_GameCamera->GetWorldPos(camPosNow);
+                    m_GameCamera->SetPos(Vector4f(camPosNow.x + dx, camPosNow.y, camPosNow.z + dz, 0.f));
+                }
+            }
+        }
+    }
+#endif
 
     //  Script-thread pump (native @893BED/@8961D0 drivers): run every
     //  registered node's thread; RunActiveThreadFunction's own
