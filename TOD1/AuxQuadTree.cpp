@@ -604,6 +604,27 @@ void AuxQuadTree::_8A3320()
         child->_8A3320();
 }
 
+//  Purpose: read one material-table dword for this collision surface
+//  (@8AFBF0): untag the holder at +0x38; with a live holder table and
+//  nonzero count word, *out = table[index], else the default surface
+//  prop fields. Index resolution (@8B11E0) is the caller's job.
+void CollisionVolumeInfo::GetMaterialPropField(const int index, int* out) const
+{
+    const uint32_t holder = m_MaterialHolder & ~3u;
+    if (holder)
+    {
+        const uint32_t* const holderWords = (const uint32_t*)(uintptr_t)holder;
+        if (holderWords[1] != 0)
+        {
+            const int* const table = (const int*)(uintptr_t)holderWords[0];
+            *out = table[index];
+            return;
+        }
+    }
+
+    *out = ModelAsset::DefaultSurfacePropFields;
+}
+
 const int AuxQuadTree::GetContactMaterialID(const int a1) const
 {
     //  @8A2BE0.  Native resolves the indexed contact record, picks the surface and

@@ -15,9 +15,18 @@ struct CollisionVolumeInfo
 {
     uint8_t             _pad00[0x24];
     uint32_t            m_TypeMask;         //  0x24
-    uint8_t             _pad28[0x14];
+    uint8_t             _pad28[0x10];
+    uint32_t            m_MaterialHolder;   //  0x38 (tagged; see @8AFBF0)
     const char*         m_MaterialTable;     //  0x3c
     const void*         m_Materials;         //  0x40
+
+    //  Purpose: fetch one dword from this surface's material table
+    //  into *out (@8AFBF0). The holder word at +0x38 is a tagged
+    //  pointer (low 2 bits stripped) to {table, count}: when both
+    //  are present, *out = table[index]; otherwise *out is the
+    //  default surface prop fields (@A11090). Called by the contact
+    //  accessors (@8A2AF0) after @8B11E0 resolves the table index.
+    void                GetMaterialPropField(const int index, int* out) const; //  @8AFBF0
 };
 
 //  A single probe-contact record (0x4C bytes), linked from ProbeContactNode::_f10.
@@ -50,6 +59,7 @@ static_assert(offsetof(ProbeContactRecord, m_NodeA) == 0x44, "contact record lay
 static_assert(offsetof(ProbeContactRecord, m_NodeB) == 0x48, "contact record layout");
 static_assert(sizeof(ProbeContactRecord) == 0x4c, "contact record size");
 static_assert(offsetof(CollisionVolumeInfo, m_TypeMask) == 0x24, "contact surface layout");
+static_assert(offsetof(CollisionVolumeInfo, m_MaterialHolder) == 0x38, "contact surface layout");
 static_assert(offsetof(CollisionVolumeInfo, m_MaterialTable) == 0x3c, "contact surface layout");
 static_assert(offsetof(CollisionVolumeInfo, m_Materials) == 0x40, "contact surface layout");
 

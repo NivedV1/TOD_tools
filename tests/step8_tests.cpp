@@ -1294,6 +1294,35 @@ int main()
               "AuxQuadTree::_8A6000 null-qdtree bounds/flags writes (@8A6000 capture)");
     }
 
+    //  CollisionVolumeInfo::GetMaterialPropField (@8AFBF0, plaintext in
+    //  TOD-GOG.exe): tagged holder {table,count} at +0x38; live table
+    //  reads table[index], missing holder/count falls back to the
+    //  default surface prop fields (@A11090 = 0x2007C00).
+    {
+        alignas(CollisionVolumeInfo) unsigned char storage[sizeof(CollisionVolumeInfo)] = {};
+        CollisionVolumeInfo* surface = reinterpret_cast<CollisionVolumeInfo*>(storage);
+        int out = 0;
+
+        surface->m_MaterialHolder = 0;
+        surface->GetMaterialPropField(2, &out);
+        const bool noHolder = out == ModelAsset::DefaultSurfacePropFields;
+
+        static int table[4] = { 11, 22, 33, 44 };
+        static uint32_t holderWords[2];
+        holderWords[0] = (uint32_t)(uintptr_t)table;
+        holderWords[1] = 4;
+        surface->m_MaterialHolder = (uint32_t)(uintptr_t)holderWords | 3u; // tagged
+        surface->GetMaterialPropField(2, &out);
+        const bool liveTable = out == 33;
+
+        holderWords[1] = 0;
+        surface->GetMaterialPropField(2, &out);
+        const bool zeroCount = out == ModelAsset::DefaultSurfacePropFields;
+
+        check(noHolder && liveTable && zeroCount,
+              "CollisionVolumeInfo::GetMaterialPropField tagged holder/default (@8AFBF0)");
+    }
+
     std::printf("step8_tests: %d failure(s)\n", failures);
     return failures ? 1 : 0;
 }
