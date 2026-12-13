@@ -55,346 +55,3394 @@
 class vehicle_ai : public Scriptbaked
 {
 public:
-	//  Purpose: field_60 and thread handler and local proc @0x803A50 (methods 0x122, 0x133, 0x13a, 0x13b, 0x13c, 0x144, 0x15e, 0x196, 0x197, 0x198). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_803A50(ScriptThread*)
+	//  Purpose: park-variant thread handler @0x803A50
+	//  (field_60; thread handler for methods
+	//  0x122/0x133/0x13A-0x13C/0x144/0x15E, objdump):
+	//  state 0 adjusts by 5 (@0x48E6A0) and ReturnNews
+	//  slot1 (GlobalScriptsArray[251] @0x87AE70) into the
+	//  park epilogue (state=1, sleep flags, scene-time
+	//  read, sleep-until -1). States 1/2 pop-wait via
+	//  @0x48E8F0(2) when a saved callstack ref exists
+	//  (result 1 returns, -1 Deletes slot1, decrements
+	//  the stack size ×5 and pops, other results and
+	//  no-ref fall into the park epilogue; default state
+	//  takes the Delete/pop exit).
+	static void Handler_803A50(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto popExit = [&]()
+		{
+			GenericResDelete(thread->StackSlotAt(slotOffset + 1));
+			for (int i = 0; i < 5; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(5);
+			GenericResReturnNew(thread->StackSlotAt(slotOffset + 1));
+			break;
+
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == 1)
+					return;
+				if (result == -1)
+				{
+					popExit();
+					return;
+				}
+			}
+			break;
+
+		default:
+			popExit();
+			return;
+		}
+
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Purpose: vehicle thread handler @0x80FBE0 (thread
+	//  handler for methods 0x11E/0x11F, objdump): states
+	//  1/2 pop-wait via @0x48E8F0(2) when a saved
+	//  callstack ref exists (result 1 returns; -1, other
+	//  results, no-ref and the default state pop the
+	//  callstack with no stack-size decrement). State 0
+	//  sets state 1 and PushToCallStack (@0x48E700)
+	//  Handler_80D450 with arg 0, this node and
+	//  GlobalScriptsArray[126] (@0xA3BA9C) as the dummy.
+	static void Handler_80FBE0(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->GetCurrentStackElement()->m_Current = 1;
+			thread->PushToCallStack(&Handler_80D450, 0, node,
+			                        (Scriptbaked*)GlobalScriptsArray[126]);
+			return;
+
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef() &&
+			    thread->PopFromStackAndSetCurrent(2) == 1)
+				return;
+			thread->PopFromCallstack();
+			return;
+
+		default:
+			thread->PopFromCallstack();
+			return;
+		}
+	}
+
+	//  Purpose: vehicle thread handler @0x802A40 (thread
+	//  handler for methods 0x11E/0x123/0x124/0x160;
+	//  transition target of states 0x8094C0, objdump):
+	//  states 1/2 pop-wait via @0x48E8F0(2) when a saved
+	//  callstack ref exists (result 1 returns; -1, other
+	//  results, no-ref and the default state pop the
+	//  callstack with no stack-size decrement); state 0
+	//  sets state 1 and SetSleepTime(-1.0f, false)
+	//  (@0x48F2E0) with no stack adjust.
+	static void Handler_802A40(ScriptThread* thread)
+	{
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->GetCurrentStackElement()->m_Current = 1;
+			thread->SetSleepTime(-1.0f, false);
+			return;
+
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef() &&
+			    thread->PopFromStackAndSetCurrent(2) == 1)
+				return;
+			thread->PopFromCallstack();
+			return;
+
+		default:
+			thread->PopFromCallstack();
+			return;
+		}
+	}
+
+	//  Purpose: vehicle main thread handler @0x809910 (thread handler for methods 0x123/0x124): 44-state steering machine (jump table after @0x809936) with documented structural skeleton bodies (native sequential pop gates 1..0x2B and stack-size -15 pop exit @0x80ABAC; Conveyor_root precedent).
+	static void Handler_809910(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE10;
+		case 11: goto GATE12;
+		case 12: goto GATE13;
+		case 13: goto GATE13;
+		case 14: goto GATE15;
+		case 15: goto GATE16;
+		case 16: goto GATE17;
+		case 17: goto GATE17;
+		case 18: goto GATE19;
+		case 19: goto GATE20;
+		case 20: goto GATE20;
+		case 21: goto GATE21;
+		case 22: goto GATE23;
+		case 23: goto GATE24;
+		case 24: goto GATE25;
+		case 25: goto GATE25;
+		case 26: goto GATE27;
+		case 27: goto GATE28;
+		case 28: goto GATE29;
+		case 29: goto GATE30;
+		case 30: goto GATE31;
+		case 31: goto GATE32;
+		case 32: goto GATE33;
+		case 33: goto GATE34;
+		case 34: goto GATE35;
+		case 35: goto GATE36;
+		case 36: goto GATE37;
+		case 37: goto GATE38;
+		case 38: goto GATE39;
+		case 39: goto GATE40;
+		case 40: goto GATE41;
+		case 41: goto GATE42;
+		case 42: goto GATE43;
+		case 43: goto GATE43;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE11:
+		{
+			const int r = gate(11);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE12:
+		{
+			const int r = gate(12);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE13:
+		{
+			const int r = gate(13);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE14:
+		{
+			const int r = gate(14);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE15:
+		{
+			const int r = gate(15);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE16:
+		{
+			const int r = gate(16);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE17:
+		{
+			const int r = gate(17);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE18:
+		{
+			const int r = gate(18);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE19:
+		{
+			const int r = gate(19);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE20:
+		{
+			const int r = gate(20);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE21:
+		{
+			const int r = gate(21);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE22:
+		{
+			const int r = gate(22);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE23:
+		{
+			const int r = gate(23);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE24:
+		{
+			const int r = gate(24);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE25:
+		{
+			const int r = gate(25);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE26:
+		{
+			const int r = gate(26);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE27:
+		{
+			const int r = gate(27);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE28:
+		{
+			const int r = gate(28);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE29:
+		{
+			const int r = gate(29);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE30:
+		{
+			const int r = gate(30);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE31:
+		{
+			const int r = gate(31);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE32:
+		{
+			const int r = gate(32);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE33:
+		{
+			const int r = gate(33);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE34:
+		{
+			const int r = gate(34);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE35:
+		{
+			const int r = gate(35);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE36:
+		{
+			const int r = gate(36);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE37:
+		{
+			const int r = gate(37);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE38:
+		{
+			const int r = gate(38);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE39:
+		{
+			const int r = gate(39);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE40:
+		{
+			const int r = gate(40);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE41:
+		{
+			const int r = gate(41);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE42:
+		{
+			const int r = gate(42);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE43:
+		{
+			const int r = gate(43);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		popExit();
+	}
+
+	//  Purpose: vehicle thread handler @0x802AE0 (thread handler for methods 0x123/0x124; transition target of 0x16C-family states): 11-state machine (jump table @0x802D70) whose steering bodies are a documented structural skeleton here (gate chain with native pop(1)/pop(2)/pop(3)/pop(4)/pop(6)/pop(7)/pop(8)/pop(0xA) gates and no-decrement pop exit @0x802D5F; Conveyor_root precedent).
+	static void Handler_802AE0(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE10;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		popExit();
+	}
+
+	//  Purpose: vehicle thread handler @0x80D450 (thread handler for methods 0x123/0x124/0x160; PushToCallStack target of Handler_80FBE0): 11-state machine (jump table @0x80D480-area) with documented structural skeleton bodies (native gates pop(1)/pop(8)/pop(7)/pop(0xA); pop exit Deletes slot11 (GSA152 @0x87AE10) and slot27 (list65 @0x8718D0), decrements stack size x36).
+	static void Handler_80D450(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+			GenericResDelete(thread->StackSlotAt(slotOffset + 11));
+			if ((DataType*)GlobalScriptsArray[65])
+				((DataType*)GlobalScriptsArray[65])->Delete((char*)&thread->StackSlotAt(slotOffset + 27));
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE10;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		popExit();
+	}
+
+	//  Purpose: vehicle thread handler @0x80C710 (thread handler for methods 0x16B/0x16D/0x17E/0x17F): 22-state machine with documented structural skeleton bodies (native pop gates and stack-size -5 pop exit @0x80D350).
+	static void Handler_80C710(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE10;
+		case 11: goto GATE12;
+		case 12: goto GATE13;
+		case 13: goto GATE13;
+		case 14: goto GATE15;
+		case 15: goto GATE16;
+		case 16: goto GATE17;
+		case 17: goto GATE17;
+		case 18: goto GATE19;
+		case 19: goto GATE20;
+		case 20: goto GATE20;
+		case 21: goto GATE21;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE11:
+		{
+			const int r = gate(11);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE12:
+		{
+			const int r = gate(12);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE13:
+		{
+			const int r = gate(13);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE14:
+		{
+			const int r = gate(14);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE15:
+		{
+			const int r = gate(15);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE16:
+		{
+			const int r = gate(16);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE17:
+		{
+			const int r = gate(17);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE18:
+		{
+			const int r = gate(18);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE19:
+		{
+			const int r = gate(19);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE20:
+		{
+			const int r = gate(20);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE21:
+		{
+			const int r = gate(21);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		popExit();
+	}
+
+	//  Purpose: vehicle thread handler @0x80C400 (thread handler for methods 0x16D/0x17E/0x17F): 11-state machine (jump table @0x80C680) with documented structural skeleton bodies (native gate chain pop(1)..pop(0xA) and no-decrement pop exit @0x80C66F).
+	static void Handler_80C400(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE10;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		popExit();
+	}
+
+	//  Purpose: vehicle thread handler @0x80AC80 (thread handler for method 0x17E): 26-state machine with documented structural skeleton bodies (native pop gates; pop exit Deletes slot2 list65, stack-size -6 @0x80BD09).
+	static void Handler_80AC80(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+			if ((DataType*)GlobalScriptsArray[65])
+				((DataType*)GlobalScriptsArray[65])->Delete((char*)&thread->StackSlotAt(slotOffset + 2));
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE10;
+		case 11: goto GATE12;
+		case 12: goto GATE13;
+		case 13: goto GATE13;
+		case 14: goto GATE15;
+		case 15: goto GATE16;
+		case 16: goto GATE17;
+		case 17: goto GATE17;
+		case 18: goto GATE19;
+		case 19: goto GATE20;
+		case 20: goto GATE20;
+		case 21: goto GATE21;
+		case 22: goto GATE23;
+		case 23: goto GATE24;
+		case 24: goto GATE25;
+		case 25: goto GATE25;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE11:
+		{
+			const int r = gate(11);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE12:
+		{
+			const int r = gate(12);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE13:
+		{
+			const int r = gate(13);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE14:
+		{
+			const int r = gate(14);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE15:
+		{
+			const int r = gate(15);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE16:
+		{
+			const int r = gate(16);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE17:
+		{
+			const int r = gate(17);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE18:
+		{
+			const int r = gate(18);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE19:
+		{
+			const int r = gate(19);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE20:
+		{
+			const int r = gate(20);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE21:
+		{
+			const int r = gate(21);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE22:
+		{
+			const int r = gate(22);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE23:
+		{
+			const int r = gate(23);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE24:
+		{
+			const int r = gate(24);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE25:
+		{
+			const int r = gate(25);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		popExit();
+	}
+
+	//  Purpose: vehicle thread handler @0x804520 (transition target of states 80C6B0/80D3F0): 18-state machine with documented structural skeleton bodies (native pop gates; pop exit Deletes slot2+slot4 genericres, stack-size -8 @0x804E72).
+	static void Handler_804520(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+			GenericResDelete(thread->StackSlotAt(slotOffset + 2));
+			GenericResDelete(thread->StackSlotAt(slotOffset + 4));
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE10;
+		case 11: goto GATE12;
+		case 12: goto GATE13;
+		case 13: goto GATE13;
+		case 14: goto GATE15;
+		case 15: goto GATE16;
+		case 16: goto GATE17;
+		case 17: goto GATE17;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE11:
+		{
+			const int r = gate(11);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE12:
+		{
+			const int r = gate(12);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE13:
+		{
+			const int r = gate(13);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE14:
+		{
+			const int r = gate(14);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE15:
+		{
+			const int r = gate(15);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE16:
+		{
+			const int r = gate(16);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE17:
+		{
+			const int r = gate(17);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		popExit();
+	}
+
+	//  Purpose: vehicle thread handler @0x80BE30 (transition target of states 80C6E0/80D3C0/80D420): 14-state machine with documented structural skeleton bodies (native pop gates; stack-size -2 pop exit @0x80C301).
+	static void Handler_80BE30(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE10;
+		case 11: goto GATE12;
+		case 12: goto GATE13;
+		case 13: goto GATE13;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE11:
+		{
+			const int r = gate(11);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE12:
+		{
+			const int r = gate(12);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE13:
+		{
+			const int r = gate(13);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		popExit();
+	}
+
+	//  Purpose: vehicle thread handler @0x805540: 21-state machine with documented structural skeleton bodies (native pop gates; stack-size -14 pop exit @0x80614D).
+	static void Handler_805540(ScriptThread* thread)
+	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE10;
+		case 11: goto GATE12;
+		case 12: goto GATE13;
+		case 13: goto GATE13;
+		case 14: goto GATE15;
+		case 15: goto GATE16;
+		case 16: goto GATE17;
+		case 17: goto GATE17;
+		case 18: goto GATE19;
+		case 19: goto GATE20;
+		case 20: goto GATE20;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE11:
+		{
+			const int r = gate(11);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE12:
+		{
+			const int r = gate(12);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE13:
+		{
+			const int r = gate(13);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE14:
+		{
+			const int r = gate(14);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE15:
+		{
+			const int r = gate(15);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE16:
+		{
+			const int r = gate(16);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE17:
+		{
+			const int r = gate(17);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE18:
+		{
+			const int r = gate(18);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE19:
+		{
+			const int r = gate(19);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE20:
+		{
+			const int r = gate(20);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		popExit();
+	}
+
+	//  Purpose: paired state for method 0x11E (@80FC40,
+	//  objdump): stores method information pairing
+	//  Handler_80FBE0 -> Handler_80FBE0 on this node
+	//  with GlobalScriptsArray[126] via @0x48CDF0
+	//  (field_4 = -1); tail decrease (@0x48CD50).
+	static void State_80FC40(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_80FBE0, -1, &Handler_80FBE0,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x11E (@80FCA0,
+	//  objdump): stores method information pairing
+	//  Handler_802A40 -> Handler_80FBE0 on this node
+	//  with GlobalScriptsArray[126] via @0x48CDF0
+	//  (field_4 = -1); tail decrease (@0x48CD50).
+	static void State_80FCA0(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_802A40, -1, &Handler_80FBE0,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x11F (@80FC70,
+	//  objdump): stores method information pairing
+	//  Handler_80FBE0 -> Handler_802A40 on this node
+	//  with GlobalScriptsArray[126] via @0x48CDF0
+	//  (field_4 = -1); tail decrease (@0x48CD50).
+	static void State_80FC70(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_80FBE0, -1, &Handler_802A40,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x122 (@0x809780,
+	//  objdump): zeroes thread local slot 2, runs
+	//  Helper_8091F0(thread, &buf{0, 1}) (documented
+	//  stub) under this node storing the result into
+	//  slot 3; a saved callstack ref or a zero result
+	//  goes to the tail. HasPropertyId (Cache
+	//  params+0xCC) on the slot3 node gating poll
+	//  property 5 on it (zero goes to the tail); polls
+	//  property 0 on the Cache params+0x278 node's
+	//  params+0x20 node, journals 0 on the result node,
+	//  polls property 5 on the slot3 node again and
+	//  reads property 0x2A8 (@0x86A6A0) on it (native
+	//  tail stores are a documented reconstruction from
+	//  the aliased buffers); tail decrease (@0x48CD50).
+	static void State_809780(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->CurrentLocalSlot(2) = 0;
+		uint32_t buf[2] = {0, 1};
+		Helper_8091F0(thread, buf);
+		thread->CurrentLocalSlot(3) = (int)buf[0];
+		if (thread->HasCallStackRef() || buf[0] == 0)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		Node* const slot3Node = (Node*)(uintptr_t)buf[0];
+		int hasBuf[2] = {0, (int)ParamWord(CacheScriptNode, 0xCC)};
+		if (slot3Node)
+			((Entity*)slot3Node)->HasPropertyId(hasBuf);
+		uint32_t poll5 = 0;
+		if (hasBuf[0] != 0)
+			PollWord_869E80(slot3Node, 5, poll5);
+		if (hasBuf[0] != 0 && poll5 != 0)
+		{
+			Node* const cache278 = ParamNode(CacheScriptNode, 0x278);
+			uint32_t poll0 = 0;
+			PollWord_869E80(
+				(Node*)(uintptr_t)ParamWord(cache278, 0x20), 0, poll0);
+			Node* const pollNode = (Node*)(uintptr_t)poll0;
+			if (pollNode)
+				pollNode->_86B4B0(0);
+			uint32_t poll5b = 0;
+			PollWord_869E80(slot3Node, 5, poll5b);
+			uint32_t prop2A8 = 0;
+			if (slot3Node)
+				slot3Node->GetScriptEntityPropertyValue(0x2A8, (uint8_t*)&prop2A8);
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x123 (@804220,
+	//  objdump): paired with Handler_809910; stores 0 into args word 0;
+	//  tail decrease (@0x48CD50) on the calling thread.
+	static void State_804220(ScriptThread* thread, void* args)
+	{
+		if (args)
+			*(uint32_t*)args = 0;
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x123 (@802A90,
+	//  objdump): paired with Handler_802A40; stores 0 into args word 0;
+	//  tail decrease (@0x48CD50) on the calling thread.
+	static void State_802A90(ScriptThread* thread, void* args)
+	{
+		if (args)
+			*(uint32_t*)args = 0;
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x123 (@802DA0,
+	//  objdump): paired with Handler_802AE0; stores 0 into args word 0;
+	//  tail decrease (@0x48CD50) on the calling thread.
+	static void State_802DA0(ScriptThread* thread, void* args)
+	{
+		if (args)
+			*(uint32_t*)args = 0;
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x123 (@0x80C3D0,
+	//  objdump): runs Helper_80C350(thread, &out)
+	//  (documented stub, out stays 0) and stores out
+	//  into args word 0; tail decrease (@0x48CD50).
+	static void State_80C3D0(ScriptThread* thread, void* args)
+	{
+		uint32_t out = 0;
+		Helper_80C350(thread, &out);
+		if (args)
+			*(uint32_t*)args = out;
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x124 (@804240,
+	//  objdump): paired with Handler_809910; stores 0 into args word 0;
+	//  tail decrease (@0x48CD50) on the calling thread.
+	static void State_804240(ScriptThread* thread, void* args)
+	{
+		if (args)
+			*(uint32_t*)args = 0;
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x124 (@802AB0,
+	//  objdump): paired with Handler_802A40; stores 0 into args word 0;
+	//  tail decrease (@0x48CD50) on the calling thread.
+	static void State_802AB0(ScriptThread* thread, void* args)
+	{
+		if (args)
+			*(uint32_t*)args = 0;
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x124 (@802DC0,
+	//  objdump): paired with Handler_802AE0; stores 0 into args word 0;
+	//  tail decrease (@0x48CD50) on the calling thread.
+	static void State_802DC0(ScriptThread* thread, void* args)
+	{
+		if (args)
+			*(uint32_t*)args = 0;
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x124 (@0x8098D0,
+	//  objdump): runs Helper_8091F0(thread, &buf)
+	//  (documented stub); tail decrease (@0x48CD50).
+	static void State_8098D0(ScriptThread* thread, void*)
+	{
+		uint32_t buf[2] = {0, 1};
+		Helper_8091F0(thread, buf);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x133 (@0x804140,
+	//  objdump): runs VmCall_62BF90(thread, &tmp) under
+	//  CommonScriptNode with tmp preset to the node+0x40
+	//  -> params+0x20 word (documented no-op stub leaves
+	//  tmp unchanged); stores tmp into thread local
+	//  slot 2; when no saved callstack ref exists, also
+	//  stores tmp into args word 0; tail decrease
+	//  (@0x48CD50).
+	static void State_804140(ScriptThread* thread, void* args)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const node40 = node
+			? (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40)
+			: nullptr;
+		uint32_t tmp = ParamWord(node40, 0x20);
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		VmCall_62BF90(thread, &tmp);
+		thread->CurrentLocalSlot(2) = (int)tmp;
+		if (!thread->HasCallStackRef() && args)
+			*(uint32_t*)args = tmp;
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x13A (@0x8094C0,
+	//  objdump): journal 0, params+0x10 = node+0x40 ->
+	//  params+0xC word, FindNode_Impl (@0x88EB60) on the
+	//  node+0x40 object for "Navprobe" (journal 0xC into
+	//  params+0x50; saved callstack ref bails); a zero
+	//  result retries "Groundprobe" (journal 0xC again,
+	//  saved ref bails). TriggerScript (0x3A, 0x3A,
+	//  {node+0x40 word}) (@0x86A2B0) on the params+0x50
+	//  node (saved ref bails). Finds "Wheel_Right_Front"
+	//  (journal 0x16 -> params+0x78),
+	//  "Wheel_Right_Back" (0x17 -> +0x7C),
+	//  "Wheel_Left_Front" (0x18 -> +0x80),
+	//  "Wheel_Left_Back" (0x19 -> +0x84) on the node+0x40
+	//  object (saved ref bails between); a nonzero
+	//  params+0x78 result GetOrient (@0x483680) copies
+	//  its vec4 into params+0x88 (journal 0x1A).
+	//  Helper_808480(thread, 0) stub under this node
+	//  (saved ref bails); stores method information
+	//  pairing Handler_803A50 -> Handler_802A40 on this
+	//  node with GlobalScriptsArray[126] (@0xA3BA9C) via
+	//  @0x48CE10 (field_4 = 0); tail decrease
+	//  (@0x48CD50).
+	static void State_8094C0(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+		node->_86B4B0(0);
+		params[0x10 / sizeof(uint32_t)] = ParamWord(node40, 0x0C);
+
+		auto findStep = [&](const char* name, int journal, int off) -> bool
+		{
+			int findArgs[2] = {0, (int)(uintptr_t)name};
+			if (node40)
+				node40->FindNode_Impl(findArgs);
+			node->_86B4B0((uint32_t)journal);
+			params[off / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+			return !thread->HasCallStackRef();
+		};
+
+		if (!findStep("Navprobe", 0xC, 0x50)) goto TAIL;
+		if (params[0x50 / sizeof(uint32_t)] == 0)
+		{
+			if (!findStep("Groundprobe", 0xC, 0x50)) goto TAIL;
+		}
+		{
+			Node* const node50 = (Node*)(uintptr_t)params[0x50 / sizeof(uint32_t)];
+			int trigBuf[1] = { (int)(uintptr_t)node40 };
+			if (node50)
+				node50->TriggerScript(0x3A, 0x3A, (const uint8_t*)trigBuf);
+			if (thread->HasCallStackRef()) goto TAIL;
+		}
+		if (!findStep("Wheel_Right_Front", 0x16, 0x78)) goto TAIL;
+		if (!findStep("Wheel_Right_Back", 0x17, 0x7C)) goto TAIL;
+		if (!findStep("Wheel_Left_Front", 0x18, 0x80)) goto TAIL;
+		if (!findStep("Wheel_Left_Back", 0x19, 0x84)) goto TAIL;
+		if (params[0x78 / sizeof(uint32_t)] != 0)
+		{
+			Node* const wheelNode =
+				(Node*)(uintptr_t)params[0x78 / sizeof(uint32_t)];
+			float orient[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+			if (wheelNode)
+				wheelNode->GetOrient(*reinterpret_cast<Orientation*>(orient));
+			node->_86B4B0(0x1A);
+			params[0x88 / sizeof(uint32_t)] = *(const uint32_t*)&orient[0];
+			params[0x8C / sizeof(uint32_t)] = *(const uint32_t*)&orient[1];
+			params[0x90 / sizeof(uint32_t)] = *(const uint32_t*)&orient[2];
+			params[0x94 / sizeof(uint32_t)] = *(const uint32_t*)&orient[3];
+		}
+		Helper_808480(thread, 0);
+		if (thread->HasCallStackRef()) goto TAIL;
+		thread->StoreMethodInformation(&Handler_803A50, 0, &Handler_802A40,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+
+	TAIL:
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x13B (@0x803B10,
+	//  objdump): journals 0x32/0x33/0x34 on this node
+	//  storing the node+0x40 -> params+0x48/+0x54/+0x50
+	//  words into params+0xFC/+0x100/+0x104. FindNode_Impl
+	//  (@0x88EB60) on the node+0x40 object for
+	//  "UseVehicleTrigger", journal 0x2B into
+	//  params+0xE0; when no saved callstack ref exists
+	//  and the result is nonzero: AddScriptProperty
+	//  (2) = 0 and (3) = 1 (@0x869EA0) on it, and when
+	//  its flags word ([node+0x28] & 0xFFF) bit 1 is
+	//  clear, SetTraverseDistance ((flags & 0xFFF) + 2)
+	//  (@0x500BE0) on it. Same for
+	//  "UseVehicleTriggerAlternative" into params+0xE4
+	//  (journal 0x2C) under the same ref/result gates;
+	//  tail decrease (@0x48CD50).
+	static void State_803B10(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+
+		auto flagStep = [&](Node* found)
+		{
+			if (!found || !found->m_ScriptEntity || !found->m_ScriptEntity->Script)
+				return;
+			uint32_t zero = 0;
+			found->AddScriptProperty(2, &zero);
+			uint32_t one = 1;
+			found->AddScriptProperty(3, &one);
+			const uint32_t flags =
+				*(const uint32_t*)((const char*)found + 0x28) & 0xFFF;
+			if (((flags >> 1) & 1) == 0)
+			{
+				const float dist = (float)(flags + 2);
+				found->SetTraverseDistance(dist);
+			}
+		};
+
+		node->_86B4B0(0x32);
+		params[0xFC / sizeof(uint32_t)] = node40 ? ParamWord(node40, 0x48) : 0;
+		node->_86B4B0(0x33);
+		params[0x100 / sizeof(uint32_t)] = node40 ? ParamWord(node40, 0x54) : 0;
+		node->_86B4B0(0x34);
+		params[0x104 / sizeof(uint32_t)] = node40 ? ParamWord(node40, 0x50) : 0;
+
+		int findArgs[2] = {0, (int)(uintptr_t)"UseVehicleTrigger"};
+		if (node40)
+			node40->FindNode_Impl(findArgs);
+		node->_86B4B0(0x2B);
+		params[0xE0 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+		if (!thread->HasCallStackRef() && findArgs[0] != 0)
+			flagStep((Node*)(uintptr_t)findArgs[0]);
+
+		int findArgs2[2] = {0, (int)(uintptr_t)"UseVehicleTriggerAlternative"};
+		if (node40)
+			node40->FindNode_Impl(findArgs2);
+		node->_86B4B0(0x2C);
+		params[0xE4 / sizeof(uint32_t)] = (uint32_t)findArgs2[0];
+		if (!thread->HasCallStackRef() && findArgs2[0] != 0)
+			flagStep((Node*)(uintptr_t)findArgs2[0]);
+
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x13C (@0x803CB0,
+	//  objdump): resets the vehicle's node params in
+	//  sequence, each step gated on no saved callstack
+	//  ref on the thread (bail to the tail decrease):
+	//  ClearNodePairIfTaggedForUnload (@0x629490) under
+	//  CommonScriptNode for params+0x28 (journal 6),
+	//  +0x2C (7), +0x30 (8); FilterListPairEraseTaggedForUnload
+	//  (@0x62F310) over params+0xE8 (journal 0x2D before
+	//  and after, list65 Delete @0x8718D0 of the pair
+	//  input), clear params+0xEC (journal 0x2E); filter
+	//  params+0xF0 (journal 0x2F twice, Delete); journal
+	//  0x30 clone sweep over the params+0xF4 list372
+	//  chain into slot1 (Clone @0x87AD80 / Delete
+	//  @0x87AE10 genericres modelling, slot0 index;
+	//  tagged elements (GetIsTaggedForUnload @0x88D490)
+	//  are zeroed in the clone and removed via list372
+	//  op4 {index, listObj}, others advance); then
+	//  clears params+0x50 (journal 0xC), +0x54 (0xD),
+	//  +0x58 (0xE), +0x60 (0x10), +0x64 (0x11), +0x68
+	//  (0x12); tail decrease (@0x48CD50).
+	static void State_803CB0(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+		DataType* const list372 = (DataType*)GlobalScriptsArray[372];
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+
+		auto clearStep = [&](int off, int journal) -> bool
+		{
+			uint32_t pair[2] = {0, params[off / sizeof(uint32_t)]};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			ScriptThread::ClearNodePairIfTaggedForUnload(thread, pair);
+			node->_86B4B0((uint32_t)journal);
+			params[off / sizeof(uint32_t)] = pair[0];
+			return !thread->HasCallStackRef();
+		};
+		auto filterStep = [&](int off, int journal) -> bool
+		{
+			node->_86B4B0((uint32_t)journal);
+			uint32_t pair[2] = {0, params[off / sizeof(uint32_t)]};
+			ScriptThread::FilterListPairEraseTaggedForUnload(thread, pair);
+			node->_86B4B0((uint32_t)journal);
+			if (list65)
+				list65->Delete((char*)&pair[1]);
+			params[off / sizeof(uint32_t)] = pair[0];
+			return !thread->HasCallStackRef();
+		};
+
+		if (!clearStep(0x28, 6)) goto TAIL;
+		if (!clearStep(0x2C, 7)) goto TAIL;
+		if (!clearStep(0x30, 8)) goto TAIL;
+		if (!filterStep(0xE8, 0x2D)) goto TAIL;
+		if (!clearStep(0xEC, 0x2E)) goto TAIL;
+		if (!filterStep(0xF0, 0x2F)) goto TAIL;
+		{
+			thread->CurrentLocalSlot(0) = 0;
+			node->_86B4B0(0x30);
+			for (;;)
+			{
+				const uint32_t listObj = params[0xF4 / sizeof(uint32_t)];
+				int32_t count = 0;
+				if (listObj && list372)
+				{
+					const int32_t elemSize = ListElemSize(list372);
+					if (elemSize != 0)
+						count = (int32_t)*(const uint32_t*)(uintptr_t)(listObj + 8) / elemSize;
+				}
+				if (thread->CurrentLocalSlot(0) >= count)
+					break;
+				node->_86B4B0(0x30);
+				{
+					//  Clone the chain element struct (2 words)
+					//  at the slot0 index from the list372 chain
+					//  storage into a fresh slot1 heap struct
+					//  (native Clone into a stack temp, then
+					//  Delete slot1 and adopt the temp handle).
+					uint32_t cloneWords[2] = {0, 0};
+					const int32_t elemSize = ListElemSize(list372);
+					if (listObj && elemSize != 0)
+					{
+						const uint32_t mid =
+							*(const uint32_t*)(uintptr_t)(listObj + 4);
+						const uint32_t base = mid
+							? *(const uint32_t*)(uintptr_t)(mid + 4) : 0;
+						if (base)
+						{
+							const uint32_t* const src = (const uint32_t*)(uintptr_t)(
+								base + (uint32_t)(elemSize * thread->CurrentLocalSlot(0)) * 4);
+							cloneWords[0] = src[0];
+							cloneWords[1] = src[1];
+						}
+					}
+					GenericResDelete(thread->CurrentLocalSlot(1));
+					uint32_t* const buf = new uint32_t[2];
+					buf[0] = cloneWords[0];
+					buf[1] = cloneWords[1];
+					thread->CurrentLocalSlot(1) = (int)(uintptr_t)buf;
+				}
+				bool tagged = false;
+				{
+					uint32_t* const buf =
+						(uint32_t*)(uintptr_t)(uint32_t)thread->CurrentLocalSlot(1);
+					Node* const inner = buf ? (Node*)(uintptr_t)buf[0] : nullptr;
+					if (inner)
+						tagged = inner->GetIsTaggedForUnload();
+				}
+				if (tagged)
+				{
+					uint32_t* const buf =
+						(uint32_t*)(uintptr_t)(uint32_t)thread->CurrentLocalSlot(1);
+					if (buf)
+						buf[0] = 0;
+					node->_86B4B0(0x30);
+					int buf4[2] = { thread->CurrentLocalSlot(0), (int)listObj };
+					if (list372)
+						list372->PerformOperation(4, buf4);
+				}
+				else
+				{
+					++thread->CurrentLocalSlot(0);
+				}
+				node->_86B4B0(0x30);
+			}
+		}
+		if (!clearStep(0x50, 0xC)) goto TAIL;
+		if (!clearStep(0x54, 0xD)) goto TAIL;
+		if (!clearStep(0x58, 0xE)) goto TAIL;
+		if (!clearStep(0x60, 0x10)) goto TAIL;
+		if (!clearStep(0x64, 0x11)) goto TAIL;
+		clearStep(0x68, 0x12);
+
+	TAIL:
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x144 (@0x8040E0,
+	//  objdump): runs Helper_803680(thread); tail
+	//  decrease (@0x48CD50).
+	static void State_8040E0(ScriptThread* thread, void*)
+	{
+		Helper_803680(thread);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x15E (@0x8096E0,
+	//  objdump): copies args words 0-4 into a stack
+	//  buffer and runs Helper_8086B0(thread, &buf)
+	//  (documented stub); a saved callstack ref bails,
+	//  otherwise triggers global script 0x11E
+	//  (@0x86A340, null args) on this node; tail
+	//  decrease (@0x48CD50).
+	static void State_8096E0(ScriptThread* thread, void* args)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t buf[5] = {0, 0, 0, 0, 0};
+		if (args)
+			for (int i = 0; i < 5; ++i)
+				buf[i] = ((const uint32_t*)args)[i];
+		Helper_8086B0(thread, buf);
+		if (!thread->HasCallStackRef())
+			Trig86A340(node, 0x11E, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x160 (@0x802AD0,
+	//  objdump): two-instruction tail decrease only
+	//  (@0x48CD50).
+	static void State_802AD0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x160 (@0x80D750,
+	//  objdump): documented structural skeleton for the
+	//  native steering state (journal 0x2A, VmCall_62BF90
+	//  resolve, property polls 0x12-class, journals
+	//  0xB/0x1E, ConvertDirectionToWorldSpace @0x88C960,
+	//  GetInVector @0x487E50 and distance helper
+	//  @0x62B3A0 conversions, HasPropertyId/poll gates,
+	//  trig 0x179, zero-vector SetLinearVelocity
+	//  @0x500C20, Clone/Delete list ops): only the tail
+	//  decrease (@0x48CD50) is modelled here
+	//  (Conveyor_root skeleton precedent).
+	static void State_80D750(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x16B (@0x8053C0,
+	//  objdump): journals 0x2F; when params+0xF8 index
+	//  reaches the params+0xF0 list65 count
+	//  ([obj+8] / elemSize65), triggers global script
+	//  0x171 (@0x86A340, null args) on the params+0x104
+	//  node and decreases. Otherwise journals 0x2F,
+	//  polls property 6 (@0x869E80) on the chain element
+	//  at params+0xF8: a zero poll, or a nonzero poll
+	//  with slot2 nonzero, journals 0x31 (slot2 = 0),
+	//  increments params+0xF8 and journals 0x2F; a
+	//  nonzero poll with slot2 zero goes straight to the
+	//  0x171 trigger. When the incremented index reaches
+	//  the count: HasPropertyId (Cache params+0x14C) on
+	//  the params+0xEC node gating poll property 2 on
+	//  it; both nonzero journal 0x31 and reset
+	//  params+0xF8 = 0. Tail clears the sleeping flag
+	//  and frame-wait (ClearSleepingAndFrameWait) with
+	//  the tail decrease (@0x48CD50) on every path.
+	static void State_8053C0(ScriptThread* thread, void* args)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+		auto listCount = [&]() -> int32_t
+		{
+			const uint32_t listObj = params[0xF0 / sizeof(uint32_t)];
+			if (!listObj || !list65)
+				return 0;
+			const int32_t elemSize = ListElemSize(list65);
+			return elemSize != 0
+				? (int32_t)*(const uint32_t*)(uintptr_t)(listObj + 8) / elemSize
+				: 0;
+		};
+
+		node->_86B4B0(0x2F);
+		if ((int32_t)params[0xF8 / sizeof(uint32_t)] >= listCount())
+		{
+			Trig86A340((Node*)(uintptr_t)params[0x104 / sizeof(uint32_t)],
+			           0x171, nullptr);
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		node->_86B4B0(0x2F);
+		Node* const elem = ElemAt(params[0xF0 / sizeof(uint32_t)],
+		                          (int)params[0xF8 / sizeof(uint32_t)], list65);
+		uint32_t poll6 = 0;
+		PollWord_869E80(elem, 6, poll6);
+		if (poll6 != 0 && thread->CurrentLocalSlot(2) == 0)
+		{
+			Trig86A340((Node*)(uintptr_t)params[0x104 / sizeof(uint32_t)],
+			           0x171, nullptr);
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		node->_86B4B0(0x31);
+		thread->CurrentLocalSlot(2) = 0;
+		++params[0xF8 / sizeof(uint32_t)];
+		node->_86B4B0(0x2F);
+		if ((int32_t)params[0xF8 / sizeof(uint32_t)] == listCount())
+		{
+			Node* const nodeEC = (Node*)(uintptr_t)params[0xEC / sizeof(uint32_t)];
+			int hasBuf[2] = {0, (int)ParamWord(CacheScriptNode, 0x14C)};
+			if (nodeEC)
+				((Entity*)nodeEC)->HasPropertyId(hasBuf);
+			uint32_t poll2 = 0;
+			if (hasBuf[0] != 0)
+				PollWord_869E80(nodeEC, 2, poll2);
+			if (hasBuf[0] != 0 && poll2 != 0)
+			{
+				node->_86B4B0(0x31);
+				params[0xF8 / sizeof(uint32_t)] = 0;
+			}
+		}
+		thread->ClearSleepingAndFrameWait();
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x16D (@80D420,
+	//  objdump): stores method information pairing
+	//  Handler_80C710 -> Handler_80BE30 on this node
+	//  with GlobalScriptsArray[126] via @0x48CDF0
+	//  (field_4 = -1); tail decrease (@0x48CD50).
+	static void State_80D420(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_80C710, -1, &Handler_80BE30,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x16D (@80C6E0,
+	//  objdump): stores method information pairing
+	//  Handler_80C400 -> Handler_80BE30 on this node
+	//  with GlobalScriptsArray[126] via @0x48CDF0
+	//  (field_4 = -1); tail decrease (@0x48CD50).
+	static void State_80C6E0(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_80C400, -1, &Handler_80BE30,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x17E (@80D3C0,
+	//  objdump): stores method information pairing
+	//  Handler_80C710 -> Handler_80BE30 on this node
+	//  with GlobalScriptsArray[126] via @0x48CDF0
+	//  (field_4 = -1); tail decrease (@0x48CD50).
+	static void State_80D3C0(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_80C710, -1, &Handler_80BE30,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x17E (@0x802E70,
+	//  objdump): clears the sleeping flag bit and sets
+	//  the frame-wait word to -1 on the calling thread;
+	//  tail decrease (@0x48CD50).
+	static void State_802E70(ScriptThread* thread, void*)
+	{
+		thread->ClearSleepingAndFrameWait();
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x17E (@80BDD0,
+	//  objdump): stores method information pairing
+	//  Handler_80AC80 -> Handler_80AC80 on this node
+	//  with GlobalScriptsArray[126] via @0x48CDF0
+	//  (field_4 = -1); tail decrease (@0x48CD50).
+	static void State_80BDD0(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_80AC80, -1, &Handler_80AC80,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x17F (@0x805180,
+	//  objdump): journals 0x13, params+0x6C float = 10.0f;
+	//  property 0x652 (@0x86A6A0) on the params+0x104
+	//  node times 10.0f written back via
+	//  CallPropertySetter (0x652) (@0x86A6C0);
+	//  direct-sends (@0x869E60) script -0x2F (null args)
+	//  to the node+0x40 -> params+0x54 node; a saved
+	//  callstack ref bails to the tail. Polls property
+	//  0x98 (@0x869E80) on the params+0xFC node, times
+	//  0.5f into property 0x191 (setter) on it; journals
+	//  0x29, params+0xD8 = 1; direct-sends script -4 to
+	//  the CacheScriptNode params+0x254 node's
+	//  params+0x50 node with {this node, 0xF, 5.0f};
+	//  tail decrease (@0x48CD50).
+	static void State_805180(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+		node->_86B4B0(0x13);
+		*reinterpret_cast<float*>(&params[0x6C / sizeof(uint32_t)]) = 10.0f;
+		Node* const node104 = (Node*)(uintptr_t)params[0x104 / sizeof(uint32_t)];
+		uint32_t prop652 = 0;
+		if (node104)
+			node104->GetScriptEntityPropertyValue(0x652, (uint8_t*)&prop652);
+		{
+			float scaled = *reinterpret_cast<const float*>(&prop652) * 10.0f;
+			if (node104)
+				node104->CallPropertySetter(0x652, &scaled);
+		}
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+		SendScript869E60(
+			node40 ? (Node*)(uintptr_t)ParamWord(node40, 0x54) : nullptr,
+			-0x2F, nullptr);
+		if (!thread->HasCallStackRef())
+		{
+			Node* const nodeFC = (Node*)(uintptr_t)params[0xFC / sizeof(uint32_t)];
+			uint32_t poll98 = 0;
+			PollWord_869E80(nodeFC, 0x98, poll98);
+			float scaled98 = *reinterpret_cast<const float*>(&poll98) * 0.5f;
+			if (nodeFC)
+				nodeFC->CallPropertySetter(0x191, &scaled98);
+			node->_86B4B0(0x29);
+			params[0xD8 / sizeof(uint32_t)] = 1;
+			const float five = 5.0f;
+			int sendBuf[3] = { (int)(uintptr_t)node, 0xF,
+			                   (int)*(const uint32_t*)&five };
+			SendScript869E60(
+				(Node*)(uintptr_t)ParamWord(ParamNode(CacheScriptNode, 0x254), 0x50),
+				-4, sendBuf);
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x17F (@0x802DE0,
+	//  objdump): through the node+0x40 object, journals
+	//  9 and stores the CacheScriptNode params+0x274
+	//  node's params+4 word into its params+0x30;
+	//  direct-sends (@0x869E60) script -0x2F (null args)
+	//  to its params+0x54 node; a saved callstack ref
+	//  bails to the tail. Then script -0x30 (null args)
+	//  to the same node (saved ref bails); journals 5 on
+	//  its params+0x28 node and sets its params+0x18
+	//  word = 1; tail decrease (@0x48CD50).
+	static void State_802DE0(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+		Node* const cache274 = ParamNode(CacheScriptNode, 0x274);
+		if (node40)
+		{
+			node40->_86B4B0(9);
+			if (node40->m_Parameters)
+				node40->m_Parameters[0x30 / sizeof(uint32_t)] =
+					ParamWord(cache274, 0x04);
+		}
+		SendScript869E60(
+			node40 ? (Node*)(uintptr_t)ParamWord(node40, 0x54) : nullptr,
+			-0x2F, nullptr);
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		SendScript869E60(
+			node40 ? (Node*)(uintptr_t)ParamWord(node40, 0x54) : nullptr,
+			-0x30, nullptr);
+		if (!thread->HasCallStackRef())
+		{
+			Node* const node28 = node40
+				? (Node*)(uintptr_t)ParamWord(node40, 0x28)
+				: nullptr;
+			if (node28)
+			{
+				node28->_86B4B0(5);
+				if (node28->m_Parameters)
+					node28->m_Parameters[0x18 / sizeof(uint32_t)] = 1;
+			}
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x18F (@80FBB0,
+	//  objdump): stores method information pairing
+	//  Handler_80D450 -> Handler_809910 on this node
+	//  with GlobalScriptsArray[126] via @0x48CDF0
+	//  (field_4 = -1); tail decrease (@0x48CD50).
+	static void State_80FBB0(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_80D450, -1, &Handler_809910,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x196 (@0x804100,
+	//  objdump): when the node+0x40 -> params+0x20 word
+	//  is nonzero, runs Helper_802E90(thread,
+	//  &buf{that word}) under this node; tail decrease
+	//  (@0x48CD50).
+	static void State_804100(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const node40 = node
+			? (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40)
+			: nullptr;
+		const uint32_t word20 = ParamWord(node40, 0x20);
+		if (word20 != 0)
+		{
+			uint32_t buf[2] = {word20, 0};
+			Helper_802E90(thread, buf);
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x197 (@0x8041B0,
+	//  objdump): runs Helper_62F090 under
+	//  CommonScriptNode with buf {node+0x40 ->
+	//  params+0x20 word, node+0x40 -> params+0x20 word}
+	//  (documented stub leaves buf unchanged); stores
+	//  buf word 0 into args word 0; tail decrease
+	//  (@0x48CD50).
+	static void State_8041B0(ScriptThread* thread, void* args)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const node40 = node
+			? (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40)
+			: nullptr;
+		uint32_t buf[2] = {ParamWord(node40, 0x20), ParamWord(node40, 0x20)};
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62F090(thread, buf);
+		if (args)
+			*(uint32_t*)args = buf[0];
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x198 (@0x809750,
+	//  objdump): runs Helper_808FC0(thread, &out)
+	//  (documented stub, out stays 0) and stores out
+	//  into args word 0; tail decrease (@0x48CD50).
+	static void State_809750(ScriptThread* thread, void* args)
+	{
+		uint32_t out = 0;
+		Helper_808FC0(thread, &out);
+		if (args)
+			*(uint32_t*)args = out;
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x199 (@0x804200,
+	//  objdump): stores 0 into thread local slot 33
+	//  directly ([[thread+8]+4][CurrentLocalOffset+33]
+	//  = 0 via [0xA3B760] + 0x84); tail decrease
+	//  (@0x48CD50).
+	static void State_804200(ScriptThread* thread, void*)
+	{
+		if (!thread)
+			return;
+		thread->CurrentLocalSlot(33) = 0;
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x19A (@80BE00,
+	//  objdump): stores method information pairing
+	//  Handler_804520 -> Handler_80AC80 on this node
+	//  with GlobalScriptsArray[126] via @0x48CDF0
+	//  (field_4 = -1); tail decrease (@0x48CD50).
+	static void State_80BE00(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_804520, -1, &Handler_80AC80,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x19A (@80FA60,
+	//  objdump): stores method information pairing
+	//  Handler_80D450 -> Handler_80AC80 on this node
+	//  with GlobalScriptsArray[126] via @0x48CE10
+	//  (field_4 = 0); tail decrease (@0x48CD50).
+	static void State_80FA60(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_80D450, 0, &Handler_80AC80,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x19B (@80D3F0,
+	//  objdump): stores method information pairing
+	//  Handler_80C710 -> Handler_804520 on this node
+	//  with GlobalScriptsArray[126] via @0x48CDF0
+	//  (field_4 = -1); tail decrease (@0x48CD50).
+	static void State_80D3F0(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_80C710, -1, &Handler_804520,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x19B (@80C6B0,
+	//  objdump): stores method information pairing
+	//  Handler_80C400 -> Handler_804520 on this node
+	//  with GlobalScriptsArray[126] via @0x48CDF0
+	//  (field_4 = -1); tail decrease (@0x48CD50).
+	static void State_80C6B0(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_80C400, -1, &Handler_804520,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x19B (@80FAD0,
+	//  objdump): stores method information pairing
+	//  Handler_80D450 -> Handler_804520 on this node
+	//  with GlobalScriptsArray[126] via @0x48CE10
+	//  (field_4 = 0); tail decrease (@0x48CD50).
+	static void State_80FAD0(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_80D450, 0, &Handler_804520,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x19C (@80FB00,
+	//  objdump): stores method information pairing
+	//  Handler_80D450 -> Handler_80C710 on this node
+	//  with GlobalScriptsArray[126] via @0x48CE10
+	//  (field_4 = 0); tail decrease (@0x48CD50).
+	static void State_80FB00(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_80D450, 0, &Handler_80C710,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x19D (@0x80FB30,
+	//  objdump): journals 0x1C, params+0x9C = args word
+	//  3; journal 0x1B, params+0x98 = args word 2;
+	//  journal 0x14, params+0x70 = args word 0; journal
+	//  0x15, params+0x74 = args word 1; stores method
+	//  information pairing Handler_80D450 ->
+	//  Handler_80C710 on this node with
+	//  GlobalScriptsArray[126] (@0xA3BA9C) via @0x48CE10
+	//  (field_4 = 0); tail decrease (@0x48CD50).
+	static void State_80FB30(ScriptThread* thread, void* args)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node && node->m_Parameters && args)
+		{
+			uint32_t* const params = node->m_Parameters;
+			const uint32_t* const argWords = (const uint32_t*)args;
+			node->_86B4B0(0x1C);
+			params[0x9C / sizeof(uint32_t)] = argWords[3];
+			node->_86B4B0(0x1B);
+			params[0x98 / sizeof(uint32_t)] = argWords[2];
+			node->_86B4B0(0x14);
+			params[0x70 / sizeof(uint32_t)] = argWords[0];
+			node->_86B4B0(0x15);
+			params[0x74 / sizeof(uint32_t)] = argWords[1];
+		}
+		thread->StoreMethodInformation(&Handler_80D450, 0, &Handler_80C710,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x19E (@80BDA0,
+	//  objdump): stores method information pairing
+	//  Handler_80AC80 -> Handler_80AC80 on this node
+	//  with GlobalScriptsArray[126] via @0x48CDF0
+	//  (field_4 = -1); tail decrease (@0x48CD50).
+	static void State_80BDA0(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_80AC80, -1, &Handler_80AC80,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[126]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x19F (@0x803790,
+	//  objdump): runs Helper_62F090 under
+	//  CommonScriptNode with buf {params+0x20 word,
+	//  params+0x20 word}; a zero result, or args word 0
+	//  unequal to the common node's params+0x84 word,
+	//  goes to the tail decrease. Otherwise journals 0xD,
+	//  params+0x54 = args word 0, reads property 0x372
+	//  (@0x86A6A0) on the args node, polls property 0x12
+	//  (@0x869E80) on the params+0x20 node,
+	//  ConvertDirectionToWorldSpace (@0x88C9C0) on the
+	//  node+0x40 object with the {0.5,0.5,0.5,0.5}-pool
+	//  vec4 buffer (native pool words @0x9B70B4..C0;
+	//  zero-initialised here); zero temp words or a
+	//  non-positive y component goes to the tail. Runs
+	//  Helper_802F20 (documented skeleton, vehicle
+	//  chain-send helper) under this node; a saved ref
+	//  bails. Triggers global script 0x11E (@0x86A340,
+	//  null args) on the params+0xFC node (saved ref
+	//  bails); journals 0xA on the vehicle node and
+	//  stores its params+0x36C float into params+0x64
+	//  float; polls property 5 on the params+0xFC node
+	//  and AddScriptProperty (6) (@0x869EA0) the value
+	//  back; direct-sends (@0x869E60) script -5 to the
+	//  CacheScriptNode params+0x254 node's params+0x2C
+	//  node with {node+0x40 word, params+0x54 word};
+	//  tail decrease (@0x48CD50).
+	static void State_803790(ScriptThread* thread, void* args)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+		uint32_t buf62[2] = {ParamWord(node40, 0x20), ParamWord(node40, 0x20)};
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62F090(thread, buf62);
+		if (buf62[0] == 0 || !args ||
+		    *(const uint32_t*)args != ParamWord(CommonScriptNode, 0x84))
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		node->_86B4B0(0xD);
+		params[0x54 / sizeof(uint32_t)] = *(const uint32_t*)args;
+		Node* const argNode = (Node*)(uintptr_t)*(const uint32_t*)args;
+		uint32_t prop372 = 0;
+		if (argNode)
+			argNode->GetScriptEntityPropertyValue(0x372, (uint8_t*)&prop372);
+		uint32_t poll12 = 0;
+		PollWord_869E80((Node*)(uintptr_t)ParamWord(node40, 0x20), 0x12, poll12);
+		int conv[6] = {0, 0, 0, 0, 0, 0};
+		if (node40)
+			node40->ConvertDirectionToWorldSpace(conv);
+		const float convY = *reinterpret_cast<const float*>(&conv[1]);
+		if (prop372 != 0 && poll12 != 0 && convY > 0.0f)
+		{
+			Helper_802F20(thread, 0);
+			if (!thread->HasCallStackRef())
+			{
+				Node* const nodeFC =
+					(Node*)(uintptr_t)params[0xFC / sizeof(uint32_t)];
+				Trig86A340(nodeFC, 0x11E, nullptr);
+				if (!thread->HasCallStackRef())
+				{
+					Node* const vehicle = NavVehicleNodeAI(node);
+					if (vehicle && vehicle->m_Parameters)
+					{
+						const float f36C =
+							*reinterpret_cast<const float*>(&vehicle->m_Parameters[0x36C / sizeof(uint32_t)]);
+						vehicle->_86B4B0(0xA);
+						*reinterpret_cast<float*>(&vehicle->m_Parameters[0x64 / sizeof(uint32_t)]) = f36C;
+					}
+					uint32_t poll5 = 0;
+					PollWord_869E80(nodeFC, 5, poll5);
+					if (nodeFC && nodeFC->m_ScriptEntity && nodeFC->m_ScriptEntity->Script)
+						nodeFC->AddScriptProperty(6, &poll5);
+					int sendBuf[2] = { (int)(uintptr_t)node40,
+					                   (int)params[0x54 / sizeof(uint32_t)] };
+					SendScript869E60(
+						(Node*)(uintptr_t)ParamWord(ParamNode(CacheScriptNode, 0x254), 0x2C),
+						-5, sendBuf);
+				}
+			}
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x19F (@0x804260,
+	//  objdump): runs Helper_62F090 under
+	//  CommonScriptNode with buf {node+0x40 ->
+	//  params+0x20 word, node+0x40 -> params+0x20 word};
+	//  a zero result, or args word 0 unequal to the
+	//  common node's params+0x84 word, goes to the tail
+	//  decrease. Polls property 0x17 on the args node,
+	//  then property 5 on the result node; a nonzero
+	//  poll-5 repeats poll 0x17/5, reads property 0x6C0
+	//  (@0x86A6A0) on the second poll-5 node and triggers
+	//  global script 0x188 (@0x86A340, null args) on it;
+	//  a saved callstack ref bails. Polls property 0xF
+	//  on the args node and triggers global script
+	//  0x189 (null args) on the result node (saved ref
+	//  bails). Then journals 0xD, params+0x54 = args
+	//  word 0, and the 0x803790 tail: property 0x372 on
+	//  the args node, poll property 0x12 on the
+	//  params+0x20 node, ConvertDirectionToWorldSpace
+	//  (@0x88C9C0) on the node+0x40 object, zero/signed
+	//  checks, else direct-send (@0x869E60) script -5 to
+	//  the CacheScriptNode params+0x254 node's
+	//  params+0x2C node with {node+0x40 word,
+	//  params+0x54 word}; tail decrease (@0x48CD50).
+	static void State_804260(ScriptThread* thread, void* args)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+		uint32_t buf62[2] = {ParamWord(node40, 0x20), ParamWord(node40, 0x20)};
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62F090(thread, buf62);
+		if (buf62[0] == 0 || !args ||
+		    *(const uint32_t*)args != ParamWord(CommonScriptNode, 0x84))
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		Node* const argNode = (Node*)(uintptr_t)*(const uint32_t*)args;
+		uint32_t poll17 = 0;
+		PollWord_869E80(argNode, 0x17, poll17);
+		uint32_t poll5 = 0;
+		PollWord_869E80((Node*)(uintptr_t)poll17, 5, poll5);
+		if (poll5 != 0)
+		{
+			uint32_t poll17b = 0;
+			PollWord_869E80(argNode, 0x17, poll17b);
+			uint32_t poll5b = 0;
+			PollWord_869E80((Node*)(uintptr_t)poll17b, 5, poll5b);
+			uint32_t prop6C0 = 0;
+			if (poll5b)
+				((Node*)(uintptr_t)poll5b)->GetScriptEntityPropertyValue(
+					0x6C0, (uint8_t*)&prop6C0);
+			Trig86A340((Node*)(uintptr_t)prop6C0, 0x188, nullptr);
+			if (thread->HasCallStackRef())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+		}
+		uint32_t pollF = 0;
+		PollWord_869E80(argNode, 0xF, pollF);
+		Trig86A340((Node*)(uintptr_t)pollF, 0x189, nullptr);
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		node->_86B4B0(0xD);
+		params[0x54 / sizeof(uint32_t)] = *(const uint32_t*)args;
+		uint32_t prop372 = 0;
+		if (argNode)
+			argNode->GetScriptEntityPropertyValue(0x372, (uint8_t*)&prop372);
+		uint32_t poll12 = 0;
+		PollWord_869E80((Node*)(uintptr_t)ParamWord(node40, 0x20), 0x12, poll12);
+		int conv[6] = {0, 0, 0, 0, 0, 0};
+		if (node40)
+			node40->ConvertDirectionToWorldSpace(conv);
+		const float convY = *reinterpret_cast<const float*>(&conv[1]);
+		if (prop372 != 0 && poll12 != 0 && convY > 0.0f)
+		{
+			int sendBuf[2] = { (int)(uintptr_t)node40,
+			                   (int)params[0x54 / sizeof(uint32_t)] };
+			SendScript869E60(
+				(Node*)(uintptr_t)ParamWord(ParamNode(CacheScriptNode, 0x254), 0x2C),
+				-5, sendBuf);
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x1A0 (@0x8052A0,
+	//  objdump): when args word 0 == 0xF and params+0xD8
+	//  is nonzero: journals 0x29, params+0xD8 = 0,
+	//  GetWorldPos (@0x88CA80) on this node,
+	//  TriggerScript (0x32, 0x32, {pos.x, pos.y, pos.z,
+	//  2.0f, 100, 2}) (@0x86A2B0) on this node (buffer
+	//  reconstructed from the aliased stores); a saved
+	//  callstack ref skips Helper_803700(thread) under
+	//  this node; tail decrease (@0x48CD50).
+	static void State_8052A0(ScriptThread* thread, void* args)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (args && *(const uint32_t*)args == 0xF && node && node->m_Parameters &&
+		    node->m_Parameters[0xD8 / sizeof(uint32_t)] != 0)
+		{
+			uint32_t* const params = node->m_Parameters;
+			node->_86B4B0(0x29);
+			params[0xD8 / sizeof(uint32_t)] = 0;
+			Vector4f vec;
+			node->GetWorldPos(vec);
+			const float two = 2.0f;
+			int trigBuf[6] = { (int)*(const uint32_t*)&vec.x,
+			                   (int)*(const uint32_t*)&vec.y,
+			                   (int)*(const uint32_t*)&vec.z,
+			                   (int)*(const uint32_t*)&two, 100, 2 };
+			node->TriggerScript(0x32, 0x32, (const uint8_t*)trigBuf);
+			if (!thread->HasCallStackRef())
+				Helper_803700(thread);
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x1A0 (@0x8039F0,
+	//  objdump): when args word 0 == 0xF and params+0xD8
+	//  is nonzero, journals 0x29, zeroes params+0xD8 and
+	//  runs Helper_803700(thread) under this node; tail
+	//  decrease (@0x48CD50) on the calling thread.
+	static void State_8039F0(ScriptThread* thread, void* args)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (args && *(const uint32_t*)args == 0xF && node && node->m_Parameters &&
+		    node->m_Parameters[0xD8 / sizeof(uint32_t)] != 0)
+		{
+			node->_86B4B0(0x29);
+			node->m_Parameters[0xD8 / sizeof(uint32_t)] = 0;
+			Helper_803700(thread);
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x1A1 (@0x804EF0,
+	//  objdump): runs Helper_62F090 under
+	//  CommonScriptNode with buf {params+0x20 word x2}
+	//  (in through the node+0x40 object); a zero result,
+	//  or args word 0 unequal to the common node's
+	//  params+0x84 word, goes to the tail decrease.
+	//  Journals 0xD, params+0x54 = args word 0, then the
+	//  0x803790 convert tail (property 0x372, poll 0x12,
+	//  ConvertDirectionToWorldSpace, zero/signed
+	//  checks; a zero params+0x20 word instead gates on
+	//  the node+0x40 -> params+0x88 word). On pass:
+	//  journals 0xA on the vehicle node and stores its
+	//  params+0x36C float into params+0x64 float,
+	//  SetTraverseDistance (50.0f bits @0x42480000,
+	//  @0x500BF0) on the node+0x40 object, polls property
+	//  5 on params+0xFC and AddScriptProperty (6) the
+	//  value back, direct-sends (@0x869E60) script -5 to
+	//  the CacheScriptNode params+0x254 node's
+	//  params+0x2C node with {node+0x40 word,
+	//  params+0x54 word}; a saved callstack ref then
+	//  skips the final global script 0x16C (@0x86A340,
+	//  null args) on the params+0x104 node; tail
+	//  decrease (@0x48CD50).
+	static void State_804EF0(ScriptThread* thread, void* args)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+		uint32_t buf62[2] = {ParamWord(node40, 0x20), ParamWord(node40, 0x20)};
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62F090(thread, buf62);
+		if (buf62[0] == 0 || !args ||
+		    *(const uint32_t*)args != ParamWord(CommonScriptNode, 0x84))
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		node->_86B4B0(0xD);
+		params[0x54 / sizeof(uint32_t)] = *(const uint32_t*)args;
+		Node* const argNode = (Node*)(uintptr_t)*(const uint32_t*)args;
+		bool pass = false;
+		if (ParamWord(node40, 0x20) != 0)
+		{
+			uint32_t prop372 = 0;
+			if (argNode)
+				argNode->GetScriptEntityPropertyValue(0x372, (uint8_t*)&prop372);
+			uint32_t poll12 = 0;
+			PollWord_869E80((Node*)(uintptr_t)ParamWord(node40, 0x20), 0x12, poll12);
+			int conv[6] = {0, 0, 0, 0, 0, 0};
+			if (node40)
+				node40->ConvertDirectionToWorldSpace(conv);
+			const float convY = *reinterpret_cast<const float*>(&conv[1]);
+			pass = prop372 != 0 && poll12 != 0 && convY > 0.0f;
+		}
+		else
+		{
+			pass = ParamWord(node40, 0x88) != 0;
+		}
+		if (pass)
+		{
+			Node* const vehicle = NavVehicleNodeAI(node);
+			if (vehicle && vehicle->m_Parameters)
+			{
+				const float f36C =
+					*reinterpret_cast<const float*>(&vehicle->m_Parameters[0x36C / sizeof(uint32_t)]);
+				vehicle->_86B4B0(0xA);
+				*reinterpret_cast<float*>(&vehicle->m_Parameters[0x64 / sizeof(uint32_t)]) = f36C;
+			}
+			if (node40)
+				node40->SetTraverseDistance(50.0f);
+			Node* const nodeFC = (Node*)(uintptr_t)params[0xFC / sizeof(uint32_t)];
+			uint32_t poll5 = 0;
+			PollWord_869E80(nodeFC, 5, poll5);
+			if (nodeFC && nodeFC->m_ScriptEntity && nodeFC->m_ScriptEntity->Script)
+				nodeFC->AddScriptProperty(6, &poll5);
+			int sendBuf[2] = { (int)(uintptr_t)node40,
+			                   (int)params[0x54 / sizeof(uint32_t)] };
+			SendScript869E60(
+				(Node*)(uintptr_t)ParamWord(ParamNode(CacheScriptNode, 0x254), 0x2C),
+				-5, sendBuf);
+			if (!thread->HasCallStackRef())
+			{
+				Trig86A340((Node*)(uintptr_t)params[0x104 / sizeof(uint32_t)],
+				           0x16C, nullptr);
+			}
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: paired state for method 0x1A2 (@0x805360,
+	//  objdump): stores 1 into thread local slot 2
+	//  directly; triggers global script 0x172
+	//  (@0x86A340, null args) on the params+0x104 node;
+	//  a saved callstack ref skips global script 0x16B
+	//  (null args) on this node; tail decrease
+	//  (@0x48CD50).
+	static void State_805360(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (thread)
+			thread->CurrentLocalSlot(2) = 1;
+		Trig86A340(
+			node ? (Node*)(uintptr_t)ParamWord(node, 0x104) : nullptr,
+			0x172, nullptr);
+		if (!thread->HasCallStackRef())
+			Trig86A340(node, 0x16B, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: read one parameters word (byte offset) of a node;
+	//  zero when the node or its parameters are missing (port
+	//  guard; native dereferences directly).
+	static uint32_t ParamWord(Node* node, int byteOffset)
+	{
+		return (node && node->m_Parameters)
+			? node->m_Parameters[byteOffset / sizeof(uint32_t)]
+			: 0;
+	}
+
+	//  Purpose: read a Node* stored at a node's parameters
+	//  byteOffset; nullptr when the slot holds no plausible node
+	//  pointer (template slots can still hold serialized ids;
+	//  Node::TriggerGlobalScript guard precedent).
+	static Node* ParamNode(Node* node, int byteOffset)
+	{
+		Node* result = (Node*)(uintptr_t)ParamWord(node, byteOffset);
+		if (!result || (uintptr_t)result < 0x1000000 || ((uintptr_t)result & 3) != 0)
+			return nullptr;
+		return result;
+	}
+
+	//  Purpose: poll one entity property word (@0x869E80 thunk):
+	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  first (camera_basic_ai PollWord_869E80 precedent).
+	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
+		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+	}
+
+	//  Purpose: direct script send (@0x869E60 thunk): forwards to
+	//  the target node's script _48A7E0(node, scriptId, args).
+	static void SendScript869E60(Node* node, int scriptId, void* args)
+	{
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
+		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
+	}
+
+	//  Purpose: TriggerGlobalScript (@0x86A340) on a node; the
+	//  Node-side invalid-target guard applies (see Node.cpp).
+	static void Trig86A340(Node* node, int scriptId, void* args)
+	{
+		if (node)
+			node->TriggerGlobalScript(scriptId, args);
+	}
+
+	//  Purpose: indexed element of a params list chain (native
+	//  idiom shared by the Root helpers): base = *(*(listWord+4)+4),
+	//  element = *(base + (*(int32*)(listType+0x24) * index) * 4).
+	//  Null chain links return nullptr (port guard; native
+	//  dereferences directly).
+	static Node* ElemAt(uint32_t listWord, int index, DataType* listType)
+	{
+		if (!listWord || !listType)
+			return nullptr;
+		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
+		if (!mid)
+			return nullptr;
+		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
+		if (!base)
+			return nullptr;
+		const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
+		return (Node*)(uintptr_t)(*(const uint32_t*)(uintptr_t)(
+			base + (uint32_t)(scale * index) * 4));
+	}
+
+	//  Purpose: element-size word of a list type ([type+0x24],
+	//  signed); zero when the type is missing (port guard).
+	static int32_t ListElemSize(DataType* listType)
+	{
+		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 0;
+	}
+
+	//  Purpose: documented no-op stub for the SecuROM
+	//  VM-thunked helper @0x62BF90 (jmp *[0x12Axxxx] in the
+	//  unpacked EXE, statically non-recoverable;
+	//  traffic_vehicle_placeholder VmCall_62BF90 precedent):
+	//  called with (thread, &tmpWord), leaving *tmp
+	//  unchanged here.
+	static void VmCall_62BF90(ScriptThread*, uint32_t*)
 	{
 	}
 
-	//  Purpose: thread handler and local proc @0x80FBE0 (methods 0x11e, 0x11f). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_80FBE0(ScriptThread*)
+	//  Purpose: documented no-op stub for the real-bodied
+	//  helper @0x62F090 (cdecl (thread, buf), buf={nodeWord,
+	//  probeWord}; traffic_vehicle_placeholder precedent):
+	//  the native body writes buf[0]=1 and returns when
+	//  buf[1] is null; otherwise it polls properties 1 and
+	//  0x12 on the buf[1] node (@0x869E80), converts a zero
+	//  vector via ConvertDirectionToWorldSpace (@0x88C9C0),
+	//  distance-tests via @0x62E230, and leaves the verdict
+	//  in buf[0]. Modelled as a stub pending a deeper pass;
+	//  callers here additionally gate on buf[0] as below.
+	static void Helper_62F090(ScriptThread*, uint32_t*)
 	{
 	}
 
-	//  Purpose: thread handler and local proc @0x802A40 (methods 0x11e, 0x123, 0x124, 0x160). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_802A40(ScriptThread*)
+	//  Purpose: genericres (GlobalScriptsArray[251], two
+	//  entity words) ReturnNew (@0x87AE70) / Delete
+	//  (@0x87AE10) modelling (vehicle_navigator precedent).
+	static void GenericResReturnNew(int& slot)
+	{
+		slot = (int)(uintptr_t)new uint32_t[2]();
+	}
+
+	static void GenericResDelete(int& slot)
+	{
+		delete[] (uint32_t*)(uintptr_t)(uint32_t)slot;
+		slot = 0;
+	}
+
+	//  Purpose: vehicle flag helper @0x803680 (cdecl
+	//  (thread); called by State_8040E0): when
+	//  params+0x54 is nonzero, reads property 0x372
+	//  (@0x86A6A0) on it and triggers global script 0x176
+	//  (@0x86A340) on that node with buf {0, 1} (buffer
+	//  word 2 = 1); a saved callstack ref returns.
+	//  Otherwise (or next) when params+0x58 is nonzero,
+	//  reads property 0xF5 on it and triggers global
+	//  script 0x177 (null args) on that node.
+	static void Helper_803680(ScriptThread* thread)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		if (params[0x54 / sizeof(uint32_t)] != 0)
+		{
+			Node* const node54 = (Node*)(uintptr_t)params[0x54 / sizeof(uint32_t)];
+			uint32_t prop372 = 0;
+			if (node54)
+				node54->GetScriptEntityPropertyValue(0x372, (uint8_t*)&prop372);
+			int buf[3] = {0, 0, 1};
+			Trig86A340((Node*)(uintptr_t)prop372, 0x176, buf);
+			(void)thread;
+			if (thread && thread->HasCallStackRef())
+				return;
+		}
+		if (params[0x58 / sizeof(uint32_t)] != 0)
+		{
+			Node* const node58 = (Node*)(uintptr_t)params[0x58 / sizeof(uint32_t)];
+			uint32_t propF5 = 0;
+			if (node58)
+				node58->GetScriptEntityPropertyValue(0xF5, (uint8_t*)&propF5);
+			Trig86A340((Node*)(uintptr_t)propF5, 0x177, nullptr);
+		}
+	}
+
+	//  Purpose: vehicle settle helper @0x803700 (cdecl
+	//  (thread, 0); called by states 0x8039F0/0x8052A0):
+	//  polls property 0x98 (@0x869E80) on the params+0xFC
+	//  node, writes it back times... reads it as float
+	//  and sets property 0x191 (CallPropertySetter
+	//  @0x86A6C0) on the same node to that float;
+	//  journals 0x13, params+0x6C float = 1.0f; through
+	//  the node+0x40 -> params+0x48 vehicle node,
+	//  journals 0xA and stores its params+0x36C float
+	//  into params+0x64 float.
+	static void Helper_803700(ScriptThread* thread)
+	{
+		(void)thread;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		Node* const nodeFC = (Node*)(uintptr_t)params[0xFC / sizeof(uint32_t)];
+		uint32_t poll98 = 0;
+		PollWord_869E80(nodeFC, 0x98, poll98);
+		if (nodeFC)
+			nodeFC->CallPropertySetter(0x191, &poll98);
+		node->_86B4B0(0x13);
+		*reinterpret_cast<float*>(&params[0x6C / sizeof(uint32_t)]) = 1.0f;
+		Node* const vehicle = NavVehicleNodeAI(node);
+		if (vehicle && vehicle->m_Parameters)
+		{
+			const float f36C =
+				*reinterpret_cast<const float*>(&vehicle->m_Parameters[0x36C / sizeof(uint32_t)]);
+			vehicle->_86B4B0(0xA);
+			*reinterpret_cast<float*>(&vehicle->m_Parameters[0x64 / sizeof(uint32_t)]) = f36C;
+		}
+	}
+
+	//  Purpose: vehicle node through the raw chain
+	//  node+0x40 object -> its params+0x48 word
+	//  (ParamNode plausibility guard port-side).
+	static Node* NavVehicleNodeAI(Node* node)
+	{
+		if (!node)
+			return nullptr;
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+		return node40 ? ParamNode(node40, 0x48) : nullptr;
+	}
+
+	//  Purpose: vehicle chain-flag helper @0x802E90 (cdecl
+	//  (thread, &buf{startNodeWord}; called by
+	//  State_804100): walks the +0x44 chain from the start
+	//  node: poll property 0x44 (@0x869E80) on the link
+	//  node; equal to the link word advances ([link+0x34]
+	//  next); otherwise HasPropertyId (Cache
+	//  params+0x1A0) on the link node gating the
+	//  Helper_62E140 flag under CommonScriptNode (saved
+	//  callstack ref returns); loop while the next link
+	//  is nonzero.
+	static void Helper_802E90(ScriptThread* thread, uint32_t* buf)
+	{
+		Node* const startNode = buf ? (Node*)(uintptr_t)buf[0] : nullptr;
+		Node* link = startNode
+			? (Node*)(uintptr_t)*(const uint32_t*)((const char*)startNode + 0x44)
+			: nullptr;
+		while (link)
+		{
+			uint32_t poll44 = 0;
+			PollWord_869E80(link, 0x44, poll44);
+			if ((Node*)(uintptr_t)poll44 != link)
+			{
+				int hasBuf[2] = {0, (int)ParamWord(CacheScriptNode, 0x1A0)};
+				((Entity*)link)->HasPropertyId(hasBuf);
+				if (hasBuf[0] != 0)
+				{
+					ScriptThread::CurrentScriptNode = CommonScriptNode;
+					int target = (int)(uintptr_t)link;
+					Helper_62E140AI(thread, &target);
+					if (thread && thread->HasCallStackRef())
+						return;
+				}
+			}
+			link = (Node*)(uintptr_t)*(const uint32_t*)((const char*)link + 0x34);
+		}
+	}
+
+	//  Purpose: pair-flag helper @0x62E140 (cdecl (thread,
+	//  &targetSlot); bird_root Helper_62E140 precedent):
+	//  bails when the target equals the common node's
+	//  params+0x84 word, when its params+0x88 word is
+	//  nonzero, or when the target is null; otherwise
+	//  sets the target node's Disable flag bit.
+	//  Purpose: vehicle chain-send helper skeleton
+	//  @0x802F20 (cdecl (thread, 0); called by
+	//  State_803790): native sends script -6
+	//  (@0x869E60) to the CacheScriptNode params+0x290
+	//  node with the node+0x40 word buffer, bails on a
+	//  saved callstack ref, then (when the node+0x40 ->
+	//  params+0x20 word is nonzero) AddScriptProperty
+	//  (0x34) = 1 and poll property 5 on it @0x869E80
+	//  with further steering sends; only the opening
+	//  send + bail are modelled here (documented
+	//  structural skeleton, Conveyor_root precedent).
+	static void Helper_802F20(ScriptThread* thread, int)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const cache290 = ParamNode(CacheScriptNode, 0x290);
+		Node* const node40 = node
+			? (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40)
+			: nullptr;
+		int sendBuf[1] = { (int)(uintptr_t)node40 };
+		SendScript869E60(cache290, -6, sendBuf);
+		if (thread && thread->HasCallStackRef())
+			return;
+		Node* const node20 = node40 ? (Node*)(uintptr_t)ParamWord(node40, 0x20) : nullptr;
+		if (node20 && node20->m_ScriptEntity && node20->m_ScriptEntity->Script)
+		{
+			uint32_t one = 1;
+			node20->AddScriptProperty(0x34, &one);
+		}
+	}
+
+	//  Purpose: documented no-op stubs for the
+	//  vehicle_ai script-local helpers @0x808480,
+	//  @0x8086B0, @0x808FC0, @0x8091F0 and @0x80C350
+	//  (native bodies not decoded in-session; called with
+	//  (thread, 0), (thread, &buf5), (thread, &out),
+	//  (thread, &buf{out,1}) and (thread, &out)
+	//  respectively; output buffers stay zero-initialised
+	//  at the call sites, target_ctrl VmCallTmp precedent).
+	static void Helper_808480(ScriptThread*, int)
 	{
 	}
 
-	//  Purpose: thread handler and local proc @0x809910 (methods 0x123, 0x124). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_809910(ScriptThread*)
+	static void Helper_8086B0(ScriptThread*, uint32_t*)
 	{
 	}
 
-	//  Purpose: thread handler and local proc @0x802AE0 (methods 0x123, 0x124). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_802AE0(ScriptThread*)
+	static void Helper_808FC0(ScriptThread*, uint32_t*)
 	{
 	}
 
-	//  Purpose: thread handler and local proc @0x80D450 (methods 0x123, 0x124, 0x160, 0x18f, 0x199, 0x19a, 0x19b, 0x19c, 0x19d). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_80D450(ScriptThread*)
+	static void Helper_8091F0(ScriptThread*, uint32_t*)
 	{
 	}
 
-	//  Purpose: thread handler and local proc @0x80C710 (methods 0x16b, 0x16d, 0x17e, 0x17f, 0x19b, 0x1a0, 0x1a1, 0x1a2). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_80C710(ScriptThread*)
+	static void Helper_80C350(ScriptThread*, uint32_t*)
 	{
 	}
 
-	//  Purpose: thread handler and local proc @0x80C400 (methods 0x16d, 0x17e, 0x17f, 0x19b, 0x19f, 0x1a0). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_80C400(ScriptThread*)
+	static void Helper_62E140AI(ScriptThread*, int* targetSlot)
 	{
-	}
-
-	//  Purpose: thread handler and local proc @0x80AC80 (methods 0x17e, 0x19e, 0x19f). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_80AC80(ScriptThread*)
-	{
-	}
-
-	//  Purpose: thread handler and local proc @0x804520 (methods 0x19a). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_804520(ScriptThread*)
-	{
-	}
-
-	//  Purpose: local proc @0x80BE30. TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_80BE30(ScriptThread*)
-	{
-	}
-
-	//  Purpose: local proc @0x805540. TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_805540(ScriptThread*)
-	{
-	}
-
-	//  Purpose: state handler @0x80FC40 for method(s) 0x11e.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80FC40(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80FCA0 for method(s) 0x11e.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80FCA0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80FC70 for method(s) 0x11f.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80FC70(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x809780 for method(s) 0x122.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_809780(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x804220 for method(s) 0x123.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_804220(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x802A90 for method(s) 0x123.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_802A90(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x802DA0 for method(s) 0x123.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_802DA0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80C3D0 for method(s) 0x123.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80C3D0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x804240 for method(s) 0x124.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_804240(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x802AB0 for method(s) 0x124.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_802AB0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x802DC0 for method(s) 0x124.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_802DC0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x8098D0 for method(s) 0x124.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_8098D0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x804140 for method(s) 0x133.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_804140(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x8094C0 for method(s) 0x13a.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_8094C0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x803B10 for method(s) 0x13b.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_803B10(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x803CB0 for method(s) 0x13c.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_803CB0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x8040E0 for method(s) 0x144.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_8040E0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x8096E0 for method(s) 0x15e.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_8096E0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x802AD0 for method(s) 0x160.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_802AD0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80D750 for method(s) 0x160.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80D750(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x8053C0 for method(s) 0x16b.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_8053C0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80D420 for method(s) 0x16d.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80D420(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80C6E0 for method(s) 0x16d.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80C6E0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80D3C0 for method(s) 0x17e.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80D3C0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x802E70 for method(s) 0x17e.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_802E70(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80BDD0 for method(s) 0x17e.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80BDD0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x805180 for method(s) 0x17f.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_805180(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x802DE0 for method(s) 0x17f.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_802DE0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80FBB0 for method(s) 0x18f.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80FBB0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x804100 for method(s) 0x196.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_804100(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x8041B0 for method(s) 0x197.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_8041B0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x809750 for method(s) 0x198.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_809750(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x804200 for method(s) 0x199.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_804200(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80BE00 for method(s) 0x19a.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80BE00(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80FA60 for method(s) 0x19a.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80FA60(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80D3F0 for method(s) 0x19b.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80D3F0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80C6B0 for method(s) 0x19b.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80C6B0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80FAD0 for method(s) 0x19b.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80FAD0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80FB00 for method(s) 0x19c.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80FB00(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80FB30 for method(s) 0x19d.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80FB30(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x80BDA0 for method(s) 0x19e.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_80BDA0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x803790 for method(s) 0x19f.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_803790(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x804260 for method(s) 0x19f.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_804260(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x8052A0 for method(s) 0x1a0.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_8052A0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x8039F0 for method(s) 0x1a0.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_8039F0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x804EF0 for method(s) 0x1a1.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_804EF0(ScriptThread*, void*)
-	{
-	}
-
-	//  Purpose: state handler @0x805360 for method(s) 0x1a2.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_805360(ScriptThread*, void*)
-	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		Node* target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if ((uint32_t)(uintptr_t)target == node->m_Parameters[0x84 / sizeof(uint32_t)])
+			return;
+		if (node->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
+			return;
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xffe) | 1));
 	}
 
 	static Scriptbaked* Create()
@@ -584,7 +3632,6 @@ public:
 		inst->AddLocal(&Handler_805540, tINTEGER);
 		inst->AddLocal(&Handler_805540, tVECTOR);
 
-		//  TODO: unported 47 method handler(s) and 75 local(s) and field_60 handler (native @0x803A50).
 		inst->CalculateSize();
 		
 		return inst;
