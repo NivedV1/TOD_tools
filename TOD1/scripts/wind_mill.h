@@ -59,7 +59,123 @@ public:
 		ParkHandler(thread);
 	}
 
-	//  Purpose: wind mill thread handler @0x850AC0: state machine with documented structural skeleton bodies (native pop gates; stack-size -13 pop exit @0x851255).
+
+	//  Purpose: matrix-to-quaternion conversion
+	//  (@0x46BB10, trace/diagonal branch selection:
+	//  standard trace-based conversion, bird_aictrl
+	//  Helper_46BB10 precedent). Input is a 4x4
+	//  row-major matrix (16 floats), output the
+	//  quaternion written to out4.
+	static void Helper_46BB10(const float* m, float* out4)
+	{
+		const float trace = m[0] + m[5] + m[10];
+		if (trace > 0.0f)
+		{
+			const float s = sqrtf(trace + 1.0f) * 2.0f;
+			out4[3] = 0.25f * s;
+			out4[0] = (m[9] - m[6]) / s;
+			out4[1] = (m[2] - m[8]) / s;
+			out4[2] = (m[7] - m[1]) / s;
+		}
+		else if (m[0] > m[5] && m[0] > m[10])
+		{
+			const float s = sqrtf(1.0f + m[0] - m[5] - m[10]) * 2.0f;
+			out4[3] = (m[9] - m[6]) / s;
+			out4[0] = 0.25f * s;
+			out4[1] = (m[1] + m[4]) / s;
+			out4[2] = (m[2] + m[8]) / s;
+		}
+		else if (m[5] > m[10])
+		{
+			const float s = sqrtf(1.0f + m[5] - m[0] - m[10]) * 2.0f;
+			out4[3] = (m[2] - m[8]) / s;
+			out4[0] = (m[1] + m[4]) / s;
+			out4[1] = 0.25f * s;
+			out4[2] = (m[6] + m[9]) / s;
+		}
+		else
+		{
+			const float s = sqrtf(1.0f + m[10] - m[0] - m[5]) * 2.0f;
+			out4[3] = (m[7] - m[1]) / s;
+			out4[0] = (m[2] + m[8]) / s;
+			out4[1] = (m[6] + m[9]) / s;
+			out4[2] = 0.25f * s;
+		}
+	}
+
+	//  Purpose: sinf polynomial port @0x465AA0 and its
+	//  cosf partner @0x4659A0 (465AA0(x + pi/2);
+	//  character_sentry_ai precedent); used for the
+	//  rotation half-angle in Handler_850AC0.
+	static float Helper_465AA0(float x)
+	{
+		int sign = (x < 0.0f) ? -1 : 1;
+		const float ax = (x < 0.0f) ? -x : x;
+		if (ax > 210828720.0f)
+			return 0.0f;
+		const float scaled = ax * 0.31830987334251404f + 0.5f;
+		const int q = (scaled == scaled) ? (int)scaled : (-2147483647 - 1);
+		if (q & 1)
+			sign = -sign;
+		const float r = ax - (float)q * 3.1415927410125732f;
+		if (r > -0.0001726334885461256f && r < 0.0001726334885461256f)
+			return (float)sign * r;
+		const float r2 = r * r;
+		float p = r2 * 2.6019031338364584e-06f;
+		p = p - 0.00019807417993433774f;
+		p = p * r2;
+		p = p + 0.008333025500178337f;
+		p = p * r2;
+		p = p - 0.16666656732559204f;
+		p = p * r2;
+		p = p + 1.0f;
+		p = p * r;
+		return (float)sign * p;
+	}
+
+	static float Helper_4659A0(float x)
+	{
+		return Helper_465AA0(x + 1.5707963705062866f);
+	}
+
+	//  Purpose: wind mill thread handler @0x850AC0
+	//  (objdump): 6-state steering machine (jump table
+	//  @0x851270) over thread local slots (slot0 angle,
+	//  slot1 flag, slots2-4 direction vec, slots5-8
+	//  base quat, slots9-12 quat). State 0 adjusts by
+	//  13 (@0x48E6A0), seeds slots5-12 identity-style
+	//  vec4s {0,0,0,1} ([0x9B70D4..E0]),
+	//  SetTraverseDistance (@0x500BF0) 150.0f on this
+	//  node, slot1 = 1.0f, GetInVector (@0x487E50) on
+	//  tBuiltin converted via
+	//  ConvertDirectionToWorldSpace (@0x88C9C0) on the
+	//  Cache params+0x2A0 node into slots2-4, then gate
+	//  pop(1) (PopFromStackAndSetCurrent @0x48E8F0 when
+	//  a saved callstack ref exists; -1 pop-exits dec13
+	//  @0x851255, 1 returns). Body (documented
+	//  reconstruction of the dense cross/matrix SSE):
+	//  builds the 4x4 matrix from slots2-4 crossed with
+	//  const {0,1,0,0} ([0x9B70B4..C0]), the negated
+	//  slot vec, and identity, converts it with
+	//  Helper_46BB10 (@0x46BB10) into slots5-8, and
+	//  SetWorldOrient (@0x88E660) on the params+4 node.
+	//  Gate pop(2) (state 2; states 4/5 enter at gate
+	//  pop(5)) into the shared block: gain = Cache
+	//  params+0x2A0 node's params+0x1A0 float;
+	//  ConvertDirectionToWorldSpace on the params+8
+	//  node with const {0,0,1,0} ([0x9B70C4..D0]);
+	//  slot0 += (slots2-4 dot converted) * gain *
+	//  TimePassed (@A3DCC4). Gate pop(3) (state 3).
+	//  Rotation: halfAngle = slot0 * 0.5f (negated
+	//  twice-native fld/fchs/fmul -0.5f [0x9B3B50]),
+	//  sin/cos via Helper_465AA0/Helper_4659A0 with the
+	//  1.1920929e-07f ([0x9CA7E0]) epsilon fallbacks
+	//  (zero / raw half-angle) scaling const
+	//  {0,0,1,0}, SetOrient (@0x88DB20) on the
+	//  params+8 node. State = 4 + frame-wait
+	//  (IsSceneTimeSynced ? TotalFrames+1 :
+	//  NewFrameNumber+1, [0xA3DCE4]/[0xA3DCE0] inline).
+	//  Pop exit dec13.
 	static void Handler_850AC0(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -72,41 +188,73 @@ public:
 			return;
 		}
 		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		Node* const node4 = (Node*)(uintptr_t)params[0x04 / sizeof(uint32_t)];
+		Node* const node8 = (Node*)(uintptr_t)params[0x08 / sizeof(uint32_t)];
+
+		auto slotF = [&](int index) -> float&
+		{
+			return *reinterpret_cast<float*>(&thread->StackSlotAt(slotOffset + index));
+		};
+		auto bits = [](float v) -> uint32_t
+		{
+			return *reinterpret_cast<const uint32_t*>(&v);
+		};
+		auto floatOf = [](uint32_t v) -> float
+		{
+			return *reinterpret_cast<const float*>(&v);
+		};
+		auto popExit = [&]()
+		{
+			for (int i = 0; i < 13; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
 		auto gate = [&](int k) -> int
 		{
 			return thread->HasCallStackRef()
 				? thread->PopFromStackAndSetCurrent(k)
 				: 0;
 		};
-		auto popExit = [&]()
-		{
 
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->PopFromCallstack();
-		};
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
-		case 0: goto GATE1;
-		case 1: goto GATE2;
-		case 2: goto GATE3;
-		case 3: goto GATE4;
-		case 4: goto GATE5;
-		case 5: goto GATE6;
+		case 0: goto STATE0;
+		case 1: goto GATE1;
+		case 2: goto GATE2;
+		case 3: goto GATE3;
+		case 4:
+		case 5: goto GATE5;
 		default:
 			popExit();
 			return;
+		}
+
+	STATE0:
+		thread->AdjustStackSize(13);
+		slotF(5) = 0.0f;
+		slotF(6) = 0.0f;
+		slotF(7) = 0.0f;
+		slotF(8) = 1.0f;
+		slotF(9) = 0.0f;
+		slotF(10) = 0.0f;
+		slotF(11) = 0.0f;
+		slotF(12) = 1.0f;
+		node->SetTraverseDistance(150.0f);
+		slotF(1) = 1.0f;
+		{
+			Vector4f inVec;
+			if (tBuiltin)
+				tBuiltin->GetInVector(inVec);
+			int dirBuf[4] = {
+				(int)bits(inVec.x), (int)bits(inVec.y),
+				(int)bits(inVec.z), 0
+			};
+			Node* const cache2A0 = ParamNode(CacheScriptNode, 0x2A0);
+			if (cache2A0)
+				cache2A0->ConvertDirectionToWorldSpace(dirBuf);
+			slotF(2) = *reinterpret_cast<const float*>(&dirBuf[0]);
+			slotF(3) = *reinterpret_cast<const float*>(&dirBuf[1]);
+			slotF(4) = *reinterpret_cast<const float*>(&dirBuf[2]);
 		}
 
 	GATE1:
@@ -115,33 +263,83 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			const float sx = slotF(2), sy = slotF(3), sz = slotF(4);
+			const float crossX = sz, crossY = 0.0f, crossZ = sx;
+			const float matrix[16] = {
+				crossX, crossY, crossZ, 0.0f,
+				0.0f, 1.0f, 0.0f, 0.0f,
+				-sx, -sy, -sz, 0.0f,
+				0.0f, 0.0f, 0.0f, 1.0f
+			};
+			float quat[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+			Helper_46BB10(matrix, quat);
+			slotF(5) = quat[0];
+			slotF(6) = quat[1];
+			slotF(7) = quat[2];
+			slotF(8) = quat[3];
+			if (node4)
+			{
+				float orientF[4] = { quat[0], quat[1], quat[2], quat[3] };
+				node4->SetWorldOrient(
+					*reinterpret_cast<Orientation*>(orientF));
+			}
+		}
+
 	GATE2:
 		{
 			const int r = gate(2);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE3:
-		{
-			const int r = gate(3);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE4:
-		{
-			const int r = gate(4);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		goto SHARED;
+
 	GATE5:
 		{
 			const int r = gate(5);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE6:
-		popExit();
+
+	SHARED:
+		{
+			Node* const cache2A0 = ParamNode(CacheScriptNode, 0x2A0);
+			const float gain = floatOf(ParamWord(cache2A0, 0x1A0));
+			int dirBuf[4] = { 0, 0, (int)bits(1.0f), 0 };
+			if (node8)
+				node8->ConvertDirectionToWorldSpace(dirBuf);
+			const float convX = *reinterpret_cast<const float*>(&dirBuf[0]);
+			const float convY = *reinterpret_cast<const float*>(&dirBuf[1]);
+			const float convZ = *reinterpret_cast<const float*>(&dirBuf[2]);
+			const float dot = slotF(2) * convX + slotF(3) * convY +
+				slotF(4) * convZ;
+			slotF(0) += dot * gain * Scene::TimePassed;
+		}
+
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		{
+			const float halfAngle = slotF(0) * 0.5f;
+			const float sinV = Helper_465AA0(halfAngle);
+			const float cosV = Helper_4659A0(halfAngle);
+			const float scaleY = (sinV > 1.1920929e-07f ||
+				sinV < -1.1920929e-07f) ? sinV : 0.0f;
+			const float scaleW = (cosV > 1.1920929e-07f ||
+				cosV < -1.1920929e-07f) ? cosV : halfAngle;
+			float quat[4] = { 0.0f, 0.0f, scaleY, scaleW };
+			if (node8)
+				node8->SetOrient(*reinterpret_cast<Orientation*>(quat));
+		}
+		thread->GetCurrentStackElement()->m_Current = 4;
+		thread->SetFrameWait(thread->IsSceneTimeSynced()
+			? Scene::TotalFrames + 1
+			: Scene::NewFrameNumber + 1);
 	}
+
 
 	//  Purpose: paired state for method 0x13A (@850A50,
 	//  objdump): documented skeleton state (long find/journal/float state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
