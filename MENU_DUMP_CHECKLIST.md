@@ -73,27 +73,48 @@ slot table static→runtime, and disassemble the runtime target.
   - Flag-helper family in the static image (candidate enablers,
     `[node+0x28]` + `&0xFFE` + SetFlags tail): `0x418750` (722810),
     `0x859500` (7227F0), `0x62E110`/`0x62E140` (gated siblings),
-    `0x57DC45…`, `0x66BFE1`, `0x7AA9F0…0x7ABC96` cluster, `0x884584`.
-    Title→menu dump diff shows slot `[0x12B872C]` newly pointing at
-    `0x62E140` (disable) by the menu — census needs care: parts of
-    that region are non-slot data (garbage intermediates observed).
+    `0x57DC45…`, `0x66BFE1`, `0x7AA9F0…0x7ABC96` cluster (identified:
+    Subtitle script helpers, not menu), `0x884584`.
+    Title→menu slot census done (552 newly patched code targets):
+    only 3 flag-pattern hits, all false positives — `[0x12AF608]` →
+    `@418700` is the `@86A110` property poll (76 callers, window
+    bleed into `@418750`), `[0x12AEDFC]` → `@0x62E0F5` is neighbor
+    bleed from `@62E110`, `[0x12B872C]` → `@62E140` is a non-slot
+    table dword (no `FF25` thunk exists for it). So the enabler is
+    NOT a first-call slot helper activated in that window (or it
+    uses a plaintext/TriggerScript path).
+  - Heap findings (full-memory dump at menu, 2026-12-13):
+    `RealMenu` (fragment nodeId `0x10062E`) and `InMenu`
+    (`0x10062D`) have **no fragment create records anywhere in the
+    dump** and null params in heap records — plain container nodes
+    with no script, matching the port. Their fragment blocks in the
+    overdose pool carry a parent ref (prop 7) to nodeId `0x10062C`.
+    `Missions` (nodeId `0x10003B`) carries prop 9 =
+    `"Missions/Missions.fragment"` (nested fragment). Bonus slot
+    resolutions for Scene.cpp TODOs: `[0x12AFE50]` → `@4ADDD0`
+    (`@892B10` realtime walk body), `[0x12AF7FC]` → `@7EF150`,
+    `[0x12AFA04]` → `@7C8200`, `[0x12B0080]` → `@12C3CB0` island,
+    `[0x12AFE6C]` still stub at menu (not yet called).
+  - Live-tracing findings: `DebugActiveProcess` attach at the menu
+    (idle) is tolerated (game survives detach), but attach during
+    startup froze the game (SecuROM timing; processes had to be
+    killed). Do not attach at launch.
   - Remaining Windows-side tasks:
-    - [ ] Hardware write watchpoint on the `Missions` node's flags
-      word (`[node+0x28]`) just before the menu opens; record the
-      writer PC and dump that function (entry conditions, enable
-      order, loading-overlay dismissal).
-    - [ ] Census title→menu slot patches: for each newly patched
-      slot, disassemble the runtime target and xref its thunk entry
-      (`FF25 <slot>`) to the calling handler; find the `&0xFFE`
-      (enable) call that runs during overdose-scene load.
-    - [ ] Parse the `overdose.main` scene block (AssetBlockReader
-      format, `restools/`) for `RealMenu`/`InMenu`: script/class
-      attached, method id the scene-Start broadcast reaches
-      (cf. `HUD_menues` methods `0x11F/0x13A/0x161/0x1FB`), and
-      initial flags.
+    - [ ] Attach the debugger at the **title screen** (not at
+      launch), set software breakpoints on SetFlags `@500BE0` and
+      the helper bodies `@418750`/`@859500`, then press Enter to
+      open the menu; log writes whose node name is
+      `RealMenu`/`InMenu`/`Missions`/… with caller PC (return
+      addresses on stack) to identify the enabler function.
+    - [x] Parent node `0x10062C` identified from the dump: name
+      prop 15 = `"DemoNode"` (block at `0x48FFAE0` in the menu
+      dump; also no create record — plain container).
+    - [ ] Walk the parent chain above `DemoNode` in the port's
+      overdose scene tree to the first script-bearing ancestor;
+      its Start/0x13B handler is the likely enabler entry point.
     - [ ] Trace a menu selection natively (arrows + Enter on
-      NEW GAME): which method ids fire on `Missions`, and the
-      mission-load trigger path.
+      NEW GAME) with the same title-attach breakpoints: which
+      method ids fire on `Missions`, and the mission-load path.
 
 ## P1 — secondary SecuROM thunks in the same handlers
 
@@ -131,13 +152,15 @@ slot table static→runtime, and disassemble the runtime target.
   (&local)` at `Handler_726440` case 0 (`@72647A`), selecting the
   `0x15`/`0x12` parameter read. Ported via the existing
   `BuiltinType::GetRegion` (`database_string_dict` precedent).
-- [ ] `@485E20` formatter — thunk via `LAB_012F9260`, slot
-  `[0x12AE7E4]` runtime target `@0x754A4E`, format `"%i"` at
-  `DAT_009C10AC`, used by `Handler_7273E0` (site `@7277F4`; result
-  passed to `TriggerScript(0x46,0xD1)` then freed via `@4778D0`).
-  Port uses `snprintf`.
-  - [ ] Confirm natively whether the formatted result is used
-    beyond displaying the counter (dump `@0x754A4E` body if so).
+- [x] `@485E20` formatter — thunk via `LAB_012F9260`, slot
+  `[0x12AE7E4]` runtime target `@0x754A4E` = `mov [esp+0x1C],0;
+  jmp 0x485E35`: zero-initializes the va_list buffer and jumps
+  back into the plaintext snprintf body at `@485E20`+0x15. Format
+  `"%i"` at `DAT_009C10AC`, used by `Handler_7273E0` (site
+  `@7277F4`; result passed to `TriggerScript(0x46,0xD1)` then
+  freed via `@4778D0`). The whole body is a plain snprintf —
+  the port's `snprintf` replacement is complete, no further
+  dump needed.
 
 ## P1 — rewind / realtime walk thunks (engine TODOs, not menu)
 
