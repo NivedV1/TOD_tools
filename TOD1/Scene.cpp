@@ -1002,20 +1002,42 @@ void Scene::Update()
                     //  folder in the Map slot; MM092 is itself the
                     //  Mission fragment folder (block_id 3).
                     Node* mainMapNode7 = nullptr;
+                    Node* subMapNode7 = nullptr;
                     if (mapNode7)
                     {
                         for (Node* child7 = mapNode7->m_FirstChild; child7; child7 = child7->m_NextSibling)
                         {
-                            if (EntityType::IsParentOf(tFolder, child7) &&
-                                ((Folder_*)child7)->GetBlockId() == 1)
-                            {
+                            if (!EntityType::IsParentOf(tFolder, child7))
+                                continue;
+                            const int childBlockId = ((Folder_*)child7)->GetBlockId();
+                            if (childBlockId == 1 && !mainMapNode7)
                                 mainMapNode7 = child7;
-                                break;
+                            else if (childBlockId == 2)
+                            {
+                                //  Prefer SUBMAP01 (the MM092 mission
+                                //  submap) over the first block-2 child.
+                                const char* const childName = child7->GetName();
+                                if (childName && std::strcmp(childName, "SUBMAP01_Map09_Jungle") == 0)
+                                    subMapNode7 = child7;
+                                else if (!subMapNode7)
+                                    subMapNode7 = child7;
                             }
+                            if (mainMapNode7 && subMapNode7)
+                                break;
                         }
                     }
                     if (mainMapNode7 && mmNode7)
                     {
+                        //  The playable jungle geometry lives in the
+                        //  SUBMAP01 fragment (MAINMAP carries only
+                        //  logic/lighting entities -- verified by
+                        //  census: no terrain Models anywhere).
+                        //  Record it in the Submap slot first:
+                        //  LoadMap(1, ...) may reset slot 0 to the
+                        //  parent map folder via _87E640, so the
+                        //  MAINMAP record below must come after.
+                        if (subMapNode7)
+                            LoadMap(1, subMapNode7);
                         LoadMap(0, mainMapNode7);
                         LoadMap(2, mmNode7);
                         UpdateLoadedBlocks_Impl(1, nullptr);

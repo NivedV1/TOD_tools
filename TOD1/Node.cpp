@@ -2037,6 +2037,20 @@ void Node::Instantiate()
     if (m_QuadTree)
         m_QuadTree->Refresh();
 
+    //  Deferred nested fragments: Node::SetFragment only records
+    //  the fragment name while m_Flags.HasFragment is clear
+    //  (chunk folders created during a parent fragment apply),
+    //  and nothing applied them afterwards -- the MAINMAP models
+    //  fragment's chunk folders (and their terrain Model records)
+    //  never materialized. Apply here on first instantiation,
+    //  mirroring Folder::LoadFragment's load+apply sequence.
+    if (m_Fragment && m_Fragment->m_Name && !m_Flags.HasFragment)
+    {
+        m_Flags.HasFragment = true;
+        m_Fragment->LoadResourceFile(m_Fragment->m_Name);
+        m_Fragment->ApplyFragment();
+    }
+
     //  @88DE91: `orb $0x40, m_Id` -- set _3 bit3, clearing nothing.
     m_Id._3 |= 8;
 }
