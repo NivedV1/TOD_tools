@@ -1889,14 +1889,25 @@ void Node::ResolveObjectUsingProbe_Impl(const Node* node, int* a1, CollisionProb
     //  @8C54C0/@8C54E0/@8C5500, seed/grow @8610F0/@8C8A10 -- all in
     //  AuxQuadTree.cpp and step8-tested), and TransposeBasisMatrix34
     //  (@4684E0, CollisionProbe.cpp). Still blocking: @8C67A0 (the query
-    //  builder, @8C67A0-@8C73C0) and its callees @8C6170/@8C60D0/@8C8AD0;
+    //  builder, @8C67A0-@8C73C0). Its callee census was re-taken from
+    //  TOD_full.exe on 2026-12-13; the old note here named @8C6170 and
+    //  @8C60D0, but neither is called by the builder (@8C6170 is only
+    //  called from @8C7B71/@8C874A, and @8C60D0 has zero callers in the
+    //  whole image). The real callees are 8, three of them SecuROM:
+    //    @891180 -> [0x12AF1F4] = 0x1314340  (pivot index, .securom)
+    //    @8A63E0 -> [0x12AF418] = 0x1314410  (.securom)
+    //    @8C8830 -> [0x12B01A8] = 0x1318AB0  (append record, .securom)
+    //  and five plaintext: @884860 (model pivot/tri reader), @854130
+    //  (sphere->AABB), @4842C0 (matrix/bounds getter), @8C8AD0 (container
+    //  grow), @4684E0 (ported). @891180 runs on the hot path
+    //  (@8C68B6/@8C691D) and supplies the pivot index everything keys
+    //  off, so the builder cannot be ported faithfully without it.
     //  @8B62B0 CollisionProbe::Update_Impl is prologue-only because its
     //  query loop calls SecuROM slot thunks (@8A6470 [0x12B0018],
-    //  @8A64B0, @8B60D0, @88F1E0) with no plaintext bodies; and the plain
-    //  helpers @8B5E40/@8B5FB0/@8BC6C0/@8BD890/@8BD9C0/@8B3300/@854130/
-    //  @8C0A80/@884860/@8A63E0/@8C8830 are unported. Porting this needs
-    //  that subsystem (in CollisionProbe/QuadTree files), not a
-    //  Node.cpp-local change.
+    //  @8A64B0, @8B60D0, @88F1E0) with no plaintext bodies; the other
+    //  plain helpers @8B5E40/@8B5FB0/@8BC6C0/@8BD890/@8BD9C0/@8B3300/
+    //  @8C0A80 are also unported. Porting this needs that subsystem (in
+    //  CollisionProbe/QuadTree files), not a Node.cpp-local change.
 }
 
 void Node::ResolveObject_Impl(const Node* node, const int a2)
@@ -1910,13 +1921,18 @@ void Node::ResolveObject_Impl(const Node* node, const int a2)
     }
 
     //  TODO (blocked): same collision-query subsystem as
-    //  ResolveObjectUsingProbe_Impl (@8C67A0 builder; @8C6170/@8C60D0/
-    //  @8C8AD0 still unported -- the @8C5F70-family pool ops and the
-    //  ProbeContactRecord type ARE ported, see above), plus this
-    //  variant's own walk helpers @8BD890/@8BC640/@8BB260/@8C5190/
-    //  @8C8BA0 and the @488D30/@488880/@488360 tree walks (those three
-    //  are ported, as is Placeholder::GetCollisionPivot @891180). The
-    //  Update_Impl query loop (SecuROM callees) and geometry helpers
+    //  ResolveObjectUsingProbe_Impl -- see the callee census there.
+    //  The @8C5F70-family pool ops and the ProbeContactRecord type ARE
+    //  ported. @8C8AD0 (container grow) is plaintext but unported;
+    //  @8C6170/@8C60D0 were mis-listed and are not builder callees
+    //  (@8C60D0 has no callers at all). The real blockers remain the
+    //  three SecuROM thunks inside @8C67A0, plus this variant's own walk
+    //  helpers @8BD890/@8BC640/@8BB260/@8C5190/@8C8BA0 and the
+    //  @488D30/@488880/@488360 tree walks (those three are ported, as
+    //  is Placeholder::GetCollisionPivot @891180 -- but note the native
+    //  build reaches @891180 through a .securom slot, so the ported
+    //  getter is NOT sufficient to stand in for the native callee).
+    //  The Update_Impl query loop (SecuROM callees) and geometry helpers
     //  listed there are still unported, so no faithful equivalent
     //  exists yet.
 }

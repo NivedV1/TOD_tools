@@ -896,12 +896,16 @@ Counts below are **open** TODOs in the current source; the full checklist additi
 | `TOD1/Scene.cpp` L300 `@892B10` realtime walk | **Needs Windows dump** — promoted to `MENU_DUMP_CHECKLIST.md` |
 | `TOD1/Scene.cpp` L370 `@894BF0` rewind flush | **Needs Windows dump** — 4-function cluster, promoted |
 | `TOD1/Scene.cpp` L385 `@893B30` ModelsList tags | Blocked on `@884960` (`jmp ds:0x12b0124`, SecuROM). `@894850`/`@894860` are 2-line plaintext, portable |
-| `TOD1/Node.cpp` L1881 `@8C73C0` collision query | **Portable now** — `@8C67A0`–`@8C73C0` is plaintext; `@8B62B0` loop has 4 SecuROM callees |
+| `TOD1/Node.cpp` L1881 `@8C73C0` collision query | **Needs Windows dump** — entry `@8C67A0` is plaintext but a depth-4 census reaches 137 functions and **7** SecuROM entry points (3 direct, 3 inside `@891180`, 1 at depth 3 via `@872A60`) plus 44 dynamic exits that cannot be proven `.securom`-free statically |
 | `TOD1/Node.cpp` L1912 `@8C7C30` ResolveObject | Falls out of the above |
 | ~~`TOD1/AssetManager.cpp` L183~~ | **Closed 2026-12-13** — dead on PC: `@420160` is `xor eax,eax; ret`, so `region != 0` never holds |
 | `TOD1/stdafx.h` L9, `tests/step8_tests.cpp` L1 | Not work — glossary + file header |
 
-Net actionable engine backlog: **5 → 4**, of which **2 need a Windows capture** and **2 are plaintext-portable today**.
+Net actionable engine backlog: **5 → 4**, and **all 4 need a Windows
+capture**. The earlier note here claimed 2 were "plaintext-portable
+today"; that was withdrawn on 2026-12-13 after a depth-4 callee census
+of `@8C67A0` (137 functions, 7 SecuROM entry points, 44 dynamic exits).
+A plaintext entry point does not imply a portable subtree.
 
 ### By directory (occurrences)
 

@@ -180,12 +180,89 @@ they block **save/load/rewind replay**, not the menu.
       `0x013142F0`; already called from `Scene.cpp` as `ResetRewindBuffer(...)`.
     - [ ] `@8AAE20` — thunk `[0x12B0080]` = `0x013163A0`.
     - [ ] `@8AAD20` — thunk `[0x12AFA04]` = `0x013143D0`.
-    - [ ] `@8AAB70` — **plaintext but unported**; no dump needed, port
-      it on the Linux side (tracked separately, see `PROGRESS.md`).
+    - [ ] `@8AAB70` — **not a function in the port.** Correction
+      2026-12-13: an earlier version of this line called it "plaintext
+      but unported". There is no `@8AAB70` member, stub or body in
+      `TOD1/TransactionBuffer.*` — the VA appears only inside a comment
+      at `Scene.cpp:329`. `TransactionBuffer.h` declares exactly
+      `@8AADA0` (ctor), `_8AA1F0`, `@8AA350` (`DeleteChangesInBlocks`).
+      Whether a real body exists is unresolved; re-check against the
+      image before assuming anything is missing here.
   - Questions to answer: what does the flush do to `TransactionBuffer`
     (`BufferData`/`ChunksTotal`/`Size`/`List_1`), what order are the
     three helper thunks called in, and is the flush a no-op when the
     buffer is empty?
+
+## P1 — collision query builder `@8C67A0` (engine TODOs, not menu)
+
+Promoted here 2026-12-13 after a full callee census. **Correction to
+prior notes:** this was believed plaintext-portable, and the `Node.cpp`
+TODOs named `@8C6170`/`@8C60D0` as the blockers. Both claims are wrong:
+
+- `@8C60D0` has **zero callers in the entire image**.
+- `@8C6170` is called only from `@8C7B71`/`@8C874A`, **not** from the
+  builder.
+- The builder is ~690 instructions of plaintext, but calls **3
+  `.securom` thunks** (see below), one of them on the hot path.
+
+Blocks `Node::ResolveObjectUsingProbe_Impl` (`@8C73C0`, `Node.cpp`) and
+`Node::ResolveObject_Impl` (`@8C7C30`).
+
+- [ ] `@891180` — pivot index lookup, called at `@8C68B6` and
+  `@8C691D`. Thunk `[0x12AF1F4]` = `0x01314340`. Supplies the index
+  that every later lookup keys off, so nothing else can be ported
+  faithfully first. (Note: the port has a `Placeholder::GetCollisionPivot`
+  for this VA, but that is the *scripted* getter, not this native body.)
+- [ ] `@8A63E0` — thunk `[0x12AF418]` = `0x01314410`, called at
+  `@8C67C6` under an `m_Flags < 0` test (lazy index build).
+- [ ] `@8C8830` — thunk `[0x12B01A8]` = `0x01318AB0`, called at
+  `@8C6E96` to append one record to the query result container.
+- [ ] Questions to answer: what index does `@891180` return (pivot vs
+  triangle list, and what does it return on out-of-range), what state
+  does `@8A63E0` populate so the `js` branch can be modelled, and what
+  exact record layout does `@8C8830` append (size and field order)?
+
+**Depth-4 transitive census (2026-12-13) — supersedes the one-level
+count above.** Walking callees from `@8C67A0` to depth 4 reaches **137
+functions** and finds **7** `.securom` entry points, not 3:
+
+| Depth | Reached via | SecuROM target |
+|---|---|---|
+| 1 | `@8A63E0` (builder `@8C67C6`) | `0x1314410` |
+| 1 | `@8C8830` (builder `@8C6E96`) | `0x1318AB0` |
+| 1 | `@891180` (builder `@8C68B6`/`@8C691D`) | `0x1314340` |
+| 1 | `@891180` internal | `0x12C9879`, `0x12C97D4`, `0x12C971F` |
+| 3 | `@872A60` | `0x12D0C03` |
+
+- [ ] `@872A60` — newly discovered at depth 3; not previously known to
+  be in this subsystem at all. Must be dumped with the others.
+- [ ] `@891180` — must be dumped **as a cluster with its three internal
+  SecuROM callees**, not alone. It is not a simple pivot getter.
+  (The port's `Placeholder::GetCollisionPivot` covers the *scripted*
+  getter for this VA, not this native body.)
+
+**Do not assume the remaining "plaintext" helpers are portable.** An
+earlier revision of this section listed `@884860`/`@854130`/`@4842C0`/
+`@8C8AD0` as "unported but need no dump". That is withdrawn: the
+depth-4 sweep also found **44 dynamic exits** (`call DWORD PTR
+[edx+0x8]`, `[eax+0x10]`, ...) whose targets exist only at runtime.
+`@854130` has `call [eax+0x10]`; `@872A60` has a garbage-encoded
+`call [ebx+0x5c66d14d]`, which is characteristic of SecuROM
+memory-protection stubs. A static disassembly structurally cannot
+prove these paths free of `.securom`, so their portability is
+**unknown**, not established.
+
+- [ ] Questions to answer: what index does `@891180` return (pivot vs
+  triangle list, and what does it return on out-of-range), what does
+  the `@891180` internal SecuROM cluster do, what state does `@8A63E0`
+  populate so the `js` branch can be modelled, what record layout does
+  `@8C8830` append, and what does `@872A60` do?
+- [ ] While dumping, resolve the 44 dynamic exits by logging their
+  runtime targets — the dump is the only way to know whether any
+  resolve into `.securom`.
+
+Net: this item is more deeply capture-blocked than previously
+documented, not less. Static porting alone cannot close it.
 
 ## After dumping
 
