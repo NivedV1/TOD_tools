@@ -103,7 +103,35 @@ public:
 		thread->SetSleepUntil(-1);
 	}
 
-	//  Purpose: tutorial thread handler @0x8013F0: state machine with documented structural skeleton bodies (native pop gates; stack-size -2 pop exit @0x8015CE).
+
+	//  Purpose: tutorial thread handler @0x8013F0
+	//  (objdump): 5-state nested chain scan over thread
+	//  local slots (slot0 outer index, slot1 inner index).
+	//  State 0 adjusts by 2 (@0x48E6A0), sets state = 1
+	//  and frame-waits (IsSceneTimeSynced ?
+	//  TotalFrames+1 : NewFrameNumber+1,
+	//  [0xA3DCE4]/[0xA3DCE0] inline). States 1/2 enter at
+	//  gate pop(2) (PopFromStackAndSetCurrent @0x48E8F0
+	//  when a saved callstack ref exists; -1 pop-exits
+	//  dec2 @0x8015CE, 1 returns) with slot0 = 0 into the
+	//  outer loop: slot0 > Common params+0x2B8 - 1
+	//  pop-exits; slot1 resets to 0. Inner loop: slot1 >
+	//  Common params+0x2BC - 1 increments slot0 and
+	//  re-checks the outer bound; otherwise journal 2
+	//  (@0x86B4B0) on this node and the nested lookup
+	//  (documented reconstruction): outer element =
+	//  ElemAt(params+0xC list word, slot0, GSA[365] type
+	//  [0xA3BD58]), inner element = ElemAt(word at
+	//  outer+4, slot1, GSA[65]); a mismatch increments
+	//  slot1. On a match against params+0x10 word:
+	//  journal 0, params+4 = slot0, journal 1,
+	//  params+8 = slot1, HelperStub800C80 (cdecl
+	//  (thread, &buf{params+0x10 node's +0x44 word, 0}
+	//  under this node, documented stub), gate pop(3)
+	//  (state 3), then send -4 (@0x869E60) to the Cache
+	//  params+0x254 node's params+0x1C node with buf
+	//  {params+0x10 word, 0x19}, and gate pop(4)
+	//  (state 4) back into the inner increment.
 	static void Handler_8013F0(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -116,58 +144,123 @@ public:
 			return;
 		}
 		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+		DataType* const type365 = (DataType*)GlobalScriptsArray[365];
+
+		auto popExit = [&]()
+		{
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
 		auto gate = [&](int k) -> int
 		{
 			return thread->HasCallStackRef()
 				? thread->PopFromStackAndSetCurrent(k)
 				: 0;
 		};
-		auto popExit = [&]()
-		{
 
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->PopFromCallstack();
-		};
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
-		case 0: goto GATE1;
-		case 1: goto GATE2;
-		case 2: goto GATE3;
-		case 3: goto GATE4;
-		case 4: goto GATE5;
+		case 0: goto STATE0;
+		case 1:
+		case 2: goto GATE2;
+		case 3: goto GATE3;
+		case 4: goto GATE4;
 		default:
 			popExit();
 			return;
 		}
 
-	GATE1:
-		{
-			const int r = gate(1);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+	STATE0:
+		thread->AdjustStackSize(2);
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetFrameWait(thread->IsSceneTimeSynced()
+			? Scene::TotalFrames + 1
+			: Scene::NewFrameNumber + 1);
+		return;
+
 	GATE2:
 		{
 			const int r = gate(2);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		thread->StackSlotAt(slotOffset + 0) = 0;
+		goto LOOP_OUTER;
+
+	LOOP_OUTER:
+		if (thread->StackSlotAt(slotOffset + 0) >
+		    (int32_t)ParamWord(CommonScriptNode, 0x2B8) - 1)
+		{
+			popExit();
+			return;
+		}
+		thread->StackSlotAt(slotOffset + 1) = 0;
+
+	LOOP_INNER:
+		if (thread->StackSlotAt(slotOffset + 1) >
+		    (int32_t)ParamWord(CommonScriptNode, 0x2BC) - 1)
+		{
+			thread->StackSlotAt(slotOffset + 0) += 1;
+			goto LOOP_OUTER;
+		}
+		node->_86B4B0(2);
+		{
+			Node* const outer = ElemAt(params[0xC / sizeof(uint32_t)],
+				thread->StackSlotAt(slotOffset + 0), type365);
+			uint32_t innerWord = 0;
+			if (outer)
+				innerWord = *(const uint32_t*)((const char*)outer + 4);
+			Node* const inner = ElemAt(innerWord,
+				thread->StackSlotAt(slotOffset + 1), list65);
+			if ((uint32_t)(uintptr_t)inner !=
+			    params[0x10 / sizeof(uint32_t)])
+				goto INC_SLOT1;
+		}
+		node->_86B4B0(0);
+		params[0x04 / sizeof(uint32_t)] =
+			(uint32_t)thread->StackSlotAt(slotOffset + 0);
+		node->_86B4B0(1);
+		params[0x08 / sizeof(uint32_t)] =
+			(uint32_t)thread->StackSlotAt(slotOffset + 1);
+		{
+			Node* const node10 = (Node*)(uintptr_t)params[0x10 / sizeof(uint32_t)];
+			uint32_t helperBuf[2] = { 0, 0 };
+			if (node10)
+				helperBuf[0] = *(const uint32_t*)((const char*)node10 + 0x44);
+			ScriptThread::CurrentScriptNode = node;
+			HelperStub800C80(thread, helperBuf);
+		}
+
 	GATE3:
 		{
 			const int r = gate(3);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			Node* const sendTarget = ParamNode(
+				ParamNode(CacheScriptNode, 0x254), 0x1C);
+			uint32_t sendBuf[2] = {
+				params[0x10 / sizeof(uint32_t)], 0x19
+			};
+			SendScript869E60(sendTarget, -4, sendBuf);
+		}
+		goto GATE4;
+
 	GATE4:
 		{
 			const int r = gate(4);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE5:
-		popExit();
+
+	INC_SLOT1:
+		thread->StackSlotAt(slotOffset + 1) += 1;
+		goto LOOP_INNER;
 	}
+
 
 	//  Purpose: paired state for method 0x13A (@801950,
 	//  objdump): documented skeleton state (helper+store state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
@@ -360,6 +453,13 @@ public:
 	}
 
 	//  Purpose: documented no-op stub for script-local helper (native body not decoded in-session).
+	//  Purpose: documented no-op stub for the tutorial
+	//  helper @0x800C80 (cdecl (thread, &buf); native
+	//  body not decoded in-session).
+	static void HelperStub800C80(ScriptThread*, uint32_t*)
+	{
+	}
+
 	static void HelperStub801600(ScriptThread*)
 	{
 	}
