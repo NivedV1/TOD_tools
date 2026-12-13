@@ -235,7 +235,7 @@ void Model::Render()
     //  disable, opaque meshes inherit blend-on from earlier
     //  layers and vanish when their texture alpha byte is 0
     //  (X8R8G8B8 padding in format-1 textures).
-    fb->SubmitEnableAlphaChannelCommand(GetOpacity() < 0.99f);
+    fb->SubmitEnableAlphaChannelCommand(false);
     fb->SubmitEnableZTestCommand(true);
     fb->SubmitEnableZWriteCommand(true);
 
