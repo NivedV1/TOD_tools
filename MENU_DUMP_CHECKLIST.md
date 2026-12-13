@@ -175,13 +175,34 @@ slot table static→runtime, and disassemble the runtime target.
     `Dr7=0xDDDD0055` read back after detach) yet **zero writes**
     — selection doesn't touch those flag words either (they keep
     their instantiation values; menu hiding is by scene unload).
+  - Menu-open live trace (validated WOW64 tracer, title attach,
+    breakpoints on SetFlags thunk+impl, both helpers, LoadScene;
+    DR write-watch armed at first post-load HUD_intermission
+    thread hit after heap scan): **no flag writes to
+    RealMenu/InMenu/Missions/Arcade at all during load/open** —
+    only title-side writes (State_727290 disables, LoadingTB
+    enable) and a FlashModel flags=0x900 set. The menu nodes'
+    `+0x28` words keep their instantiation values through open
+    and through selection (DR-verified armed, zero writes), so
+    native menu visibility does not depend on clearing Disable
+    there — the port's `Disable=1` symptom likely stems from
+    HUD_intermission (unported) never initializing menu content
+    (text slots, menu_bg_ram, FlashModel), not from a missing
+    flag-clear. Static: `@6CA2DD` body (slot `[0x12AE994]` →
+    `@4135D3`) enables `params+0x70` via `@62E110` and disables
+    `params+0x78` via `@62E140` in one branch; `@6D2B30` (0x11F)
+    enables Cache+0x29C via the `@44F946` clone and disables
+    params+0xA0..0xAC nodes. Which of these is the menu-open
+    path (if any) is unresolved — none fired SetFlags on menu
+    nodes during the traced open.
   - Remaining Windows-side tasks:
-    - [ ] Name the exact menu-open enabler PC: DR write-watch on
-      the menu nodes' `+0x28` armed **before** scene load (scan
-      heap for records at a LoadScene-entry breakpoint, set DRs,
-      step over, continue through Start) — or disassemble
-      HUD_intermission's init thread `@6CECE0` one-shot helpers
-      `@6CA2D0`/`@6CD890`/`@6C5CE0` for direct flag writes.
+    - [ ] Name the exact menu-open enabler PC if still wanted:
+      DR write-watch armed **before** scene load (scan heap at a
+      LoadScene-entry breakpoint — nodes don't exist yet there;
+      scan at first post-load HUD_intermission hit was tried:
+      armed correctly, zero writes). Direct `[node+0x28]` writes
+      by HUD_intermission helpers remain the candidate mechanism
+      — disassemble `@6CECE0` cases 5+ and `@6C5CE0` fully.
       Status 2026-12-13: attempted three times, all instances lost:
       (1) startup attach froze the game; (2) menu software-BP
       dispatch trace froze with 0 hits recorded (plain
