@@ -1,5 +1,19 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-13 (WASD bridge movement works; SUBMAP01 terrain rasterizes)**:
+> Bridge stage 9 (Linux): character_root is an unported stub
+> (no field_60 handler), so PlayerCharacter never gets a script
+> thread (m_ScriptData null live) and MoveCtrl/DummyCamCtrl are
+> threadless. WASD/arrows now drive the teleported player
+> (owning-node SetPos, same split as the stage-7 teleport) and
+> translate the follow camera equally. Verified: holding W 4s
+> shifts the frame (5,799 px diff, was 0). Terrain: SUBMAP01
+> slot loads (BLOCK LOAD (2)), deferred nested fragments apply
+> on Instantiate; textured terrain triangles rasterize as
+> streaks (camera inside the terrain mesh at the bridge
+> placement). Next: scripted intro camera move
+> (camera_move_ctrl/CamPos_Plane* markers) + character_root port.
+>
 > **Update 2026-12-13 (olive = SkyBox; terrain entities absent from tree)**:
 > SkyBox-off test build: mission frame goes pure black (sprite
 > only), proving the olive fill was the SkyBox night cube and
