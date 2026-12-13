@@ -1,6 +1,116 @@
 class HUD_SettingsMenu : public Scriptbaked
 {
 public:
+	// Stay available for calls from InterMission_HUD (@6FB770).
+	static void Park(ScriptThread* thread)
+	{
+		thread->SetCurrentStackState(1);
+		thread->SetSleepTime(-1.f, false);
+	}
+
+	// Toggle an authored HUD element and refresh its inherited flags.
+	static void Show(Node* node, bool visible)
+	{
+		if (node)
+			node->SetFlags((node->GetFlags() & 0xFFE) | (visible ? 0 : 1));
+	}
+
+	// Bind a menu label to the active language without replacing its font or style.
+	static void Label(Node* node, Node* slot, int index)
+	{
+		if (!node || !slot || !EntityType::IsParentOf(tTextBox, node))
+			return;
+		auto* text = static_cast<TextBox*>(node);
+		int arg = (int)(uintptr_t)slot;
+		text->SetTextSlot(&arg);
+		text->SetTextSlotIndex(index);
+		Show(node, true);
+	}
+
+	// Read a scalar from the scene's compiled script property table.
+	static int Property(Node* node, int id)
+	{
+		int value = 0;
+		if (node && node->m_Parameters && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, id, &value);
+		return value;
+	}
+
+	// The nine inline words of s_TaxiZapOptions in HUD_intermission.MenuEntryList.
+	struct Entry
+	{
+		uint32_t node, icon, showIcon;
+		int text, action, detail, detailIndex, spacing, active;
+	};
+
+	// Build the game-start page (@705480 -> @704D10) on command 0x47F.
+	// The parent owns the list and renders it through call_setupentries.
+	static void SetupGameStartMenu(ScriptThread* thread, void*)
+	{
+		Node* settings = thread->CurrentCallStackNode();
+		Node* hud = settings->GetParent();
+		Node* scene = static_cast<Node*>(settings->GetScene());
+		Node* strings = scene->FindNode("StringDict");
+		Node* slot = scene->FindNode("Menu_TextSlot");
+		if (hud && hud->m_Parameters && strings && slot)
+		{
+			auto* params = hud->m_Parameters;
+			auto* entries = (std::vector<char>*)(uintptr_t)params[0x23C/4];
+			if (entries)
+			{
+				hud->_86B4B0(127);
+				entries->clear();
+				auto append = [&](int text, int action, int detail = 0) {
+					const Entry item = {0, 0, 0, text, action, detail, 0, 0, 1};
+					const char* bytes = reinterpret_cast<const char*>(&item);
+					entries->insert(entries->end(), bytes, bytes + sizeof(item));
+				};
+				append(Property(hud, 0xD6), 13);
+				append(82, 15);
+				append(Property(strings, 0x25), 9);
+				int cheat[] = {0, (int)(uintptr_t)"CheatModeEnabled"};
+				tBuiltin->GetSessionVariableTruth(cheat);
+				if (cheat[0])
+					append(78, 9, 6);
+				append(34, 16);
+				append(80, 14);
+				if (cheat[0])
+					append(77, 14);
+				params[0x24C/4] = 0; // ZapMenuFocus
+				// Gameplay overlays share a separate parent from the realtime menu.
+				Show(scene->FindNode("HUDAuxCtrl"), false);
+				Show(hud->FindNode("OptionMenu"), false);
+				Node* gfx = hud->FindNode("GfxFolder");
+				if (gfx)
+				{
+					for (const char* name : {"HeaderLineTop", "HeaderBg", "HeaderLineBottom",
+						"TopEdgeBg", "TopBlackBg", "BottomEdgeBg", "BottomBlackBg"})
+						Show(gfx->FindNode(name), true);
+					for (const char* name : {"Caption_Yellow", "Caption_Black"})
+						Label(gfx->FindNode(name), slot, Property(strings, 0x36));
+					Label(gfx->FindNode("Scroll_Tb"), slot, Property(strings, 0x30));
+					Node* select = gfx->FindNode("Select_Tb");
+					Node* enter = gfx->FindNode("Enter_KEY_Tb");
+					Label(select, slot, Property(strings, 0x31));
+					Label(enter, slot, 354);
+					// @6FBB01 positions the PC key after the localized Select label.
+					if (select && enter && EntityType::IsParentOf(tTextBox, select))
+					{
+						Vector4f pos, anchor;
+						enter->GetPos(pos);
+						select->GetPos(anchor);
+						pos.x = anchor.x + static_cast<TextBox*>(select)->GetStringWidth() + 5.f;
+						enter->SetPos(pos);
+					}
+					Show(gfx->FindNode("scroll_pc_spr"), true);
+				}
+				Show(scene->FindNode("menu_bg_ram"), true);
+				hud->TriggerGlobalScript(0x465, nullptr);
+			}
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("HUD_SettingsMenu", "Node", false, false);
@@ -84,8 +194,10 @@ public:
 		inst->AddMember(0xc4b, (char*)"114.000000", 0);
 		inst->AddMember(0xc4d, (char*)"27.000000", 0);
 		inst->AddMember(0x84d, nullptr, 0);
-		//	TODO: unported 24 method handler(s) and 1 local(s) and field_60 handler (binary-only function addresses).
-		
+		inst->SetField60(&Park);
+		inst->AddMethod(0x47f, &Park, &SetupGameStartMenu);
+		inst->AddLocal(&Park, nullptr);
+		// Remaining non-startup handlers are still unported.
 		inst->CalculateSize();
 		
 		return inst;

@@ -96,6 +96,10 @@ namespace
 
         PixelSpaceOrtho()
         {
+            // Pre-transformed HUD vertices use their own diffuse colors.
+            glPushAttrib(GL_LIGHTING_BIT | GL_FOG_BIT);
+            glDisable(GL_LIGHTING);
+            glDisable(GL_FOG);
             glGetIntegerv(GL_VIEWPORT, viewport);
             glMatrixMode(GL_PROJECTION);
             glPushMatrix();
@@ -108,6 +112,7 @@ namespace
 
         ~PixelSpaceOrtho()
         {
+            glPopAttrib();
             glMatrixMode(GL_PROJECTION);
             glPopMatrix();
             glMatrixMode(GL_MODELVIEW);

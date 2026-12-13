@@ -499,7 +499,7 @@ void Scene::Update()
     //  Apply the captured (node-name, slot-node, index) triples once per
     //  live node; remove each row once its VM sender is ported. Index =
     //  arg1 ([esp+8]) verified 199/200 against next-hit pre-values.
-    //  Duplicate names (MenuEntry/entry x11) share one row: FindNode
+    //  Duplicate names (entry x11) share one row. FindNode
     //  returns the first match and SetTextSlot re-validates the type, so
     //  later duplicates keep fragment defaults until their senders port.
     {
@@ -520,10 +520,7 @@ void Scene::Update()
             {"BronzeWonTbBg", "Menu_TextSlot", 273},
             {"Caption TB", "Menu_TextSlot", 124},
             {"Caption TB BG", "Menu_TextSlot", 124},
-            {"Caption_Black", "Menu_TextSlot", 0},  // dynamic (menu-builder ret)
-            {"Caption_Yellow", "Menu_TextSlot", 0},  // dynamic (menu-builder ret)
             {"Delete_Tb", "Menu_TextSlot", 121},
-            {"Enter_KEY_Tb", "Menu_TextSlot", 354},
             {"Esc_KEY_Tb", "Menu_TextSlot", 355},
             {"Five_TB", "Menu_TextSlot", 0},  // dynamic (menu-builder ret)
             {"Four_TB", "Menu_TextSlot", 0},  // dynamic (menu-builder ret)
@@ -532,7 +529,6 @@ void Scene::Update()
             {"GoldTeaserTb", "Menu_TextSlot", 120},
             {"GoldWonTb", "Menu_TextSlot", 273},
             {"GoldWonTbBg", "Menu_TextSlot", 273},
-            {"MenuEntry", "Menu_TextSlot", 0},
             {"MisInfoTb", "Menu_TextSlot", 7},
             {"MisLockedTb", "Menu_TextSlot", 48},
             {"MisLockedTbBg", "Menu_TextSlot", 48},
@@ -540,8 +536,6 @@ void Scene::Update()
             {"NextAwardTB_BG", "Menu_TextSlot", 168},
             {"One_TB", "Menu_TextSlot", 0},  // dynamic (menu-builder ret)
             {"ScreenResDetailTextTB", "Menu_TextSlot", 351},
-            {"Scroll_Tb", "Menu_TextSlot", 98},  // dynamic (menu-builder ret)
-            {"Select_Tb", "Menu_TextSlot", 99},  // dynamic (menu-builder ret)
             {"Seven_TB", "Menu_TextSlot", 0},  // dynamic (menu-builder ret)
             {"SilverTeaserTb", "Menu_TextSlot", 120},
             {"SilverWonTb", "Menu_TextSlot", 273},

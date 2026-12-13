@@ -1,15 +1,8 @@
 # Dump checklist — functions needed to make the main menu work
 
-Context: the Linux port reaches the overdose (main-menu) scene fine
-(title confirm → `LoadScene(overdose.scene)`), but in that scene
-`RealMenu`/`InMenu` and every menu item node (`Missions`, `Arcade`,
-`Settings`, `Sound`, `Ctrl_setup_*`) stay `Disable=1`, the loading
-overlay is never dismissed, and no thread enables the menu.
-
-The missing piece was the native VM-helper layer in `IntroMain`:
-`VmCall722810` and `VmCall7227F0` in `TOD1/scripts/IntroMain.h` were
-documented no-op stubs. **Resolved 2026-12-13 from a Windows runtime
-dump** (see findings under P0 below) and ported.
+The title prompt loads `overdose.scene`. The two helpers in
+`IntroMain.h` control intro nodes. The next scene uses a separate
+HUD script chain to open the start page.
 
 Target image (already unpacked, no SecuROM launcher needed beyond
 letting it self-decrypt in memory):
@@ -60,6 +53,26 @@ slot table static→runtime, and disassemble the runtime target.
   - Ported as `VmCall7227F0` in `IntroMain.h`.
 
 ## P0 — menu-open logic in the overdose scene
+
+- [x] Locate the start page in the live scene. `DemoNode/RealMenu` and
+  `DemoNode/InMenu` are text boxes. `OptionSettingsMenu/Missions` belongs
+  to a separate page. The start page uses the `MenuEntry` children of
+  `HUD/InterMission_HUD/MenuActive`.
+- [x] Trace the start-page setup. With `HUD_root.MenuType` set to 1,
+  the HUD sends `command_do_menu` (0x482) to `HUD_intermission`.
+  Its update calls `HUD_SettingsMenu` (0x47F at @705480), which builds
+  `MenuEntryList` and calls setup (0x465 at @6B3FF0). Linux now renders
+  these rows using the scene's text slot and selection sprite.
+- [ ] Complete the realtime input controller and menu mode notification.
+  Linux currently observes the mode change and sends keyboard arrow
+  presses to `command_navigate_menu` (0x3C2).
+- [ ] Verify confirm at runtime through the intermission handler for New Game
+  (entry type 13), Load Game (15), Options (9), Credits (16) and Quit
+  Game (14). Verify the next page for each action.
+- [ ] Resolve the start-screen background lookup for `menu_bg_ram`
+  at @705350.
+
+### Earlier Windows investigation and static selection trace
 
 - [ ] Identify what clears `Disable` on `RealMenu`/`InMenu` and the
   menu item nodes (`Missions`, `Arcade`, `Settings`, `Sound`,
@@ -166,6 +179,7 @@ slot table static→runtime, and disassemble the runtime target.
       master_control_load_ctrl method `0x403`. `@6CA2D0` body
       still needs a post-selection dump (slot `[0x12AE994]`
       unresolved at menu).
+
 
 ## P1 — secondary SecuROM thunks in the same handlers
 
@@ -349,18 +363,9 @@ documented, not less. Static porting alone cannot close it.
 - [x] Rebuilt (`cmake --build build --target tod_native
   step8_tests`, plus `build_gdb` for the GDB intro skip):
   `step8_tests` 0 failures.
-- [ ] Verify headless: title → confirm → overdose scene loads →
-  `RealMenu`/`InMenu`/menu items leave `Disable=1` → screenshot
-  shows the main menu → selection (arrows + Enter) responds.
-  Status 2026-12-13: blocked in the harness before reaching title —
-  the run stalls after the first vignette frame (`end of stream`
-  count 1, script pump spinning ~700% CPU) on both the pre-fix and
-  post-fix `build_gdb` binaries (GDB `Frames=3` poke at
-  `PlayWithStopEventAllocated` / `FrameInfo::ProcessFrame`), so no
-  title/menu screenshot could be captured yet. Needs its own
-  harness investigation; unrelated to the menu helpers, which run
-  later. (Start-screen nodes now disable/enable via the ported
-  helpers; the overdose menu items still need the menu-open logic
-  above, so items staying `Disable=1` there is the known remainder.)
+- [x] Verified the Linux build under Xvfb with the intro videos shortened
+  in GDB. Enter at the title opens the five-row menu. Up and Down move
+  the highlight and wrap between New Game and Quit Game.
+- [ ] Verify Enter on each row once confirmation is ported.
 - [ ] Note any newly found helpers/callees back into this file with
   their VAs so the next session does not re-dump them.

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "ScriptDatabase.h"
 #include <string>
 #include <unordered_set>
@@ -2679,17 +2680,13 @@ bool Scriptbaked::_48A1B0(Node* a2, const int32_t scriptId, uint8_t* args)
 
     auto propertyRef = &m_MethodsList[scriptId];
     const auto propertyBlockId = propertyRef->m_PropertyBlockId;
-    short blockId = 0;
-
-    while (propertyRef->m_ThreadHandler != field_60) // constructor?
-    {
-        //++v8;
-        //++v7;
-        propertyRef++;
-        //if (v8 >= propertyBlockId)
-        if (blockId++ >= propertyBlockId || propertyRef >= m_MethodsList.data() + m_MethodsList.size())
-            return false;
-    }
+    if (propertyBlockId <= 0 || propertyBlockId > m_MethodsList.size() - scriptId)
+        return false;
+    const auto end = propertyRef + propertyBlockId;
+    while (propertyRef != end && propertyRef->m_ThreadHandler != field_60)
+        ++propertyRef;
+    if (propertyRef == end)
+        return false;
 
     //scriptIda = v7->m_MethodPtr;
     if (!propertyRef->m_MethodPtr)
@@ -2770,79 +2767,28 @@ bool Scriptbaked::_48A1B0(Node* a2, const int32_t scriptId, uint8_t* args)
             return true;
         }
 
-        //v22 = v29 + 1;
-        uint32_t ii = i + 1;
-        //scriptIda = 0;
-        Scriptbaked::Method::ScriptMethodType foundMethodPtr = 0;
-
-        //if (v29 + 1 >= scriptThread->m_CallStack.size())
-        if (i + 1 >= scriptThread->m_CallStack.size())
-            break;
-
-        //v23 = v22;
-        uint32_t outerIndex = ii;
-
-        //p_m_FuncPtr = (CallStackElement*)&scriptThread->m_CallStack.m_Elements->m_Elements[v22].m_FuncPtr;
-        auto threadStackCurrElement = &scriptThread->m_CallStack[ii].m_FuncPtr;
-
-        bool handlerNotFound = false;
-        do
+        // A state can push a child thread handler. Dispatch only matching
+        // entries, and stop at the end of the stack if the child merely
+        // waits for a later event (e.g. HUD initial_frame).
+        propertyRef = nullptr;
+        while (++i < scriptThread->m_CallStack.size())
         {
-            //v25 = v33;
-            auto threadPropertyRef = propertyRef;
-
-            //v26 = 0;
-            short j = 0;
-
-            //while (v25->m_ThreadHandler != (void(__cdecl*)(ScriptThread*))p_m_FuncPtr->m_NodePtr)
-            while (threadPropertyRef->m_ThreadHandler != *threadStackCurrElement)
+            const auto& frame = scriptThread->m_CallStack[i];
+            for (int j = 0; j < propertyBlockId; ++j)
             {
-                //++v26;
-                ++j;
-                
-                //++v25;
-                threadPropertyRef++;
-
-                //if (v26 >= v32)
-                if (j >= propertyBlockId)
+                auto& method = m_MethodsList[scriptId + j];
+                if (method.m_ThreadHandler == frame.m_FuncPtr && method.m_MethodPtr)
                 {
-                    //goto LABEL_23;
-                    handlerNotFound = true;
+                    propertyRef = &method;
+                    paramOffset = frame.m_ParameterOffset;
+                    localOffset = frame.m_LocalOffset;
                     break;
                 }
             }
-
-            if (!handlerNotFound)
-            {
-                //foundMethodPtr = v25->m_MethodPtr;
-                foundMethodPtr = threadPropertyRef->m_MethodPtr;
-
-                //v27 = scriptThread->m_CallStack.m_Elements->m_Elements;
-
-                i = ii;
-
-                //m_ParameterOffset = v27[v23].m_ParameterOffset;
-                paramOffset = scriptThread->m_CallStack[outerIndex].m_ParameterOffset;
-
-                //m_LocalOffset = v27[v23].m_LocalOffset;
-                localOffset = scriptThread->m_CallStack[outerIndex].m_LocalOffset;
-            }
-
-            //if (v26 != v32)
-            if (j != propertyBlockId)
+            if (propertyRef)
                 break;
-
-            //++v22;
-            ++ii;
-
-            //++v23;
-            outerIndex++;
-
-            //++p_m_FuncPtr;
-            threadStackCurrElement++;
-        } while (i < scriptThread->m_CallStack.size());
-
-        if (!foundMethodPtr)
+        }
+        if (!propertyRef)
             break;
     }
 

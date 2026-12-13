@@ -1,6 +1,170 @@
 class HUD_intermission : public Scriptbaked
 {
 public:
+	// Retain the base handler for setup calls while the page thread runs.
+	static void Park(ScriptThread* thread)
+	{
+		thread->SetCurrentStackState(1);
+		thread->SetSleepTime(-1.f, false);
+	}
+
+	// Resolve the intermission menu's authored children on initial_frame (@6C0BA0).
+	static void Initialize(ScriptThread* thread, void*)
+	{
+		Node* hud = thread->CurrentCallStackNode();
+		auto* params = hud->m_Parameters;
+		params[0x80/4] = (uint32_t)(uintptr_t)hud->FindNode("SettingsMenu");
+		params[0x7C/4] = (uint32_t)(uintptr_t)hud->FindNode("MenuActive");
+		params[0x70/4] = (uint32_t)(uintptr_t)hud->FindNode("SelectionSpr");
+		thread->DecreaseStateMessageCount();
+	}
+
+	// command_do_menu (@6D62D0) requests the start page on the next HUD tick.
+	static void Open(ScriptThread* thread, void*)
+	{
+		Node* hud = thread->CurrentCallStackNode();
+		auto* params = hud->m_Parameters;
+		params[0x174/4] = hud->GetParent()->m_Parameters[0x50/4]; // CurrentMenuType
+		if (params[0x174/4] == 1 && thread->CallStackDepth() == 1)
+		{
+			params[0x254/4] = 1;
+			thread->PushToCallStack(&Update, 0, hud, nullptr);
+			thread->SetSleepFlags(false, false);
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Return menu row nodes in authored order. Fragment loading prepends siblings.
+	static std::vector<Node*> Rows(Node* hud)
+	{
+		std::vector<Node*> rows;
+		Node* folder = (Node*)(uintptr_t)hud->m_Parameters[0x7C/4];
+		if (Node::IsLiveRegisteredNode(folder))
+			for (Node* row = folder->m_FirstChild; row; row = row->m_NextSibling)
+				if (row->GetName() && !std::strcmp(row->GetName(), "MenuEntry"))
+					rows.push_back(row);
+		std::reverse(rows.begin(), rows.end());
+		return rows;
+	}
+
+	// Align SelectionSpr with the focused entry without changing its authored X.
+	static void Focus(Node* hud, Node* row)
+	{
+		Node* selection = (Node*)(uintptr_t)hud->m_Parameters[0x70/4];
+		if (!Node::IsLiveRegisteredNode(selection))
+			return;
+		Vector4f pos, label;
+		selection->GetPos(pos);
+		row->GetPos(label);
+		pos.y = label.y;
+		selection->SetPos(pos);
+		HUD_SettingsMenu::Show(selection, true);
+		// The selection strip needs dark lettering on the focused row.
+		auto* list = (std::vector<char>*)(uintptr_t)hud->m_Parameters[0x240/4];
+		if (!list)
+			return;
+		for (size_t i = 0; i + sizeof(Node*) <= list->size(); i += sizeof(Node*))
+		{
+			Node* item;
+			std::memcpy(&item, list->data() + i, sizeof(item));
+			if (Node::IsLiveRegisteredNode(item) && EntityType::IsParentOf(tTextBox, item))
+				static_cast<TextBox*>(item)->SetTextColor(item == row
+					? ColorRGB(0.f, 0.f, 0.f, 1.f) : ColorRGB(1.f, 1.f, 1.f, 1.f));
+		}
+	}
+
+	// Bind each s_TaxiZapOptions record to its own textbox (@6B3FF0).
+	static void SetupEntries(ScriptThread* thread, void*)
+	{
+		Node* hud = thread->CurrentCallStackNode();
+		auto* params = hud->m_Parameters;
+		auto* entries = (std::vector<char>*)(uintptr_t)params[0x23C/4];
+		auto rows = Rows(hud);
+		Node* slot = static_cast<Node*>(hud->GetScene())->FindNode("Menu_TextSlot");
+		using Entry = HUD_SettingsMenu::Entry;
+		if (entries && slot)
+		{
+			size_t count = std::min(rows.size(), entries->size() / sizeof(Entry));
+			auto* list = (std::vector<char>*)(uintptr_t)params[0x240/4]; // EntryList
+			if (list)
+			{
+				hud->_86B4B0(128);
+				list->resize(count * sizeof(Node*));
+				if (count)
+					std::memcpy(list->data(), rows.data(), list->size());
+			}
+			for (size_t i = 0; i < rows.size(); ++i)
+			{
+				if (i >= count)
+				{
+					HUD_SettingsMenu::Show(rows[i], false);
+					continue;
+				}
+				Entry item;
+				char* record = entries->data() + i * sizeof(item);
+				std::memcpy(&item, record, sizeof(item));
+				item.node = (uint32_t)(uintptr_t)rows[i];
+				std::memcpy(record, &item, sizeof(item));
+				HUD_SettingsMenu::Label(rows[i], slot, item.text);
+			}
+			const unsigned focus = params[0x24C/4];
+			if (focus < count)
+				Focus(hud, rows[focus]);
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	// The up/down branches of command_navigate_menu (@6CE3C0) wrap
+	// ZapMenuFocus at both ends and refresh the selection on a change.
+	static void Navigate(ScriptThread* thread, void* args)
+	{
+		Node* hud = thread->CurrentCallStackNode();
+		auto* params = hud->m_Parameters;
+		const int direction = args ? *static_cast<int*>(args) : -1;
+		auto* list = (std::vector<char>*)(uintptr_t)params[0x240/4];
+		const int count = list ? list->size() / sizeof(Node*) : 0;
+		if (params[0x258/4] && count > 0 && (direction == 0 || direction == 1))
+		{
+			const unsigned next = (params[0x24C/4] + count + (direction ? 1 : -1)) % count;
+			Node* row;
+			std::memcpy(&row, list->data() + next * sizeof(row), sizeof(row));
+			if (Node::IsLiveRegisteredNode(row))
+			{
+				hud->_86B4B0(0x83);
+				params[0x24C/4] = next;
+				Focus(hud, row);
+			}
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Run the startup branch of the menu thread (@6CECE0, call site @6CF37D).
+	static void Update(ScriptThread* thread)
+	{
+		Node* hud = thread->CurrentCallStackNode();
+		auto* params = hud->m_Parameters;
+		Node* settings = (Node*)(uintptr_t)params[0x80/4];
+		if (params[0x254/4] && Node::IsLiveRegisteredNode(settings))
+		{
+			params[0x254/4] = 0;
+			params[0x258/4] = 1;
+			settings->TriggerGlobalScript(0x47F, nullptr);
+		}
+		else if (params[0x258/4] && g_InputKeyboard && g_InputKeyboard->m_Acquired)
+		{
+			// PC arrow press edges until RealTimeInputCtrl populates the
+			// ControlDict bindings. Keep navigation on the script command.
+			const auto* keys = g_InputKeyboard->m_ButtonStates;
+			if ((keys[0xC8] | keys[0xD0]) & 1)
+			{
+				int direction = (keys[0xD0] & 1) ? 1 : 0;
+				hud->TriggerGlobalScript(0x3C2, &direction);
+			}
+		}
+		thread->SetCurrentStackState(1);
+		thread->SetFrameWait((thread->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("HUD_intermission", "Node", false, true);
@@ -253,8 +417,14 @@ public:
 		inst->AddMember(0x84d, (char*)"0", 0);
 		inst->AddMember(0x1039, (char*)"false", 0);
 		inst->AddMember(0x103a, (char*)"0", 0);
-		//	TODO: unported 32 method handler(s) and 31 local(s) and field_60 handler (binary-only function addresses).
-		
+		inst->SetField60(&Park);
+		inst->AddMethod(0x161, &Park, &Initialize);
+		inst->AddMethod(0x3c2, &Update, &Navigate);
+		inst->AddMethod(0x465, &Park, &SetupEntries);
+		inst->AddMethod(0x482, &Park, &Open);
+		inst->AddLocal(&Park, nullptr);
+		inst->AddLocal(&Update, nullptr);
+		// Remaining non-startup handlers are still unported.
 		inst->CalculateSize();
 		
 		return inst;

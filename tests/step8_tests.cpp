@@ -1083,12 +1083,19 @@ int main()
         auto stateHandler = [](ScriptThread*, void*) {};
         probe->AddMethod(0x285, &DummyFunction, stateHandler);
         probe->AddMethod(0x285, &DummyFunction, stateHandler);
-        probe->AddMethod(0x451, &DummyFunction, stateHandler);
+        auto baseHandler = [](ScriptThread*) {};
+        probe->SetField60(baseHandler);
+        probe->AddMethod(0x451, baseHandler, stateHandler);
         probe->CalculateSize();
         check(probe->m_MethodsList.size() == 3 &&
                   probe->m_MethodsList[0].m_PropertyBlockId == 2 &&
                   probe->m_MethodsList[2].m_PropertyBlockId == 1,
               "CalculateSize groups consecutive method ids (@48AA60)");
+        // A child-only command must be rejected before creating a thread,
+        // even if the next command has a matching base handler.
+        alignas(Node) unsigned char nodeStorage[sizeof(Node)] = {};
+        check(!probe->_48A7E0(reinterpret_cast<Node*>(nodeStorage), 0x285, nullptr),
+              "Fresh script dispatch stays within the requested method group");
     }
 
     //  Contact-record pool (@8C5F00 Pop / @8C5F20 Push / @8C5F40 Splice /

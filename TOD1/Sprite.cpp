@@ -132,9 +132,10 @@ void Sprite::SetOpacity(const float opacity)
 //  (native byte * 0.003921569 per channel in both quad helpers).
 static ColorRGB CornerColor(uint32_t colorDword)
 {
-    return ColorRGB((colorDword & 0xff) * (1.0f / 255.0f),
+    // Sprite color setters pack D3DCOLOR_DWORD as ARGB.
+    return ColorRGB(((colorDword >> 16) & 0xff) * (1.0f / 255.0f),
                     ((colorDword >> 8) & 0xff) * (1.0f / 255.0f),
-                    ((colorDword >> 16) & 0xff) * (1.0f / 255.0f),
+                    (colorDword & 0xff) * (1.0f / 255.0f),
                     ((colorDword >> 24) & 0xff) * (1.0f / 255.0f));
 }
 

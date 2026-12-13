@@ -679,6 +679,7 @@ void TextBox::SetTextColor(const ColorRGB& color)
 {
     m_Id._3 = 1;
     m_TextColor.ColorDword = D3DCOLOR_DWORD(color.r, color.g, color.b, color.a);
+    m_Id._3 |= 1; // Cached BeginText commands contain the previous color.
 
     if (m_QuadTree)
         m_QuadTree->Refresh();

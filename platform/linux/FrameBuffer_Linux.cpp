@@ -62,6 +62,9 @@ FrameBuffer::~FrameBuffer()
 
 void FrameBuffer::_436040(const int a1, const float a2)
 {
+    // A second submission before presentation would link this buffer to itself.
+    if (m_Flags.m_FlagBits._5)
+        return;
     field_54 = a2;
     field_58 = g_GfxInternal->_41F8F0(this, a1);
     m_Flags.m_FlagBits._5 = 1;
