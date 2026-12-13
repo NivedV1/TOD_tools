@@ -715,7 +715,40 @@ public:
 	}
 
 
-	//  Purpose: vehicle thread handler @0x80D450 (thread handler for methods 0x123/0x124/0x160; PushToCallStack target of Handler_80FBE0): 11-state machine (jump table @0x80D480-area) with documented structural skeleton bodies (native gates pop(1)/pop(8)/pop(7)/pop(0xA); pop exit Deletes slot11 (GSA152 @0x87AE10) and slot27 (list65 @0x8718D0), decrements stack size x36).
+	//  Purpose: vehicle thread handler @0x80D450 (thread
+	//  handler for methods 0x123/0x124/0x160; PushToCallStack
+	//  target of Handler_80FBE0, objdump): 11-state machine
+	//  (jump table @0x80D720) over thread local slots
+	//  (slot11 genericres handle, slot27 list65 handle,
+	//  slot34/35 flags; ebx = slot base). State 0 adjusts
+	//  by 36 (@0x48E6A0), ReturnNews slot11
+	//  (GlobalScriptsArray[152] @0x87AE70, genericres
+	//  modelling) and slot27 (list65 @0x4C8A50), zeroes
+	//  slot34. Through the node+0x40 -> params+0x20 node:
+	//  poll property 0x33 == 1 then poll 0x34 == 0 sets
+	//  slot34 = 1, else a nonzero params+0x28 node's
+	//  params+0x30 word runs Helper_802F20(thread)
+	//  (skeleton helper) under this node. State 1 gates
+	//  pop(1) (PopFromStackAndSetCurrent @0x48E8F0 when a
+	//  saved callstack ref exists; -1 pop-exits, 1
+	//  returns). Body: slot35 = 0; properties 0x287/0x288
+	//  on the params+0x20 node with 0x287 >= 0x288 set
+	//  slot35 = 1. Slot35 nonzero stores method
+	//  information pairing Handler_80D450 ->
+	//  Handler_802AE0 with GlobalScriptsArray[126]
+	//  (@0xA3BA9C) via @0x48CDF0 (field_4 = -1), then
+	//  gate pop(8) (state 8 entry) into sleep state 9
+	//  (SetSleepTime(-1.0f, false) @0x48F2E0). Slot34
+	//  nonzero sets state 2 and PushToCallStack
+	//  (@0x48E700) Handler_80C400 (arg 0, this node,
+	//  GSA126 dummy) and returns. Otherwise params+0x18
+	//  == 1 sets state 4 and PushToCallStack
+	//  Handler_804520, else state 6 + Handler_80AC80.
+	//  States 2/3 gate pop(3), 4/5 pop(5), 6/7 pop(7)
+	//  into the sleep9 tail; states 9/10 gate pop(0xA)
+	//  to the pop exit. The pop exit Deletes slot11
+	//  (GSA152 @0x87AE10) and slot27 (list65 @0x8718D0),
+	//  decrements the stack size by 36 and pops.
 	static void Handler_80D450(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -728,6 +761,9 @@ public:
 			return;
 		}
 		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+
 		auto gate = [&](int k) -> int
 		{
 			return thread->HasCallStackRef()
@@ -737,58 +773,59 @@ public:
 		auto popExit = [&]()
 		{
 			GenericResDelete(thread->StackSlotAt(slotOffset + 11));
-			if ((DataType*)GlobalScriptsArray[65])
-				((DataType*)GlobalScriptsArray[65])->Delete((char*)&thread->StackSlotAt(slotOffset + 27));
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
+			if (list65)
+				list65->Delete((char*)&thread->StackSlotAt(slotOffset + 27));
+			for (int i = 0; i < 36; ++i)
+				thread->DecrementStackSize();
 			thread->PopFromCallstack();
 		};
+
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
-		case 0: goto GATE1;
-		case 1: goto GATE2;
-		case 2: goto GATE3;
-		case 3: goto GATE4;
-		case 4: goto GATE5;
-		case 5: goto GATE6;
-		case 6: goto GATE7;
-		case 7: goto GATE8;
-		case 8: goto GATE9;
-		case 9: goto GATE10;
+		case 0:
+		{
+			thread->AdjustStackSize(36);
+			GenericResReturnNew(thread->StackSlotAt(slotOffset + 11));
+			if (list65)
+				list65->ReturnNew(&thread->StackSlotAt(slotOffset + 27));
+			thread->StackSlotAt(slotOffset + 34) = 0;
+			Node* const node20 = (Node*)(uintptr_t)ParamWord(node40, 0x20);
+			if (node20)
+			{
+				uint32_t poll33 = 0;
+				PollWord_869E80(node20, 0x33, poll33);
+				if (poll33 == 1)
+				{
+					uint32_t poll34 = 0;
+					PollWord_869E80(node20, 0x34, poll34);
+					if (poll34 == 0)
+					{
+						thread->StackSlotAt(slotOffset + 34) = 1;
+					}
+					else
+					{
+						Node* const node28 =
+							(Node*)(uintptr_t)ParamWord(node40, 0x28);
+						if (node28 && ParamWord(node28, 0x30) != 0)
+						{
+							ScriptThread::CurrentScriptNode = node;
+							Helper_802F20(thread, 0);
+						}
+					}
+				}
+			}
+			goto GATE1;
+		}
+
+		case 1: goto GATE1;
+		case 2:
+		case 3: goto GATE3;
+		case 4:
+		case 5: goto GATE5;
+		case 6:
+		case 7: goto GATE7;
+		case 8: goto GATE8;
+		case 9:
 		case 10: goto GATE10;
 		default:
 			popExit();
@@ -801,62 +838,92 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE2:
+		thread->StackSlotAt(slotOffset + 35) = 0;
 		{
-			const int r = gate(2);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
+			Node* const node20 = (Node*)(uintptr_t)ParamWord(node40, 0x20);
+			if (node20)
+			{
+				uint32_t prop287 = 0, prop288 = 0;
+				node20->GetScriptEntityPropertyValue(0x287, (uint8_t*)&prop287);
+				node20->GetScriptEntityPropertyValue(0x288, (uint8_t*)&prop288);
+				const float f287 = *reinterpret_cast<const float*>(&prop287);
+				const float f288 = *reinterpret_cast<const float*>(&prop288);
+				if (!(f287 < f288))
+					thread->StackSlotAt(slotOffset + 35) = 1;
+			}
 		}
-	GATE3:
+		if (thread->StackSlotAt(slotOffset + 35) != 0)
 		{
-			const int r = gate(3);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
+			thread->StoreMethodInformation(&Handler_80D450, -1, &Handler_802AE0,
+			                               node,
+			                               (Scriptbaked*)GlobalScriptsArray[126]);
 		}
-	GATE4:
+		else if (thread->StackSlotAt(slotOffset + 34) != 0)
 		{
-			const int r = gate(4);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
+			thread->GetCurrentStackElement()->m_Current = 2;
+			thread->PushToCallStack(&Handler_80C400, 0, node,
+			                        (Scriptbaked*)GlobalScriptsArray[126]);
+			return;
 		}
-	GATE5:
+		else if (params[0x18 / sizeof(uint32_t)] == 1)
 		{
-			const int r = gate(5);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
+			thread->GetCurrentStackElement()->m_Current = 4;
+			thread->PushToCallStack(&Handler_804520, 0, node,
+			                        (Scriptbaked*)GlobalScriptsArray[126]);
+			return;
 		}
-	GATE6:
+		else
 		{
-			const int r = gate(6);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
+			thread->GetCurrentStackElement()->m_Current = 6;
+			thread->PushToCallStack(&Handler_80AC80, 0, node,
+			                        (Scriptbaked*)GlobalScriptsArray[126]);
+			return;
 		}
-	GATE7:
-		{
-			const int r = gate(7);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+
 	GATE8:
 		{
 			const int r = gate(8);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE9:
+		goto SLEEP9;
+
+	GATE3:
 		{
-			const int r = gate(9);
+			const int r = gate(3);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		goto SLEEP9;
+
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		goto SLEEP9;
+
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+
+	SLEEP9:
+		thread->GetCurrentStackElement()->m_Current = 9;
+		thread->SetSleepTime(-1.0f, false);
+		return;
+
 	GATE10:
 		{
-			const int r = gate(10);
-			if (r == -1) { popExit(); return; }
+			const int r = gate(0xA);
 			if (r == 1) return;
 		}
 		popExit();
 	}
+
 
 	//  Purpose: vehicle thread handler @0x80C710 (thread handler for methods 0x16B/0x16D/0x17E/0x17F): 22-state machine with documented structural skeleton bodies (native pop gates and stack-size -5 pop exit @0x80D350).
 	static void Handler_80C710(ScriptThread* thread)
