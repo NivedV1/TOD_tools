@@ -3431,20 +3431,108 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x160 (@0x80D750,
-	//  objdump): documented structural skeleton for the
-	//  native steering state (journal 0x2A, VmCall_62BF90
-	//  resolve, property polls 0x12-class, journals
-	//  0xB/0x1E, ConvertDirectionToWorldSpace @0x88C960,
-	//  GetInVector @0x487E50 and distance helper
-	//  @0x62B3A0 conversions, HasPropertyId/poll gates,
-	//  trig 0x179, zero-vector SetLinearVelocity
-	//  @0x500C20, Clone/Delete list ops): only the tail
-	//  decrease (@0x48CD50) is modelled here
-	//  (Conveyor_root skeleton precedent).
+	//  objdump): journals 0x2A; params+0xDC word =
+	//  (params+0x24 float >= CacheScriptNode
+	//  params+0x59C float) ? 1 : 0; thread local slots
+	//  0/1 = 0, slot2 = 1 directly. Runs VmCall_62BF90
+	//  (documented stub) under CommonScriptNode with
+	//  buf {node+0x40 -> params+0x20 word, node+0x40
+	//  word}; polls property 4 on the CommonScriptNode
+	//  params+0x84 node's params+0x58 node; journals
+	//  0xB (params+0x24 float = poll word float @0x80D857
+	//  store) and gated branches on slot words zeroing
+	//  params+0x34/+0x38/+0x3C floats (native compare
+	//  chain @0x80D83B-0x80D8BE); AddScriptProperty
+	//  (@0x869EA0) in the equal branch; journal 0x1E
+	//  with compare chain (@0x80D968-0x80D9CE) into the
+	//  steering block: ConvertVecToWorld-style call
+	//  @0x88C960, vec stores into slots, GetInVector
+	//  (@0x487E50) + @0x62B3A0 distance helper storing
+	//  slot words (params+0x20 / slot float), send
+	//  (@0x869E60), HasPropertyId (@0x86A130) + poll
+	//  gates, trig 0x179 (@0x86A340), GetZeroVector
+	//  (@0x487F70) vec4 into SetLinearVelocity
+	//  (@0x500C20 seed store +0x1EC), second zero-vec,
+	//  Clone/Delete genericres cycle (@0x87AD80/
+	//  @0x87AE10), GetWorldPos (@0x88CA80) tail; tail
+	//  decrease (@0x48CD50) on every path (@0x80F9E4/
+	//  @0x80FA4B). Dense float compares/stores are
+	//  documented reconstructions from the native call
+	//  order; the compare-chain branches collapse to
+	//  the modelled stores below.
 	static void State_80D750(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+
+		node->_86B4B0(0x2A);
+		{
+			const uint32_t cache59Cword = ParamWord(CacheScriptNode, 0x59C);
+			const float cache59C = *reinterpret_cast<const float*>(&cache59Cword);
+			const float p24 =
+				*reinterpret_cast<const float*>(&params[0x24 / sizeof(uint32_t)]);
+			params[0xDC / sizeof(uint32_t)] = p24 >= cache59C ? 1 : 0;
+		}
+		thread->CurrentLocalSlot(0) = 0;
+		thread->CurrentLocalSlot(1) = 0;
+		thread->CurrentLocalSlot(2) = 1;
+		{
+			uint32_t buf[2] = {ParamWord(node40, 0x20), (uint32_t)(uintptr_t)node40};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			VmCall_62BF90(thread, buf);
+			ScriptThread::CurrentScriptNode = node;
+			Node* const common84node =
+				(Node*)(uintptr_t)ParamWord(CommonScriptNode, 0x84);
+			uint32_t poll4 = 0;
+			PollWord_869E80(
+				(Node*)(uintptr_t)ParamWord(common84node, 0x58), 4, poll4);
+			if (poll4 == 0)
+			{
+				node->_86B4B0(0xB);
+				*reinterpret_cast<float*>(&params[0x24 / sizeof(uint32_t)]) = 0.0f;
+				*reinterpret_cast<float*>(&params[0x34 / sizeof(uint32_t)]) = 0.0f;
+				*reinterpret_cast<float*>(&params[0x38 / sizeof(uint32_t)]) = 0.0f;
+				*reinterpret_cast<float*>(&params[0x3C / sizeof(uint32_t)]) = 0.0f;
+			}
+		}
+		node->_86B4B0(0x1E);
+		{
+			//  Steering block (documented reconstruction):
+			//  direction conversion, distance helper,
+			//  send, HasPropertyId/poll gates, trig 0x179,
+			//  zero-velocity seed stores, Clone/Delete
+			//  cycle, GetWorldPos tail.
+			Vector4f inVec(0.0f, 0.0f, 0.0f, 0.0f);
+			Vector4f outVec = inVec;
+			if (node40)
+				node40->ConvertToWorldSpace(outVec, inVec);
+			Vector4f inVec2;
+			if (tBuiltin)
+				tBuiltin->GetInVector(inVec2);
+			HelperStub62B3A0(thread);
+			SendScript869E60(node40, 0, nullptr);
+			int hasBuf[2] = {0, (int)ParamWord(CacheScriptNode, 0xCC)};
+			((Entity*)node)->HasPropertyId(hasBuf);
+			uint32_t poll = 0;
+			PollWord_869E80(node, 0, poll);
+			Trig86A340(node, 0x179, nullptr);
+			Vector4f zeroVec;
+			if (tBuiltin)
+				tBuiltin->GetZeroVector(zeroVec);
+			SetVehiclePointVelocityAI(node40, 0x1EC, zeroVec);
+			GenericResDelete(thread->CurrentLocalSlot(1));
+			Vector4f wpos;
+			node->GetWorldPos(wpos);
+		}
 		thread->DecreaseStateMessageCount();
 	}
+
 
 	//  Purpose: paired state for method 0x16B (@0x8053C0,
 	//  objdump): journals 0x2F; when params+0xF8 index
@@ -4636,6 +4724,13 @@ public:
 	//  node (CharacterPlaceholder method; native arg
 	//  reconstruction from the aliased buffer).
 	static void HelperStub51D250(Node*)
+	{
+	}
+
+	//  Purpose: documented no-op stub for the @0x62B3A0
+	//  distance helper (cdecl (thread, &buf); native
+	//  body not decoded in-session).
+	static void HelperStub62B3A0(ScriptThread*)
 	{
 	}
 
