@@ -3580,3 +3580,18 @@ that sends `0x208`, or (b) extend the Scene mission bridge to
 emulate the selection send once lists are ready — needs the mission
 index for MM092 in the params+0x1C mission-data list and
 `Helper_78C720`'s list semantics first. Do not guess either.
+
+### Collision leaf census update (2026-12-13)
+
+- `@884860` ported as `Model::_884860` (`77f6acc`): pivot surface-list
+  accessor (Mesh+0x44 `field_44`), Disabled-gated, solo-pivot aware.
+  Callers @88F2xx/@88F3xx confirmed by xref.
+- `@854130` censused, not yet ported: lazy bounding-sphere getter.
+  `if (*(float*)(this+0x10) >= 0.0f) *out = *(vec4*)(this+4); else
+  { vcall slot4(this, &tmp); cache tmp at this+4; *out = tmp; }`.
+  The `this` class is a polymorphic collision surface (vtable slot 4
+  computes the sphere); identifying its port counterpart is the
+  prerequisite — do not port against a guessed type.
+- `@8B11E0` sized at ~0x500+ bytes (0x198 frame, 3 calls to
+  `0x40B6F0`); full-body port still pending. It remains the blocker
+  for wiring `@8AFBF0` into the contact accessors.
