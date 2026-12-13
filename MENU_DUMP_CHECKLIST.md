@@ -139,6 +139,20 @@ slot table static→runtime, and disassemble the runtime target.
       SetFlags `@500BE0` + helpers `@418750`/`@859500`, then Enter
       to open the menu; log `RealMenu`/`Missions` writes with
       caller PC to name the enabler function.
+      Status 2026-12-13: attempted three times, all instances lost:
+      (1) startup attach froze the game; (2) menu software-BP
+      dispatch trace froze with 0 hits recorded (plain
+      `Get/SetThreadContext` returns zeroed contexts on WOW64
+      threads from a 64-bit caller); (3) WOW64-API tracer at title
+      still recorded 0 hits (`@48E8F0` is genuinely not called at
+      idle title — popWait short-circuits — and `@86A6A0` hits were
+      not recorded, context path still failing) and the instance
+      died on the detach cycle. No 32-bit compiler/Python exists on
+      this host to dummy-validate the tracer. Retry only with a
+      proven setup (e.g. x32dbg + ScyllaHide, or a 32-bit dummy
+      test first). The static trace above already identifies the
+      enabler path (HUD_intermission thread `@6CECE0` one-shots);
+      exact writer PC remains the only open detail.
     - [x] Parent node `0x10062C` identified from the dump: name
       prop 15 = `"DemoNode"` (block at `0x48FFAE0` in the menu
       dump; also no create record — plain container).
