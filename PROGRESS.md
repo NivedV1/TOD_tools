@@ -2265,109 +2265,109 @@ A plaintext entry point does not imply a portable subtree.
 
 - [x] L8 *(resolved, `c5128a5`)*: `//	TODO: add members and methods to Trigger_Activate_Radar.`
 
-### `TOD1/scripts/Trigger_Activate_Reset_Character.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Reset_Character.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Reset_Character.`
+- [x] L8 *(resolved 2026-12-14, `ded82de`)*: `//	TODO: add members and methods to Trigger_Activate_Reset_Character.`
 
-### `TOD1/scripts/Trigger_Activate_Sound.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Sound.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Sound.`
+- [x] L8 *(resolved 2026-12-14, `ded82de`)*: `//	TODO: add members and methods to Trigger_Activate_Sound.`
 
-### `TOD1/scripts/Trigger_Activate_Text_Effect.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Text_Effect.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Text_Effect.`
+- [x] L8 *(resolved 2026-12-14, `ded82de`)*: `//	TODO: add members and methods to Trigger_Activate_Text_Effect.`
 
-### `TOD1/scripts/Trigger_Activate_Trig_Noaction_Reactivate.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Trig_Noaction_Reactivate.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Trig_Noaction_Reactivate.`
+- [x] L8 *(resolved 2026-12-14, `ded82de`)*: `//	TODO: add members and methods to Trigger_Activate_Trig_Noaction_Reactivate.`
 
-### `TOD1/scripts/Trigger_Activate_Tutorial.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Tutorial.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Tutorial.`
+- [x] L8 *(resolved 2026-12-14, `ded82de`)*: `//	TODO: add members and methods to Trigger_Activate_Tutorial.`
 
-### `TOD1/scripts/Trigger_Activate_Tutorial_Ctrl.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Tutorial_Ctrl.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Tutorial_Ctrl.`
+- [x] L8 *(resolved 2026-12-14, `ded82de`)*: `//	TODO: add members and methods to Trigger_Activate_Tutorial_Ctrl.`
 
-### `TOD1/scripts/Trigger_Activate_Vignette.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Vignette.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Vignette.`
+- [x] L8 *(resolved 2026-12-14, `ded82de`)*: `//	TODO: add members and methods to Trigger_Activate_Vignette.`
 
-### `TOD1/scripts/Trigger_Activate_Weapons.h` (1 open)
+### `TOD1/scripts/Trigger_Activate_Weapons.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Activate_Weapons.`
+- [x] L8 *(resolved 2026-12-14, `ded82de`)*: `//	TODO: add members and methods to Trigger_Activate_Weapons.`
 
-### `TOD1/scripts/Trigger_Condition.h` (1 open)
+### `TOD1/scripts/Trigger_Condition.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Condition.`
+- [x] L8 *(resolved 2026-12-14, `0b42558`)*: `//	TODO: add members and methods to Trigger_Condition.`
 
-### `TOD1/scripts/Trigger_Condition_Base_Type.h` (1 open)
+### `TOD1/scripts/Trigger_Condition_Base_Type.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Condition_Base_Type.`
+- [x] L8 *(resolved 2026-12-14, `175f7f6`)*: `//	TODO: add members and methods to Trigger_Condition_Base_Type.`
 
-### `TOD1/scripts/Trigger_Condition_Counter.h` (1 open)
+### `TOD1/scripts/Trigger_Condition_Counter.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Condition_Counter.`
+- [x] L8 *(resolved 2026-12-14, `0b42558`)*: `//	TODO: add members and methods to Trigger_Condition_Counter.`
 
-### `TOD1/scripts/Trigger_Condition_Logical.h` (1 open)
+### `TOD1/scripts/Trigger_Condition_Logical.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Condition_Logical.`
+- [x] L8 *(resolved 2026-12-14, `0b42558`)*: `//	TODO: add members and methods to Trigger_Condition_Logical.`
 
-### `TOD1/scripts/Trigger_Condition_Mission.h` (1 open)
+### `TOD1/scripts/Trigger_Condition_Mission.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Condition_Mission.`
+- [x] L8 *(resolved 2026-12-14, `0b42558`)*: `//	TODO: add members and methods to Trigger_Condition_Mission.`
 
-### `TOD1/scripts/Trigger_Condition_Mission_More.h` (1 open)
+### `TOD1/scripts/Trigger_Condition_Mission_More.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Condition_Mission_More.`
+- [x] L8 *(resolved 2026-12-14, `0b42558`)*: `//	TODO: add members and methods to Trigger_Condition_Mission_More.`
 
-### `TOD1/scripts/Trigger_Condition_UserType.h` (1 open)
+### `TOD1/scripts/Trigger_Condition_UserType.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Condition_UserType.`
+- [x] L8 *(resolved 2026-12-14, `0b42558`)*: `//	TODO: add members and methods to Trigger_Condition_UserType.`
 
-### `TOD1/scripts/Trigger_Condition_Vehicle.h` (1 open)
+### `TOD1/scripts/Trigger_Condition_Vehicle.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Condition_Vehicle.`
+- [x] L8 *(resolved 2026-12-14, `0b42558`)*: `//	TODO: add members and methods to Trigger_Condition_Vehicle.`
 
-### `TOD1/scripts/Trigger_Lock_To_Mounted_Weapon.h` (1 open)
+### `TOD1/scripts/Trigger_Lock_To_Mounted_Weapon.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Lock_To_Mounted_Weapon.`
+- [x] L8 *(resolved 2026-12-14, `8a80667`)*: `//	TODO: add members and methods to Trigger_Lock_To_Mounted_Weapon.`
 
-### `TOD1/scripts/Trigger_Root.h` (1 open)
+### `TOD1/scripts/Trigger_Root.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Root.`
+- [x] L8 *(resolved 2026-12-14, `8a80667`)*: `//	TODO: add members and methods to Trigger_Root.`
 
 ### `TOD1/scripts/Trigger_Root_Menu.h` (1 resolved)
 
 - [x] L8 *(resolved, `eae2c09`)*: `//	TODO: add members and methods to Trigger_Root_Menu.`
 
-### `TOD1/scripts/Trigger_Root_Mission.h` (1 open)
+### `TOD1/scripts/Trigger_Root_Mission.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Root_Mission.`
+- [x] L8 *(resolved 2026-12-14, `8a80667`)*: `//	TODO: add members and methods to Trigger_Root_Mission.`
 
-### `TOD1/scripts/Trigger_Root_ZAP.h` (1 open)
+### `TOD1/scripts/Trigger_Root_ZAP.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_Root_ZAP.`
+- [x] L8 *(resolved 2026-12-14, `8a80667`)*: `//	TODO: add members and methods to Trigger_Root_ZAP.`
 
-### `TOD1/scripts/Trigger_direct.h` (1 open)
+### `TOD1/scripts/Trigger_direct.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Trigger_direct.`
+- [x] L8 *(resolved 2026-12-14, `8a80667`)*: `//	TODO: add members and methods to Trigger_direct.`
 
 ### `TOD1/scripts/Tutorial_pc_index.h` (1 resolved)
 
 - [x] L8 *(resolved 2026-12-06, `6c04626`)*: `//	TODO: add members and methods to Tutorial_pc_index.`
 
-### `TOD1/scripts/Tutorial_pc_index_root.h` (1 open)
+### `TOD1/scripts/Tutorial_pc_index_root.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Tutorial_pc_index_root.`
+- [x] L8 *(resolved 2026-12-14, `337de30`)*: `//	TODO: add members and methods to Tutorial_pc_index_root.`
 
-### `TOD1/scripts/VehicleRepulsor.h` (1 open)
+### `TOD1/scripts/VehicleRepulsor.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to VehicleRepulsor.`
+- [x] L8 *(resolved 2026-12-14, `2a3b6de`)*: `//	TODO: add members and methods to VehicleRepulsor.`
 
-### `TOD1/scripts/Vehicle_sound_ctrl.h` (1 open)
+### `TOD1/scripts/Vehicle_sound_ctrl.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to Vehicle_sound_ctrl.`
+- [x] L8 *(resolved 2026-12-14, `af268f4`)*: `//	TODO: add members and methods to Vehicle_sound_ctrl.`
 
 ### `TOD1/scripts/animal_placeholder.h` (1 open, 1 resolved)
 
@@ -3358,9 +3358,9 @@ A plaintext entry point does not imply a portable subtree.
 
 - [x] L8 *(resolved, `a8aaa3b`)*: `//	TODO: add members and methods to trailer_ctrl.`
 
-### `TOD1/scripts/tutorial_ctrl.h` (1 open)
+### `TOD1/scripts/tutorial_ctrl.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to tutorial_ctrl.`
+- [x] L8 *(resolved 2026-12-14, `337de30`)*: `//	TODO: add members and methods to tutorial_ctrl.`
 
 ### `TOD1/scripts/tutorial_menu_root.h` (1 resolved)
 
@@ -3370,61 +3370,61 @@ A plaintext entry point does not imply a portable subtree.
 
 - [x] L8 *(resolved 2026-12-06, `6c04626`)*: `//	TODO: add members and methods to tutorial_root.`
 
-### `TOD1/scripts/vaporize_object_placeholder.h` (1 open)
+### `TOD1/scripts/vaporize_object_placeholder.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to vaporize_object_placeholder.`
+- [x] L8 *(resolved 2026-12-14, `337de30`)*: `//	TODO: add members and methods to vaporize_object_placeholder.`
 
-### `TOD1/scripts/vehicle_ai.h` (1 open)
+### `TOD1/scripts/vehicle_ai.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to vehicle_ai.`
+- [x] L8 *(resolved 2026-12-14, `84a0ec6`)*: `//	TODO: add members and methods to vehicle_ai.`
 
-### `TOD1/scripts/vehicle_navigator.h` (1 open)
+### `TOD1/scripts/vehicle_navigator.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to vehicle_navigator.`
+- [x] L8 *(resolved 2026-12-14, `2a3b6de`)*: `//	TODO: add members and methods to vehicle_navigator.`
 
-### `TOD1/scripts/vehicle_placeholder.h` (1 open)
+### `TOD1/scripts/vehicle_placeholder.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to vehicle_placeholder.`
+- [x] L8 *(resolved 2026-12-14, `301d11b`)*: `//	TODO: add members and methods to vehicle_placeholder.`
 
-### `TOD1/scripts/vehicle_root.h` (1 open)
+### `TOD1/scripts/vehicle_root.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to vehicle_root.`
+- [x] L8 *(resolved 2026-12-14, `2a3b6de`)*: `//	TODO: add members and methods to vehicle_root.`
 
 ### `TOD1/scripts/vehicle_sub_part_descriptor.h` (1 resolved)
 
 - [x] L8 *(resolved 2026-12-06, `6c04626`)*: `//	TODO: add members and methods to vehicle_sub_part_descriptor.`
 
-### `TOD1/scripts/vehicle_teleport_safe_point.h` (1 open)
+### `TOD1/scripts/vehicle_teleport_safe_point.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to vehicle_teleport_safe_point.`
+- [x] L8 *(resolved 2026-12-14, `2a3b6de`)*: `//	TODO: add members and methods to vehicle_teleport_safe_point.`
 
-### `TOD1/scripts/virgilio_sign.h` (1 open)
+### `TOD1/scripts/virgilio_sign.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to virgilio_sign.`
+- [x] L8 *(resolved 2026-12-14, `337de30`)*: `//	TODO: add members and methods to virgilio_sign.`
 
-### `TOD1/scripts/weapon_effects_ctrl.h` (1 open)
+### `TOD1/scripts/weapon_effects_ctrl.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to weapon_effects_ctrl.`
+- [x] L8 *(resolved 2026-12-14, `337de30`)*: `//	TODO: add members and methods to weapon_effects_ctrl.`
 
-### `TOD1/scripts/weapon_placeholder.h` (1 open)
+### `TOD1/scripts/weapon_placeholder.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to weapon_placeholder.`
+- [x] L8 *(resolved 2026-12-14, `337de30`)*: `//	TODO: add members and methods to weapon_placeholder.`
 
-### `TOD1/scripts/weapon_shell.h` (1 open)
+### `TOD1/scripts/weapon_shell.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to weapon_shell.`
+- [x] L8 *(resolved 2026-12-14, `337de30`)*: `//	TODO: add members and methods to weapon_shell.`
 
-### `TOD1/scripts/weapon_shell_move_ctrl.h` (1 open)
+### `TOD1/scripts/weapon_shell_move_ctrl.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to weapon_shell_move_ctrl.`
+- [x] L8 *(resolved 2026-12-14, `337de30`)*: `//	TODO: add members and methods to weapon_shell_move_ctrl.`
 
-### `TOD1/scripts/wear_placeholder.h` (1 open)
+### `TOD1/scripts/wear_placeholder.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to wear_placeholder.`
+- [x] L8 *(resolved 2026-12-14, `337de30`)*: `//	TODO: add members and methods to wear_placeholder.`
 
-### `TOD1/scripts/wind_mill.h` (1 open)
+### `TOD1/scripts/wind_mill.h` (0 open)
 
-- [ ] L8: `//	TODO: add members and methods to wind_mill.`
+- [x] L8 *(resolved 2026-12-14, `337de30`)*: `//	TODO: add members and methods to wind_mill.`
 
 ### `TOD1/stdafx.h` (3 open, 1 resolved)
 

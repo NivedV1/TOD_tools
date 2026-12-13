@@ -532,7 +532,31 @@ public:
 		popExit();
 	}
 
-	//  Purpose: vehicle thread handler @0x802AE0 (thread handler for methods 0x123/0x124; transition target of 0x16C-family states): 11-state machine (jump table @0x802D70) whose steering bodies are a documented structural skeleton here (gate chain with native pop(1)/pop(2)/pop(3)/pop(4)/pop(6)/pop(7)/pop(8)/pop(0xA) gates and no-decrement pop exit @0x802D5F; Conveyor_root precedent).
+	//  Purpose: vehicle thread handler @0x802AE0 (thread
+	//  handler for methods 0x123/0x124; transition target
+	//  of 0x16C-family states, objdump): 11-state machine
+	//  (jump table @0x802D70). State 0 journals 2, sets
+	//  params+0x18 = 6; a nonzero node+0x40 params+0xAC
+	//  word runs Helper_62E180 on pair {word, 4} under
+	//  CommonScriptNode (saved ref skips the gate), then
+	//  gate pop(1) (PopFromStackAndSetCurrent @0x48E8F0
+	//  when a saved callstack ref exists; -1 pops with no
+	//  decrement @0x802D5F, 1 returns). Body: triggers
+	//  global script 0x152 (@0x86A340, null args) on the
+	//  params+0x100 node. State 2 gates pop(2) into
+	//  Helper_62E140 (flag) on params+0xE4; state 3 gates
+	//  pop(3) into the same flag on params+0xE0; states
+	//  4-6 gate pop(4)/pop(6) into the LOD check:
+	//  node+0x40 GetLod (@0x501080) > 6 and
+	//  GetLodDistance (@0x493F70) > 40.0f direct-sends
+	//  (@0x869E60) script -5 to the CacheScriptNode
+	//  params+0x254 node's params+0x40 node with
+	//  {node+0x40 word}; otherwise sleeps state 5
+	//  (SetSleepTime(0.5f, false) @0x48F2E0). State 7
+	//  gates pop(7): direct-sends -0x10 to the node+0x40
+	//  object with {0}. State 8 gates pop(8) into sleep
+	//  state 9 (SetSleepTime(-1.0f, false)). States 9/10
+	//  gate pop(0xA) to the pop exit (1 returns).
 	static void Handler_802AE0(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -544,7 +568,7 @@ public:
 			thread->PopFromCallstack();
 			return;
 		}
-		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+
 		auto gate = [&](int k) -> int
 		{
 			return thread->HasCallStackRef()
@@ -553,21 +577,37 @@ public:
 		};
 		auto popExit = [&]()
 		{
-
 			thread->PopFromCallstack();
 		};
+
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
-		case 0: goto GATE1;
-		case 1: goto GATE2;
-		case 2: goto GATE3;
-		case 3: goto GATE4;
-		case 4: goto GATE5;
-		case 5: goto GATE6;
-		case 6: goto GATE7;
-		case 7: goto GATE8;
-		case 8: goto GATE9;
-		case 9: goto GATE10;
+		case 0:
+		{
+			node->_86B4B0(2);
+			params[0x18 / sizeof(uint32_t)] = 6;
+			Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+			const uint32_t wordAC = ParamWord(node40, 0xAC);
+			if (wordAC != 0)
+			{
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				int pair180[2] = { (int)wordAC, 4 };
+				Helper_62E180AI(thread, pair180);
+				if (!thread->HasCallStackRef())
+					goto GATE1;
+			}
+			goto BODY152;
+		}
+
+		case 1: goto GATE1;
+		case 2: goto GATE2;
+		case 3: goto GATE3;
+		case 4: goto GATE4;
+		case 5:
+		case 6: goto GATE6;
+		case 7: goto GATE7;
+		case 8: goto GATE8;
+		case 9:
 		case 10: goto GATE10;
 		default:
 			popExit();
@@ -580,62 +620,100 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+
+	BODY152:
+		Trig86A340((Node*)(uintptr_t)params[0x100 / sizeof(uint32_t)],
+		           0x152, nullptr);
+
 	GATE2:
 		{
 			const int r = gate(2);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			int target = (int)params[0xE4 / sizeof(uint32_t)];
+			Helper_62E140AI(thread, &target);
+		}
+
 	GATE3:
 		{
 			const int r = gate(3);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			int target = (int)params[0xE0 / sizeof(uint32_t)];
+			Helper_62E140AI(thread, &target);
+		}
+
 	GATE4:
 		{
 			const int r = gate(4);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE5:
-		{
-			const int r = gate(5);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		goto LOD_CHECK;
+
 	GATE6:
 		{
 			const int r = gate(6);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+
+	LOD_CHECK:
+		{
+			Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+			const int lod = node40 ? node40->GetLod() : 0;
+			const float lodDist = node40 ? node40->GetLodDistance() : 0.0f;
+			if (lod <= 6 || !(lodDist > 40.0f))
+				goto SLEEP5;
+			int sendBuf[1] = { (int)(uintptr_t)node40 };
+			SendScript869E60(
+				(Node*)(uintptr_t)ParamWord(ParamNode(CacheScriptNode, 0x254), 0x40),
+				-5, sendBuf);
+		}
+
 	GATE7:
 		{
 			const int r = gate(7);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+			int sendBuf[1] = {0};
+			SendScript869E60(node40, -0x10, sendBuf);
+		}
+
 	GATE8:
 		{
 			const int r = gate(8);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE9:
-		{
-			const int r = gate(9);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+
+	SLEEP9:
+		thread->GetCurrentStackElement()->m_Current = 9;
+		thread->SetSleepTime(-1.0f, false);
+		return;
+
+	SLEEP5:
+		thread->GetCurrentStackElement()->m_Current = 5;
+		thread->SetSleepTime(0.5f, false);
+		return;
+
 	GATE10:
 		{
-			const int r = gate(10);
-			if (r == -1) { popExit(); return; }
+			const int r = gate(0xA);
 			if (r == 1) return;
 		}
 		popExit();
 	}
+
 
 	//  Purpose: vehicle thread handler @0x80D450 (thread handler for methods 0x123/0x124/0x160; PushToCallStack target of Handler_80FBE0): 11-state machine (jump table @0x80D480-area) with documented structural skeleton bodies (native gates pop(1)/pop(8)/pop(7)/pop(0xA); pop exit Deletes slot11 (GSA152 @0x87AE10) and slot27 (list65 @0x8718D0), decrements stack size x36).
 	static void Handler_80D450(ScriptThread* thread)
@@ -3428,6 +3506,17 @@ public:
 
 	static void Helper_80C350(ScriptThread*, uint32_t*)
 	{
+	}
+
+	//  Purpose: pair-flag helper @0x62E180 (DoorRoot
+	//  Helper_62E180 precedent): sets the low flag bits
+	//  of pair[0]'s node from pair[1].
+	static void Helper_62E180AI(ScriptThread*, const int* pair)
+	{
+		Node* target = pair ? (Node*)(uintptr_t)(uint32_t)pair[0] : nullptr;
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xfff) | (uint32_t)pair[1]));
 	}
 
 	static void Helper_62E140AI(ScriptThread*, int* targetSlot)
