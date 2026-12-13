@@ -129,6 +129,17 @@ public:
 		return (node && node->m_Parameters) ? node->m_Parameters[byteOffset / sizeof(uint32_t)] : 0;
 	}
 
+	//  Purpose: node-pointer parameter word by byte offset, or null
+	//  when the word is not a plausible heap node pointer.
+	static Node* ParamNode(Node* node, unsigned byteOffset)
+	{
+		const uint32_t word = ParamWord(node, byteOffset);
+		if (word < 0x1000000 || (word & 3) != 0)
+			return nullptr;
+		Node* const candidate = (Node*)(uintptr_t)word;
+		return Node::IsLiveRegisteredNode(candidate) ? candidate : nullptr;
+	}
+
 	//  Purpose: element count of a list(entity) parameter word
 	//  (Global[65] op5; native divides the list byte size at +8 by the
 	//  list type's element size at @A3B8A8+0x24).
@@ -226,6 +237,80 @@ public:
 			thread->DecreaseStateMessageCount();
 	}
 
+	//  Purpose: native @62E110 enable-flag helper (mirrors
+	//  HUD_intermission's copy): unless Common params[0x88] is set,
+	//  clear the target node's Disable bit.
+	static void Helper_62E110(ScriptThread*, uint32_t word)
+	{
+		if (!CommonScriptNode || ParamWord(CommonScriptNode, 0x88) != 0)
+			return;
+		if (word < 0x1000000 || (word & 3) != 0)
+			return;
+		Node* const target = (Node*)(uintptr_t)word;
+		if (!Node::IsLiveRegisteredNode(target))
+			return;
+		target->SetFlags((int)(target->m_Flags.m_Flags & 0xFFE));
+	}
+
+	//  Purpose: enable every node in the Common params+0xBC list
+	//  (@6FD660, helper for settings state 0x469): journals
+	//  0x4E/0x2A on Common around a params+0x14C cursor walk
+	//  (bound = count-4, native sub $4), running the enable helper
+	//  (@62E110) under CommonScriptNode per element. Tail sizes
+	//  the settings node's params+0x18 sprite via
+	//  GetSpriteSize/SetSpriteSize ({707, height, 1, 0}).
+	static void Helper_6FD660(ScriptThread* thread)
+	{
+		Node* const common = CommonScriptNode;
+		if (!common || !common->m_Parameters)
+			return;
+		uint32_t* const p = common->m_Parameters;
+		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+
+		common->_86B4B0(0x4E);
+		p[0x14C / sizeof(uint32_t)] = 0;
+		common->_86B4B0(0x2A);
+
+		if ((int)p[0x14C / sizeof(uint32_t)] <= ListCount(p[0xBC / sizeof(uint32_t)]) - 4)
+		{
+			for (;;)
+			{
+				common->_86B4B0(0x2A);
+				const uint32_t elem = ListElem(p[0xBC / sizeof(uint32_t)], (int)p[0x14C / sizeof(uint32_t)]);
+				ScriptThread::CurrentScriptNode = common;
+				Helper_62E110(thread, elem);
+				ScriptThread::CurrentScriptNode = settings;
+				if (!thread || thread->HasCallStackRef())
+					return;
+
+				common->_86B4B0(0x4E);
+				p[0x14C / sizeof(uint32_t)] += 1;
+				common->_86B4B0(0x2A);
+				if ((int)p[0x14C / sizeof(uint32_t)] > ListCount(p[0xBC / sizeof(uint32_t)]) - 4)
+					break;
+			}
+		}
+
+		//  Tail (@6FD73E): size the settings params+0x18 sprite.
+		Node* const spriteNode = settings && settings->m_Parameters
+			? ParamNode(settings, 0x18) : nullptr;
+		if (spriteNode && EntityType::IsParentOf(tSprite, spriteNode))
+		{
+			Vector4f size;
+			static_cast<Sprite*>(spriteNode)->GetSpriteSize(size);
+			static_cast<Sprite*>(spriteNode)->SetSpriteSize(Vector4f(707.0f, size.y, size.z, 0.0f));
+		}
+	}
+
+	//  Purpose: settings state for method 0x469 (@6FE7A0): runs the
+	//  Common-list enable walk (@6FD660) and pops the state message.
+	static void State_6FE7A0(ScriptThread* thread, void*)
+	{
+		Helper_6FD660(thread);
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("HUD_SettingsMenu", "Node", false, false);
@@ -312,9 +397,10 @@ public:
 		inst->SetField60(&Park);
 		inst->AddMethod(0x47f, &Park, &SetupGameStartMenu);
 		inst->AddMethod(0x46c, &Park, &State_6FE800);
+		inst->AddMethod(0x469, &Park, &State_6FE7A0);
 		inst->AddLocal(&Park, nullptr);
-		// Remaining non-startup handlers are still unported (0x469's
-		// @6FD660 walk additionally positions via @5422D0/@8F3AA0).
+		// Remaining non-startup handlers are still unported (0x468
+		// @700B70 Common table, 0x46A/0x46B walks, 0x474 @6FECE0).
 		inst->CalculateSize();
 		
 		return inst;
