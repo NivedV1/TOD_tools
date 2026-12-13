@@ -119,6 +119,18 @@ public:
 	//  @0x5C4EE0/@0x5C7D30/@0x5C76F0 (handler 5C3DB0) are not yet
 	//  ported; the stub preserves the Decrease tail so dispatch
 	//  creates the thread and installs the park handlers above.
+	//
+	//  TODO: 39 native state bodies remain unported (7 for handler
+	//  0x5C3060, 14 for 0x5C3DB0, plus their shared helpers). This
+	//  marker was re-added 2026-12-13: the original "unported 23
+	//  method handler(s)" entry was deleted by commit 75bd8e2 when the
+	//  *registration* landed (23 methods / 18 locals / field_60 from
+	//  the native ctor @5C8D6D-@5C90B2), which made the remaining
+	//  bodies invisible to marker scans. Registration != implementation.
+	//  All entries above are plaintext-portable; the 2026-12-12 census
+	//  found 0 SecuROM thunks across all 6,026 handler references.
+	//  Porting these is what lets PlayerCharacter get a live script
+	//  thread after the 0x1D7 broadcast (see PROGRESS.md 2026-12-13).
 	static void State_Stub(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();

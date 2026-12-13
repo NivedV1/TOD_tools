@@ -184,7 +184,7 @@
 > (1)+(2) land; links (broadcast -> 788520 -> 78D0E0 -> 0x2ED ->
 > 78D3F0 -> 0x273) are otherwise in the port.
 >
-> **Update 2026-12-12 (critical-path script ports; 182 TODO lines left)**:
+> **Update 2026-12-12 (critical-path script ports; 182 TODO lines then)**:
 > Owner chose critical-path-only for the script backlog. Ported (each
 > own commit, WSL-verified, pushed): Character_ctrl (`adf8b0f`, plus
 > CurrentScriptNode fix `9e0c019` -- [0xA3B75C] is CurrentScriptNode,
@@ -882,12 +882,26 @@ Counts below are **open** TODOs in the current source; the full checklist additi
 
 | Metric | Count |
 |---|---|
-| `TODO` occurrences (substring count, `.cpp` + `.h`) | 183 |
-| Lines containing `TODO` | 182 |
-| Files containing `TODO` | 176 |
+| `TODO` occurrences (substring count, `.cpp` + `.h`) | 182 |
+| Lines containing `TODO` | 181 |
+| Files containing `TODO` | 175 |
 | `#pragma message(TODO_IMPLEMENTATION)` lines | 0 |
-| Standalone `// TODO` comment lines | 179 |
+| Standalone `// TODO` comment lines | 176 |
 | Resolved entries retained in the full checklist | 799 |
+
+**Engine TODOs (recounted 2026-12-13)** — 5 marker lines outside `TOD1/scripts/`:
+
+| Location | Status |
+|---|---|
+| `TOD1/Scene.cpp` L300 `@892B10` realtime walk | **Needs Windows dump** — promoted to `MENU_DUMP_CHECKLIST.md` |
+| `TOD1/Scene.cpp` L370 `@894BF0` rewind flush | **Needs Windows dump** — 4-function cluster, promoted |
+| `TOD1/Scene.cpp` L385 `@893B30` ModelsList tags | Blocked on `@884960` (`jmp ds:0x12b0124`, SecuROM). `@894850`/`@894860` are 2-line plaintext, portable |
+| `TOD1/Node.cpp` L1881 `@8C73C0` collision query | **Portable now** — `@8C67A0`–`@8C73C0` is plaintext; `@8B62B0` loop has 4 SecuROM callees |
+| `TOD1/Node.cpp` L1912 `@8C7C30` ResolveObject | Falls out of the above |
+| ~~`TOD1/AssetManager.cpp` L183~~ | **Closed 2026-12-13** — dead on PC: `@420160` is `xor eax,eax; ret`, so `region != 0` never holds |
+| `TOD1/stdafx.h` L9, `tests/step8_tests.cpp` L1 | Not work — glossary + file header |
+
+Net actionable engine backlog: **5 → 4**, of which **2 need a Windows capture** and **2 are plaintext-portable today**.
 
 ### By directory (occurrences)
 
@@ -918,9 +932,9 @@ Counts below are **open** TODOs in the current source; the full checklist additi
 
 - [x] L85 *(stub, resolved 2026-12-08, `b220e49`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void AnimationAsset::GetPivotInformation_Impl(const uint32_t pivotIndex, const uint32_t startFrame, `
 
-### `TOD1/AssetManager.cpp` (1 open, 12 resolved)
+### `TOD1/AssetManager.cpp` (13 resolved)
 
-- [ ] L183: `// TODO (blocked): unverified -- the native body (@876500) is a`
+- [x] L183 *(resolved 2026-12-13)*: `// TODO (blocked): unverified -- the native body (@876500) is a` — closed as a **dead branch**, not ported: objdump against `TOD_full.exe` confirms `@876500` is `jmp ds:0x12AF388` and `GfxInternal::GetRegion()` `@420160` is `xor eax,eax; ret`, so `region != 0` never holds on PC and the arm is unreachable by code or by runtime capture.
 - [x] L183 *(resolved 2026-12-10, `1640795`)*: `// TODO: check if this is correct.`
 - [x] L216 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void AssetManager::GetResourcePath(String& outStr, const char* path) const`
 - [x] L226 *(resolved 2026-12-08, `afe25a4`)*: `// TODO: what this does exactly?`
@@ -2476,9 +2490,10 @@ Counts below are **open** TODOs in the current source; the full checklist additi
 - [ ] L17: `//	TODO: unported 24 method handler(s) and 34 local(s) and field_60 handler (binary-only function addresses).`
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to character_powerup_ctrl.`
 
-### `TOD1/scripts/character_root.h` (1 open, 1 resolved)
+### `TOD1/scripts/character_root.h` (1 open, 2 resolved)
 
-- [ ] L70: `//	TODO: unported 23 method handler(s) and 18 local(s) and field_60 handler (binary-only function addresses).`
+- [ ] L123: `//	TODO: 39 native state bodies remain unported (7 for handler` — re-added 2026-12-13 after the original entry was deleted with the registration commit. Registration is done (23 methods / 18 locals / field_60, ctor `@5C8D6D-@5C90B2`); `State_Stub` still only calls `DecreaseStateMessageCount()`. Native bodies: `@5C3670/@5C30E0/@5C84F0/@5C32A0/@5C87B0/@5C3210/@5C3610/@5C32E0/@5C3640` + `@5C4F40/@5C88F0/@5C8870/@5C4EA0/@5C53B0/@5C4F20/@5C7C00/@5C7E00/@5C4F00/@5C7C70/@5C7B90/@5C4EE0/@5C7D30/@5C76F0`.
+- [x] L70 *(resolved 2026-12-13, `75bd8e2`)*: `//	TODO: unported 23 method handler(s) and 18 local(s) and field_60 handler (binary-only function addresses).` — registration landed; "binary-only" was also wrong (0 SecuROM thunks in all 6,026 handler refs).
 - [x] L8 *(resolved 2026-12-06, `4de3f87`)*: `//	TODO: add members and methods to character_root.`
 
 ### `TOD1/scripts/character_sentry_ai.h` (1 resolved)

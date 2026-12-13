@@ -139,6 +139,54 @@ slot table static→runtime, and disassemble the runtime target.
   - [ ] Confirm natively whether the formatted result is used
     beyond displaying the counter (dump `@0x754A4E` body if so).
 
+## P1 — rewind / realtime walk thunks (engine TODOs, not menu)
+
+Promoted here 2026-12-13 from `PROGRESS.md` engine-TODO triage: both
+are SecuROM slot thunks with no plaintext body in the disc image, so
+neither needs new reverse-engineering insight — only a decrypted
+runtime dump. Both sit behind `Scene::Update`'s rewind paths, so
+they block **save/load/rewind replay**, not the menu.
+
+- [ ] `@892B10` — `RealtimeFolder::Instance` realtime walk
+  (`__thiscall`, no stack args; called at `Scene::Update` `@8975D3`
+  and `@8975A7` early-out).
+  - Thunk: `jmp [0x12AFE50]` = `0x013162B0`; `.securom` body
+    `push $0x13162BA; call FUN_CB86D0` then VM bytecode. Bytes after
+    the slot jump at `@892B16` are VM stubs of the same form.
+  - Port stub: `TOD1/Scene.cpp:300` (`// TODO (blocked)`), instance
+    `@A3D8D4`.
+  - Already tried without a dump: `dbg_tod5` 240 s drive captured
+    15,572 hits; entry→return snapshots of the instance's first
+    `0x400` bytes show **zero** changed bytes, so its writes land on
+    child nodes / other objects. Instance-side observation cannot
+    recover the walk's node order or timing.
+  - Questions to answer from the dumped body: what does it iterate
+    (node list source, sibling vs child order), what does it call per
+    node, and does it mutate `RealtimeFolder` state at all or only
+    child nodes? Does it write anything time-related that the port's
+    per-node `Update` walk already covers?
+  - Value: low-medium. The port's per-node walk covers the subtree
+    meanwhile; this only matters for exact node order/timing.
+
+- [ ] `@894BF0` — `Scene` rewind-buffer flush (`__thiscall`, no args,
+  gated on `Scene+0x1AC` at `@897B02`).
+  - Thunk: `jmp [0x12AFE6C]` = `0x013162A0`; `.securom`
+    `push $0x13162AA; call FUN_CB86D0` then VM bytecode.
+  - Port stub: `TOD1/Scene.cpp:370` (`// TODO (blocked)`), consumer
+    `Scene::m_FlushRewindRequested`.
+  - **Cluster, not one function** — its helpers must be dumped in the
+    same session or the port is still dead-ended:
+    - [ ] `@894A80` `ResetRewindBuffer` — thunk `[0x12AF7FC]` =
+      `0x013142F0`; already called from `Scene.cpp` as `ResetRewindBuffer(...)`.
+    - [ ] `@8AAE20` — thunk `[0x12B0080]` = `0x013163A0`.
+    - [ ] `@8AAD20` — thunk `[0x12AFA04]` = `0x013143D0`.
+    - [ ] `@8AAB70` — **plaintext but unported**; no dump needed, port
+      it on the Linux side (tracked separately, see `PROGRESS.md`).
+  - Questions to answer: what does the flush do to `TransactionBuffer`
+    (`BufferData`/`ChunksTotal`/`Size`/`List_1`), what order are the
+    three helper thunks called in, and is the flush a no-op when the
+    buffer is empty?
+
 ## After dumping
 
 - [x] Ported the dumped bodies: `VmCall722810` = disable

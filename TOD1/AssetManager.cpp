@@ -180,19 +180,22 @@ void AssetManager::CorrectTextureResourcePath(String& outPath, const char* respa
     {
         if (region != REGION_USA)
         {
-            // TODO (blocked): unverified -- the native body (@876500) is a
-            // SecuROM slot thunk (jmp [0x12AF388] = 0x1313EA0 into
-            // .securom, re-verified by disassembly 2026-12-12), so this
-            // branch could not be checked statically. It is also
-            // unreachable in the PC/Linux build: the only caller
-            // (LoadScreenInfo::LoadTexture) passes PlatformId::PC, and the
-            // native PC caller at @88B205 passes platform 0 with region
-            // GfxInternal::GetRegion() (@420160, always 0-family), so the
-            // region!=0 && !=REGION_USA arm never runs on PC and cannot be
-            // reached by a PC runtime capture either. As written this
-            // appends the suffix to the full respath (duplicating it); the
-            // XBOX branch above has an analogous gap for REGION_ASIA.
-            // Revisit only with a devirtualized @876500 (or a PS2/Xbox build).
+            //  NOTE (resolved 2026-12-13, dead branch -- no longer tracked): the
+            //  native body (@876500) is a SecuROM slot thunk
+            //  (`jmp ds:0x12AF388` = 0x1313EA0 into .securom; re-verified by
+            //  objdump against TOD_full.exe, ImageBase 0x400000), so this arm
+            //  cannot be checked statically. It is also provably unreachable
+            //  on PC: the only caller (LoadScreenInfo::LoadTexture,
+            //  LoadScreenInfo.cpp:23) passes PlatformId::PC, and the native
+            //  PC caller passes region GfxInternal::GetRegion(). That getter
+            //  is `xor eax,eax; ret` at @420160 (dumped 2026-12-13), i.e. it
+            //  returns 0 unconditionally, so `region != 0` never holds and
+            //  this branch can never execute on PC -- nor be reached by a PC
+            //  runtime capture. Kept only so the PS2/Xbox path stays readable.
+            //  As written it would append the suffix to the full respath
+            //  (duplicating it); the XBOX branch above has the analogous gap
+            //  for REGION_ASIA. Do not port @876500 for this: it is dead code
+            //  on every platform this port targets.
             outPath = respath;
             outPath.Append(pathsuffix);
             return;
