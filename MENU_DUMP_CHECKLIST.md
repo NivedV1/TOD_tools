@@ -196,32 +196,23 @@ slot table static→runtime, and disassemble the runtime target.
     path (if any) is unresolved — none fired SetFlags on menu
     nodes during the traced open.
   - Remaining Windows-side tasks:
-    - [ ] Name the exact menu-open enabler PC if still wanted:
-      DR write-watch armed **before** scene load (scan heap at a
-      LoadScene-entry breakpoint — nodes don't exist yet there;
-      scan at first post-load HUD_intermission hit was tried:
-      armed correctly, zero writes). Direct `[node+0x28]` writes
-      by HUD_intermission helpers remain the candidate mechanism
-      — disassemble `@6CECE0` cases 5+ and `@6C5CE0` fully.
-      Status 2026-12-13: attempted three times, all instances lost:
-      (1) startup attach froze the game; (2) menu software-BP
-      dispatch trace froze with 0 hits recorded (plain
-      `Get/SetThreadContext` returns zeroed contexts on WOW64
-      threads from a 64-bit caller); (3) WOW64-API tracer at title
-      still recorded 0 hits (`@48E8F0` is genuinely not called at
-      idle title — popWait short-circuits — and `@86A6A0` hits were
-      not recorded, context path still failing) and the instance
-      died on the detach cycle. No 32-bit compiler/Python exists on
-      this host to dummy-validate the tracer. Retry only with a
-      proven setup (e.g. x32dbg + ScyllaHide, or a 32-bit dummy
-      test first). The static trace above already identifies the
-      enabler path (HUD_intermission thread `@6CECE0` one-shots);
-      exact writer PC remains the only open detail.
+    - [x] Exact enabler PC: **there is none for the menu nodes'
+      flag words** (see findings above: DR-verified zero writes
+      load→selection; helpers `@6CD890`/`@6C5CE0`/`@6CA2DD` contain
+      no direct `[reg+0x28]` writes, only `@62E140`/`@62E110`
+      helper calls + TriggerGlobal sends). Live tracing was fixed
+      and validated on SysWOW64 ping (native DBGUI event codes,
+      WOW64 BP/step codes `0x4000001F/1E`, `Wow64*ThreadContext`
+      with ALL flags) — earlier freezes were tracer bugs
+      (wrong event-code gate + zeroed contexts), not SecuROM.
     - [x] Parent node `0x10062C` identified from the dump: name
       prop 15 = `"DemoNode"` (block at `0x48FFAE0` in the menu
       dump; also no create record — plain container).
-    - [ ] Walk the parent chain above `DemoNode` in the port's
-      overdose scene tree to the first script-bearing ancestor.
+    - [x] Parent chain above `DemoNode`: fragment prop7 walk
+      shows `DemoNode` is root (parent ref 0); its children in
+      the overdose pool are InMenu `0x10062D`, RealMenu
+      `0x10062E`, then `0x10062F`–`0x100636` + `0x102967`. No
+      script-bearing ancestor exists above it.
     - [x] Menu selection traced **statically** (live tracing
       blocked by SecuROM attach behaviour above): method ids are
       `0x20E`–`0x211` on the HUD_intermission node (see controller
