@@ -1083,10 +1083,24 @@ void Scene::Update()
                                     //  parent conversion landed at zero).
                                     const bool charOwned = common84NodeB->m_Position && common84NodeB->m_Position->m_Owner == common84NodeB;
                                     const bool rootOwned = playerRoot->m_Position && playerRoot->m_Position->m_Owner == playerRoot;
+                                    //  Ground offset: the Animation
+                                    //  (Character) node sits 1.12 below
+                                    //  the character root (authored local
+                                    //  offset flipped by the root
+                                    //  orientation) and the player bind
+                                    //  pose extends to y=-1.07 below the
+                                    //  Animation origin (measured ram.model
+                                    //  bind bounds), burying the body ~2.2
+                                    //  under the marker grass; raise so the
+                                    //  bind feet rest on the marker height
+                                    //  (native physic-ctrl ground snap is
+                                    //  not ported).
+                                    Vector4f placePos = charOwned ? spawnPos : rootTarget;
+                                    placePos.y += 2.19f;
                                     if (charOwned)
-                                        common84NodeB->SetPos(spawnPos);
+                                        common84NodeB->SetPos(placePos);
                                     else
-                                        playerRoot->SetPos(rootTarget);
+                                        playerRoot->SetPos(placePos);
 
                                     //  Camera placement: the native
                                     //  follow chain (camera_move_ctrl
