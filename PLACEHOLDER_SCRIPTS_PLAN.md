@@ -599,10 +599,14 @@ purpose-commented. Verified 2026-12-14: grep shows **0
 `structural skeleton` markers in all 38 files**; clean rebuild
 (`cmake --build build --target clean`, full rebuild) exits 0 and
 `step8_tests: 0 failure(s)`; headless Xvfb+GDB intro-skip smoke
-(100s) reached `Scene instantiate all completed` and ran the engine
-loop crash-free (14,893 frames, timeout kill), but the title frame
-capture remains the documented pre-existing solid-black menu gap
-(1280x960, 1 unique colour, 0 `end of stream` hits) — unchanged by
-the script ports, title capture still not verified.
+from the real data dir (`/home/Development/tod_recomp/...`) mounted
+the archives, fired the intro-skip breakpoint 3x (`end of stream`
+x3), ran crash-free, and captured a visible title frame (1280x960,
+150k colours, yellow logo on black, 60k yellow pixels centre).
+Earlier black-frame smokes used `TOD/Tod_recomp/...` whose .naz
+files are 16MB padded placeholders without EOCD records (shared
+block not found -> Scene::Load early return -> black frame, movie
+never plays); that was a wrong-working-directory artefact, not an
+engine gap.
  Each commit message states
   what every changed function is for, per `AGENTS.md`.

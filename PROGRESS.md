@@ -28,9 +28,15 @@
 > `287b127..1578681`, all pushed to fork `linux-port`; see
 > `PLACEHOLDER_SCRIPTS_PLAN.md` Step 19). Verified: **0
 > `structural skeleton` markers in all 38 files**; clean rebuild
-> exits 0, `step8_tests: 0 failure(s)`; 100s headless smoke ran
-> crash-free to `Scene instantiate all completed` (title capture
-> still the documented pre-existing black menu frame, unchanged).
+> exits 0, `step8_tests: 0 failure(s)`; headless smoke from the
+> REAL data dir (`/home/Development/tod_recomp/...`, 474MB
+> blocks.naz) mounted archives (759 entries), intro-skip
+> breakpoint fired 3x (`end of stream` x3), and a visible title
+> frame was captured (1280x960, 150k colours, yellow logo on
+> black). Earlier black-frame smokes ran from
+> `TOD/Tod_recomp/...` whose .naz files are 16MB padded
+> placeholders with no EOCD (shared block not found, scene load
+> early-return) -- wrong directory, not an engine gap.
 
 > **Update 2026-12-13 (mission init complete; player script chain
 > landed)**: master_mission_ctrl: last stubs ported (Proc_789E20,
