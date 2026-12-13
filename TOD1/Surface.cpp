@@ -60,7 +60,12 @@ Surface::~Surface()
 
 void Surface::SetPixelColor(const unsigned int x, const unsigned int y, const ColorRGB& clr)
 {
-    uint32_t pixelOffset = x + y * m_TextureWidth;
+    //  Native @42F8C7 shifts the pixel index left by 2 (x4 for the
+    //  32-bit ARGB layout) before the byte writes; without it, writes
+    //  overlapped neighbouring pixels and garbled generated surfaces
+    //  (e.g. the checkerboard fallback textures drew as a white band
+    //  with stripes instead of a black/white grid).
+    uint32_t pixelOffset = (x + y * m_TextureWidth) * 4;
     uint8_t* pixelColorData = (uint8_t*)ALIGN_4BYTES(m_SurfacePixels);
 
     pixelColorData[pixelOffset++] = (uint8_t)(clr.a * 255.f);
