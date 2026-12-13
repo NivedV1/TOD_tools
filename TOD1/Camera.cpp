@@ -35,9 +35,11 @@ Camera::Camera() : Node(NODE_MASK_POSITION)
 
 void Camera::Update()
 {
+    // GOG @87E420 normalizes without changing the component order.
+    // Pair the port's WXYZ getter and setter so each tick preserves the view.
     Orientation orient;
     if (m_Position)
-        orient = m_Position->m_Orientation;
+        GetOrient(orient);
     else
         orient = { 0.f, 0.f, 0.f, BuiltinType::Orient.z };
 

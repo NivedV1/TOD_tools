@@ -18,6 +18,7 @@
 #include "TextAsset.h"
 #include "QuadTree.h"
 #include "QuaternionType.h"
+#include "RenderList.h"
 #include "Scene.h"
 #include "ScriptDatabase.h"
 #include "ScriptThread.h"
@@ -61,6 +62,17 @@ namespace
 
 int main()
 {
+    {
+        int words[] = { -1, -1 };
+        RenderList commands(0, DEFAULT);
+        commands.m_ParamsArray = words;
+        commands.m_MaxParams = 2;
+        commands.push_back(false);
+        commands.push_back(true);
+        check(commands.m_CurrentParamIndex == 2 && words[0] == 0 && words[1] == 1,
+              "Render toggles overwrite every byte of reused command words");
+    }
+
     {
         const uint16_t label[] = { 'P', 'R', 0, 'X' };
         check(TextAsset::GetGameStringLength(label) == 2 &&

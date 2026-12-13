@@ -170,6 +170,10 @@ public:
     }
 
     void            AdjustBufferSize(const unsigned int size); // @415510
+    // Record a full command word for render toggles, including false on
+    // reused buffers. GOG PushBool/PopBool (@431260/@431290) use 32 bits.
+    inline void push_back(bool value) { PushBool(value); }
+
     template <typename T>
     inline void     push_back(T val) // NOTE: this does not exist in original code as-is, because it's always inlined.
     {

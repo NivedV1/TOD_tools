@@ -1319,34 +1319,15 @@ void Scene::Update()
                                     else
                                         playerRoot->SetPos(placePos);
 
-                                    //  Camera placement: the native
-                                    //  follow chain (camera_move_ctrl
-                                    //  timed sends to the Cache254
-                                    //  +0x64 holder) does not move the
-                                    //  game camera in the port yet, so
-                                    //  place it behind/above the spawn
-                                    //  point facing -Z (identity
-                                    //  orientation) where the follow
-                                    //  camera would sit at mission start.
+                                    //  Place the fallback camera above and behind the spawn
+                                    //  until camera_move_ctrl takes over.
                                     if (m_GameCamera)
                                     {
                                         Vector4f camPos(spawnPos.x, spawnPos.y + 60.f, spawnPos.z + 180.f, 0.f);
                                         m_GameCamera->SetPos(camPos);
-                                        //  Look toward the spawn point:
-                                        //  yaw 180 about Y (identity looks +Z,
-                                        //  spawn is at -Z from here).
-                                        //  Scene quaternions store XYZW in
-                                        //  memory despite the Orientation
-                                        //  field names w,x,y,z (see
-                                        //  NodeMatrix::ApplyMatrixFromQuadTree),
-                                        //  so yaw-pi about Y (x,y,z,w =
-                                        //  0,1,0,0) is aggregate {0,1,0,0}.
-                                        //  The former RollPitchYaw mapping
-                                        //  permuted components into a roll
-                                        //  about Z (verified live: fwd +Z,
-                                        //  up -Y), aiming the camera away
-                                        //  from the spawn, upside down.
-                                        m_GameCamera->SetOrient(Orientation{0.f, 1.f, 0.f, 0.f});
+                                        //  Face -Z with +Y up. SetOrient takes WXYZ and
+                                        //  converts to the scene's XYZW storage itself.
+                                        m_GameCamera->SetOrient(Orientation{0.f, 0.f, 1.f, 0.f});
                                     }
                                 }
                             }
