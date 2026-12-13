@@ -1,5 +1,6 @@
 #include "Scene.h"
 #include <functional>
+#include <unordered_set>
 #ifdef PLATFORM_LINUX
 #include <SDL2/SDL.h>
 #endif
@@ -456,10 +457,37 @@ void Scene::Update()
             if (depth > 64)
                 return;
 
-            for (; node; node = node->m_NextSibling)
+            //  Port-side liveness snapshot for this walk: scene
+            //  switches/teardowns during a node's Update can free
+            //  siblings (or the node itself) mid-walk; the native
+            //  walk's VM setups keep those pointers valid, the
+            //  port's teardown states may not. Membership is by
+            //  pointer value only (no dereference of candidates),
+            //  rebuilt once per top-level walk.
+            thread_local std::unordered_set<const Node*> liveNodes;
+            if (depth == 0)
             {
-                NodeTick::Run(node->m_FirstChild, depth + 1);
-                node->Update();
+                liveNodes.clear();
+                if (g_AssetManager)
+                    for (int b = 0; b < 6; ++b)
+                        for (Entity* e : g_AssetManager->m_NodesList[b])
+                            liveNodes.insert((const Node*)e);
+            }
+            auto isLive = [&](const Node* n) {
+                return n == Scene::SceneInstance || liveNodes.count(n) != 0;
+            };
+
+            for (; node;)
+            {
+                Node* next = nullptr;
+                if (isLive(node))
+                {
+                    next = node->m_NextSibling;
+                    NodeTick::Run(node->m_FirstChild, depth + 1);
+                    if (isLive(node))
+                        node->Update();
+                }
+                node = next;
             }
         }
     };
@@ -1398,7 +1426,7 @@ void Scene::Update()
     //  camera directly from keyboard state: WASD/arrows move
     //  playerRoot in camera-relative ground directions, and the
     //  game camera translates by the same delta.
-    if (m_LoadedBlocks[2] && m_GameCamera && CommonScriptNode && CommonScriptNode->m_Parameters)
+    if ((m_LoadedBlocks[2] || m_LoadedBlocks[3]) && m_GameCamera && CommonScriptNode && CommonScriptNode->m_Parameters)
     {
         const uint32_t playerWord = CommonScriptNode->m_Parameters[0x84 / sizeof(uint32_t)];
         Node* const playerNode = (playerWord >= 0x1000000 && (playerWord & 3) == 0)
@@ -1460,6 +1488,7 @@ void Scene::Update()
         if (scriptNode && scriptNode->m_ScriptData && scriptNode->m_ScriptData->m_ScriptThread)
             scriptNode->m_ScriptData->m_ScriptThread->RunActiveThreadFunction();
     }
+
 
     if (SceneInstance)
         NodeTick::Run(SceneInstance->m_FirstChild, 0);
