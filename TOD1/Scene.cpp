@@ -367,17 +367,10 @@ void Scene::Update()
 
     if (m_FlushRewindRequested)
     {
-        //  TODO (blocked): @894BF0 is a SecuROM slot thunk. Slot dword
-        //  [0x12AFE6C] = 0x013162A0 (.securom: `push $0x13162AA; call
-        //  FUN_CB86D0`, then VM bytecode), so no plaintext flush body exists
-        //  in the disc image. Native context: __thiscall on Scene, no args,
-        //  @897B02 gated on Scene+0x1AC. Even with the body, its helpers are
-        //  unrecovered: ResetRewindBuffer @894A80 is itself a slot thunk
-        //  ([0x12AF7FC] = 0x013142F0), @8AAE20 ([0x12B0080] = 0x013163A0) and
-        //  @8AAD20 ([0x12AFA04] = 0x013143D0) are SecuROM thunks of the same
-        //  form, and @8AAB70 is plaintext but unported (TransactionBuffer
-        //  ports only @8AADA0/@8AA1F0/@8AA350). Needs the CB86D0 VM blocks
-        //  decrypted/emulated or a plaintext dump.
+        //  @897B02 gated on Scene+0x1AC: native __thiscall @894BF0
+        //  (plaintext in TOD-GOG.exe; only a SecuROM thunk in the old
+        //  dump) flushes both rewind transaction buffers.
+        FlushRewindBuffer();
         m_FlushRewindRequested = false;
     }
 
@@ -1128,7 +1121,43 @@ void Scene::Update()
                             //  sends/finish-pass are skipped; see the
                             //  Proc_74A8F0 census in
                             //  master_control_load_ctrl.h).
-                            BroadcastInitMethod(m_FirstChild, 0x1D7);
+                            //  0x1D7 dispatch probe (2026-12-13): the
+                            //  player still gets no live thread after
+                            //  this broadcast. Log Common[0x84], its
+                            //  parent chain and broadcast reachability
+                            //  before/after so one headless run shows
+                            //  whether the thread lives on the parent,
+                            //  the node is unreachable from m_FirstChild,
+                            //  or delivery is guard-rejected.
+                            {
+                                auto probeNode = [](const char* tag, Node* n) {
+                                    if (!n)
+                                    {
+                                        LogDump::LogA((char*)"0x1D7 probe %s: node=null\n", tag);
+                                        return;
+                                    }
+                                    const char* typeName = (n->m_ScriptEntity && n->m_ScriptEntity->TypeName.m_Str)
+                                        ? n->m_ScriptEntity->TypeName.m_Str : "(null)";
+                                    ScriptThread* th = n->m_ScriptData ? n->m_ScriptData->m_ScriptThread : nullptr;
+                                    LogDump::LogA((char*)"0x1D7 probe %s: node=%p name=%s type=%s live=%d scriptData=%p thread=%p callstack=%d\n",
+                                                  tag, (void*)n, n->GetName() ? n->GetName() : "(null)", typeName,
+                                                  Node::IsLiveRegisteredNode(n) ? 1 : 0, (void*)n->m_ScriptData, (void*)th,
+                                                  th ? th->CallStackDepth() : -1);
+                                };
+                                Node* const playerParentB = common84NodeB ? common84NodeB->m_Parent : nullptr;
+                                probeNode("pre common84", common84NodeB);
+                                probeNode("pre parent", playerParentB);
+                                probeNode("pre grandparent", playerParentB ? playerParentB->m_Parent : nullptr);
+                                bool reachableB = false;
+                                for (Node* anc = common84NodeB; anc && !reachableB; anc = anc->m_Parent)
+                                    for (Node* sib = m_FirstChild; sib; sib = sib->m_NextSibling)
+                                        if (sib == anc)
+                                            reachableB = true;
+                                LogDump::LogA((char*)"0x1D7 probe: common84 reachable from scene children=%d\n", reachableB ? 1 : 0);
+                                BroadcastInitMethod(m_FirstChild, 0x1D7);
+                                probeNode("post common84", common84NodeB);
+                                probeNode("post parent", playerParentB);
+                            }
                             { uint32_t zeroWord = 0; TriggerScript(0x4D, 0x52, (const uint8_t*)&zeroWord); }
 
                             //  The native exhausted sends (-9/-26)
@@ -2580,9 +2609,29 @@ void Scene::FreeRewindBuffer()
 
 void Scene::ResetRewindBuffer(bool)
 {
-    //  @894A80 is a jump thunk into the image's import table; the real body is
-    //  not present in any of the available dumps, so it cannot be recovered.
-    //  AllocateRewindBuffer() already reinitialises both transaction buffers.
+    //  @894A80: plaintext in TOD-GOG.exe (360 B -> @8AAD20/@8AAE20/
+    //  @893A50, all small/plain) but not yet ported — the old
+    //  "jump thunk, body not present" note described the SecuROM
+    //  dump. AllocateRewindBuffer() already reinitialises both
+    //  transaction buffers, so the stub stays until the @894A80
+    //  cluster lands.
+}
+
+void Scene::FlushRewindBuffer()
+{
+    //  Purpose: discard all recorded rewind transactions in both
+    //  buffers and restore their initial state. Called from the
+    //  @897B02 flush gate (Scene+0x1AC, port m_FlushRewindRequested)
+    //  in Update; native __thiscall @894BF0, no args. No-ops when
+    //  buffer 1 was never allocated (Scene+0xAC == 0).
+    if (!m_RewindBuffer1)
+        return;
+
+    ResetRewindBuffer(true);
+    m_RewindBuffer1->FlushList();
+    if (m_RewindBuffer2)
+        m_RewindBuffer2->FlushList();
+    ResetRewindBuffer(false);
 }
 
 void Scene::_896BA0()

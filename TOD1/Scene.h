@@ -132,6 +132,7 @@ public:
     void            BuildSceneTree(); // @896BA0
     void            FreeRewindBuffer(); // @896CD0
     void            ResetRewindBuffer(bool); // @894A80
+    void            FlushRewindBuffer(); // @894BF0
     void            _896BA0();  //  @896BA0
     void            ReleaseQuadTreeAndRenderlist(); // @896C30
     void            LoadResourceBlockIntoSceneBuffer(const char* assetname, AssetInfo::ActualAssetInfo* assetinfo); // @892E40

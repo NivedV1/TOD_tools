@@ -40,6 +40,12 @@ public:
         ptr = nullptr;
     }
 
+    //  Purpose: empty the transaction list and restore the
+    //  freshly-constructed state (sentinel element, head pointer,
+    //  Size/_f20 zeroed). Called per buffer by Scene's rewind
+    //  flush (@894BF0), where native @8751D0 clears the list at
+    //  this+0x10 and the flush then zeroes +0x08/+0x20.
+    void            FlushList();
     void            _8AA1F0(int** a1); // @8AA1F0
     int             DeleteChangesInBlocks(const int index, const int oldSize, const int blockMask); //  @8AA350
 

@@ -26,6 +26,22 @@ TransactionBuffer::~TransactionBuffer()
     MemoryManager::AllocatorsList[MemoryManager::GetAllocatorByMemoryPointer(this)->AllocatorIndex]->Free(BufferData);
 }
 
+void TransactionBuffer::FlushList()
+{
+    //  Native equivalent: @8751D0 (this = List_1 sub-object at
+    //  buffer+0x10) unlinks and ReleaseMemory-frees every list
+    //  node, resets the sentinel to itself and zeroes the count;
+    //  @894BF0 then zeroes Size (+0x08) and _f20 (+0x20) and resets
+    //  the head field (+0x14 -> +0x1C). The port's list is a
+    //  std::list, so clear() is the node-freeing equivalent; the
+    //  resize(1)/head reset mirrors this class's ctor init state.
+    List_1.clear();
+    List_1.resize(1);
+    ListHeadPtr = &List_1.begin();
+    Size = 0;
+    _f20 = 0;
+}
+
 void TransactionBuffer::_8AA1F0(int** a1)
 {
     **a1 = 0x80000000;
