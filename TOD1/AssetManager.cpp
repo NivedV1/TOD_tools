@@ -1028,9 +1028,98 @@ void AssetManager::MakeSpaceForAssetsList()
 //  body is not recoverable from the static dump: the code following the thunk is an
 //  orphaned fragment with an overwritten prologue that itself calls further
 //  SecuROM-wrapped helpers. Keep returning false rather than inventing a loader.
+//  Purpose: load a loose compiled asset from disc into a creator-made
+//  asset (the LoadNativeResource path, used for load-screen textures).
+//  The native body is a SecuROM thunk; the on-disc layout (documented
+//  by restools TextureResourceReader and verified against
+//  blocks.naz entries) is a 20-byte header [timestamp, structSize,
+//  dataSize, isLocalised, localisationLength] + localisation string +
+//  asset struct + asset data blob. On Linux this decodes TextureAsset
+//  instances: locate the GfxTexture record via the struct+0x28
+//  relative offset and decode the blob with CreateFromGfxRecord (the
+//  same decoder block-allocated textures use), storing the result in
+//  m_Texture_1. Other asset types keep the previous stub behaviour.
 bool AssetManager::LoadOriginalVersion(Asset * asset)
 {
+#ifdef PLATFORM_LINUX
+    if (!asset || !asset->m_ResourcePath ||
+        asset->GetInstancePtr() != TextureAsset::Instance)
+        return false;
+
+    char platformPathBuffer[1024] = {};
+    GetPlatformSpecificPath(platformPathBuffer, asset->m_ResourcePath, "texture_pc", AssetManager::PlatformId::PC);
+    String platformPath = platformPathBuffer;
+
+    //  Zip entries are registered under lower-cased paths; fall back
+    //  to the lower-cased spelling when the authored-case path misses.
+    FileBuffer file(platformPath.m_Str, FILE_READ_DATA | 0x20, true);
+    FileBuffer* source = &file;
+    if (!file.IsFileOpen())
+    {
+        String lowerPath = platformPath;
+        String::ToLowerCase(const_cast<char*>(lowerPath.m_Str));
+        source = new FileBuffer(lowerPath.m_Str, FILE_READ_DATA | 0x20, true);
+        if (!source->IsFileOpen())
+        {
+            delete source;
+            return false;
+        }
+    }
+
+    const unsigned int fileSize = source->GetSize();
+    if (fileSize < 20)
+    {
+        if (source != &file)
+            delete source;
+        return false;
+    }
+
+    char* buffer = new char[fileSize];
+    source->Read(buffer, fileSize);
+    if (source != &file)
+        delete source;
+
+    auto wordAt = [&](size_t offset) {
+        uint32_t value = 0;
+        if (offset + sizeof(value) <= fileSize)
+            std::memcpy(&value, buffer + offset, sizeof(value));
+        return value;
+    };
+
+    const uint32_t structSize = wordAt(4);
+    const uint32_t dataSize = wordAt(8);
+    const uint32_t localisationLength = wordAt(16);
+    const size_t structOffset = 20u + localisationLength;
+    const size_t dataOffset = structOffset + structSize;
+
+    bool loaded = false;
+    if (structSize >= 0x2C && dataSize > 0 &&
+        dataOffset <= fileSize && dataOffset + dataSize <= fileSize)
+    {
+        const uint8_t* assetStruct =
+            reinterpret_cast<const uint8_t*>(buffer + structOffset);
+        int32_t gfxRelOffset = 0;
+        std::memcpy(&gfxRelOffset, assetStruct + 0x28, sizeof(gfxRelOffset));
+        const uint8_t* gfxRecord = assetStruct + 0x28 + gfxRelOffset;
+        if (gfxRecord >= assetStruct &&
+            gfxRecord + 0x2C <= assetStruct + structSize)
+        {
+            if (Texture* tex = TextureAsset::CreateFromGfxRecord(
+                    gfxRecord,
+                    reinterpret_cast<const uint8_t*>(buffer + dataOffset)))
+            {
+                static_cast<TextureAsset*>(asset)->m_Texture_1 = tex;
+                loaded = true;
+            }
+        }
+    }
+
+    delete[] buffer;
+    return loaded;
+#else
+    (void)asset;
     return false;
+#endif
 }
 
 Asset* AssetManager::FindLoadedAsset(const char* const assetname)

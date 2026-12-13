@@ -196,6 +196,15 @@ void FrameBuffer::SubmitRenderVertexBufferCommand(const void* vb, const int a2, 
     m_RenderBuffer[0].push_back(a3);
 }
 
+//  Purpose: record a fullscreen-texture draw (Dx9 @4320E0) -- the
+//  command word plus the texture pointer, consumed by the Linux
+//  executor's CMD_RENDERFULLSCREENTEXTURE case (centred display quad).
+void FrameBuffer::SubmitRenderFullscreenTextureCommand(Texture* tex)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_RENDERFULLSCREENTEXTURE);
+    m_RenderBuffer[0].push_back(tex);
+}
+
 void FrameBuffer::SubmitRenderTexturedQuad2D_1Command(const Texture* tex, const Vector2f& top, const Vector2f& bottom, const ColorRGB& clr)
 {
     m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_RENDERTEXTUREDQUAD2D_1);

@@ -7,6 +7,9 @@
 #include "Texture.h"
 #include "Texture_OGL.h"
 #include "Timer.h"
+#include "Surface.h"
+#include "MutableTextureBuffer.h"
+#include "BuiltinType.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -253,6 +256,11 @@ GfxInternal::GfxInternal(const Vector2<unsigned int>& resolution,
     const ScreenResolution renderSize = resolution.x && resolution.y ? resolution : ScreenResolution(800, 600);
     g_GfxInternal = this;
     g_GfxInternal_OGL = new GfxInternal_OGL(renderSize, unused1, unused2, fsaa, 0);
+
+    //  Dx9 ctor order (GfxInternal.cpp:55): checkerboard fallbacks are
+    //  created unconditionally -- LoadTexture and the texture
+    //  placeholder path index m_CheckerboardTextures[0] directly.
+    CreateCheckerboardTextures();
 
     if (buffersCount == 0)
         return;
@@ -668,7 +676,42 @@ namespace
                 }
                 break;
             case RenderList::CMD_RENDERFULLSCREENTEXTURE:
-                cursor.Skip(1);
+                {
+                    //  Dx9 RenderFullscreenTexture (@45D940): a
+                    //  display-width quad (4:3 height unless widescreen)
+                    //  centred on the display, drawn with
+                    //  RenderTexturedQuad2D_1 semantics (full-texture
+                    //  UVs scaled by resolution/surface ratios). The
+                    //  port's top.x formula centres only vertically
+                    //  (disp.x - size.x*0.5); the centred origin used
+                    //  here matches the evident intent and the
+                    //  top.y formula as written.
+                    const Texture* texture =
+                        reinterpret_cast<const Texture*>(static_cast<intptr_t>(cursor.Int()));
+                    if (g_GfxInternal_OGL)
+                    {
+                        const ScreenResolution disp = g_GfxInternal_OGL->m_ViewportResolution;
+                        const float sizeX = static_cast<float>(disp.x) * 0.00125f * 800.0f;
+                        const float sizeY = GfxInternal::WideScreen
+                            ? static_cast<float>(disp.y) * 0.0022222223f * 600.0f
+                            : static_cast<float>(disp.x) * 0.00125f * 600.0f;
+                        const float originX = (static_cast<float>(disp.x) - sizeX) * 0.5f;
+                        const float originY = (static_cast<float>(disp.y) - sizeY) * 0.5f;
+                        const float ratioX = texture && texture->m_SurfaceSize.x != 0
+                            ? static_cast<float>(texture->m_Resolution.x) / static_cast<float>(texture->m_SurfaceSize.x) : 1.0f;
+                        const float ratioY = texture && texture->m_SurfaceSize.y != 0
+                            ? static_cast<float>(texture->m_Resolution.y) / static_cast<float>(texture->m_SurfaceSize.y) : 1.0f;
+                        g_GfxInternal_OGL->RenderTexturedQuad2D(
+                            TextureObjectFor(texture),
+                            Vector2f(originX, originY),
+                            Vector2f(originX, originY + sizeY),
+                            Vector2f(originX + sizeX, originY),
+                            Vector2f(originX + sizeX, originY + sizeY),
+                            Vector2f(0.0f, 0.0f), Vector2f(0.0f, ratioY),
+                            Vector2f(ratioX, 0.0f), Vector2f(ratioX, ratioY),
+                            ColorRGB(1.0f, 1.0f, 1.0f, 1.0f));
+                    }
+                }
                 break;
             case RenderList::CMD_RENDERVERTEXBUFFER:
                 {
@@ -981,10 +1024,67 @@ FrameBuffer* GfxInternal::_41F8F0(FrameBuffer* buffer, unsigned int index)
     return previous;
 }
 
+//  Purpose: build the two 64x64 checkerboard fallback textures
+//  (black/white and pink/yellow) registered in
+//  m_CheckerboardTextures[0..1]. Mirrors the Dx9 body
+//  (GfxInternal.cpp:384-412, @4210E0); called from the ctor so the
+//  unguarded [0] accesses in LoadScreenInfo::LoadTexture and
+//  TextureAsset::SetResourcePlaceholder stay valid on Linux.
 void GfxInternal::CreateCheckerboardTextures()
 {
-    // Texture fallback generation is deferred until the engine texture path is
-    // wired to Texture_OGL.
+    if (m_CheckerboardTextures.size() < 2)
+        m_CheckerboardTextures.reserve(2);
+
+    m_CheckerboardTextures.clear();
+
+    //  NOTE: black & white checkerboard texture.
+    Surface* bwtexsurf = new Surface(64, 64);
+
+    for (unsigned int x = 0; x < 64; ++x)
+        for (unsigned int y = 0; y < 64; ++y)
+            bwtexsurf->SetPixelColor(x, y, !(x % 16) || !(y % 16) ? BuiltinType::ColorWhite : BuiltinType::ColorBlack);
+
+    MutableTextureBuffer* bwtexsurfmut = new MutableTextureBuffer(bwtexsurf);
+    m_CheckerboardTextures.push_back(new Texture(bwtexsurfmut));
+    delete bwtexsurfmut;
+
+    //  NOTE: pink & yellow checkerboard texture.
+    Surface* pytexsurf = new Surface(64, 64);
+
+    for (unsigned int x = 0; x < 64; ++x)
+        for (unsigned int y = 0; y < 64; ++y)
+            pytexsurf->SetPixelColor(x, y, (x % 16 < 8) || (y % 16 < 8) ? BuiltinType::ColorPink : BuiltinType::ColorYellow);
+
+    MutableTextureBuffer* pytexsurfmut = new MutableTextureBuffer(pytexsurf);
+    m_CheckerboardTextures.push_back(new Texture(pytexsurfmut));
+    delete pytexsurfmut;
+
+    //  Linux: give both fallbacks drawable CPU bits (ARGB surface ->
+    //  RGBA8) and sizes, so the executor's TextureObjectFor can upload
+    //  them when a load-screen texture falls back to a checkerboard.
+    for (Texture* tex : m_CheckerboardTextures)
+    {
+        Surface* surf = tex->m_Mutable ? tex->m_Mutable->GetSurfaceByIndex(0) : nullptr;
+        if (!surf || !surf->m_SurfacePixels)
+            continue;
+        const unsigned int w = surf->m_ImageWidth ? surf->m_ImageWidth : 64;
+        const unsigned int h = surf->m_ImageHeight ? surf->m_ImageHeight : 64;
+        auto* rgba = new unsigned char[static_cast<size_t>(w) * h * 4];
+        const unsigned char* pixels =
+            reinterpret_cast<const unsigned char*>(surf->m_SurfacePixels);
+        for (unsigned int i = 0; i < w * h; ++i)
+        {
+            const unsigned char* argb = pixels + static_cast<size_t>(i) * 4;
+            unsigned char* out = rgba + static_cast<size_t>(i) * 4;
+            out[0] = argb[1];
+            out[1] = argb[2];
+            out[2] = argb[3];
+            out[3] = argb[0];
+        }
+        tex->m_TextureSurfaceBits = reinterpret_cast<char*>(rgba);
+        tex->m_SurfaceSize = ScreenResolution{static_cast<int>(w), static_cast<int>(h)};
+        tex->m_Resolution = ScreenResolution{static_cast<int>(w), static_cast<int>(h)};
+    }
 }
 
 void GfxInternal::GetRenderLayerViewMatrix(DirectX::XMMATRIX& matrix, unsigned int index) const

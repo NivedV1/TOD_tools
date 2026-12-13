@@ -389,10 +389,20 @@ Texture* TextureAsset::CreateFromGfxRecord(const uint8_t* gfx, const uint8_t* bl
 
 char TextureAsset::SetResourcePlaceholder()
 {
+#ifdef PLATFORM_LINUX
+    //  Linux: the checkerboard Texture objects themselves are the
+    //  drawable fallbacks (the Dx9 member casts below have no meaning
+    //  for the OpenGL backend).
+    if (strstr(m_ResourcePath, "pinkyellowcheckers.bmp") == NULL)
+        m_Texture_1 = g_GfxInternal->m_CheckerboardTextures[0];
+    else
+        m_Texture_1 = g_GfxInternal->m_CheckerboardTextures[1];
+#else
     if (strstr(m_ResourcePath, "pinkyellowcheckers.bmp") == NULL)
         m_Texture_1 = (Texture*)g_GfxInternal->m_CheckerboardTextures[0]->m_Mutable;
     else
         m_Texture_1 = (Texture*)g_GfxInternal->m_CheckerboardTextures[0]->m_Texture;
+#endif
 
     return 1;
 }

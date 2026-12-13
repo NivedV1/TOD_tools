@@ -25,6 +25,21 @@ void LoadScreenInfo::LoadTexture()
     LogDump::LogA("LoadScreen:%s\n", respath.m_Str);
     m_TextureResource = (TextureAsset*)g_AssetManager->LoadNativeResource(respath.m_Str);
 
+#ifdef PLATFORM_LINUX
+    //  Linux: when the loose texture cannot be loaded (e.g. the
+    //  default_loadscreen entry has no loose .texture_pc in
+    //  blocks.naz), fall back to the black/white checkerboard -- the
+    //  same fallback the native placeholder path
+    //  (TextureAsset::SetResourcePlaceholder) presents.
+    if (!m_TextureResource)
+    {
+        m_TextureResource = TextureAsset::Create();
+        m_TextureResource->SetResourcePath(respath.m_Str);
+    }
+    if (!m_TextureResource->m_Texture_1)
+        m_TextureResource->m_Texture_1 = g_GfxInternal->m_CheckerboardTextures[0];
+#endif
+
     if (g_GfxInternal->m_CheckerboardTextures[0] == m_TextureResource->m_Texture_1)
         LogDump::LogA("TEXTURE NOT FOUND!!!!!\n");
 
@@ -58,16 +73,18 @@ void LoadScreenInfo::Enable(Node* topNode)
     m_Enabled = true;
 }
 
+//  Purpose: present the load-screen texture fullscreen three times
+//  (with the LoadingTB top node composited over it via its camera
+//  matrix), then free the texture. Called from Enable() on the
+//  framebuffer path; on Linux the same FrameBuffer/Render submission
+//  runs through the OpenGL executor (Progress.cpp precedent), minus
+//  the Dx9 texture-scroll accumulator save/restore.
 void LoadScreenInfo::Show(Node* topNode)
 {
-#ifdef PLATFORM_LINUX
-    // The Dx9 framebuffer presentation path is not ported; keep the load
-    // screen inert instead of submitting commands to a null device.
-    (void)topNode;
-    LogDump::LogA("LoadScreen::Show (%s) skipped on Linux\n", m_TexturePath.m_Str);
-#else
     DWORD timestart = Timer::GetMilliseconds();
+#ifndef PLATFORM_LINUX
     float f9758 = g_GfxInternal_Dx9->field_9758;
+#endif
 
     g_AssetManager->DestroySceneNodesFrameBuffers(true);
     LoadTexture();
@@ -102,14 +119,15 @@ void LoadScreenInfo::Show(Node* topNode)
         g_GfxInternal->Render(nullptr, true, 23, 28);
     }
 
+#ifndef PLATFORM_LINUX
     g_GfxInternal_Dx9->field_9758 += f9758;
+#endif
     delete fb;
 
     g_AssetManager->DestroyTextureAsset(*m_TextureResource);
     Asset::Destroy(m_TextureResource);
 
     LogDump::LogA("LoadScreen::Show (%s) took %ims\n", m_TexturePath.m_Str, Timer::GetMilliseconds() - timestart);
-#endif
 }
 
 void LoadScreenInfo::Deactivate()

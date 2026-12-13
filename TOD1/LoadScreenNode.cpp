@@ -8,8 +8,9 @@ EntityType* tLoadScreenNode;
 
 void LoadScreenNode::Activate_Impl()
 {
-    g_AssetManager->GetResourcePath(m_ImageFile, m_ImageFile.m_Str);
-    g_LoadScreenInfo->SetTexturePath(m_ImageFile.m_Str);
+    String path;
+    g_AssetManager->GetResourcePath(path, m_ImageFile.m_Str);
+    g_LoadScreenInfo->SetTexturePath(path.m_Str);
     g_Progress->SetLoadScreenSprite(m_LoadBarSprite);
     g_LoadScreenInfo->Enable(m_RenderOnTopNode);
 }
