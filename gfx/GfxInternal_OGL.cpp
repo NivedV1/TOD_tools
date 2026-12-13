@@ -204,9 +204,16 @@ namespace
 
     void LoadGlMatrix(GLenum mode, const DirectX::XMMATRIX& matrix)
     {
-        DirectX::XMMATRIX transposed = DirectX::XMMatrixTranspose(matrix);
+        //  Upload the row-major DirectX storage directly: GL
+        //  reads it column-major, which yields exactly the
+        //  transpose the column-vector GL pipeline needs for
+        //  row-vector math (v*M becomes M^T*v), for both the
+        //  modelview and the projection matrix. Transposing
+        //  first double-transposes and makes GL apply the
+        //  inverse rigid transform instead (verified
+        //  numerically against XMMatrix row-vector clipping).
         glMatrixMode(mode);
-        glLoadMatrixf(reinterpret_cast<const GLfloat*>(&transposed));
+        glLoadMatrixf(reinterpret_cast<const GLfloat*>(&matrix));
     }
 
     unsigned int ActiveTextureStage()
