@@ -6,100 +6,162 @@ Context: the Linux port reaches the overdose (main-menu) scene fine
 `Settings`, `Sound`, `Ctrl_setup_*`) stay `Disable=1`, the loading
 overlay is never dismissed, and no thread enables the menu.
 
-The missing piece is the native VM-helper layer in `IntroMain`:
-`VmCall722810` and `VmCall7227F0` in
-`TOD1/scripts/IntroMain.h` are documented no-op stubs because their
-bodies sit behind SecuROM thunks with no plaintext code in the
-static image. Porting them needs a **runtime-decrypted dump** of the
-original executable. That is what this checklist is for.
+The missing piece was the native VM-helper layer in `IntroMain`:
+`VmCall722810` and `VmCall7227F0` in `TOD1/scripts/IntroMain.h` were
+documented no-op stubs. **Resolved 2026-12-13 from a Windows runtime
+dump** (see findings under P0 below) and ported.
 
 Target image (already unpacked, no SecuROM launcher needed beyond
 letting it self-decrypt in memory):
 
 - `TOD_full.exe` (unpacked_no_dvd), SHA-256
   `d0335df01150f56d4cc01d390ebc618da2d5a6bb138129f58431fb6f4c3ffab1`
+  (present at `Videos\TOD\unpacked_no_dvd\TOD.exe`; verified by hash)
 - 32-bit image, preferred base `0x400000`; all addresses below are VA.
 
-How to dump (per function): run the exe until the relevant code is
-decrypted (boot to title at minimum), dump the full process memory
-image with its load base, then disassemble/decompile at the VA.
-Record for each function: entry signature, callees (census), and
-answers to the questions listed under it.
+How dumping actually works here (corrected 2026-12-13): code pages do
+**not** decrypt in place — `.text`/`.securom` are byte-identical
+between the static image and runtime dumps taken at the title screen
+and at the main menu. What changes is the SecuROM slot table
+(`0x12AE000`–`0x12C1000`): on a thunk's first call the slot is patched
+from its `.securom` stub to the plaintext body that was always in the
+static image (first-call routing goes through the `0xCB86D0` VM
+dispatcher — e.g. `0xCC68C0-0xE1F0 = 0xCB86D0`). So: run the exe
+natively, dump process memory with plain `ReadProcessMemory` (no
+debugger attach needed; worked under the SecuROM build), diff the
+slot table static→runtime, and disassemble the runtime target.
 
 ## P0 — menu-blocking VM helpers
 
-- [ ] `@722810` — VM helper behind `VmCall722810`
-  - Thunk: `jmp *[0x12AF6AC]`; slot `[0x12AF6AC] = 0x01319BF0`
-    (`.securom+0xC9BF0`). Port stub: `IntroMain.h:575`.
-  - Derived contract from call sites: `VmCall722810(thread, &nodeSlot)`
-    with `ScriptThread::CurrentScriptNode` preset to
-    `IntroCommonScriptNode` by the caller; callers test
-    `thread->m_CallStackRef` afterwards and bail when set (i.e. it is
-    a VM script call that may suspend the thread).
-  - Main callers: `MenuBuilder_723E70` Textboxes walk + per-language
-    flag/textbox setups (`IntroMain.h:630,732,746,795,809`),
-    `State_727930`/`State_726DA0` setup sequences (`IntroMain.h:2149,2728`),
-    `Handler_726440` (3 sites), `State_727290` (`IntroMain.h:2154`).
-  - Questions: which VM scriptlet/procedure does it dispatch (id?
-    table?) · when exactly does it set `m_CallStackRef` · what does
-    it write to the passed node (position/size/flags/text slot/
-    opacity?) · callee census.
-- [ ] `@7227F0` — VM helper behind `VmCall7227F0`
-  - Thunk: `jmp *[0x12B0910]`; slot `[0x12B0910] = 0x01317290`
-    (REA `thunk_FUN_01317290`). Port stub: `IntroMain.h:1473`.
-  - Derived contract: `VmCall7227F0(thread, &uint32Slot)`, same
-    `CurrentScriptNode = IntroCommonScriptNode` preset/restore and
-    callstack-ref bail pattern as `@722810`.
-  - Main callers: `Handler_725980` ×5 (call sites `0x725EC2`,
-    `0x725F05`, `0x725F47`, `0x725F8A`, `0x726017`),
-    `Handler_726440` ×6, `Handler_7273E0` (site `0x7278A4`),
-    per-textbox binds in `Handler_725980` cases B–F.
-  - Questions: same as `@722810` — dispatched scriptlet id, ref-set
-    condition, node/parameter writes, callee census. Note whether it
-    is the same dispatcher as `@722810` with a different entry.
+- [x] `@722810` — VM helper behind `VmCall722810` → **disable node**
+  - Thunk: `jmp *[0x12AF6AC]`; static slot `0x01319BF0`
+    (`.securom+0xC9BF0`). Runtime slot patch: `0x00418750`.
+  - Body `@0x418750` (plaintext in static image): load `*slot`,
+    return if null, else tail-call SetFlags `@500BE0` (vtable+0x10)
+    with `(flags & [0x12B0C4C]) | 1`. Mask global `[0x12B0C4C]` is
+    `0xFFE` at runtime (0 in static image) → sets Disable bit 0.
+  - Answers: no scriptlet dispatch (not a VM script call; the
+    CB86D0 routing is first-call slot patching only) · never sets
+    `m_CallStackRef` (thread arg unused; caller bail is dead) ·
+    writes only the node's flags word (`[node+0x28]` via SetFlags);
+    no write-back to the passed slot · callees: `SetFlags @500BE0`
+    only.
+  - Ported as `VmCall722810` in `IntroMain.h` (disable semantics
+    also match the `State_727290` manual `SetFlags | 1` derivation).
+- [x] `@7227F0` — VM helper behind `VmCall7227F0` → **enable node**
+  - Thunk: `jmp *[0x12B0910]`; static slot `0x01317290`. Runtime
+    slot patch: `0x00859500`.
+  - Body `@0x859500`: load `*slot`, return if null, else
+    `flags & [0x12B160C]` (`0xFFE` at runtime) into SetFlags
+    `@500BE0`, reached via verified obfuscated arithmetic
+    (`[0x12AE2C8] - dword@[0x47B0BD] - 1 = 0x500BE0`).
+  - Answers: same first-call dispatcher as `@722810` · thread
+    unused, slot not written back · callees: `SetFlags` only.
+  - Ported as `VmCall7227F0` in `IntroMain.h`.
 
 ## P0 — menu-open logic in the overdose scene
 
-- [ ] Identify the scriptlet that opens the menu natively: find what
-  clears `Disable` (flag bit 0) on `RealMenu`/`InMenu` and on the menu
-  item nodes (`Missions`, `Arcade`, `Settings`, `Sound`,
-  `Ctrl_setup_use/weapon/vehicle/move`, all `script=HUD_menues`) when
-  the main menu appears in the original game.
-  - Suggested method: in the native run, set a hardware write
-    watchpoint on the `Missions` node's flags word just before the
-    menu opens; record the writer PC and dump that function.
-  - Also identify which script/class is attached to `RealMenu` /
-    `InMenu` in `overdose.scene` (in the port their `m_ScriptEntity`
-    reads empty) and which method id (cf. `HUD_menues` methods
-    `0x11F/0x13A/0x161/0x1FB`, `TOD1/scripts/HUD_menues.h`) the
-    scene-Start broadcast reaches on them.
-  - Questions: entry conditions · which nodes it enables and in what
-    order · how it dismisses the loading overlay (`LoadingTB` /
-    LoadScreen textboxes) · what it triggers on selection
-    (New Game → mission load path).
+- [ ] Identify what clears `Disable` on `RealMenu`/`InMenu` and the
+  menu item nodes (`Missions`, `Arcade`, `Settings`, `Sound`,
+  `Ctrl_setup_*`) when the main menu appears natively.
+  - Findings so far: `HUD_menues` handlers (`@6D8360`/`@6D8420` park,
+    `@6D83D0` park) enable nothing; `Trigger_Root_Menu` (`@7FE2B0`/
+    `@7FE3B0` park, `@7FE900` command dispatch to params+0x08 node)
+    is a value mirror, not the enabler. No `.scene` entries exist in
+    `blocks.naz` (759 entries scanned) — the scene is inside the
+    `overdose.main` asset block.
+  - Flag-helper family in the static image (candidate enablers,
+    `[node+0x28]` + `&0xFFE` + SetFlags tail): `0x418750` (722810),
+    `0x859500` (7227F0), `0x62E110`/`0x62E140` (gated siblings),
+    `0x57DC45…`, `0x66BFE1`, `0x7AA9F0…0x7ABC96` cluster, `0x884584`.
+    Title→menu dump diff shows slot `[0x12B872C]` newly pointing at
+    `0x62E140` (disable) by the menu — census needs care: parts of
+    that region are non-slot data (garbage intermediates observed).
+  - Remaining Windows-side tasks:
+    - [ ] Hardware write watchpoint on the `Missions` node's flags
+      word (`[node+0x28]`) just before the menu opens; record the
+      writer PC and dump that function (entry conditions, enable
+      order, loading-overlay dismissal).
+    - [ ] Census title→menu slot patches: for each newly patched
+      slot, disassemble the runtime target and xref its thunk entry
+      (`FF25 <slot>`) to the calling handler; find the `&0xFFE`
+      (enable) call that runs during overdose-scene load.
+    - [ ] Parse the `overdose.main` scene block (AssetBlockReader
+      format, `restools/`) for `RealMenu`/`InMenu`: script/class
+      attached, method id the scene-Start broadcast reaches
+      (cf. `HUD_menues` methods `0x11F/0x13A/0x161/0x1FB`), and
+      initial flags.
+    - [ ] Trace a menu selection natively (arrows + Enter on
+      NEW GAME): which method ids fire on `Missions`, and the
+      mission-load trigger path.
 
 ## P1 — secondary SecuROM thunks in the same handlers
 
-- [ ] `thunk_1319a40` / `thunk_1312880` — String ops on the sound node
-  name in `Handler_725980` case 2 (`IntroMain.h:1898`); currently
-  no-op stubs. Likely cosmetic (sound node naming) — confirm.
-- [ ] `thunk_13147e0` — String op on a local buffer in
-  `Handler_726440` (`IntroMain.h:2274`); currently a no-op (local
-  stays 0). Confirm what it computes.
-- [ ] `@485E20` formatter — thunk via `LAB_012F9260` (`.securom`),
-  format `"%i"` at `DAT_009C10AC`, used by `Handler_7273E0`
-  (`IntroMain.h:2712`). Already replaced with `snprintf` in the
-  port; dump only if its result is used beyond printing the counter.
+- [x] `thunk_1312880` — entry `@5145F0` (`jmp *[0x12AFA4C]`), runtime
+  target `@0x4426F0` → tail `@488290` (alloc-copy string: strlen,
+  pool alloc via `[0xA3AFC0]` vtable+8, copy). Called site-wide as
+  tSTRING (`ecx=[0xA3CEB0]`) string-load into a stack buffer.
+  Cosmetic in `Handler_725980` case 2 (local string slot 5 is never
+  read afterwards in the port); omitted there with the recovered
+  identity documented. Pool-index global `[0x12B0E3C]` value not
+  separately recorded.
+- [ ] `thunk_1319a40` — entry `@6D8220` (`jmp *[0x12B0264]`), runtime
+  target `@0x12CC1E0` (`.securom` island): thiscall on the
+  StartScreenSound node, first ops read `[ecx+0x78]` → word at
+  `[word+4]` masked by `[0x12B128C]` (`0xFFFFFFFC` at runtime),
+  then an obfuscated tail (computed target from `[0x12AE0C0]` minus
+  dword `@0x62274C`) into continuation `@0x12CC22A`, which calls
+  `@409CE0` and interleaved fragments toward `@4058C0`. Builds the
+  case-2 string slot 5 opener; omitted as cosmetic (see above).
+  Related case-2 tail thunk `[0x12AE9AC]` → body `@0x4CF4A6`
+  (computed `this` from `[0x12AE4AC]` + dword `@0x5F055B`, derefed)
+  jumps to the sound-setup continuation `@0x725AC8`
+  (`@4850B0`/`@485130`/`@4850F0` volume calls). `thunk_1312880`
+  body `@0x4426F0` fully decoded: `*arg1 = strdup(*arg1)` via
+  `@488290` with pool index `[0x12B0E3C]` (`0x2D` at runtime),
+  continuation `@0x44272B` (`mov [ecx],eax; ret 8`), null path
+  stores 0 (`@0x442737`).
+  - [ ] Only if needed: decode the `@0x12CC1E0` continuation
+    fragments (`@409CE0`/`@4058C0` tails) and the tail thunk
+    `[0x12AE9AC]` → `@725AC8` streamed-sound setup.
+- [x] `thunk_13147e0` — **not a string op**: entry `@485620`
+  (`jmp *[0x12AF518]`), runtime target `@0x412AB0` → tail-calls
+  `AssetManager::GetRegion @0x875440` (`mov eax,[ecx+0x1D8]; ret`,
+  `ecx=[0xA3D7C4]` = g_AssetManager). I.e. `tBuiltin->GetRegion
+  (&local)` at `Handler_726440` case 0 (`@72647A`), selecting the
+  `0x15`/`0x12` parameter read. Ported via the existing
+  `BuiltinType::GetRegion` (`database_string_dict` precedent).
+- [ ] `@485E20` formatter — thunk via `LAB_012F9260`, slot
+  `[0x12AE7E4]` runtime target `@0x754A4E`, format `"%i"` at
+  `DAT_009C10AC`, used by `Handler_7273E0` (site `@7277F4`; result
+  passed to `TriggerScript(0x46,0xD1)` then freed via `@4778D0`).
+  Port uses `snprintf`.
+  - [ ] Confirm natively whether the formatted result is used
+    beyond displaying the counter (dump `@0x754A4E` body if so).
 
 ## After dumping
 
-- [ ] For each dumped body: census callees first, then port into
-  `VmCall722810` (`IntroMain.h:575`) / `VmCall7227F0`
-  (`IntroMain.h:1473`) keeping the documented contracts (caller
-  preset/restore of `CurrentScriptNode`, callstack-ref bail).
-- [ ] Rebuild (`cmake --build build --target tod_native step8_tests`)
-  and verify headless: title → confirm → overdose scene loads →
+- [x] Ported the dumped bodies: `VmCall722810` = disable
+  (flags `&0xFFE|1` via SetFlags), `VmCall7227F0` = enable
+  (flags `&0xFFE` via SetFlags), `Handler_726440` case 0 =
+  `tBuiltin->GetRegion`. Caller preset/restore of
+  `CurrentScriptNode` kept (inert for these bodies; thread arg
+  unused — HasCallStackRef bails never fire from them).
+- [x] Rebuilt (`cmake --build build --target tod_native
+  step8_tests`, plus `build_gdb` for the GDB intro skip):
+  `step8_tests` 0 failures.
+- [ ] Verify headless: title → confirm → overdose scene loads →
   `RealMenu`/`InMenu`/menu items leave `Disable=1` → screenshot
   shows the main menu → selection (arrows + Enter) responds.
+  Status 2026-12-13: blocked in the harness before reaching title —
+  the run stalls after the first vignette frame (`end of stream`
+  count 1, script pump spinning ~700% CPU) on both the pre-fix and
+  post-fix `build_gdb` binaries (GDB `Frames=3` poke at
+  `PlayWithStopEventAllocated` / `FrameInfo::ProcessFrame`), so no
+  title/menu screenshot could be captured yet. Needs its own
+  harness investigation; unrelated to the menu helpers, which run
+  later. (Start-screen nodes now disable/enable via the ported
+  helpers; the overdose menu items still need the menu-open logic
+  above, so items staying `Disable=1` there is the known remainder.)
 - [ ] Note any newly found helpers/callees back into this file with
   their VAs so the next session does not re-dump them.

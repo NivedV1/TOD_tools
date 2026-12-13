@@ -532,8 +532,8 @@ public:
 	//  fills + TriggerScript setups (@72534F), final Textbox lookup
 	//  (@725830) -> *outResult=1. Every HasCallStackRef check bails to the
 	//  single epilogue @72586F (string cleanup + ret; *outResult stays 0).
-	//  Remaining gaps: @722810/@7227F0 side effects (SecuROM stubs below)
-	//  only. The native float-init slice (@724CCE-724D6E: IntroCommon[1]=
+	//  The @722810/@7227F0 flag helpers below are ported from their
+	//  recovered runtime bodies. The native float-init slice (@724CCE-724D6E: IntroCommon[1]=
 	//  800, [2]=600, params+0x40=[2]*0.07, params+0x44=[1]*0.1, each store
 	//  preceded by its _86B4B0 notification) is now ported between the
 	//  matching loop and the per-entry setup loop below, together with
@@ -551,29 +551,35 @@ public:
 	//  entry and is never observably read). The leading _87AE70 call on the
 	//  [A3BB80] global (String-shaped local) has no observable effect and
 	//  is omitted.
-	//  VM-thunk helper @722810 (jmp *[0x12AF6AC]; slot [0x12AF6AC]=
-	//  0x01319BF0, .securom+0xC9BF0: push 0x1319C0A; push 0x40477C;
-	//  push 0xCC68C0; pushf; subl $0xE1F0,4(esp); popf; ret - SecuROM
-	//  dispatcher stub, encrypted body, no plaintext target; contrast
-	//  @44F946 -> @62E115 in init_cache.h. Next step: recover the target
-	//  from a runtime-decrypted memory dump, census callees there, and
-	//  only then port; call sites alone do not determine the scriptlet).
-	//  Derived from its call sites in FUN_723E70: invoked
-	//  as VmCall722810(thread, &nodeSlot) with CurrentScriptNode preset
-	//  to IntroCommonScriptNode, after which callers test
-	//  thread->m_CallStackRef and bail to the builder epilogue when set -
-	//  i.e. a VM script call on the node that may suspend the thread.
-	//  Documented no-op stub until a runtime-dumped image recovers the
-	//  body; the surrounding builder flow is preserved. Every call site
-	//  saves/restores CurrentScriptNode around the preset+call pair:
-	//  the native helper runs its VM script with IntroCommon as the
-	//  current node and restores the caller's node on return, so
-	//  leaving the preset in place (as the port originally did) leaked
-	//  IntroCommonScriptNode into later StoreMethodInformation node
-	//  captures (State_727210) and corrupted the heap via @723C30's
-	//  parameters[0xAC] write on the wrong node's small params buffer.
-	static void VmCall722810(ScriptThread*, Node**)
+	//  Purpose: disable-node VM helper @722810 (jmp *[0x12AF6AC]).
+	//  Native body @0x418750, recovered from a runtime memory dump of
+	//  the original game: on first call SecuROM routes the slot
+	//  through its .securom stub (push 0x1319C0A; push 0x40477C;
+	//  push 0xCC68C0; pushf; sub [esp+4],0xE1F0; popf; ret - the
+	//  arithmetic target 0xCC68C0-0xE1F0 is the CB86D0 VM dispatcher)
+	//  and patches [0x12AF6AC] to 0x418750, where the plaintext body
+	//  always sat in the static image. The body ignores both
+	//  arguments except the slot: it loads *slot, returns when null,
+	//  else tail-calls SetFlags (@500BE0, vtable slot +0x10) with
+	//  (flags & [0x12B0C4C]) | 1 - the mask global reads 0xFFE at
+	//  runtime, so this sets the node's Disable flag (bit 0).
+	//  Callees: SetFlags only. The thread argument is unused, so
+	//  the callers' HasCallStackRef bail after this call never fires
+	//  from here. Every call site saves/restores
+	//  CurrentScriptNode around the preset+call pair; the preset is
+	//  inert for this helper (leaving it in place originally leaked
+	//  IntroCommonScriptNode into later captures and corrupted the
+	//  heap via @723C30's parameters[0xAC] write).
+	static void VmCall722810(ScriptThread*, Node** slot)
 	{
+		if (!slot)
+			return;
+
+		Node* target = *slot;
+		if (!target)
+			return;
+
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFE) | 1));
 	}
 
 	static void MenuBuilder_723E70(ScriptThread* thread, int* outResult)
@@ -601,9 +607,9 @@ public:
 		//  clear the params +0x50 list, resolve "Textboxes", then call
 		//  the @722810 VM helper on each child (with CurrentScriptNode
 		//  preset to IntroCommonScriptNode), bailing out when the
-		//  thread gains a callstack ref. The helper itself is stubbed
-		//  above, so this walk only probes/bails and does not fill the
-		//  list; the per-language entry fills that populate it are in
+		//  thread gains a callstack ref. The helper disables each
+		//  child (see VmCall722810); this walk does not fill the
+		//  list - the per-language entry fills that populate it are in
 		//  the language-entries block immediately below.
 		//  Entries are kept in a builder-local heap vector whose pointer
 		//  is stored in the params +0x50 slot (shared with @723C30): the
@@ -1410,50 +1416,206 @@ public:
 		text->SetTextSlotIndex(index);
 	}
 
-	// @726E80 prepares the selected load screen after title confirmation,
-	// gives it one frame to display, then requests the main scene.
+	//  Thread handler @0x726E80 (installed as the state half of the
+	//  @725980/@726E80 and @7273E0/@726E80 transitions; AddLocal
+	//  tEntity x1), ported from assembly (@726E80-7271DD, jump table
+	//  @7271E0 = [726EB3, 726F36, 726F8D, 726FDC, 727056, 7270B4,
+	//  727107, 72715F, 72715F, 7271B1, 7271B1]). Purpose: prepare
+	//  the selected load screen after title confirmation - pick a
+	//  random entry of the params+0x4C list (rand stored at
+	//  params+0xAC), notify the InputCtrl node reached via property
+	//  0x945 (TriggerScript 0x53/0xAB with {0, rand}), bind the
+	//  LoadingTB label (TriggerScript 0x48/0xD3 with params+0x9C,
+	//  then the property-0xF poll into SetTextSlotIndex plus enable
+	//  via VmCall7227F0), trigger the screen node (0x46/0x120 with
+	//  the label, then global 0x11E), wait one frame, then load the
+	//  overdose scene and park asleep. Each step pop-waits on the
+	//  callstack ref like the sibling handlers; the default pops
+	//  the single local slot. Slot 0 holds the LoadingTB node.
 	static void Handler_726E80(ScriptThread* thread)
 	{
-		Node* node = thread->CurrentCallStackNode();
-		auto* params = node->m_Parameters;
-		if (thread->CurrentStackState() == 0)
+		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* parameters = node->m_Parameters;
+		auto slotGet = [&](const int i) -> int
 		{
-			thread->AdjustStackSize(1);
-			int randomArgs[2] = {};
-			int* countArgs[] = { &randomArgs[1], (int*)&params[0x4C/4] };
-			DataType::LoadScript("list(entity)")->PerformOperation(5, countArgs);
-			if (randomArgs[1] > 0)
-				tBuiltin->Rand_integer(randomArgs);
-			node->_86B4B0(0x28);
-			params[0xAC/4] = randomArgs[0];
-			Node* setup = static_cast<Node*>(node->GetScene())->FindNode("TwoStickSetup");
-			int wait = 0;
-			if (setup)
-				setup->TriggerGlobalScript(0xAB, &wait);
-			Node* label = static_cast<Node*>(node->GetScene())->FindNode("LoadingTB");
-			BindIntroText(label, params, 0xF);
-			if (label)
-				label->SetFlags(label->GetFlags() & ~1);
-			Node* screen = IntroEntry(params[0x4C/4], randomArgs[0]);
-			if (screen && EntityType::IsParentOf(tLoadScreenNode, screen))
-			{
-				static_cast<LoadScreenNode*>(screen)->SetRenderOnTopNode(label);
-				screen->TriggerGlobalScript(0x11E, nullptr);
-			}
-			thread->SetCurrentStackState(7);
-			thread->SetFrameWait((thread->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+			int* slot = thread->GetStackSlotContents((unsigned int)thread->GetCurrentStackElement()->m_LocalOffset + (unsigned int)i);
+			return slot ? *slot : 0;
+		};
+		auto slotSet = [&](const int i, const int value)
+		{
+			int* slot = thread->GetStackSlotContents((unsigned int)thread->GetCurrentStackElement()->m_LocalOffset + (unsigned int)i);
+			if (slot)
+				*slot = value;
+		};
+		auto popWait = [&](const int state) -> int
+		{
+			if (!thread->HasCallStackRef())
+				return 0;
+			return thread->PopFromStackAndSetCurrent(state);
+		};
+		auto popDefault = [&]()
+		{
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		auto findNodeByName = [&](const char* nodeName) -> Node*
+		{
+			int findArgs[2] = {0, (int)nodeName};
+			static_cast<Node*>(node->GetScene())->FindNode_Impl(findArgs);
+			return (Node*)(uintptr_t)findArgs[0];
+		};
+
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: break;
+		case 1: goto Case1;
+		case 2: goto Case2;
+		case 3: goto Case3;
+		case 4: goto Case4;
+		case 5: goto Case5;
+		case 6: goto Case6;
+		case 7:
+		case 8: goto Case78;
+		case 9:
+		case 10:
+		{
+			const int r = popWait(10);
+			if (r == 1) return;
+		}
+			popDefault();
+			return;
+		default:
+			popDefault();
 			return;
 		}
-		if (thread->CurrentStackState() == 7)
+
+		//  Case 0 body.
+		{
+		thread->AdjustStackSize(1);
+
+		node->_86B4B0(0x10);
+		int randomArgs[2] = {};
+		int* countArgs[] = { &randomArgs[1], (int*)&parameters[0x4C / sizeof(uint32_t)] };
+		DataType::LoadScript("list(entity)")->PerformOperation(5, countArgs);
+		if (randomArgs[1] > 0)
+			tBuiltin->Rand_integer(randomArgs);
+
+		node->_86B4B0(0x28);
+		parameters[0xAC / sizeof(uint32_t)] = (uint32_t)randomArgs[0];
+		{
+			int32_t currentCtrl = 0;
+			Node* inputCtrl = (Node*)(uintptr_t)parameters[0xA8 / sizeof(uint32_t)];
+			if (inputCtrl)
+				inputCtrl->CallPropertySetter(0x945, &currentCtrl);
+			uint32_t triggerArgs[2] = {0, (uint32_t)randomArgs[0]};
+			if (Node* ctrlNode = (Node*)(uintptr_t)currentCtrl)
+				ctrlNode->TriggerScript(0x53, 0xAB, (const uint8_t*)triggerArgs);
+		}
+		}
+
+	Case1:
+		{
+			const int r1 = popWait(1);
+			if (r1 == -1) { popDefault(); return; }
+			if (r1 == 1) return;
+
+			slotSet(0, (int)(uintptr_t)findNodeByName("LoadingTB"));
+		}
+		//  fallthrough to case 2
+
+	Case2:
+		{
+			const int r2 = popWait(2);
+			if (r2 == -1) { popDefault(); return; }
+			if (r2 == 1) return;
+
+			Node* label = (Node*)(uintptr_t)slotGet(0);
+			uint32_t triggerArg = parameters[0x9C / sizeof(uint32_t)];
+			if (label)
+				label->TriggerScript(0x48, 0xD3, (const uint8_t*)&triggerArg);
+		}
+		//  fallthrough to case 3
+
+	Case3:
+		{
+			const int r3 = popWait(3);
+			if (r3 == -1) { popDefault(); return; }
+			if (r3 == 1) return;
+
+			node->_86B4B0(0x12);
+			Node* label = (Node*)(uintptr_t)slotGet(0);
+			Node* db = IntroEntry(parameters[0x54 / sizeof(uint32_t)],
+			                      (int)parameters[0x5C / sizeof(uint32_t)]);
+			if (label && db && db->m_ScriptEntity && db->m_ScriptEntity->Script &&
+			    EntityType::IsParentOf(tTextBox, label))
+			{
+				int index = 0;
+				db->m_ScriptEntity->Script->GetEntityPropertyValue(db, 0xF, &index);
+				static_cast<TextBox*>(label)->SetTextSlotIndex(index);
+			}
+			uint32_t labelValue = (uint32_t)(uintptr_t)label;
+			{
+				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+				VmCall7227F0(thread, &labelValue);
+				ScriptThread::CurrentScriptNode = savedVmCallerNode;
+			}
+		}
+		//  fallthrough to case 4
+
+	Case4:
+		{
+			const int r4 = popWait(4);
+			if (r4 == -1) { popDefault(); return; }
+			if (r4 == 1) return;
+
+			node->_86B4B0(0x10);
+			Node* label = (Node*)(uintptr_t)slotGet(0);
+			Node* screen = IntroEntry(parameters[0x4C / sizeof(uint32_t)],
+			                          (int)parameters[0xAC / sizeof(uint32_t)]);
+			uint32_t triggerArg = (uint32_t)(uintptr_t)label;
+			if (screen)
+				screen->TriggerScript(0x46, 0x120, (const uint8_t*)&triggerArg);
+		}
+		//  fallthrough to case 5
+
+	Case5:
+		{
+			const int r5 = popWait(5);
+			if (r5 == -1) { popDefault(); return; }
+			if (r5 == 1) return;
+
+			node->_86B4B0(0x10);
+			Node* screen = IntroEntry(parameters[0x4C / sizeof(uint32_t)],
+			                          (int)parameters[0xAC / sizeof(uint32_t)]);
+			if (screen)
+				screen->TriggerGlobalScript(0x11E, nullptr);
+		}
+		//  fallthrough to case 6
+
+	Case6:
+		{
+			const int r6 = popWait(6);
+			if (r6 == -1) { popDefault(); return; }
+			if (r6 == 1) return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 7;
+		thread->SetFrameWait((thread->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+		return;
+
+	Case78:
+		{
+			const int r78 = popWait(8);
+			if (r78 == -1) { popDefault(); return; }
+			if (r78 == 1) return;
+		}
 		{
 			char* path = (char*)"/data/overdose_the_game/overdose.scene";
 			tBuiltin->LoadScene(&path);
-			thread->SetCurrentStackState(9);
-			thread->SetSleepTime(-1.0f, false);
-			return;
 		}
-		thread->DecrementStackSize();
-		thread->PopFromCallstack();
+		thread->GetCurrentStackElement()->m_Current = 9;
+		thread->SetSleepTime(-1.0f, false);
+		return;
 	}
 
 	//  Thread handler @0x7273E0 (ids 0x452/0x453), ported from observed
@@ -1463,15 +1625,31 @@ public:
 	//  - snprintf with the observed format is the derived replacement.
 	//  @869E80 reads are reproduced as direct parameter reads (dword 19 /
 	//  the SetTextSlotIndex argument slot) - derived, flagged here.
-	//  @7227F0 (jmp *[0x12B0910]; slot [0x12B0910]=0x01317290,
-	//  .securom+0xC7290: push 0x13172AA; push 0x400DF4; push 0xCCDE0C;
-	//  pushf; subl $0x1573C,4(esp); popf; ret) - SecuROM dispatcher stub
-	//  like @722810 above, no plaintext body. Sibling contract:
-	//  (thread,&value) with CurrentScriptNode=IntroCommon preset by
-	//  callers; documented no-op until a runtime-decrypted dump
-	//  recovers the target (then census callees before porting).
-	static void VmCall7227F0(ScriptThread*, uint32_t*)
+	//  Purpose: enable-node VM helper @7227F0 (jmp *[0x12B0910]).
+	//  Native body @0x859500, recovered from a runtime memory dump
+	//  like @722810 above: the .securom stub (push 0x13172AA;
+	//  push 0x400DF4; push 0xCCDE0C; pushf; sub [esp+4],0x1573C;
+	//  popf; ret; 0xCCDE0C-0x1573C is again the CB86D0 dispatcher)
+	//  patches [0x12B0910] to 0x859500 on first call. The body
+	//  loads *slot, returns when null, else tail-calls SetFlags
+	//  (@500BE0) with flags & [0x12B160C] (0xFFE at runtime) -
+	//  clearing the node's Disable flag, the mirror of @722810.
+	//  The tail reaches SetFlags through an obfuscated register
+	//  computation ([0x12AE2C8] - dword@[0x47B0BD] - 1 = 0x500BE0,
+	//  verified arithmetic). The thread argument is unused.
+	//  Called as (thread, &value) with CurrentScriptNode preset
+	//  to IntroCommonScriptNode by callers; callers pass a copy
+	//  and discard it - the effect is on the node, not the slot.
+	static void VmCall7227F0(ScriptThread*, uint32_t* slot)
 	{
+		if (!slot)
+			return;
+
+		Node* target = (Node*)(uintptr_t)*slot;
+		if (!target)
+			return;
+
+		target->SetFlags((int)(target->m_Flags.m_Flags & 0xFFE));
 	}
 
 	static void Handler_7273E0(ScriptThread* thread)
@@ -1774,12 +1952,13 @@ public:
 	//  from observed pseudocode (FUN_00725980, 14230 chars). Start-screen
 	//  setup: resolves StartScreen/StartScreenSound/StartScreenTB_BG/
 	//  StartLicenseTB(_BG) into local slots 1-3, triggers 0x48/0xD3 on
-	//  IntroTextSlot, sets text slot indexes, VM setups (@722810 family
-	//  via VmCall7227F0 stub), then a fade timer in params +0x74 stepping
-	//  by Scene::TimePassed (@A3DCC4) controlling property 0x28 opacity
-	//  ramps (0.06/frame toward 1.0 or 0.2, flipping params +0xA4).
-	//  The @7227F0 thunk calls and the two register-only VM calls in
-	//  case 2 (thunk_1319a40/thunk_1312880) are documented no-op stubs;
+	//  IntroTextSlot, sets text slot indexes, enables each textbox
+	//  and the StartScreen via VmCall7227F0, then a fade timer in
+	//  params +0x74 stepping by Scene::TimePassed (@A3DCC4)
+	//  controlling property 0x28 opacity ramps (0.06/frame toward
+	//  1.0 or 0.2, flipping params +0xA4). The two string calls in
+	//  case 2 (thunk_1319a40/thunk_1312880) remain omitted - see the
+	//  case 2 comment for their recovered identities;
 	//  _869E80 reads are direct parameter reads (derived, same as
 	//  @7273E0). Slot access via GetStackSlotContents (repo model).
 	static void Handler_725980(ScriptThread* thread)
@@ -1895,11 +2074,23 @@ public:
 			if (r2 == -1) { popDefault(); return; }
 			if (r2 == 1) return;
 
-			//  VM calls thunk_1319a40/thunk_1312880 (String ops on the
-			//  sound node name) are no-op stubs here. Native falls
-			//  through to case 3 after them (@725B31 continuation);
-			//  returning here left m_Current at 0 and spun the case 0
-			//  body every pump iteration (trace46: 257k hits).
+			//  Native @725A8B builds the local string slot 5 here:
+			//  thiscall @6D8220 (thunk_1319a40, slot [0x12B0264]
+			//  runtime-patched to the .securom island @0x12CC1E0)
+			//  on the StartScreenSound node (params+0x70), storing
+			//  a word derived from [node+0x78] into a stack string
+			//  buffer; then tSTRING @5145F0 (thunk_1312880, slot
+			//  [0x12AFA4C] -> @0x4426F0, tail @488290 alloc-copy)
+			//  copies that string in place, the old slot word is
+			//  freed (@4014B0) and replaced, and a tail thunk
+			//  ([0x12AE9AC] -> @725AC8) runs the streamed-sound
+			//  volume setup (@4850B0/@485130/@4850F0). Slot 5 is
+			//  never read again in this handler and the fade tail
+			//  drives sound volume, so the string build stays
+			//  omitted (cosmetic) and the node word is kept in
+			//  slot 5 as a placeholder. Native falls through to
+			//  case 3 (@725B31); returning here left m_Current at
+			//  0 and spun the case 0 body (trace46: 257k hits).
 			slotSet(5, (int)(uintptr_t)(Node*)(uintptr_t)parameters[0x70 / sizeof(uint32_t)]);
 		}
 		//  fallthrough to case 3
@@ -1946,12 +2137,12 @@ public:
 			if (r10 == 1) return;
 
 			// @725C80..725EA4 binds the four TextBoxes, in local-slot order.
+			// (Enabling happens per label in cases B-F below via
+			// VmCall7227F0; native has no direct SetFlags call here.)
 			for (int i = 0; i < 4; ++i)
 			{
 				Node* label = (Node*)(uintptr_t)slotGet(i);
 				BindIntroText(label, parameters, i < 2 ? 8 : 0x14);
-				if (label)
-					label->SetFlags(label->GetFlags() & ~1);
 			}
 
 			uint32_t slot2Value = (uint32_t)slotGet(2);
@@ -2023,8 +2214,6 @@ public:
 			node->CallPropertySetter(0x28, &one);
 
 			uint32_t startScreen = parameters[0x6C / sizeof(uint32_t)];
-			if (Node* screen = (Node*)(uintptr_t)startScreen)
-				screen->SetFlags(screen->GetFlags() & ~1);
 			parameters[0xA4 / sizeof(uint32_t)] = 0;
 			{
 				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
@@ -2146,24 +2335,42 @@ public:
 		goto FadeTick;
 	}
 
-//  Paired state handler for method 0x451 (@0x727290, objdump): stores
-	//  the StartScreenClick node into the current parameter slot,
-	//  triggers 0x45/0x7C on it, then VM setups (@722810) on slot values
-	//  0..3 (StartScreenTB_BG/StartLicenseTB/StartLicenseTB_BG locals),
-	//  each guarded by a callstack-ref early-exit to the epilogue.
+//  Paired state handler for method 0x451 (@0x727290, objdump/REA
+	//  pseudocode + assembly): resolves "StartScreenClick" into
+	//  local slot 4 (parameter base +4), triggers
+	//  TriggerScript(0x45,0x7C) on it gated on no callstack ref,
+	//  then disables slot 0 (StartScreenTB), the params+0x6C
+	//  StartScreen node, slot 2 (StartLicenseTB) and slot 3
+	//  (StartLicenseTB_BG) via VmCall722810 under
+	//  IntroCommonScriptNode - each gated on no callstack ref -
+	//  then transitions to (@725980, @726E80) at @7273B5 and runs
+	//  DecreaseStateMessageCount. (Slot 1 is deliberately not
+	//  disabled; VmCall722810's null guard covers empty slots.)
 	static void State_727290(ScriptThread* thread, void*)
 	{
 		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
 		Node* click = static_cast<Node*>(node->GetScene())->FindNode("StartScreenClick");
-		if (click)
-			click->TriggerGlobalScript(0x7C, nullptr);
-		for (int i = 0; i < 4 && !thread->HasCallStackRef(); ++i)
+		thread->CurrentLocalSlot(4) = (int)(uintptr_t)click;
+
+		auto disableNode = [&](Node* target)
 		{
-			Node* label = (Node*)(uintptr_t)thread->CurrentLocalSlot(i);
-			if (Node::IsLiveRegisteredNode(label))
-				label->SetFlags(label->GetFlags() | 1);
-		}
-		// @7273B5 transitions from the active title handler to the load screen.
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t slotValue = (uint32_t)(uintptr_t)target;
+			Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
+			ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
+			VmCall722810(thread, (Node**)&slotValue);
+			ScriptThread::CurrentScriptNode = savedVmCallerNode;
+		};
+
+		if (!thread->HasCallStackRef() && click)
+			click->TriggerScript(0x45, 0x7C, nullptr);
+		disableNode((Node*)(uintptr_t)thread->CurrentLocalSlot(0));
+		disableNode((Node*)(uintptr_t)parameters[0x6C / sizeof(uint32_t)]);
+		disableNode((Node*)(uintptr_t)thread->CurrentLocalSlot(2));
+		disableNode((Node*)(uintptr_t)thread->CurrentLocalSlot(3));
+
 		if (!thread->HasCallStackRef())
 			thread->StoreMethodInformation(&Handler_725980, -1, &Handler_726E80, node,
 			                               Scriptbaked::GetGlobalScriptByName("IntroMain"));
@@ -2173,8 +2380,9 @@ public:
 //  Thread handler @0x726440 (method 0x452 second registration),
 	//  ported from observed pseudocode (FUN_00726440, 9546 chars).
 	//  Region/textbox setup loop gated on TriggerScript(0x44,0x106) /
-	//  (0x4E,0x110) results, VM setups via VmCall722810/VmCall7227F0
-	//  stubs (documented at their definitions), textbox slot writes
+	//  (0x4E,0x110) results, node enable/disable setups via
+	//  VmCall722810/VmCall7227F0 (documented at their definitions),
+	//  textbox slot writes
 	//  from params dwords 0/1/2 (derived _869E80 reads), and the
 	//  0x51/0x113 timing checks. Pop waits follow the standard
 	//  -1 -> default / 1 -> return pattern; default pops 1 stack slot
@@ -2271,10 +2479,13 @@ public:
 		//  Case 0 body.
 		thread->AdjustStackSize(1);
 		{
-			//  VM call thunk_13147e0 (String op on the local buffer) is a
-			//  documented no-op stub; local20 therefore stays 0 and the
-			//  else branch below runs.
+			//  tBuiltin GetRegion (@485620, jmp *[0x12AF518]): native
+			//  call site @72647A passes (this=[0xA3B578], &local20);
+			//  the .securom stub's runtime body @0x412AB0 tail-calls
+			//  AssetManager::GetRegion (@875440) on [0xA3D7C4], so
+			//  the result selects the 0x15/0x12 parameter read below.
 			int32_t local20 = 0;
+			tBuiltin->GetRegion(&local20);
 			int32_t currentCtrl = 0;
 			node->CallPropertySetter(0x945, &currentCtrl);
 			int32_t localValue = (int32_t)parameters[0x9C / sizeof(uint32_t)];
@@ -2653,9 +2864,10 @@ public:
 		//  above matches @0x727AD0 exactly (observed, REA ctor pseudocode).
 		//
 		//  Method registrations in @0x727AD0 (observed; AddMethod @48A690 =
-		//  (id, threadHandler, stateHandler), ScriptDatabase.h:171). NOT registered below:
-		//  apart from field_60 above, no handler body is ported yet (see blockers), and a stub would dispatch to the
-		//  wrong code via _48A1B0/_48A7E0. Addresses are VAs in the unpacked image (base
+		//  (id, threadHandler, stateHandler), ScriptDatabase.h:171). All
+		//  fifteen methods below are ported and registered (see the
+		//  registrations-complete note further down). Addresses are VAs in
+		//  the unpacked image (base
 		//  0x400000):
 		//    id 0x161: thread 0x723BB0 -> state 0x727210
 		//    id 0x1E7: thread 0x723BB0 -> state 0x7258A0
@@ -2688,10 +2900,11 @@ public:
 		//  @7273E0/@726440, paired states @723B50/@723750/@723870/
 		//  @723990/@723B10/@723B80/@726410/@727260/@727210/@7258A0/
 		//  @725920/@727290/@727930/@726DA0/@723E40/@723B30,
-		//  MenuBuilder_723E70 (all slices except the @722810/@7227F0
-		//  VM side effects and the @724CCE float-init feeding
-		//  params+0x40/+0x44; block order matches native: language
-		//  loop before FlagSelectionSprite - see MenuBuilder comment).
+		//  MenuBuilder_723E70 (all slices ported, including the
+		//  @722810 disable / @7227F0 enable flag helpers recovered
+		//  from a runtime dump - see their definitions; block order
+		//  matches native: language loop before FlagSelectionSprite
+		//  - see MenuBuilder comment).
 		//  Registered: 0x161, 0x1E7, 0x285 (x4),
 		//  0x451 (x5), 0x452 (x3), 0x453.
 		//  Remaining gaps (exact):
@@ -2714,10 +2927,11 @@ public:
 		//    @4778D0 after a TriggerScript @86A2B0(0x46, 0xD1, ...) call) and VM
 		//    @0x7227F0 (call site 0x7278A4). REA resolves @0x485E20 to a thunk
 		//    via LAB_012F9260 (.securom) and @0x7227F0 to thunk_FUN_01317290
-		//    (.securom 0x1317290): no recoverable bodies in this image.
-		//    The handler itself is ported; remaining gap = @7227F0
-		//    side effects (VmCall7227F0 no-op) and the formatter
-		//    replaced by snprintf.
+		//    (.securom 0x1317290); a runtime dump patches the latter
+		//    slot to the plaintext enable body @0x859500 (see
+		//    VmCall7227F0). The handler itself is ported; the
+		//    formatter stays replaced by snprintf (its runtime slot
+		//    target @0x754A4E is only used to print the counter).
 		//  - @0x726440 (thread handler for id 0x452; REA observed): calls
 		//    @0x7227F0 (6 sites) and @0x722810 (3 sites; REA thunk_FUN_01319BF0,
 		//    jumptable unrecovered) and Builtin @0x485620 (GetRegion,
@@ -2733,8 +2947,8 @@ public:
 		//    SetSessionVariableTruth("session_no_autosave") @4853B0 (REA name
 		//    thunk_FUN_01318DA0) and finish with an @48CDF0 transition +
 		//    DecreaseStateMessageCount @48CD50. Ported with
-		//    VmCall722810 no-op stubs; remaining gap = @722810 side
-		//    effects (see below) and the DAT_A3BD88 a5 mapping.
+		//    VmCall722810 implementing the recovered disable body
+		//    (@0x418750); remaining gap = the DAT_A3BD88 a5 mapping.
 		//  - Label-merged paired states (e.g. @0x723B50 for id 0x285): the
 		//    @0x723B50 body (observed in disassembly) is a StoreMethodInformation
 		//    transition via @0x48CDF0 (@48CD70 with field_4=-1, REA observed)
@@ -2803,8 +3017,8 @@ public:
 		//  @7239B0/@723B10, @723890/@723990 and @725980/@727290; 0x452 via
 		//  @7273E0/@727930, @7239B0/@723B30 and @726440/@726DA0; 0x453 via
 		//  @7273E0/@723E40. The @725980/@7273E0/@726440 bodies and the
-		//  paired states are ported with VmCall722810/VmCall7227F0
-		//  no-op stubs (see blockers above).
+		//  paired states are ported with VmCall722810 (disable) and
+		//  VmCall7227F0 (enable) implementing their recovered bodies.
 
 		inst->AddMethod(0x161, &Handler_723BB0, &State_727210);
 		inst->AddMethod(0x1E7, &Handler_723BB0, &State_7258A0);
