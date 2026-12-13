@@ -1158,9 +1158,16 @@ void Scene::Update()
                                     //  camera would sit at mission start.
                                     if (m_GameCamera)
                                     {
-                                        Vector4f camPos(spawnPos.x, spawnPos.y + 25.f, spawnPos.z + 55.f, 0.f);
+                                        Vector4f camPos(spawnPos.x, spawnPos.y + 60.f, spawnPos.z + 180.f, 0.f);
                                         m_GameCamera->SetPos(camPos);
-                                        m_GameCamera->SetOrient({ 0.f, 0.f, 0.f, 1.f });
+                                        //  Look toward the spawn point:
+                                        //  yaw 180 about Y (identity looks +Z,
+                                        //  spawn is at -Z from here).
+                                        //  Orientation is (w,x,y,z).
+                                        const DirectX::XMVECTOR q =
+                                            DirectX::XMQuaternionRotationRollPitchYaw(0.f, 3.14159265f, 0.f);
+                                        m_GameCamera->SetOrient({ DirectX::XMVectorGetW(q), DirectX::XMVectorGetX(q),
+                                                                  DirectX::XMVectorGetY(q), DirectX::XMVectorGetZ(q) });
                                     }
                                 }
                             }
