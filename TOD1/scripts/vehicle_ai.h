@@ -4592,35 +4592,114 @@ public:
 	//  params+0x84 word, when its params+0x88 word is
 	//  nonzero, or when the target is null; otherwise
 	//  sets the target node's Disable flag bit.
-	//  Purpose: vehicle chain-send helper skeleton
-	//  @0x802F20 (cdecl (thread, 0); called by
-	//  State_803790): native sends script -6
-	//  (@0x869E60) to the CacheScriptNode params+0x290
-	//  node with the node+0x40 word buffer, bails on a
-	//  saved callstack ref, then (when the node+0x40 ->
-	//  params+0x20 word is nonzero) AddScriptProperty
-	//  (0x34) = 1 and poll property 5 on it @0x869E80
-	//  with further steering sends; only the opening
-	//  send + bail are modelled here (documented
-	//  structural skeleton, Conveyor_root precedent).
+	//  Purpose: vehicle chain-send helper @0x802F20 (cdecl
+	//  (thread, 0); called by State_803790): direct-sends
+	//  (@0x869E60) script -6 to the CacheScriptNode
+	//  params+0x290 node with buf {node+0x40 word}; a saved
+	//  callstack ref returns. A zero node+0x40 ->
+	//  params+0x20 word returns. Otherwise
+	//  AddScriptProperty (0x34) = 1 (@0x869EA0) on that
+	//  node and polls property 5 (@0x869E80) on it: a zero
+	//  poll skips to the final property sequence.
+	//  Nonzero: poll 5 again, read property 0x626
+	//  (@0x86A6A0) on the first poll node (zero skips);
+	//  poll 5 a third time, read 0x626 on that node and
+	//  AddScriptProperty (9) = 0 on the 0x626 node;
+	//  poll 5 again, read 0x626 on it and
+	//  CallPropertySetter (0x658) = 0 (@0x86A6C0) on the
+	//  0x626 node. Final sequence: read 0x626 on the
+	//  params+0x20 node (zero skips to the tail), read it
+	//  again, AddScriptProperty (9) = 0 on the 0x626
+	//  node, read 0x626 again and set property 0x658 = 0
+	//  on it. Tail: a nonzero node+0x40 -> params+0x28
+	//  node journals 9 on it, stores the node+0x40 word
+	//  into its params+0x28, journals 0xA on it and
+	//  stores the node+0x40 word into its params+0x2C.
 	static void Helper_802F20(ScriptThread* thread, int)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
-		Node* const cache290 = ParamNode(CacheScriptNode, 0x290);
 		Node* const node40 = node
 			? (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40)
 			: nullptr;
 		int sendBuf[1] = { (int)(uintptr_t)node40 };
-		SendScript869E60(cache290, -6, sendBuf);
+		SendScript869E60(
+			(Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x290),
+			-6, sendBuf);
 		if (thread && thread->HasCallStackRef())
 			return;
-		Node* const node20 = node40 ? (Node*)(uintptr_t)ParamWord(node40, 0x20) : nullptr;
-		if (node20 && node20->m_ScriptEntity && node20->m_ScriptEntity->Script)
-		{
-			uint32_t one = 1;
+		Node* const node20 = node40
+			? (Node*)(uintptr_t)ParamWord(node40, 0x20)
+			: nullptr;
+		if (!node20)
+			return;
+		uint32_t one = 1;
+		if (node20->m_ScriptEntity && node20->m_ScriptEntity->Script)
 			node20->AddScriptProperty(0x34, &one);
+		uint32_t poll5 = 0;
+		PollWord_869E80(node20, 5, poll5);
+		if (poll5 != 0)
+		{
+			uint32_t poll5b = 0;
+			PollWord_869E80(node20, 5, poll5b);
+			uint32_t prop626 = 0;
+			if (poll5)
+				((Node*)(uintptr_t)poll5)->GetScriptEntityPropertyValue(
+					0x626, (uint8_t*)&prop626);
+			if (prop626 != 0)
+			{
+				uint32_t poll5c = 0;
+				PollWord_869E80(node20, 5, poll5c);
+				uint32_t prop626b = 0;
+				if (poll5c)
+					((Node*)(uintptr_t)poll5c)->GetScriptEntityPropertyValue(
+						0x626, (uint8_t*)&prop626b);
+				uint32_t zero = 0;
+				Node* const propNode = (Node*)(uintptr_t)prop626b;
+				if (propNode && propNode->m_ScriptEntity && propNode->m_ScriptEntity->Script)
+					propNode->AddScriptProperty(9, &zero);
+				uint32_t poll5d = 0;
+				PollWord_869E80(node20, 5, poll5d);
+				uint32_t prop626c = 0;
+				if (poll5d)
+					((Node*)(uintptr_t)poll5d)->GetScriptEntityPropertyValue(
+						0x626, (uint8_t*)&prop626c);
+				Node* const propNode2 = (Node*)(uintptr_t)prop626c;
+				if (propNode2)
+					propNode2->CallPropertySetter(0x658, &zero);
+			}
+		}
+		{
+			uint32_t prop626 = 0;
+			node20->GetScriptEntityPropertyValue(0x626, (uint8_t*)&prop626);
+			if (prop626 != 0)
+			{
+				node20->GetScriptEntityPropertyValue(0x626, (uint8_t*)&prop626);
+				uint32_t zero = 0;
+				Node* const propNode = (Node*)(uintptr_t)prop626;
+				if (propNode && propNode->m_ScriptEntity && propNode->m_ScriptEntity->Script)
+					propNode->AddScriptProperty(9, &zero);
+				node20->GetScriptEntityPropertyValue(0x626, (uint8_t*)&prop626);
+				Node* const propNode2 = (Node*)(uintptr_t)prop626;
+				if (propNode2)
+					propNode2->CallPropertySetter(0x658, &zero);
+			}
+		}
+		Node* const node28 = node40
+			? (Node*)(uintptr_t)ParamWord(node40, 0x28)
+			: nullptr;
+		if (node28)
+		{
+			node28->_86B4B0(9);
+			if (node28->m_Parameters)
+				node28->m_Parameters[0x28 / sizeof(uint32_t)] =
+					(uint32_t)(uintptr_t)node40;
+			node28->_86B4B0(0xA);
+			if (node28->m_Parameters)
+				node28->m_Parameters[0x2C / sizeof(uint32_t)] =
+					(uint32_t)(uintptr_t)node40;
 		}
 	}
+
 
 	//  Purpose: documented no-op stubs for the
 	//  vehicle_ai script-local helpers @0x808480,
