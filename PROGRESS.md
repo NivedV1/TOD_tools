@@ -3549,3 +3549,34 @@ on the free-usage limit (`Free usage limit reached`), leaving their
 worktrees untouched; the lanes above were then done serially in the
 main tree, each committed and pushed to `fork/linux-port` after a
 clean build + `step8_tests` run.
+
+### Mission-load park pinpointed (2026-12-13, census runs)
+
+New evidence supersedes the earlier "scene TriggerScript gate" and
+"MissionCtrl thread loss" hypotheses:
+
+- Scene script table dump (`Node::TriggerScript` probe): port ordering
+  matches native for the gate range — idx69..75 = keys 74..80
+  (`setwindpause`, `setpausemode`, `flushrewind`, `resetgame`,
+  `getloadedblock`, `setloadedblock`, `updateloadedblocks`). The
+  68..72 key gap (`getcamerapos`, `findpivot`, `setmodelresfrommodel`,
+  `getpivotrelativepos`, `forceinstantiate`) exists natively too.
+  All `Proc_747090` gate triggers dispatch; `BLOCK LOAD: (1) StartMap`
+  fires from `updateloadedblocks`.
+- Registry census (`Scene::Update` probe): after the StartMap load
+  the MissionCtrl thread is alive (registry 1133, lists ready) but
+  parks at **depth=2, state=1** indefinitely — the `Proc_788520`
+  park frame installed by the lists-ready `0x13B` send
+  (`State_78CDA0`).
+- `Proc_78D0E0` (whose state-23 sleep tail bridge stage 2 waits for)
+  is installed only by mission-select method `0x208`
+  (`MissionIndexState_208` states) and related `0x363`/`0x36x`
+  states. **No port code sends `0x208`** — natively master_control's
+  cascade does, and that cascade is still stubbed port-side
+  (`state 0x72C250 stub` traces).
+
+Next step options: (a) port the master_control selection cascade
+that sends `0x208`, or (b) extend the Scene mission bridge to
+emulate the selection send once lists are ready — needs the mission
+index for MM092 in the params+0x1C mission-data list and
+`Helper_78C720`'s list semantics first. Do not guess either.
