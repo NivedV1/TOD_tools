@@ -1374,7 +1374,50 @@ public:
 		popExit();
 	}
 
-	//  Purpose: weapon effects thread handler @837850: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
+
+	//  Purpose: weapon effects thread handler @0x837850
+	//  (thread handler for method 0x4EB, objdump): 8-state
+	//  machine (jump table @0x837C24) over thread local
+	//  slots (slot0 float accumulator, slot1 float rand).
+	//  State 0 adjusts by 2 (@0x48E6A0), reads property
+	//  0x6BB (@0x86A6A0) on the params+0x84 node into
+	//  params+0x94, journals 0x21 on this node, then
+	//  falls into the shared body. States 6/7 enter at
+	//  the gate pop(7) (PopFromStackAndSetCurrent
+	//  @0x48E8F0 when a saved callstack ref exists; -1
+	//  pop-exits dec2 @0x837C0C, 1 returns) into the same
+	//  body. Body: slot0 = Scene::TimePassed (@A3DCC4);
+	//  zero params+0x94 pop-exits. When params+0x94
+	//  equals CommonScriptNode params+0x84 word, slot0 =
+	//  TimePassed * 0.0f ([0x9B3490]) + RealTimePassed
+	//  (@A3DCC0), scaled by Cache params+0x5A0 float;
+	//  otherwise slot0 scales by property 0xE0 read on
+	//  the property-0xF poll result of a fresh 0x6BB
+	//  read. Journal 7, params+0x2C float += slot0;
+	//  when the sum exceeds params+0x24, journal 7
+	//  again, params+0x2C -= params+0x24, and (nonzero
+	//  params+0x14) poll property 2 on the node+0x40
+	//  object. Zero poll: property 0x1156 read on the
+	//  params+0x84 node, trig 0xE6 on params+0x14 with
+	//  {word, -1}, then gate pop(1) into the tail.
+	//  Nonzero poll: slot1 = Rand_number (@0x484FA0 on
+	//  tBuiltin [0xA3B578]); rand >= 0.66f ([0x9BF294])
+	//  journals 0xD6 on Cache and triggers 0xE6 on
+	//  params+0x14 with the Cache params+0x3D8 chain
+	//  element (stride 0x38 branch, documented
+	//  reconstruction via ElemAt over the GSA[65] word
+	//  at list+0x24), then gate pop(2); rand in
+	//  [0.33f, 0.66f) repeats with stride 0x3C into
+	//  gate pop(3); rand < 0.33f ([0x9BF370]) repeats
+	//  with stride <<6 into gate pop(4). States 1-4
+	//  re-enter at their gates; any gate result other
+	//  than -1/1 falls into the tail: poll property 0xF
+	//  on params+0x94, trig 0x4EA on the result node,
+	//  gate pop(5); on pass, state = 6 and a one-frame
+	//  wait (IsSceneTimeSynced ? TotalFrames+1 :
+	//  NewFrameNumber+1, [0xA3DCE4]/[0xA3DCE0] inline).
+	//  The pop exit decrements the stack size by 2 and
+	//  pops (@0x837C0C).
 	static void Handler_837850(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -1387,177 +1430,206 @@ public:
 			return;
 		}
 		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
-		auto gate = [&](int k) -> int
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+
+		auto slotF = [&](int index) -> float&
 		{
-			return thread->HasCallStackRef()
-				? thread->PopFromStackAndSetCurrent(k)
-				: 0;
+			return *reinterpret_cast<float*>(&thread->StackSlotAt(index));
 		};
 		auto popExit = [&]()
 		{
-
 			thread->DecrementStackSize();
 			thread->DecrementStackSize();
 			thread->PopFromCallstack();
 		};
+		auto asFloat = [](uint32_t bits) -> float
+		{
+			return *reinterpret_cast<const float*>(&bits);
+		};
+		Node* const node84 = (Node*)(uintptr_t)params[0x84 / sizeof(uint32_t)];
+		Node* const node14 = (Node*)(uintptr_t)params[0x14 / sizeof(uint32_t)];
+
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
-		case 0: goto GATE1;
-		case 1: goto GATE2;
-		case 2: goto GATE3;
-		case 3: goto GATE4;
-		case 4: goto GATE5;
-		case 5: goto GATE6;
-		case 6: goto GATE7;
-		case 7: goto GATE8;
-		case 8: goto GATE9;
-		case 9: goto GATE10;
-		case 10: goto GATE11;
-		case 11: goto GATE12;
-		case 12: goto GATE13;
-		case 13: goto GATE14;
-		case 14: goto GATE15;
-		case 15: goto GATE16;
-		case 16: goto GATE17;
-		case 17: goto GATE18;
-		case 18: goto GATE19;
-		case 19: goto GATE20;
-		case 20: goto GATE21;
-		case 21: goto GATE22;
+		case 0: goto STATE0;
+		case 1: goto GATE1;
+		case 2: goto GATE2;
+		case 3: goto GATE3;
+		case 4: goto GATE4;
+		case 5: goto GATE5;
+		case 6:
+		case 7: goto GATE7;
 		default:
 			popExit();
 			return;
 		}
 
-	GATE1:
+	STATE0:
+		thread->AdjustStackSize(2);
 		{
-			const int r = gate(1);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
+			uint32_t prop6BB = 0;
+			if (node84)
+				node84->GetScriptEntityPropertyValue(0x6BB, (uint8_t*)&prop6BB);
+			node->_86B4B0(0x21);
+			params[0x94 / sizeof(uint32_t)] = prop6BB;
 		}
-	GATE2:
-		{
-			const int r = gate(2);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE3:
-		{
-			const int r = gate(3);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE4:
-		{
-			const int r = gate(4);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE5:
-		{
-			const int r = gate(5);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE6:
-		{
-			const int r = gate(6);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		goto BODY;
+
 	GATE7:
+		if (thread->HasCallStackRef())
 		{
-			const int r = gate(7);
+			const int r = thread->PopFromStackAndSetCurrent(7);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE8:
+
+	BODY:
+		slotF(slotOffset + 0) = Scene::TimePassed;
+		if (params[0x94 / sizeof(uint32_t)] == 0)
 		{
-			const int r = gate(8);
+			popExit();
+			return;
+		}
+		if (params[0x94 / sizeof(uint32_t)] ==
+		    ParamWord(CommonScriptNode, 0x84))
+		{
+			slotF(slotOffset + 0) = Scene::TimePassed * 0.0f +
+				Scene::RealTimePassed;
+			slotF(slotOffset + 0) *= asFloat(
+				ParamWord(CacheScriptNode, 0x5A0));
+		}
+		else
+		{
+			uint32_t prop6BB = 0;
+			if (node84)
+				node84->GetScriptEntityPropertyValue(0x6BB, (uint8_t*)&prop6BB);
+			uint32_t pollF = 0;
+			PollWord_869E80((Node*)(uintptr_t)prop6BB, 0xF, pollF);
+			uint32_t propE0 = 0;
+			Node* const pollNode = (Node*)(uintptr_t)pollF;
+			if (pollNode)
+				pollNode->GetScriptEntityPropertyValue(0xE0, (uint8_t*)&propE0);
+			slotF(slotOffset + 0) *= asFloat(propE0);
+		}
+		node->_86B4B0(7);
+		{
+			float& accum = *reinterpret_cast<float*>(
+				&params[0x2C / sizeof(uint32_t)]);
+			const float limit = asFloat(params[0x24 / sizeof(uint32_t)]);
+			accum += slotF(slotOffset + 0);
+			if (!(accum > limit))
+				goto TAIL;
+			node->_86B4B0(7);
+			accum -= limit;
+			if (params[0x14 / sizeof(uint32_t)] == 0)
+				goto TAIL;
+			Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)(
+				(const char*)node + 0x40);
+			uint32_t poll2 = 0;
+			PollWord_869E80(node40, 2, poll2);
+			if (poll2 == 0)
+				goto STATE1_BODY;
+			float rand = 0.0f;
+			if (tBuiltin)
+				tBuiltin->Rand_number(&rand);
+			slotF(slotOffset + 1) = rand;
+			if (rand < 0.66f)
+			{
+				if (rand < 0.33f)
+				{
+					CacheScriptNode->_86B4B0(0xD6);
+					Node* const elem = ElemAt(
+						ParamWord(CacheScriptNode, 0x3D8),
+						ListElemSize(list65), list65);
+					int trigBuf[2] = { (int)(uintptr_t)elem, -1 };
+					Trig86A340(node14, 0xE6, trigBuf);
+					goto GATE4;
+				}
+				CacheScriptNode->_86B4B0(0xD6);
+				Node* const elem = ElemAt(
+					ParamWord(CacheScriptNode, 0x3D8),
+					ListElemSize(list65), list65);
+				int trigBuf[2] = { (int)(uintptr_t)elem, -1 };
+				Trig86A340(node14, 0xE6, trigBuf);
+				goto GATE3;
+			}
+			CacheScriptNode->_86B4B0(0xD6);
+			Node* const elem = ElemAt(
+				ParamWord(CacheScriptNode, 0x3D8),
+				ListElemSize(list65), list65);
+			int trigBuf[2] = { (int)(uintptr_t)elem, -1 };
+			Trig86A340(node14, 0xE6, trigBuf);
+			goto GATE2;
+		}
+
+	STATE1_BODY:
+		{
+			uint32_t prop1156 = 0;
+			if (node84)
+				node84->GetScriptEntityPropertyValue(0x1156, (uint8_t*)&prop1156);
+			int trigBuf[2] = { (int)prop1156, -1 };
+			Trig86A340(node14, 0xE6, trigBuf);
+		}
+		goto GATE1;
+
+	GATE1:
+		if (thread->HasCallStackRef())
+		{
+			const int r = thread->PopFromStackAndSetCurrent(1);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE9:
+		goto TAIL;
+
+	GATE2:
+		if (thread->HasCallStackRef())
 		{
-			const int r = gate(9);
+			const int r = thread->PopFromStackAndSetCurrent(2);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE10:
+		goto TAIL;
+
+	GATE3:
+		if (thread->HasCallStackRef())
 		{
-			const int r = gate(10);
+			const int r = thread->PopFromStackAndSetCurrent(3);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE11:
+		goto TAIL;
+
+	GATE4:
+		if (thread->HasCallStackRef())
 		{
-			const int r = gate(11);
+			const int r = thread->PopFromStackAndSetCurrent(4);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE12:
+		goto TAIL;
+
+	TAIL:
 		{
-			const int r = gate(12);
+			uint32_t pollF = 0;
+			PollWord_869E80(
+				(Node*)(uintptr_t)params[0x94 / sizeof(uint32_t)], 0xF, pollF);
+			Trig86A340((Node*)(uintptr_t)pollF, 0x4EA, nullptr);
+		}
+		goto GATE5;
+
+	GATE5:
+		if (thread->HasCallStackRef())
+		{
+			const int r = thread->PopFromStackAndSetCurrent(5);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE13:
-		{
-			const int r = gate(13);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE14:
-		{
-			const int r = gate(14);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE15:
-		{
-			const int r = gate(15);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE16:
-		{
-			const int r = gate(16);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE17:
-		{
-			const int r = gate(17);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE18:
-		{
-			const int r = gate(18);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE19:
-		{
-			const int r = gate(19);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE20:
-		{
-			const int r = gate(20);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE21:
-		{
-			const int r = gate(21);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE22:
-		popExit();
+		thread->GetCurrentStackElement()->m_Current = 6;
+		thread->SetFrameWait(thread->IsSceneTimeSynced()
+			? Scene::TotalFrames + 1
+			: Scene::NewFrameNumber + 1);
 	}
+
 
 	//  Purpose: weapon effects thread handler @83D670: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
 	static void Handler_83D670(ScriptThread* thread)
