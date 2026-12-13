@@ -436,6 +436,32 @@ void Character::Render()
     //  set. No quad-tree LOD gate: characters are gameplay
     //  actors and must draw at any distance; the native
     //  Character render body is not yet recovered.
+    //  One-time-per-node probe (2026-12-13): discriminates the
+    //  remaining "bodies do not draw" causes — null modelres
+    //  (player thread never assigned it) vs unparsed pivots /
+    //  null mesh buffers vs healthy counts (then placement).
+    {
+        static std::vector<const Node*> probed;
+        if (std::find(probed.begin(), probed.end(), this) == probed.end())
+        {
+            probed.push_back(this);
+            ModelAsset* const probeAsset = m_ModelRes ? (ModelAsset*)m_ModelRes.m_AssetPtr : nullptr;
+            const bool pivotsValid = probeAsset && ModelPivotListValid(probeAsset->m_PivotsList);
+            int meshesWithBuffers = 0;
+            if (pivotsValid)
+            {
+                for (const ModelAsset::Mesh& probePivot : probeAsset->m_PivotsList)
+                    for (const SkinnedMeshBuffer* probeMesh : probePivot.m_SkinnedMeshesList)
+                        if (probeMesh && probeMesh->m_MeshBuffer)
+                            ++meshesWithBuffers;
+            }
+            LogDump::LogA((char*)"Character::Render probe: node=%s modelres=%s pivots=%zu meshesWithBuffers=%d\n",
+                          GetName() ? GetName() : "(null)",
+                          m_ModelRes ? GetModelRes() : "(null)",
+                          probeAsset ? probeAsset->m_PivotsList.size() : (size_t)0,
+                          meshesWithBuffers);
+        }
+    }
     if (!m_ModelRes)
         return;
 
