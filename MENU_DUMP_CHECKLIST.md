@@ -106,6 +106,14 @@ slot table static→runtime, and disassemble the runtime target.
   (disasm-verified `ecx` targets). Remaining: Load page appearance and
   mission-load progression after the `Trig(0x403)` / holder sends depend
   on the holder/load-ctrl threads ticking — not yet observed on screen.
+  Update (later 2026-12-13): New Game now completes the original
+  loader chain headless — `Proc_747090` gates run through
+  (scene triggers 0x45/0x4A...0x50 logged), `BLOCK LOAD:
+  MAINMAP_Map09_Jungle` + `MM092_EscapeJungle` read, MM092 fragment
+  applies, menu disables. The screen then stays black: the remaining
+  blocker is the post-load camera/player/fade cluster
+  (`character_root` bodies unported, `camera_system` follow from
+  stale targets), not the loader. Load page appearance still open.
 - [x] Resolve the start-screen background lookup for `menu_bg_ram`
   at @705350. The startup script reserves three locals at @713477,
   selects `StartMap` in scene slot 0 and loads `startmap.map`. Verified
