@@ -148,12 +148,40 @@ slot table static→runtime, and disassemble the runtime target.
     handlers is the remaining port-side work for menu open +
     selection; its init/enable path for `RealMenu` is among its
     32 unported methods/thread `@6CECE0` one-shots.
+  - Live-tracing diagnosis (2026-12-13, dummy-validated on
+    SysWOW64 ping.exe): from a 64-bit debugger on a WOW64 target,
+    `WaitForDebugEvent` delivers **native DBGUI codes** (1 =
+    exception, 2 = create-thread, 3 = create-process, 6 = load-dll)
+    with a 64-bit exception record at event+16 (code at +16,
+    address u64 at +32); breakpoint/single-step exceptions in
+    32-bit code arrive as `0x4000001F`/`0x4000001E`. Plain
+    `Get/SetThreadContext` returns TRUE but zeroed registers on
+    WOW64 threads — `Wow64Get/SetThreadContext` is required, and
+    the context flags must include INTEGER (`0x1001F`) or ECX/EAX
+    read as 0. Earlier tracers gated on code 6 (actually
+    LOAD_DLL) and continued real breakpoint exceptions without
+    rewinding RIP → corrupted execution → the freezes/deaths.
+    Fixed tracer validated 9/9 hits on ping, then on the game.
+  - Title-attach menu-open trace (validated tracer, breakpoints
+    on `@500BE0`/`@88EC20`/`@418750`/`@859500`/`@485CD0`): hits
+    logged for the title side only (DISABLE StartScreenTB/
+    StartScreen from `@727325`/`@727355`, ENABLE LoadingTB from
+    `@727053`, LoadScene from `@727191`) — **no SetFlags/helper
+    writes to RealMenu/InMenu/Missions/etc during scene load**,
+    so the enabler bypasses the SetFlags thunk/impl (direct
+    `[node+0x28]` writes or property setters). DR write-watch on
+    RealMenu/InMenu/live-Missions/DemoNode `+0x28` during
+    selection (↓↓↑ + NEW GAME): DRs verified armed (leftover
+    `Dr7=0xDDDD0055` read back after detach) yet **zero writes**
+    — selection doesn't touch those flag words either (they keep
+    their instantiation values; menu hiding is by scene unload).
   - Remaining Windows-side tasks:
-    - [ ] Attach the debugger at the **title screen** (not at
-      launch) with a dummy-validated WOW64 tracer, breakpoints on
-      SetFlags `@500BE0` + helpers `@418750`/`@859500`, then Enter
-      to open the menu; log `RealMenu`/`Missions` writes with
-      caller PC to name the enabler function.
+    - [ ] Name the exact menu-open enabler PC: DR write-watch on
+      the menu nodes' `+0x28` armed **before** scene load (scan
+      heap for records at a LoadScene-entry breakpoint, set DRs,
+      step over, continue through Start) — or disassemble
+      HUD_intermission's init thread `@6CECE0` one-shot helpers
+      `@6CA2D0`/`@6CD890`/`@6C5CE0` for direct flag writes.
       Status 2026-12-13: attempted three times, all instances lost:
       (1) startup attach froze the game; (2) menu software-BP
       dispatch trace froze with 0 hits recorded (plain
