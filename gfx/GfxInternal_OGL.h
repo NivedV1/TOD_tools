@@ -83,6 +83,20 @@ public:
                                const Vector2f& textr, const Vector2f& texbr,
                                const ColorRGB& colorTl, const ColorRGB& colorBl,
                                const ColorRGB& colorTr, const ColorRGB& colorBr);
+    // World-space textured quad with billboard basis selection by
+    // m_AxisAlign (D3D9 RenderTexturedQuad_3 equivalent, @452750);
+    // mirrors TOD1/GfxInternal_OGL.h. The definitions in
+    // gfx/GfxInternal_OGL.cpp need these declarations (and the
+    // m_AxisAlign/m_EnvironmentMapOpacity members below) or the
+    // smoke targets fail with "no declaration matches".
+    void SetAxisAlign(int alignment);
+    void RenderTexturedQuad3D(void* textureObject,
+                              const Vector3f& tl, const Vector3f& bl,
+                              const Vector3f& tr, const Vector3f& br,
+                              const Vector2f& textl, const Vector2f& texbl,
+                              const Vector2f& textr, const Vector2f& texbr,
+                              const ColorRGB& colorTl, const ColorRGB& colorBl,
+                              const ColorRGB& colorTr, const ColorRGB& colorBr);
     void RenderTriangle(const Vector3f& top, const Vector3f& bottomLeft,
                         const Vector3f& bottomRight, const ColorRGB& color);
     void RenderLine(const Vector3f& start, const Vector3f& end, const ColorRGB& color);
@@ -158,6 +172,8 @@ private:
 
     DirectX::XMMATRIX m_WorldMatrix;
     DirectX::XMMATRIX m_ViewMatrix;
+    int                 m_AxisAlign = 0;
+    float               m_EnvironmentMapOpacity = 1.0f;
     DirectX::XMMATRIX m_ProjectionMatrix;
     unsigned int      m_ZBias;
 
