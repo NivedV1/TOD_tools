@@ -404,23 +404,32 @@ void GfxInternal::ExecuteRenderBuffer(int first, int last, int)
                                          layer.ProjectionMatrixParams.NearClip,
                                          layer.ProjectionMatrixParams.FarClip);
 
-        // The 2D text plane (priority 4 + 23, skipped by Sprite) has
-        // overlapping labels and shadows. _41F8F0 prepends each buffer,
-        // so replay this plane in submission order to draw shadows first.
+        // GfxInternal::_41F8F0 links each new FrameBuffer in front of the
+        // previous one (field_58), so render the newest buffer first.
+        //  The cycle cap matches _41F950's: mission layer chains run
+        //  to ~950 buffers (measured), so a small cap silently
+        //  dropped deep-chain buffers (including the player
+        //  character) from presentation.
+        //  The 2D text plane (priority 4 + 23, skipped by Sprite) has
+        //  overlapping labels and shadows: collect its buffers and
+        //  replay in submission order to draw shadows first.
         constexpr int textPlane = 27;
-        FrameBuffer* labels[64];
-        unsigned int count = 0;
-        for (FrameBuffer* buffer = layer._f10; buffer && count < 64;
-             buffer = buffer->field_58, ++count)
+        std::vector<FrameBuffer*> labels;
+        unsigned int chainGuard = 0;
+        for (FrameBuffer* buffer = layer._f10; buffer && chainGuard < 100000;
+             buffer = buffer->field_58, ++chainGuard)
         {
             if (i == textPlane)
-                labels[count] = buffer;
+                labels.push_back(buffer);
             else
                 buffer->CmdCall();
         }
         if (i == textPlane)
-            while (count)
-                labels[--count]->CmdCall();
+            while (!labels.empty())
+            {
+                labels.back()->CmdCall();
+                labels.pop_back();
+            }
     }
 }
 
