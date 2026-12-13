@@ -3465,3 +3465,45 @@ stay in sync.
   byte-for-byte against the evidence bundle) for raw disassembly. Note the shipped EXE is a
   `.securom`-wrapped image: some `@` addresses in the headers are import thunks
   (`jmp *0x12aee7c`), so check the target of a thunk before treating it as the real body.
+
+### Headless load-gate trace (2026-12-13, branch `linux-port`)
+
+Run from the game-data dir under Xvfb `:99` with the GDB intro-skip
+breakpoint (`MoviePlayer::PlayWithStopEventAllocated` -> `Frames = 3`),
+`TOD_SCRIPT_TRACE=1`, and `SDL_VIDEODRIVER=x11`. Confirm (held Return)
+reaches the menu and fires `Confirm probe: action13 sending 0x403` to the
+load_ctrl receiver. With the script trace enabled the chain is:
+
+```
+[master_control_load_ctrl] state 0x74C0A0   # method 0x403
+[master_control_load_ctrl] thread 0x74BE10
+[master_control_load_ctrl] thread 0x747090  # load gate proc
+[master_control_object_fade_ctrl] state 0x74EB30
+[master_mission_ctrl] state 0x78D010
+```
+
+The gate-chain probe in `Proc_747090::sceneTrigger` then logs the scene
+triggers it attempts (decimal id/key; native hex in parentheses):
+
+```
+LOAD gate scene trigger id=70 key=75 state=0    # (0x46,0x4B,{1})
+LOAD gate scene trigger id=74 key=79 state=3    # (0x4A,0x4F,{i,0}) loop
+LOAD gate scene trigger id=73 key=78 state=3    # (0x49,0x4E,{i}) loop
+LOAD gate scene trigger id=75 key=80 state=3    # (0x4B,0x50,{frameNode}) tail
+LOAD gate scene trigger id=69 key=74 state=3    # (0x45,0x4A,{0}) final
+LOAD gate scene trigger id=70 key=75 state=3    # (0x46,0x4B,{0}) final
+```
+
+So method `0x403` is dispatched and the load gate proc runs its full
+state machine, including the `UpdateLoadedBlocks` tail — the scene
+ScriptsList index/key guard in `Node::TriggerScript` is the point where
+these calls can silently no-op, because the port registers only a small
+handful of scene scripts (`tScene: setwindmode/.../updateloadedblocks`)
+while native indexes the baked scene script table at `0x45..0x4B`. No
+`BLOCK LOAD: (3) MM092_EscapeJungle` line appears and the `0x1D7` probe
+at mission-bridge stage 7 is never reached. Additionally the bridge
+watchdog in `Scene::Update` never logs after startup: the `MissionCtrl`
+node's thread is not present in `Node::NodesWithUpdateOrBlockingScripts`
+once the menu is up, so stages 1-9 of the mission bridge are inert at the
+moment New Game is confirmed. Both are prerequisites for a real mission
+load and remain unported.
