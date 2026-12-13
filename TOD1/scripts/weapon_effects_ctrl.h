@@ -3077,7 +3077,58 @@ public:
 	}
 
 
-	//  Purpose: weapon effects thread handler @838690: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
+
+	//  Purpose: weapon effects thread handler @0x838690
+	//  (thread handler for method 0x4F5-family, objdump):
+	//  11-state machine (jump table @0x838DA0) over
+	//  thread local slot0 float timer. State 0 adjusts
+	//  by 1 (@0x48E6A0), reads property 0x6BB
+	//  (@0x86A6A0) on the params+0x84 node into
+	//  params+0x94, journals 0x21; a nonzero result
+	//  polls property 0xF (@0x869E80) on it and triggers
+	//  global script 0x4EA (@0x86A340) on the result,
+	//  then gate pop(1) (PopFromStackAndSetCurrent
+	//  @0x48E8F0 when a saved callstack ref exists; -1
+	//  pop-exits dec1 @0x838D2E, 1 returns). Next:
+	//  HelperStub834680 (cdecl (thread, &out) under this
+	//  node, documented stub), gate pop(2). Then
+	//  property 0x1156 read, trig 0xE6 on params+0x14
+	//  with {word, -1}, gate pop(3). Three repeats
+	//  journal 0xDC on CacheScriptNode and
+	//  TriggerScript (0x4A, 0xFC) (@0x86A2B0) on the
+	//  Cache params+0x3F0 chain elements (strides
+	//  0x94/0x98/0x9C, documented ElemAt reconstruction
+	//  over GSA[65]) with bufs {params+0x1C, 1},
+	//  {params+0x1C, 1}, {params+0x14, 1} through gates
+	//  pop(4)/pop(5)/pop(6). Nonzero params+0x104
+	//  journals 0xCF on CacheScriptNode, polls property
+	//  1 on the params+0x84 node, reads property 0xBCD
+	//  on the Cache params+0x3BC chain element into
+	//  params+0x98, journals 0x22, then the dense
+	//  vector block (documented reconstruction):
+	//  GetWorldPos (@0x88CA80) twice on this node,
+	//  GetInVector (@0x487E50) on tBuiltin,
+	//  ConvertDirectionToWorldSpace (@0x88C9C0), the
+	//  direction scaled by 10.0f ([0x9B3BA8]) and added
+	//  to the position words, then TriggerScript
+	//  (0x48, 0xD6) on the params+0x98 node with the
+	//  computed vec words plus params+0x70/+0x64/+0x7C
+	//  words and this node. Gate pop(7) (state 7
+	//  re-enters here) into slot0 = params+0x44 float;
+	//  states 8/9 enter at gate pop(9) into slot0 -=
+	//  Scene::RealTimePassed (@A3DCC0). Slot0 > 0.0f
+	//  ([0x9B3490]) sets property 0x28 (@0x86A6C0) on
+	//  the params+0x34 node to slot0 / params+0x44,
+	//  state = 8 and a one-frame wait; otherwise sets
+	//  property 0x2D to (int)params+0x38 float,
+	//  journals 0x2D, params+0x104 = 0, stores method
+	//  information pairing Handler_838690 ->
+	//  Handler_837110 with GlobalScriptsArray[41]
+	//  ([0xA3B848]) via @0x48CDF0, then gate pop(0xA)
+	//  (1 returns, anything else pop-exits dec1).
+	//  Frame waits use IsSceneTimeSynced ?
+	//  TotalFrames+1 : NewFrameNumber+1
+	//  ([0xA3DCE4]/[0xA3DCE0] inline).
 	static void Handler_838690(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -3090,35 +3141,69 @@ public:
 			return;
 		}
 		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+		Node* const node84 = (Node*)(uintptr_t)params[0x84 / sizeof(uint32_t)];
+		Node* const node14 = (Node*)(uintptr_t)params[0x14 / sizeof(uint32_t)];
+
+		auto slotF = [&](int index) -> float&
+		{
+			return *reinterpret_cast<float*>(&thread->StackSlotAt(index));
+		};
+		auto paramF = [&](int byteOffset) -> float&
+		{
+			return *reinterpret_cast<float*>(&params[byteOffset / sizeof(uint32_t)]);
+		};
+		auto bits = [](float v) -> uint32_t
+		{
+			return *reinterpret_cast<const uint32_t*>(&v);
+		};
+		auto popExit = [&]()
+		{
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
 		auto gate = [&](int k) -> int
 		{
 			return thread->HasCallStackRef()
 				? thread->PopFromStackAndSetCurrent(k)
 				: 0;
 		};
-		auto popExit = [&]()
-		{
 
-			thread->DecrementStackSize();
-			thread->PopFromCallstack();
-		};
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
-		case 0: goto GATE1;
-		case 1: goto GATE2;
-		case 2: goto GATE3;
-		case 3: goto GATE4;
-		case 4: goto GATE5;
-		case 5: goto GATE6;
-		case 6: goto GATE7;
-		case 7: goto GATE8;
-		case 8: goto GATE9;
-		case 9: goto GATE10;
-		case 10: goto GATE11;
+		case 0: goto STATE0;
+		case 1: goto GATE1;
+		case 2: goto GATE2;
+		case 3: goto GATE3;
+		case 4: goto GATE4;
+		case 5: goto GATE5;
+		case 6: goto GATE6;
+		case 7: goto GATE7;
+		case 8:
+		case 9: goto GATE9;
+		case 10: goto STORE_TAIL;
 		default:
 			popExit();
 			return;
 		}
+
+	STATE0:
+		thread->AdjustStackSize(1);
+		{
+			uint32_t prop6BB = 0;
+			if (node84)
+				node84->GetScriptEntityPropertyValue(0x6BB, (uint8_t*)&prop6BB);
+			node->_86B4B0(0x21);
+			params[0x94 / sizeof(uint32_t)] = prop6BB;
+			if (prop6BB != 0)
+			{
+				uint32_t pollF = 0;
+				PollWord_869E80((Node*)(uintptr_t)prop6BB, 0xF, pollF);
+				Trig86A340((Node*)(uintptr_t)pollF, 0x4EA, nullptr);
+				goto GATE1;
+			}
+		}
+		goto BODY_HELPER;
 
 	GATE1:
 		{
@@ -3126,63 +3211,174 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+
+	BODY_HELPER:
+		{
+			uint32_t helperOut = 0;
+			ScriptThread::CurrentScriptNode = node;
+			HelperStub834680(thread, &helperOut);
+		}
+
 	GATE2:
 		{
 			const int r = gate(2);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			uint32_t prop1156 = 0;
+			if (node84)
+				node84->GetScriptEntityPropertyValue(0x1156, (uint8_t*)&prop1156);
+			int trigBuf[2] = { (int)prop1156, -1 };
+			Trig86A340(node14, 0xE6, trigBuf);
+		}
+
 	GATE3:
 		{
 			const int r = gate(3);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		CacheScriptNode->_86B4B0(0xDC);
+		{
+			Node* const elem = ElemAt(ParamWord(CacheScriptNode, 0x3F0),
+				ListElemSize(list65), list65);
+			uint32_t trigBuf[2] = { params[0x1C / sizeof(uint32_t)], 1 };
+			if (elem)
+				elem->TriggerScript(0x4A, 0xFC, (const uint8_t*)trigBuf);
+		}
+
 	GATE4:
 		{
 			const int r = gate(4);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		CacheScriptNode->_86B4B0(0xDC);
+		{
+			Node* const elem = ElemAt(ParamWord(CacheScriptNode, 0x3F0),
+				ListElemSize(list65), list65);
+			uint32_t trigBuf[2] = { params[0x1C / sizeof(uint32_t)], 1 };
+			if (elem)
+				elem->TriggerScript(0x4A, 0xFC, (const uint8_t*)trigBuf);
+		}
+
 	GATE5:
 		{
 			const int r = gate(5);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		CacheScriptNode->_86B4B0(0xDC);
+		{
+			Node* const elem = ElemAt(ParamWord(CacheScriptNode, 0x3F0),
+				ListElemSize(list65), list65);
+			uint32_t trigBuf[2] = { params[0x14 / sizeof(uint32_t)], 1 };
+			if (elem)
+				elem->TriggerScript(0x4A, 0xFC, (const uint8_t*)trigBuf);
+		}
+
 	GATE6:
 		{
 			const int r = gate(6);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		if (params[0x104 / sizeof(uint32_t)] != 0)
+		{
+			CacheScriptNode->_86B4B0(0xCF);
+			uint32_t poll1 = 0;
+			PollWord_869E80(node84, 1, poll1);
+			Node* const elem = ElemAt(ParamWord(CacheScriptNode, 0x3BC),
+				(int)poll1, list65);
+			uint32_t propBCD = 0;
+			if (elem)
+				elem->GetScriptEntityPropertyValue(0xBCD, (uint8_t*)&propBCD);
+			params[0x98 / sizeof(uint32_t)] = propBCD;
+			node->_86B4B0(0x22);
+			Vector4f posA;
+			Vector4f posB;
+			node->GetWorldPos(posA);
+			node->GetWorldPos(posB);
+			Vector4f inVec;
+			if (tBuiltin)
+				tBuiltin->GetInVector(inVec);
+			int dirBuf[4] = {
+				(int)bits(posB.x), (int)bits(posB.y),
+				(int)bits(posB.z), 0
+			};
+			node->ConvertDirectionToWorldSpace(dirBuf);
+			const float dirX = *reinterpret_cast<const float*>(&dirBuf[0]);
+			const float dirY = *reinterpret_cast<const float*>(&dirBuf[1]);
+			const float dirZ = *reinterpret_cast<const float*>(&dirBuf[2]);
+			uint32_t trigBuf[12] = {
+				bits(posB.x + dirX * 10.0f),
+				bits(posB.y + dirY * 10.0f),
+				bits(posB.z + dirZ * 10.0f),
+				bits(inVec.x), bits(inVec.y), bits(inVec.z),
+				params[0x70 / sizeof(uint32_t)],
+				params[0x64 / sizeof(uint32_t)],
+				(uint32_t)(uintptr_t)node, 1,
+				bits(1.0f), params[0x7C / sizeof(uint32_t)]
+			};
+			Node* const node98 = (Node*)(uintptr_t)propBCD;
+			if (node98)
+				node98->TriggerScript(0x48, 0xD6, (const uint8_t*)trigBuf);
+		}
+
 	GATE7:
 		{
 			const int r = gate(7);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE8:
-		{
-			const int r = gate(8);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		slotF(slotOffset + 0) = paramF(0x44);
+		goto SLOT_CHECK;
+
 	GATE9:
 		{
 			const int r = gate(9);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE10:
+		slotF(slotOffset + 0) -= Scene::RealTimePassed;
+
+	SLOT_CHECK:
+		if (slotF(slotOffset + 0) > 0.0f)
 		{
-			const int r = gate(10);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
+			const float ratio = slotF(slotOffset + 0) / paramF(0x44);
+			uint32_t ratioBits = bits(ratio);
+			Node* const node34 = (Node*)(uintptr_t)params[0x34 / sizeof(uint32_t)];
+			if (node34)
+				node34->CallPropertySetter(0x28, &ratioBits);
+			thread->GetCurrentStackElement()->m_Current = 8;
+			thread->SetFrameWait(thread->IsSceneTimeSynced()
+				? Scene::TotalFrames + 1
+				: Scene::NewFrameNumber + 1);
+			return;
 		}
-	GATE11:
+		{
+			const int32_t intWord = (int32_t)paramF(0x38);
+			uint32_t intBits = (uint32_t)intWord;
+			Node* const node34 = (Node*)(uintptr_t)params[0x34 / sizeof(uint32_t)];
+			if (node34)
+				node34->CallPropertySetter(0x2D, &intBits);
+			node->_86B4B0(0x2D);
+			params[0x104 / sizeof(uint32_t)] = 0;
+			thread->StoreMethodInformation(&Handler_838690, -1, &Handler_837110,
+				node, (Scriptbaked*)GlobalScriptsArray[41]);
+		}
+
+	STORE_TAIL:
+		if (thread->HasCallStackRef())
+		{
+			const int r = thread->PopFromStackAndSetCurrent(0xA);
+			if (r == 1)
+				return;
+		}
 		popExit();
 	}
+
 
 	//  Purpose: paired state for method 0x13A (@83A490,
 	//  objdump): runs weapon-effect helpers (documented
@@ -3665,6 +3861,13 @@ public:
 	}
 
 	static void HelperStub834AE0(ScriptThread*)
+	{
+	}
+
+	//  Purpose: documented no-op stub for the weapon
+	//  effects helper @0x834680 (cdecl (thread, &out);
+	//  native body not decoded in-session).
+	static void HelperStub834680(ScriptThread*, uint32_t*)
 	{
 	}
 
