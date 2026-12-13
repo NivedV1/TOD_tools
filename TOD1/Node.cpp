@@ -520,6 +520,16 @@ void Node::SetWorldOrient(const Orientation& orientation)
 
 void Node::_86B4B0(const uint32_t propertyId)
 {
+    //  Port-side live-node guard: loader/mission states journal
+    //  markers on node words read from not-yet-initialized param
+    //  slots (their VM setups are unported), which can hold
+    //  garbage pointers instead of null (observed SIGSEGV at
+    //  this=0xbe178d50 on the New Game loader path). Native
+    //  slots are initialized by the VM setups upstream.
+    //  IsLiveRegisteredNode compares pointers only (no deref).
+    if (!IsLiveRegisteredNode(this))
+        return;
+
     if (m_Flags.HasFragment || m_Flags.Volatile)
         return;
 
