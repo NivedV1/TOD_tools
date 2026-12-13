@@ -104,31 +104,133 @@ source edits in this wave. Watch for: name strings referenced from more than
 one ctor (pin the one calling `@0x48A530`), and classes sharing one ctor body
 with different name strings.
 
-- [ ] **Step 2 — Root batch (5):** `Trigger_Root`, `Trigger_Root_Mission`,
+- [x] **Step 2 — Root batch (5):** `Trigger_Root`, `Trigger_Root_Mission`,
       `Trigger_Root_ZAP`, `Trigger_direct`, `Trigger_Lock_To_Mounted_Weapon`.
       Anchor: `Trigger_Root_Menu.h` (park bodies byte-identical — flag any
       handler VA that matches a Menu handler).
-- [ ] **Step 3 — Activate batch (8):** all `Trigger_Activate_*`. Note which
+- [x] **Step 3 — Activate batch (8):** all `Trigger_Activate_*`. Note which
       thread/proc VAs are shared across the batch (likely one shape,
       differing poll/send targets).
-- [ ] **Step 4 — Condition batch (8):** `Trigger_Condition` + all
+- [x] **Step 4 — Condition batch (8):** `Trigger_Condition` + all
       `Trigger_Condition_*`. Establish the `Base_Type` dispatch shape first;
       the other seven likely hang off it.
-- [ ] **Step 5 — Vehicle batch (7):** `VehicleRepulsor`, `Vehicle_sound_ctrl`,
+- [x] **Step 5 — Vehicle batch (7):** `VehicleRepulsor`, `Vehicle_sound_ctrl`,
       `vehicle_ai`, `vehicle_navigator`, `vehicle_placeholder`,
       `vehicle_root`, `vehicle_teleport_safe_point`. Note `vehicle_placeholder`
       is also referenced from `Node.cpp` — record where.
-- [ ] **Step 6 — weapon/tutorial/misc batch (10):** `weapon_effects_ctrl`,
+- [x] **Step 6 — weapon/tutorial/misc batch (10):** `weapon_effects_ctrl`,
       `weapon_placeholder`, `weapon_shell`, `weapon_shell_move_ctrl`,
       `Tutorial_pc_index_root`, `tutorial_ctrl`, `vaporize_object_placeholder`,
       `virgilio_sign`, `wear_placeholder`, `wind_mill`.
 
 **Wave-1 gate (coordinator):**
-- [ ] Merge the 5 TSV fragments into one census (38 rows); sanity-check totals
+- [x] Merge the 5 TSV fragments into one census (38 rows); sanity-check totals
       against the 2026-12-12 census scale (avg ≈ 14 methods + 15 locals +
       field_60 per stub script → expect roughly 500–600 methods, 550–650
       locals across the 38). Rebalance wave-3 batches by extracted handler
       count if a family is heavily skewed.
+
+**Wave-1 gate results (2026-12-13): PASS.**
+- 5 TSV fragments (`placeholder_root|activate|condition|vehicle|misc.tsv`)
+  merged to **38 rows, all FOUND, zero NOT_FOUND, zero manual-parse
+  corrections**. Per-batch totals:
+
+  | batch | classes | members | methods | locals |
+  |---|---|---|---|---|
+  | root | 5 | 77 | 37 | 21 |
+  | activate | 8 | 156 | 49 | 11 |
+  | condition | 8 | 114 | 70 | 47 |
+  | vehicle | 7 | 249 | 172 | 270 |
+  | misc | 10 | 161 | 99 | 145 |
+  | **total** | **38** | **757** | **427** | **494** |
+
+- Independent verification: a second, separate counter re-segmented each of
+  the 38 ctors (start = int3-aligned head of the `call 0x48A530` site, end =
+  first `ret` after `call 0x48AA60`) and recounted `0x48AF10`/`0x48A690`/
+  `0x48A700` plus the `movl $va,0x60(` store. **Result: 38/38 ctors agree**
+  with the TSVs on members, methods, locals and field_60.
+- The plan's earlier 500–650 method/local scale guess was wrong; the real
+  totals are 427 methods / 494 locals. Wave-3 balancing must use these.
+- Bases seen: `Node` (31 classes), `PlaceHolder` (3: `vehicle_placeholder`,
+  `vaporize_object_placeholder`, `wear_placeholder`), `Model` (2:
+  `vehicle_root`, `weapon_shell`), `WeaponPlaceHolder` (1:
+  `weapon_placeholder`).
+- **No handler VA is shared between any two of the 38 classes** (checked by
+  inverted map over every AddMethod triple and local proc); also zero overlap
+  with the `Trigger_Root_Menu` handler set. Each class owns its own park
+  bodies, so wave 2/3 cannot share bodies across files.
+- Skew for wave 3: `vehicle` (172 methods / 270 locals) and `misc` (99/145)
+  dwarf `activate` (49/11) and `root` (37/21); `Vehicle_sound_ctrl` (70/48/76),
+  `vehicle_placeholder` (74/40/63), `weapon_effects_ctrl` (55/32/59) and
+  `vehicle_ai` (55/47/75) are the four heavyweights.
+- Scratch data (gitignored): `.scratch_disasm/placeholder_*.tsv` and
+  `placeholder_*_detail.txt` (per-class member ids/defaults, method
+  id/thread/state triples, locals).
+
+Full census:
+
+**root**
+
+| class | ctor | base | mem | meth | loc | field60 |
+|---|---|---|---|---|---|---|
+| `Trigger_Root` | `0x7FDED0` | Node | 27 | 14 | 7 | `0x7FC9E0` |
+| `Trigger_Root_Mission` | `0x800440` | Node | 11 | 8 | 5 | `0x7FFB60` |
+| `Trigger_Root_ZAP` | `0x8007B0` | Node | 2 | 2 | 1 | `0x800650` |
+| `Trigger_direct` | `0x7FBB20` | Node | 23 | 8 | 6 | `0x7FB2D0` |
+| `Trigger_Lock_To_Mounted_Weapon` | `0x7FC520` | Node | 14 | 5 | 2 | `0x7FBE30` |
+
+**activate**
+
+| class | ctor | base | mem | meth | loc | field60 |
+|---|---|---|---|---|---|---|
+| `Trigger_Activate_Reset_Character` | `0x7EEDA0` | Node | 38 | 6 | 2 | `0x7EE910` |
+| `Trigger_Activate_Sound` | `0x7EFBC0` | Node | 21 | 6 | 1 | `0x7EF340` |
+| `Trigger_Activate_Text_Effect` | `0x7F0340` | Node | 18 | 6 | 1 | `0x7F0050` |
+| `Trigger_Activate_Trig_Noaction_Reactivate` | `0x7F12F0` | Node | 22 | 7 | 1 | `0x7F06E0` |
+| `Trigger_Activate_Tutorial` | `0x7F1D00` | Node | 17 | 6 | 3 | `0x7F1AB0` |
+| `Trigger_Activate_Tutorial_Ctrl` | `0x7F2450` | Node | 14 | 6 | 1 | `0x7F2160` |
+| `Trigger_Activate_Vignette` | `0x7F2B80` | Node | 12 | 6 | 1 | `0x7F2890` |
+| `Trigger_Activate_Weapons` | `0x7F3DD0` | Node | 14 | 6 | 1 | `0x7F2DD0` |
+
+**condition**
+
+| class | ctor | base | mem | meth | loc | field60 |
+|---|---|---|---|---|---|---|
+| `Trigger_Condition` | `0x7F5EF0` | Node | 21 | 15 | 9 | `0x7F4770` |
+| `Trigger_Condition_Base_Type` | `0x7F6D80` | Node | 12 | 6 | 7 | `0x7F6330` |
+| `Trigger_Condition_Counter` | `0x7F7C90` | Node | 14 | 11 | 8 | `0x7F74A0` |
+| `Trigger_Condition_Logical` | `0x7F8A90` | Node | 18 | 8 | 3 | `0x7F8050` |
+| `Trigger_Condition_Mission` | `0x7F8FC0` | Node | 7 | 5 | 2 | `0x7F8D10` |
+| `Trigger_Condition_Mission_More` | `0x7F9630` | Node | 13 | 7 | 5 | `0x7F93A0` |
+| `Trigger_Condition_UserType` | `0x7F9EE0` | Node | 13 | 6 | 5 | `0x7F98D0` |
+| `Trigger_Condition_Vehicle` | `0x7FAEA0` | Node | 16 | 12 | 8 | `0x7FA680` |
+
+**vehicle**
+
+| class | ctor | base | mem | meth | loc | field60 |
+|---|---|---|---|---|---|---|
+| `VehicleRepulsor` | `0x833240` | Node | 1 | 1 | 7 | `0x832750` |
+| `Vehicle_sound_ctrl` | `0x831260` | Node | 70 | 48 | 76 | `0x8265A0` |
+| `vehicle_ai` | `0x80FCD0` | Node | 55 | 47 | 75 | `0x803A50` |
+| `vehicle_navigator` | `0x814C60` | Node | 9 | 15 | 40 | `0x8112C0` |
+| `vehicle_placeholder` | `0x8238E0` | PlaceHolder | 74 | 40 | 63 | `0x816700` |
+| `vehicle_root` | `0x825CC0` | Model | 37 | 17 | 6 | `0x824A70` |
+| `vehicle_teleport_safe_point` | `0x832640` | Node | 3 | 4 | 3 | `0x8321A0` |
+
+**misc**
+
+| class | ctor | base | mem | meth | loc | field60 |
+|---|---|---|---|---|---|---|
+| `weapon_effects_ctrl` | `0x842140` | Node | 55 | 32 | 59 | `0x835610` |
+| `weapon_placeholder` | `0x843A60` | WeaponPlaceHolder | 11 | 12 | 8 | `0x8430F0` |
+| `weapon_shell` | `0x848DA0` | Model | 31 | 15 | 11 | `0x843D10` |
+| `weapon_shell_move_ctrl` | `0x84F5E0` | Node | 19 | 7 | 31 | `0x849200` |
+| `Tutorial_pc_index_root` | `0x801F40` | Node | 2 | 1 | 1 | `0x801DA0` |
+| `tutorial_ctrl` | `0x801A20` | Node | 4 | 7 | 8 | `0x800F10` |
+| `vaporize_object_placeholder` | `0x802820` | PlaceHolder | 14 | 7 | 3 | `0x802070` |
+| `virgilio_sign` | `0x8343A0` | Node | 5 | 5 | 11 | `0x833390` |
+| `wear_placeholder` | `0x8506E0` | PlaceHolder | 18 | 11 | 7 | `0x84FDD0` |
+| `wind_mill` | `0x8512C0` | Node | 2 | 2 | 6 | `0x8509E0` |
 
 ### Wave 2 — registration scaffolding (steps 7–11, all parallel)
 
