@@ -1072,16 +1072,24 @@ void Scene::Update()
                                 //  port-side, so dispatch 0x11F to the
                                 //  InterMission_HUD node here, with the
                                 //  same fade-completion emulation.
+                                //  Target: the InterMission_HUD node
+                                //  stored by HUD_root initialize
+                                //  (params+0x30). Its thread normally
+                                //  exists (Open pushed Update), but the
+                                //  scene transitions above cleared it
+                                //  port-side (census 2026-12-13:
+                                //  scriptData nil), and threadless
+                                //  dispatch cannot match 0x11F (no
+                                //  Park-handler entry). Recreate the
+                                //  thread via Open (0x482, Park entry)
+                                //  first when missing.
                                 Node* hudNode = nullptr;
-                                for (const auto& hudEntry : Node::NodesWithUpdateOrBlockingScripts)
                                 {
-                                    Node* const candidate = hudEntry.m_Node;
-                                    if (candidate && candidate->m_ScriptData && candidate->m_ScriptData->m_ScriptThread &&
-                                        candidate->GetName() && std::strcmp(candidate->GetName(), "InterMission_HUD") == 0)
-                                    {
-                                        hudNode = candidate;
-                                        break;
-                                    }
+                                    Node* const hudRoot = FindNode("HUD");
+                                    Node* const storedTarget = (hudRoot && hudRoot->m_Parameters)
+                                        ? (Node*)(uintptr_t)hudRoot->m_Parameters[0x30 / sizeof(uint32_t)] : nullptr;
+                                    if (storedTarget && Node::IsLiveRegisteredNode(storedTarget))
+                                        hudNode = storedTarget;
                                 }
                                 if (!hudNode)
                                     hudNode = FindNode("InterMission_HUD");
@@ -1092,7 +1100,101 @@ void Scene::Update()
                                     LogDump::LogA((char*)"BRIDGE 0x11F dispatch: hud=%p thread=%p frames=%d\n",
                                                   (void*)hudNode, (void*)hudThread,
                                                   hudThread ? hudThread->CallStackDepth() : -1);
-                                    hudNode->TriggerGlobalScript(0x11F, nullptr);
+                                    //  Direct _48A7E0 dispatch (sendNegBridge
+                                    //  pattern): TriggerGlobalScript's
+                                    //  live-node guard rejects this node
+                                    //  (not in the current scene lists
+                                    //  after the mission load), though the
+                                    //  pointer is the HUD_root-stored one.
+                                    auto hudSend = [&](const int id) {
+                                        if (hudNode->m_ScriptEntity && hudNode->m_ScriptEntity->Script)
+                                            hudNode->m_ScriptEntity->Script->_48A7E0(hudNode, id, nullptr);
+                                    };
+                                    if (!hudThread)
+                                    {
+                                        hudSend(0x482);
+                                        ScriptThread* recreated = (hudNode->m_ScriptData && hudNode->m_ScriptData->m_ScriptThread)
+                                            ? hudNode->m_ScriptData->m_ScriptThread : nullptr;
+                                        LogDump::LogA((char*)"BRIDGE 0x482 recreation: thread=%p frames=%d\n",
+                                                      (void*)recreated, recreated ? recreated->CallStackDepth() : -1);
+                                    }
+                                    hudSend(0x11F);
+                                    //  Direct-effect fallback: the HUD
+                                    //  thread is detached at this point
+                                    //  (scene transitions cleared it) and
+                                    //  threadless dispatch cannot match
+                                    //  0x11F (no Park-handler entry), so
+                                    //  apply State_11F's visible effects
+                                    //  directly: disable menu_bg_ram, the
+                                    //  MenuActive folder and the GfxFolder
+                                    //  page elements shown at setup, using
+                                    //  the same Disable bit Helper_62E140 sets.
+                                    {
+                                        auto disableNode = [](Node* n) {
+                                            if (n)
+                                            {
+                                                n->SetFlags((int)((n->m_Flags.m_Flags & 0xFFE) | 1));
+                                                if (EntityType::IsParentOf(tSprite, n))
+                                                    static_cast<Sprite*>(n)->SetOpacity(0.f);
+                                                LogDump::LogA((char*)"BRIDGE menu-disable: node=%p name=%s flags=%08x\n",
+                                                              (void*)n, n->GetName() ? n->GetName() : "(null)",
+                                                              n->m_Flags.m_Flags);
+                                            }
+                                        };
+                                        auto disableNamed = [&](Node* parent, const char* name) {
+                                            disableNode(parent ? parent->FindNode(name) : FindNode(name));
+                                        };
+                                        //  Background sprite instance stored
+                                        //  by SetupGameStartMenu at settings
+                                        //  params+0xA0 (name lookup finds a
+                                        //  different instance).
+                                        Node* const settingsNode = hudNode->m_Parameters
+                                            ? (Node*)(uintptr_t)hudNode->m_Parameters[0x80 / sizeof(uint32_t)] : nullptr;
+                                        LogDump::LogA((char*)"BRIDGE menu-disable: settingsNode=%p hudNode=%p hudParams80=%u\n",
+                                                      (void*)settingsNode, (void*)hudNode,
+                                                      hudNode && hudNode->m_Parameters ? hudNode->m_Parameters[0x80 / sizeof(uint32_t)] : 0);
+                                        if (settingsNode && settingsNode->m_Parameters)
+                                            disableNode((Node*)(uintptr_t)settingsNode->m_Parameters[0xA0 / sizeof(uint32_t)]);
+                                        disableNamed(nullptr, "menu_bg_ram");
+                                        disableNamed(nullptr, "MenuActive");
+                                        Node* const gfxFolder = (settingsNode && settingsNode->m_Parent)
+                                            ? settingsNode->m_Parent->FindNode("GfxFolder") : FindNode("GfxFolder");
+                                        if (gfxFolder)
+                                            for (const char* pageName : { "HeaderLineTop", "HeaderBg", "HeaderLineBottom",
+                                                                           "TopEdgeBg", "TopBlackBg", "BottomEdgeBg",
+                                                                           "BottomBlackBg", "Caption_Yellow", "Caption_Black",
+                                                                           "Scroll_Tb", "Select_Tb", "Enter_KEY_Tb", "scroll_pc_spr" })
+                                                disableNamed(gfxFolder, pageName);
+                                        //  Name lookup returns a template
+                                        //  instance, not the rendered one
+                                        //  (verified live: flag set on the
+                                        //  found instance, artwork still
+                                        //  drew). Walk the full scene tree
+                                        //  and disable every match.
+                                        {
+                                            static const char* const kMenuPageNames[] = {
+                                                "menu_bg_ram", "HeaderLineTop", "HeaderBg", "HeaderLineBottom",
+                                                "TopEdgeBg", "TopBlackBg", "BottomEdgeBg", "BottomBlackBg",
+                                                "Caption_Yellow", "Caption_Black", "Scroll_Tb", "Select_Tb",
+                                                "Enter_KEY_Tb", "scroll_pc_spr", "SelectionSpr" };
+                                            std::function<void(Node*, int)> walkTree = [&](Node* n, int depth) {
+                                                if (!n || depth > 64)
+                                                    return;
+                                                const char* const nm = n->GetName();
+                                                if (nm)
+                                                    for (const char* pageName : kMenuPageNames)
+                                                        if (std::strcmp(nm, pageName) == 0)
+                                                        {
+                                                            disableNode(n);
+                                                            break;
+                                                        }
+                                                walkTree(n->m_FirstChild, depth + 1);
+                                                walkTree(n->m_NextSibling, depth);
+                                            };
+                                            if (m_FirstChild)
+                                                walkTree(m_FirstChild, 0);
+                                        }
+                                    }
                                 }
                                 else
                                     LogDump::LogA((char*)"BRIDGE 0x11F dispatch: InterMission_HUD not found\n");

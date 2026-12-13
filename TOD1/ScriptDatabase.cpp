@@ -2678,6 +2678,19 @@ bool Scriptbaked::_48A1B0(Node* a2, const int32_t scriptId, uint8_t* args)
     if (!m_MethodsList[scriptId].m_PropertyBlockId)
         return false;
 
+    //  Creation-path probe (2026-12-13): HUD 0x482 Open recreation.
+    {
+        static bool creationProbed = false;
+        if (!creationProbed && m_MethodsList[scriptId].m_Id == 0x482)
+        {
+            creationProbed = true;
+            LogDump::LogA((char*)"DISPATCH create probe: idx=%d blockId=%d handler0=%p field60=%p method0=%p\n",
+                          (int)scriptId, (int)m_MethodsList[scriptId].m_PropertyBlockId,
+                          (void*)m_MethodsList[scriptId].m_ThreadHandler, (void*)field_60,
+                          (void*)m_MethodsList[scriptId].m_MethodPtr);
+        }
+    }
+
     auto propertyRef = &m_MethodsList[scriptId];
     const auto propertyBlockId = propertyRef->m_PropertyBlockId;
     if (propertyBlockId <= 0 || propertyBlockId > m_MethodsList.size() - scriptId)
@@ -2823,6 +2836,22 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
     ScriptThread* scriptThread = nullptr;
     if (node->m_ScriptData && node->m_ScriptData->m_ScriptThread)
         scriptThread = node->m_ScriptData->m_ScriptThread;
+
+    //  Dispatch probe (2026-12-13): why the HUD close-page 0x11F
+    //  send from the Scene bridge does not reach State_11F.
+    {
+        static bool dispatchProbed = false;
+        if (!dispatchProbed && scriptId == 0x11F)
+        {
+            dispatchProbed = true;
+            LogDump::LogA((char*)"DISPATCH 0x11F probe: thread=%p suspended=%d frames=%zu methods=%zu firstId=%d\n",
+                          (void*)scriptThread,
+                          scriptThread && scriptThread->m_ThreadFlags.Suspended ? 1 : 0,
+                          scriptThread ? scriptThread->m_CallStack.size() : (size_t)0,
+                          m_MethodsList.size(),
+                          m_MethodsList.empty() ? -1 : (int)m_MethodsList[0].m_Id);
+        }
+    }
 
     if (scriptThread && scriptThread->m_ThreadFlags.Suspended)
         return false;
