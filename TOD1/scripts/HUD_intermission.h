@@ -145,6 +145,59 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
+	// Resolve a node-valued parameter word (native params store node
+	// pointers as u32; validate alignment before casting).
+	static Node* ParamNode(Node* node, const unsigned byteOffset)
+	{
+		if (!node || !node->m_Parameters)
+			return nullptr;
+		const uint32_t word = node->m_Parameters[byteOffset / sizeof(uint32_t)];
+		return (word >= 0x1000000 && (word & 3) == 0) ? (Node*)(uintptr_t)word : nullptr;
+	}
+
+	// Confirm the focused row (Enter). Native flow: the realtime input
+	// controller sets the params+0x2C0 one-shot and @6CECE0 dispatches
+	// @6CA2D0, which reads the focused entry (@6CA2DD) and, per action,
+	// sends to master_control_load_ctrl. That controller is unported,
+	// so poll the Enter edge here (same bridge as Navigate) and dispatch
+	// on the entry action from @704D10 (13=New Game, 15=Load, 9=Options,
+	// 16=Credits, 14=Quit).
+	static void Confirm(Node* hud)
+	{
+		auto* params = hud->m_Parameters;
+		auto* entries = (std::vector<char>*)(uintptr_t)params[0x23C/4];
+		if (!entries || !params[0x258/4])
+			return;
+		using Entry = HUD_SettingsMenu::Entry;
+		const unsigned focus = params[0x24C/4];
+		if (focus >= entries->size() / sizeof(Entry))
+			return;
+		Entry item;
+		std::memcpy(&item, entries->data() + focus * sizeof(Entry), sizeof(item));
+
+		hud->_86B4B0(0xA1);
+		params[0x29C/4] = item.action; // confirm-pending action slot (@6CA2D0)
+		params[0x2C0/4] = 1;           // @6CA2D0 one-shot (@6CECE0 case 0)
+
+		switch (item.action)
+		{
+		case 13: // New Game: master_control_load_ctrl method 0x403
+			// (@6CA723 / @6CE1CA send {0} to the receiver at
+			// Cache params+0x254 -> params+0x4C).
+			if (Node* receiver = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x4C))
+			{
+				uint32_t args[1] = {0};
+				receiver->TriggerGlobalScript(0x403, args);
+			}
+			break;
+		default:
+			// Load/Options/Credits/Quit page dispatch (@6CA2D0 branches
+			// per action) is not ported yet; keep the menu responsive.
+			hud->_86B4B0(0x83);
+			break;
+		}
+	}
+
 	// Run the startup branch of the menu thread (@6CECE0, call site @6CF37D).
 	static void Update(ScriptThread* thread)
 	{
@@ -167,6 +220,8 @@ public:
 				int direction = (keys[0xD0] & 1) ? 1 : 0;
 				hud->TriggerGlobalScript(0x3C2, &direction);
 			}
+			if (keys[0x1C] & 1) // DIK_RETURN confirm edge
+				Confirm(hud);
 		}
 		thread->SetCurrentStackState(1);
 		thread->SetFrameWait((thread->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);

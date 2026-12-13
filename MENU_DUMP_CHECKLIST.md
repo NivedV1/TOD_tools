@@ -69,6 +69,24 @@ slot table static→runtime, and disassemble the runtime target.
 - [ ] Verify confirm at runtime through the intermission handler for New Game
   (entry type 13), Load Game (15), Options (9), Credits (16) and Quit
   Game (14). Verify the next page for each action.
+  Status 2026-12-13 (Linux): Enter confirm is bridged in
+  `HUD_intermission::Update` (same direct-poll pattern as Navigate):
+  reads the focused entry action, plays the confirm sound, sets the
+  native one-shot slots, and for New Game (13) sends method `0x403`
+  {0} to the load_ctrl receiver (Cache params+0x254 -> params+0x4C,
+  node "LoadCtrl") — verified headless: `State_74C0A0` runs,
+  `Proc_747090` installs, mission threads start
+  (`master_mission_ctrl` 0x788520/0x789900). The loader then parks:
+  its gate chain drives scene `TriggerScript(0x45..0x50)` callbacks
+  that are not yet ported, so no mission block loads yet. Load (15),
+  Options (9), Credits (16) and Quit (14) currently no-op (sound
+  only); their page dispatch in `@6CA2D0`/`@6CD890` (per-action
+  branches, incl. the MenuType!=1 `0x403` send at `@6CA723` and the
+  type-1 `-21` send chain at `@6CA645`) still needs porting.
+  Note: `@6CA2D0`'s static continuation at `0x6CA2DD` is coherent
+  plaintext (entries[focus] read, `0x403` send at `0x6CA723`) and is
+  likely the runtime slot target — confirm slot `[0x12AE994]` on
+  Windows (below) before trusting it.
 - [x] Resolve the start-screen background lookup for `menu_bg_ram`
   at @705350. The startup script reserves three locals at @713477,
   selects `StartMap` in scene slot 0 and loads `startmap.map`. Verified
@@ -221,6 +239,13 @@ slot table static→runtime, and disassemble the runtime target.
       master_control_load_ctrl method `0x403`. `@6CA2D0` body
       still needs a post-selection dump (slot `[0x12AE994]`
       unresolved at menu).
+    - [ ] Windows: confirm slot `[0x12AE994]` runtime target after a
+      menu selection (Enter on New Game at the start page), via a
+      ReadProcessMemory slot-table diff — expected `0x6CA2DD`
+      continuation or its decrypted equivalent. Needed to port
+      `@6CA2D0`'s per-action dispatch (Load/Options/Credits/Quit
+      pages) faithfully; the Linux bridge currently covers only
+      New Game's `0x403` send.
 
 
 ## P1 — secondary SecuROM thunks in the same handlers
