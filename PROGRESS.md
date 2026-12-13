@@ -3507,3 +3507,45 @@ node's thread is not present in `Node::NodesWithUpdateOrBlockingScripts`
 once the menu is up, so stages 1-9 of the mission bridge are inert at the
 moment New Game is confirmed. Both are prerequisites for a real mission
 load and remain unported.
+
+### Character draw lane status (2026-12-13)
+
+`Character::Render` submits each pivot's skinned meshes with only the
+node world matrix; the Linux executor skips `CMD_SETBONEMATRIX`
+(`platform/linux/GfxInternal_Engine_Linux.cpp:746`) and
+`CMD_RENDERSKINNEDMESHBUFFER` draws the raw bind-pose buffer. The
+one-time probe rules out null `m_ModelRes`, unparsed pivots and absent
+mesh buffers for menu-scene Animation nodes (`civil.model`/`ram.model`,
+50 pivots, 4-8 meshes with buffers). The mission-bridge placement notes
+in `Scene.cpp` already record that the bind pose draws (feet ~1.07
+below the Animation origin, root-authored flip burying it ~2.2 under
+ground markers until raised). Remaining gap is therefore placement /
+bone-palette animation, not geometry submission; a fix needs a run
+that reaches the mission player (blocked by the load-gate parking
+documented above) with the probe live. No speculative change made.
+
+### Collision/Settings lanes (2026-12-13, committed + pushed)
+
+- `087c94c` Collision: port `@8AFBF0` material-table accessor as
+  `CollisionVolumeInfo::GetMaterialPropField` (+0x38 holder field,
+  offset assert, unit test; step8_tests 123 PASS). `@8B11E0` index
+  resolution remains the blocker for wiring it into the contact
+  accessors.
+- `ffd4028` Settings: port state `0x46C` (`@6FE800` -> `@6FDA20`
+  Common-list disable walk) and register it on `HUD_SettingsMenu`.
+  Sibling `0x469` (`@6FD660`) additionally positions a node via
+  `@5422D0`/`@8F3AA0` (float shuffle at `@6FD73E` tail) and is not
+  yet ported.
+- `b324f1d` Model: port `@8848B0` buffer release and `@884960`
+  ModelsList tag-1 action (now plaintext in TOD-GOG.exe).
+- `cdc6f77` Surface: `SetPixelColor` byte offset fixed x4 (native
+  `@42F8A0` shifts left by 2); the garbled checkerboard fallback had
+  drawn as a white band with stripes over the title screen. Verified
+  headless: band gone (white fraction 0.001 in the old band region),
+  fallback now draws its intended black/white grid.
+
+Parallel subagent lanes were attempted but all three died immediately
+on the free-usage limit (`Free usage limit reached`), leaving their
+worktrees untouched; the lanes above were then done serially in the
+main tree, each committed and pushed to `fork/linux-port` after a
+clean build + `step8_tests` run.
