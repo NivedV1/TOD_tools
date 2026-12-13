@@ -432,7 +432,94 @@ public:
 		popExit();
 	}
 
-	//  Purpose: placeholder thread handler @0x81E120 (thread handler for methods 0x19C/0x19D/0x236/0x237/0x300/0x30C): state machine with documented structural skeleton bodies (native pop gates; pop exit Deletes slot0 genericres255, stack-size -2 @0x81E7DD).
+
+	//  Purpose: native @0x62E1B0 flag helper (cdecl
+	//  (thread, pair): SetFlags((flags & ~pair[1]) &
+	//  0xFFF) on pair[0]'s node via the @0x500BE0 thunk
+	//  semantics; camera_sound_ctrl precedent).
+	static void Helper_62E1B0(ScriptThread*, uint32_t pair[2])
+	{
+		if (!pair)
+			return;
+		Node* target = (Node*)(uintptr_t)pair[0];
+		if (!target)
+			return;
+		const uint32_t mask = pair[1];
+		target->SetFlags((int)((target->m_Flags.m_Flags & ~mask) & 0xFFF));
+	}
+
+	//  Purpose: documented no-op stub for the helper
+	//  @0x62E140 (cdecl (thread, &buf) under
+	//  CommonScriptNode; full port in bird_root /
+	//  character_root precedents, not reproduced here).
+	static void HelperStub62E140(ScriptThread*, uint32_t*)
+	{
+	}
+
+	//  Purpose: placeholder thread handler @0x81E120
+	//  (thread handler for methods 0x19C/0x19D/0x236/
+	//  0x237/0x300/0x30C, objdump): 18-state genericres
+	//  list walk over thread local slots (slot0
+	//  genericres[255] clone, slot1 cursor). State 0
+	//  adjusts by 2 (@0x48E6A0), ReturnNew slot0
+	//  (@0x87AE70 on GSA[255]; GenericResReturnNewPH
+	//  modelling), SetTraverseDistance (@0x500BF0)
+	//  200.0f (0x43480000 bits), SetUserType (@0x48F3A0)
+	//  = GetUserType (@0x48F390) | 0x200, slot1 = -1,
+	//  Delete slot0 (@0x87AE10; GenericResDeletePH),
+	//  ReturnNew again, into gate pop(1)
+	//  (PopFromStackAndSetCurrent @0x48E8F0 when a saved
+	//  callstack ref exists; -1 pop-exits (Delete slot0,
+	//  dec2 @0x81E7DD), 1 returns). Walk loop: journal 4
+	//  on the Cache254->+0x40 node; slot1++; bound =
+	//  outer count word / [GSA336+0x24] (signed idiv;
+	//  GSA[type403] chain index-0 element's +8 word;
+	//  zero divisor guarded port-side); slot1 >= bound
+	//  exits. Otherwise Delete slot0, Clone (@0x87AD80)
+	//  the inner element (outer element's +4 chain,
+	//  index slot1 over GSA336; documented 2-word copy
+	//  reconstruction) into slot0; zero slot0 word or
+	//  zero poll-5 (@0x869E80) on it loops; poll 0x15 on
+	//  the poll-5 result != this node loops; else poll 5
+	//  again and trig 0x306 on the result (null args),
+	//  gate pop(1) repeats. Walk exit: nonzero
+	//  params+0x138 sends -0x10 (@0x869E60) to the Cache
+	//  params+0x254 node's params+0x3C node (gate
+	//  pop(2)); journal 0x42, params+0x138 = 0; nonzero
+	//  params+0x20 sends -0x2F to its params+0x54 node
+	//  (gate pop(3)). Flags block: params+0xFC and
+	//  params+0x144 nonzero with params+0xE4 float >
+	//  params+0xE0 float and flags bit2 set on the
+	//  params+0x144 node clears via SetFlags(flags - 4)
+	//  (@0x500BE0 thunk semantics). Nonzero params+0x148
+	//  runs Helper_62E1B0 pair {word, 4} under
+	//  CommonScriptNode (gate pop(4)); journal 4,
+	//  params+0x24 = 0, Helper_62E1B0 pair {this node, 4}
+	//  (gate pop(5)); Helper_62E1B0 pair {this node,
+	//  Common params+0xAC word} (gate pop(6)).
+	//  Nonzero params+0x118 with zero params+0x100 sets
+	//  state = 7 and PushToCallStack (@0x48E700)
+	//  Handler_816DF0 (GSA[271] [0xA3BBE0]). Gate pop(8)
+	//  (states 7/8) into the timer check: params+0xE0f >=
+	//  params+0xE4f gates pop(0xF) (states 14/15) into
+	//  the meter block, else state = 0x10 +
+	//  SetSleepTime(-1.0f, false). Meter block:
+	//  GetLod (@0x501080) > 6 and GetLodDistance
+	//  (@0x493F70) > 40.0f ([0x9BF514]) else state = 0xE
+	//  + SetSleepTime(0.5f, false); journal 0xDC on
+	//  CacheScriptNode, TriggerScript (0x49, 0xFB) on
+	//  the Cache params+0x3F0 chain element (stride
+	//  0x8C, documented ElemAt reconstruction) buf
+	//  {this node} (gate pop(9)); send -2 to Cache
+	//  params+0x254 node's params+0x18 node buf {this
+	//  node} (gate pop(0xA)); send -2 to Cache
+	//  params+0x2AC node buf {this node} (gate
+	//  pop(0xB)); trig 0x184 null args (gate pop(0xC));
+	//  HelperStub62E140 under CommonScriptNode (gate
+	//  pop(0xD)) into the state=0xE sleep. States 16/17
+	//  enter at gate pop(0x11) into state = 0x10 +
+	//  SetSleepTime(-1.0f, false). Pop exit: Delete
+	//  slot0, dec2.
 	static void Handler_81E120(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -445,43 +532,72 @@ public:
 			return;
 		}
 		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+		DataType* const type336 = (DataType*)GlobalScriptsArray[336];
+		DataType* const type403 = (DataType*)GlobalScriptsArray[403];
+		Node* const node254inner = ParamNode(
+			ParamNode(CacheScriptNode, 0x254), 0x40);
+
+		auto slotAt = [&](int index) -> int&
+		{
+			return thread->StackSlotAt(slotOffset + index);
+		};
+		auto paramF = [&](int byteOffset) -> float&
+		{
+			return *reinterpret_cast<float*>(&params[byteOffset / sizeof(uint32_t)]);
+		};
+		auto popExit = [&]()
+		{
+			GenericResDeletePH(slotAt(0));
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
 		auto gate = [&](int k) -> int
 		{
 			return thread->HasCallStackRef()
 				? thread->PopFromStackAndSetCurrent(k)
 				: 0;
 		};
-		auto popExit = [&]()
+		auto sleepState = [&](int state, float seconds)
 		{
-			GenericResDeletePH(thread->StackSlotAt(slotOffset + 0));
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->PopFromCallstack();
+			thread->GetCurrentStackElement()->m_Current = state;
+			thread->SetSleepTime(seconds, false);
 		};
+
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
-		case 0: goto GATE1;
-		case 1: goto GATE2;
-		case 2: goto GATE3;
-		case 3: goto GATE4;
-		case 4: goto GATE5;
-		case 5: goto GATE6;
-		case 6: goto GATE7;
-		case 7: goto GATE8;
-		case 8: goto GATE9;
-		case 9: goto GATE10;
-		case 10: goto GATE11;
-		case 11: goto GATE12;
-		case 12: goto GATE13;
-		case 13: goto GATE14;
-		case 14: goto GATE15;
-		case 15: goto GATE16;
-		case 16: goto GATE17;
-		case 17: goto GATE18;
+		case 0: goto STATE0;
+		case 1: goto GATE1;
+		case 2: goto GATE2;
+		case 3: goto GATE3;
+		case 4: goto GATE4;
+		case 5: goto GATE5;
+		case 6: goto GATE6;
+		case 7:
+		case 8: goto GATE8;
+		case 9: goto GATE9;
+		case 10: goto GATE10;
+		case 11: goto GATE11;
+		case 12: goto GATE12;
+		case 13: goto GATE13;
+		case 14:
+		case 15: goto GATE15;
+		case 16:
+		case 17: goto GATE17;
 		default:
 			popExit();
 			return;
 		}
+
+	STATE0:
+		thread->AdjustStackSize(2);
+		GenericResReturnNewPH(slotAt(0));
+		node->SetTraverseDistance(200.0f);
+		node->SetUserType(node->GetUserType() | 0x200);
+		slotAt(1) = -1;
+		GenericResDeletePH(slotAt(0));
+		GenericResReturnNewPH(slotAt(0));
 
 	GATE1:
 		{
@@ -489,105 +605,239 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		goto LOOP_HEAD;
+
+	LOOP_HEAD:
+		if (node254inner)
+			node254inner->_86B4B0(4);
+		slotAt(1) += 1;
+		{
+			Node* const listNode = ParamNode(node254inner, 0x14);
+			Node* const outer = ElemAt(
+				(uint32_t)(uintptr_t)listNode, 0, type403);
+			const int32_t divisor = ListElemSize(type336);
+			const int32_t bound = divisor != 0 && outer
+				? (int32_t)ParamWord(outer, 0x08) / divisor
+				: 0;
+			if (slotAt(1) >= bound)
+				goto WALK_EXIT;
+			GenericResDeletePH(slotAt(0));
+			Node* const inner = ElemAt(
+				outer ? *(const uint32_t*)((const char*)outer + 4) : 0,
+				slotAt(1), type336);
+			slotAt(0) = inner ? (int)(uintptr_t)new uint32_t[2]{
+				*(const uint32_t*)(uintptr_t)inner,
+				*(const uint32_t*)((const char*)inner + 4) } : 0;
+			if (slotAt(0) == 0)
+				goto LOOP_HEAD;
+			Node* const slot0Node = (Node*)(uintptr_t)slotAt(0);
+			uint32_t poll5 = 0;
+			PollWord_869E80(slot0Node, 5, poll5);
+			if (poll5 == 0)
+				goto LOOP_HEAD;
+			uint32_t poll5b = 0;
+			PollWord_869E80(slot0Node, 5, poll5b);
+			uint32_t poll15 = 0;
+			PollWord_869E80((Node*)(uintptr_t)poll5b, 0x15, poll15);
+			if ((Node*)(uintptr_t)poll15 != node)
+				goto LOOP_HEAD;
+			uint32_t poll5c = 0;
+			PollWord_869E80(slot0Node, 5, poll5c);
+			Trig86A340((Node*)(uintptr_t)poll5c, 0x306, nullptr);
+		}
+		goto GATE1;
+
+	WALK_EXIT:
+		if (params[0x138 / sizeof(uint32_t)] != 0)
+		{
+			Node* const sendTarget = ParamNode(
+				ParamNode(CacheScriptNode, 0x254), 0x3C);
+			uint32_t sendBuf[1] = { params[0x138 / sizeof(uint32_t)] };
+			SendScript869E60(sendTarget, -0x10, sendBuf);
+		}
+
 	GATE2:
 		{
 			const int r = gate(2);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		node->_86B4B0(0x42);
+		{
+			uint32_t word20 = params[0x20 / sizeof(uint32_t)];
+			params[0x138 / sizeof(uint32_t)] = 0;
+			if (word20 != 0)
+			{
+				Node* const node20 = (Node*)(uintptr_t)word20;
+				Node* const target = ParamNode(node20, 0x54);
+				uint32_t sendBuf[1] = { (uint32_t)(uintptr_t)target };
+				SendScript869E60(target, -0x2F, sendBuf);
+			}
+		}
+
 	GATE3:
 		{
 			const int r = gate(3);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		if (params[0xFC / sizeof(uint32_t)] != 0 &&
+		    params[0x144 / sizeof(uint32_t)] != 0 &&
+		    paramF(0xE4) > paramF(0xE0))
+		{
+			Node* const node144 = (Node*)(uintptr_t)params[0x144 / sizeof(uint32_t)];
+			const uint32_t flagsWord = *(const uint32_t*)((const char*)node144 + 0x28);
+			if (((flagsWord & 0xFFF) >> 2) & 1)
+				node144->SetFlags((int)(flagsWord - 4));
+		}
+		if (params[0x148 / sizeof(uint32_t)] != 0)
+		{
+			uint32_t pair[2] = { params[0x148 / sizeof(uint32_t)], 4 };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E1B0(thread, pair);
+		}
+
 	GATE4:
 		{
 			const int r = gate(4);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		node->_86B4B0(4);
+		params[0x24 / sizeof(uint32_t)] = 0;
+		{
+			uint32_t pair[2] = { (uint32_t)(uintptr_t)node, 4 };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E1B0(thread, pair);
+		}
+
 	GATE5:
 		{
 			const int r = gate(5);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			uint32_t pair[2] = {
+				(uint32_t)(uintptr_t)node,
+				ParamWord(CommonScriptNode, 0xAC)
+			};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E1B0(thread, pair);
+		}
+
 	GATE6:
 		{
 			const int r = gate(6);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE7:
+		if (params[0x118 / sizeof(uint32_t)] != 0 &&
+		    params[0x100 / sizeof(uint32_t)] == 0)
 		{
-			const int r = gate(7);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
+			thread->GetCurrentStackElement()->m_Current = 7;
+			thread->PushToCallStack(&Handler_816DF0, 0, node,
+				(Scriptbaked*)GlobalScriptsArray[271]);
+			return;
 		}
+
 	GATE8:
 		{
 			const int r = gate(8);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		if (paramF(0xE0) >= paramF(0xE4))
+			goto METER_BLOCK;
+		sleepState(0x10, -1.0f);
+		return;
+
+	GATE15:
+		{
+			const int r = gate(0xF);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+
+	METER_BLOCK:
+		if (node->GetLod() > 6 && node->GetLodDistance() > 40.0f)
+		{
+			CacheScriptNode->_86B4B0(0xDC);
+			Node* const elem = ElemAt(ParamWord(CacheScriptNode, 0x3F0),
+				ListElemSize(list65), list65);
+			int trigBuf[1] = { (int)(uintptr_t)node };
+			if (elem)
+				elem->TriggerScript(0x49, 0xFB, (const uint8_t*)trigBuf);
+		}
+		else
+		{
+			sleepState(0xE, 0.5f);
+			return;
+		}
+
 	GATE9:
 		{
 			const int r = gate(9);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			Node* const sendTarget = ParamNode(
+				ParamNode(CacheScriptNode, 0x254), 0x18);
+			int sendBuf[1] = { (int)(uintptr_t)node };
+			SendScript869E60(sendTarget, -2, sendBuf);
+		}
+
 	GATE10:
 		{
-			const int r = gate(10);
+			const int r = gate(0xA);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			Node* const sendTarget = ParamNode(CacheScriptNode, 0x2AC);
+			int sendBuf[1] = { (int)(uintptr_t)node };
+			SendScript869E60(sendTarget, -2, sendBuf);
+		}
+
 	GATE11:
 		{
-			const int r = gate(11);
+			const int r = gate(0xB);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Trig86A340(node, 0x184, nullptr);
+
 	GATE12:
 		{
-			const int r = gate(12);
+			const int r = gate(0xC);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			uint32_t helperBuf[1] = { (uint32_t)(uintptr_t)node };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			HelperStub62E140(thread, helperBuf);
+		}
+
 	GATE13:
 		{
-			const int r = gate(13);
+			const int r = gate(0xD);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE14:
-		{
-			const int r = gate(14);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE15:
-		{
-			const int r = gate(15);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE16:
-		{
-			const int r = gate(16);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		sleepState(0xE, 0.5f);
+		return;
+
 	GATE17:
 		{
-			const int r = gate(17);
+			const int r = gate(0x11);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE18:
-		popExit();
+		sleepState(0x10, -1.0f);
 	}
+
 
 	//  Purpose: placeholder thread handler @0x821780 (thread handler for method 0x305): large state machine with documented structural skeleton bodies (native pop gates; stack-size -3 pop exit @0x8222A1).
 	static void Handler_821780(ScriptThread* thread)
