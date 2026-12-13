@@ -440,7 +440,7 @@ void Model::SetModelRes(const char* const arg)
 
 const float Model::GetOpacity() const
 {
-    return m_ModelFlags.m_FlagBits.Opacity * (float)(1 / 255);
+    return m_ModelFlags.m_FlagBits.Opacity * (1.0f / 255.0f);
 }
 
 void Model::SetOpacity(float op)
@@ -449,7 +449,7 @@ void Model::SetOpacity(float op)
     if (op != m_ModelFlags.m_FlagBits.Opacity)
     {
         m_ModelFlags.m_FlagBits._25 = true;
-        const float v = m_ModelFlags.m_FlagBits.Opacity * (float)(1 / 255);
+        const float v = m_ModelFlags.m_FlagBits.Opacity * (1.0f / 255.0f);
         StoreProperty(12, &v, tNUMBER);
     }
 
@@ -497,7 +497,7 @@ void Model::SetHardAlphaFactor(const float fac)
 
 const float Model::GetHardAlphaFactor() const
 {
-    return m_AlphaFlags.m_FlagBits.HardAlphaFactor * (float)(1 / 255);
+    return m_AlphaFlags.m_FlagBits.HardAlphaFactor * (1.0f / 255.0f);
 }
 
 void Model::SetActiveTextureSet(const unsigned int set)

@@ -273,7 +273,7 @@ void Surface::ScaleImage(const unsigned int width, const unsigned int height)
 
 ColorRGB Surface::GetPixelColor(const unsigned int x, const unsigned int y) const
 {
-    constexpr float flt255 = (float)(1 / 255);
+    constexpr float flt255 = (1.0f / 255.0f);
     const unsigned int offset = m_BitsPerPixel == 32 ? (m_TextureWidth * y + x) * 4 : GetPixelColor_A(x, y) * 4;
 
     return
