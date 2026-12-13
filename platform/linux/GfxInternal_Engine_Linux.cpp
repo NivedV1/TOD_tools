@@ -404,6 +404,19 @@ void GfxInternal::ExecuteRenderBuffer(int first, int last, int)
                                          layer.ProjectionMatrixParams.NearClip,
                                          layer.ProjectionMatrixParams.FarClip);
 
+        //  Native @421530 replays the layer's own FrameBufferPtr lists
+        //  (buffers 1 then 0) before its chain and buffer 2 after it.
+        //  Scene::Render records the per-layer state there (enable
+        //  alpha channel/test, blend mode, z-bias...); skipping it
+        //  leaves GL state stale from earlier layers -- most visibly
+        //  text drawing with blending left off by the movie/model
+        //  buffers, which fills every glyph quad solid.
+        if (layer.FrameBufferPtr)
+        {
+            layer.FrameBufferPtr->ExecuteRenderCommand(layer.FrameBufferPtr->m_RenderBuffer[1]);
+            layer.FrameBufferPtr->ExecuteRenderCommand(layer.FrameBufferPtr->m_RenderBuffer[0]);
+        }
+
         // GfxInternal::_41F8F0 links each new FrameBuffer in front of the
         // previous one (field_58), so render the newest buffer first.
         //  The cycle cap matches _41F950's: mission layer chains run
@@ -430,6 +443,9 @@ void GfxInternal::ExecuteRenderBuffer(int first, int last, int)
                 labels.back()->CmdCall();
                 labels.pop_back();
             }
+
+        if (layer.FrameBufferPtr)
+            layer.FrameBufferPtr->ExecuteRenderCommand(layer.FrameBufferPtr->m_RenderBuffer[2]);
     }
 }
 
