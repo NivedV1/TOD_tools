@@ -108,7 +108,7 @@ public:
 			const uint32_t ctrlWord = parameters[0x04 / sizeof(uint32_t)];
 			if (!ctrlWord)
 				return false;
-			const float control = *(float*)&parameters[paramOffset / sizeof(uint32_t)];
+			const float control = static_cast<float>(static_cast<int32_t>(parameters[paramOffset / sizeof(uint32_t)]));
 			return ((IntroInputCtrl*)(void*)(uintptr_t)ctrlWord)->IsControlPressed_Impl_925370(control);
 		};
 		auto sendToIntroCommon = [&](int scriptId)
@@ -248,6 +248,10 @@ public:
 
 		Entity* scene = node ? node->GetScene() : nullptr;
 		Node* twoStick = FindNodeOn((Node*)scene, "TwoStickSetup");
+		// IntroCommon runs during the start walk, before the setup sibling has
+		// necessarily registered its authored control names.
+		if (twoStick)
+			twoStick->TriggerGlobalScript(GetCommandByName("start"), nullptr);
 
 		if (node)
 			node->_86B4B0(0);

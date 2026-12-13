@@ -55,8 +55,24 @@ namespace
 }
 
 const char* Input::Keyboard::KeyboardButtons[] = {
-    "KEY_0", "KEY_1", "KEY_2", "KEY_3", "KEY_4", "KEY_5", "KEY_6", "KEY_7",
-    "KEY_8", "KEY_9", "KEY_A", "KEY_B", "KEY_C", "KEY_D", "KEY_E", "KEY_F",
+    "-none-", "ESCAPE", "1", "2", "3",
+    "4", "5", "6", "7", "8",
+    "9", "0", "-", "=", "BACKSPACE",
+    "TAB", "Q", "W", "E", "R",
+    "T", "Y", "U", "I", "O",
+    "P", "[", "]", "RETURN", "LCONTROL",
+    "A", "S", "D", "F", "G",
+    "H", "J", "K", "L", ";",
+    "'", "r", "LSHIFT", "\\", "Z",
+    "X", "C", "V", "B", "N",
+    "M", ",", ".", "/", "RSHIFT",
+    "NUMPAD*", "LALT", "SPACE", "CAPSLOCK", "F1",
+    "F2", "F3", "F4", "F5", "F6",
+    "F7", "F8", "F9", "F10", "NUMLOCK",
+    "SCROLLOCK", "NUMPAD7", "NUMPAD8", "NUMPAD9", "NUMPAD-",
+    "NUMPAD4", "NUMPAD5", "NUMPAD6", "NUMPAD+", "NUMPAD1",
+    "NUMPAD2", "NUMPAD3", "NUMPAD0", "NUMPAD.", nullptr, nullptr, "EM102",
+    "F11", "F12"
 };
 
 Input::Keyboard::Keyboard()
@@ -125,7 +141,24 @@ void Input::Keyboard::UnacquireAndResetKeyboard()
 
 const char* Input::Keyboard::KeyboardButtonToStr(int keyCode)
 {
-    if (keyCode >= 0 && keyCode < 16)
+    if (keyCode >= 0 && keyCode < int(sizeof(KeyboardButtons) / sizeof(*KeyboardButtons)))
         return KeyboardButtons[keyCode];
-    return "KEY_UNKNOWN";
+    switch (keyCode)
+    {
+    case 0x9c: return "NUMPADENTER";
+    case 0x9d: return "RCONTROL";
+    case 0xb5: return "NUMPAD/";
+    case 0xb8: return "RALT";
+    case 0xc7: return "HOME";
+    case 0xc8: return "UP";
+    case 0xc9: return "PAGEUP";
+    case 0xcb: return "LEFT";
+    case 0xcd: return "RIGHT";
+    case 0xcf: return "END";
+    case 0xd0: return "DOWN";
+    case 0xd1: return "PAGEDOWN";
+    case 0xd2: return "INSERT";
+    case 0xd3: return "DELETE";
+    default: return nullptr;
+    }
 }

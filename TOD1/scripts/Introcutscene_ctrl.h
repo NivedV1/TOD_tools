@@ -92,7 +92,9 @@ public:
 
 			if (parameters[0x10 / sizeof(uint32_t)] != 0)
 			{
-				node->TriggerScript(0x4D, 0xDE, (const uint8_t*)localSlot());
+				// @722A9C sends allocate_stream to the companion sound slot.
+				int args[2] = { (int)(uintptr_t)node, 1 };
+				((Node*)(uintptr_t)parameters[4])->TriggerGlobalScript(0xDE, args);
 				goto Case3;
 			}
 
@@ -114,12 +116,13 @@ public:
 				//  "video_allocate_finished" command id, cache it in
 				//  CacheScriptNode slot 0x74 (+0x250), mirror it into
 				//  the thread local, then dispatch
-				//  playwithstopevent_allocated(cmdId) on this node.
+				//  allocate_stream(cmdId) on this node.
 				const int videoFinishedCommand = GetCommandByName("video_allocate_finished");
 				CacheScriptNode->_86B4B0(0x74);
 				CacheScriptNode->m_Parameters[0x250 / sizeof(uint32_t)] = (uint32_t)videoFinishedCommand;
-				*localSlot() = videoFinishedCommand;
-				node->TriggerScript(0x4A, 0xF2, (const uint8_t*)localSlot());
+				// The command argument is separate from the completion boolean.
+				int command = videoFinishedCommand;
+				node->TriggerGlobalScript(0xF2, &command);
 			}
 			//  fallthrough to case 4
 			[[fallthrough]];
@@ -169,11 +172,11 @@ public:
 				//  Native @722BE9-722C07-ish (observed): resolve the
 				//  "cutscene_finished" command id, cache it in
 				//  CacheScriptNode slot 0x73 (+0x24C), then dispatch
-				//  playwithstopevent(cmdId) on this node.
-				const int cutsceneFinishedCommand = GetCommandByName("cutscene_finished");
+				//  playwithstopevent_allocated(cmdId) on this node.
+				int cutsceneFinishedCommand = GetCommandByName("cutscene_finished");
 				CacheScriptNode->_86B4B0(0x73);
 				CacheScriptNode->m_Parameters[0x24C / sizeof(uint32_t)] = (uint32_t)cutsceneFinishedCommand;
-				node->TriggerScript(0x49, 0xF1, (const uint8_t*)&cutsceneFinishedCommand);
+				node->TriggerGlobalScript(0xF1, &cutsceneFinishedCommand);
 			}
 			//  fallthrough to case 7
 			[[fallthrough]];
@@ -186,7 +189,7 @@ public:
 
 			if (parameters[0x10 / sizeof(uint32_t)] != 0)
 			{
-				node->TriggerScript(0x45, 0x7C, nullptr);
+				((Node*)(uintptr_t)parameters[4])->TriggerGlobalScript(0x7C, nullptr);
 				//  fallthrough to case 8 check below
 				const int r8 = popWait(8);
 				if (r8 == -1) { popDefault(); return; }
@@ -295,6 +298,10 @@ public:
 
 		//  Case 0 body (switch fallthrough target in the binary).
 		thread->AdjustStackSize(1);
+		// The playback flag must start false for both allocation callbacks.
+		// The Linux fragment loader can leave stale high bytes in truth slots.
+		node->_86B4B0(4);
+		parameters[0x14 / sizeof(uint32_t)] = 0;
 		if (int* slot = localSlot())
 			*slot = 0;
 
@@ -330,10 +337,7 @@ public:
 		//  SecuROM dispatcher, which runs the scene VM script inline
 		//  and returns to @722A63 (case 2) with a stack ref set. The
 		//  VM is stubbed in the port; emulate its synchronous
-		//  completion by falling through to the case 2 body. The
-		//  thread later parks at case 4/5 (SetSleepTime) and is woken
-		//  at movie end-of-stream via ScriptThread::WakeWithRef
-		//  (MoviePlayer::Update), mirroring the VM completion message.
+		//  completion by falling through to the case 2 body.
 		goto Case2Body;
 	}
 
@@ -424,13 +428,14 @@ public:
 
 		if (parameters[0x10 / sizeof(uint32_t)] != 0)
 		{
-			node->TriggerGlobalScript(0x67, nullptr);
+			Node* sound = (Node*)(uintptr_t)parameters[4];
+			sound->TriggerGlobalScript(0x67, nullptr);
 			if (thread->HasCallStackRef())
 			{
 				thread->DecreaseStateMessageCount();
 				return;
 			}
-			node->TriggerGlobalScript(0xDF, nullptr);
+			sound->TriggerGlobalScript(0xDF, nullptr);
 			if (thread->HasCallStackRef())
 			{
 				thread->DecreaseStateMessageCount();
@@ -458,7 +463,7 @@ public:
 		parameters[0x0C / sizeof(uint32_t)] = args ? *(uint32_t*)args : 0;
 
 		thread->StoreMethodInformation(&Handler_722900, 0, &Handler_722970, node,
-		                               Scriptbaked::GetGlobalScriptByName("Introcutscene_ctrl"));
+						               Scriptbaked::GetGlobalScriptByName("Introcutscene_ctrl"));
 		thread->DecreaseStateMessageCount();
 	}
 

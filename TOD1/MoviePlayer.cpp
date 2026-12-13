@@ -113,8 +113,7 @@ void MoviePlayer::SetMovie(const char* const moviename)
     //  GetResourcePath), so it prepended "/data" a second time:
     //  "/data/data_pc/Cutsequences/...". Even the single "/data_pc/..." form
     //  misses this port's archives, whose video entries are
-    //  "data/cutsequences/..." - the form the bootstrap intro fallback
-    //  (StartFirstMovieInScene) already uses successfully. Canonicalise the
+    //  "data/cutsequences/...". Canonicalise the
     //  authored prefix directly instead; GetResourcePath still absolutises
     //  genuinely fragment-relative names via the loaded-asset stack.
     char normalized[1024] = {};
@@ -165,67 +164,6 @@ void MoviePlayer::PlayNativeMovie(const char* dataPath)
     m_FrameInfo.PlayAllocated();
 }
 
-bool MoviePlayer::StartFirstMovieInScene(Node* root)
-{
-    (void)root;
-
-    // The .main fragment loader does not link the scene tree yet, and
-    // AssetManager::FindNodeById is still a stub, so walk the entity lists
-    // directly to find the instantiated MoviePlayer objects.
-    MoviePlayer* firstMovie = nullptr;
-    MoviePlayer* introMovie = nullptr;
-
-    for (unsigned int listIndex = 0; listIndex < 6; ++listIndex)
-    {
-        auto& entities = g_AssetManager->m_NodesList[listIndex];
-        for (unsigned int i = 1; i < entities.size(); ++i)
-        {
-            Entity* entity = entities[i];
-            if (!entity)
-                continue;
-
-            MoviePlayer* moviePlayer = dynamic_cast<MoviePlayer*>(entity);
-            if (!moviePlayer)
-                continue;
-
-            const char* name = moviePlayer->m_FrameInfo.m_MovieName.m_Str;
-            std::fprintf(stderr, "[MoviePlayer] candidate '%s'\n", name ? name : "");
-
-            if (!firstMovie)
-                firstMovie = moviePlayer;
-            if (name && std::strstr(name, "intro_vignette") && !introMovie)
-                introMovie = moviePlayer;
-        }
-    }
-
-    MoviePlayer* moviePlayer = introMovie ? introMovie : firstMovie;
-    if (!moviePlayer)
-    {
-        std::fprintf(stderr, "[MoviePlayer] no MoviePlayer found\n");
-        return false;
-    }
-
-    const char* movieName = moviePlayer->m_FrameInfo.m_MovieName.m_Str;
-    constexpr const char* defaultIntro =
-        "/data/cutsequences/cutsequence_final/intro_vignette/intro_vignette_pc_lores.bik";
-    if (!movieName || !*movieName || !FileBuffer::FindFileEverywhere(movieName, 0))
-    {
-        std::fprintf(stderr, "[MoviePlayer] candidate unavailable; using default intro path\n");
-        movieName = defaultIntro;
-    }
-
-    std::fprintf(stderr, "[MoviePlayer] starting '%s'\n", movieName);
-
-    //  Go through the script entry point (as the native Introcutscene
-    //  flow does via playwithstopevent_allocated(1112)) so end-of-stream
-    //  dispatches the stop-event script trigger (MoviePlayer::Update)
-    //  instead of the bootstrap's direct PlayNativeMovie bypass, which
-    //  never set m_StopEventScriptId and stranded the intro flow.
-    moviePlayer->m_FrameInfo.m_MovieName = movieName;
-    int stopEventId = 1112;
-    moviePlayer->PlayWithStopEvent(&stopEventId);
-    return true;
-}
 #endif
 
 void MoviePlayer::SetRenderSubtitleNode(int* args)
@@ -368,6 +306,11 @@ MoviePlayer::~MoviePlayer()
 
 void MoviePlayer::Update()
 {
+#ifdef PLATFORM_LINUX
+    // Only the player selected by allocate_stream owns the shared decoder.
+    if (Instance != this)
+        return;
+#endif
     if (m_Flags.MovieClosed)
     {
         Scene::SceneInstance->FreeRewindBuffer();
@@ -404,19 +347,6 @@ void MoviePlayer::Update()
         {
             m_StopEventScriptId = -1;
             TriggerGlobalScript(stopeventid, nullptr);
-
-            //  The stop-event trigger itself resolves nowhere in
-            //  native (no baked method 1112, no ScriptsList entry -
-            //  verified against the binary); the cutscene advance
-            //  comes from the scene VM script resuming the
-            //  Introcutscene thread parked at its @722970 Case1 VMyield.
-            //  Emulate that resume at end-of-stream: wake parked
-            //  registry threads with a synthetic stack ref so the
-            //  Introcutscene thread's popWait(6) at case 5/6 proceeds
-            //  to CutsceneFinished. Registry-wide because the EOS may
-            //  fire on a different MoviePlayer instance than the
-            //  cutscene's own (whose fragment movie name may not open).
-            ScriptThread::WakeAllYielded();
         }
     }
 
@@ -433,7 +363,7 @@ void MoviePlayer::Update()
 
 void MoviePlayer::Render()
 {
-    if (m_FrameInfo.m_PlayingMovie)
+    if (m_FrameInfo.m_PlayingMovie && BinkHandle && m_FrameInfo.m_FrameTexture)
     {
         if (!m_FrameBuffer)
             m_FrameBuffer = new FrameBuffer(50, 6, 2);

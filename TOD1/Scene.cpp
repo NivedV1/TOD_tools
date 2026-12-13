@@ -36,9 +36,6 @@
 #include "Light.h"
 #include "RealtimeFolder.h"
 #include "Sprite.h"
-#include "BuiltinType.h" // tBuiltin for the Linux menu-confirm bridge below
-#include "InputKeyboard.h" // g_InputKeyboard for the Linux menu-confirm bridge
-#include "InputMouse.h" // g_InputMouse for the Linux menu-confirm bridge
 #include "TextBox.h" // TextBox::SetTextSlot/SetTextSlotIndex for the menu-text bridge below
 #include "TextSlot.h" // tTextSlot validation is inside TextBox::SetTextSlot; included for the bridge's slot lookup
 
@@ -474,31 +471,6 @@ void Scene::Update()
         }
     };
 
-    //  Menu-confirm bridge (see IntroMain @725980): natively a VM
-    //  scriptlet polls the StartScreenClick control and wakes the
-    //  parked IntroMain thread, then issues loadscene. Parked threads
-    //  sleep until a VM wake that never arrives in the port (the
-    //  handler-side polls in @723BB0/@725980 only run when their
-    //  element happens to be on top), so poll the confirm edges here
-    //  while the intro (menu) scene is active. UpdateGame consumes
-    //  m_SceneName on the next frame, exactly as for the builtin.
-    {
-        static bool menuLoadRequested = false;
-        if (!menuLoadRequested && SceneInstance && SceneInstance->FindNode("StartScreen"))
-        {
-            const bool mousePressed = g_InputMouse && g_InputMouse->m_ShouldBeProcessed &&
-                                      (g_InputMouse->m_MouseButtons[0] & 2);
-            const bool enterPressed = g_InputKeyboard && g_InputKeyboard->m_Acquired &&
-                                      (g_InputKeyboard->m_ButtonStates[0x1C] & 1);
-            if (mousePressed || enterPressed)
-            {
-                menuLoadRequested = true;
-                char* scenePath = (char*)"/data/overdose_the_game/overdose.scene";
-                tBuiltin->LoadScene(&scenePath);
-            }
-        }
-    }
-
     //  Fade-update bridge (see master_control_object_fade_ctrl
     //  State_74EB30): natively a VM scriptlet sends method 0x3FC
     //  to the ObjectFadeCtrl node (Cache params+0x254 -> +0x60)
@@ -540,12 +512,6 @@ void Scene::Update()
             //  slot: HUD_TextSlot
             {"Ammo Unlimited TB", "HUD_TextSlot", 244},
             {"Ammo Unlimited TB BG", "HUD_TextSlot", 244},
-            //  slot: IntroTextSlot
-            {"LoadingTB", "IntroTextSlot", 14},
-            {"StartLicenseTB", "IntroTextSlot", 97},
-            {"StartLicenseTB_BG", "IntroTextSlot", 97},
-            {"StartScreenTB", "IntroTextSlot", 81},
-            {"StartScreenTB_BG", "IntroTextSlot", 81},
             //  slot: Menu_TextSlot
             {"A_KEY_Tb", "Menu_TextSlot", 356},
             {"Back_Tb", "Menu_TextSlot", 25},  // dynamic (menu-builder ret)
@@ -647,32 +613,12 @@ void Scene::Update()
         }
     }
 
-    //  First-mission bridge: natively the scene VM (a) fills the
-    //  Cache+0x450 DB_MISSIONDICT_LIST entity list, (b) broadcasts
-    //  0x13B whose Helper_78C720 Loop-B then fills each
-    //  s_mission_data entry's word4 (Mission_Entity) from that list
-    //  (Loop-C stores the first type-2 mission index in
-    //  params+0x68), and (c) pushes State_78EBD0 (method 0x208
-    //  paired state on the parked Proc_788520 waiter frame)
-    //  between the two Proc_788520 ticks, installing Proc_78D0E0.
-    //  None of the VM senders are ported: Cache+0x450 stays empty,
-    //  Helper_78C720 builds placeholder entries with word4 == 0,
-    //  and Proc_78D3F0's entity watches all skip. The same VM walk
-    //  fills DB_MAP_LIST (+0x460) from the Maps root's MapXX
-    //  children and DB_SUBMAP_LIST (+0x464) from their SUBMAPxx
-    //  children, indexed by the watches' OptionValueType3/4 polls.
-    //  Emulate (a) here once from the MainMissions root's mission
-    //  definition children in sibling order, re-fire (b) on
-    //  MissionCtrl so the list rebuilds with entities, then
-    //  dispatch (c) with arg0 = the MM092 entry's filled index
-    //  (scanned by name; Loop-C's params+0x68 stays 0 on this
-    //  population, which would select the first entry instead)
-    //  (arg1 == 0 keeps the Proc_78D0E0 install over the
-    //  Proc_788590 submap branch). _48A7E0 selects each paired
-    //  state by matching the frame already on the mission thread.
+    // Populate the mission and map lists before the menu needs them.
+    // Database readiness is not a mission selection. Only a script
+    // transition out of MissionCtrl's waiter can start loading a mission.
     {
-        static bool missionBridgeDone = false;
-        if (!missionBridgeDone && SceneInstance && CacheScriptNode && CacheScriptNode->m_Parameters)
+        static bool missionListsReady = false;
+        if (SceneInstance && CacheScriptNode && CacheScriptNode->m_Parameters)
         {
             //  Locate the mission thread via the registry rather than
             //  FindNode: duplicate exact-name MissionCtrl nodes exist
@@ -760,41 +706,11 @@ void Scene::Update()
                         }
                     }
                 }
-                if (missionThread && entityListType && list450 && entityListCount() > 0 &&
+                if (!missionListsReady && missionThread && entityListType && list450 && entityListCount() > 0 &&
                     missionThread->CallStackDepth() >= 2 && missionThread->CurrentStackState() == 1)
                 {
                     missionNode->TriggerGlobalScript(0x13B, nullptr);
-                    //  Select the MM092 (first-mission) entry explicitly:
-                    //  Loop-C's params+0x68 stays 0 when no filled entry
-                    //  matches its type-2/valid pair on the ported
-                    //  population, which would select the first entry
-                    //  (MM120 in tree order) instead. Scan the filled
-                    //  list by node name (op10 index reads).
-                    uint32_t missionIndex = missionNode->m_Parameters[0x68 / sizeof(uint32_t)];
-                    {
-                        const int filled = entityListCount();
-                        for (int i = 0; i < filled; ++i)
-                        {
-                            uint32_t out = 0;
-                            uint32_t word = list450;
-                            int idx = i;
-                            int* pp[3] = { (int*)&out, &idx, (int*)&word };
-                            entityListType->PerformOperation(10, pp);
-                            const Node* const entryNode = (Node*)(uintptr_t)out;
-                            if (entryNode && entryNode->GetName() &&
-                                std::strcmp(entryNode->GetName(), "MM092_EscapeJungle") == 0)
-                            {
-                                missionIndex = (uint32_t)i;
-                                break;
-                            }
-                        }
-                    }
-                    if ((int32_t)missionIndex >= 0)
-                    {
-                        uint32_t missionArgs[2] = { missionIndex, 0 };
-                        missionNode->TriggerGlobalScript(0x208, missionArgs);
-                        missionBridgeDone = true;
-                    }
+                    missionListsReady = true;
                 }
                 //  Stage 2: Proc_78D0E0 parks at its sleep tail
                 //  (state 0x17/23) after its slot-3 send; natively
@@ -886,7 +802,7 @@ void Scene::Update()
                 //  observed (depth 2 with state 32 is unique to the
                 //  Proc_78D3F0 sleep tail on this thread).
                 static bool missionBridgeStage4Done = false;
-                if (!missionBridgeStage4Done && missionThread &&
+                if (missionBridgeStage2Done && !missionBridgeStage4Done && missionThread &&
                     missionThread->CallStackDepth() == 2 && missionThread->CurrentStackState() == 32)
                 {
                     missionNode->TriggerGlobalScript(0x369, nullptr);
@@ -901,7 +817,7 @@ void Scene::Update()
                 //  dispatch 0x36A once when that park state (depth 2,
                 //  top state 5) is observed on the mission thread.
                 static bool missionBridgeStage5Done = false;
-                if (!missionBridgeStage5Done && missionThread &&
+                if (missionBridgeStage2Done && !missionBridgeStage5Done && missionThread &&
                     missionThread->CallStackDepth() == 2 && missionThread->CurrentStackState() == 5)
                 {
                     missionNode->TriggerGlobalScript(0x36A, nullptr);
@@ -920,7 +836,7 @@ void Scene::Update()
                 //  at wake time: Proc_74BE10's tail clears
                 //  params[0xC] on re-entry, before stage 7 runs.
                 static std::vector<std::pair<uint32_t, uint32_t>> missionBridgeStagedEntries;
-                if (!missionBridgeStage6Done && CacheScriptNode->m_Parameters)
+                if (missionBridgeStage2Done && !missionBridgeStage6Done && CacheScriptNode->m_Parameters)
                 {
                     auto paramNode6 = [](Node* const n, const uint32_t byteOffset) -> Node* {
                         if (!n || !n->m_Parameters)
@@ -1299,11 +1215,6 @@ void Scene::Update()
     if (SceneInstance)
         NodeTick::Run(SceneInstance->m_FirstChild, 0);
 
-    // The .main fragment loader does not link the scene tree yet, so the
-    // bootstrap movie is ticked directly. Scene::Render already dispatches
-    // MoviePlayer::Instance->Render().
-    if (MoviePlayer::Instance)
-        MoviePlayer::Instance->Update();
 #endif
 
     //  ---- scene-id flag (@89805F..@8980A4) ----
@@ -2361,9 +2272,14 @@ void Scene::Start()
     //  not ported, so no node ever received them. Replay the three
     //  walks here once per scene activation, in native order;
     //  remove once the native callers are ported.
-    BroadcastInitMethod(m_FirstChild, 0x13A);
-    BroadcastInitMethod(m_FirstChild, 0x13B);
-    BroadcastInitMethod(m_FirstChild, 0x161);
+    // init_IntroCommon already owns the intro walks. Replaying them here
+    // starts a second IntroMain thread on the same scene.
+    if (!FindNode("StartScreen"))
+    {
+        BroadcastInitMethod(m_FirstChild, 0x13A);
+        BroadcastInitMethod(m_FirstChild, 0x13B);
+        BroadcastInitMethod(m_FirstChild, 0x161);
+    }
 
     InstantiateAssetsToLists();
     g_SceneSaveLoad->_874940();

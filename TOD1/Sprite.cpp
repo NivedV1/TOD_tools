@@ -173,8 +173,8 @@ void Sprite::Render2D()
                         center.y + right4.y * dx + up4.y * dy,
                         center.z + right4.z * dx + up4.z * dy);
     };
-    Vector3f corners3[4] = { corner(-halfW, halfH), corner(-halfW, -halfH),
-                             corner(halfW, halfH), corner(halfW, -halfH) };
+    Vector3f corners3[4] = { corner(-halfW, -halfH), corner(-halfW, halfH),
+                             corner(halfW, -halfH), corner(halfW, halfH) };
 
     if (m_SpriteFlags.IsScreenRelative)
     {
@@ -234,6 +234,7 @@ void Sprite::Render2D()
     if (tex && ((*(const uint32_t*)((const char*)tex + 0x24) >> 9) & 1) != 0)
         return;
 
+    // Sprite properties run clockwise. FrameBuffer expects TL, BL, TR, BR.
     const Vector2f uvs[4] = { Vector2f(m_v1u, m_v1v),
                               Vector2f(m_v2u, m_v2v),
                               Vector2f(m_v3u, m_v3v),
@@ -244,11 +245,11 @@ void Sprite::Render2D()
                                  CornerColor(m_ColorRGB_4.ColorDword) };
     if ((flags & 0x400) == 0) //  !ColorsAllSame
         fb->SubmitRenderTexturedQuad2D_4Command(tex, corners2[0], corners2[1], corners2[2], corners2[3],
-                                                uvs[0], uvs[1], uvs[2], uvs[3],
-                                                colors[0], colors[1], colors[2], colors[3]);
+                                                uvs[0], uvs[1], uvs[3], uvs[2],
+                                                colors[0], colors[1], colors[3], colors[2]);
     else
         fb->SubmitRenderTexturedQuad2D_3Command(tex, corners2[0], corners2[1], corners2[2], corners2[3],
-                                                uvs[0], uvs[1], uvs[2], uvs[3], colors[0]);
+                                                uvs[0], uvs[1], uvs[3], uvs[2], colors[0]);
 }
 
 //  Purpose: 3D quad submit helper @0x8F57F0 (called by Render

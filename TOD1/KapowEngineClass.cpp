@@ -676,13 +676,6 @@ void KapowEngineClass::Init(LPSTR, int, const char* configFileName, signed int i
     if (m_ShouldStartGame)
         Scene::SceneInstance->Start();
 
-#ifdef PLATFORM_LINUX
-    // The baked global scripts that normally call MoviePlayer.play are not
-    // compiled yet, so start the scene's first MoviePlayer directly.
-    if (m_ShouldStartGame)
-        MoviePlayer::StartFirstMovieInScene(Scene::SceneInstance);
-#endif
-
     if (m_ConfigurationVariables->IsVariableSet("ps2_play_ctrl") &&
         m_ConfigurationVariables->GetParamValueBool("ps2_play_ctrl"))
         Script::Ps2PlayCtrl = true;

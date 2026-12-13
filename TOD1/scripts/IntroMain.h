@@ -15,24 +15,6 @@ public:
 
 		case 1:
 		case 2:
-		{
-			//  Menu-confirm poll (same emulation as @725980's
-			//  loadGameSceneOnInput): this park is where the IntroMain
-			//  thread spends attract mode, so poll here too - mouse
-			//  left press / Enter requests the game scene once.
-			const bool mousePressed = g_InputMouse && g_InputMouse->m_ShouldBeProcessed &&
-			                          (g_InputMouse->m_MouseButtons[0] & 2);
-			const bool enterPressed = g_InputKeyboard && g_InputKeyboard->m_Acquired &&
-			                          (g_InputKeyboard->m_ButtonStates[0x1C] & 1);
-			if (mousePressed || enterPressed)
-			{
-				char* scenePath = (char*)"/data/overdose_the_game/overdose.scene";
-				tBuiltin->LoadScene(&scenePath);
-				thread->DecrementStackSize();
-				thread->PopFromCallstack();
-				return;
-			}
-		}
 			if (thread->HasCallStackRef())
 			{
 				const int result = thread->PopFromStackAndSetCurrent(2);
@@ -1258,8 +1240,6 @@ public:
 		thread->AdjustStackSize(2);
 		slotSet(1, 0);
 
-		const unsigned int entryDwords = 5;
-
 		node->_86B4B0(0x28);
 		parameters[0xAC / sizeof(uint32_t)] = 0;
 		node->_86B4B0(0x11);
@@ -1281,28 +1261,15 @@ public:
 		int32_t counter = 0;
 		while (counter < listCount())
 		{
-			const char* countryCode = Script::GetCurrentCountryCode();
-
-			node->_86B4B0(0x11);
-
-			if (!languageEntries || counter < 0 || (size_t)counter >= languageEntries->size())
-				break;
-			uint32_t entryWords[5] = {};
-			std::memcpy(entryWords, (*languageEntries)[counter].data(),
-			            (*languageEntries)[counter].size() * sizeof(uint32_t));
-
-			entryWords[4] = (uint32_t)(uintptr_t)countryCode;
-
-			if (entryWords[4] != 0)
+			// The language ID indexes both CountryCodes and the StringDB list.
+			// A non-null country string alone would select the last flag every time.
+			const auto& entry = (*languageEntries)[counter];
+			if (entry[1] == Script::LanguageStringsOffset)
 			{
-				node->_86B4B0(0x11);
 				node->_86B4B0(0x14);
-				parameters[0x5C / sizeof(uint32_t)] = entryWords[1];
+				parameters[0x5C / sizeof(uint32_t)] = entry[1];
 				slotSet(1, 1);
 			}
-
-			if (languageEntries && counter >= 0 && (size_t)counter < languageEntries->size())
-				std::memcpy((*languageEntries)[counter].data(), entryWords, sizeof(entryWords));
 
 			node->_86B4B0(0x28);
 			++counter;
@@ -1410,16 +1377,77 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
-//  Proc @0x726E80: label inside FUN_00726DA0 (the @726440 paired
-	//  thread handler, unported - see blockers). Referenced as the state
-	//  handler installed by State_727930; defined as a documented stub so
-	//  the transition installs the exact pointer.
+	// Read an authored entity from the intro's language or loading-screen list.
+	static Node* IntroEntry(uint32_t list, int index)
+	{
+		if (!list || index < 0)
+			return nullptr;
+		Node* result = nullptr;
+		int* args[] = { (int*)&result, &index, (int*)&list };
+		DataType::LoadScript("list(entity)")->PerformOperation(10, args);
+		return Node::IsLiveRegisteredNode(result) ? result : nullptr;
+	}
+
+	// Bind a title or loading label to the selected language's StringDB entry.
+	static void BindIntroText(Node* target, uint32_t* params, int property)
+	{
+		if (!target || !EntityType::IsParentOf(tTextBox, target))
+			return;
+		Node* db = IntroEntry(params[0x54/4], params[0x5C/4]);
+		if (!db || !db->m_ScriptEntity || !db->m_ScriptEntity->Script)
+			return;
+		int index = 0;
+		db->m_ScriptEntity->Script->GetEntityPropertyValue(db, property, &index);
+		int slot = params[0x9C/4];
+		auto* text = static_cast<TextBox*>(target);
+		text->SetTextSlot(&slot);
+		text->SetTextSlotIndex(index);
+	}
+
+	// @726E80 prepares the selected load screen after title confirmation,
+	// gives it one frame to display, then requests the main scene.
 	static void Handler_726E80(ScriptThread* thread)
 	{
-		//  Park like the init_IntroCommon stubs (see there): a bare
-		//  return spins RunActiveThreadFunction's call loop.
-		thread->SetSleepFlags(true, false);
-		thread->SetSleepUntil(-1);
+		Node* node = thread->CurrentCallStackNode();
+		auto* params = node->m_Parameters;
+		if (thread->CurrentStackState() == 0)
+		{
+			thread->AdjustStackSize(1);
+			int randomArgs[2] = {};
+			int* countArgs[] = { &randomArgs[1], (int*)&params[0x4C/4] };
+			DataType::LoadScript("list(entity)")->PerformOperation(5, countArgs);
+			if (randomArgs[1] > 0)
+				tBuiltin->Rand_integer(randomArgs);
+			node->_86B4B0(0x28);
+			params[0xAC/4] = randomArgs[0];
+			Node* setup = static_cast<Node*>(node->GetScene())->FindNode("TwoStickSetup");
+			int wait = 0;
+			if (setup)
+				setup->TriggerGlobalScript(0xAB, &wait);
+			Node* label = static_cast<Node*>(node->GetScene())->FindNode("LoadingTB");
+			BindIntroText(label, params, 0xF);
+			if (label)
+				label->SetFlags(label->GetFlags() & ~1);
+			Node* screen = IntroEntry(params[0x4C/4], randomArgs[0]);
+			if (screen && EntityType::IsParentOf(tLoadScreenNode, screen))
+			{
+				static_cast<LoadScreenNode*>(screen)->SetRenderOnTopNode(label);
+				screen->TriggerGlobalScript(0x11E, nullptr);
+			}
+			thread->SetCurrentStackState(7);
+			thread->SetFrameWait((thread->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+			return;
+		}
+		if (thread->CurrentStackState() == 7)
+		{
+			char* path = (char*)"/data/overdose_the_game/overdose.scene";
+			tBuiltin->LoadScene(&path);
+			thread->SetCurrentStackState(9);
+			thread->SetSleepTime(-1.0f, false);
+			return;
+		}
+		thread->DecrementStackSize();
+		thread->PopFromCallstack();
 	}
 
 	//  Thread handler @0x7273E0 (ids 0x452/0x453), ported from observed
@@ -1692,7 +1720,7 @@ public:
 
 	//  Paired state handler for method 0x452 (@0x727930, objdump): VM
 	//  setups on the NoMemory/Xbox nodes (params +0x80..+0x98), then
-	//  session_no_autosave=1 and transition to (@7273E0, @726E80 stub).
+	//  session_no_autosave=1 and transition to (@7273E0, @726E80).
 	static void State_727930(ScriptThread* thread, void*)
 	{
 		Node* node = ScriptThread::CurrentScriptNode;
@@ -1795,29 +1823,6 @@ public:
 				thread->DecrementStackSize();
 			thread->PopFromCallstack();
 		};
-		//  Menu-confirm emulation: natively a VM scriptlet polls the
-		//  StartScreenClick control and wakes this thread (then issues
-		//  the loadscene builtin). The scriptlet is behind the SecuROM
-		//  dispatcher, so poll the raw device edges it ultimately reads
-		//  (mouse left press / Enter) at the attract park points below:
-		//  on press, request the game scene once (the only non-intro
-		//  scene path string in the binary, @5C55A4) and pop the thread.
-		//  UpdateGame consumes m_SceneName on the next frame.
-		auto loadGameSceneOnInput = [&]() -> bool
-		{
-			const bool mousePressed = g_InputMouse && g_InputMouse->m_ShouldBeProcessed &&
-			                          (g_InputMouse->m_MouseButtons[0] & 2);
-			const bool enterPressed = g_InputKeyboard && g_InputKeyboard->m_Acquired &&
-			                          (g_InputKeyboard->m_ButtonStates[0x1C] & 1);
-			if (!mousePressed && !enterPressed)
-				return false;
-
-			char* scenePath = (char*)"/data/overdose_the_game/overdose.scene";
-			tBuiltin->LoadScene(&scenePath);
-			popDefault();
-			return true;
-		};
-
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
 		case 0: break;
@@ -1849,8 +1854,6 @@ public:
 		case 0x13:
 		case 0x14:
 		{
-			if (loadGameSceneOnInput())
-				return;
 			const int r = popWait(0x14);
 			if (r == -1) { popDefault(); return; }
 			if (r == 1) return;
@@ -1901,6 +1904,7 @@ public:
 			if (r3 == -1) { popDefault(); return; }
 			if (r3 == 1) return;
 
+			slotSet(0, (int)(uintptr_t)findNodeByName("StartScreenTB"));
 			slotSet(1, (int)(uintptr_t)findNodeByName("StartScreenTB_BG"));
 		}
 		//  fallthrough to case 4
@@ -1926,86 +1930,23 @@ public:
 		//  fallthrough to case 6
 
 	Case6:
-		{
-			const int r6 = popWait(6);
-			if (r6 == -1) { popDefault(); return; }
-			if (r6 == 1) return;
-
-			uint32_t localValue = parameters[0x9C / sizeof(uint32_t)];
-			node->TriggerScript(0x48, 0xD3, (const uint8_t*)&localValue);
-		}
-		//  fallthrough to case 7
-
 	Case7:
-		{
-			const int r7 = popWait(7);
-			if (r7 == -1) { popDefault(); return; }
-			if (r7 == 1) return;
-
-			uint32_t localValue = parameters[0x9C / sizeof(uint32_t)];
-			node->TriggerScript(0x48, 0xD3, (const uint8_t*)&localValue);
-		}
-		//  fallthrough to case 8
-
 	Case8:
-		{
-			const int r8 = popWait(8);
-			if (r8 == -1) { popDefault(); return; }
-			if (r8 == 1) return;
-
-			uint32_t localValue = parameters[0x9C / sizeof(uint32_t)];
-			node->TriggerScript(0x48, 0xD3, (const uint8_t*)&localValue);
-		}
-		//  fallthrough to case 9
-
 	Case9:
-		{
-			const int r9 = popWait(9);
-			if (r9 == -1) { popDefault(); return; }
-			if (r9 == 1) return;
-
-			uint32_t localValue = parameters[0x9C / sizeof(uint32_t)];
-			node->TriggerScript(0x48, 0xD3, (const uint8_t*)&localValue);
-		}
-		//  fallthrough to case 10
-
 	Case10:
 		{
 			const int r10 = popWait(10);
 			if (r10 == -1) { popDefault(); return; }
 			if (r10 == 1) return;
 
-			Node* introTextSlot = (Node*)(uintptr_t)parameters[0x9C / sizeof(uint32_t)];
-			//  Stale-pointer guard: ASan caught SetTextSlotIndex
-			//  writing into a reused AuxQuadTree chunk via this
-			//  stored word (the IntroTextSlot TextBox was freed
-			//  and its params[0x9C] slot not refreshed). Only
-			//  apply the index sets when the word still names a
-			//  live registered TextBox node.
+			// @725C80..725EA4 binds the four TextBoxes, in local-slot order.
+			for (int i = 0; i < 4; ++i)
 			{
-				bool registered = false;
-				for (int b = 0; b < 6 && !registered; ++b)
-					for (Entity* e : g_AssetManager->m_NodesList[b])
-						if ((Node*)e == introTextSlot) { registered = true; break; }
-				bool isTextBox = false;
-				if (registered && introTextSlot->m_ScriptEntity)
-					for (EntityType* et = introTextSlot->m_ScriptEntity; et; et = et->Parent)
-						if (et == tTextBox) { isTextBox = true; break; }
-				if (!isTextBox)
-					introTextSlot = nullptr;
+				Node* label = (Node*)(uintptr_t)slotGet(i);
+				BindIntroText(label, parameters, i < 2 ? 8 : 0x14);
+				if (label)
+					label->SetFlags(label->GetFlags() & ~1);
 			}
-			node->_86B4B0(0x12);
-			if (introTextSlot)
-				static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[8]);
-			node->_86B4B0(0x12);
-			if (introTextSlot)
-				static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[8]);
-			node->_86B4B0(0x12);
-			if (introTextSlot)
-				static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[0x14]);
-			node->_86B4B0(0x12);
-			if (introTextSlot)
-				static_cast<TextBox*>(introTextSlot)->SetTextSlotIndex((int)parameters[0x14]);
 
 			uint32_t slot2Value = (uint32_t)slotGet(2);
 			{
@@ -2076,6 +2017,8 @@ public:
 			node->CallPropertySetter(0x28, &one);
 
 			uint32_t startScreen = parameters[0x6C / sizeof(uint32_t)];
+			if (Node* screen = (Node*)(uintptr_t)startScreen)
+				screen->SetFlags(screen->GetFlags() & ~1);
 			parameters[0xA4 / sizeof(uint32_t)] = 0;
 			{
 				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
@@ -2124,18 +2067,11 @@ public:
 		SoundSlot::StopGlobalStreamedSound();
 		SoundSlot::DeallocateGlobalStreamedSound();
 
-		//  No scene load here: the fade-end path only stops the sound
-		//  and re-registers (above). The game-scene load is triggered
-		//  by menu input (StartScreenClick poll, emulated at the park
-		//  points via loadGameSceneOnInput); the attract loop otherwise
-		//  cycles indefinitely, as natively.
 		thread->StoreMethodInformation(&Handler_725980, -1, nullptr, node,
 		                               Scriptbaked::GetGlobalScriptByName("IntroMain"));
 
 	Case12:
 		{
-			if (loadGameSceneOnInput())
-				return;
 			const int r12 = popWait(0x12);
 			if (r12 == -1) { popDefault(); return; }
 			if (r12 == 1) return;
@@ -2212,45 +2148,19 @@ public:
 	static void State_727290(ScriptThread* thread, void*)
 	{
 		Node* node = ScriptThread::CurrentScriptNode;
-		int* slot0 = thread->GetStackSlotContents((unsigned int)ScriptThread::CurrentParameterOffset);
-
-		int findArgs[2] = {0, (int)"StartScreenClick"};
-		static_cast<Node*>(node->GetScene())->FindNode_Impl(findArgs);
-		if (slot0)
-			*slot0 = findArgs[0];
-		if (thread->HasCallStackRef())
+		Node* click = static_cast<Node*>(node->GetScene())->FindNode("StartScreenClick");
+		if (click)
+			click->TriggerGlobalScript(0x7C, nullptr);
+		for (int i = 0; i < 4 && !thread->HasCallStackRef(); ++i)
 		{
-			thread->DecreaseStateMessageCount();
-			return;
+			Node* label = (Node*)(uintptr_t)thread->CurrentLocalSlot(i);
+			if (Node::IsLiveRegisteredNode(label))
+				label->SetFlags(label->GetFlags() | 1);
 		}
-
-		{
-			uint32_t triggerArg = (uint32_t)findArgs[0];
-			((Node*)(uintptr_t)findArgs[0])->TriggerScript(0x45, 0x7C, (const uint8_t*)&triggerArg);
-		}
-		if (thread->HasCallStackRef())
-		{
-			thread->DecreaseStateMessageCount();
-			return;
-		}
-
-		for (int i = 0; i < 4; ++i)
-		{
-			int* slot = thread->GetStackSlotContents((unsigned int)ScriptThread::CurrentParameterOffset + (unsigned int)i);
-			uint32_t localValue = slot ? (uint32_t)*slot : 0;
-			{
-				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
-				ScriptThread::CurrentScriptNode = IntroCommonScriptNode;
-				VmCall722810(thread, (Node**)&localValue);
-				ScriptThread::CurrentScriptNode = savedVmCallerNode;
-			}
-			if (thread->HasCallStackRef())
-			{
-				thread->DecreaseStateMessageCount();
-				return;
-			}
-		}
-
+		// @7273B5 transitions from the active title handler to the load screen.
+		if (!thread->HasCallStackRef())
+			thread->StoreMethodInformation(&Handler_725980, -1, &Handler_726E80, node,
+			                               Scriptbaked::GetGlobalScriptByName("IntroMain"));
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -2806,11 +2716,6 @@ public:
 		//    @0x7227F0 (6 sites) and @0x722810 (3 sites; REA thunk_FUN_01319BF0,
 		//    jumptable unrecovered) and Builtin @0x485620 (GetRegion,
 		//    BuiltinType.h:177) in its state-0 case.
-		//  - @0x726E80 (AddLocal-only proc): REA has no standalone procedure
-		//    there (label LAB_00726E80 inside FUN_00726DA0; batch decompile
-		//    returned empty for 0x726E80); it calls @0x7227F0 at 0x72704E.
-		//    Body remains a park stub (Handler_726E80 below); porting it
-		//    needs the FUN_00726DA0 disassembly.
 		//  - @0x725980 (thread handler for id 0x451; REA observed): calls
 		//    @0x7227F0 five times (REA cases B-F; call sites 0x725EC2, 0x725F05,
 		//    0x725F47, 0x725F8A, 0x726017 in disassembly).

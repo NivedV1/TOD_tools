@@ -59,11 +59,13 @@ void NodeMatrix::ApplyMatrixFromQuadTree()
 
     m_Owner->m_Id.HasQuadTree = false;
 
+    //  Scene quaternions store XYZW in memory (identity 0,0,0,1),
+    //  despite the legacy Orientation field names w,x,y,z.
     //  Rotation is stored transposed, matching the row-vector matrix convention
     //  used by GetMatrix/ConvertToWorldSpace; translation goes in the last row.
     DirectX::XMMATRIX localMatrix = DirectX::XMMatrixTranspose(
         DirectX::XMMatrixRotationQuaternion(
-            DirectX::XMVectorSet(m_Orientation.x, m_Orientation.y, m_Orientation.z, m_Orientation.w)));
+            DirectX::XMVectorSet(m_Orientation.w, m_Orientation.x, m_Orientation.y, m_Orientation.z)));
     //  Translation-row w is 1.0 (native @8923A0 sets the row's
     //  fourth component to the constant 1.0 and never reads the
     //  position vector's w): authored positions carry a=0, so

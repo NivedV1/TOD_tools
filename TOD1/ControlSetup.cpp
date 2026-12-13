@@ -26,7 +26,8 @@ const int ControlSetup::GetControlId_Impl(const char* const controlname) const
         if (strcmp(m_ControlsList[i].m_Name.m_Str, controlname) == NULL)
             return i;
 
-    return NULL;
+    // Start_Impl appends a new binding only for a missing name. Zero is a valid index.
+    return -1;
 }
 
 void ControlSetup::IsControlDown(int* args) const
@@ -281,7 +282,7 @@ void ControlSetup::Start_Impl(Node* node)
             controlNode = nullptr;
         }
 
-        if (controlNode)
+        if (controlNode && controlNode->m_Name)
         {
             int controlId = GetControlId_Impl(controlNode->m_Name);
             if (controlId < 0)

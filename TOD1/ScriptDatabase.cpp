@@ -16,6 +16,7 @@
 #include "TruthType.h" // complete TruthType for IntroMain's AddLocal(tTRUTH) registration
 #include "BuiltinType.h" // tBuiltin for IntroMain MenuBuilder_723E70 GetSystemLanguage
 #include "Sprite.h" // Sprite::SetSpriteSize for IntroMain MenuBuilder_723E70
+#include "LoadScreenNode.h"
 #include "TextBox.h" // TextBox::SetText for IntroMain MenuBuilder_723E70
 #include "IntegerType.h" // complete IntegerType for IntroMain AddLocal(tINTEGER)
 #include "StringType.h" // complete StringType for IntroMain AddLocal(tSTRING)
