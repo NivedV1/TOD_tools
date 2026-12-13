@@ -19,6 +19,14 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(3);
+			//  Persistence: _48A1B0 detaches a fresh thread whose
+			//  callstack holds only the field_60 entry
+			//  (RunRestAndReset on size<=1); native handlers push
+			//  sub-handler entries here. Park on a pushed second
+			//  entry for this handler so the thread stays live
+			//  for later method dispatch (existing-thread path
+			//  matches entries by handler pointer).
+			thread->PushToCallStack(&Handler_5C3060, 0, ScriptThread::CurrentScriptNode, nullptr);
 			break;
 
 		case 1:
@@ -72,6 +80,8 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(0x19);
+			//  Persistence: see Handler_5C3060 state 0.
+			thread->PushToCallStack(&Handler_5C3DB0, 0, ScriptThread::CurrentScriptNode, nullptr);
 			break;
 
 		case 1:

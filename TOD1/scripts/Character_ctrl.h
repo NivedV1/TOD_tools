@@ -47,6 +47,12 @@ public:
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
 		case 0:
+			//  Persistence: park on a pushed second entry so the
+			//  thread survives _48A1B0's size<=1 detach (native
+			//  handlers push sub-handler entries here); method
+			//  dispatch to the existing thread matches entries
+			//  by handler pointer.
+			thread->PushToCallStack(&Handler_53F6E0, 0, ScriptThread::CurrentScriptNode, nullptr);
 			break;
 
 		case 1:
