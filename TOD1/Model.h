@@ -124,6 +124,8 @@ public:
 private:
     void                SetModelAsset(Model* model);    //  @888F80
     void                _884530();  //  @884530
+    void                _8848B0();  //  @8848B0
+    void                _884960();  //  @884960
     void                FindPivot(int* args) const; //  @88A110
     void                SetModelResFromModel(int* args);  //  @88AAB0
     void                ForceInstantiate();   //  @883EB0

@@ -86,6 +86,62 @@ Model::~Model()
     //  released by their own destructors.
 }
 
+//  Purpose: release this model's six framebuffer objects and shrink
+//  its flagged raw list buffers to empty. Runs when _884960 sees any
+//  of the model-flag bits 8..13 set (the tag-1 action from the Scene
+//  ModelsList walk @893B30). The list entries at field_74 are 16-byte
+//  records {ptr, count, spare, flags}: count is zeroed, and entries
+//  whose spare count is negative with flag bit 8 set have their
+//  buffer realloc'd to zero bytes (flagging 0x400 when the shrink
+//  frees the block). Finally clears flag bits 8..13.
+void Model::_8848B0()
+{
+    for (unsigned int i = 0; i < 6; ++i)
+    {
+        if (FrameBuffer* const fb = m_FrameBuffer[i])
+        {
+            fb->~FrameBuffer();
+            MemoryManager::ReleaseMemory(fb, false);
+        }
+        m_FrameBuffer[i] = nullptr;
+
+        if (field_74)
+        {
+            int* const entry = field_74 + i * 4;
+            entry[1] = 0;
+            if (entry[1] < entry[2] && ((entry[3] >> 8) & 1))
+            {
+                void* const ptr = (void*)(uintptr_t)entry[0];
+                entry[2] = entry[1];
+                void* const newPtr = MemoryManager::Realloc(ptr, (size_t)entry[1] * 4, false);
+                const int oldSpare = entry[2];
+                entry[0] = (int)(uintptr_t)newPtr;
+                if (oldSpare != 0 && newPtr == nullptr)
+                {
+                    entry[3] |= 0x400;
+                    entry[2] = 0;
+                    entry[1] = 0;
+                }
+            }
+        }
+    }
+
+    m_ModelFlags.m_Flags &= 0xFFFFC0FFu;
+}
+
+//  Purpose: ModelsList tag-1 action for one model (@893B30 walk passes
+//  the untagged model pointer). When any model-flag bit 8..13 is set,
+//  releases the model's framebuffers/list buffers via _8848B0 and
+//  resets QuadTreeLodValue to 6 (its ctor value).
+void Model::_884960()
+{
+    if (((m_ModelFlags.m_Flags >> 8) & 0x3F) == 0)
+        return;
+
+    _8848B0();
+    QuadTreeLodValue = 6;
+}
+
 Vector4f* Model::GetBounds(Vector4f& unk)
 {
     if (0)
