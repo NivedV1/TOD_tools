@@ -1532,7 +1532,10 @@ public:
 		if ((int)ParamWord(node, 0x24) > 5)
 			goto blockTail4B;
 		{
-			uint32_t buf[1] = { ParamWord(node, 0x24) };
+			//  Native loop head @747508: buf = {out, slot} (slot stored
+			//  at buf+4); GetLoadedBlock @89A4F0 reads args[1] as the
+			//  index and overwrites args[0] with the block node.
+			uint32_t buf[2] = { 0, ParamWord(node, 0x24) };
 			sceneTrigger(0x49, 0x4e, buf);
 			if (buf[0] != 0)
 			{

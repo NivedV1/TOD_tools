@@ -269,6 +269,9 @@ __pycache__/
 
 # Original game data / Windows binaries (not tracked)
 TOD-GOG.exe
+TOD.exe
+TOD_unpacked.exe
+TOD_full.exe
 
 # Local build output / reverse-engineering scratch (not tracked)
 build/
