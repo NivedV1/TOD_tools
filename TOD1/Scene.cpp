@@ -1084,6 +1084,15 @@ void Scene::Update()
                                 {
                                     static_cast<Sprite*>(uberNode)->SetOpacity(0.f);
                                     uberNode->SetFlags(uberNode->m_Flags.m_Flags | 1u);
+                                    //  The fade controller re-enables the
+                                    //  UberBlackScreen every tick (clearing
+                                    //  the Disable bit and restoring
+                                    //  opacity), and the executor ignores
+                                    //  opacity, so collapse its sprite size
+                                    //  to zero: degenerate quads draw
+                                    //  nothing regardless of fade state.
+                                    if (EntityType::IsParentOf(tSprite, uberNode))
+                                        static_cast<Sprite*>(uberNode)->SetSpriteSize(Vector4f(0.f, 0.f, 0.f, 0.f));
                                 }
                                 //  Menu close-page dispatch: natively
                                 //  fade completion drives the HUD page
