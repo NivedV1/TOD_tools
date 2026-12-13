@@ -2324,7 +2324,39 @@ public:
 	}
 
 
-	//  Purpose: weapon effects thread handler @8352D0: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
+	//  Purpose: weapon effects thread handler @8352D0
+	//  (sibling of Handler_835020, objdump): 10-state
+	//  machine (jump table @0x8355E8). State 0 reads
+	//  property 0x6BB (@0x86A6A0) on the params+0x84 node
+	//  into params+0x94, journals 0x21, polls property
+	//  0xF (@0x869E80) on the 0x6BB result node and
+	//  triggers global script 0x4EA (@0x86A340, null
+	//  args) on it. State 1 gates pop(1)
+	//  (PopFromStackAndSetCurrent @0x48E8F0 when a saved
+	//  callstack ref exists; -1 pop-exits with no
+	//  decrement @0x8355D8, 1 returns). Body: reads
+	//  property 0x1156 on the params+0x84 node, triggers
+	//  global script 0xE6 on the params+0x14 node with
+	//  {0x1156 word, -1}. State 2 gates pop(2):
+	//  GetWorldPos (@0x88CA80) + GetWorldOrient
+	//  (@0x88CAE0) on the params+0x20 node, triggers
+	//  global script 0xF6 on the params+0x8C node with
+	//  the pos/orient vec buffer (documented
+	//  reconstruction of the aliased stores). State 3
+	//  gates pop(3): reads property 0xA67 into a vec
+	//  buffer, triggers global script 0x4E6 on the
+	//  params+0x88 node with that buffer. State 4 gates
+	//  pop(4): HelperStub834760 (documented stub) under
+	//  this node. State 5 gates pop(5):
+	//  HasPropertyId (Cache params+0xD4) on the
+	//  params+0x94 node; zero goes to the sleep tail.
+	//  Poll property 1 == 7, poll 0x17, poll again and
+	//  trigger global script 0x22D. State 6 gates
+	//  pop(6) into the sleep tail (SetSleepTime(0.5f,
+	//  false) @0x48F2E0, float bits 0x3F000000
+	//  @0x83557C). States 7/8 gate pop(7)/pop(8) into
+	//  the sleep tail. State 9 gates pop(9): trig 0x4EE,
+	//  gate pop(9) again to the pop exit (no decrement).
 	static void Handler_8352D0(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -2336,7 +2368,7 @@ public:
 			thread->PopFromCallstack();
 			return;
 		}
-		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+
 		auto gate = [&](int k) -> int
 		{
 			return thread->HasCallStackRef()
@@ -2345,21 +2377,34 @@ public:
 		};
 		auto popExit = [&]()
 		{
-
 			thread->PopFromCallstack();
 		};
+
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
-		case 0: goto GATE1;
-		case 1: goto GATE2;
-		case 2: goto GATE3;
-		case 3: goto GATE4;
-		case 4: goto GATE5;
-		case 5: goto GATE6;
-		case 6: goto GATE7;
-		case 7: goto GATE8;
-		case 8: goto GATE9;
-		case 9: goto GATE10;
+		case 0:
+		{
+			uint32_t prop6BB = 0;
+			Node* const node84 = (Node*)(uintptr_t)params[0x84 / sizeof(uint32_t)];
+			if (node84)
+				node84->GetScriptEntityPropertyValue(0x6BB, (uint8_t*)&prop6BB);
+			node->_86B4B0(0x21);
+			params[0x94 / sizeof(uint32_t)] = prop6BB;
+			uint32_t pollF = 0;
+			PollWord_869E80((Node*)(uintptr_t)prop6BB, 0xF, pollF);
+			Trig86A340((Node*)(uintptr_t)prop6BB, 0x4EA, nullptr);
+			goto GATE1;
+		}
+
+		case 1: goto GATE1;
+		case 2: goto GATE2;
+		case 3: goto GATE3;
+		case 4: goto GATE4;
+		case 5: goto GATE5;
+		case 6: goto GATE6;
+		case 7:
+		case 8: goto GATE7;
+		case 9: goto GATE9;
 		default:
 			popExit();
 			return;
@@ -2371,57 +2416,129 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			uint32_t prop1156 = 0;
+			Node* const node84 = (Node*)(uintptr_t)params[0x84 / sizeof(uint32_t)];
+			if (node84)
+				node84->GetScriptEntityPropertyValue(0x1156, (uint8_t*)&prop1156);
+			int trigBuf[2] = { (int)prop1156, -1 };
+			Trig86A340((Node*)(uintptr_t)params[0x14 / sizeof(uint32_t)],
+			           0xE6, trigBuf);
+		}
+
 	GATE2:
 		{
 			const int r = gate(2);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			Node* const node20 = (Node*)(uintptr_t)params[0x20 / sizeof(uint32_t)];
+			Vector4f vec;
+			int quat[4] = {0, 0, 0, 0};
+			if (node20)
+			{
+				node20->GetWorldPos(vec);
+				node20->GetWorldOrient(quat);
+			}
+			int trigBuf[8] = { (int)*(const uint32_t*)&vec.x,
+			                   (int)*(const uint32_t*)&vec.y,
+			                   (int)*(const uint32_t*)&vec.z,
+			                   quat[0], quat[1], quat[2], quat[3], 0 };
+			Trig86A340((Node*)(uintptr_t)params[0x8C / sizeof(uint32_t)],
+			           0xF6, trigBuf);
+		}
+
 	GATE3:
 		{
 			const int r = gate(3);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			uint32_t vec[3] = {0, 0, 0};
+			Node* const node84 = (Node*)(uintptr_t)params[0x84 / sizeof(uint32_t)];
+			if (node84)
+				node84->GetScriptEntityPropertyValue(0xA67, (uint8_t*)vec);
+			Trig86A340((Node*)(uintptr_t)params[0x88 / sizeof(uint32_t)],
+			           0x4E6, vec);
+		}
+
 	GATE4:
 		{
 			const int r = gate(4);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		ScriptThread::CurrentScriptNode = node;
+		HelperStub834760(thread);
+
 	GATE5:
 		{
 			const int r = gate(5);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			int hasBuf[2] = {0, (int)ParamWord(CacheScriptNode, 0xD4)};
+			Node* const node94 = (Node*)(uintptr_t)params[0x94 / sizeof(uint32_t)];
+			if (node94)
+				((Entity*)node94)->HasPropertyId(hasBuf);
+			if (hasBuf[0] == 0)
+				goto SLEEP_TAIL;
+			uint32_t poll1 = 0;
+			PollWord_869E80(node94, 1, poll1);
+			if (poll1 != 7)
+				goto SLEEP_TAIL;
+			uint32_t poll17 = 0;
+			PollWord_869E80(node94, 0x17, poll17);
+			if (poll17 == 0)
+				goto SLEEP_TAIL;
+			uint32_t poll5 = 0;
+			PollWord_869E80(node94, 5, poll5);
+			Trig86A340(node, 0x22D, nullptr);
+		}
+
 	GATE6:
 		{
 			const int r = gate(6);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		goto SLEEP_TAIL;
+
 	GATE7:
 		{
 			const int r = gate(7);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE8:
+		Trig86A340(node, 0x4EE, nullptr);
 		{
-			const int r = gate(8);
-			if (r == -1) { popExit(); return; }
+			const int r = gate(9);
 			if (r == 1) return;
 		}
+		popExit();
+		return;
+
 	GATE9:
 		{
 			const int r = gate(9);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE10:
+		Trig86A340(node, 0x4EE, nullptr);
+		{
+			const int r = gate(9);
+			if (r == 1) return;
+		}
 		popExit();
+		return;
+
+	SLEEP_TAIL:
+		thread->SetSleepTime(0.5f, false);
 	}
+
 
 	//  Purpose: weapon effects thread handler @837CF0: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
 	static void Handler_837CF0(ScriptThread* thread)
