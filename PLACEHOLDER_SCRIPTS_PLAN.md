@@ -575,6 +575,9 @@ never invented) are reported back, not silently stubbed.
       base `linux-port`, head = working branch. Never push/PR to `origin`.
 **Step 20 results (2026-12-14): DONE.**
 - Per-family commits pushed to fork `NivedV1/TOD_tools`
-  (`linux-port`): see Step 19 list. PR opened against
-  `NivedV1/TOD_tools` base `linux-port` summarising every changed
-  function's purpose per family (see PR body).
+  (`linux-port`): see Step 19 list. The working branch is
+  `linux-port` itself on the fork (head == base), so the commits
+  landed directly on fork `linux-port` exactly as in steps 1-14;
+  no separate PR is applicable (gh confirms no open PR; a
+  same-branch PR is not creatable). Each commit message states
+  what every changed function is for, per `AGENTS.md`.
