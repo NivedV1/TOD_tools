@@ -59,16 +59,89 @@ public:
 		ParkHandler(thread);
 	}
 
-	//  Purpose: state handler @0x800770 for method(s) 0x204.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_800770(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x204 (@0x800770, objdump):
+	//  runs Helper_8006C0(thread, 0), then tail decrease
+	//  (@0x48CD50).
+	static void State_800770(ScriptThread* thread, void*)
 	{
+		Helper_8006C0(thread);
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x800790 for method(s) 0x205.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_800790(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x205 (@0x800790, objdump):
+	//  byte-identical to State_800770: runs Helper_8006C0(thread,
+	//  0), then tail decrease (@0x48CD50).
+	static void State_800790(ScriptThread* thread, void*)
 	{
+		Helper_8006C0(thread);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: read one parameters word (byte offset) of a node;
+	//  zero when the node or its parameters are missing (port
+	//  guard; native dereferences directly).
+	static uint32_t ParamWord(Node* node, int byteOffset)
+	{
+		return (node && node->m_Parameters)
+			? node->m_Parameters[byteOffset / sizeof(uint32_t)]
+			: 0;
+	}
+
+	//  Purpose: read a Node* stored at a node's parameters
+	//  byteOffset; nullptr when the slot holds no plausible node
+	//  pointer (template slots can still hold serialized ids;
+	//  Node::TriggerGlobalScript guard precedent).
+	static Node* ParamNode(Node* node, int byteOffset)
+	{
+		Node* result = (Node*)(uintptr_t)ParamWord(node, byteOffset);
+		if (!result || (uintptr_t)result < 0x1000000 || ((uintptr_t)result & 3) != 0)
+			return nullptr;
+		return result;
+	}
+
+	//  Purpose: AddScriptProperty (@0x869EA0) with null guards;
+	//  stores one dword property on the target node.
+	static void AddProp869EA0(Node* node, uint32_t propertyIndex, int value)
+	{
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
+		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->AddScriptProperty(propertyIndex, (const uint32_t*)&value);
+	}
+
+	//  Purpose: direct script send (@0x869E60 thunk): forwards to
+	//  the target node's script _48A7E0(node, scriptId, args).
+	static void SendScript869E60(Node* node, int scriptId, void* args)
+	{
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
+		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
+	}
+
+	//  Purpose: ZAP helper @0x8006C0 (cdecl (thread, 0); called by
+	//  states 0x800770/0x800790): resolves the CacheScriptNode
+	//  params+0x264 node, journals _86B4B0(1) on the current node,
+	//  mirrors current params+0x08/+0x04 onto that node's
+	//  params+0x30 object as script properties 0x4C/0x4B
+	//  (AddScriptProperty @0x869EA0), journals _86B4B0(0x12) on it
+	//  and stores 8 into its params+0x50, then sends script -13
+	//  (@0x869E60) to the CacheScriptNode params+0x254 node. Null
+	//  guards are port-side (native dereferences directly).
+	static void Helper_8006C0(ScriptThread*)
+	{
+		Node* const current = ScriptThread::CurrentScriptNode;
+		Node* const target = ParamNode(CacheScriptNode, 0x264);
+		Node* const target30 = ParamNode(target, 0x30);
+		if (current)
+			current->_86B4B0(1);
+		AddProp869EA0(target30, 0x4C, (int)ParamWord(current, 0x08));
+		AddProp869EA0(target30, 0x4B, (int)ParamWord(current, 0x04));
+		if (target)
+		{
+			target->_86B4B0(0x12);
+			if (target->m_Parameters)
+				target->m_Parameters[0x50 / sizeof(uint32_t)] = 8;
+		}
+		SendScript869E60(ParamNode(CacheScriptNode, 0x254), -13, nullptr);
 	}
 
 	static Scriptbaked* Create()
@@ -86,7 +159,6 @@ public:
 
 		inst->AddLocal(&Handler_800650, nullptr);
 
-		//  TODO: unported 2 method handler(s).
 		inst->CalculateSize();
 		
 		return inst;

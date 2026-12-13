@@ -303,7 +303,33 @@ TODO line entirely when a file is fully ported. Thunk/blocked callees
 (documented in place, bodies left as documented no-op/park with the reason —
 never invented) are reported back, not silently stubbed.
 
-- [ ] **Step 12 — Root batch bodies** (5 files; `Trigger_Root_Menu` helpers are the starting toolbox)
+- [x] **Step 12 — Root batch bodies** (5 files; `Trigger_Root_Menu` helpers are the starting toolbox)
+**Step 12 results (2026-12-14): DONE.**
+- All 5 Root files fully ported (37 method states, 15 thread/local handler
+  bodies, 8 script-local helpers); zero stubs and zero TODO lines remain in
+  the batch (verified by grep). `tod_native` + `step8_tests` build clean,
+  `step8_tests: 0 failure(s)`.
+- Park variants ported as their own handlers (not the Menu template):
+  `Handler_7FB2D0` (adjust-by-2 + message-count −2 pop paths),
+  `Handler_7FB250` (float `SetSleepTime(-1.0f)` epilogue),
+  `Handler_7FC9E0` (list ReturnNew/Delete on slot+1, stack-size −3 pop),
+  `Handler_7FB950` (adjust-by-1 + pop), `Handler_7FC6F0` (self-store),
+  `Handler_7FC340` (6-state timer machine), `Handler_7FCB60` (11-state
+  sweep with Rand_integer find loop), `Handler_7FFC40`/`7FFD60`
+  (sleep/send gates).
+- Helpers ported: `Helper_8006C0` (Cache264 mirror), `Helper_7FBFE0` +
+  `Helper_7FC0F0` (Lock; SecuROM pair thunks kept as documented no-op
+  stubs per Camera/Objective precedent), `Helper_8001F0` (Mission resolve),
+  `Helper_7FC750` (node+0x44 chain walk), `Helper_7FD190` (mode resolve),
+  `Helper_7FD300` (sweep), `Helper_7FD590` (dispatch).
+- Correction to wave-2 port: native `decw/addw [thread+0x34]` is
+  `DecrementStackSize`, not `DecreaseStateMessageCount` (@0x48CD50 is
+  `decb [thread+0x36]`); fixed in `Trigger_direct.h`.
+- Executed by the coordinator with the verified splice porter
+  (`.scratch_disasm/port_bodies.py`); bodies translated from exact-VA
+  Capstone/objdump disassembly (objdump linear sweep desyncs near
+  `0x835610`-class regions, so starts must be instruction-aligned).
+
 - [ ] **Step 13 — Activate batch bodies** (8 files; exploit shared thread shape from step 3 census)
 - [ ] **Step 14 — Condition batch bodies** (8 files; `Base_Type` first, then the typed conditions)
 - [ ] **Step 15 — Vehicle batch bodies** (7 files)
