@@ -2461,7 +2461,62 @@ public:
 	}
 
 
-	//  Purpose: vehicle thread handler @0x805540: 21-state machine with documented structural skeleton bodies (native pop gates; stack-size -14 pop exit @0x80614D).
+	//  Purpose: vehicle thread handler @0x805540 (transition
+	//  target of Handler_80BE30 gate 11 PushToCallStack,
+	//  objdump): 21-state probe-snap machine (jump table
+	//  @0x806164) over thread local slots (slot0 countdown,
+	//  slot1 probe word). State 0 adjusts by 14
+	//  (@0x48E6A0); a nonzero node+0x40 params+0x20 word
+	//  with poll property 0x33 == 1 stores method
+	//  information pairing Handler_805540 -> null with a
+	//  null baked dummy (field_4 = -1, @0x48CDF0).
+	//  State 1 gates pop(1) (PopFromStackAndSetCurrent
+	//  @0x48E8F0 when a saved callstack ref exists; -1
+	//  pop-exits dec14 @0x80614D, 1 returns). Body:
+	//  journals 0x30, slot0 = params+0xF4 list372 count
+	//  ([obj+8] / elemSize372); the shared loop (states
+	//  19/20 re-enter at its gate pop(0x14)) decrements
+	//  slot0 (journal 0x30 each pass; negative or
+	//  not-last-count pop-exits), GetSharedProbe
+	//  (@0x88C790) on this node into slot1. State 2
+	//  gates pop(2): trig 0xB8 (@0x86A340, null args) on
+	//  the probe. State 3 gates pop(3): GetWorldPos
+	//  (@0x88CA80) on the node+0x40 object, SetPos
+	//  (@0x88D6C0, w zeroed) on the probe. State 4 gates
+	//  pop(4): probe raw +0xF0 float store. State 5
+	//  gates pop(5): setter 0xF3 (CallPropertySetter
+	//  @0x86A6C0) on the probe, probe raw +0xC8 = 1 and
+	//  +0xE8 = CommonScriptNode params+0xBC word
+	//  (Helper_824760 snap pattern). State 6 gates
+	//  pop(6): TriggerScript (0x3A, 0x3A, {this node})
+	//  (@0x86A2B0) on the probe. State 7 gates pop(7):
+	//  TriggerScript (0x44, 0xAE, null) on the probe.
+	//  State 8 gates pop(8): ConvertVecToWorld
+	//  (@0x88C900) triples on the probe word (documented
+	//  reconstruction). State 9 gates pop(9): journal
+	//  0x30, property 0x2B5 reads (@0x86A6A0) with
+	//  journal 0x30 between, second ConvertVecToWorld.
+	//  State 10 gates pop(0xA): journal 0x30, property
+	//  0x2AB read, SetUsingSecretFaction (@0x51D250,
+	//  documented stub call), polls, setter 0x2A8,
+	//  GetWorldPos. State 11 gates pop(0xB): orient/
+	//  position stores (@0x88E9A0/@0x88E600). State 12
+	//  gates pop(0xC): journal 0x30/poll 0x30 loop with
+	//  AddScriptProperty 0x15 (@0x869EA0). State 13
+	//  gates pop(0xD): orient store @0x88E9A0, journal
+	//  0x30, setter 0x281 (CallPropertySetter).
+	//  State 14 gates pop(0xE): Helper_62E110AI flag
+	//  walk. State 15 gates pop(0xF): poll 0xA vec block
+	//  ending in SetWorldPos (@0x88E600), loops back to
+	//  state 10. State 16 gates pop(0x10): property
+	//  0x698 read, AddScriptProperty 0x2A, property
+	//  0x372 read, trig 0x193. State 17 gates pop(0x11):
+	//  property 0xF5 read, trig 0x194. State 18 gates
+	//  pop(0x12): trig 0x195. States 19/20 gate
+	//  pop(0x14) back into the countdown loop. The pop
+	//  exit decrements the stack size by 14 and pops
+	//  (@0x80614D). Dense float stores are documented
+	//  reconstructions from the native call order.
 	static void Handler_805540(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -2474,6 +2529,12 @@ public:
 			return;
 		}
 		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+
+		auto slotAt = [&](int index) -> int&
+		{
+			return thread->StackSlotAt(index);
+		};
 		auto gate = [&](int k) -> int
 		{
 			return thread->HasCallStackRef()
@@ -2482,45 +2543,53 @@ public:
 		};
 		auto popExit = [&]()
 		{
-
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
+			for (int i = 0; i < 14; ++i)
+				thread->DecrementStackSize();
 			thread->PopFromCallstack();
 		};
+		auto probeNode = [&]() -> Node*
+		{
+			return (Node*)(uintptr_t)(uint32_t)slotAt(slotOffset + 1);
+		};
+
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
-		case 0: goto GATE1;
-		case 1: goto GATE2;
-		case 2: goto GATE3;
-		case 3: goto GATE4;
-		case 4: goto GATE5;
-		case 5: goto GATE6;
-		case 6: goto GATE7;
-		case 7: goto GATE8;
-		case 8: goto GATE9;
-		case 9: goto GATE10;
+		case 0:
+		{
+			thread->AdjustStackSize(14);
+			Node* const node20 = (Node*)(uintptr_t)ParamWord(node40, 0x20);
+			if (node20)
+			{
+				uint32_t poll33 = 0;
+				PollWord_869E80(node20, 0x33, poll33);
+				if (poll33 == 1)
+				{
+					thread->StoreMethodInformation(&Handler_805540, -1, nullptr,
+					                               node, nullptr);
+				}
+			}
+			goto COUNT_INIT;
+		}
+
+		case 1: goto GATE1;
+		case 2: goto GATE2;
+		case 3: goto GATE3;
+		case 4: goto GATE4;
+		case 5: goto GATE5;
+		case 6: goto GATE6;
+		case 7: goto GATE7;
+		case 8: goto GATE8;
+		case 9: goto GATE9;
 		case 10: goto GATE10;
-		case 11: goto GATE12;
-		case 12: goto GATE13;
+		case 11: goto GATE11;
+		case 12: goto GATE12;
 		case 13: goto GATE13;
-		case 14: goto GATE15;
-		case 15: goto GATE16;
-		case 16: goto GATE17;
+		case 14: goto GATE14;
+		case 15: goto GATE15;
+		case 16: goto GATE16;
 		case 17: goto GATE17;
-		case 18: goto GATE19;
-		case 19: goto GATE20;
+		case 18: goto GATE18;
+		case 19:
 		case 20: goto GATE20;
 		default:
 			popExit();
@@ -2533,122 +2602,304 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+
+	COUNT_INIT:
+		node->_86B4B0(0x30);
+		{
+			DataType* const list372 = (DataType*)GlobalScriptsArray[372];
+			const uint32_t listObj = params[0xF4 / sizeof(uint32_t)];
+			int32_t count = 0;
+			if (listObj && list372)
+			{
+				const int32_t elemSize = ListElemSize(list372);
+				if (elemSize != 0)
+					count = (int32_t)*(const uint32_t*)(uintptr_t)(listObj + 8) / elemSize;
+			}
+			slotAt(slotOffset + 0) = count;
+		}
+
+	COUNT_LOOP:
+		--slotAt(slotOffset + 0);
+		node->_86B4B0(0x30);
+		if (slotAt(slotOffset + 0) < 0)
+		{
+			popExit();
+			return;
+		}
+		{
+			DataType* const list372 = (DataType*)GlobalScriptsArray[372];
+			const uint32_t listObj = params[0xF4 / sizeof(uint32_t)];
+			int32_t last = 0;
+			if (listObj && list372)
+			{
+				const int32_t elemSize = ListElemSize(list372);
+				if (elemSize != 0)
+					last = (int32_t)*(const uint32_t*)(uintptr_t)(listObj + 8) / elemSize - 1;
+			}
+			if (slotAt(slotOffset + 0) != last)
+			{
+				popExit();
+				return;
+			}
+		}
+		{
+			CollisionProbe* probe = nullptr;
+			node->GetSharedProbe(&probe);
+			slotAt(slotOffset + 1) = (int)(uintptr_t)probe;
+		}
+
 	GATE2:
 		{
 			const int r = gate(2);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Trig86A340(probeNode(), 0xB8, nullptr);
+
 	GATE3:
 		{
 			const int r = gate(3);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			Vector4f vec;
+			if (node40)
+				node40->GetWorldPos(vec);
+			vec.a = 0.0f;
+			Node* const probe = probeNode();
+			if (probe)
+				probe->SetPos(vec);
+		}
+
 	GATE4:
 		{
 			const int r = gate(4);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			Node* const probe = probeNode();
+			if (probe)
+				*reinterpret_cast<float*>((char*)probe + 0xF0) = slotAt(slotOffset + 0) != 0 ? 1.5f : 0.0f;
+		}
+
 	GATE5:
 		{
 			const int r = gate(5);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			Node* const probe = probeNode();
+			float fbuf = 3.0f;
+			if (probe)
+				probe->CallPropertySetter(0xF3, &fbuf);
+			if (probe)
+			{
+				*reinterpret_cast<uint32_t*>((char*)probe + 0xC8) = 1;
+				*reinterpret_cast<uint32_t*>((char*)probe + 0xE8) =
+					ParamWord(CommonScriptNode, 0xBC);
+			}
+		}
+
 	GATE6:
 		{
 			const int r = gate(6);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			Node* const probe = probeNode();
+			int trigBuf[1] = { (int)(uintptr_t)node };
+			if (probe)
+				probe->TriggerScript(0x3A, 0x3A, (const uint8_t*)trigBuf);
+		}
+
 	GATE7:
 		{
 			const int r = gate(7);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			Node* const probe = probeNode();
+			if (probe)
+				probe->TriggerScript(0x44, 0xAE, nullptr);
+		}
+
 	GATE8:
 		{
 			const int r = gate(8);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			//  ConvertVecToWorld triples on the probe
+			//  word (documented reconstruction).
+			Node* const probe = probeNode();
+			Vector4f inVec(0.0f, 0.0f, 2.0f, 0.0f);
+			Vector4f outVec = inVec;
+			if (probe)
+				probe->ConvertToWorldSpace(outVec, inVec);
+		}
+
 	GATE9:
 		{
 			const int r = gate(9);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		node->_86B4B0(0x30);
+		{
+			uint32_t prop2B5 = 0;
+			node->GetScriptEntityPropertyValue(0x2B5, (uint8_t*)&prop2B5);
+			node->_86B4B0(0x30);
+			node->GetScriptEntityPropertyValue(0x2B5, (uint8_t*)&prop2B5);
+			Node* const probe = probeNode();
+			Vector4f inVec(0.0f, 0.0f, -2.0f, 0.0f);
+			Vector4f outVec = inVec;
+			if (probe)
+				probe->ConvertToWorldSpace(outVec, inVec);
+			int trigBuf[8] = {0, 1,
+			                  (int)*(const uint32_t*)&outVec.x,
+			                  (int)*(const uint32_t*)&outVec.y,
+			                  (int)*(const uint32_t*)&outVec.z,
+			                  0, 0, 0};
+			if (probe)
+				probe->TriggerScript(0x47, 0xB1, (const uint8_t*)trigBuf);
+		}
+
 	GATE10:
 		{
-			const int r = gate(10);
+			const int r = gate(0xA);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		node->_86B4B0(0x30);
+		{
+			uint32_t prop2AB = 0;
+			node->GetScriptEntityPropertyValue(0x2AB, (uint8_t*)&prop2AB);
+			HelperStub51D250(probeNode());
+			uint32_t poll = 0;
+			PollWord_869E80(node, 0, poll);
+			node->GetScriptEntityPropertyValue(0x2AB, (uint8_t*)&prop2AB);
+			node->CallPropertySetter(0x2A8, &prop2AB);
+			PollWord_869E80(node, 0, poll);
+			Vector4f vec;
+			node->GetWorldPos(vec);
+		}
+
 	GATE11:
 		{
-			const int r = gate(11);
+			const int r = gate(0xB);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+
 	GATE12:
 		{
-			const int r = gate(12);
+			const int r = gate(0xC);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		node->_86B4B0(0x30);
+		{
+			uint32_t poll30 = 0;
+			PollWord_869E80(node, 0x30, poll30);
+			node->_86B4B0(0x30);
+			uint32_t zero = 0;
+			if (node->m_ScriptEntity && node->m_ScriptEntity->Script)
+				node->AddScriptProperty(0x15, &zero);
+			PollWord_869E80(node, 0x30, poll30);
+			node->_86B4B0(0x30);
+		}
+
 	GATE13:
 		{
-			const int r = gate(13);
+			const int r = gate(0xD);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		node->_86B4B0(0x30);
+		{
+			uint32_t zero = 0;
+			node->CallPropertySetter(0x281, &zero);
+		}
+		Helper_62E110AI(thread);
+
 	GATE14:
 		{
-			const int r = gate(14);
+			const int r = gate(0xE);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			uint32_t pollA = 0;
+			PollWord_869E80(node, 0xA, pollA);
+		}
+
 	GATE15:
 		{
-			const int r = gate(15);
+			const int r = gate(0xF);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		goto GATE10;
+
 	GATE16:
 		{
-			const int r = gate(16);
+			const int r = gate(0x10);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			uint32_t prop698 = 0;
+			node->GetScriptEntityPropertyValue(0x698, (uint8_t*)&prop698);
+			uint32_t v2A = 0;
+			if (node->m_ScriptEntity && node->m_ScriptEntity->Script)
+				node->AddScriptProperty(0x2A, &v2A);
+			uint32_t prop372 = 0;
+			node->GetScriptEntityPropertyValue(0x372, (uint8_t*)&prop372);
+			Trig86A340(node, 0x193, nullptr);
+		}
+
 	GATE17:
 		{
-			const int r = gate(17);
+			const int r = gate(0x11);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			uint32_t propF5 = 0;
+			node->GetScriptEntityPropertyValue(0xF5, (uint8_t*)&propF5);
+			Trig86A340(node, 0x194, nullptr);
+		}
+
 	GATE18:
 		{
-			const int r = gate(18);
+			const int r = gate(0x12);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE19:
+		Trig86A340(node, 0x195, nullptr);
 		{
-			const int r = gate(19);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
+			float randF = 0.0f;
+			if (tBuiltin)
+				tBuiltin->Rand_number(&randF);
+			thread->SetSleepTime(randF, false);
 		}
+		return;
+
 	GATE20:
 		{
-			const int r = gate(20);
+			const int r = gate(0x14);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-		popExit();
+		goto COUNT_LOOP;
 	}
+
 
 	//  Purpose: paired state for method 0x11E (@80FC40,
 	//  objdump): stores method information pairing
@@ -4377,6 +4628,14 @@ public:
 	//  Purpose: documented no-op stub for the vehicle_ai
 	//  helper @0x808DD0 (native body not decoded in-session).
 	static void HelperStub808DD0(ScriptThread*)
+	{
+	}
+
+	//  Purpose: documented no-op stub for the
+	//  SetUsingSecretFaction call @0x51D250 on the probe
+	//  node (CharacterPlaceholder method; native arg
+	//  reconstruction from the aliased buffer).
+	static void HelperStub51D250(Node*)
 	{
 	}
 
