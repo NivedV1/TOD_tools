@@ -1424,6 +1424,16 @@ public:
 			return;
 		if (node)
 			node->_86B4B0(0xd);
+		//  Selection probe (2026-12-13): params+0x44 picks the node
+		//  that receives 0x11E/0x11F at gates 5/16 (menu teardown).
+		static bool gate4Probed = false;
+		if (!gate4Probed)
+		{
+			gate4Probed = true;
+			LogDump::LogA((char*)"LOAD gate4 probe: count40=%d word44before=%u count34=%d\n",
+			              EntityListCount(ParamWord(node, 0x40)), ParamWord(node, 0x44),
+			              EntityListCount(ParamWord(node, 0x34)));
+		}
 		if (EntityListCount(ParamWord(node, 0x40)) > 0)
 		{
 			if (node)
@@ -1589,6 +1599,17 @@ public:
 	blockGate16:
 		if (!gate(16))
 			return;
+		{
+			static bool gate16Probed = false;
+			if (!gate16Probed)
+			{
+				gate16Probed = true;
+				Node* const target = ParamNode(node, 0x44);
+				LogDump::LogA((char*)"LOAD gate16 probe: target=%p name=%s word44=%u\n",
+				              (void*)target, target && target->GetName() ? target->GetName() : "(null)",
+				              ParamWord(node, 0x44));
+			}
+		}
 		if (Node* const target = ParamNode(node, 0x44))
 			target->TriggerGlobalScript(0x11f, nullptr);
 	blockGate17:

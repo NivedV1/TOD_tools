@@ -701,12 +701,12 @@ public:
 				uint32_t poll = 0;
 				PollWord869E80(hud, 0x3B, poll);
 				uint32_t buf[4] = { poll, 0, 0, 0 };
-				Trig86A340(hud, 0x472, buf);
+				Trig86A340(ParamNode(hud, 0x80), 0x472, buf);
 				if (bailed())
 					return;
 				uint32_t prop = 0;
 				PollSelf86A6A0(hud, 0xC4B, prop);
-				Trig86A340(hud, 0x473, &prop);
+				Trig86A340(ParamNode(hud, 0x80), 0x473, &prop);
 				if (bailed())
 					return;
 				ScriptThread::CurrentScriptNode = hud;
@@ -735,7 +735,7 @@ public:
 				arm(1);
 			else
 			{
-				Trig86A340(hud, 0x475, nullptr);
+				Trig86A340(ParamNode(hud, 0x80), 0x475, nullptr);
 				if (bailed())
 					return;
 				uint32_t zero = 0;
@@ -790,7 +790,7 @@ public:
 						Helper_6B1320(thread, nullptr);
 						if (bailed())
 							return;
-						Trig86A340(hud, 0x475, nullptr);
+						Trig86A340(ParamNode(hud, 0x80), 0x475, nullptr);
 						if (bailed())
 							return;
 						ScriptThread::CurrentScriptNode = hud;
@@ -936,12 +936,12 @@ public:
 					PollWord869E80(hud, 0x3F, v3f);
 					PollWord869E80(hud, 0x30, v30);
 					uint32_t buf[4] = { v31, v3f, v30, 0 };
-					Trig86A340(hud, 0x472, buf);
+					Trig86A340(ParamNode(hud, 0x80), 0x472, buf);
 					if (bailed())
 						return;
 					uint32_t prop = 0;
 					PollSelf86A6A0(hud, 0xC4B, prop);
-					Trig86A340(hud, 0x473, &prop);
+					Trig86A340(ParamNode(hud, 0x80), 0x473, &prop);
 				}
 			}
 			if (bailed())
@@ -1088,7 +1088,7 @@ public:
 							}
 							else
 							{
-								Trig86A340(hud, 0x475, nullptr);
+								Trig86A340(ParamNode(hud, 0x80), 0x475, nullptr);
 								if (bailed())
 									return;
 								uint32_t buf = entry.node;
@@ -1143,7 +1143,7 @@ public:
 							p[0x2F0 / 4] = 0;
 							hud->_86B4B0(0xB9);
 							p[0x32C / 4] = 1;
-							Trig86A340(hud, 0x475, nullptr);
+							Trig86A340(ParamNode(hud, 0x80), 0x475, nullptr);
 							if (bailed())
 								return;
 							{
@@ -1177,10 +1177,10 @@ public:
 								EnableWord(thread, hud, poll);
 								if (bailed())
 									return;
-								Trig86A340(hud, 0x46C, nullptr);
+								Trig86A340(ParamNode(hud, 0x80), 0x46C, nullptr);
 								if (bailed())
 									return;
-								Trig86A340(hud, 0x469, nullptr);
+								Trig86A340(ParamNode(hud, 0x80), 0x469, nullptr);
 								if (bailed())
 									return;
 								if (entry.detail == 6)
@@ -1209,10 +1209,10 @@ public:
 								EnableWord(thread, hud, poll);
 								if (bailed())
 									return;
-								Trig86A340(hud, 0x46C, nullptr);
+								Trig86A340(ParamNode(hud, 0x80), 0x46C, nullptr);
 								if (bailed())
 									return;
-								Trig86A340(hud, 0x469, nullptr);
+								Trig86A340(ParamNode(hud, 0x80), 0x469, nullptr);
 								if (bailed())
 									return;
 							}
@@ -1268,7 +1268,7 @@ public:
 							}
 							else
 							{
-								Trig86A340(hud, 0x475, nullptr);
+								Trig86A340(ParamNode(hud, 0x80), 0x475, nullptr);
 								if (bailed())
 									return;
 								uint32_t buf = entry.node;
@@ -1283,10 +1283,10 @@ public:
 							EnableWord(thread, hud, poll);
 							if (bailed())
 								return;
-							Trig86A340(hud, 0x46C, nullptr);
+							Trig86A340(ParamNode(hud, 0x80), 0x46C, nullptr);
 							if (bailed())
 								return;
-							Trig86A340(hud, 0x469, nullptr);
+							Trig86A340(ParamNode(hud, 0x80), 0x469, nullptr);
 							if (bailed())
 								return;
 							uint32_t v62 = 0, v61 = 0;
@@ -1308,7 +1308,7 @@ public:
 									hud->_86B4B0(0xE5);
 									p[0x3EC / 4] = p[0x3E4 / 4];
 									AddProp869EA0(hud, 0x26, p[0x3B0 / 4]);
-									Trig86A340(hud, 0x474, nullptr);
+									Trig86A340(ParamNode(hud, 0x80), 0x474, nullptr);
 									loaded = true;
 								}
 							}
@@ -1361,7 +1361,7 @@ public:
 								hud->_86B4B0(0xE5);
 								p[0x3EC / 4] = 0x84;
 								AddProp869EA0(hud, 0x26, 0x50);
-								Trig86A340(hud, 0x474, nullptr);
+								Trig86A340(ParamNode(hud, 0x80), 0x474, nullptr);
 							}
 							else if (p[0x398 / 4] == 1 && (int32_t)entry.text == 0x50)
 							{
@@ -1479,12 +1479,12 @@ public:
 								buf[2] = v40;
 								buf[3] = p[0x2F8 / 4];
 							}
-							Trig86A340(hud, 0x472, buf);
+							Trig86A340(ParamNode(hud, 0x80), 0x472, buf);
 							if (bailed())
 								return;
 							uint32_t prop = 0;
 							PollSelf86A6A0(hud, 0xC4B, prop);
-							Trig86A340(hud, 0x473, &prop);
+							Trig86A340(ParamNode(hud, 0x80), 0x473, &prop);
 						}
 						else if (p[0x32C / 4] == 0)
 						{
@@ -1637,15 +1637,15 @@ public:
 				PollWord869E80(hud, 0x3F, v3f);
 				PollWord869E80(hud, 0x30, v30);
 				uint32_t buf[4] = { v31, v3f, v30, 0 };
-				Trig86A340(hud, 0x472, buf);
+				Trig86A340(ParamNode(hud, 0x80), 0x472, buf);
 				if (bailed())
 					return;
 				uint32_t prop = 0;
 				PollSelf86A6A0(hud, 0xC4B, prop);
-				Trig86A340(hud, 0x473, &prop);
+				Trig86A340(ParamNode(hud, 0x80), 0x473, &prop);
 				if (bailed())
 					return;
-				Trig86A340(hud, 0x47C, nullptr);
+				Trig86A340(ParamNode(hud, 0x80), 0x47C, nullptr);
 				if (bailed())
 					return;
 				ScriptThread::CurrentScriptNode = hud;
@@ -1687,7 +1687,7 @@ public:
 						PollWord869E80(hud, 0xC, poll);
 						AddProp869EA0(hud, 0x26, poll);
 					}
-					Trig86A340(hud, 0x474, nullptr);
+					Trig86A340(ParamNode(hud, 0x80), 0x474, nullptr);
 					break;
 				case 6:
 					pageSetup(3, 0);
@@ -1702,7 +1702,7 @@ public:
 						PollWord869E80(hud, 0xD, poll);
 						AddProp869EA0(hud, 0x26, poll);
 					}
-					Trig86A340(hud, 0x474, nullptr);
+					Trig86A340(ParamNode(hud, 0x80), 0x474, nullptr);
 					break;
 				case 7:
 					pageSetup(6, 1);
@@ -1714,7 +1714,7 @@ public:
 					if (bailed())
 						return;
 					AddProp869EA0(hud, 0x26, 0x94);
-					Trig86A340(hud, 0x474, nullptr);
+					Trig86A340(ParamNode(hud, 0x80), 0x474, nullptr);
 					if (bailed())
 						return;
 					hud->_86B4B0(0x9B);
@@ -1738,7 +1738,7 @@ public:
 					if (bailed())
 						return;
 					AddProp869EA0(hud, 0x26, 0x92);
-					Trig86A340(hud, 0x474, nullptr);
+					Trig86A340(ParamNode(hud, 0x80), 0x474, nullptr);
 					if (bailed())
 						return;
 					hud->_86B4B0(0x9B);
@@ -1778,7 +1778,7 @@ public:
 					if (bailed())
 						return;
 					AddProp869EA0(hud, 0x26, 0x13A);
-					Trig86A340(hud, 0x474, nullptr);
+					Trig86A340(ParamNode(hud, 0x80), 0x474, nullptr);
 					break;
 				case 0xC:
 					pageSetup(8, 4);
@@ -1794,7 +1794,7 @@ public:
 					if (bailed())
 						return;
 					AddProp869EA0(hud, 0x26, 0x139);
-					Trig86A340(hud, 0x474, nullptr);
+					Trig86A340(ParamNode(hud, 0x80), 0x474, nullptr);
 					break;
 				case 0xE:
 					pageSetup(9, 5);
@@ -1810,7 +1810,7 @@ public:
 					if (bailed())
 						return;
 					AddProp869EA0(hud, 0x26, 0x13B);
-					Trig86A340(hud, 0x474, nullptr);
+					Trig86A340(ParamNode(hud, 0x80), 0x474, nullptr);
 					break;
 				case 0xF:
 					pageSetup(10, 6);
@@ -1826,7 +1826,7 @@ public:
 					if (bailed())
 						return;
 					AddProp869EA0(hud, 0x26, 0x13C);
-					Trig86A340(hud, 0x474, nullptr);
+					Trig86A340(ParamNode(hud, 0x80), 0x474, nullptr);
 					break;
 				default:
 					dispatched = false;
@@ -2008,7 +2008,7 @@ public:
 		}
 		hud->_86B4B0(0x9A);
 		p[0x2A8 / 4] = 0;
-		Trig86A340(hud, 0x475, nullptr);
+		Trig86A340(ParamNode(hud, 0x80), 0x475, nullptr);
 		if (bailed())
 			return;
 		{
@@ -2339,7 +2339,7 @@ public:
 				return;
 			{
 				uint32_t buf[4] = { 0, 0, 0, 0 };
-				Trig86A340(hud, 0x472, buf);
+				Trig86A340(ParamNode(hud, 0x80), 0x472, buf);
 			}
 			[[fallthrough]];
 		case 8:
@@ -2347,7 +2347,7 @@ public:
 				return;
 			{
 				uint32_t buf = 0xC2C80000; // -100.0f
-				Trig86A340(hud, 0x473, &buf);
+				Trig86A340(ParamNode(hud, 0x80), 0x473, &buf);
 			}
 			[[fallthrough]];
 		case 9:
@@ -2358,7 +2358,7 @@ public:
 				PollWord869E80(hud, 0x35, v35);
 				PollWord869E80(hud, 0x36, v36);
 				uint32_t buf[4] = { v35, v36, 0, 1 };
-				Trig86A340(hud, 0x472, buf);
+				Trig86A340(ParamNode(hud, 0x80), 0x472, buf);
 			}
 			[[fallthrough]];
 		case 10:
@@ -2367,14 +2367,14 @@ public:
 			{
 				uint32_t prop = 0;
 				PollSelf86A6A0(hud, 0xC4B, prop);
-				Trig86A340(hud, 0x473, &prop);
+				Trig86A340(ParamNode(hud, 0x80), 0x473, &prop);
 			}
 			[[fallthrough]];
 		case 11:
 			if (!GateNext(thread, 11))
 				return;
 			AddProp869EA0(hud, 0x26, 0xCD);
-			Trig86A340(hud, 0x474, nullptr);
+			Trig86A340(ParamNode(hud, 0x80), 0x474, nullptr);
 			[[fallthrough]];
 		case 12:
 			if (!GateNext(thread, 12))
@@ -2559,7 +2559,7 @@ public:
 
 	gate1b_block:
 		AddProp869EA0(hud, 0x26, 0x94);
-		Trig86A340(hud, 0x474, nullptr);
+		Trig86A340(ParamNode(hud, 0x80), 0x474, nullptr);
 		if (!GateNext(thread, 0x1C))
 			return;
 
@@ -2841,6 +2841,17 @@ public:
 	static void State_11F(ScriptThread* thread, void*)
 	{
 		Node* const hud = ScriptThread::CurrentScriptNode;
+		//  Entry probe (2026-12-13): menu_bg_ram hide path.
+		{
+			static bool probed11F = false;
+			if (!probed11F)
+			{
+				probed11F = true;
+				LogDump::LogA((char*)"STATE11F probe: hud=%p name=%s p174=%u\n",
+				              (void*)hud, hud && hud->GetName() ? hud->GetName() : "(null)",
+				              hud && hud->m_Parameters ? hud->m_Parameters[0x174 / 4] : 0);
+			}
+		}
 		if (!hud || !hud->m_Parameters)
 			return;
 		uint32_t* const p = hud->m_Parameters;
@@ -2853,7 +2864,7 @@ public:
 			done();
 			return;
 		}
-		Trig86A340(hud, 0x475, nullptr);
+		Trig86A340(ParamNode(hud, 0x80), 0x475, nullptr);
 		if (bailed())
 		{
 			done();
@@ -2879,6 +2890,8 @@ public:
 			Node* found = nullptr;
 			if (base)
 				found = base->FindNode("menu_bg_ram");
+			LogDump::LogA((char*)"STATE11F probe: v25=%u v24=%u base=%p found=%p\n",
+			              v25, v24, (void*)base, (void*)found);
 			const uint32_t foundWord = found ? (uint32_t)(uintptr_t)found : 0;
 			thread->CurrentLocalSlot(1) = (int)foundWord;
 			if (bailed())
@@ -2903,13 +2916,13 @@ public:
 			done();
 			return;
 		}
-		Trig86A340(hud, 0x46E, nullptr);
+		Trig86A340(ParamNode(hud, 0x80), 0x46E, nullptr);
 		if (bailed())
 		{
 			done();
 			return;
 		}
-		Trig86A340(hud, 0x46F, nullptr);
+		Trig86A340(ParamNode(hud, 0x80), 0x46F, nullptr);
 		if (bailed())
 		{
 			done();
@@ -3090,7 +3103,7 @@ public:
 		ScriptThread::CurrentScriptNode = hud;
 		Helper_6B2530(thread, nullptr);
 		if (!thread->HasCallStackRef())
-			Trig86A340(hud, 0x46E, nullptr);
+			Trig86A340(ParamNode(hud, 0x80), 0x46E, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -3180,7 +3193,7 @@ public:
 			p[0x264 / 4] = 0;
 			hud->_86B4B0(0x8A);
 			p[0x268 / 4] = 1;
-			Trig86A340(hud, 0x47C, nullptr);
+			Trig86A340(ParamNode(hud, 0x80), 0x47C, nullptr);
 			if (bailed()) { done(); return; }
 			ScriptThread::CurrentScriptNode = hud;
 			Helper_6C5FE0(thread, nullptr);
@@ -3248,9 +3261,9 @@ public:
 			p[600 / 4] = 1; // params+0x258 = 1
 			Trig86A340(hud, 0x47F, nullptr);
 			if (bailed()) { done(); return; }
-			Trig86A340(hud, 0x46B, nullptr);
+			Trig86A340(ParamNode(hud, 0x80), 0x46B, nullptr);
 			if (bailed()) { done(); return; }
-			Trig86A340(hud, 0x46A, nullptr);
+			Trig86A340(ParamNode(hud, 0x80), 0x46A, nullptr);
 			if (bailed()) { done(); return; }
 			ScriptThread::CurrentScriptNode = hud;
 			Helper_6C5FE0(thread, nullptr);
