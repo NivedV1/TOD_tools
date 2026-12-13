@@ -3595,3 +3595,38 @@ index for MM092 in the params+0x1C mission-data list and
 - `@8B11E0` sized at ~0x500+ bytes (0x198 frame, 3 calls to
   `0x40B6F0`); full-body port still pending. It remains the blocker
   for wiring `@8AFBF0` into the contact accessors.
+
+### BREAKTHROUGH: mission loads via menu New Game (2026-12-13)
+
+Headless run (Xvfb + GDB intro-skip + `TOD_SCRIPT_TRACE=1`, menu Enter
+on NEW GAME) now reaches gameplay data:
+
+```
+BRIDGE stage1.5: sending 0x208 select index=3
+BLOCK LOAD: (1) MAINMAP_Map09_Jungle
+BLOCK LOAD: (3) MM092_EscapeJungle
+0x1D7 probe pre common84: name=PlayerCharacter type=character_root live=1 thread=... callstack=2
+BRIDGE watchdog: s2=1 s4=1 s5=1 s6=0 s7=1
+Character::Render probe: node=Animation modelres=/characters/ram/ram.model pivots=50 meshesWithBuffers=4
+```
+
+What unblocked it (all committed + pushed to fork/linux-port):
+- `e2363cc` Scene bridge stage 1.5: after the lists-ready `0x13B`
+  installs the `Proc_788520` park, send mission-select `0x208`
+  `{MM092 index, 0}` (index scanned from Cache+0x450; observed 3).
+  Cascade then runs natively: `State_78EBD0` -> `Proc_78D0E0` ->
+  `0x2ED`/`State_790120` installs `Proc_78D3F0` -> its `0x273`
+  staging sends (`State_746C40`) fire -> stages 4/5/7 complete.
+- `a933c83` ScriptDatabase bounds-guard in `_48A7E0` (negative-id
+  path indexed MethodsList unchecked; cascade sends aborted).
+
+Remaining visual blocker: the presented frame still shows the menu
+artwork sprite (`menu_bg_ram`) over the loaded mission. Native
+teardown states are registered on HUD_SettingsMenu at @705A34+
+(0x468->@702010, 0x469->@6FE7A0, 0x46A->@6FE7C0, 0x46B->@6FE7E0,
+0x46C->@6FE800 [ported], 0x46D->@6FE820, 0x46E->@6FE840...), but
+Helper_6CA2D0's Trig(0x46C/0x469) targets the HUD node whose
+registered methods lack them port-side. Note @6FD660/@6FDA20 walk
+**Common** params lists (+0xBC/+0xC8), not settings-node lists.
+Next: census @702010 (0x468) and the @6FD660 tail (@5422D0/@8F3AA0
+positioning), and resolve the dispatch target question.
