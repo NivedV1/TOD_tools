@@ -229,6 +229,16 @@ void Model::Render()
 
     fb->Reset();
 
+    //  Material state: native pivot rendering submits per-mesh
+    //  render state with the draw (the executor's GL state is
+    //  sticky across frame buffers). Without the alpha-channel
+    //  disable, opaque meshes inherit blend-on from earlier
+    //  layers and vanish when their texture alpha byte is 0
+    //  (X8R8G8B8 padding in format-1 textures).
+    fb->SubmitEnableAlphaChannelCommand(GetOpacity() < 0.99f);
+    fb->SubmitEnableZTestCommand(true);
+    fb->SubmitEnableZWriteCommand(true);
+
     DirectX::XMMATRIX world;
     GetWorldMatrix(world);
 
