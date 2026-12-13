@@ -280,6 +280,13 @@ slot table static→runtime, and disassemble the runtime target.
       master_control_load_ctrl method `0x403`. `@6CA2D0` body
       still needs a post-selection dump (slot `[0x12AE994]`
       unresolved at menu).
+      Superseded 2026-12-13: the slot target was resolved statically
+      (`[0x12AE994] → @4135D3`, see above), and the reference binary
+      is now `TOD-GOG.exe` (repo root), where `@6CA2D0`'s body sits
+      in place at the thunk VA (`mov 0xa3b75c,%edi` at `0x6CA2D7` =
+      the old dump's `0x6CA2DD` continuation). No Windows dump is
+      needed for `@6CA2D0`; likewise the "no GOG exe on this host"
+      note above is stale.
 
 
 ## P1 — secondary SecuROM thunks in the same handlers
