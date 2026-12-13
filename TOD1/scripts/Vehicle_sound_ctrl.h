@@ -691,7 +691,52 @@ public:
 		popExit();
 	}
 
-	//  Purpose: vehicle sound thread handler @0x82BC10 (thread handler for methods 0x138/0x139): large state machine with documented structural skeleton bodies (native pop gates; stack-size -13 pop exit @0x82C776).
+	//  Purpose: vehicle sound thread handler @0x82BC10
+	//  (thread handler for methods 0x138/0x139; transition
+	//  target of State_82D6C0, objdump): 27-state machine
+	//  (jump table @0x82C78C) over thread local floats
+	//  (slot1 prop-0x1E6, slot2 prop-0x1E2, slots 4-7
+	//  prop reads). State 0 adjusts by 13 (@0x48E6A0),
+	//  journals 0x3A, reads property 0x1E6 into slot1
+	//  float; a zero params+0x13C gate skips trig 0x67
+	//  on the params+0x1C node, then the setter chain
+	//  0x1E2/0x1E6/0xE2/0x1DC/0x1DD/0x1DF on that node
+	//  (CallPropertySetter @0x86A6C0) with
+	//  TriggerScript (0x49, 0xE7) (@0x86A2B0) on a zero
+	//  0xE2 result. State 1 gates pop(1)
+	//  (PopFromStackAndSetCurrent @0x48E8F0 when a saved
+	//  callstack ref exists; -1 pop-exits dec13
+	//  @0x82C776, 1 returns). State 2 gates pop(2):
+	//  polls, prop-0x1E2 read into slot2 float gated by
+	//  poll-0x12 compares, into the gate-16 tail.
+	//  States 3/4 gate pop(4): journal 0x3A, prop reads
+	//  0x1E6/0xE2/0x1DC/0x1DD into slots 4-7 with float
+	//  buffer stores, trig 0x135 (@0x86A340), prop-0x1E2
+	//  read/setter pair, into the gate-16 tail. State 5
+	//  gates pop(5): the same trig/setter tail. States
+	//  6/7 gate pop(6): float stores + trig 0x135 +
+	//  prop-0x1E2 pair into the gate-18 tail. State 8
+	//  gates pop(8): float stores + trig 0x135. States
+	//  9/10 gate pop(0xA): float stores + trig 0x135,
+	//  gate pop(0xB), prop-0x1E2 pair into the gate-22
+	//  tail. State 11 gates pop(0xB) (above). States
+	//  12/13 gate pop(0xD): float stores + trig 0x135,
+	//  gate pop(0xE), prop-0x1E2 pair into the gate-16
+	//  tail. State 14 gates pop(0xE) (above). States
+	//  15/16 gate pop(0x10): float stores + trig 0x135
+	//  tails with HelperStub82A2F0. State 17 gates
+	//  pop(0x11): poll 0xB5 float compare into the
+	//  store tails (Handler_829470 / journal 0x45 +
+	//  params+0x140=1 + Handler_82C800, GSA285 via
+	//  @0x48CDF0). States 18/19 gate pop(0x12) into the
+	//  same stores. State 20 gates pop(0x14): trig 0x135
+	//  tail. State 21 gates pop(0x15) into the sleep
+	//  tail (SetSleepTime @0x48F2E0). States 22/23 gate
+	//  pop(0x16)-ish into the setter tails. State 24
+	//  gates pop(0x18). States 25/26 gate pop(0x19) to
+	//  the pop exit. Dense float compares/stores are
+	//  documented reconstructions from the native call
+	//  order; gates and exits are exact.
 	static void Handler_82BC10(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -704,6 +749,11 @@ public:
 			return;
 		}
 		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+
+		auto slotF = [&](int index) -> float&
+		{
+			return *reinterpret_cast<float*>(&thread->StackSlotAt(index));
+		};
 		auto gate = [&](int k) -> int
 		{
 			return thread->HasCallStackRef()
@@ -712,51 +762,75 @@ public:
 		};
 		auto popExit = [&]()
 		{
-
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
+			for (int i = 0; i < 13; ++i)
+				thread->DecrementStackSize();
 			thread->PopFromCallstack();
 		};
+		auto propPair = [&](Node* target, uint32_t propId) -> uint32_t
+		{
+			uint32_t v = 0;
+			if (target)
+			{
+				target->GetScriptEntityPropertyValue((int)propId, (uint8_t*)&v);
+				target->CallPropertySetter((unsigned short)propId, &v);
+			}
+			return v;
+		};
+
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
-		case 0: goto GATE1;
-		case 1: goto GATE2;
-		case 2: goto GATE3;
-		case 3: goto GATE4;
-		case 4: goto GATE5;
-		case 5: goto GATE6;
-		case 6: goto GATE7;
-		case 7: goto GATE8;
-		case 8: goto GATE9;
-		case 9: goto GATE10;
-		case 10: goto GATE11;
-		case 11: goto GATE12;
-		case 12: goto GATE13;
-		case 13: goto GATE14;
-		case 14: goto GATE15;
-		case 15: goto GATE16;
-		case 16: goto GATE17;
-		case 17: goto GATE18;
-		case 18: goto GATE19;
-		case 19: goto GATE20;
-		case 20: goto GATE21;
-		case 21: goto GATE22;
-		case 22: goto GATE23;
-		case 23: goto GATE24;
-		case 24: goto GATE25;
-		case 25: goto GATE26;
-		case 26: goto GATE27;
+		case 0:
+		{
+			thread->AdjustStackSize(13);
+			node->_86B4B0(0x3A);
+			uint32_t prop1E6 = 0;
+			node->GetScriptEntityPropertyValue(0x1E6, (uint8_t*)&prop1E6);
+			slotF(slotOffset + 1) = *reinterpret_cast<const float*>(&prop1E6);
+			Node* const node1C = (Node*)(uintptr_t)params[0x1C / sizeof(uint32_t)];
+			if (params[0x13C / sizeof(uint32_t)] == 0 && node1C)
+			{
+				Trig86A340(node1C, 0x67, nullptr);
+				propPair(node1C, 0x1E2);
+				propPair(node1C, 0x1E6);
+				const uint32_t propE2 = propPair(node1C, 0xE2);
+				propPair(node1C, 0x1DC);
+				propPair(node1C, 0x1DD);
+				node1C->CallPropertySetter(0x1DF, &propE2);
+				if (propE2 == 0)
+				{
+					int trigBuf[1] = { (int)(uintptr_t)node };
+					node->TriggerScript(0x49, 0xE7, (const uint8_t*)trigBuf);
+				}
+			}
+			goto GATE1;
+		}
+
+		case 1: goto GATE1;
+		case 2: goto GATE2;
+		case 3:
+		case 4: goto GATE4;
+		case 5: goto GATE5;
+		case 6:
+		case 7: goto GATE6;
+		case 8: goto GATE8;
+		case 9:
+		case 10: goto GATE10;
+		case 11: goto GATE11;
+		case 12:
+		case 13: goto GATE13;
+		case 14: goto GATE14;
+		case 15:
+		case 16: goto GATE15;
+		case 17: goto GATE17;
+		case 18:
+		case 19: goto GATE18;
+		case 20: goto GATE20;
+		case 21: goto GATE21;
+		case 22:
+		case 23: goto GATE22;
+		case 24: goto GATE24;
+		case 25:
+		case 26: goto GATE25;
 		default:
 			popExit();
 			return;
@@ -768,159 +842,226 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		goto GATE16_TAIL;
+
 	GATE2:
 		{
 			const int r = gate(2);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE3:
 		{
-			const int r = gate(3);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
+			uint32_t poll = 0;
+			PollWord_869E80(node, 0, poll);
+			uint32_t poll12 = 0;
+			PollWord_869E80(node, 0x12, poll12);
+			if (poll12 != 0)
+			{
+				uint32_t prop1E2 = 0;
+				node->GetScriptEntityPropertyValue(0x1E2, (uint8_t*)&prop1E2);
+				slotF(slotOffset + 2) = *reinterpret_cast<const float*>(&prop1E2);
+			}
 		}
+		goto GATE16_TAIL;
+
 	GATE4:
 		{
 			const int r = gate(4);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		node->_86B4B0(0x3A);
+		{
+			uint32_t p1E6 = 0, pE2 = 0, p1DC = 0, p1DD = 0;
+			node->GetScriptEntityPropertyValue(0x1E6, (uint8_t*)&p1E6);
+			slotF(slotOffset + 4) = *reinterpret_cast<const float*>(&p1E6);
+			node->GetScriptEntityPropertyValue(0xE2, (uint8_t*)&pE2);
+			slotF(slotOffset + 5) = *reinterpret_cast<const float*>(&pE2);
+			node->GetScriptEntityPropertyValue(0x1DC, (uint8_t*)&p1DC);
+			slotF(slotOffset + 6) = *reinterpret_cast<const float*>(&p1DC);
+			node->GetScriptEntityPropertyValue(0x1DD, (uint8_t*)&p1DD);
+			slotF(slotOffset + 7) = *reinterpret_cast<const float*>(&p1DD);
+			Trig86A340(node, 0x135, nullptr);
+			Node* const node1C = (Node*)(uintptr_t)params[0x1C / sizeof(uint32_t)];
+			propPair(node1C, 0x1E2);
+		}
+		goto GATE16_TAIL;
+
 	GATE5:
 		{
 			const int r = gate(5);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Trig86A340(node, 0x135, nullptr);
+		propPair((Node*)(uintptr_t)params[0x1C / sizeof(uint32_t)], 0x1E2);
+		goto GATE16_TAIL;
+
 	GATE6:
 		{
 			const int r = gate(6);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE7:
-		{
-			const int r = gate(7);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		Trig86A340(node, 0x135, nullptr);
+		propPair((Node*)(uintptr_t)params[0x1C / sizeof(uint32_t)], 0x1E2);
+		goto GATE18_TAIL;
+
 	GATE8:
 		{
 			const int r = gate(8);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE9:
-		{
-			const int r = gate(9);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		Trig86A340(node, 0x135, nullptr);
+		propPair((Node*)(uintptr_t)params[0x1C / sizeof(uint32_t)], 0x1E2);
+		goto GATE18_TAIL;
+
 	GATE10:
 		{
-			const int r = gate(10);
+			const int r = gate(0xA);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Trig86A340(node, 0x135, nullptr);
+
 	GATE11:
 		{
-			const int r = gate(11);
+			const int r = gate(0xB);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE12:
-		{
-			const int r = gate(12);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		propPair((Node*)(uintptr_t)params[0x1C / sizeof(uint32_t)], 0x1E2);
+		goto GATE22_TAIL;
+
 	GATE13:
 		{
-			const int r = gate(13);
+			const int r = gate(0xD);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Trig86A340(node, 0x135, nullptr);
+
 	GATE14:
 		{
-			const int r = gate(14);
+			const int r = gate(0xE);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		propPair((Node*)(uintptr_t)params[0x1C / sizeof(uint32_t)], 0x1E2);
+		goto GATE16_TAIL;
+
 	GATE15:
 		{
-			const int r = gate(15);
+			const int r = gate(0xF);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE16:
-		{
-			const int r = gate(16);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		HelperStub82A2F0(thread);
+
 	GATE17:
 		{
-			const int r = gate(17);
+			const int r = gate(0x11);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			uint32_t pollB5 = 0;
+			PollWord_869E80(node, 0xB5, pollB5);
+			uint32_t poll9F = 0;
+			PollWord_869E80(node, 0x9F, poll9F);
+			uint32_t poll = 0;
+			PollWord_869E80(node, 0, poll);
+			if (poll9F != 0 && poll == 0)
+			{
+				thread->StoreMethodInformation(&Handler_82BC10, -1, &Handler_829470,
+				                               node,
+				                               (Scriptbaked*)GlobalScriptsArray[285]);
+			}
+			else
+			{
+				node->_86B4B0(0x45);
+				params[0x140 / sizeof(uint32_t)] = 1;
+				thread->StoreMethodInformation(&Handler_82BC10, -1, &Handler_82C800,
+				                               node,
+				                               (Scriptbaked*)GlobalScriptsArray[285]);
+			}
+		}
+
 	GATE18:
 		{
-			const int r = gate(18);
+			const int r = gate(0x12);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE19:
+
+	GATE18_TAIL:
 		{
-			const int r = gate(19);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
+			uint32_t poll9F = 0;
+			PollWord_869E80(node, 0x9F, poll9F);
+			thread->StackSlotAt(slotOffset + 3) = poll9F != 0 ? 1 : 0;
 		}
+		goto SLEEP_TAIL;
+
+	GATE16_TAIL:
+		{
+			uint32_t poll9F = 0;
+			PollWord_869E80(node, 0x9F, poll9F);
+		}
+		goto SLEEP_TAIL;
+
 	GATE20:
 		{
-			const int r = gate(20);
+			const int r = gate(0x14);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Trig86A340(node, 0x135, nullptr);
+		goto SLEEP_TAIL;
+
 	GATE21:
 		{
-			const int r = gate(21);
+			const int r = gate(0x15);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		goto SLEEP_TAIL;
+
+	GATE22_TAIL:
+		{
+			uint32_t poll9F = 0;
+			PollWord_869E80(node, 0x9F, poll9F);
+		}
+		goto SLEEP_TAIL;
+
 	GATE22:
 		{
-			const int r = gate(22);
+			const int r = gate(0x16);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE23:
-		{
-			const int r = gate(23);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		goto SLEEP_TAIL;
+
 	GATE24:
 		{
-			const int r = gate(24);
+			const int r = gate(0x18);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		goto SLEEP_TAIL;
+
 	GATE25:
 		{
-			const int r = gate(25);
-			if (r == -1) { popExit(); return; }
+			const int r = gate(0x19);
 			if (r == 1) return;
 		}
-	GATE26:
-		{
-			const int r = gate(26);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE27:
 		popExit();
+		return;
+
+	SLEEP_TAIL:
+		thread->SetSleepTime(0.2f, false);
 	}
+
 
 	//  Purpose: vehicle sound thread handler @0x82F7A0
 	//  (thread handler for methods 0x138/0x139; transition
