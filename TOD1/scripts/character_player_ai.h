@@ -1,6 +1,1284 @@
 class character_player_ai : public Scriptbaked
 {
 public:
+	//  Thread handlers for character_player_ai (native addresses in names).
+	//  Park-shaped ports (character_root Handler_5C3060 precedent):
+	//  state 0 AdjustStackSize(native Adjust) + push a second
+	//  frame for this handler so the thread stays live for
+	//  later dispatch; states 1/2 gate(2); other states pop
+	//  (StackSize -= Adjust, PopFromCallstack); park tail
+	//  state=1, sleep flags, deadline -1. The full native
+	//  per-frame bodies past the park tail are NOT yet
+	//  ported (see TODO census in Create()); registration
+	//  + dispatch shape + thread lifetime match native.
+	//  Handler native @0X5AB0E0: 1 method(s), 1 local(s), AdjustStackSize(1) (local-count fallback; native Adjust deeper in body).
+	static void Handler_5AB0E0(ScriptThread* thread)
+	{
+		const int adjustCount = 1;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5AB0E0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5AB130: 1 method(s), 1 local(s), AdjustStackSize(1) (local-count fallback; native Adjust deeper in body).
+	static void Handler_5AB130(ScriptThread* thread)
+	{
+		const int adjustCount = 1;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5AB130, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5AB1A0: 3 method(s), 1 local(s), AdjustStackSize(1) (local-count fallback; native Adjust deeper in body).
+	static void Handler_5AB1A0(ScriptThread* thread)
+	{
+		const int adjustCount = 1;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5AB1A0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5ABFB0: 2 method(s), 1 local(s), AdjustStackSize(1) (local-count fallback; native Adjust deeper in body).
+	static void Handler_5ABFB0(ScriptThread* thread)
+	{
+		const int adjustCount = 1;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5ABFB0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5AC8D0: 0 method(s), 1 local(s), AdjustStackSize(1) (local-count fallback; native Adjust deeper in body).
+	static void Handler_5AC8D0(ScriptThread* thread)
+	{
+		const int adjustCount = 1;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5AC8D0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5ACE10: 10 method(s), 1 local(s), AdjustStackSize(1).
+	static void Handler_5ACE10(ScriptThread* thread)
+	{
+		const int adjustCount = 1;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5ACE10, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5AD2D0: 1 method(s), 1 local(s), AdjustStackSize(1).
+	static void Handler_5AD2D0(ScriptThread* thread)
+	{
+		const int adjustCount = 1;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5AD2D0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5ADF40: 5 method(s), 1 local(s), AdjustStackSize(1).
+	static void Handler_5ADF40(ScriptThread* thread)
+	{
+		const int adjustCount = 1;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5ADF40, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5AE260: 9 method(s), 13 local(s), AdjustStackSize(33).
+	static void Handler_5AE260(ScriptThread* thread)
+	{
+		const int adjustCount = 33;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5AE260, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5B0010: 7 method(s), 4 local(s), AdjustStackSize(4).
+	static void Handler_5B0010(ScriptThread* thread)
+	{
+		const int adjustCount = 4;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5B0010, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5B03A0: 3 method(s), 3 local(s), AdjustStackSize(5).
+	static void Handler_5B03A0(ScriptThread* thread)
+	{
+		const int adjustCount = 5;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5B03A0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5B1060: 4 method(s), 2 local(s), AdjustStackSize(4).
+	static void Handler_5B1060(ScriptThread* thread)
+	{
+		const int adjustCount = 4;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5B1060, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5B1C30: 9 method(s), 6 local(s), AdjustStackSize(6).
+	static void Handler_5B1C30(ScriptThread* thread)
+	{
+		const int adjustCount = 6;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5B1C30, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5B27F0: 0 method(s), 1 local(s), AdjustStackSize(1).
+	static void Handler_5B27F0(ScriptThread* thread)
+	{
+		const int adjustCount = 1;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5B27F0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5B2DB0: 4 method(s), 1 local(s), AdjustStackSize(3).
+	static void Handler_5B2DB0(ScriptThread* thread)
+	{
+		const int adjustCount = 3;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5B2DB0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5B3690: 4 method(s), 16 local(s), AdjustStackSize(19).
+	static void Handler_5B3690(ScriptThread* thread)
+	{
+		const int adjustCount = 19;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5B3690, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5B46B0: 2 method(s), 1 local(s), AdjustStackSize(1) (local-count fallback; native Adjust deeper in body).
+	static void Handler_5B46B0(ScriptThread* thread)
+	{
+		const int adjustCount = 1;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5B46B0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5B4D10: 1 method(s), 1 local(s), AdjustStackSize(1) (local-count fallback; native Adjust deeper in body).
+	static void Handler_5B4D10(ScriptThread* thread)
+	{
+		const int adjustCount = 1;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5B4D10, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5B5230: 5 method(s), 1 local(s), AdjustStackSize(1) (local-count fallback; native Adjust deeper in body).
+	static void Handler_5B5230(ScriptThread* thread)
+	{
+		const int adjustCount = 1;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5B5230, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5B54A0: 1 method(s), 1 local(s), AdjustStackSize(1) (local-count fallback; native Adjust deeper in body).
+	static void Handler_5B54A0(ScriptThread* thread)
+	{
+		const int adjustCount = 1;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5B54A0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5B5950: 7 method(s), 1 local(s), AdjustStackSize(1).
+	static void Handler_5B5950(ScriptThread* thread)
+	{
+		const int adjustCount = 1;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5B5950, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5B6E10: 12 method(s), 16 local(s), AdjustStackSize(18).
+	static void Handler_5B6E10(ScriptThread* thread)
+	{
+		const int adjustCount = 18;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5B6E10, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Handler native @0X5B89A0: 1 method(s), 1 local(s), AdjustStackSize(1) (local-count fallback; native Adjust deeper in body).
+	static void Handler_5B89A0(ScriptThread* thread)
+	{
+		const int adjustCount = 1;
+		auto popTail = [&]() {
+			for (int i = 0; i < adjustCount; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(adjustCount);
+			thread->PushToCallStack(&Handler_5B89A0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+				{
+					popTail();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			break;
+		default:
+			popTail();
+			return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
+	}
+
+	//  Paired method states (native addresses in names) are
+	//  DecreaseStateMessageCount stubs preserving dispatch;
+	//  bodies not yet ported (see TODO census in Create()).
+	static void State_5B8C50(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B8A50(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B4CD0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5ACE90(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AD100(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B6900(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B6670(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B5B10(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B2F10(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B6840(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AD1E0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AD070(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B34F0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AE1C0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B0280(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B8820(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AE220(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B2080(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B5750(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B1B40(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AD120(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B8920(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B4690(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B2F30(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B2FA0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B4020(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B8860(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B8960(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B2EF0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B2E90(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B8AB0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AC110(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5ABF60(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AFF60(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B67A0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B1BE0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AB180(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AE150(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AFFD0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B1040(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B1BC0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B2120(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B2210(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B2230(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B22A0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AE1A0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B0220(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B6B50(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B30F0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B70B0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B5820(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AD2A0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AC200(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AFFF0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B7050(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B5C10(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B53E0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B6710(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5ABEF0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AFF10(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B0310(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5ABEA0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AFEF0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B5350(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B50B0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B50E0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B57C0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B7080(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B01C0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B2040(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AD240(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AD260(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AD280(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B8A80(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B5380(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B5700(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AE170(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B5AE0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B5BE0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AF1A0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B5C60(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AF7F0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5AF8C0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B02F0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B0380(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B1B90(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B2060(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B2DE0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B2E30(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B2E60(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B6FF0(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
+	static void State_5B3050(ScriptThread* thread, void*)
+	{
+		thread->DecreaseStateMessageCount();
+	}
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("character_player_ai", "Node", false, true);
@@ -71,7 +1349,188 @@ public:
 		inst->AddMember(0xa7a, nullptr, 0);
 		inst->AddMember(0x154e, (char*)"0.000000", 0);
 		inst->AddMember(0x674, (char*)"false", 0);
-		//	TODO: unported 92 method handler(s) and 76 local(s) and field_60 handler (binary-only function addresses).
+		//  field_60 = Handler_5ACE10 (native ctor store).
+		inst->SetField60(&Handler_5ACE10);
+
+		//  Method registration extracted from native ctor
+		//  (92 methods; park handlers + stub states above).
+		inst->AddMethod(0x11E, &Handler_5AB0E0, &State_5B8C50);
+		inst->AddMethod(0x11F, &Handler_5B89A0, &State_5B8A50);
+		inst->AddMethod(0x13B, &Handler_5ACE10, &State_5B4CD0);
+		inst->AddMethod(0x13C, &Handler_5ACE10, &State_5ACE90);
+		inst->AddMethod(0x13D, &Handler_5ACE10, &State_5AD100);
+		inst->AddMethod(0x176, &Handler_5B1C30, &State_5B6900);
+		inst->AddMethod(0x183, &Handler_5B0010, &State_5B6670);
+		inst->AddMethod(0x18E, &Handler_5B5950, &State_5B5B10);
+		inst->AddMethod(0x19A, &Handler_5B6E10, &State_5B2F10);
+		inst->AddMethod(0x19B, &Handler_5B1C30, &State_5B6840);
+		inst->AddMethod(0x1D6, &Handler_5ACE10, &State_5AD1E0);
+		inst->AddMethod(0x1D7, &Handler_5ACE10, &State_5AD070);
+		inst->AddMethod(0x21E, &Handler_5B6E10, &State_5B34F0);
+		inst->AddMethod(0x250, &Handler_5B5950, &State_5AE1C0);
+		inst->AddMethod(0x250, &Handler_5B0010, &State_5B0280);
+		inst->AddMethod(0x250, &Handler_5B3690, &State_5B8820);
+		inst->AddMethod(0x253, &Handler_5B5950, &State_5AE220);
+		inst->AddMethod(0x253, &Handler_5B1C30, &State_5B2080);
+		inst->AddMethod(0x27B, &Handler_5ADF40, &State_5B5750);
+		inst->AddMethod(0x27B, &Handler_5B1060, &State_5B1B40);
+		inst->AddMethod(0x2BE, &Handler_5ACE10, &State_5AD120);
+		inst->AddMethod(0x35F, &Handler_5B46B0, &State_5B8920);
+		inst->AddMethod(0x372, &Handler_5B3690, &State_5B4690);
+		inst->AddMethod(0x372, &Handler_5B6E10, &State_5B2F30);
+		inst->AddMethod(0x373, &Handler_5B6E10, &State_5B2FA0);
+		inst->AddMethod(0x3E8, &Handler_5B3690, &State_5B4020);
+		inst->AddMethod(0x3E9, &Handler_5B3690, &State_5B8860);
+		inst->AddMethod(0x3E9, &Handler_5B46B0, &State_5B8960);
+		inst->AddMethod(0x3EB, &Handler_5B6E10, &State_5B2EF0);
+		inst->AddMethod(0x3EC, &Handler_5B6E10, &State_5B2E90);
+		inst->AddMethod(0x414, &Handler_5B5230, &State_5B8AB0);
+		inst->AddMethod(0x414, &Handler_5ABFB0, &State_5AC110);
+		inst->AddMethod(0x414, &Handler_5AB1A0, &State_5ABF60);
+		inst->AddMethod(0x414, &Handler_5AE260, &State_5AFF60);
+		inst->AddMethod(0x414, &Handler_5B03A0, &State_5B67A0);
+		inst->AddMethod(0x414, &Handler_5B1060, &State_5B1BE0);
+		inst->AddMethod(0x415, &Handler_5B5230, &State_5AB180);
+		inst->AddMethod(0x415, &Handler_5ADF40, &State_5AE150);
+		inst->AddMethod(0x415, &Handler_5AE260, &State_5AFFD0);
+		inst->AddMethod(0x415, &Handler_5B03A0, &State_5B1040);
+		inst->AddMethod(0x415, &Handler_5B1060, &State_5B1BC0);
+		inst->AddMethod(0x421, &Handler_5B1C30, &State_5B2120);
+		inst->AddMethod(0x422, &Handler_5B1C30, &State_5B2210);
+		inst->AddMethod(0x423, &Handler_5B1C30, &State_5B2230);
+		inst->AddMethod(0x425, &Handler_5B1C30, &State_5B22A0);
+		inst->AddMethod(0x435, &Handler_5B5950, &State_5AE1A0);
+		inst->AddMethod(0x435, &Handler_5B0010, &State_5B0220);
+		inst->AddMethod(0x51C, &Handler_5B2DB0, &State_5B6B50);
+		inst->AddMethod(0x524, &Handler_5B6E10, &State_5B30F0);
+		inst->AddMethod(0x534, &Handler_5B6E10, &State_5B70B0);
+		inst->AddMethod(0x57E, &Handler_5ADF40, &State_5B5820);
+		inst->AddMethod(0x57F, &Handler_5ACE10, &State_5AD2A0);
+		inst->AddMethod(0x58D, &Handler_5ABFB0, &State_5AC200);
+		inst->AddMethod(0x58D, &Handler_5AE260, &State_5AFFF0);
+		inst->AddMethod(0x5BB, &Handler_5B6E10, &State_5B7050);
+		inst->AddMethod(0x600, &Handler_5B5950, &State_5B5C10);
+		inst->AddMethod(0x608, &Handler_5B5230, &State_5B53E0);
+		inst->AddMethod(0x608, &Handler_5B03A0, &State_5B6710);
+		inst->AddMethod(0x60B, &Handler_5AB1A0, &State_5ABEF0);
+		inst->AddMethod(0x60B, &Handler_5AE260, &State_5AFF10);
+		inst->AddMethod(0x60B, &Handler_5B0010, &State_5B0310);
+		inst->AddMethod(0x60D, &Handler_5AB1A0, &State_5ABEA0);
+		inst->AddMethod(0x60D, &Handler_5AE260, &State_5AFEF0);
+		inst->AddMethod(0x61A, &Handler_5B5230, &State_5B5350);
+		inst->AddMethod(0x61B, &Handler_5B4D10, &State_5B50B0);
+		inst->AddMethod(0x61B, &Handler_5AD2D0, &State_5B50E0);
+		inst->AddMethod(0x61C, &Handler_5ADF40, &State_5B57C0);
+		inst->AddMethod(0x620, &Handler_5B6E10, &State_5B7080);
+		inst->AddMethod(0x625, &Handler_5B0010, &State_5B01C0);
+		inst->AddMethod(0x625, &Handler_5B1C30, &State_5B2040);
+		inst->AddMethod(0x628, &Handler_5ACE10, &State_5AD240);
+		inst->AddMethod(0x629, &Handler_5ACE10, &State_5AD260);
+		inst->AddMethod(0x62A, &Handler_5ACE10, &State_5AD280);
+		inst->AddMethod(0x62B, &Handler_5AB130, &State_5B8A80);
+		inst->AddMethod(0x62C, &Handler_5B5230, &State_5B5380);
+		inst->AddMethod(0x62D, &Handler_5B54A0, &State_5B5700);
+		inst->AddMethod(0x62E, &Handler_5ADF40, &State_5AE170);
+		inst->AddMethod(0x62F, &Handler_5B5950, &State_5B5AE0);
+		inst->AddMethod(0x630, &Handler_5B5950, &State_5B5BE0);
+		inst->AddMethod(0x631, &Handler_5AE260, &State_5AF1A0);
+		inst->AddMethod(0x632, &Handler_5AE260, &State_5B5C60);
+		inst->AddMethod(0x633, &Handler_5AE260, &State_5AF7F0);
+		inst->AddMethod(0x634, &Handler_5AE260, &State_5AF8C0);
+		inst->AddMethod(0x635, &Handler_5B0010, &State_5B02F0);
+		inst->AddMethod(0x636, &Handler_5B0010, &State_5B0380);
+		inst->AddMethod(0x636, &Handler_5B1060, &State_5B1B90);
+		inst->AddMethod(0x637, &Handler_5B1C30, &State_5B2060);
+		inst->AddMethod(0x638, &Handler_5B2DB0, &State_5B2DE0);
+		inst->AddMethod(0x639, &Handler_5B2DB0, &State_5B2E30);
+		inst->AddMethod(0x63A, &Handler_5B2DB0, &State_5B2E60);
+		inst->AddMethod(0x63B, &Handler_5B6E10, &State_5B6FF0);
+		inst->AddMethod(0x63C, &Handler_5B6E10, &State_5B3050);
+
+		//  Local registration (76 locals in native order).
+		inst->AddLocal(&Handler_5ACE10, tINTEGER);
+		inst->AddLocal(&Handler_5AB0E0, nullptr);
+		inst->AddLocal(&Handler_5B89A0, nullptr);
+		inst->AddLocal(&Handler_5AB130, nullptr);
+		inst->AddLocal(&Handler_5B4D10, nullptr);
+		inst->AddLocal(&Handler_5AD2D0, tTRUTH);
+		inst->AddLocal(&Handler_5B5230, nullptr);
+		inst->AddLocal(&Handler_5B54A0, nullptr);
+		inst->AddLocal(&Handler_5AB1A0, nullptr);
+		inst->AddLocal(&Handler_5ABFB0, nullptr);
+		inst->AddLocal(&Handler_5ADF40, tINTEGER);
+		inst->AddLocal(&Handler_5B5950, tTRUTH);
+		inst->AddLocal(&Handler_5AE260, tQUATERNION);
+		inst->AddLocal(&Handler_5AE260, tTRUTH);
+		inst->AddLocal(&Handler_5AE260, tTRUTH);
+		inst->AddLocal(&Handler_5AE260, tTRUTH);
+		inst->AddLocal(&Handler_5AE260, tQUATERNION);
+		inst->AddLocal(&Handler_5AE260, tQUATERNION);
+		inst->AddLocal(&Handler_5AE260, tNUMBER);
+		inst->AddLocal(&Handler_5AE260, tVECTOR);
+		inst->AddLocal(&Handler_5AE260, tVECTOR);
+		inst->AddLocal(&Handler_5AE260, tVECTOR);
+		inst->AddLocal(&Handler_5AE260, tVECTOR);
+		inst->AddLocal(&Handler_5AE260, tINTEGER);
+		inst->AddLocal(&Handler_5AE260, tQUATERNION);
+		inst->AddLocal(&Handler_5B0010, tNUMBER);
+		inst->AddLocal(&Handler_5B0010, tNUMBER);
+		inst->AddLocal(&Handler_5B0010, tINTEGER);
+		inst->AddLocal(&Handler_5B0010, tINTEGER);
+		inst->AddLocal(&Handler_5B03A0, tTRUTH);
+		inst->AddLocal(&Handler_5B03A0, tEntity);
+		inst->AddLocal(&Handler_5B03A0, tVECTOR);
+		inst->AddLocal(&Handler_5B1060, tEntity);
+		inst->AddLocal(&Handler_5B1060, tVECTOR);
+		inst->AddLocal(&Handler_5B1C30, tINTEGER);
+		inst->AddLocal(&Handler_5B1C30, tTRUTH);
+		inst->AddLocal(&Handler_5B1C30, tTRUTH);
+		inst->AddLocal(&Handler_5B1C30, tTRUTH);
+		inst->AddLocal(&Handler_5B1C30, tEntity);
+		inst->AddLocal(&Handler_5B1C30, tINTEGER);
+		inst->AddLocal(&Handler_5AC8D0, nullptr);
+		inst->AddLocal(&Handler_5B27F0, tNUMBER);
+		inst->AddLocal(&Handler_5B2DB0, tVECTOR);
+		inst->AddLocal(&Handler_5B6E10, tTRUTH);
+		inst->AddLocal(&Handler_5B6E10, tTRUTH);
+		inst->AddLocal(&Handler_5B6E10, tINTEGER);
+		inst->AddLocal(&Handler_5B6E10, tTRUTH);
+		inst->AddLocal(&Handler_5B6E10, tEntity);
+		inst->AddLocal(&Handler_5B6E10, tINTEGER);
+		inst->AddLocal(&Handler_5B6E10, tEntity);
+		inst->AddLocal(&Handler_5B6E10, tINTEGER);
+		inst->AddLocal(&Handler_5B6E10, tNUMBER);
+		inst->AddLocal(&Handler_5B6E10, tINTEGER);
+		inst->AddLocal(&Handler_5B6E10, tTRUTH);
+		inst->AddLocal(&Handler_5B6E10, tTRUTH);
+		inst->AddLocal(&Handler_5B6E10, tNUMBER);
+		inst->AddLocal(&Handler_5B6E10, tVECTOR);
+		inst->AddLocal(&Handler_5B6E10, tINTEGER);
+		inst->AddLocal(&Handler_5B6E10, tINTEGER);
+		inst->AddLocal(&Handler_5B3690, tNUMBER);
+		inst->AddLocal(&Handler_5B3690, tTRUTH);
+		inst->AddLocal(&Handler_5B3690, tTRUTH);
+		inst->AddLocal(&Handler_5B3690, tTRUTH);
+		inst->AddLocal(&Handler_5B3690, tNUMBER);
+		inst->AddLocal(&Handler_5B3690, tINTEGER);
+		inst->AddLocal(&Handler_5B3690, tNUMBER);
+		inst->AddLocal(&Handler_5B3690, tNUMBER);
+		inst->AddLocal(&Handler_5B3690, tQUATERNION);
+		inst->AddLocal(&Handler_5B3690, tNUMBER);
+		inst->AddLocal(&Handler_5B3690, tNUMBER);
+		inst->AddLocal(&Handler_5B3690, tTRUTH);
+		inst->AddLocal(&Handler_5B3690, tNUMBER);
+		inst->AddLocal(&Handler_5B3690, tNUMBER);
+		inst->AddLocal(&Handler_5B3690, tNUMBER);
+		inst->AddLocal(&Handler_5B3690, tNUMBER);
+		inst->AddLocal(&Handler_5B46B0, nullptr);
+		//  TODO: port 23 thread-handler bodies and 92 paired
+		//  states (native addresses in the Handler_/State_ names
+		//  above; AdjustStackSize values are the native state-0
+		//  pushes where recorded in the comments). Registration
+		//  landed first (character_root precedent): dispatch and
+		//  thread lifetime now match native; bodies are the
+		//  remaining work (all plaintext-portable per census).
 		
 		inst->CalculateSize();
 		
