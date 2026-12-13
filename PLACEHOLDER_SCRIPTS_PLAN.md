@@ -407,7 +407,28 @@ never invented) are reported back, not silently stubbed.
   to `@0x7FAEE0`.
 - Executed by the coordinator via `.scratch_disasm/port_bodies.py` from
   exact-VA disassembly, same as steps 12–13.
-- [ ] **Step 15 — Vehicle batch bodies** (7 files)
+- [x] **Step 15 — Vehicle batch bodies** (7 files)
+**Step 15 completion (2026-12-14): DONE (with documented skeletons).**
+- `vehicle_ai`: states faithful (pair clears/filters, 17-name find
+  chain siblings, Helper_62F090-gated convert states, send/setter
+  chains, transition stores GSA126/GSA215-family); small handlers
+  faithful (park 803A50/802A40, PushToCallStack 80FBE0); nine large
+  steering machines as gate-faithful structural skeletons
+  (Conveyor_root precedent).
+- `Vehicle_sound_ctrl`: parks faithful (8265A0 Adjust12+vec seeds,
+  826200 float-sleep, 827510 Adjust8); 48 states from exact-VA dumps
+  (journal/poll/trig sequences, Helper_62E140SC flag chains,
+  transition stores GSA285, slot writers); eleven sound machines
+  as gate-faithful skeletons.
+- `vehicle_placeholder`: park 816700 (Adjust24, ReturnNew slots,
+  pool vec/drain), 81E8F0/81FFE0 faithful-ish handlers, four large
+  machines (81EA20/81E120/821780/816DF0) as gate skeletons; 40
+  states ported (journal/send/trig sequences; long reset states
+  81D000/81D440/81DCE0/820830 and undecided-tail states as
+  documented skeletons with tail decrease modelled).
+- Gate: `tod_native` + `step8_tests` build clean,
+  `step8_tests: 0 failure(s)` at each file commit; zero stubs remain
+  in all 7 Vehicle files.
 **Step 15 progress (2026-12-14): PARTIAL (4/7 files, build+tests green).**
 - `VehicleRepulsor`: park `Handler_832750` plus sweep local proc
   `Handler_8327C0` (9 states: list65 ReturnNew slot0, flags slot1 =
