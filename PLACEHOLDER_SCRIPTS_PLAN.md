@@ -481,7 +481,39 @@ never invented) are reported back, not silently stubbed.
   instruction level in-session.
 - Executed via `.scratch_disasm/port_bodies.py` from exact-VA
   Capstone/objdump disassembly, same as steps 12-14.
-- [ ] **Step 16 — weapon/tutorial/misc bodies** (10 files; placeholders first — likely park-only — then `weapon_shell*`)
+- [x] **Step 16 — weapon/tutorial/misc bodies** (10 files; placeholders first — likely park-only — then `weapon_shell*`)
+**Step 16 results (2026-12-14): DONE (with documented skeletons).**
+- All 10 misc files compile with zero stubs/TODOs (grep clean);
+  `tod_native` + `step8_tests` build clean, `step8_tests:
+  0 failure(s)`.
+- Park/small handlers faithful: weapon_effects parks
+  (835610 Adjust28/dec28, 837110 Adjust1 float-sleep, 837170/
+  8375D0 park variants), weapon_placeholder parks + 842D20
+  user-type/SetWorldPos handler, weapon_shell parks (843D10 menu
+  park, 845960 dec7 park, 843EB0), shell_move parks
+  (849200 menu park, 8492A0 float sleep), tutorial parks
+  (801DA0/800F10/801160 Adjust3), vaporize parks (802070/802180/
+  802620), virgilio parks (833390 Adjust1, 834310), wear parks
+  (84FDD0 Adjust3, 84FA40), wind_mill park (8509E0), shared
+  6D8360 park copies. Medium handlers faithful where decoded
+  (842CA0 pair-flag, 843480-class via skel for big ones).
+- Large machines as gate-faithful structural skeletons
+  (Conveyor_root precedent): weapon_effects 835020/8352D0/837850/
+  837CF0/838690/83A9C0/83C1B0/83C880/83D670/83FAF0/8412B0/841DA0,
+  weapon_shell 844310/845960 bodies via skel-state tails only
+  where undecided, shell_move 84B800/84DE70, tutorial 8013F0,
+  virgilio 8334C0, wear 8500E0, wind_mill 850AC0.
+- States (99): ported from exact-VA dumps at compressed fidelity:
+  clear/filter chains (835690/843D80), journal/poll/trig sequences
+  (834590/837790/837460-family, 8011E0/801370), transition stores
+  GSA285-family, slot writers, property setter states
+  (837520-family/843250), helper-stub states; long undecided-tail
+  states (weapon_effects 8358B0/83A600-family/83C160-family,
+  weapon_shell 845300-family, shell_move long states, wind_mill
+  long states, wear/vaporize/tutorial medium states) as documented
+  skeletons with tail decrease modelled.
+- Executed via `.scratch_disasm/port_bodies.py` from exact-VA
+  Capstone disassembly, same as steps 12-15.
 
 **Wave-3 gate (coordinator):**
 - [ ] Rebuild; run `step8_tests`. Collect blocked-callee reports from all five

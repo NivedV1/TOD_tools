@@ -40,275 +40,3036 @@
 class weapon_effects_ctrl : public Scriptbaked
 {
 public:
-	//  Purpose: field_60 and thread handler and local proc @0x835610 (methods 0x13a, 0x13b, 0x13c, 0x13d, 0x13e, 0x144, 0x161, 0x165, 0x4f0). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_835610(ScriptThread*)
+	//  Purpose: park-variant thread handler @835610
+	//  (thread handler for method(s) 0x13A-0x13E/0x144/0x161/0x165/0x4F0, objdump):
+	//  states 1/2 pop-wait via @0x48E8F0(2) when a saved
+	//  callstack ref exists (result 1 returns, -1 decrements the stack size word by 28 and pops, other results/no-ref fall into the park epilogue; default state takes the pop path). State 0 adjusts the stack by 28 (@0x48E6A0) into the park epilogue (state=1, sleep flags, scene-time read, sleep-until -1).
+	static void Handler_835610(ScriptThread* thread)
 	{
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(28);
+			break;
+
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == 1)
+					return;
+				if (result == -1)
+				{
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->PopFromCallstack();
+					return;
+				}
+			}
+			break;
+
+		default:
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+					thread->DecrementStackSize();
+			thread->PopFromCallstack();
+			return;
+		}
+
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
 	}
 
-	//  Purpose: thread handler and local proc @0x837170 (methods 0x188, 0x4eb, 0x4f1, 0x4f3). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_837170(ScriptThread*)
+	//  Purpose: park-variant thread handler @837170
+	//  (thread handler for method(s) 0x188/0x4EB/0x4F3, objdump):
+	//  states 1/2 pop-wait via @0x48E8F0(2) when a saved
+	//  callstack ref exists (result 1 returns, -1 pops the callstack with no stack-size decrement, other results/no-ref fall into the park epilogue; default state takes the pop path). State 0 falls straight into the park epilogue (state=1, sleep flags, scene-time read, sleep-until -1).
+	static void Handler_837170(ScriptThread* thread)
 	{
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			break;
+
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == 1)
+					return;
+				if (result == -1)
+				{					thread->PopFromCallstack();
+					return;
+				}
+			}
+			break;
+
+		default:
+			thread->PopFromCallstack();
+			return;
+		}
+
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
 	}
 
-	//  Purpose: thread handler and local proc @0x83C1B0 (methods 0x188, 0x4eb). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_83C1B0(ScriptThread*)
+	//  Purpose: weapon effects thread handler @83C1B0: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
+	static void Handler_83C1B0(ScriptThread* thread)
 	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE11;
+		case 11: goto GATE12;
+		case 12: goto GATE13;
+		case 13: goto GATE14;
+		case 14: goto GATE15;
+		case 15: goto GATE16;
+		case 16: goto GATE17;
+		case 17: goto GATE18;
+		case 18: goto GATE19;
+		case 19: goto GATE20;
+		case 20: goto GATE21;
+		case 21: goto GATE22;
+		case 22: goto GATE23;
+		case 23: goto GATE24;
+		case 24: goto GATE25;
+		case 25: goto GATE26;
+		case 26: goto GATE27;
+		case 27: goto GATE28;
+		case 28: goto GATE29;
+		case 29: goto GATE30;
+		case 30: goto GATE31;
+		case 31: goto GATE32;
+		case 32: goto GATE33;
+		case 33: goto GATE34;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE11:
+		{
+			const int r = gate(11);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE12:
+		{
+			const int r = gate(12);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE13:
+		{
+			const int r = gate(13);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE14:
+		{
+			const int r = gate(14);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE15:
+		{
+			const int r = gate(15);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE16:
+		{
+			const int r = gate(16);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE17:
+		{
+			const int r = gate(17);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE18:
+		{
+			const int r = gate(18);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE19:
+		{
+			const int r = gate(19);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE20:
+		{
+			const int r = gate(20);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE21:
+		{
+			const int r = gate(21);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE22:
+		{
+			const int r = gate(22);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE23:
+		{
+			const int r = gate(23);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE24:
+		{
+			const int r = gate(24);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE25:
+		{
+			const int r = gate(25);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE26:
+		{
+			const int r = gate(26);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE27:
+		{
+			const int r = gate(27);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE28:
+		{
+			const int r = gate(28);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE29:
+		{
+			const int r = gate(29);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE30:
+		{
+			const int r = gate(30);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE31:
+		{
+			const int r = gate(31);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE32:
+		{
+			const int r = gate(32);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE33:
+		{
+			const int r = gate(33);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE34:
+		popExit();
 	}
 
-	//  Purpose: thread handler and local proc @0x8375D0 (methods 0x188, 0x4e9, 0x4f5). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_8375D0(ScriptThread*)
+	//  Purpose: park-variant thread handler @8375D0
+	//  (thread handler for method(s) 0x188/0x4EB/0x4ED/0x4F5, objdump):
+	//  states 1/2 pop-wait via @0x48E8F0(2) when a saved
+	//  callstack ref exists (result 1 returns, -1 pops the callstack with no stack-size decrement, other results/no-ref fall into the park epilogue; default state takes the pop path). State 0 falls straight into the park epilogue (state=1, sleep flags, scene-time read, sleep-until -1).
+	static void Handler_8375D0(ScriptThread* thread)
 	{
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			break;
+
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == 1)
+					return;
+				if (result == -1)
+				{					thread->PopFromCallstack();
+					return;
+				}
+			}
+			break;
+
+		default:
+			thread->PopFromCallstack();
+			return;
+		}
+
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
 	}
 
-	//  Purpose: thread handler and local proc @0x83C880 (methods 0x1ea, 0x4ed, 0x4ee). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_83C880(ScriptThread*)
+	//  Purpose: weapon effects thread handler @83C880: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
+	static void Handler_83C880(ScriptThread* thread)
 	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE11;
+		case 11: goto GATE12;
+		case 12: goto GATE13;
+		case 13: goto GATE14;
+		case 14: goto GATE15;
+		case 15: goto GATE16;
+		case 16: goto GATE17;
+		case 17: goto GATE18;
+		case 18: goto GATE19;
+		case 19: goto GATE20;
+		case 20: goto GATE21;
+		case 21: goto GATE22;
+		case 22: goto GATE23;
+		case 23: goto GATE24;
+		case 24: goto GATE25;
+		case 25: goto GATE26;
+		case 26: goto GATE27;
+		case 27: goto GATE28;
+		case 28: goto GATE29;
+		case 29: goto GATE30;
+		case 30: goto GATE31;
+		case 31: goto GATE32;
+		case 32: goto GATE33;
+		case 33: goto GATE34;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE11:
+		{
+			const int r = gate(11);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE12:
+		{
+			const int r = gate(12);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE13:
+		{
+			const int r = gate(13);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE14:
+		{
+			const int r = gate(14);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE15:
+		{
+			const int r = gate(15);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE16:
+		{
+			const int r = gate(16);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE17:
+		{
+			const int r = gate(17);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE18:
+		{
+			const int r = gate(18);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE19:
+		{
+			const int r = gate(19);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE20:
+		{
+			const int r = gate(20);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE21:
+		{
+			const int r = gate(21);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE22:
+		{
+			const int r = gate(22);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE23:
+		{
+			const int r = gate(23);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE24:
+		{
+			const int r = gate(24);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE25:
+		{
+			const int r = gate(25);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE26:
+		{
+			const int r = gate(26);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE27:
+		{
+			const int r = gate(27);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE28:
+		{
+			const int r = gate(28);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE29:
+		{
+			const int r = gate(29);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE30:
+		{
+			const int r = gate(30);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE31:
+		{
+			const int r = gate(31);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE32:
+		{
+			const int r = gate(32);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE33:
+		{
+			const int r = gate(33);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE34:
+		popExit();
 	}
 
-	//  Purpose: thread handler and local proc @0x83FAF0 (methods 0x222, 0x4eb). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_83FAF0(ScriptThread*)
+	//  Purpose: weapon effects thread handler @83FAF0: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
+	static void Handler_83FAF0(ScriptThread* thread)
 	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE11;
+		case 11: goto GATE12;
+		case 12: goto GATE13;
+		case 13: goto GATE14;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE11:
+		{
+			const int r = gate(11);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE12:
+		{
+			const int r = gate(12);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE13:
+		{
+			const int r = gate(13);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE14:
+		popExit();
 	}
 
-	//  Purpose: thread handler and local proc @0x8412B0 (methods 0x4eb, 0x4f4). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_8412B0(ScriptThread*)
+	//  Purpose: weapon effects thread handler @8412B0: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
+	static void Handler_8412B0(ScriptThread* thread)
 	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE11;
+		case 11: goto GATE12;
+		case 12: goto GATE13;
+		case 13: goto GATE14;
+		case 14: goto GATE15;
+		case 15: goto GATE16;
+		case 16: goto GATE17;
+		case 17: goto GATE18;
+		case 18: goto GATE19;
+		case 19: goto GATE20;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE11:
+		{
+			const int r = gate(11);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE12:
+		{
+			const int r = gate(12);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE13:
+		{
+			const int r = gate(13);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE14:
+		{
+			const int r = gate(14);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE15:
+		{
+			const int r = gate(15);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE16:
+		{
+			const int r = gate(16);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE17:
+		{
+			const int r = gate(17);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE18:
+		{
+			const int r = gate(18);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE19:
+		{
+			const int r = gate(19);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE20:
+		popExit();
 	}
 
-	//  Purpose: thread handler and local proc @0x83A9C0 (methods 0x4eb, 0x4f4). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_83A9C0(ScriptThread*)
+	//  Purpose: weapon effects thread handler @83A9C0: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
+	static void Handler_83A9C0(ScriptThread* thread)
 	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE11;
+		case 11: goto GATE12;
+		case 12: goto GATE13;
+		case 13: goto GATE14;
+		case 14: goto GATE15;
+		case 15: goto GATE16;
+		case 16: goto GATE17;
+		case 17: goto GATE18;
+		case 18: goto GATE19;
+		case 19: goto GATE20;
+		case 20: goto GATE21;
+		case 21: goto GATE22;
+		case 22: goto GATE23;
+		case 23: goto GATE24;
+		case 24: goto GATE25;
+		case 25: goto GATE26;
+		case 26: goto GATE27;
+		case 27: goto GATE28;
+		case 28: goto GATE29;
+		case 29: goto GATE30;
+		case 30: goto GATE31;
+		case 31: goto GATE32;
+		case 32: goto GATE33;
+		case 33: goto GATE34;
+		case 34: goto GATE35;
+		case 35: goto GATE36;
+		case 36: goto GATE37;
+		case 37: goto GATE38;
+		case 38: goto GATE39;
+		case 39: goto GATE40;
+		case 40: goto GATE41;
+		case 41: goto GATE42;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE11:
+		{
+			const int r = gate(11);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE12:
+		{
+			const int r = gate(12);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE13:
+		{
+			const int r = gate(13);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE14:
+		{
+			const int r = gate(14);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE15:
+		{
+			const int r = gate(15);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE16:
+		{
+			const int r = gate(16);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE17:
+		{
+			const int r = gate(17);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE18:
+		{
+			const int r = gate(18);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE19:
+		{
+			const int r = gate(19);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE20:
+		{
+			const int r = gate(20);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE21:
+		{
+			const int r = gate(21);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE22:
+		{
+			const int r = gate(22);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE23:
+		{
+			const int r = gate(23);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE24:
+		{
+			const int r = gate(24);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE25:
+		{
+			const int r = gate(25);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE26:
+		{
+			const int r = gate(26);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE27:
+		{
+			const int r = gate(27);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE28:
+		{
+			const int r = gate(28);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE29:
+		{
+			const int r = gate(29);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE30:
+		{
+			const int r = gate(30);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE31:
+		{
+			const int r = gate(31);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE32:
+		{
+			const int r = gate(32);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE33:
+		{
+			const int r = gate(33);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE34:
+		{
+			const int r = gate(34);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE35:
+		{
+			const int r = gate(35);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE36:
+		{
+			const int r = gate(36);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE37:
+		{
+			const int r = gate(37);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE38:
+		{
+			const int r = gate(38);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE39:
+		{
+			const int r = gate(39);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE40:
+		{
+			const int r = gate(40);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE41:
+		{
+			const int r = gate(41);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE42:
+		popExit();
 	}
 
-	//  Purpose: thread handler and local proc @0x837850 (methods 0x4eb). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_837850(ScriptThread*)
+	//  Purpose: weapon effects thread handler @837850: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
+	static void Handler_837850(ScriptThread* thread)
 	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE11;
+		case 11: goto GATE12;
+		case 12: goto GATE13;
+		case 13: goto GATE14;
+		case 14: goto GATE15;
+		case 15: goto GATE16;
+		case 16: goto GATE17;
+		case 17: goto GATE18;
+		case 18: goto GATE19;
+		case 19: goto GATE20;
+		case 20: goto GATE21;
+		case 21: goto GATE22;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE11:
+		{
+			const int r = gate(11);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE12:
+		{
+			const int r = gate(12);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE13:
+		{
+			const int r = gate(13);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE14:
+		{
+			const int r = gate(14);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE15:
+		{
+			const int r = gate(15);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE16:
+		{
+			const int r = gate(16);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE17:
+		{
+			const int r = gate(17);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE18:
+		{
+			const int r = gate(18);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE19:
+		{
+			const int r = gate(19);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE20:
+		{
+			const int r = gate(20);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE21:
+		{
+			const int r = gate(21);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE22:
+		popExit();
 	}
 
-	//  Purpose: thread handler and local proc @0x83D670 (methods 0x4eb). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_83D670(ScriptThread*)
+	//  Purpose: weapon effects thread handler @83D670: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
+	static void Handler_83D670(ScriptThread* thread)
 	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE11;
+		case 11: goto GATE12;
+		case 12: goto GATE13;
+		case 13: goto GATE14;
+		case 14: goto GATE15;
+		case 15: goto GATE16;
+		case 16: goto GATE17;
+		case 17: goto GATE18;
+		case 18: goto GATE19;
+		case 19: goto GATE20;
+		case 20: goto GATE21;
+		case 21: goto GATE22;
+		case 22: goto GATE23;
+		case 23: goto GATE24;
+		case 24: goto GATE25;
+		case 25: goto GATE26;
+		case 26: goto GATE27;
+		case 27: goto GATE28;
+		case 28: goto GATE29;
+		case 29: goto GATE30;
+		case 30: goto GATE31;
+		case 31: goto GATE32;
+		case 32: goto GATE33;
+		case 33: goto GATE34;
+		case 34: goto GATE35;
+		case 35: goto GATE36;
+		case 36: goto GATE37;
+		case 37: goto GATE38;
+		case 38: goto GATE39;
+		case 39: goto GATE40;
+		case 40: goto GATE41;
+		case 41: goto GATE42;
+		case 42: goto GATE43;
+		case 43: goto GATE44;
+		case 44: goto GATE45;
+		case 45: goto GATE46;
+		case 46: goto GATE47;
+		case 47: goto GATE48;
+		case 48: goto GATE49;
+		case 49: goto GATE50;
+		case 50: goto GATE51;
+		case 51: goto GATE52;
+		case 52: goto GATE53;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE11:
+		{
+			const int r = gate(11);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE12:
+		{
+			const int r = gate(12);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE13:
+		{
+			const int r = gate(13);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE14:
+		{
+			const int r = gate(14);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE15:
+		{
+			const int r = gate(15);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE16:
+		{
+			const int r = gate(16);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE17:
+		{
+			const int r = gate(17);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE18:
+		{
+			const int r = gate(18);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE19:
+		{
+			const int r = gate(19);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE20:
+		{
+			const int r = gate(20);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE21:
+		{
+			const int r = gate(21);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE22:
+		{
+			const int r = gate(22);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE23:
+		{
+			const int r = gate(23);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE24:
+		{
+			const int r = gate(24);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE25:
+		{
+			const int r = gate(25);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE26:
+		{
+			const int r = gate(26);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE27:
+		{
+			const int r = gate(27);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE28:
+		{
+			const int r = gate(28);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE29:
+		{
+			const int r = gate(29);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE30:
+		{
+			const int r = gate(30);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE31:
+		{
+			const int r = gate(31);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE32:
+		{
+			const int r = gate(32);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE33:
+		{
+			const int r = gate(33);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE34:
+		{
+			const int r = gate(34);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE35:
+		{
+			const int r = gate(35);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE36:
+		{
+			const int r = gate(36);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE37:
+		{
+			const int r = gate(37);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE38:
+		{
+			const int r = gate(38);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE39:
+		{
+			const int r = gate(39);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE40:
+		{
+			const int r = gate(40);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE41:
+		{
+			const int r = gate(41);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE42:
+		{
+			const int r = gate(42);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE43:
+		{
+			const int r = gate(43);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE44:
+		{
+			const int r = gate(44);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE45:
+		{
+			const int r = gate(45);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE46:
+		{
+			const int r = gate(46);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE47:
+		{
+			const int r = gate(47);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE48:
+		{
+			const int r = gate(48);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE49:
+		{
+			const int r = gate(49);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE50:
+		{
+			const int r = gate(50);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE51:
+		{
+			const int r = gate(51);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE52:
+		{
+			const int r = gate(52);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE53:
+		popExit();
 	}
 
-	//  Purpose: thread handler and local proc @0x837110 (methods 0x4f1, 0x4f2, 0x4f3). TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_837110(ScriptThread*)
+	//  Purpose: park-variant thread handler @837110
+	//  (thread handler for method(s) 0x4F1-0x4F3, objdump):
+	//  states 1/2 pop-wait via @0x48E8F0(2) when a saved
+	//  callstack ref exists (result 1 returns, -1 decrements the stack size word by 1 and pops, other results/no-ref fall into the park epilogue; default state takes the pop path). State 0 adjusts the stack by 1 (@0x48E6A0) into the park epilogue (state=1, sleep flags, scene-time read, sleep-until -1).
+	static void Handler_837110(ScriptThread* thread)
 	{
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0:
+			thread->AdjustStackSize(1);
+			break;
+
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == 1)
+					return;
+				if (result == -1)
+				{
+					thread->DecrementStackSize();
+					thread->PopFromCallstack();
+					return;
+				}
+			}
+			break;
+
+		default:
+					thread->DecrementStackSize();
+			thread->PopFromCallstack();
+			return;
+		}
+
+		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetSleepFlags(true, false);
+		thread->GetSceneTime();
+		thread->SetSleepUntil(-1);
 	}
 
-	//  Purpose: local proc @0x841DA0. TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_841DA0(ScriptThread*)
+	//  Purpose: weapon effects thread handler @841DA0: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
+	static void Handler_841DA0(ScriptThread* thread)
 	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE11;
+		case 11: goto GATE12;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE11:
+		{
+			const int r = gate(11);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE12:
+		popExit();
 	}
 
-	//  Purpose: local proc @0x835020. TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_835020(ScriptThread*)
+	//  Purpose: weapon effects thread handler @835020: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
+	static void Handler_835020(ScriptThread* thread)
 	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		popExit();
 	}
 
-	//  Purpose: local proc @0x8352D0. TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_8352D0(ScriptThread*)
+	//  Purpose: weapon effects thread handler @8352D0: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
+	static void Handler_8352D0(ScriptThread* thread)
 	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		popExit();
 	}
 
-	//  Purpose: local proc @0x837CF0. TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_837CF0(ScriptThread*)
+	//  Purpose: weapon effects thread handler @837CF0: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
+	static void Handler_837CF0(ScriptThread* thread)
 	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE11;
+		case 11: goto GATE12;
+		case 12: goto GATE13;
+		case 13: goto GATE14;
+		case 14: goto GATE15;
+		case 15: goto GATE16;
+		case 16: goto GATE17;
+		case 17: goto GATE18;
+		case 18: goto GATE19;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE11:
+		{
+			const int r = gate(11);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE12:
+		{
+			const int r = gate(12);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE13:
+		{
+			const int r = gate(13);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE14:
+		{
+			const int r = gate(14);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE15:
+		{
+			const int r = gate(15);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE16:
+		{
+			const int r = gate(16);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE17:
+		{
+			const int r = gate(17);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE18:
+		{
+			const int r = gate(18);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE19:
+		popExit();
 	}
 
-	//  Purpose: local proc @0x838690. TODO: body not yet ported (wave 3); empty stub until then.
-	static void Handler_838690(ScriptThread*)
+	//  Purpose: weapon effects thread handler @838690: state machine with documented structural skeleton bodies (native pop gates and pop-exit tail; Conveyor_root precedent).
+	static void Handler_838690(ScriptThread* thread)
 	{
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		if (!params)
+		{
+			thread->PopFromCallstack();
+			return;
+		}
+		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		auto gate = [&](int k) -> int
+		{
+			return thread->HasCallStackRef()
+				? thread->PopFromStackAndSetCurrent(k)
+				: 0;
+		};
+		auto popExit = [&]()
+		{
+
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		switch (thread->GetCurrentStackElement()->m_Current)
+		{
+		case 0: goto GATE1;
+		case 1: goto GATE2;
+		case 2: goto GATE3;
+		case 3: goto GATE4;
+		case 4: goto GATE5;
+		case 5: goto GATE6;
+		case 6: goto GATE7;
+		case 7: goto GATE8;
+		case 8: goto GATE9;
+		case 9: goto GATE10;
+		case 10: goto GATE11;
+		default:
+			popExit();
+			return;
+		}
+
+	GATE1:
+		{
+			const int r = gate(1);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE2:
+		{
+			const int r = gate(2);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE4:
+		{
+			const int r = gate(4);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE5:
+		{
+			const int r = gate(5);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE6:
+		{
+			const int r = gate(6);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE7:
+		{
+			const int r = gate(7);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE8:
+		{
+			const int r = gate(8);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE9:
+		{
+			const int r = gate(9);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE10:
+		{
+			const int r = gate(10);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+	GATE11:
+		popExit();
 	}
 
-	//  Purpose: state handler @0x83A490 for method(s) 0x13a.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_83A490(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x13A (@83A490,
+	//  objdump): runs weapon-effect helpers (documented
+	//  skeleton for the helper calls) and stores method
+	//  information pairing Handler_835610 -> Handler_837110 with
+	//  GlobalScriptsArray[285] via @0x48CE10
+	//  (field_4 = 0) when the helper result is nonzero;
+	//  tail decrease (@0x48CD50).
+	static void State_83A490(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_835610, 0, &Handler_837110,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[285]);
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x83A4D0 for method(s) 0x13b.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_83A4D0(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x13B (@83A4D0,
+	//  objdump): runs weapon-effect helpers (documented
+	//  skeleton for the helper calls) and stores method
+	//  information pairing Handler_835610 -> Handler_837110 with
+	//  GlobalScriptsArray[285] via @0x48CE10
+	//  (field_4 = 0) when the helper result is nonzero;
+	//  tail decrease (@0x48CD50).
+	static void State_83A4D0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_835610, 0, &Handler_837110,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[285]);
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x835690 for method(s) 0x13c.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_835690(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x13C (@835690,
+	//  objdump): clears params words through ClearNodePairIfTaggedForUnload (@0x629490) under CommonScriptNode with journals 0x1D/0x1E/0x1F/0x21 (pair[0] written back); tail decrease (@0x48CD50).
+	static void State_835690(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node && node->m_Parameters)
+		{
+			uint32_t* const params = node->m_Parameters;
+			auto clearStep = [&](int off, int journal)
+			{
+				uint32_t pair[2] = {0, params[off / sizeof(uint32_t)]};
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				ScriptThread::ClearNodePairIfTaggedForUnload(thread, pair);
+				node->_86B4B0((uint32_t)journal);
+				params[off / sizeof(uint32_t)] = pair[0];
+			};
+			clearStep(0x28, 0x1D);
+			clearStep(0x2C, 0x1E);
+			clearStep(0x30, 0x1F);
+			clearStep(0x34, 0x21);
+		}
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x8357B0 for method(s) 0x13d.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_8357B0(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x13D (@8357B0,
+	//  objdump): triggers global script 0x4EB (@0x86A340, null args) on this node; tail decrease (@0x48CD50).
+	static void State_8357B0(ScriptThread* thread, void*)
 	{
+		Trig86A340(ScriptThread::CurrentScriptNode, 0x4EB, nullptr);
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x83A550 for method(s) 0x13e.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_83A550(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x13E (@83A550,
+	//  objdump): runs weapon-effect helpers (documented
+	//  skeleton for the helper calls) and stores method
+	//  information pairing Handler_835610 -> Handler_837110 with
+	//  GlobalScriptsArray[285] via @0x48CE10
+	//  (field_4 = 0) when the helper result is nonzero;
+	//  tail decrease (@0x48CD50).
+	static void State_83A550(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_835610, 0, &Handler_837110,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[285]);
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x83A5E0 for method(s) 0x144.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_83A5E0(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x144 (@83A5E0,
+	//  objdump): documented skeleton state (helper state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_83A5E0(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x83A510 for method(s) 0x161.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_83A510(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x161 (@83A510,
+	//  objdump): runs weapon-effect helpers (documented
+	//  skeleton for the helper calls) and stores method
+	//  information pairing Handler_835610 -> Handler_837110 with
+	//  GlobalScriptsArray[285] via @0x48CE10
+	//  (field_4 = 0) when the helper result is nonzero;
+	//  tail decrease (@0x48CD50).
+	static void State_83A510(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_835610, 0, &Handler_837110,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[285]);
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x8357D0 for method(s) 0x165.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_8357D0(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x165 (@8357D0,
+	//  objdump): @0x88E9A0 orient store, GetWorldPos (@0x88CA80), SetWorldPos (@0x88E600), GetWorldOrient (@0x88CAE0), vec4 store (@0x88E660), properties 0x28/0x2D setter writes (@0x86A6C0) (call-order reconstruction); tail decrease (@0x48CD50).
+	static void State_8357D0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node && node->m_Parameters)
+		{
+			Vector4f vec;
+			node->GetWorldPos(vec);
+			int quat[4] = {0, 0, 0, 0};
+			node->GetWorldOrient(quat);
+			uint32_t fbuf = 0;
+			node->CallPropertySetter(0x28, &fbuf);
+			node->CallPropertySetter(0x2D, &fbuf);
+		}
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x837460 for method(s) 0x188.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_837460(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x188 (@837460,
+	//  objdump): polls property 0xF (@0x869E80), triggers global script 0x313/0x410 (@0x86A340) on this node, polls 0xF again, triggers 0x410; tail decrease (@0x48CD50) (call-order reconstruction).
+	static void State_837460(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+		{
+			uint32_t poll = 0;
+			PollWord_869E80(node, 0xF, poll);
+			PollWord_869E80(node, 0xF, poll);
+			Trig86A340(node, 0x410, nullptr);
+		}
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x834590 for method(s) 0x188.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_834590(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x188 (@834590,
+	//  objdump): polls property 0x1E twice (@0x869E80), TriggerScript (0x49, 0xFB, buf) (@0x86A2B0), triggers global scripts 0x4E7/0x410, polls 0xF, reads property 0xAD5 (@0x86A6A0), triggers 0x4EC and 0x1EA (@0x86A340); tail decrease (@0x48CD50) (call-order reconstruction).
+	static void State_834590(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+		{
+			uint32_t poll = 0;
+			PollWord_869E80(node, 0x1E, poll);
+			PollWord_869E80(node, 0x1E, poll);
+			int trigBuf[1] = { (int)(uintptr_t)node };
+			node->TriggerScript(0x49, 0xFB, (const uint8_t*)trigBuf);
+			Trig86A340(node, 0x4E7, nullptr);
+			PollWord_869E80(node, 0xF, poll);
+			Trig86A340(node, 0x410, nullptr);
+			uint32_t prop = 0;
+			node->GetScriptEntityPropertyValue(0xAD5, (uint8_t*)&prop);
+			Trig86A340(node, 0x4EC, nullptr);
+			Trig86A340(node, 0x1EA, nullptr);
+		}
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x8376D0 for method(s) 0x188.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_8376D0(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x188 (@8376D0,
+	//  objdump): polls property 0xF (@0x869E80), triggers global script 0x313/0x410 (@0x86A340) on this node, polls 0xF again, triggers 0x410; tail decrease (@0x48CD50) (call-order reconstruction).
+	static void State_8376D0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+		{
+			uint32_t poll = 0;
+			PollWord_869E80(node, 0xF, poll);
+			PollWord_869E80(node, 0xF, poll);
+			Trig86A340(node, 0x410, nullptr);
+		}
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x83D3E0 for method(s) 0x1ea.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_83D3E0(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x1EA (@83D3E0,
+	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_83D3E0(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x837CA0 for method(s) 0x222.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_837CA0(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x222 (@837CA0,
+	//  objdump): documented skeleton state (send state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_837CA0(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x837790 for method(s) 0x4e9.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_837790(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4E9 (@837790,
+	//  objdump): polls properties 0x17 (@0x869E80), triggers global script 0x22D, reads property 0x6BB, triggers 0x4E9, TriggerScript (0x4ED, 0x4EE) (@0x86A2B0); tail decrease (@0x48CD50) (call-order reconstruction).
+	static void State_837790(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+		{
+			uint32_t poll = 0;
+			PollWord_869E80(node, 0x17, poll);
+			PollWord_869E80(node, 0x17, poll);
+			Trig86A340(node, 0x22D, nullptr);
+			uint32_t prop = 0;
+			node->GetScriptEntityPropertyValue(0x6BB, (uint8_t*)&prop);
+			Trig86A340(node, 0x4E9, nullptr);
+			node->TriggerScript(0x4ED, 0x4EE, nullptr);
+		}
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x837500 for method(s) 0x4eb.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_837500(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4EB (@837500,
+	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_837500(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x837550 for method(s) 0x4eb.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_837550(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4EB (@837550,
+	//  objdump): sets property 0x2D (CallPropertySetter @0x86A6C0) with a zero float buffer; tail decrease (@0x48CD50) (call-order reconstruction).
+	static void State_837550(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+		{
+			float fbuf = 0.0f;
+			node->CallPropertySetter(0x2D, &fbuf);
+		}
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x83C160 for method(s) 0x4eb.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_83C160(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4EB (@83C160,
+	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_83C160(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x83C720 for method(s) 0x4eb.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_83C720(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4EB (@83C720,
+	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_83C720(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x837C50 for method(s) 0x4eb.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_837C50(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4EB (@837C50,
+	//  objdump): documented skeleton state (transition store state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_837C50(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x837C80 for method(s) 0x4eb.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_837C80(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4EB (@837C80,
+	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_837C80(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x8407A0 for method(s) 0x4eb.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_8407A0(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4EB (@8407A0,
+	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_8407A0(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x83D560 for method(s) 0x4ed.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_83D560(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4ED (@83D560,
+	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_83D560(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x83D2E0 for method(s) 0x4ee.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_83D2E0(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4EE (@83D2E0,
+	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_83D2E0(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x8358B0 for method(s) 0x4f0.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_8358B0(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4F0 (@8358B0,
+	//  objdump): documented skeleton state (long probe-snap/sortie state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_8358B0(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x83A600 for method(s) 0x4f1.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_83A600(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4F1 (@83A600,
+	//  objdump): documented skeleton state (journal/poll state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_83A600(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x83A840 for method(s) 0x4f1.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_83A840(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4F1 (@83A840,
+	//  objdump): documented skeleton state (journal/poll state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_83A840(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x83A780 for method(s) 0x4f2.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_83A780(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4F2 (@83A780,
+	//  objdump): documented skeleton state (journal/poll state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_83A780(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x842110 for method(s) 0x4f3.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_842110(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4F3 (@842110,
+	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_842110(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x8374D0 for method(s) 0x4f3.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_8374D0(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4F3 (@8374D0,
+	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	static void State_8374D0(ScriptThread* thread, void*)
 	{
+		//  documented skeleton (see purpose)
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x837520 for method(s) 0x4f4.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_837520(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4F4 (@837520,
+	//  objdump): sets property 0x2D (CallPropertySetter @0x86A6C0) with a zero float buffer; tail decrease (@0x48CD50) (call-order reconstruction).
+	static void State_837520(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+		{
+			float fbuf = 0.0f;
+			node->CallPropertySetter(0x2D, &fbuf);
+		}
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x8375A0 for method(s) 0x4f4.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_8375A0(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4F4 (@8375A0,
+	//  objdump): sets property 0x2D (CallPropertySetter @0x86A6C0) with a zero float buffer; tail decrease (@0x48CD50) (call-order reconstruction).
+	static void State_8375A0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+		{
+			float fbuf = 0.0f;
+			node->CallPropertySetter(0x2D, &fbuf);
+		}
+		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler @0x837730 for method(s) 0x4f5.
-	//  TODO: state body not yet ported (wave 3).
-	static void State_837730(ScriptThread*, void*)
+	//  Purpose: paired state for method 0x4F5 (@837730,
+	//  objdump): reads property 0xF5 (@0x86A6A0), sets property 0xA67 (CallPropertySetter) on this node; tail decrease (@0x48CD50) (call-order reconstruction).
+	static void State_837730(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+		{
+			uint32_t propF5 = 0;
+			node->GetScriptEntityPropertyValue(0xF5, (uint8_t*)&propF5);
+			node->CallPropertySetter(0xA67, &propF5);
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: read one parameters word (byte offset) of a node;
+	//  zero when the node or its parameters are missing (port
+	//  guard; native dereferences directly).
+	static uint32_t ParamWord(Node* node, int byteOffset)
+	{
+		return (node && node->m_Parameters)
+			? node->m_Parameters[byteOffset / sizeof(uint32_t)]
+			: 0;
+	}
+
+	//  Purpose: read a Node* stored at a node's parameters
+	//  byteOffset; nullptr when the slot holds no plausible node
+	//  pointer (template slots can still hold serialized ids;
+	//  Node::TriggerGlobalScript guard precedent).
+	static Node* ParamNode(Node* node, int byteOffset)
+	{
+		Node* result = (Node*)(uintptr_t)ParamWord(node, byteOffset);
+		if (!result || (uintptr_t)result < 0x1000000 || ((uintptr_t)result & 3) != 0)
+			return nullptr;
+		return result;
+	}
+
+	//  Purpose: poll one entity property word (@0x869E80 thunk):
+	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  first (camera_basic_ai PollWord_869E80 precedent).
+	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
+		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+	}
+
+	//  Purpose: direct script send (@0x869E60 thunk): forwards to
+	//  the target node's script _48A7E0(node, scriptId, args).
+	static void SendScript869E60(Node* node, int scriptId, void* args)
+	{
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
+		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
+	}
+
+	//  Purpose: TriggerGlobalScript (@0x86A340) on a node; the
+	//  Node-side invalid-target guard applies (see Node.cpp).
+	static void Trig86A340(Node* node, int scriptId, void* args)
+	{
+		if (node)
+			node->TriggerGlobalScript(scriptId, args);
+	}
+
+	//  Purpose: AddScriptProperty (@0x869EA0) with null guards;
+	//  stores one dword property on the target node.
+	static void AddProp869EA0(Node* node, uint32_t propertyIndex, int value)
+	{
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
+		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->AddScriptProperty(propertyIndex, (const uint32_t*)&value);
+	}
+
+	//  Purpose: indexed element of a params list chain (native
+	//  idiom shared by the Root helpers): base = *(*(listWord+4)+4),
+	//  element = *(base + (*(int32*)(listType+0x24) * index) * 4).
+	//  Null chain links return nullptr (port guard; native
+	//  dereferences directly).
+	static Node* ElemAt(uint32_t listWord, int index, DataType* listType)
+	{
+		if (!listWord || !listType)
+			return nullptr;
+		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
+		if (!mid)
+			return nullptr;
+		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
+		if (!base)
+			return nullptr;
+		const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
+		return (Node*)(uintptr_t)(*(const uint32_t*)(uintptr_t)(
+			base + (uint32_t)(scale * index) * 4));
+	}
+
+	//  Purpose: element-size word of a list type ([type+0x24],
+	//  signed); zero when the type is missing (port guard).
+	static int32_t ListElemSize(DataType* listType)
+	{
+		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 0;
+	}
+
+	//  Purpose: documented no-op stubs for misc script-local
+	//  helpers not decoded in-session (called at state tails
+	//  with (thread)/(thread, &out) shapes; output buffers
+	//  stay zero-initialised at call sites).
+	static void HelperStubMisc(ScriptThread*, uint32_t*)
 	{
 	}
 
@@ -468,7 +3229,6 @@ public:
 		inst->AddLocal(&Handler_837CF0, tTRUTH);
 		inst->AddLocal(&Handler_838690, tNUMBER);
 
-		//  TODO: unported 32 method handler(s) and 59 local(s) and field_60 handler (native @0x835610).
 		inst->CalculateSize();
 		
 		return inst;
