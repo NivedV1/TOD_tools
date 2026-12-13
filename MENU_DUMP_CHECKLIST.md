@@ -10,6 +10,13 @@ letting it self-decrypt in memory):
 - `TOD_full.exe` (unpacked_no_dvd), SHA-256
   `d0335df01150f56d4cc01d390ebc618da2d5a6bb138129f58431fb6f4c3ffab1`
   (present at `Videos\TOD\unpacked_no_dvd\TOD.exe`; verified by hash)
+
+> **Superseded 2026-12-13:** the working reference binary is now
+> `TOD-GOG.exe` (repo root, SHA-256
+> `84c2d453acd1c0a0c70e30401e7ddf5add02e39b3b1455ef2456338bdfc6ec30`;
+> see AGENTS.md). Same build/VAs, SecuROM stripped — former thunk
+> sites hold the real bodies in place. The SecuROM slot-table notes
+> below describe the old unpacked dump and are kept for provenance.
 - 32-bit image, preferred base `0x400000`; all addresses below are VA.
 
 **GOG build comparison (verified 2026-12-13):** a genuine GOG

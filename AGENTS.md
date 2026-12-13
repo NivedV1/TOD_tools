@@ -1,5 +1,31 @@
 # AGENTS.md — instructions for AI agents working on this repo
 
+## Reference binary: use `TOD-GOG.exe`
+
+From 2026-12-13 on, the reference exe for all disassembly / REA /
+address work in this repo is **`TOD-GOG.exe`** (repo root, gitignored,
+6,860,800 bytes, SHA-256
+`84c2d453acd1c0a0c70e30401e7ddf5add02e39b3b1455ef2456338bdfc6ec30`).
+It supersedes the old `TOD_full.exe` / `unpacked_no_dvd/TOD.exe`
+RELOADED dump (`d0335df0…ffab1`) — do not use that image for new work
+unless a task explicitly needs the SecuROM slot-table behaviour it
+still carries.
+
+The two are the same 2005 build (identical PE timestamp `0x4308B92F`,
+ImageBase `0x400000`, entry RVA `0x5536C0`, imports, `.data`, `.rsrc`),
+so existing VAs stay valid, with these exceptions:
+
+- SecuROM is stripped in GOG: no `.securom`/`.init`/second-`.text`
+  sections at `0xA70000`+ (only `.reloc` there), no slot table, no
+  `jmp *[0x12Axxxx]` thunks (2,058 in the old dump).
+- At former thunk sites the real function body now sits in place at
+  the thunk VA itself (e.g. `0x722810`), not at the runtime-patched
+  slot target (e.g. `0x418750` in the old dump).
+- GOG has relocations (`Characteristics 0x10E`, `.reloc` RVA
+  `0x670000`) and a live CodeView debug dir
+  (`E:\Develop\KapowSystems\TOD1\Main\MASTER Baked\KapowSystems.pdb`),
+  both zeroed/stripped in the old dump.
+
 ## GitHub remotes: only work in the fork, never upstream
 
 This checkout has two GitHub remotes:

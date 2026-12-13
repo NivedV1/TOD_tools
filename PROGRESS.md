@@ -849,9 +849,13 @@
 > (1,0)x5). `step8_tests` now 57 PASS / 0 failures. Item 6 (collision
 > queries) remains blocked on the unported QuadTree traversal
 > (`QuadTree::GetNextNode` is a nullptr stub; @8C67A0 is a ~15 KB query
-> builder over that index). REA target note: use `TOD_full.exe`
-> (SHA-256 `d0335df0...`); the sibling `TOD.exe` is a truncated 4 MiB
-> stub (`99bdd454...`).
+> builder over that index). REA target note (updated 2026-12-13): use
+> `TOD-GOG.exe` at the repo root (SHA-256 `84c2d453...6ec30`). It is the
+> same 2005 build as the old `TOD_full.exe` dump (`d0335df0...`), which is
+> now superseded — see AGENTS.md. VAs are unchanged; SecuROM is stripped,
+> so former thunk sites (`0x722810`, `0x876500`, ...) hold their real
+> bodies in place instead of `jmp *[0x12Axxxx]` slots, and there is no
+> image content above `0xAB8000`.
 >
 > **Update 2026-12-09** (branch `linux-port`, fork `NivedV1/TOD_tools`): zero
 > `#pragma message(TODO_IMPLEMENTATION)` sites remain anywhere (only the macro
@@ -938,7 +942,7 @@ A plaintext entry point does not imply a portable subtree.
 
 ### `TOD1/AssetManager.cpp` (13 resolved)
 
-- [x] L183 *(resolved 2026-12-13)*: `// TODO (blocked): unverified -- the native body (@876500) is a` — closed as a **dead branch**, not ported: objdump against `TOD_full.exe` confirms `@876500` is `jmp ds:0x12AF388` and `GfxInternal::GetRegion()` `@420160` is `xor eax,eax; ret`, so `region != 0` never holds on PC and the arm is unreachable by code or by runtime capture.
+- [x] L183 *(resolved 2026-12-13)*: `// TODO (blocked): unverified -- the native body (@876500) is a` — closed as a **dead branch**, not ported: objdump against `TOD-GOG.exe` shows the body at `@876500` is `sub esp,0x40; push ebx/ebp/esi...` (the old dump had `jmp ds:0x12AF388` there, the same body via its SecuROM slot), and `GfxInternal::GetRegion()` `@420160` is `xor eax,eax; ret` in both images, so `region != 0` never holds on PC and the arm is unreachable by code or by runtime capture.
 - [x] L183 *(resolved 2026-12-10, `1640795`)*: `// TODO: check if this is correct.`
 - [x] L216 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void AssetManager::GetResourcePath(String& outStr, const char* path) const`
 - [x] L226 *(resolved 2026-12-08, `afe25a4`)*: `// TODO: what this does exactly?`
