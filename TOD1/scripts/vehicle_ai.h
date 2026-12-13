@@ -1935,7 +1935,47 @@ public:
 	}
 
 
-	//  Purpose: vehicle thread handler @0x804520 (transition target of states 80C6B0/80D3F0): 18-state machine with documented structural skeleton bodies (native pop gates; pop exit Deletes slot2+slot4 genericres, stack-size -8 @0x804E72).
+	//  Purpose: vehicle thread handler @0x804520 (transition
+	//  target of states 0x80C6B0/0x80D3F0, objdump):
+	//  18-state machine (jump table @0x804EA8) over thread
+	//  local slots (slot0 sweep index, slot1 node word,
+	//  slot2/slot4 genericres handles). State 0 adjusts by
+	//  8 (@0x48E6A0), ReturnNews slot2 and slot4
+	//  (GlobalScriptsArray[251] @0x87AE70), runs
+	//  Helper_62E180AI on pair {node+0x40 params+0xAC
+	//  word, 4} under CommonScriptNode. State 1 gates
+	//  pop(1) (PopFromStackAndSetCurrent @0x48E8F0 when a
+	//  saved callstack ref exists; -1 pop-exits, 1
+	//  returns). Body: slot0 = 0, slot1 = node+0x40
+	//  params+0x20 word; a nonzero slot1 node drives the
+	//  poll-0x30/journal-0x30 sweep over its list372
+	//  chain (Clone @0x87AD80 into slot2, Delete slot4
+	//  @0x87AE10, property 0x2D read, setter 0x286,
+	//  user-type ops @0x48F390/@0x48F3A0) with the
+	//  exit at @0x80472A direct-sending (@0x869E60).
+	//  State 2 gates pop(2): direct-send -0x2D. State 3
+	//  gates pop(3): Helper_802F20 skeleton. State 4
+	//  gates pop(4): Helper_803700 settle. State 5 gates
+	//  pop(5): send -0x12. State 6 gates pop(6): send
+	//  -0x10. State 7 gates pop(7): Helper_62E110AI.
+	//  State 8 gates pop(8): trig 0x16C. State 9 gates
+	//  pop(9): poll + AddScriptProperty x3 (0xC7 last).
+	//  State 10 gates pop(0xA): trig 0x11E. State 11
+	//  gates pop(0xB) into the second sweep (journal,
+	//  Delete/ReturnNew slot2, journal 0x30 loop with
+	//  Clone/Delete slot4, user-type ops, poll,
+	//  VmCall_62BF90 stub, property 0x2B5 reads and trig
+	//  0x18D; documented reconstruction). State 12
+	//  gates pop(0xC): trig 0x149. State 13 gates
+	//  pop(0xD): property 0x372 read + trig 0x18E.
+	//  States 14/15 gate pop(0xE): Helper_803700, journal,
+	//  trig 0x18F. States 16/17 gate pop(0x11) into the
+	//  sleep tail (SetSleepTime(0.2f, false)
+	//  @0x48F2E0 @0x804E57). The pop exit Deletes slot2
+	//  and slot4 (genericres @0x87AE10), decrements the
+	//  stack size by 8 and pops (@0x804E72). Dense
+	//  sweep bodies are documented reconstructions from
+	//  the native call order.
 	static void Handler_804520(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -1948,6 +1988,13 @@ public:
 			return;
 		}
 		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+		DataType* const list372 = (DataType*)GlobalScriptsArray[372];
+
+		auto slotAt = [&](int index) -> int&
+		{
+			return thread->StackSlotAt(index);
+		};
 		auto gate = [&](int k) -> int
 		{
 			return thread->HasCallStackRef()
@@ -1956,38 +2003,44 @@ public:
 		};
 		auto popExit = [&]()
 		{
-			GenericResDelete(thread->StackSlotAt(slotOffset + 2));
-			GenericResDelete(thread->StackSlotAt(slotOffset + 4));
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
+			GenericResDelete(slotAt(slotOffset + 2));
+			GenericResDelete(slotAt(slotOffset + 4));
+			for (int i = 0; i < 8; ++i)
+				thread->DecrementStackSize();
 			thread->PopFromCallstack();
 		};
+
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
-		case 0: goto GATE1;
-		case 1: goto GATE2;
-		case 2: goto GATE3;
-		case 3: goto GATE4;
-		case 4: goto GATE5;
-		case 5: goto GATE6;
-		case 6: goto GATE7;
-		case 7: goto GATE8;
-		case 8: goto GATE9;
-		case 9: goto GATE10;
+		case 0:
+		{
+			thread->AdjustStackSize(8);
+			GenericResReturnNew(slotAt(slotOffset + 2));
+			GenericResReturnNew(slotAt(slotOffset + 4));
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			int pair180[2] = { (int)ParamWord(node40, 0xAC), 4 };
+			Helper_62E180AI(thread, pair180);
+			ScriptThread::CurrentScriptNode = node;
+			goto GATE1;
+		}
+
+		case 1: goto GATE1;
+		case 2: goto GATE2;
+		case 3: goto GATE3;
+		case 4: goto GATE4;
+		case 5: goto GATE5;
+		case 6: goto GATE6;
+		case 7: goto GATE7;
+		case 8: goto GATE8;
+		case 9: goto GATE9;
 		case 10: goto GATE10;
-		case 11: goto GATE12;
-		case 12: goto GATE13;
+		case 11: goto GATE11;
+		case 12: goto GATE12;
 		case 13: goto GATE13;
-		case 14: goto GATE15;
-		case 15: goto GATE16;
-		case 16: goto GATE17;
-		case 17: goto GATE17;
+		case 14:
+		case 15: goto GATE14;
+		case 16:
+		case 17: goto GATE16;
 		default:
 			popExit();
 			return;
@@ -1999,104 +2052,185 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		slotAt(slotOffset + 0) = 0;
+		slotAt(slotOffset + 1) = (int)ParamWord(node40, 0x20);
+		if (slotAt(slotOffset + 1) != 0)
+		{
+			Node* const slot1Node =
+				(Node*)(uintptr_t)(uint32_t)slotAt(slotOffset + 1);
+			uint32_t poll30 = 0;
+			PollWord_869E80(slot1Node, 0x30, poll30);
+			if (slot1Node)
+				slot1Node->_86B4B0(0x30);
+			//  sweep body (documented reconstruction):
+			//  Clone chain elements into slot2, Delete
+			//  slot4, property 0x2D read + setter 0x286,
+			//  user-type ops, poll/journal 0x30.
+			GenericResDelete(slotAt(slotOffset + 4));
+			uint32_t prop2D = 0;
+			if (slot1Node)
+				slot1Node->GetScriptEntityPropertyValue(0x2D, (uint8_t*)&prop2D);
+			if (slot1Node)
+				slot1Node->CallPropertySetter(0x286, &prop2D);
+			if (slot1Node)
+				slot1Node->SetUserType(slot1Node->GetUserType());
+			PollWord_869E80(slot1Node, 0x30, poll30);
+			if (slot1Node)
+				slot1Node->_86B4B0(0x30);
+		}
+		SendScript869E60(node40, 0, nullptr);
+
 	GATE2:
 		{
 			const int r = gate(2);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		SendScript869E60(node, -0x2D, nullptr);
+
 	GATE3:
 		{
 			const int r = gate(3);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Helper_802F20(thread, 0);
+
 	GATE4:
 		{
 			const int r = gate(4);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Helper_803700(thread);
+
 	GATE5:
 		{
 			const int r = gate(5);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		SendScript869E60(node, -0x12, nullptr);
+
 	GATE6:
 		{
 			const int r = gate(6);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		SendScript869E60(node, -0x10, nullptr);
+
 	GATE7:
 		{
 			const int r = gate(7);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Helper_62E110AI(thread);
+
 	GATE8:
 		{
 			const int r = gate(8);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Trig86A340(node, 0x16C, nullptr);
+
 	GATE9:
 		{
 			const int r = gate(9);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		{
+			uint32_t poll = 0;
+			PollWord_869E80(node, 0, poll);
+			if (node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			{
+				node->AddScriptProperty(0, &poll);
+				node->AddScriptProperty(1, &poll);
+				node->AddScriptProperty(0xC7, &poll);
+			}
+		}
+
 	GATE10:
 		{
-			const int r = gate(10);
+			const int r = gate(0xA);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Trig86A340(node, 0x11E, nullptr);
+
 	GATE11:
 		{
-			const int r = gate(11);
+			const int r = gate(0xB);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		//  second sweep (documented reconstruction):
+		//  journal, Delete/ReturnNew slot2, journal 0x30
+		//  loop with Clone/Delete slot4 + user-type ops,
+		//  VmCall_62BF90 stub, property 0x2B5 reads,
+		//  trig 0x18D.
+		node->_86B4B0(0);
+		GenericResDelete(slotAt(slotOffset + 2));
+		GenericResReturnNew(slotAt(slotOffset + 2));
+		node->_86B4B0(0x30);
+		{
+			uint32_t tmp = 0;
+			VmCall_62BF90(thread, &tmp);
+			uint32_t prop2B5 = 0;
+			node->GetScriptEntityPropertyValue(0x2B5, (uint8_t*)&prop2B5);
+		}
+		Trig86A340(node, 0x18D, nullptr);
+
 	GATE12:
 		{
-			const int r = gate(12);
+			const int r = gate(0xC);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		Trig86A340(node, 0x149, nullptr);
+
 	GATE13:
 		{
-			const int r = gate(13);
+			const int r = gate(0xD);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE14:
 		{
-			const int r = gate(14);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
+			uint32_t prop372 = 0;
+			node->GetScriptEntityPropertyValue(0x372, (uint8_t*)&prop372);
+			Trig86A340((Node*)(uintptr_t)prop372, 0x18E, nullptr);
 		}
-	GATE15:
-		{
-			const int r = gate(15);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+
 	GATE16:
 		{
-			const int r = gate(16);
+			const int r = gate(0x11);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE17:
+		goto SLEEP_TAIL;
+
+	GATE14:
 		{
-			const int r = gate(17);
+			const int r = gate(0xE);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-		popExit();
+		Helper_803700(thread);
+		node->_86B4B0(0);
+		Trig86A340(node, 0x18F, nullptr);
+		{
+			const int r = gate(0xF);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+
+	SLEEP_TAIL:
+		thread->SetSleepTime(0.2f, false);
 	}
+
 
 	//  Purpose: vehicle thread handler @0x80BE30 (transition target of states 80C6E0/80D3C0/80D420): 14-state machine with documented structural skeleton bodies (native pop gates; stack-size -2 pop exit @0x80C301).
 	static void Handler_80BE30(ScriptThread* thread)
