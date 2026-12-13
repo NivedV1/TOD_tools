@@ -564,8 +564,12 @@ void GfxInternal_OGL::ApplyTextureStageState(unsigned int stage)
 
     const auto& state = m_TextureStageStates[stage];
     const GLint baseFilter = state.filterMode ? GL_LINEAR : GL_NEAREST;
-    const GLint minFilter = !state.mipMapping ? baseFilter :
-        (state.filterMode ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_NEAREST);
+    //  Port textures upload base level only (no mip chain); selecting
+    //  a mipmapped min filter makes them incomplete and they sample
+    //  black (mission geometry rendered near-black, 2026-12-13).
+    //  Use the base filter until mip generation lands.
+    const GLint minFilter = baseFilter;
+    (void)state.mipMapping;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, baseFilter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
     glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, state.mipMapBias);
