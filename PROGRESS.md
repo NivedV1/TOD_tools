@@ -1,5 +1,32 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-13 (GL matrix transpose fixed; world-matrix
+> propagation fixed; jungle renders correctly framed)**:
+> LoadGlMatrix no longer transposes: uploading row-major DX
+> storage directly yields the transposed math matrix GL
+> needs for row-vector clipping (proven numerically);
+> the double transpose made GL apply inverse rigid
+> transforms (skybox fill + terrain streaks). Mission frame
+> now renders the real Map09 jungle (temple plaza, hills,
+> trees) from the bridge camera. Two Node bugs stranded
+> moved subtrees at their local offsets: SetPos/SetOrient
+> dirty-marked only 2 levels (now recursive _88D230(0) over
+> the full subtree), and ApplyMatrixFromQuadTree copied the
+> position vector's w (authored 0) into the translation row
+> instead of 1.0 (native @8923A0 sets constant 1.0; REA
+> pseudocode), which zeroed parent translation in every
+> child composition. Player skeleton/weapons now compose to
+> the spawn point. character_root registration landed (23
+> methods/18 locals/field_60 census from native ctor
+> @5C8D6D-@5C90B2; park-shaped handlers @5C3060/@5C3DB0) —
+> PlayerCharacter still shows no live thread after the
+> 0x1D7 broadcast (dispatch path TBD) and character bodies
+> still do not draw (port Character : Node has no Render
+> submitting its m_ModelRes pivots; Animation node carries
+> Character_ctrl). Skybox texture striping and the black
+> foreground quads remain. step8_tests 118 PASS; WASD
+> bridge re-verified (46% px change on W).
+
 > **Update 2026-12-13 (WASD bridge movement works; SUBMAP01 terrain rasterizes)**:
 > Bridge stage 9 (Linux): character_root is an unported stub
 > (no field_60 handler), so PlayerCharacter never gets a script
