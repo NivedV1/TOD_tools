@@ -64,7 +64,13 @@ void NodeMatrix::ApplyMatrixFromQuadTree()
     DirectX::XMMATRIX localMatrix = DirectX::XMMatrixTranspose(
         DirectX::XMMatrixRotationQuaternion(
             DirectX::XMVectorSet(m_Orientation.x, m_Orientation.y, m_Orientation.z, m_Orientation.w)));
-    localMatrix.r[3] = DirectX::XMVectorSet(m_Position.x, m_Position.y, m_Position.z, m_Position.a);
+    //  Translation-row w is 1.0 (native @8923A0 sets the row's
+    //  fourth component to the constant 1.0 and never reads the
+    //  position vector's w): authored positions carry a=0, so
+    //  copying m_Position.a here makes the parent-translation
+    //  term vanish when a child matrix multiplies by this one,
+    //  stranding every descendant at its local offset.
+    localMatrix.r[3] = DirectX::XMVectorSet(m_Position.x, m_Position.y, m_Position.z, 1.0f);
 
     Node* parentNode = m_Owner->m_Parent;
     while (parentNode && (!parentNode->m_Position || parentNode->m_Position == this))
