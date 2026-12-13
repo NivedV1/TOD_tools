@@ -338,6 +338,33 @@ void Node::TriggerScript(const uint16_t scriptId, const uint16_t scriptIdA, cons
     const EntityType* entity = isBaseEntity ? m_ScriptEntity->Parent : m_ScriptEntity;
     const size_t scriptsListSize = entity->ScriptsList.size();
 
+    //  One-time scene-table dump (2026-12-13): the load gate chain
+    //  (@747090) fires scene TriggerScript(0x45,0x4A)..(0x4B,0x50);
+    //  log the port's sorted scene keys near those indices and the
+    //  baked command names for ids 0x48..0x52 so the rank gap against
+    //  native is visible in one headless run.
+    {
+        static bool sceneTableDumped = false;
+        if (!sceneTableDumped && m_ScriptEntity->TypeName.m_Str &&
+            std::strcmp(m_ScriptEntity->TypeName.m_Str, "Scene") == 0)
+        {
+            sceneTableDumped = true;
+            LogDump::LogA((char*)"SCENE TABLE size=%zu cmdmap=%zu cmds=%zu\n",
+                          scriptsListSize, GlobalCommandsMap.size(), GlobalCommandsList.size());
+            int idx = 0;
+            for (const auto& kv : entity->ScriptsList)
+            {
+                if (idx >= 0x3E && idx <= 0x58)
+                    LogDump::LogA((char*)"SCENE TABLE idx=%d key=%d\n", idx, (int)kv.first);
+                ++idx;
+            }
+            for (const auto& kv : GlobalCommandsMap)
+                if (kv.second >= 0x3C && kv.second <= 0x52)
+                    LogDump::LogA((char*)"SCENE TABLE cmd id=%u name=%s\n", kv.second,
+                                  kv.first.m_Str ? kv.first.m_Str : "(null)");
+        }
+    }
+
     if (scriptId >= scriptsListSize)
         return;
 

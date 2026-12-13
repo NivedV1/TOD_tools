@@ -613,9 +613,23 @@ void Scene::Update()
             //  returns the first match, which may have no live thread.
             Node* missionNode = nullptr;
             ScriptThread* missionThread = nullptr;
+            //  Registry census (2026-12-13): the bridge watchdog only
+            //  logs when a MissionCtrl thread is found, so a silent
+            //  watchdog cannot distinguish "node gone" from "thread
+            //  gone". Count both, periodically.
+            static int missionCensusTicks = 0;
+            const bool missionCensusDue = (++missionCensusTicks % 300) == 0;
+            int missionNamedCount = 0;
+            int missionThreadCount = 0;
             for (const auto& entry : Node::NodesWithUpdateOrBlockingScripts)
             {
                 Node* const candidate = entry.m_Node;
+                if (candidate && candidate->GetName() && std::strcmp(candidate->GetName(), "MissionCtrl") == 0)
+                {
+                    ++missionNamedCount;
+                    if (candidate->m_ScriptData && candidate->m_ScriptData->m_ScriptThread)
+                        ++missionThreadCount;
+                }
                 if (candidate && candidate->m_ScriptData && candidate->m_ScriptData->m_ScriptThread &&
                     candidate->GetName() && std::strcmp(candidate->GetName(), "MissionCtrl") == 0)
                 {
@@ -625,6 +639,12 @@ void Scene::Update()
                         break;
                 }
             }
+            if (missionCensusDue)
+                LogDump::LogA((char*)"BRIDGE census: registry=%zu missionNamed=%d missionThreads=%d lists=%d depth=%d state=%d\n",
+                              Node::NodesWithUpdateOrBlockingScripts.size(), missionNamedCount,
+                              missionThreadCount, missionListsReady ? 1 : 0,
+                              missionThread ? missionThread->CallStackDepth() : -1,
+                              missionThread ? missionThread->CurrentStackState() : -1);
             if (missionNode)
             {
                 DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
