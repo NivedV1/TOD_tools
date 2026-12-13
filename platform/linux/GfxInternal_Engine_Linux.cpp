@@ -568,7 +568,17 @@ namespace
                 cursor.Skip(24);
                 break;
             case RenderList::CMD_RENDERTEXTUREDQUAD2D_1:
-                cursor.Skip(9);
+                {
+                    // The progress bar submits an origin and size, with full UVs.
+                    const auto* texture = reinterpret_cast<const Texture*>(static_cast<intptr_t>(cursor.Int()));
+                    const Vector2f origin = cursor.Vec2();
+                    const Vector2f size = cursor.Vec2();
+                    const ColorRGB color = cursor.Color();
+                    g_GfxInternal_OGL->RenderTexturedQuad2D(
+                        TextureObjectFor(texture), origin, Vector2f(origin.x, origin.y + size.y),
+                        Vector2f(origin.x + size.x, origin.y), Vector2f(origin.x + size.x, origin.y + size.y),
+                        Vector2f(0, 0), Vector2f(0, 1), Vector2f(1, 0), Vector2f(1, 1), color);
+                }
                 break;
             case RenderList::CMD_RENDERTEXTUREDQUAD2D_2:
                 cursor.Skip(13);

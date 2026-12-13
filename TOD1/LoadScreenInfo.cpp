@@ -13,7 +13,8 @@ bool LoadScreenInfo::IsLoadingLoadScreenTexture;
 
 void LoadScreenInfo::LoadTexture()
 {
-    if (m_TexturePath.Empty())
+    // String::Empty() in this engine returns true for a populated string.
+    if (!m_TexturePath.m_Str || !*m_TexturePath.m_Str)
         m_TexturePath = LOADSCREEN_DEFAULT_TEXTURE;
 
     AllocatorIdForTextureResourceLoading = RENDERLIST;
@@ -25,22 +26,8 @@ void LoadScreenInfo::LoadTexture()
     LogDump::LogA("LoadScreen:%s\n", respath.m_Str);
     m_TextureResource = (TextureAsset*)g_AssetManager->LoadNativeResource(respath.m_Str);
 
-#ifdef PLATFORM_LINUX
-    //  Linux: when the loose texture cannot be loaded (e.g. the
-    //  default_loadscreen entry has no loose .texture_pc in
-    //  blocks.naz), fall back to the black/white checkerboard -- the
-    //  same fallback the native placeholder path
-    //  (TextureAsset::SetResourcePlaceholder) presents.
-    if (!m_TextureResource)
-    {
-        m_TextureResource = TextureAsset::Create();
-        m_TextureResource->SetResourcePath(respath.m_Str);
-    }
-    if (!m_TextureResource->m_Texture_1)
-        m_TextureResource->m_Texture_1 = g_GfxInternal->m_CheckerboardTextures[0];
-#endif
-
-    if (g_GfxInternal->m_CheckerboardTextures[0] == m_TextureResource->m_Texture_1)
+    if (!m_TextureResource || !m_TextureResource->m_Texture_1 ||
+        g_GfxInternal->m_CheckerboardTextures[0] == m_TextureResource->m_Texture_1)
         LogDump::LogA("TEXTURE NOT FOUND!!!!!\n");
 
     IsLoadingLoadScreenTexture = false;
@@ -89,11 +76,15 @@ void LoadScreenInfo::Show(Node* topNode)
     g_AssetManager->DestroySceneNodesFrameBuffers(true);
     LoadTexture();
 
+    // The renderer owns the fallback. TextureAsset deletes its own texture.
+    Texture* background = m_TextureResource ? m_TextureResource->m_Texture_1 : nullptr;
+    if (!background)
+        background = g_GfxInternal->m_CheckerboardTextures[0];
     FrameBuffer* fb = new FrameBuffer(50, 4, 2);
     for (unsigned int i = 3; i; i--)
     {
         fb->Reset();
-        fb->SubmitRenderFullscreenTextureCommand(m_TextureResource->m_Texture_1);
+        fb->SubmitRenderFullscreenTextureCommand(background);
         fb->_436BF0();
         fb->_436040(23, 0);
 
@@ -124,8 +115,14 @@ void LoadScreenInfo::Show(Node* topNode)
 #endif
     delete fb;
 
-    g_AssetManager->DestroyTextureAsset(*m_TextureResource);
-    Asset::Destroy(m_TextureResource);
+    if (m_TextureResource)
+    {
+        if (m_TextureResource->m_Texture_1 == g_GfxInternal->m_CheckerboardTextures[0])
+            m_TextureResource->m_Texture_1 = nullptr;
+        g_AssetManager->DestroyTextureAsset(*m_TextureResource);
+        Asset::Destroy(m_TextureResource);
+        m_TextureResource = nullptr;
+    }
 
     LogDump::LogA("LoadScreen::Show (%s) took %ims\n", m_TexturePath.m_Str, Timer::GetMilliseconds() - timestart);
 }

@@ -1529,10 +1529,7 @@ public:
 			if (r2 == -1) { popDefault(); return; }
 			if (r2 == 1) return;
 
-			Node* label = (Node*)(uintptr_t)slotGet(0);
-			uint32_t triggerArg = parameters[0x9C / sizeof(uint32_t)];
-			if (label)
-				label->TriggerScript(0x48, 0xD3, (const uint8_t*)&triggerArg);
+			// Bind the slot and language index together after the next wait.
 		}
 		//  fallthrough to case 3
 
@@ -1544,15 +1541,11 @@ public:
 
 			node->_86B4B0(0x12);
 			Node* label = (Node*)(uintptr_t)slotGet(0);
-			Node* db = IntroEntry(parameters[0x54 / sizeof(uint32_t)],
-			                      (int)parameters[0x5C / sizeof(uint32_t)]);
-			if (label && db && db->m_ScriptEntity && db->m_ScriptEntity->Script &&
-			    EntityType::IsParentOf(tTextBox, label))
-			{
-				int index = 0;
-				db->m_ScriptEntity->Script->GetEntityPropertyValue(db, 0xF, &index);
-				static_cast<TextBox*>(label)->SetTextSlotIndex(index);
-			}
+			BindIntroText(label, parameters, 0xF);
+			// LoadingTB is a screen-space label. Its flipped basis moves the
+			// text origin to the opposite corner and clips the centered line.
+			if (label && EntityType::IsParentOf(tTextBox, label))
+				label->SetOrient(Orientation{1.f, 0.f, 0.f, 0.f});
 			uint32_t labelValue = (uint32_t)(uintptr_t)label;
 			{
 				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
@@ -1573,9 +1566,10 @@ public:
 			Node* label = (Node*)(uintptr_t)slotGet(0);
 			Node* screen = IntroEntry(parameters[0x4C / sizeof(uint32_t)],
 			                          (int)parameters[0xAC / sizeof(uint32_t)]);
-			uint32_t triggerArg = (uint32_t)(uintptr_t)label;
-			if (screen)
-				screen->TriggerScript(0x46, 0x120, (const uint8_t*)&triggerArg);
+			// The native command takes an entity slot. The C++ setter takes
+			// the node itself, and the port's command table has different ranks.
+			if (screen && EntityType::IsParentOf(tLoadScreenNode, screen))
+				static_cast<LoadScreenNode*>(screen)->SetRenderOnTopNode(label);
 		}
 		//  fallthrough to case 5
 

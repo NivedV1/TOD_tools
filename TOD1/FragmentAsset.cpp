@@ -202,8 +202,6 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
         recordUnused = true;
     }
 
-    g_Progress->UpdateProgressTime(NULL, __rdtsc());
-
     //  Parent records are buffered as (child fragment id, raw parent ref)
     //  and re-applied after the walk. Inline, a parent record is lost
     //  when the child (or the parent) has not been created yet, the
@@ -361,6 +359,9 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
 
     g_AssetManager->m_EntityIdsMap = currentEntitiesIdsMap;
     entitiesIdsMap.clear();
+    // Each completed fragment includes its property and parent passes.
+    if (g_ProgressBase && !Scene::LoadingAssetBlock)
+        g_Progress->UpdateProgressTime(1, __rdtsc());
 }
 
 uint32_t* FragmentAsset::FragmentInfo::FindFirstNode()

@@ -2586,8 +2586,17 @@ void Scene::Load(const char* sceneName)
     LogDump::LogA("Load Time: '%s'. %dms of %dms.\n", "Initialization", Timer::GetMilliseconds() - m_StartTimeMs, Timer::GetMilliseconds() - m_StartTimeMs);
 
     g_Progress->Reset();
-    g_Progress->AddLoadbarPhase("load scene", 25 * Timer::ClockGetCycles(), true);
-    g_Progress->BeginPhase(1, __rdtsc());
+    // Weight the two resource blocks and scene graph roughly by their
+    // share of the title-to-menu load. Each phase tracks completed work.
+    if (g_AssetManager->m_LoadBlocks)
+    {
+        g_Progress->AddLoadbarPhase("shared assets", 4, false);
+        g_Progress->AddLoadbarPhase("localized assets", 2, false);
+    }
+    g_Progress->AddLoadbarPhase("scene graph", 13, false);
+    // A fragment can be instantiated more than once. Reserve the final
+    // step for script, camera and asset setup even if the estimate runs out.
+    g_Progress->AddLoadbarPhase("initialize scene", 1, false);
 
     if (g_AssetManager->m_LoadBlocks)
     {
@@ -2653,6 +2662,16 @@ void Scene::Load(const char* sceneName)
 
     UINT64 fragmentloadstarttime = __rdtsc();
     g_AssetManager->_878030();
+    if (g_ProgressBase)
+    {
+        // The root scene mostly references nested fragments. Count the
+        // loaded definitions as an estimate of the number of applications.
+        unsigned int fragments = 0;
+        for (Asset* asset : g_AssetManager->m_ResourcesInstancesList)
+            if (asset && asset->GetInstancePtr() == FragmentAsset::Instance)
+                ++fragments;
+        g_Progress->BeginPhase(fragments, __rdtsc());
+    }
     SetFragment(sceneName);
     g_AssetManager->MakeSpaceForAssetsList();
     LogDump::LogA("Timings: SetFragment: %f\n", (__rdtsc() - fragmentloadstarttime) / Timer::ClockGetCycles());
@@ -2701,6 +2720,7 @@ void Scene::Load(const char* sceneName)
     currtimems = Timer::GetMilliseconds();
     LogDump::LogA("Load Time: '%s'. %dms of %dms.\n", "Compile 'test' folder scripts", currtimems - m_StartTimeMs, currtimems - m_StartTimeMs);
     m_StartTimeMs = currtimems;
+    g_Progress->BeginPhase(1, __rdtsc());
     Scriptbaked::InstantiateGlobalScripts();
     EnumSceneCamerasAndUpdate();
     TotalFrames = 0;

@@ -13,6 +13,8 @@
 #ifdef PLATFORM_LINUX
 #include <cstdint>
 #include <cstring>
+#include <string>
+#include "LoadScreenInfo.h"
 
 namespace
 {
@@ -760,6 +762,10 @@ void* AssetManager::LoadResourceBlock(FileBuffer* file, int* resbufferptr, unsig
     file->Read(&resourcesInfoSize, sizeof(resourcesInfoSize));
     file->Read(&maximumAssetSize, sizeof(maximumAssetSize));
 
+    const bool trackBlock = Scene::LoadingAssetBlock && g_ProgressBase;
+    if (trackBlock)
+        g_Progress->BeginPhase(totalResources, __rdtsc());
+
     *resdatasize = resourcesInfoSize;
     Asset::AllocateResourceForBlockLoad(resourcesInfoSize, (int**)&resourcesInfoBuffer, resbufferptr, resblockid);
     //  The native hierarchy stages block data from the RENDERLIST (BestFit)
@@ -800,7 +806,6 @@ void* AssetManager::LoadResourceBlock(FileBuffer* file, int* resbufferptr, unsig
         for (unsigned int i = totalResources, j = 0; i; i--, j++)
         {
             Timer::GetMilliseconds();
-            g_Progress->UpdateProgressTime(NULL, __rdtsc());
 
             const uint32_t assetSize = resDataSizeTable[j];
             if (assetSize > 0)
@@ -849,6 +854,8 @@ void* AssetManager::LoadResourceBlock(FileBuffer* file, int* resbufferptr, unsig
 
             currasset->m_ResourceTimestamp = fileTimestamp;
             currasset->m_Flags.ReferenceCount = -1;
+            if (trackBlock)
+                g_Progress->UpdateProgressTime(1, __rdtsc());
 
             it++;
         }
@@ -1049,6 +1056,19 @@ bool AssetManager::LoadOriginalVersion(Asset * asset)
     char platformPathBuffer[1024] = {};
     GetPlatformSpecificPath(platformPathBuffer, asset->m_ResourcePath, "texture_pc", AssetManager::PlatformId::PC);
     String platformPath = platformPathBuffer;
+    // Intro nodes name source bitmaps. The PC archive puts their compiled
+    // counterparts in a generated subdirectory beside the source names.
+    if (LoadScreenInfo::IsLoadingLoadScreenTexture)
+    {
+        std::string generated(platformPathBuffer);
+        const auto slash = generated.rfind('/');
+        if (slash != std::string::npos)
+        {
+            generated.insert(slash + 1, "generated/");
+            if (FileBuffer::FindFileEverywhere(generated.c_str(), FILE_READ_DATA))
+                platformPath = generated.c_str();
+        }
+    }
 
     //  Zip entries are registered under lower-cased paths; fall back
     //  to the lower-cased spelling when the authored-case path misses.

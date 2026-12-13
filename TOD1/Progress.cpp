@@ -1,4 +1,6 @@
 #include "Progress.h"
+#include "TextureAsset.h"
+#include <algorithm>
 #include "LogDump.h"
 #include "Surface.h"
 #include "BuiltinType.h"
@@ -25,12 +27,17 @@ Progress::~Progress()
 
 void Progress::UpdateProgress(float time, bool unk)
 {
+    if (g_ProgressBase != this)
+        return;
+
+    time = std::clamp(time, 0.f, 1.f);
     LogDump::LogA("PROGRESS: %.0f%%\n", time * 100.f);
 
     const ScreenResolution viewportResolution = g_GfxInternal->GetViewportResolution();
     const float viewportHeight = (float)viewportResolution.y;
 
-    int spriteSizeX = 0;
+    // GOG @87B86A keeps the viewport width when there is no custom sprite.
+    int spriteSizeX = (int)viewportResolution.x;
 
     if (m_LoadScreenSprite)
         spriteSizeX = (int)m_LoadScreenSprite->m_SpriteSize_X;
@@ -68,34 +75,35 @@ void Progress::UpdateProgress(float time, bool unk)
         const float barBottom = barTop + (m_LoadScreenSprite->m_SpriteSize_Y * scaleY);
         const float barRight = (float)spriteWidth * scaleX;
 
+        TextureAsset* asset = m_LoadScreenSprite->m_Texture.GetAsset<TextureAsset>();
         fb.SubmitRenderTexturedQuad2D_3Command(
-            m_LoadScreenSprite->m_Texture.GetAsset<Texture>(),
+            asset ? asset->m_Texture_1 : nullptr,
             Vector2f(barLeft, barTop),
             Vector2f(barLeft, barBottom),
-            Vector2f(barRight, barBottom),
             Vector2f(barRight, barTop),
+            Vector2f(barRight, barBottom),
             Vector2f(0.f, 0.f),
             Vector2f(0.f, 1.f),
-            Vector2f(time, 1.f),
             Vector2f(time, 0.f),
+            Vector2f(time, 1.f),
             BuiltinType::ColorWhite);
     }
     else
     {
-        const int loadBarY = (int)m_LoadScreenSpriteResolution.y;
+        const int barLeft = (int)m_LoadScreenSpriteResolution.y;
 
         fb.SubmitSetOpacityCommand(1.f, nullptr);
         fb.SubmitRenderTexturedQuad2D_1Command(
             m_LoadBarTexture,
-            Vector2f((float)(loadBarY + 1), viewportHeight - 16.f - 34.f),
-            Vector2f((float)(spriteWidth - loadBarY), 13.f),
+            Vector2f((float)(barLeft + 1), viewportHeight - 16.f - 34.f),
+            Vector2f((float)(spriteWidth - barLeft), 13.f),
             ColorRGB(0.6f, 0.22f, 0.f, 1.f));
 
         fb.SubmitSetOpacityCommand(1.f, nullptr);
         fb.SubmitRenderTexturedQuad2D_1Command(
             m_LoadBarTexture,
-            Vector2f((float)(loadBarY - 2), viewportHeight - 3.f - 34.f),
-            Vector2f((float)(spriteWidth - loadBarY), 3.f),
+            Vector2f((float)(barLeft - 2), viewportHeight - 3.f - 34.f),
+            Vector2f((float)(spriteWidth - barLeft), 3.f),
             BuiltinType::ColorBlack);
     }
 
@@ -118,7 +126,7 @@ void Progress::UpdateProgress(float time, bool unk)
     m_LoadScreenSpriteResolution.x = (float)spriteWidth;
 }
 
-Progress::Progress() : ProgressBase(Timer::ClockGetCycles() / 5)
+Progress::Progress() : ProgressBase(Timer::ClockGetCycles() / 30)
 {
     MESSAGE_CLASS_CREATED(Progress);
 
@@ -157,7 +165,8 @@ void Progress::BeginPhase(uint32_t a1, uint64_t timeStart)
         field_28 = a1;
         field_2C = field_30;
         field_24 = NULL;
-        field_30 += m_LoadBarPhases[field_20].m_Time / m_TotalTimeToLoad;
+        if (m_TotalTimeToLoad)
+            field_30 += static_cast<float>(m_LoadBarPhases[field_20].m_Time) / m_TotalTimeToLoad;
 
         stub1(m_LoadBarPhases[field_20].m_Status.m_Str);
 
@@ -205,7 +214,7 @@ void Progress::Enable()
         Vector4f spriteres;
         m_LoadScreenSprite->GetPos(spriteres);
         m_LoadScreenSpriteResolution.x = spriteres.x;
-        m_LoadScreenSpriteResolution.y = spriteres.y;
+        m_LoadScreenSpriteResolution.y = spriteres.x;
     }
     else
         m_LoadScreenSpriteResolution = Vector2<float>();
@@ -238,11 +247,13 @@ void Progress::SetLoadScreenSprite(Sprite* sprite)
 
 void Progress::UpdateProgressTime(unsigned int unk, UINT64 time)
 {
+    if (g_ProgressBase != this || field_20 >= m_LoadBarPhases.size())
+        return;
     field_24 += unk;
     if (time >= field_38 || !m_TimeStart)
     {
-        float v1 = (float)(field_24 / field_28);
-        float v2 = field_48 <= NULL ? 0.f : ((time - field_50) / field_48);
+        float v1 = field_28 > 0 ? static_cast<float>(field_24) / field_28 : 0.f;
+        float v2 = field_48 && time >= field_50 ? static_cast<float>(time - field_50) / field_48 : 0.f;
 
         if (v2 > v1)
             v1 = v2;
