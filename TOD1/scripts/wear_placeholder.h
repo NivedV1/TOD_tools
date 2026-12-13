@@ -63,7 +63,50 @@ public:
 		thread->SetSleepUntil(-1);
 	}
 
-	//  Purpose: wear thread handler @0x8500E0 (thread handler for methods 0x184/0x24A/0x2AB/0x302): state machine with documented structural skeleton bodies (native pop gates; stack-size -3 pop exit @0x85032C).
+
+	//  Purpose: pair-flag helper (@0x62E180): sets flags
+	//  bits from pair[1] on pair[0]'s node:
+	//  SetFlags((flags & 0xFFF) | pair[1]); null target
+	//  is a no-op (Fake_Elevator_Root precedent).
+	static void Helper_62E180(uint32_t pair[2])
+	{
+		Node* target = (Node*)(uintptr_t)pair[0];
+		if (target)
+			target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFF) | pair[1]));
+	}
+
+	//  Purpose: wear thread handler @0x8500E0
+	//  (thread handler for methods 0x184/0x24A/0x2AB/
+	//  0x302, objdump): 6-state list walk over thread
+	//  local slots (slot1 current element word, slot2
+	//  cursor). State 0 adjusts by 3 (@0x48E6A0) and runs
+	//  the pair-flag helper @0x62E180 with pair {this
+	//  node, 4} under CommonScriptNode (left set as
+	//  native). Gate pop(1) (PopFromStackAndSetCurrent
+	//  @0x48E8F0 when a saved callstack ref exists; -1
+	//  pop-exits dec3 @0x85032C, 1 returns). Body:
+	//  journal 0xF (@0x86B4B0), clear list GSA[65] keyed
+	//  by params+0x44 word via PerformOperation(3)
+	//  (barrel_respawn_manager precedent: pp[0] =
+	//  &params word), journal 4, params+0x18 = 0,
+	//  slot2 = -1, into gate pop(2) (state 2) and the
+	//  walk: journal 0xE, slot2 += 1; slot2 >=
+	//  params+0x40 node's +8 count word /
+	//  [GSA65+0x24] elemsize (signed idiv; zero divisor
+	//  guarded port-side) exits the walk. Otherwise
+	//  slot1 = ElemAt(params+0x40 word, slot2, GSA[65]),
+	//  trig 0x24C (@0x86A340) on it with buf {this node},
+	//  and gate pop(2) repeats. Walk exit: journal 0xE,
+	//  clear list GSA[65] keyed by params+0x40 word
+	//  (PerformOperation(3)), gate pop(5) (states 4/5).
+	//  Copy: nonzero params+0x14 node GetWorldPos
+	//  (@0x88CA80) copied via SetWorldPos (@0x88E600) to
+	//  this node, gate pop(3) (state 3). Park: state = 4,
+	//  sleep flags set with real-time cleared (thread
+	//  flags bit ops @0x8502E9: bit24 set, bit25 cleared;
+	//  the following bit25 test is always false in
+	//  native, so the GetSceneTime path always runs),
+	//  sleep deadline = GetSceneTime (@0x48CD00) + 500.
 	static void Handler_8500E0(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -76,31 +119,47 @@ public:
 			return;
 		}
 		const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+
+		auto popExit = [&]()
+		{
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
 		auto gate = [&](int k) -> int
 		{
 			return thread->HasCallStackRef()
 				? thread->PopFromStackAndSetCurrent(k)
 				: 0;
 		};
-		auto popExit = [&]()
+		auto clearList = [&](int byteOffset)
 		{
-
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->DecrementStackSize();
-			thread->PopFromCallstack();
+			int* pp[1] = { (int*)&params[byteOffset / sizeof(uint32_t)] };
+			if (list65)
+				list65->PerformOperation(3, pp);
 		};
+
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
-		case 0: goto GATE1;
-		case 1: goto GATE2;
-		case 2: goto GATE3;
-		case 3: goto GATE4;
-		case 4: goto GATE5;
-		case 5: goto GATE6;
+		case 0: goto STATE0;
+		case 1: goto GATE1;
+		case 2: goto GATE2;
+		case 3: goto GATE3;
+		case 4:
+		case 5: goto GATE5;
 		default:
 			popExit();
 			return;
+		}
+
+	STATE0:
+		thread->AdjustStackSize(3);
+		{
+			uint32_t pair[2] = { (uint32_t)(uintptr_t)node, 4 };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E180(pair);
 		}
 
 	GATE1:
@@ -109,33 +168,75 @@ public:
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
+		node->_86B4B0(0xF);
+		clearList(0x44);
+		node->_86B4B0(4);
+		params[0x18 / sizeof(uint32_t)] = 0;
+		thread->StackSlotAt(slotOffset + 2) = -1;
+		goto LOOP_HEAD;
+
+	LOOP_HEAD:
+		node->_86B4B0(0xE);
+		thread->StackSlotAt(slotOffset + 2) += 1;
+		{
+			Node* const listNode = (Node*)(uintptr_t)params[0x40 / sizeof(uint32_t)];
+			const int32_t divisor = ListElemSize(list65);
+			const int32_t count = divisor != 0
+				? (int32_t)ParamWord(listNode, 0x08) / divisor
+				: 0;
+			if (thread->StackSlotAt(slotOffset + 2) >= count)
+				goto WALK_EXIT;
+			Node* const elem = ElemAt(params[0x40 / sizeof(uint32_t)],
+				thread->StackSlotAt(slotOffset + 2), list65);
+			thread->StackSlotAt(slotOffset + 1) = (int)(uintptr_t)elem;
+			int trigBuf[1] = { (int)(uintptr_t)node };
+			Trig86A340(elem, 0x24C, trigBuf);
+		}
+
 	GATE2:
 		{
 			const int r = gate(2);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE3:
-		{
-			const int r = gate(3);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
-	GATE4:
-		{
-			const int r = gate(4);
-			if (r == -1) { popExit(); return; }
-			if (r == 1) return;
-		}
+		goto LOOP_HEAD;
+
+	WALK_EXIT:
+		node->_86B4B0(0xE);
+		clearList(0x40);
+
 	GATE5:
 		{
 			const int r = gate(5);
 			if (r == -1) { popExit(); return; }
 			if (r == 1) return;
 		}
-	GATE6:
-		popExit();
+		{
+			Node* const node14 = (Node*)(uintptr_t)params[0x14 / sizeof(uint32_t)];
+			if (node14)
+			{
+				Vector4f pos;
+				node14->GetWorldPos(pos);
+				int posWords[4] = {
+					(int)*(const uint32_t*)&pos.x,
+					(int)*(const uint32_t*)&pos.y,
+					(int)*(const uint32_t*)&pos.z, 0
+				};
+				node->SetWorldPos(posWords);
+			}
+		}
+
+	GATE3:
+		{
+			const int r = gate(3);
+			if (r == -1) { popExit(); return; }
+			if (r == 1) return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 4;
+		thread->SetSleepFlags(true, false);
+		thread->SetSleepUntil(thread->GetSceneTime() + 500);
 	}
+
 
 	//  Purpose: park-variant thread handler @84FA40
 	//  (thread handler for method(s) transition target, objdump):
