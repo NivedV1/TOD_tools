@@ -96,25 +96,62 @@ slot table static→runtime, and disassemble the runtime target.
     `[0x12AFA04]` → `@7C8200`, `[0x12B0080]` → `@12C3CB0` island,
     `[0x12AFE6C]` still stub at menu (not yet called).
   - Live-tracing findings: `DebugActiveProcess` attach at the menu
-    (idle) is tolerated (game survives detach), but attach during
-    startup froze the game (SecuROM timing; processes had to be
-    killed). Do not attach at launch.
+    (idle) is tolerated briefly, but repeated attach/detach cycles
+    eventually kill the game (delayed SecuROM reaction), attach
+    during startup froze it outright (processes had to be killed),
+    and a software-BP dispatch trace at the menu froze it with the
+    handler recording 0 hits (plain `Get/SetThreadContext` from a
+    64-bit caller returns zeroed contexts on WOW64 threads — the
+    `Wow64*` APIs are required). Do not attach at launch; any retry
+    needs the tracer validated on a dummy first.
+  - Menu controller identified: **HUD_intermission** (ctor
+    `@0x6D6B82` region, name str `@9C3588`; port `Create()` has 32
+    method handlers + 31 locals + field_60 unported). It registers
+    methods `0x20E` (thread `@6CECE0`, state `@6D3290`), `0x20F`
+    (thread `@6CECE0`, state `@6D6600`), `0x210`/`0x211` (thread
+    `@6CECE0`, states `@6D5CA0`/`@6D5CC0` inside machine `@6D5800`)
+    and `0x161` (thread `@6AE490` park body). Selection flow
+    (static): HUD_intermission sends method `0x214` to
+    Trigger_Root_Menu mirror nodes; their `Handler_7FE900` mode
+    dispatch sends `TriggerGlobalScript 0x20E/0x20F/0x210/0x211`
+    back to the HUD_intermission node (sender = params+0x08);
+    `0x20E` state stores its arg at params+0x444 and installs
+    thread `@6CECE0` with state `@6AE540` (sends -10 {1}, -5
+    {arg,0}, global `0x11F`); `0x20F` installs `@6D55B0` (sends
+    -21 {this}). Thread `@6CECE0` case 0/one-shots:
+    params+0x418 → journal `0xEC`; params+0x41C → global `0x3C2`
+    {params+0x43C}; params+0x2E0 → global `0x49D`;
+    params+0x2C0 → helper `@6CA2D0` (slot `[0x12AE994]` still
+    stubbed at menu — first called on selection); params+0x2C4 →
+    helper `@6CD890` (mission-load actions, incl. global `0x403`
+    to the Cache+0x254 node → master_control_load_ctrl
+    `State_74C0A0`); params+0x2C8 → helper `@6C5CE0`. Machine
+    `@6D5800` (0x210/0x211 entry) sends globals `0x472`/`0x473`/
+    `0x474` and calls screen-mode helper `thunk_13169B0` (slot
+    `[0x12AFD24]` → body `@946920`, resolution setter
+    1600x1200/1280x1024 by mode). Porting HUD_intermission's
+    handlers is the remaining port-side work for menu open +
+    selection; its init/enable path for `RealMenu` is among its
+    32 unported methods/thread `@6CECE0` one-shots.
   - Remaining Windows-side tasks:
     - [ ] Attach the debugger at the **title screen** (not at
-      launch), set software breakpoints on SetFlags `@500BE0` and
-      the helper bodies `@418750`/`@859500`, then press Enter to
-      open the menu; log writes whose node name is
-      `RealMenu`/`InMenu`/`Missions`/… with caller PC (return
-      addresses on stack) to identify the enabler function.
+      launch) with a dummy-validated WOW64 tracer, breakpoints on
+      SetFlags `@500BE0` + helpers `@418750`/`@859500`, then Enter
+      to open the menu; log `RealMenu`/`Missions` writes with
+      caller PC to name the enabler function.
     - [x] Parent node `0x10062C` identified from the dump: name
       prop 15 = `"DemoNode"` (block at `0x48FFAE0` in the menu
       dump; also no create record — plain container).
     - [ ] Walk the parent chain above `DemoNode` in the port's
-      overdose scene tree to the first script-bearing ancestor;
-      its Start/0x13B handler is the likely enabler entry point.
-    - [ ] Trace a menu selection natively (arrows + Enter on
-      NEW GAME) with the same title-attach breakpoints: which
-      method ids fire on `Missions`, and the mission-load path.
+      overdose scene tree to the first script-bearing ancestor.
+    - [x] Menu selection traced **statically** (live tracing
+      blocked by SecuROM attach behaviour above): method ids are
+      `0x20E`–`0x211` on the HUD_intermission node (see controller
+      finding); mission-load path is thread `@6CECE0` one-shot
+      `@6CD890` → global `0x403` to Cache+0x254 node →
+      master_control_load_ctrl method `0x403`. `@6CA2D0` body
+      still needs a post-selection dump (slot `[0x12AE994]`
+      unresolved at menu).
 
 ## P1 — secondary SecuROM thunks in the same handlers
 
