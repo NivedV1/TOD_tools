@@ -10,6 +10,7 @@
 #include "Model.h"
 #include "Bone.h"
 #include "Scene.h"
+#include "GfxInternal.h"
 #include "LogDump.h"
 #include <algorithm>
 #include <cmath>
@@ -213,6 +214,10 @@ Character::Character() : Node(NODE_MASK_POSITION | NODE_MASK_QUADTREE)
     MESSAGE_CLASS_CREATED(Character);
 
     field_E4 = BuiltinType::ZeroVector;
+    //  Frame buffers start null (Model ctor precedent): Render's
+    //  lazy-create null check must not read allocator garbage.
+    for (unsigned int i = 0; i < 4; ++i)
+        m_FrameBuffers[i] = nullptr;
     m_Orient_1 = BuiltinType::Orient;
     m_Orient_2 = BuiltinType::Orient;
     m_Orient_3 = BuiltinType::Orient;
@@ -416,6 +421,78 @@ void Character::Instantiate()
     m_Opacity = 1.0f;
     field_1AC = 1.0f;
     field_1B0 = (field_1B0 & ~0xFF) | 6;
+}
+
+void Character::Render()
+{
+    //  Purpose: submit this character's body pivots for the
+    //  current frame. Called from Node::_88C310's processNode
+    //  for every visible node. The port's Character derives
+    //  from Node (not Model) and carries its own m_ModelRes,
+    //  so bodies never drew; modelled here on Model::Render's
+    //  pivot submission (material state, pivot*world matrix,
+    //  per-mesh texture, skinned submit, framebuffer finalize)
+    //  using this character's model asset and active texture
+    //  set. No quad-tree LOD gate: characters are gameplay
+    //  actors and must draw at any distance; the native
+    //  Character render body is not yet recovered.
+    if (!m_ModelRes)
+        return;
+
+    ModelAsset* const modelAsset = (ModelAsset*)m_ModelRes.m_AssetPtr;
+    if (!modelAsset || !ModelPivotListValid(modelAsset->m_PivotsList))
+        return;
+
+    FrameBuffer*& fb = m_FrameBuffers[0];
+    if (!fb)
+    {
+        fb = new FrameBuffer(0x20, 0x46, 2);
+        if (!fb)
+        {
+            g_GfxInternal->SetRenderBufferIsEmpty(true);
+            return;
+        }
+    }
+
+    fb->Reset();
+    fb->SubmitEnableAlphaChannelCommand(false);
+    fb->SubmitEnableZTestCommand(true);
+    fb->SubmitEnableZWriteCommand(true);
+
+    DirectX::XMMATRIX world;
+    GetWorldMatrix(world);
+
+    const float opacity = GetOpacity();
+    if (opacity < 0.99f)
+        fb->SubmitSetOpacityCommand(opacity, nullptr);
+
+    for (unsigned int pivotIndex = 0; pivotIndex < modelAsset->m_PivotsList.size(); ++pivotIndex)
+    {
+        const ModelAsset::Mesh& pivot = modelAsset->m_PivotsList[pivotIndex];
+
+        //  Bind-pose submission without the pivot matrix:
+        //  character pivots are bone-local transforms (all
+        //  meshes live on the root pivot, whose authored
+        //  orientation flips the bind pose), and native
+        //  placement comes from the bone palette, which the
+        //  Linux executor skips (CMD_SETBONEMATRIX) while
+        //  drawing the model-space bind pose directly.
+        fb->SubmitSetModelMatrixCommand(world);
+
+        for (unsigned int meshIndex = 0; meshIndex < pivot.m_SkinnedMeshesList.size(); ++meshIndex)
+        {
+            SkinnedMeshBuffer* const skinnedMesh = pivot.m_SkinnedMeshesList[meshIndex];
+            if (!skinnedMesh || !skinnedMesh->m_MeshBuffer)
+                continue;
+
+            Texture* const texture = modelAsset->GetPivotMeshTexture(pivotIndex, meshIndex, GetActiveTextureSet());
+            fb->SubmitSetCurrentTextureCommand(texture ? (Texture*)ALIGN_4BYTES(texture) : nullptr, 0);
+            fb->SubmitRenderSkinnedMeshBufferCommand(skinnedMesh);
+        }
+    }
+
+    fb->_436BF0();
+    fb->_436040(2, 0.f);
 }
 
 Vector4f* Character::GetBounds(Vector4f& outBounds)

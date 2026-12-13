@@ -166,6 +166,7 @@ public:
     Character(); // @914320
     virtual                     ~Character();   //  @910DA0
     virtual void                Instantiate() override; //  @911070
+    virtual void                Render() override; //  modelled body pivot submission (see Character.cpp)
     virtual Vector4f*           GetBounds(Vector4f& outBounds);   //  @908220
 
     void* operator new (size_t size)
