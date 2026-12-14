@@ -3243,16 +3243,84 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x565210 (method id 0x5AE, thread Handler_56B620),
+	// 0x565210-0x565295 ret (objdump). Purpose: when
+	// params[0x28] is set, send -10 {5.0f, 0} to that node;
+	// when the thread has no saved callstack, send -11
+	// {its params+0x10..1C words, 0} to it. Decrease tail.
 	static void State_565210(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (ParamWord(node, 0x28) != 0)
+		{
+			Node* const target28 = ParamNode(node, 0x28);
+			const float five = 5.0f;
+			uint32_t buf[2] = { *reinterpret_cast<const uint32_t*>(&five), 0 };
+			SendScript(target28, -10, buf);
+			if (!thread->HasSavedCallStack())
+			{
+				uint32_t buf2[5] = {
+					ParamWord(target28, 0x10),
+					ParamWord(target28, 0x14),
+					ParamWord(target28, 0x18),
+					ParamWord(target28, 0x1c),
+					0,
+				};
+				SendScript(target28, -11, buf2);
+			}
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5624D0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5652A0 (method id 0x5AF, thread Handler_56B620),
+	// 0x5652A0-0x56535C ret (objdump). Purpose: extended
+	// State_565210 chain: after the -10 send, when no saved
+	// callstack send -11 {params+0x10..1C, 0} to the
+	// params[0x28] node; when still no saved callstack,
+	// params[0x44] set -> send -59 (null) to the parent
+	// node, else TriggerGlobalScript(0x649) on this node.
+	// Decrease tail on the send-59 path and the trigger
+	// path (saved-callstack exits decrease directly).
 	static void State_5652A0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (ParamWord(node, 0x28) != 0)
+		{
+			Node* const target28 = ParamNode(node, 0x28);
+			const float five = 5.0f;
+			uint32_t buf[2] = { *reinterpret_cast<const uint32_t*>(&five), 0 };
+			SendScript(target28, -10, buf);
+			if (thread->HasSavedCallStack())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+			uint32_t buf2[5] = {
+				ParamWord(target28, 0x10),
+				ParamWord(target28, 0x14),
+				ParamWord(target28, 0x18),
+				ParamWord(target28, 0x1c),
+				0,
+			};
+			SendScript(target28, -11, buf2);
+			if (thread->HasSavedCallStack())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+		}
+		if (ParamWord(node, 0x44) != 0)
+		{
+			Node* const parent = node ? node->m_Parent : nullptr;
+			SendScript(parent, -59, nullptr);
+		}
+		else if (node)
+		{
+			node->TriggerGlobalScript(0x649, nullptr);
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5658A0(ScriptThread* thread, void*)
