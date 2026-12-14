@@ -40,6 +40,195 @@ public:
 		pair[0] = value;
 	}
 
+	// Native 0x55B880 (helper called from several
+	// Normal_Move states with (thread, &outWord); REA
+	// pseudocode + objdump receiver tracking). Purpose:
+	// decide whether the params[0x24] node's stance
+	// (params+0x144, fallback +0x140, else the parent
+	// params[0x4C] node's parent) is acceptable: it must
+	// HasPropertyId Cache params[0xCC] (@0x86A130) and poll
+	// prop 0 == 0xD, or == 0x15 with prop 0x75C (@0x86A6A0)
+	// non-zero. An acceptable +0x144 node must also
+	// HasPropertyId Cache params[0x1AC] and prop 0x9C5
+	// != that node. Otherwise (or when the +0x144 check
+	// passes but the 0x1AC/0x9C5 check fails are handled
+	// above) it probes: send -8 {this node, params[0x4C]
+	// node's params[0xC]} to this node; a zero result word
+	// runs the shared-probe snap (trigger 0xB8, SetPos
+	// y+0.95, +0xF0 = 0.22f, setter 0xF3 = 0.5f, +0xE8 =
+	// Common params[0xBC], TriggerScript 0x3A/0x44, up*0.3
+	// + world-pos sums, optional ConvertDirectionToWorld
+	// (@0x88C9C0) when outPair[1] != 0, TriggerScript
+	// (0x46,0xB0) on the probe) and a zero trigger result
+	// keeps the result 1, else 0. Writes *outPair.
+	static void Helper_55B880(ScriptThread* thread, uint32_t* outPair)
+	{
+		if (!outPair)
+			return;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t result = 1;
+		auto pollWord = [&](Node* n, const uint32_t prop) -> uint32_t {
+			uint32_t word = 0;
+			if (n && IsRegisteredNode(n) && n->m_ScriptEntity && n->m_ScriptEntity->Script)
+				n->m_ScriptEntity->Script->GetEntityPropertyValue(n, prop, (int*)&word);
+			return word;
+		};
+		auto pollScriptWord = [&](Node* n, const uint32_t prop) -> uint32_t {
+			uint32_t word = 0;
+			if (n && IsRegisteredNode(n))
+				n->GetScriptEntityPropertyValue(prop, (uint8_t*)&word);
+			return word;
+		};
+		auto hasProperty = [&](Node* n, const uint32_t cacheOff) -> bool {
+			int ga[2] = { 0, (int)ParamWord(CacheScriptNode, cacheOff) };
+			if (n && n->m_ScriptEntity)
+				n->HasPropertyId(ga);
+			return ga[0] != 0;
+		};
+		auto stanceOk = [&](Node* n) -> bool {
+			if (!n || !hasProperty(n, 0xcc))
+				return false;
+			if (pollWord(n, 0) == 0xd)
+				return true;
+			if (pollWord(n, 0) != 0x15)
+				return false;
+			return pollScriptWord(n, 0x75c) != 0;
+		};
+		Node* const params24 = ParamNode(node, 0x24);
+		const uint32_t word144 = ParamWord(params24, 0x144);
+		bool probeSection = false;
+		if (word144 != 0)
+		{
+			Node* const node144 = (Node*)(uintptr_t)word144;
+			bool accepted = stanceOk(IsRegisteredNode(node144) ? node144 : nullptr);
+			Node* acceptedNode = IsRegisteredNode(node144) ? node144 : nullptr;
+			if (!accepted)
+			{
+				Node* const node140 = ParamNode(params24, 0x140);
+				if (node140 && stanceOk(node140))
+				{
+					accepted = true;
+					acceptedNode = node140;
+				}
+			}
+			if (!accepted)
+			{
+				Node* const parent = node->m_Parent;
+				Node* const parent4c = ParamNode(parent, 0x4c);
+				Node* const parent4cParent = parent4c ? parent4c->m_Parent : nullptr;
+				if (!stanceOk(parent4cParent))
+					probeSection = true;
+				acceptedNode = parent4cParent;
+			}
+			if (!probeSection)
+			{
+				if (!hasProperty(acceptedNode, 0x1ac))
+				{
+					*outPair = 0;
+					return;
+				}
+				if (pollScriptWord(acceptedNode, 0x9c5) == word144)
+				{
+					*outPair = 0;
+					return;
+				}
+			}
+		}
+		if (!probeSection)
+		{
+			Node* const parent = node->m_Parent;
+			Node* const parent4c = ParamNode(parent, 0x4c);
+			uint32_t buf[2] = { (uint32_t)(uintptr_t)node, ParamWord(parent4c, 0xc) };
+			SendScript(node, -8, buf);
+			if (buf[0] == 0)
+				probeSection = true;
+			else
+				result = 0;
+		}
+		if (probeSection)
+		{
+			CollisionProbe* probe = nullptr;
+			node->GetSharedProbe(&probe);
+			Node* const probeNode = reinterpret_cast<Node*>(probe);
+			if (thread->HasSavedCallStack())
+				return;
+			if (probeNode)
+			{
+				probeNode->TriggerGlobalScript(0xb8, nullptr);
+				if (thread->HasSavedCallStack())
+					return;
+				Node* const parent = node->m_Parent;
+				Node* const posNode = ParamNode(parent, 0x50);
+				Vector4f probePos(0.0f, 0.0f, 0.0f, 0.0f);
+				if (posNode)
+					posNode->GetWorldPos(probePos);
+				float* pf = reinterpret_cast<float*>(&probePos);
+				pf[1] += 0.95f;
+				pf[3] = 0.0f;
+				probeNode->SetPos(probePos);
+				if (thread->HasSavedCallStack())
+					return;
+				if (probe)
+					*reinterpret_cast<float*>(reinterpret_cast<char*>(probe) + 0xf0) = 0.22f;
+				if (thread->HasSavedCallStack())
+					return;
+				{
+					const float f05 = 0.5f;
+					probeNode->CallPropertySetter(0xf3, &f05);
+				}
+				if (probe)
+					*reinterpret_cast<uint32_t*>(reinterpret_cast<char*>(probe) + 0xe8) = ParamWord(CommonScriptNode, 0xbc);
+				if (thread->HasSavedCallStack())
+					return;
+				{
+					uint32_t tbuf[1] = { (uint32_t)(uintptr_t)parent };
+					probeNode->TriggerScript(0x3a, 0x3a, (const uint8_t*)tbuf);
+				}
+				if (thread->HasSavedCallStack())
+					return;
+				probeNode->TriggerScript(0x44, 0xae, nullptr);
+				if (thread->HasSavedCallStack())
+					return;
+				Vector4f upVec(0.0f, 0.0f, 0.0f, 0.0f);
+				if (tBuiltin)
+					tBuiltin->GetUpVector(upVec);
+				const float* up = reinterpret_cast<const float*>(&upVec);
+				const float scaled[3] = { up[0] * 0.3f, up[1] * 0.3f, up[2] * 0.3f };
+				Vector4f nodePos(0.0f, 0.0f, 0.0f, 0.0f);
+				node->GetWorldPos(nodePos);
+				const float* np = reinterpret_cast<const float*>(&nodePos);
+				if (thread->HasSavedCallStack())
+					return;
+				float conv[3] = { scaled[0], scaled[1], scaled[2] };
+				if (outPair[1] != 0)
+				{
+					const float c04 = 0.4f;
+					const float c03 = 0.3f;
+					float cargs[6] = { scaled[0], scaled[1], scaled[2], 0.0f, c04, c03 };
+					probeNode->ConvertDirectionToWorldSpace(reinterpret_cast<int*>(cargs));
+					conv[0] = cargs[0];
+					conv[1] = cargs[1];
+					conv[2] = cargs[2];
+					if (thread->HasSavedCallStack())
+						return;
+				}
+				const float sums[3] = { conv[0] + np[0], conv[1] + np[1], conv[2] + np[2] };
+				auto fbits = [&](const float v) -> uint32_t {
+					uint32_t bits;
+					std::memcpy(&bits, &v, sizeof(bits));
+					return bits;
+				};
+				uint32_t tbuf[8] = { 0, 0xffffffff, fbits(sums[0]), fbits(sums[1]), fbits(sums[2]), 0, 0, 0 };
+				probeNode->TriggerScript(0x46, 0xb0, (const uint8_t*)tbuf);
+				if (tbuf[0] != 0)
+					result = 0;
+			}
+		}
+		*outPair = result;
+	}
+
 	static void SetSpeedMultiplier_5010A0(Node* animLayer, float value)
 	{
 		if (!animLayer)
