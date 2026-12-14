@@ -246,23 +246,28 @@ public:
 	}
 
 	//  Handler native @0X5ACE10: 10 method(s), 1 local(s), AdjustStackSize(1).
+	//  Purpose: field_60 idle thread for this script. State 0
+	//  adjusts the 1-word frame; states 1/2 gate on 2
+	//  (result 1 = stay); the shared tail sets state 1,
+	//  sleep flags (bit 24 set / bit 25 clear =
+	//  SetSleepFlags(true,false) @0x48CD00-clock read),
+	//  reads the scene time and sets the sleep deadline
+	//  -1. Other states drop the frame and pop
+	//  (@0x48E470). No self-push in the native body.
 	static void Handler_5ACE10(ScriptThread* thread)
 	{
-		const int adjustCount = 1;
+		const int state = thread->CurrentStackState();
 		auto popTail = [&]() {
-			for (int i = 0; i < adjustCount; ++i)
-				thread->DecrementStackSize();
+			thread->DecrementStackSize();
 			thread->PopFromCallstack();
 		};
-		switch (thread->GetCurrentStackElement()->m_Current)
+		if (state == 0)
 		{
-		case 0:
-			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5ACE10, 0, ScriptThread::CurrentScriptNode, nullptr);
-			break;
-		case 1:
-		case 2:
-			if (thread->HasCallStackRef())
+			thread->AdjustStackSize(1);
+		}
+		else if (state == 1 || state == 2)
+		{
+			if (thread->HasSavedCallStack())
 			{
 				const int result = thread->PopFromStackAndSetCurrent(2);
 				if (result == -1)
@@ -273,12 +278,13 @@ public:
 				if (result == 1)
 					return;
 			}
-			break;
-		default:
+		}
+		else
+		{
 			popTail();
 			return;
 		}
-		thread->GetCurrentStackElement()->m_Current = 1;
+		thread->SetCurrentStackState(1);
 		thread->SetSleepFlags(true, false);
 		thread->GetSceneTime();
 		thread->SetSleepUntil(-1);
@@ -870,42 +876,141 @@ public:
 	}
 
 	//  Handler native @0X5B6E10: 12 method(s), 16 local(s), AdjustStackSize(18).
+	//  Purpose: player_ai stance/move setup driver. State 0
+	//  adjusts the 18-word frame, zeroes locals 0/1 and sends
+	//  -13 (null) to the parent node's params[0x74] node
+	//  (native node+0x40 = parent, m_Parent). Gate 1 then
+	//  journals marker 0xB on the params[0x120] node and
+	//  clears its params[0x44], journals marker 0x11 on the
+	//  params[0x118] node and clears its params[0x74], and
+	//  sends -19 {0} to the params[0x128] node. Gate 2 sends
+	//  -14 {1} to the parent node. Gate 3 journals marker 1
+	//  on the parent params[0x28] node, sets its
+	//  params[0xC] = 1, sets state 4 and pushes
+	//  Handler_5B5950 (native script [0xA3B890] =
+	//  GlobalScriptsArray[59]). States 4/5 gate on 5, then
+	//  set state 6 and sleep -1 (@0x48F2E0); states 6/7
+	//  gate on 7 (result 1 = stay). Shared tail drops the
+	//  18-word frame and pops (@0x48E470). Receivers
+	//  verified from objdump (@0x5B6E10-0x5B6Fxx).
 	static void Handler_5B6E10(ScriptThread* thread)
 	{
-		const int adjustCount = 18;
+		Node* const node = thread->CurrentCallStackNode();
+		const int state = thread->CurrentStackState();
 		auto popTail = [&]() {
-			for (int i = 0; i < adjustCount; ++i)
+			for (int i = 0; i < 0x12; ++i)
 				thread->DecrementStackSize();
 			thread->PopFromCallstack();
 		};
-		switch (thread->GetCurrentStackElement()->m_Current)
-		{
-		case 0:
-			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5B6E10, 0, ScriptThread::CurrentScriptNode, nullptr);
-			break;
-		case 1:
-		case 2:
-			if (thread->HasCallStackRef())
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!thread->HasSavedCallStack())
+				return true;
+			const int result = thread->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
 			{
-				const int result = thread->PopFromStackAndSetCurrent(2);
+				popTail();
+				return false;
+			}
+			return result != 1;
+		};
+		auto gateTail = [&](const int gateIndex) {
+			if (!thread->HasSavedCallStack())
+			{
+				popTail();
+				return;
+			}
+			const int result = thread->PopFromStackAndSetCurrent(gateIndex);
+			if (result == 1)
+				return;
+			popTail();
+		};
+		if (state < 0 || state > 7)
+		{
+			popTail();
+			return;
+		}
+		switch (state)
+		{
+		case 1:
+			goto Gate1;
+		case 2:
+			goto Gate2;
+		case 3:
+			goto Gate3;
+		case 4:
+		case 5:
+			if (!thread->HasSavedCallStack())
+			{
+				thread->SetCurrentStackState(6);
+				thread->SetSleepTime(-1.0f, false);
+				return;
+			}
+			{
+				const int result = thread->PopFromStackAndSetCurrent(5);
+				if (result == 1)
+					return;
 				if (result == -1)
 				{
 					popTail();
 					return;
 				}
-				if (result == 1)
-					return;
 			}
-			break;
-		default:
-			popTail();
+			thread->SetCurrentStackState(6);
+			thread->SetSleepTime(-1.0f, false);
 			return;
+		case 6:
+		case 7:
+			gateTail(7);
+			return;
+		case 0:
+			break;
 		}
-		thread->GetCurrentStackElement()->m_Current = 1;
-		thread->SetSleepFlags(true, false);
-		thread->GetSceneTime();
-		thread->SetSleepUntil(-1);
+		// State 0 body.
+		thread->AdjustStackSize(0x12);
+		thread->CurrentLocalSlot(0) = 0;
+		thread->CurrentLocalSlot(1) = 0;
+		{
+			Node* const parent = node ? node->m_Parent : nullptr;
+			SendScript(ParamNode(parent, 0x74), -13, nullptr);
+		}
+	Gate1:
+		if (!gate(1))
+			return;
+		if (Node* const target120 = ParamNode(node, 0x120))
+		{
+			target120->_86B4B0(0xb);
+			SetParamWord(target120, 0x44, 0);
+		}
+		if (Node* const target118 = ParamNode(node, 0x118))
+		{
+			target118->_86B4B0(0x11);
+			SetParamWord(target118, 0x74, 0);
+		}
+		{
+			uint32_t buf = 0;
+			SendScript(ParamNode(node, 0x128), -19, &buf);
+		}
+	Gate2:
+		if (!gate(2))
+			return;
+		{
+			uint32_t buf = 1;
+			Node* const parent = node ? node->m_Parent : nullptr;
+			SendScript(parent, -14, &buf);
+		}
+	Gate3:
+		if (!gate(3))
+			return;
+		{
+			Node* const parent = node ? node->m_Parent : nullptr;
+			Node* const parent28 = ParamNode(parent, 0x28);
+			if (parent28)
+				parent28->_86B4B0(1);
+			SetParamWord(parent28, 0xc, 1);
+		}
+		thread->SetCurrentStackState(4);
+		thread->PushToCallStack(&Handler_5B5950, 0, node, nullptr);
+		return;
 	}
 
 	//  Handler native @0X5B89A0: 1 method(s), 1 local(s), AdjustStackSize(1) (local-count fallback; native Adjust deeper in body).
