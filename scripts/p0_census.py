@@ -26,9 +26,33 @@ TODO_RE = re.compile(r"TODO: unported")
 DEF_RE = re.compile(r"^\tstatic [\w:<>\*&\s]+?\b(\w+)\(", re.M)
 
 
+FAITHFUL_RE = re.compile(r"Verified faithful")
+
+
 def census(path):
     text = open(path, encoding="utf-8", errors="replace").read()
-    stubs = sorted(set(STUB_RE.findall(text)))
+    stubs = []
+    for m in STUB_RE.finditer(text):
+        # A Decrease-only body is not a stub when its purpose comment
+        # documents it as verified faithful (native body really is just
+        # the tail-call into DecreaseStateMessageCount, e.g.
+        # character_sentry_draw State_5EA570/80/90). Look back over the
+        # contiguous comment block immediately above the definition.
+        # text[:m.start()] ends mid-line (the tab before "static");
+        # drop that partial line, then walk the comment block above.
+        lines = text[: m.start()].splitlines()
+        if lines:
+            lines.pop()
+        block = []
+        for line in reversed(lines):
+            if line.lstrip().startswith("//"):
+                block.append(line)
+            else:
+                break
+        if FAITHFUL_RE.search("\n".join(block)):
+            continue
+        stubs.append(m.group(1))
+    stubs = sorted(set(stubs))
     todos = len(TODO_RE.findall(text))
     names = DEF_RE.findall(text)
     seen, dupes = set(), set()
