@@ -272,6 +272,10 @@ TOD-GOG.exe
 TOD.exe
 TOD_unpacked.exe
 TOD_full.exe
+overdose/shared/overdose.main
+overdose/shared/startmap.map
+overdose/shared/playerdata_tractor.playerdata
+/database.bin
 
 # Local build output / reverse-engineering scratch (not tracked)
 build/
