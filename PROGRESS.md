@@ -1,5 +1,21 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-14 (player_ai stubs solved)**:
+> All 73 remaining Decrease stubs in
+> `character_player_ai.h` ported via six parallel
+> subagent batches (snippets in /tmp/opencode/
+> pa_batch1-6.txt, spliced+verified by main agent).
+> New helpers: 5AC6D0 (batch2), 5B4970 (batch3),
+> 629490/62F020/46BB10/465C90/5AC390 (batch6).
+> Notable integrator fixes: 48CE10-wrapper Stores use
+> a2=0 (@48CE10 pushes 0; @48CDF0 pushes -1), batch6
+> col-0 indentation normalized on splice. Commits
+> `52c4e9e`..batch6 on fork/linux-port. Build clean,
+> step8_tests pass; stub count verified 0.
+> Remaining P0: 78 Normal_Move_ctrl stubs + sibling
+> move/combat script files.
+
+
 > **Update 2026-12-14 (P0 states batch)**:
 > Ported with the nine dispatchers: Normal_Move
 > `Helper_55B880` (stance/probe decision) + 13 states
