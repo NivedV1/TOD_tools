@@ -400,43 +400,431 @@ public:
 		thread->SetSleepUntil(-1);
 	}
 
+	//  Purpose: find the last acceptable element of the
+	//  params[0x80] node's property-0x30 list(entity):
+	//  polls prop 0x30 on that node (journalling marker
+	//  0x30 on it after every poll), walks the list by
+	//  index, and for each non-zero element polls prop 7
+	//  on the element then prop 1 on the prop-7 result;
+	//  when the prop-1 result is 0 the element's prop-7
+	//  value becomes the running result. Native
+	//  @0x566040-0x56618C ret (objdump + REA pseudocode;
+	//  pair[1] carries the params[0x80] node word, pair[0]
+	//  receives the result). List size/element reads use
+	//  the list(entity) PerformOperation(5)/(10) idiom
+	//  (database_enemy_speaks Helper_644DE0 precedent).
+	static void Helper_566040(ScriptThread*, uint32_t* outPair)
+	{
+		if (!outPair)
+			return;
+		outPair[0] = 0;
+		Node* const node80 = IsRegisteredNode((Node*)(uintptr_t)outPair[1])
+		                       ? (Node*)(uintptr_t)outPair[1] : nullptr;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+		uint32_t result = 0;
+		auto pollWord = [&](Node* n, const uint32_t prop) -> uint32_t {
+			uint32_t word = 0;
+			if (n && IsRegisteredNode(n) && n->m_ScriptEntity && n->m_ScriptEntity->Script)
+				n->m_ScriptEntity->Script->GetEntityPropertyValue(n, prop, (int*)&word);
+			return word;
+		};
+		auto poll30 = [&]() -> uint32_t {
+			const uint32_t word = pollWord(node80, 0x30);
+			if (node80)
+				node80->_86B4B0(0x30);
+			return word;
+		};
+		auto listCount = [&](const uint32_t listWord) -> int {
+			int count = 0;
+			if (list65 && listWord)
+			{
+				int* sizeParams[2] = { &count, (int*)&listWord };
+				list65->PerformOperation(5, sizeParams); //  size
+			}
+			return count;
+		};
+		auto elemAt = [&](const uint32_t listWord, const int index) -> uint32_t {
+			uint32_t elementWord = 0;
+			if (list65 && listWord)
+			{
+				int elemIndex = index;
+				int* getParams[3] = { (int*)&elementWord, &elemIndex, (int*)&listWord };
+				list65->PerformOperation(10, getParams); //  [](integer)
+			}
+			return elementWord;
+		};
+		uint32_t listWord = poll30();
+		int count = listCount(listWord);
+		int index = 0;
+		if (count - 1 >= 0)
+		{
+			do
+			{
+				listWord = poll30();
+				const uint32_t elementWord = elemAt(listWord, index);
+				if (elementWord != 0)
+				{
+					listWord = poll30();
+					Node* const elemNode = IsRegisteredNode((Node*)(uintptr_t)elemAt(listWord, index))
+					                       ? (Node*)(uintptr_t)elemAt(listWord, index) : nullptr;
+					const uint32_t prop7 = pollWord(elemNode, 7);
+					const uint32_t prop1 = pollWord(
+					    IsRegisteredNode((Node*)(uintptr_t)prop7) ? (Node*)(uintptr_t)prop7 : nullptr, 1);
+					if (prop1 == 0)
+					{
+						listWord = poll30();
+						Node* const elemNode2 = IsRegisteredNode((Node*)(uintptr_t)elemAt(listWord, index))
+						                        ? (Node*)(uintptr_t)elemAt(listWord, index) : nullptr;
+						result = pollWord(elemNode2, 7);
+					}
+				}
+				++index;
+				listWord = poll30();
+				count = listCount(listWord);
+			} while (index <= count - 1);
+		}
+		outPair[0] = result;
+	}
+
+	//  Purpose: matrix-to-quaternion conversion (@0x46BB10,
+	//  trace/diagonal branch selection; bird_aictrl
+	//  precedent for the exact branch layout). Input is a
+	//  4x4 row-major matrix (16 floats), output the
+	//  quaternion (x,y,z,w) written to out4.
+	static void Helper_46BB10(const float* m, float* out4)
+	{
+		const float trace = m[0] + m[5] + m[10];
+		if (trace > 0.0f)
+		{
+			const float s = sqrtf(trace + 1.0f) * 2.0f;
+			out4[3] = 0.25f * s;
+			out4[0] = (m[9] - m[6]) / s;
+			out4[1] = (m[2] - m[8]) / s;
+			out4[2] = (m[7] - m[1]) / s;
+		}
+		else if (m[0] > m[5] && m[0] > m[10])
+		{
+			const float s = sqrtf(1.0f + m[0] - m[5] - m[10]) * 2.0f;
+			out4[3] = (m[9] - m[6]) / s;
+			out4[0] = 0.25f * s;
+			out4[1] = (m[1] + m[4]) / s;
+			out4[2] = (m[2] + m[8]) / s;
+		}
+		else if (m[5] > m[10])
+		{
+			const float s = sqrtf(1.0f + m[5] - m[0] - m[10]) * 2.0f;
+			out4[3] = (m[2] - m[8]) / s;
+			out4[0] = (m[1] + m[4]) / s;
+			out4[1] = 0.25f * s;
+			out4[2] = (m[6] + m[9]) / s;
+		}
+		else
+		{
+			const float s = sqrtf(1.0f + m[10] - m[0] - m[5]) * 2.0f;
+			out4[3] = (m[7] - m[1]) / s;
+			out4[0] = (m[2] + m[8]) / s;
+			out4[1] = (m[6] + m[9]) / s;
+			out4[2] = 0.25f * s;
+		}
+	}
+
+	//  Purpose: quaternion slerp (@0x46C070, ECX = out
+	//  buffer, in place on q1): interpolates q0 -> q1 by
+	//  t (bird_aictrl/camera_basic_ai Helper_46C070 ports,
+	//  libm acosf/sinf substituted for the native CRT
+	//  leaves).
+	static void Helper_46C070(const float* q0, float* q1, float t)
+	{
+		const float w0 = q1[0], w1 = q1[1], w2 = q1[2], w3 = q1[3];
+		float dot = q0[2] * w2 + q0[1] * w1 + w3 * q0[3] + q0[0] * w0;
+		const bool flip = dot < 0.0f;
+		if (flip)
+			dot = -dot;
+		float f0, f1;
+		if (1.0f - dot <= 0.01f)
+		{
+			f0 = 1.0f - t;
+			f1 = t;
+		}
+		else
+		{
+			const float theta = acosf(dot);
+			const float sinTheta = sinf(theta);
+			f0 = sinf((1.0f - t) * theta) / sinTheta;
+			f1 = sinf(t * theta) / sinTheta;
+		}
+		if (flip)
+			f1 = -f1;
+		q1[0] = q0[0] * f0 + w0 * f1;
+		q1[1] = q0[1] * f0 + w1 * f1;
+		q1[2] = q0[2] * f0 + w2 * f1;
+		q1[3] = q0[3] * f0 + w3 * f1;
+	}
+
 	//  Handler native @0X5667E0: 5 method(s), 10 local(s), AdjustStackSize(26).
+	//  Purpose: Normal_Move turn-to-face driver. State 0
+	//  zeroes locals 5-7, sets local 8 = 1.0f, locals
+	//  10-12 = 0 / 13 = 1.0f, local 0 = 0, journals marker
+	//  0x1B on this node, clears params[0x84] and local 1,
+	//  journals marker 0xF on the parent (node+0x40) and
+	//  stores 0x33 into its params[0x6C], then dispatches
+	//  _86A250(0x5E, {Cache params[0x764] floatbits, Cache
+	//  params[0x1FC] word}) on the parent. Gate 1 sends -14
+	//  {3} to the params[0x24] node. Gate 2 journals marker
+	//  9 on the parent, clears its params[0x34], calls
+	//  MotionLayer::SetUpdateAbsolute(true) on the parent
+	//  (@0x5230B0, dynamic_cast guard as in State_56B550),
+	//  journals marker 4 on the params[0x24] node and sets
+	//  its params[0x34] = 1, copies the parent MotionLayer
+	//  world-end pos xyz into locals 2-4 and world-end
+	//  orient (x,y,z,w memory order) into locals 5-8,
+	//  zeroes locals 9/1, and when params[0x80] is set
+	//  runs Helper_566040 into local 1 (Cache =
+	//  this node). The shared LAB section (states 3 and
+	//  6/7 fallthrough, gate 3) snapshots the slot-1
+	//  node's world pos (@0x88CA80) into locals 14-16
+	//  when local 1 != 0 && local 0 == 0; gate 4 snapshots
+	//  again into locals 17-19; gate 5 builds the facing
+	//  matrix from the normalized XZ difference
+	//  (locals 20-25), converts it with Helper_46BB10
+	//  into locals 10-13, slerps the parent orient toward
+	//  it by local 9 (Helper_46C070) and stores the result
+	//  via MotionLayer::SetWorldEndOrient (@0x543B80,
+	//  dynamic_cast guard), then advances local 9 by
+	//  2*Scene::TimePassed (@A3DCC4) clamped to 1.0f.
+	//  Tail: state 6 + frame wait (TotalFrames /
+	//  NewFrameNumber by the synced bit). Other states
+	//  drop the 26-word frame and pop. Receivers verified
+	//  from objdump (@0x5667E0-0x5672xx).
 	static void Handler_5667E0(ScriptThread* thread)
 	{
-		const int adjustCount = 26;
+		Node* const node = thread->CurrentCallStackNode();
+		const int state = thread->CurrentStackState();
+		auto slotF = [&](const int index) -> float& {
+			return *reinterpret_cast<float*>(&thread->CurrentLocalSlot(index));
+		};
+		auto wordBits = [&](const float value) -> uint32_t {
+			uint32_t bits;
+			std::memcpy(&bits, &value, sizeof(bits));
+			return bits;
+		};
 		auto popTail = [&]() {
-			for (int i = 0; i < adjustCount; ++i)
+			for (int i = 0; i < 0x1a; ++i)
 				thread->DecrementStackSize();
 			thread->PopFromCallstack();
 		};
-		switch (thread->GetCurrentStackElement()->m_Current)
-		{
-		case 0:
-			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5667E0, 0, ScriptThread::CurrentScriptNode, nullptr);
-			break;
-		case 1:
-		case 2:
-			if (thread->HasCallStackRef())
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!thread->HasSavedCallStack())
+				return true;
+			const int result = thread->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
 			{
-				const int result = thread->PopFromStackAndSetCurrent(2);
+				popTail();
+				return false;
+			}
+			return result != 1;
+		};
+		auto worldPosOfSlot1 = [&]() -> Vector4f {
+			Vector4f vec(0.0f, 0.0f, 0.0f, 0.0f);
+			Node* const target = (Node*)(uintptr_t)thread->CurrentLocalSlot(1);
+			if (target && IsRegisteredNode(target))
+				target->GetWorldPos(vec);
+			return vec;
+		};
+		const uint32_t saved80 = ParamWord(node, 0x80);
+		if (state < 0 || state > 7)
+		{
+			popTail();
+			return;
+		}
+		switch (state)
+		{
+		case 1:
+			goto Gate1;
+		case 2:
+			goto Gate2;
+		case 3:
+			goto LabB32;
+		case 4:
+			goto Gate4Body;
+		case 5:
+			goto Gate5Body;
+		case 6:
+		case 7:
+			if (thread->HasSavedCallStack())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(7);
+				if (result == 1)
+					return;
 				if (result == -1)
 				{
 					popTail();
 					return;
 				}
-				if (result == 1)
-					return;
 			}
+			goto LabB32;
+		case 0:
 			break;
-		default:
-			popTail();
-			return;
 		}
-		thread->GetCurrentStackElement()->m_Current = 1;
-		thread->SetSleepFlags(true, false);
-		thread->GetSceneTime();
-		thread->SetSleepUntil(-1);
+		// State 0 body.
+		thread->AdjustStackSize(0x1a);
+		thread->CurrentLocalSlot(5) = 0;
+		thread->CurrentLocalSlot(6) = 0;
+		thread->CurrentLocalSlot(7) = 0;
+		slotF(8) = 1.0f;
+		thread->CurrentLocalSlot(10) = 0;
+		thread->CurrentLocalSlot(11) = 0;
+		thread->CurrentLocalSlot(12) = 0;
+		slotF(13) = 1.0f;
+		thread->CurrentLocalSlot(0) = 0;
+		if (node)
+			node->_86B4B0(0x1b);
+		SetParamWord(node, 0x84, 0);
+		thread->CurrentLocalSlot(1) = 0;
+		{
+			Node* const parent = node ? node->m_Parent : nullptr;
+			if (parent)
+				parent->_86B4B0(0xf);
+			SetParamWord(parent, 0x6c, 0x33);
+			uint32_t buf[2] = { ParamWord(CacheScriptNode, 0x764), ParamWord(CacheScriptNode, 0x1fc) };
+			if (parent)
+				parent->_86A250(0x5e, buf);
+		}
+	Gate1:
+		if (!gate(1))
+			return;
+		{
+			uint32_t buf = 3;
+			SendScript(ParamNode(node, 0x24), -14, &buf);
+		}
+	Gate2:
+		if (!gate(2))
+			return;
+		{
+			Node* const parent = node ? node->m_Parent : nullptr;
+			if (parent)
+				parent->_86B4B0(9);
+			SetParamWord(parent, 0x34, 0);
+			if (parent)
+			{
+				if (auto* const motion = dynamic_cast<MotionLayer*>(parent))
+					motion->SetUpdateAbsolute(true);
+			}
+		}
+		if (Node* const target24 = ParamNode(node, 0x24))
+		{
+			target24->_86B4B0(4);
+			SetParamWord(target24, 0x34, 1);
+		}
+		{
+			Node* const parent = node ? node->m_Parent : nullptr;
+			if (auto* const motion = parent ? dynamic_cast<MotionLayer*>(parent) : nullptr)
+			{
+				Vector4f endPos(0.0f, 0.0f, 0.0f, 0.0f);
+				motion->GetWorldEndPos(endPos);
+				const float* ep = reinterpret_cast<const float*>(&endPos);
+				thread->CurrentLocalSlot(2) = (int)wordBits(ep[0]);
+				thread->CurrentLocalSlot(3) = (int)wordBits(ep[1]);
+				thread->CurrentLocalSlot(4) = (int)wordBits(ep[2]);
+				Orientation endOrient{};
+				motion->GetWorldEndOrient(endOrient);
+				float eo[4];
+				std::memcpy(eo, &endOrient, sizeof(eo));
+				thread->CurrentLocalSlot(5) = (int)wordBits(eo[0]);
+				thread->CurrentLocalSlot(6) = (int)wordBits(eo[1]);
+				thread->CurrentLocalSlot(7) = (int)wordBits(eo[2]);
+				thread->CurrentLocalSlot(8) = (int)wordBits(eo[3]);
+			}
+		}
+		thread->CurrentLocalSlot(9) = 0;
+		thread->CurrentLocalSlot(1) = 0;
+		if (saved80 != 0)
+		{
+			ScriptThread::CurrentScriptNode = node;
+			uint32_t pair[2] = { 0, saved80 };
+			Helper_566040(thread, pair);
+			thread->CurrentLocalSlot(1) = (int)pair[0];
+		}
+	LabB32:
+		if (!gate(3))
+			return;
+		if (thread->CurrentLocalSlot(1) != 0 && thread->CurrentLocalSlot(0) == 0)
+		{
+			const Vector4f vec = worldPosOfSlot1();
+			const float* vp = reinterpret_cast<const float*>(&vec);
+			thread->CurrentLocalSlot(14) = (int)wordBits(vp[0]);
+			thread->CurrentLocalSlot(15) = (int)saved80;
+			thread->CurrentLocalSlot(16) = thread->CurrentLocalSlot(7);
+			goto Gate4Body;
+		}
+		goto Tail6;
+	Gate4Body:
+		if (!gate(4))
+			return;
+		{
+			const Vector4f vec = worldPosOfSlot1();
+			const float* vp = reinterpret_cast<const float*>(&vec);
+			thread->CurrentLocalSlot(17) = (int)wordBits(vp[0]);
+			thread->CurrentLocalSlot(18) = (int)saved80;
+			thread->CurrentLocalSlot(19) = thread->CurrentLocalSlot(7);
+		}
+	Gate5Body:
+		if (!gate(5))
+			return;
+		{
+			slotF(20) = slotF(14) - slotF(17);
+			slotF(21) = 0.0f;
+			slotF(22) = slotF(16) - slotF(19);
+			//  The native Y difference (slot15 - slot18)
+			//  is stored then overwritten with 0 before
+			//  the normalize reads it; net Y = 0.
+			float ndx = slotF(20);
+			float ndy = slotF(21);
+			float ndz = slotF(22);
+			if (ndx * ndx + ndy * ndy + ndz * ndz != 0.0f)
+			{
+				const float inv = 1.0f / sqrtf(ndx * ndx + ndy * ndy + ndz * ndz);
+				ndx *= inv;
+				ndy *= inv;
+				ndz *= inv;
+			}
+			slotF(23) = ndx;
+			slotF(24) = ndy;
+			slotF(25) = ndz;
+			const float crossX = ndz;
+			const float crossZ = -ndx;
+			const float matrix[16] = {
+				crossX, 0.0f, crossZ, 0.0f,
+				0.0f, 1.0f, 0.0f, 0.0f,
+				ndx, ndy, ndz, 0.0f,
+				0.0f, 0.0f, 0.0f, 1.0f,
+			};
+			float targetQuat[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+			Helper_46BB10(matrix, targetQuat);
+			thread->CurrentLocalSlot(10) = (int)wordBits(targetQuat[0]);
+			thread->CurrentLocalSlot(11) = (int)wordBits(targetQuat[1]);
+			thread->CurrentLocalSlot(12) = (int)wordBits(targetQuat[2]);
+			thread->CurrentLocalSlot(13) = (int)wordBits(targetQuat[3]);
+			const float parentQuat[4] = { slotF(5), slotF(6), slotF(7), slotF(8) };
+			Helper_46C070(parentQuat, targetQuat, slotF(9));
+			if (node)
+			{
+				if (auto* const motion = dynamic_cast<MotionLayer*>(node))
+				{
+					Orientation orient{};
+					std::memcpy(&orient, targetQuat, sizeof(targetQuat));
+					motion->SetWorldEndOrient(orient);
+				}
+			}
+			const float advanced = Scene::TimePassed * 2.0f + slotF(9);
+			slotF(9) = advanced;
+			if (1.0f < advanced)
+				slotF(9) = 1.0f;
+		}
+	Tail6:
+		thread->SetCurrentStackState(6);
+		thread->SetFrameWait((thread->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+		return;
 	}
 
 	//  Handler native @0X567270: 9 method(s), 6 local(s), AdjustStackSize(9).
