@@ -1,5 +1,23 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-14 (P0 states batch)**:
+> Ported with the nine dispatchers: Normal_Move
+> `Helper_55B880` (stance/probe decision) + 13 states
+> (562470-family x8, 562890, 55CCD0 + `Helper_629490`,
+> 565210/5652A0, 55CE80, 55FAD0/55FBD0/55FBB0/55FB90,
+> 5703E0, 5623E0); player_ai `Helper_5ACB80` (stance
+> reset) + 11 states (5B0310, 5AFF60, 5AF7F0, 5AFF10,
+> 5AFEF0, 5ABF60, 5B8960/5B8920, 5B8860, 5B8820, 5B5B10,
+> 5B5820, 5B8AB0, 5B5AE0, 5B02F0). Commits `b16ba49`..
+> `2438103` on fork/linux-port. Build clean,
+> step8_tests pass throughout. Remaining: ~160 Decreases
+> stubs across the two files (next: 566190-dependent
+> Normal_Move states, 5ACB80-family player_ai states,
+> nested-list 5B53xx states) + sibling move/combat
+> script files. Menu-fade intermittent crash unchanged
+> (pre-existing, identical stack at 431bb5a).
+
+
 > **Update 2026-12-14 (P0 dispatcher spine complete)**:
 > All nine named player dispatchers ported from TOD-GOG.exe
 > plaintext (objdump receiver-verified): Normal_Move
