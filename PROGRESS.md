@@ -1,5 +1,26 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-14 (P0 player dispatcher spine, partial)**:
+> Ported from TOD-GOG.exe plaintext (objdump receiver-verified):
+> Normal_Move `Handler_56A170` (locomotion driver, slots/list
+> tail), `Handler_5667E0` (turn-to-face driver) + `Helper_566040`
+> (prop-0x30 list walk) + local `Helper_46BB10`/`Helper_46C070`
+> quat helpers; player_ai `Handler_5B6E10` (stance setup),
+> `Handler_5B3690` (setup chain gates 1-0x11, local
+> `Helper_62E110`/`4659A0`/`465AA0` copies); field_60 idle
+> handlers `5ACE10`/`55CB50` now faithful (no park self-push).
+> Also fixed `MotionLayer::GetWorldEndOrient` self-assignment.
+> Commits `e726792`, `321b91b`, `34a078b`, `2367c78` on
+> fork/linux-port. Build clean, step8_tests pass. Headless
+> drives hit the pre-existing intermittent menu-fade crash
+> (`WriteScriptInformation` via Scene::Update, identical stack
+> at 431bb5a drive14) before reaching the mission, so no new
+> drive evidence this round. Remaining P0 dispatchers:
+> player_ai `5AE260`; Normal_Move `56C0A0`, `56DB10`,
+> `56EE80`; then ~180 remaining states + sibling move/combat
+> script files.
+
+
 > **Update 2026-12-14 (later still, GOG-unblocked engine cluster)**:
 > realtime walk `@892B10` + `Node::_88E1E0` ported from TOD-GOG.exe
 > plaintext previously (`5decf02`). This batch: rewind-flush cluster
