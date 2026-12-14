@@ -368,43 +368,373 @@ public:
 		thread->SetSleepUntil(-1);
 	}
 
+	//  Purpose: quaternion slerp (@0x46C070, ECX = out
+	//  buffer, in place on q1): interpolates q0 -> q1 by
+	//  t (bird_aictrl/camera_basic_ai Helper_46C070 ports,
+	//  libm acosf/sinf substituted for the native CRT
+	//  leaves).
+	static void Helper_46C070(const float* q0, float* q1, float t)
+	{
+		const float w0 = q1[0], w1 = q1[1], w2 = q1[2], w3 = q1[3];
+		float dot = q0[2] * w2 + q0[1] * w1 + w3 * q0[3] + q0[0] * w0;
+		const bool flip = dot < 0.0f;
+		if (flip)
+			dot = -dot;
+		float f0, f1;
+		if (1.0f - dot <= 0.01f)
+		{
+			f0 = 1.0f - t;
+			f1 = t;
+		}
+		else
+		{
+			const float theta = acosf(dot);
+			const float sinTheta = sinf(theta);
+			f0 = sinf((1.0f - t) * theta) / sinTheta;
+			f1 = sinf(t * theta) / sinTheta;
+		}
+		if (flip)
+			f1 = -f1;
+		q1[0] = q0[0] * f0 + w0 * f1;
+		q1[1] = q0[1] * f0 + w1 * f1;
+		q1[2] = q0[2] * f0 + w2 * f1;
+		q1[3] = q0[3] * f0 + w3 * f1;
+	}
+
 	//  Handler native @0X5AE260: 9 method(s), 13 local(s), AdjustStackSize(33).
+	//  Purpose: player_ai orientation blend driver. State 0
+	//  sets identity quats in locals 0-3/7-10/11-14/29-32
+	//  then overwrites locals 0-3 with the params[0x128]
+	//  node's world orient (@0x88CAE0). Gate 1 zeroes
+	//  locals 4-6 and sends -24 to the params[0x120] node;
+	//  gate 4 sends -12 to the Cache260 params[0xC] node;
+	//  gate 5 fires TriggerGlobalScript(0x497) on the
+	//  Cache264 params[0x10] node when the params[0x12C]
+	//  node's params[0x28] is set (then gate 6). The shared
+	//  section clears local 6 when the params[0x118] node's
+	//  params[0x50] is non-zero; while local 6 is set it
+	//  advances local 15 by 2*RealTimePassed (@A3DCC0)
+	//  clamped to [0,1], slerps locals 11-14 toward 7-10 by
+	//  local 15 (Helper_46C070) into locals 29-32, journals
+	//  markers 0x1B/0x1E on the params[0x124] node storing
+	//  the result at its params+0xB0/+0xDC blocks, and
+	//  applies it via SetWorldOrient (@0x88E660 wrapper of
+	//  @0x87F240) on the parent node; gate 7 sends -18
+	//  {locals 0-3} to params[0x128]; gate 8 copies the
+	//  params[0x128] node's orient (@0x483680) into its
+	//  params+0x20 block (marker 2 first) and, at local
+	//  15 == 1.0, clears local 6 / sets local 4 = 1.0f
+	//  bits. When local 5 == 0 it rotates the params[0x128]
+	//  quat by cos/sin of
+	//  RealTimePassed*0.5*params[0x78]*0.0055555557*-0.5
+	//  and sends -11 {result,2} to params[0x128], then
+	//  gate 9 normalizes the params[0x128] quat (marker 2).
+	//  Otherwise it advances local 15 by
+	//  1.6*TimePassed (@A3DCC4), repeats the slerp/store/
+	//  apply section, gate 10 sends -18 {locals 0-3} to
+	//  params[0x128], and gate 11 repeats the orient copy,
+	//  journals marker 0x26 on params[0x128] and stores
+	//  (1-local15)*0.7 + local15*0.2 at its params+0x148.
+	//  Tail: state 0xC + frame wait. States 0xC/0xD gate
+	//  on 0xD into the shared section; any gate -1 pops
+	//  the 33-word frame. Receivers verified from objdump
+	//  (@0x5AE260-0x5AF1xx); node+0x40 = parent.
 	static void Handler_5AE260(ScriptThread* thread)
 	{
-		const int adjustCount = 33;
+		Node* const node = thread->CurrentCallStackNode();
+		const int state = thread->CurrentStackState();
+		float q[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+		auto slotF = [&](const int index) -> float& {
+			return *reinterpret_cast<float*>(&thread->CurrentLocalSlot(index));
+		};
+		auto paramFloat = [&](Node* n, const int off) -> float {
+			const uint32_t bits = ParamWord(n, off);
+			float f;
+			std::memcpy(&f, &bits, sizeof(f));
+			return f;
+		};
+		auto setParamFloat = [&](Node* n, const int off, const float value) {
+			uint32_t bits;
+			std::memcpy(&bits, &value, sizeof(bits));
+			SetParamWord(n, off, bits);
+		};
 		auto popTail = [&]() {
-			for (int i = 0; i < adjustCount; ++i)
+			for (int i = 0; i < 0x21; ++i)
 				thread->DecrementStackSize();
 			thread->PopFromCallstack();
 		};
-		switch (thread->GetCurrentStackElement()->m_Current)
-		{
-		case 0:
-			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5AE260, 0, ScriptThread::CurrentScriptNode, nullptr);
-			break;
-		case 1:
-		case 2:
-			if (thread->HasCallStackRef())
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!thread->HasSavedCallStack())
+				return true;
+			const int result = thread->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
 			{
-				const int result = thread->PopFromStackAndSetCurrent(2);
-				if (result == -1)
-				{
-					popTail();
-					return;
-				}
-				if (result == 1)
-					return;
+				popTail();
+				return false;
 			}
+			return result != 1;
+		};
+		auto copyOrient128 = [&]() {
+			Node* const target128 = ParamNode(node, 0x128);
+			if (target128)
+			{
+				Orientation orient{};
+				target128->GetOrient(orient);
+				float comps[4];
+				std::memcpy(comps, &orient, sizeof(comps));
+				target128->_86B4B0(2);
+				SetParamWord(target128, 0x20, *reinterpret_cast<const uint32_t*>(&comps[0]));
+				SetParamWord(target128, 0x24, *reinterpret_cast<const uint32_t*>(&comps[1]));
+				SetParamWord(target128, 0x28, *reinterpret_cast<const uint32_t*>(&comps[2]));
+				SetParamWord(target128, 0x2c, *reinterpret_cast<const uint32_t*>(&comps[3]));
+			}
+		};
+		auto storeResult124 = [&]() {
+			Node* const target124 = ParamNode(node, 0x124);
+			if (target124)
+				target124->_86B4B0(0x1b);
+			setParamFloat(target124, 0xb0, q[0]);
+			setParamFloat(target124, 0xb4, q[1]);
+			setParamFloat(target124, 0xb8, q[2]);
+			setParamFloat(target124, 0xbc, q[3]);
+			if (target124)
+				target124->_86B4B0(0x1e);
+			setParamFloat(target124, 0xdc, q[0]);
+			setParamFloat(target124, 0xe0, q[1]);
+			setParamFloat(target124, 0xe4, q[2]);
+			setParamFloat(target124, 0xe8, q[3]);
+			Node* const parent = node ? node->m_Parent : nullptr;
+			if (parent)
+			{
+				Orientation orient{};
+				std::memcpy(&orient, q, sizeof(q));
+				parent->SetWorldOrient(orient); //  @88E660 -> @87F240
+			}
+			thread->CurrentLocalSlot(29) = (int)*reinterpret_cast<const uint32_t*>(&q[0]);
+			thread->CurrentLocalSlot(30) = (int)*reinterpret_cast<const uint32_t*>(&q[1]);
+			thread->CurrentLocalSlot(31) = (int)*reinterpret_cast<const uint32_t*>(&q[2]);
+			thread->CurrentLocalSlot(32) = (int)*reinterpret_cast<const uint32_t*>(&q[3]);
+		};
+		if (state < 0 || state > 0xd)
+		{
+			popTail();
+			return;
+		}
+		switch (state)
+		{
+		case 1: goto Gate1;
+		case 4: goto Gate4;
+		case 5: goto Gate5;
+		case 6: goto Gate6;
+		case 7: goto Gate7;
+		case 8: goto Gate8;
+		case 9: goto Gate9;
+		case 0xa: goto Gate10;
+		case 0xb: goto Gate11;
+		case 0xc:
+		case 0xd:
+			if (!gate(0xd))
+				return;
+			goto Lab;
+		case 0:
 			break;
 		default:
 			popTail();
 			return;
 		}
-		thread->GetCurrentStackElement()->m_Current = 1;
-		thread->SetSleepFlags(true, false);
-		thread->GetSceneTime();
-		thread->SetSleepUntil(-1);
+		// State 0 body.
+		thread->AdjustStackSize(0x21);
+		thread->CurrentLocalSlot(0) = 0;
+		thread->CurrentLocalSlot(1) = 0;
+		thread->CurrentLocalSlot(2) = 0;
+		slotF(3) = 1.0f;
+		thread->CurrentLocalSlot(7) = 0;
+		thread->CurrentLocalSlot(8) = 0;
+		thread->CurrentLocalSlot(9) = 0;
+		slotF(10) = 1.0f;
+		thread->CurrentLocalSlot(11) = 0;
+		thread->CurrentLocalSlot(12) = 0;
+		thread->CurrentLocalSlot(13) = 0;
+		slotF(14) = 1.0f;
+		thread->CurrentLocalSlot(29) = 0;
+		thread->CurrentLocalSlot(30) = 0;
+		thread->CurrentLocalSlot(31) = 0;
+		slotF(32) = 1.0f;
+		if (Node* const target128 = ParamNode(node, 0x128))
+		{
+			int orientBuf[4] = { 0, 0, 0, 0 };
+			target128->GetWorldOrient(orientBuf);
+			thread->CurrentLocalSlot(0) = orientBuf[0];
+			thread->CurrentLocalSlot(1) = orientBuf[1];
+			thread->CurrentLocalSlot(2) = orientBuf[2];
+			thread->CurrentLocalSlot(3) = orientBuf[3];
+		}
+	Gate1:
+		if (!gate(1))
+			return;
+		slotF(4) = 0.0f;
+		slotF(5) = 0.0f;
+		slotF(6) = 0.0f;
+		SendScript(ParamNode(node, 0x120), -24, nullptr);
+	Gate4:
+		if (!gate(4))
+			return;
+		SendScript(ParamNode(ParamNode(CacheScriptNode, 0x260), 0xc), -12, nullptr);
+	Gate5:
+		if (!gate(5))
+			return;
+		if (ParamWord(ParamNode(node, 0x12c), 0x28) != 0)
+		{
+			if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x10))
+				target->TriggerGlobalScript(0x497, nullptr);
+			goto Gate6;
+		}
+		goto Lab;
+	Gate6:
+		if (!gate(6))
+			return;
+	Lab:
+		if (paramFloat(ParamNode(node, 0x118), 0x50) != 0.0f)
+			slotF(6) = 0.0f;
+		if (slotF(6) != 0.0f)
+		{
+			float t = Scene::RealTimePassed * 2.0f + slotF(15);
+			slotF(15) = t;
+			if (t < 0.0f)
+				t = 0.0f;
+			else if (1.0f < t)
+				t = 1.0f;
+			slotF(15) = t;
+			const float q0[4] = { slotF(11), slotF(12), slotF(13), slotF(14) };
+			q[0] = slotF(7);
+			q[1] = slotF(8);
+			q[2] = slotF(9);
+			q[3] = slotF(10);
+			Helper_46C070(q0, q, t);
+			storeResult124();
+			goto Gate7Flow;
+		}
+		goto AfterBlendA;
+	Gate7:
+		goto Gate7Flow;
+	Gate7Flow:
+		if (!gate(7))
+			return;
+		{
+			uint32_t buf[4] = {
+				(uint32_t)thread->CurrentLocalSlot(0),
+				(uint32_t)thread->CurrentLocalSlot(1),
+				(uint32_t)thread->CurrentLocalSlot(2),
+				(uint32_t)thread->CurrentLocalSlot(3),
+			};
+			SendScript(ParamNode(node, 0x128), -18, buf);
+		}
+	Gate8:
+		goto Gate8Flow;
+	Gate8Flow:
+		if (!gate(8))
+			return;
+		copyOrient128();
+		if (slotF(15) == 1.0f)
+		{
+			slotF(6) = 0.0f;
+			thread->CurrentLocalSlot(4) = 1;
+		}
+	AfterBlendA:
+		if (slotF(5) == 0.0f)
+		{
+			Node* const target128 = ParamNode(node, 0x128);
+			const float a = paramFloat(target128, 0x20);
+			const float b = paramFloat(target128, 0x24);
+			const float c = paramFloat(target128, 0x28);
+			const float d = paramFloat(target128, 0x2c);
+			//  The native GetOrient read into the scratch
+			//  quat here is dead (overwritten by the sin
+			//  result below); modelled skipped.
+			const float angle = Scene::RealTimePassed * 0.5f * paramFloat(node, 0x78) * 0.0055555557f * -0.5f;
+			const float cosT = Helper_4659A0(angle);
+			const float sinT = Helper_465AA0(angle);
+			uint32_t buf[5] = { 0, 0, 0, 0, 2 };
+			const float r0 = a * cosT + d * sinT;
+			const float r1 = b * cosT + c * sinT;
+			const float r2 = c * cosT - b * sinT;
+			const float r3 = d * cosT - a * sinT;
+			std::memcpy(&buf[0], &r0, sizeof(r0));
+			std::memcpy(&buf[1], &r1, sizeof(r1));
+			std::memcpy(&buf[2], &r2, sizeof(r2));
+			std::memcpy(&buf[3], &r3, sizeof(r3));
+			SendScript(target128, -11, buf);
+			goto Gate9Flow;
+		}
+		else
+		{
+			float t = Scene::TimePassed * 1.6f + slotF(15);
+			slotF(15) = t;
+			if (t < 0.0f)
+				t = 0.0f;
+			else if (1.0f < t)
+				t = 1.0f;
+			slotF(15) = t;
+			const float q0[4] = { slotF(11), slotF(12), slotF(13), slotF(14) };
+			q[0] = slotF(7);
+			q[1] = slotF(8);
+			q[2] = slotF(9);
+			q[3] = slotF(10);
+			Helper_46C070(q0, q, t);
+			storeResult124();
+			goto Gate10Flow;
+		}
+	Gate9:
+		goto Gate9Flow;
+	Gate9Flow:
+		if (!gate(9))
+			return;
+		{
+			Node* const target128 = ParamNode(node, 0x128);
+			if (target128)
+				target128->_86B4B0(2);
+			const float a = paramFloat(target128, 0x20);
+			const float b = paramFloat(target128, 0x24);
+			const float c = paramFloat(target128, 0x28);
+			const float d = paramFloat(target128, 0x2c);
+			const float inv = 1.0f / sqrtf(a * a + b * b + c * c + d * d);
+			setParamFloat(target128, 0x20, a * inv);
+			setParamFloat(target128, 0x24, b * inv);
+			setParamFloat(target128, 0x28, c * inv);
+			setParamFloat(target128, 0x2c, d * inv);
+		}
+		goto Tail12;
+	Gate10:
+		goto Gate10Flow;
+	Gate10Flow:
+		if (!gate(10))
+			return;
+		{
+			uint32_t buf[4] = {
+				(uint32_t)thread->CurrentLocalSlot(0),
+				(uint32_t)thread->CurrentLocalSlot(1),
+				(uint32_t)thread->CurrentLocalSlot(2),
+				(uint32_t)thread->CurrentLocalSlot(3),
+			};
+			SendScript(ParamNode(node, 0x128), -18, buf);
+		}
+	Gate11:
+		goto Gate11Flow;
+	Gate11Flow:
+		if (!gate(11))
+			return;
+		copyOrient128();
+		{
+			Node* const target128 = ParamNode(node, 0x128);
+			if (target128)
+				target128->_86B4B0(0x26);
+			const float t = slotF(15);
+			setParamFloat(target128, 0x148, (1.0f - t) * 0.7f + t * 0.2f);
+		}
+	Tail12:
+		thread->SetCurrentStackState(0xc);
+		thread->SetFrameWait((thread->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+		return;
 	}
 
 	//  Handler native @0X5B0010: 7 method(s), 4 local(s), AdjustStackSize(4).
