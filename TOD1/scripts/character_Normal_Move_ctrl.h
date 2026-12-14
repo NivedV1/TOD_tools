@@ -3356,8 +3356,30 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x55FAD0 (method id 0x413, thread Handler_5685F0),
+	// 0x55FAD0-0x55FB4A ret (objdump). Purpose: when the
+	// parent params[0x10C] word is 0, run Helper_55B880;
+	// when its result is non-zero, marker 5 on the parent,
+	// its params[0x24] = 8, and TriggerGlobalScript(0x644,
+	// {0}) on this node. Decrease tail.
 	static void State_55FAD0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (ParamWord(parent, 0x10c) == 0)
+		{
+			uint32_t outPair[2] = { 0, 0 };
+			Helper_55B880(thread, outPair);
+			if (outPair[0] != 0)
+			{
+				if (parent)
+					parent->_86B4B0(5);
+				SetParamWord(parent, 0x24, 8);
+				uint32_t buf[1] = { 0 };
+				if (node)
+					node->TriggerGlobalScript(0x644, buf);
+			}
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_55FBD0(ScriptThread* thread, void*)
@@ -3665,8 +3687,19 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
-	static void State_55CE80(ScriptThread* thread, void*)
+	// Native 0x55CE80 (method id 0x624, thread Handler_55CB50),
+	// 0x55CE80-0x55CEB3 ret (objdump). Purpose: run
+	// Helper_55B880 into a local pair {result, 0} and store
+	// the result through the args[0] pointer word.
+	// Decrease tail.
+	static void State_55CE80(ScriptThread* thread, void* args)
 	{
+		uint32_t outPair[2] = { 0, 0 };
+		Helper_55B880(thread, outPair);
+		const uint32_t* const argWords = (const uint32_t*)args;
+		uint32_t* const dst = argWords ? (uint32_t*)(uintptr_t)argWords[0] : nullptr;
+		if (dst)
+			*dst = outPair[0];
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_561E50(ScriptThread* thread, void*)
