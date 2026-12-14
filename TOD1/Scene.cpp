@@ -316,8 +316,9 @@ void Scene::Update()
         TimePassed = 0.f;   //  one-shot resume flag @0x128 is not ported.
 
     //  @89764B..@897A56: save/load state machine (STATE_LOAD/STATE_SAVE) and
-    //  rewind-buffer bookkeeping. Those paths depend on transaction buffer
-    //  internals (@8AAB70, @8AAE20, @8AAD20) that are not ported yet.
+    //  rewind-buffer bookkeeping. The transaction-buffer segment helpers
+    //  (@8AAE20/@8AAD20, TransactionBuffer.cpp) are now ported; the
+    //  recording/collect walk (@897B1A..@897E2E) and @8AAB70 remain.
 
     //  ---- wind/rewind request flags (@897A56..@897AF6) ----
     if (field_1AA)
@@ -366,28 +367,10 @@ void Scene::Update()
     }
 
     Sprite::TriggerMouseCallbacks();
-    //  TODO (blocked): @893B30..@893BB4 is plaintext (sole caller @897B15,
-    //  ecx = Scene), but it operates on the native tagged-int ModelsList
-    //  buffer (@A3DD2C, count @A3DD30, capacity @A3DD34): entries whose low
-    //  bits == 1 are untagged (both bits cleared, stored back) and passed
-    //  in ecx to @884960, all others have bit1 cleared; a scratch block
-    //  (align64(4*count+127) via the @A3AFDC vtable+0xC, freed by @477D40)
-    //  brackets the loop but its result is never read in the loop body.
-    //  Runtime capture 2026-12-12 (dbg_tod5): the buffer holds 1,838
-    //  tagged Model* pointers (e.g. 0x65EC898, with tag-1 entries like
-    //  0x6613165); @884960 receives the untagged model pointer in ecx
-    //  (432 calls captured; the array itself is unchanged by the call --
-    //  any effect is on the model object).
-    //  Two prerequisites are missing, both outside this file: (1) the tags
-    //  are written only by @894850 (`entry |= 3` at a slot index, called
-    //  from Model code @884F62) and read by @894860 (@884F3A) -- neither
-    //  is ported, and the port's ModelsList is std::vector<Model*> built
-    //  untagged in InstantiateAssetsToLists, so there are no tag bits to
-    //  clear here; (2) the tag-1 action @884960 is itself a SecuROM slot
-    //  thunk (jmp [0x12B0124] = 0x013184A0), body unrecovered.
-    //  A faithful port needs tagged ModelsList storage (Scene.h/Model
-    //  code) plus that body; the rewind transaction-buffer update
-    //  (@897B1A..@897E2E) that follows is likewise unported.
+    //  ModelsList tag walk @893B30 (plaintext in TOD-GOG.exe;
+    //  only a SecuROM thunk in the old dump): clears ModelsList
+    //  tag bits, running Model::_884960 on tag-1 entries.
+    _893B30();
 
     //  ---- game clock (@897E30..@897E6C) ----
     GameTimeMs += (int)(TimePassed * 1000.f);
@@ -2867,14 +2850,189 @@ void Scene::FreeRewindBuffer()
     }
 }
 
-void Scene::ResetRewindBuffer(bool)
+//  Purpose: seal or restart the rewind recording segments
+//  (@0x894A80, __thiscall(bool)). Called from Scene::Update's
+//  wind/flush gates and FreeRewindBuffer.
+//  reset=true: for each buffer, computes the current write index
+//  from its data pointer (@A3CEE4/@A3CEE8; honouring the wrap
+//  mark _f20 when set) and seals the segment via
+//  TransactionBuffer::_8AAE20 (arg2=0, segment start = the
+//  buffer's field_BC/field_C0 time, now = GameTimeMs), then
+//  nulls both data pointers and stamps field_C8 = GameTimeMs.
+//  No-op when buffer 1's data pointer is null.
+//  reset=false: no-op when buffer 1's data pointer is non-null;
+//  otherwise runs _893A50(true), truncates both buffers via
+//  _8AAD20, repoints the data pointers at BufferData+Size, and
+//  restarts the segment clocks (field_C8=0, field_BC/field_C0 =
+//  GameTimeMs, field_B4 = GameTimeMs+RewindResumeDelay,
+//  m_NextRewindUpdateTime (+0xB8) = GameTimeMs+
+//  RewindCollectInterval).
+void Scene::ResetRewindBuffer(bool reset)
 {
-    //  @894A80: plaintext in TOD-GOG.exe (360 B -> @8AAD20/@8AAE20/
-    //  @893A50, all small/plain) but not yet ported — the old
-    //  "jump thunk, body not present" note described the SecuROM
-    //  dump. AllocateRewindBuffer() already reinitialises both
-    //  transaction buffers, so the stub stays until the @894A80
-    //  cluster lands.
+    if (reset)
+    {
+        if (!RewindBuffer1DataPtr)
+            return;
+
+        const auto bufferIndex = [](const TransactionBuffer* const buffer, const int* const dataPtr)
+        {
+            const int offset = (int)(dataPtr - (const int*)buffer->BufferData);
+            return buffer->_f20 != 0
+                ? (offset >> 2) + buffer->_f20
+                : (offset - (int)buffer->Size * 4) >> 2;
+        };
+
+        m_RewindBuffer1->_8AAE20(bufferIndex(m_RewindBuffer1, RewindBuffer1DataPtr), 0, field_BC, GameTimeMs);
+        m_RewindBuffer2->_8AAE20(bufferIndex(m_RewindBuffer2, RewindBuffer2DataPtr), 0, field_C0, GameTimeMs);
+
+        RewindBuffer1DataPtr = nullptr;
+        RewindBuffer2DataPtr = nullptr;
+        field_C8 = GameTimeMs;
+        return;
+    }
+
+    if (RewindBuffer1DataPtr)
+        return;
+
+    _893A50(true);
+    if (!m_RewindBuffer1)
+        return;
+
+    m_RewindBuffer1->_8AAD20();
+    if (m_RewindBuffer2)
+        m_RewindBuffer2->_8AAD20();
+
+    RewindBuffer1DataPtr = (int*)(m_RewindBuffer1->BufferData + m_RewindBuffer1->Size);
+    RewindBuffer2DataPtr = (int*)(m_RewindBuffer2->BufferData + m_RewindBuffer2->Size);
+    field_C8 = 0;
+    field_BC = GameTimeMs;
+    field_B4 = GameTimeMs + RewindResumeDelay;
+    field_C0 = GameTimeMs;
+    m_NextRewindUpdateTime = GameTimeMs + RewindCollectInterval;
+}
+
+//  Purpose: ModelsList tag walk (@0x893B30, sole caller
+//  Scene::Update @897B15). Native operates on the raw tagged-int
+//  array (@A3DD2C, count @A3DD30): a scratch block of
+//  align64(4*count+127) bytes is allocated via the @A3AFDC
+//  allocator (skipped while MemoryManager::Released, @A3AFBC)
+//  and freed afterwards -- its contents are never read. Per
+//  entry: low bits == 1 -> both bits cleared, stored back, and
+//  the untagged Model* passed to Model::_884960 (@0x884960);
+//  otherwise bit 1 is cleared and stored back. The port's
+//  ModelsList is std::vector<Model*> whose aligned pointers
+//  leave the low bits free for the same tags (set by _894850,
+//  read by _894860), so the walk runs on the reinterpreted
+//  words. Returns immediately when the list is empty.
+void Scene::_893B30()
+{
+    const int count = (int)ModelsList.size();
+    if (count <= 0)
+        return;
+
+    void* scratch = nullptr;
+    if (!MemoryManager::Released)
+        scratch = MemoryManager::AllocatorsList[SCRATCHPAD]->AllocateAligned((count * 4 + 127) & ~63, 64, __FILE__, __LINE__);
+
+    for (Model*& entryRef : ModelsList)
+    {
+        uintptr_t entry = reinterpret_cast<uintptr_t>(entryRef);
+        if ((entry & 3) == 1)
+        {
+            entry &= ~uintptr_t(3);
+            entryRef = reinterpret_cast<Model*>(entry);
+            reinterpret_cast<Model*>(entry)->_884960();
+        }
+        else
+        {
+            entry &= ~uintptr_t(2);
+            entryRef = reinterpret_cast<Model*>(entry);
+        }
+    }
+
+    if (scratch)
+        MemoryManager::ReleaseMemory(scratch, true);
+}
+
+//  Purpose: reset per-node script state for the update/blocking
+//  list (@0x893A50, bool arg; called by ResetRewindBuffer(false)
+//  with true, and from Scene::Update's rewind paths). Walks
+//  Node::NodesWithUpdateOrBlockingScripts (@A11CC0, count
+//  @A11CC4; 8-byte {Node*, flags} records -- the native 256-entry
+//  block addressing is the vector order here). Per entry:
+//  flags bit 19 (0x80000) -> the node's script-slot bytes are
+//  masked to bit 0 only (native `and [node+8],1` + zero byte
+//  [node+0xC]); arg && flags bit 18 (0x40000) -> all script-slot
+//  bytes zeroed and every m_Parameters word ANDed with
+//  0xAAAAAAAA (native bound: the property count at
+//  [scriptEntity+0x28]+0x44, port GetTotalProperties()). A
+//  0x880-byte scratch block brackets the walk exactly as in
+//  _893B30 (allocated unless Released, freed at the end, never
+//  read).
+void Scene::_893A50(bool resetParams)
+{
+    void* scratch = nullptr;
+    if (!MemoryManager::Released)
+        scratch = MemoryManager::AllocatorsList[SCRATCHPAD]->AllocateAligned(0x880, 64, __FILE__, __LINE__);
+
+    for (Node::NodeInfo& info : Node::NodesWithUpdateOrBlockingScripts)
+    {
+        Node* const node = info.m_Node;
+        if (!node)
+            continue;
+
+        const uint32_t flags = *reinterpret_cast<uint32_t*>(&info.m_Flags);
+        if (flags & 0x80000)
+        {
+            node->m_ScriptSlots[0] &= 1;
+            node->m_ScriptSlots[1] = 0;
+            node->m_ScriptSlots[2] = 0;
+            node->m_ScriptSlots[3] = 0;
+            node->m_ScriptSlots[4] = 0;
+        }
+
+        if (resetParams && (flags & 0x40000))
+        {
+            for (char& slot : node->m_ScriptSlots)
+                slot = 0;
+
+            EntityType* const scriptEntity = node->m_ScriptEntity;
+            if (scriptEntity && node->m_Parameters)
+            {
+                const uint32_t count = scriptEntity->GetTotalProperties();
+                for (uint32_t i = 0; i < count; ++i)
+                    node->m_Parameters[i] &= 0xAAAAAAAAu;
+            }
+        }
+    }
+
+    if (scratch)
+        MemoryManager::ReleaseMemory(scratch, true);
+}
+
+//  Purpose: set both tag bits on a ModelsList entry (@0x894850,
+//  __thiscall(int index), sole caller Model code @884F62). Native
+//  is `ModelsList[index] |= 3` on the raw tagged array; the port
+//  stores the tags in the low bits of the aligned Model*
+//  (see _893B30). The native call is unchecked; the port guards
+//  the index instead.
+void Scene::_894850(int index)
+{
+    if (index < 0 || (size_t)index >= ModelsList.size())
+        return;
+    reinterpret_cast<uintptr_t&>(ModelsList[index]) |= 3;
+}
+
+//  Purpose: read tag bit 1 of a ModelsList entry (@0x894860,
+//  __thiscall(int index) -> 0/1, sole caller Model code
+//  @884F3A). Native decodes `(entry & 2)` into 0/1 via
+//  sub/neg/sbb/inc; the port returns the bit directly and
+//  guards the index (native is unchecked).
+int Scene::_894860(int index)
+{
+    if (index < 0 || (size_t)index >= ModelsList.size())
+        return 0;
+    return (int)((reinterpret_cast<uintptr_t>(ModelsList[index]) >> 1) & 1);
 }
 
 void Scene::FlushRewindBuffer()

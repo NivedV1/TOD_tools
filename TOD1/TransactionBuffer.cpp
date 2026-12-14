@@ -3,6 +3,7 @@
 #include "Node.h"
 #include "LogDump.h"
 #include <cstring>
+#include <iterator>
 
 float TransactionBuffer::_A11C90 = 1.f;
 
@@ -40,6 +41,59 @@ void TransactionBuffer::FlushList()
     ListHeadPtr = &List_1.begin();
     Size = 0;
     _f20 = 0;
+}
+
+//  Purpose: truncate List_1 at the current node (@0x8AAD20,
+//  __thiscall, no args; called on both rewind buffers by
+//  Scene::ResetRewindBuffer(false) after Scene::_893A50). Native
+//  walks from the current-node pointer (+0x1C) unlinking/freeing
+//  each node up to the sentinel (+0x14), decrementing the node
+//  count (+0x18) per node, and zeroes Size (+0x08) when the count
+//  reaches 0. The port keeps no current-node pointer (ListHeadPtr
+//  is only ever assigned, never dereferenced -- see FlushList)
+//  and models the sentinel as List_1's first element (the
+//  resize(1) invariant), so truncation is erase-all-but-first;
+//  the count==0 -> Size=0 store is exact in port terms.
+void TransactionBuffer::_8AAD20()
+{
+    if (List_1.size() > 1)
+        List_1.erase(std::next(List_1.begin()), List_1.end());
+    ListHeadPtr = &List_1.begin();
+    if (List_1.size() <= 1)
+        Size = 0;
+}
+
+//  Purpose: seal one recorded rewind segment into List_1
+//  (@0x8AAE20, __thiscall(index, arg2, startTime, now); called by
+//  Scene::ResetRewindBuffer(true) per buffer with the write-index
+//  computed from the buffer data pointer, and by the save/load
+//  path). Native sequence: @8AAFF0 seek (evicts list nodes before
+//  the current node, flushing entirely via @8751D0 when the list
+//  is empty and current==sentinel), the @8aae95 head-expiry loop
+//  (unlinks head nodes whose [GameTimeMs, +size] window precedes
+//  the new segment window), then @8AB100/@8AAFB0 appends a 24-byte
+//  payload node at the tail and @8AB1A0 bumps the count; the
+//  epilogue resets current to the sentinel and zeroes
+//  Size/_f20 when the count is 0. Port model: the seek prefix is
+//  empty by construction (no current-node pointer -- see
+//  _8AAD20), expiry evicts leading real entries whose RealTimeMs
+//  precedes startTime (documented reconstruction of the @8aae95
+//  window test), and the appended payload stores the four call
+//  args by field name ({index, arg2, Size, nullptr, startTime, now}).
+void TransactionBuffer::_8AAE20(int index, int arg2, int startTime, int now)
+{
+    while (List_1.size() > 1)
+    {
+        const auto it = std::next(List_1.begin());
+        if (it->RealTimeMs >= startTime)
+            break;
+        List_1.erase(it);
+    }
+
+    List_1.push_back(BufferList{ index, arg2, (int)Size, nullptr, startTime, now });
+    ListHeadPtr = &List_1.begin();
+    //  Native epilogue zeroes Size/_f20 only when the node count
+    //  is 0; after the append the count is >= 1, so no store here.
 }
 
 void TransactionBuffer::_8AA1F0(int** a1)

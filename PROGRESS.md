@@ -1,5 +1,22 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-14 (later still, GOG-unblocked engine cluster)**:
+> realtime walk `@892B10` + `Node::_88E1E0` ported from TOD-GOG.exe
+> plaintext previously (`5decf02`). This batch: rewind-flush cluster
+> `@894BF0`/`@894A80` (`Scene::ResetRewindBuffer` was a stub),
+> `@8AAE20`/`@8AAD20` (`TransactionBuffer` segment seal/truncate),
+> `@893A50` (update/blocking-list script-state reset), and the
+> ModelsList tag walk `@893B30` with helpers `@894850` (set tags) /
+> `@894860` (read tag bit 1) -- all from `TOD-GOG.exe` plaintext
+> (in the old dump these were SecuROM slot thunks). Tags live in
+> the low bits of the port's `ModelsList` Model* entries;
+> `Bullet::ClearBullets` untags before use. Verified: build exit
+> 0, `step8_tests: 0 failure(s)`; 90s headless smoke from the real
+> data dir ran crash-free (intro-skip x3, 7351 camera frames).
+> Remaining from that cluster: `@8AAB70` (body verified present in
+> GOG) and the rewind recording/collect walk `@897B1A..@897E2E`.
+
+
 > **Update 2026-12-14 (placeholder scripts plan complete; all 38
 > placeholder classes ported)**: ran `PLACEHOLDER_SCRIPTS_PLAN.md`
 > steps 1-20. Census (TOD-GOG.exe, verified harness): 38 classes,

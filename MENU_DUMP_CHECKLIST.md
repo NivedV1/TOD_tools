@@ -351,6 +351,8 @@ neither needs new reverse-engineering insight — only a decrypted
 runtime dump. Both sit behind `Scene::Update`'s rewind paths, so
 they block **save/load/rewind replay**, not the menu.
 
+- [x] `@893B30` — ModelsList tag walk (ported 2026-12-14 from TOD-GOG.exe plaintext: `Scene::_893B30` + `_894850`/`_894860` tag helpers + `_893A50` script-state reset)
+
 - [x] `@892B10` — `RealtimeFolder::Instance` realtime walk (ported 2026-12-14 from TOD-GOG.exe plaintext: RealtimeFolder::_892B10 + Node::_88E1E0)
   (`__thiscall`, no stack args; called at `Scene::Update` `@8975D3`
   and `@8975A7` early-out).
@@ -372,7 +374,7 @@ they block **save/load/rewind replay**, not the menu.
   - Value: low-medium. The port's per-node walk covers the subtree
     meanwhile; this only matters for exact node order/timing.
 
-- [ ] `@894BF0` — `Scene` rewind-buffer flush (`__thiscall`, no args,
+- [x] `@894BF0` — `Scene` rewind-buffer flush (`__thiscall`, no args, (ported from TOD-GOG.exe plaintext; cluster below ported 2026-12-14)
   gated on `Scene+0x1AC` at `@897B02`).
   - Thunk: `jmp [0x12AFE6C]` = `0x013162A0`; `.securom`
     `push $0x13162AA; call FUN_CB86D0` then VM bytecode.
@@ -380,18 +382,19 @@ they block **save/load/rewind replay**, not the menu.
     `Scene::m_FlushRewindRequested`.
   - **Cluster, not one function** — its helpers must be dumped in the
     same session or the port is still dead-ended:
-    - [ ] `@894A80` `ResetRewindBuffer` — thunk `[0x12AF7FC]` =
-      `0x013142F0`; already called from `Scene.cpp` as `ResetRewindBuffer(...)`.
-    - [ ] `@8AAE20` — thunk `[0x12B0080]` = `0x013163A0`.
-    - [ ] `@8AAD20` — thunk `[0x12AFA04]` = `0x013143D0`.
+    - [x] `@894A80` `ResetRewindBuffer` — ported 2026-12-14 (GOG plaintext; was thunk `[0x12AF7FC]` = `0x013142F0` in the old dump).
+    - [x] `@8AAE20` — ported 2026-12-14 (`TransactionBuffer::_8AAE20`; was thunk `[0x12B0080]` = `0x013163A0`).
+    - [x] `@8AAD20` — ported 2026-12-14 (`TransactionBuffer::_8AAD20`; was thunk `[0x12AFA04]` = `0x013143D0`).
     - [ ] `@8AAB70` — **not a function in the port.** Correction
       2026-12-13: an earlier version of this line called it "plaintext
       but unported". There is no `@8AAB70` member, stub or body in
       `TOD1/TransactionBuffer.*` — the VA appears only inside a comment
       at `Scene.cpp:329`. `TransactionBuffer.h` declares exactly
       `@8AADA0` (ctor), `_8AA1F0`, `@8AA350` (`DeleteChangesInBlocks`).
-      Whether a real body exists is unresolved; re-check against the
-      image before assuming anything is missing here.
+      Correction 2026-12-14: a real body DOES exist in TOD-GOG.exe
+      (`@8AAB70`: `push esi; mov esi,ecx; test [esi+0x18]` accessor,
+      plaintext) -- still unported; its callers sit in the unported
+      rewind-record / load-drain paths.
   - Questions to answer: what does the flush do to `TransactionBuffer`
     (`BufferData`/`ChunksTotal`/`Size`/`List_1`), what order are the
     three helper thunks called in, and is the flush a no-op when the

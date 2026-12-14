@@ -196,8 +196,10 @@ bool SceneSaveLoad::LoadSaveInformation(SavePoint* sp, SaveInfo* outSaveInfo, ch
     g_Progress->UpdateProgressTime(0, __rdtsc());
 
     //  @8AAE20 initialises the transaction buffer's buffer-list entry with
-    //  'compressedSize'.  It is a SecuROM thunk whose body is not recoverable,
-    //  so the entry can not be set up in the port.
+    //  'compressedSize'. The helper is now ported
+    //  (TransactionBuffer::_8AAE20, from TOD-GOG.exe plaintext); this
+    //  call site's remaining arguments belong to the still-unported
+    //  load-drain path below, so the entry is not set up here yet.
     (void)compressedSize;
 
     return true;

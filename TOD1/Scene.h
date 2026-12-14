@@ -133,6 +133,10 @@ public:
     void            FreeRewindBuffer(); // @896CD0
     void            ResetRewindBuffer(bool); // @894A80
     void            FlushRewindBuffer(); // @894BF0
+    void            _893B30();  // @893B30
+    void            _893A50(bool);  // @893A50
+    void            _894850(int index);  // @894850
+    int             _894860(int index);  // @894860
     void            _896BA0();  //  @896BA0
     void            ReleaseQuadTreeAndRenderlist(); // @896C30
     void            LoadResourceBlockIntoSceneBuffer(const char* assetname, AssetInfo::ActualAssetInfo* assetinfo); // @892E40
@@ -247,6 +251,7 @@ public:
 
 private:
     static const int    RewindCollectInterval = 2000;   //  @A12084 //  NOTE: interval when rewind buffer is updated.
+    static const int    RewindResumeDelay = 200;   //  @A12080 (verified in TOD-GOG.exe .data)
 
 public:
     static void     AllocateMainQuadTreeNodes(const unsigned int num, const AllocatorIndex allocind); //  @89A370

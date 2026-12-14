@@ -62,8 +62,12 @@ void Bullet::ClearBullets()
     //  it must invalidate every live bullet. Port equivalent: walk
     //  Scene::ModelsList (@A3DD2C, every tModel-derived node) for tBullet
     //  instances and clear their shells via the ported ClearShells (@8CB130).
-    for (Model* model : Scene::ModelsList)
+    for (Model* taggedModel : Scene::ModelsList)
     {
+        //  Native entries are tagged Model* words (_894850 sets
+        //  the low bits); untag before use. _893B30 clears the
+        //  tags every frame, but the rewind entry can run first.
+        Model* const model = reinterpret_cast<Model*>(reinterpret_cast<uintptr_t>(taggedModel) & ~uintptr_t(3));
         for (EntityType* type = ((Node*)model)->m_ScriptEntity; type; type = type->Parent)
         {
             if (type == tBullet)
