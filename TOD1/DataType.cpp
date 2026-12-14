@@ -379,13 +379,19 @@ static bool IsUsableTypeEntry(const DataType* const entry)
 
 DataType* DataType::GetTypeByName(const char* name)
 {
-    if (!TypesList.size())
+    if (!TypesList.size() || !name)
         return nullptr;
 
     const size_t nameLen = strlen(name);
     for (size_t i = 0; i < TypesList.size(); ++i)
     {
         if (!IsUsableTypeEntry(TypesList[i]))
+            continue;
+        //  Port guard: a stale TypesList entry can keep a vtable and
+        //  a non-null but reused TypeName.m_Str pointer; a sane
+        //  authored type name is short. Reject implausible lengths
+        //  before walking the name bytes.
+        if (TypesList[i]->TypeName.m_Length <= 0 || TypesList[i]->TypeName.m_Length > 256)
             continue;
         int j = 0;
         while (true)

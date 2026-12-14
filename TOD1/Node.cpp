@@ -558,7 +558,17 @@ void Node::_86B4B0(const uint32_t propertyId)
 
 void Node::_86A930(const int size, const uint32_t* value, uint32_t* const outval, const int a4) const
 {
+    //  Port guard: nodes created without a full script setup (and
+    //  nodes whose base entity type has no Script) must not crash
+    //  the rewind-buffer property write. Native assumes a complete
+    //  VM script; skip the record when the property type is missing.
+    if (!m_ScriptEntity || !Scene::RewindBuffer2DataPtr)
+        return;
     EntityType* ent = m_ScriptEntity->IsBaseEntity ? m_ScriptEntity->Parent : m_ScriptEntity;
+    if (!ent || !ent->Script || size < 0 ||
+        (size_t)size >= ent->Script->m_PropertiesList.size() ||
+        !ent->Script->m_PropertiesList[size].m_Info)
+        return;
     *Scene::RewindBuffer2DataPtr++ =
         ((m_Id.Id << 8) | ((*(short*)&m_Id & 0x7000) - 1) & 0xF000) |
         ((short)size + (short)ent->LocalPropertiesList.size() + (short)ent->TotalLocalProperties) & 0xFFF;
@@ -572,7 +582,9 @@ void Node::_86A930(const int size, const uint32_t* value, uint32_t* const outval
 void Node::_86AA10(const int propertyId, const uint32_t* value, uint32_t* const outval, const int a4) const
 {
     int* buffptr = g_SceneSaveLoad->GetEntityDataBuffer(m_Id.Id);
-    if (buffptr)
+    if (buffptr && m_ScriptEntity && m_ScriptEntity->Script && propertyId >= 0 &&
+        (size_t)propertyId < m_ScriptEntity->Script->m_PropertiesList.size() &&
+        m_ScriptEntity->Script->m_PropertiesList[propertyId].m_Info)
     {
         DataType* propertyType = m_ScriptEntity->Script->m_PropertiesList[propertyId].m_Info->m_PropertyType;
         EntityType* entityType = m_ScriptEntity->IsBaseEntity ? m_ScriptEntity->Parent : m_ScriptEntity;

@@ -220,6 +220,29 @@ void ScriptThread::RunActiveThreadFunction()
         m_CurrentStackElement->m_FuncPtr(this);
     };
 
+    //  Port-side safety cap for the handler chain run by one wakeup.
+    //  Several mechanically ported script state machines (character_*
+    //  batches) re-enter the same handler or re-push a callstack frame
+    //  without sleeping or popping; natively those paths terminate in
+    //  a state transition. A broken handler previously spun forever
+    //  inside Scene::Start's 0x13B broadcast, freezing the title/menu.
+    //  After the cap, park the thread (SleepUntil -1 is an unsigned
+    //  never-wake sentinel) instead of spinning; document the handler
+    //  in the log so the specific port can be corrected later.
+    const int kMaxHandlerInvocations = 4096;
+    int invocationCount = 0;
+    const auto invocationCapReached = [&]() -> bool {
+        if (++invocationCount <= kMaxHandlerInvocations)
+            return false;
+        LogDump::LogA("ScriptThread handler spin capped at %d (node=%s)\n",
+                      kMaxHandlerInvocations,
+                      m_ScriptNode && m_ScriptNode->GetName() ? m_ScriptNode->GetName() : "?");
+        m_ThreadFlags.Sleeping = true;
+        m_SleepUntil = -1;
+        m_WaitForFrame = -1;
+        return true;
+    };
+
     if (m_ThreadFlags.Sleeping)
     {
         int nextWakeTimeMs;
@@ -246,6 +269,8 @@ void ScriptThread::RunActiveThreadFunction()
             while (m_CallStack.size())
             {
                 if (m_ThreadFlags.Sleeping || m_WaitForFrame != -1)
+                    break;
+                if (invocationCapReached())
                     break;
 
                 invokeCurrent();
@@ -274,6 +299,8 @@ void ScriptThread::RunActiveThreadFunction()
             while (m_CallStack.size())
             {
                 if (m_ThreadFlags.Sleeping || m_WaitForFrame != -1)
+                    break;
+                if (invocationCapReached())
                     break;
 
                 invokeCurrent();
@@ -506,11 +533,18 @@ int ScriptThread::WriteScriptInformation(int* outInformation) const
     {
         for (size_t i = 0; i < m_CallStack.size(); ++i)
         {
+            argumentsList.clear();
             script->GetMethodParams(m_CallStack[i].m_FuncPtr, argumentsList);
             if (argumentsList.size())
             {
                 for (size_t j = 0; j < argumentsList.size(); ++j)
                 {
+                    //  Port guard: a handler whose case-0 body is still
+                    //  a stub can have method params declared but no
+                    //  words written into the flat stack. Never read
+                    //  past m_Stack when serializing script data.
+                    if (!argumentsList[j] || stackOffset + argumentsList[j]->Size > m_Stack.size())
+                        continue;
                     int newTypeSize = argumentsList[j]->CopyNoAllocate((const char*)m_Stack[stackOffset].m_Contents, (char*)++outInformation);
                     outInformation += newTypeSize;
                     stackOffset += argumentsList[j]->Size;
@@ -588,8 +622,25 @@ void ScriptThread::WakeAllYielded()
 
 void ScriptThread::RunRestAndReset()
 {
+    //  Port safety cap: some mechanically ported character_* state
+    //  machines re-arm the callstack ref (EnqueueScriptMethod) every
+    //  time they run, so this loop never terminates and Scene::Start's
+    //  0x13B broadcast hangs before the title/menu. Native state
+    //  transitions consume the ref; bound the spin here and park the
+    //  thread instead of freezing startup.
+    int restIterations = 0;
     while (m_CallStackRef)
     {
+        if (++restIterations > 4096)
+        {
+            LogDump::LogA("ScriptThread RunRestAndReset spin capped at 4096 (node=%s)\n",
+                          m_ScriptNode && m_ScriptNode->GetName() ? m_ScriptNode->GetName() : "?");
+            m_CallStackRef = nullptr;
+            m_ThreadFlags.Sleeping = true;
+            m_SleepUntil = -1;
+            m_WaitForFrame = -1;
+            break;
+        }
         m_ThreadFlags.Sleeping = false;
         m_WaitForFrame = -1;
         RunActiveThreadFunction();

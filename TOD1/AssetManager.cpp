@@ -316,14 +316,12 @@ void AssetManager::FillFastFindNodeVector(Node* baseNode, FastFindInfo* ffi)
         {
             EntityType* scriptEntity = child->m_ScriptEntity;
 
-            while (tModel != scriptEntity)
-            {
+            //  Port guard: a freed/stale ScriptEntity tree (observed
+            //  after the MM092 teardown) can leave a non-null Parent
+            //  chain that never reaches tModel; bound the walk and
+            //  never dereference a null/intermediate garbage link.
+            for (int walkGuard = 0; scriptEntity && tModel != scriptEntity && walkGuard < 64; ++walkGuard)
                 scriptEntity = scriptEntity->Parent;
-                if (!scriptEntity)
-                {
-                    break;
-                }
-            }
 
             if (!scriptEntity || !((Model*)child)->m_ModelRes)
             {

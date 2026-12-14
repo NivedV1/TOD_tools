@@ -721,7 +721,7 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5AB0E0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Port: native @5AB0E0 has no PushToCallStack here; self-push removed (hang in Scene::Start 0x13B broadcast).
 			break;
 		case 1:
 		case 2:
@@ -760,7 +760,7 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5AB130, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Port: native @5AB130 has no PushToCallStack here; self-push removed (hang in Scene::Start 0x13B broadcast).
 			break;
 		case 1:
 		case 2:
@@ -799,7 +799,7 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5AB1A0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Port: native @5AB1A0 has no PushToCallStack here; self-push removed (hang in Scene::Start 0x13B broadcast).
 			break;
 		case 1:
 		case 2:
@@ -838,7 +838,8 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5ABFB0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Native @5ABFB0 pushes @5AB1A0 (was self-push: infinite re-entry).
+			thread->PushToCallStack(&Handler_5AB1A0, 0, ScriptThread::CurrentScriptNode, nullptr);
 			break;
 		case 1:
 		case 2:
@@ -877,7 +878,7 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5AC8D0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Port: native @5AC8D0 has no PushToCallStack here; self-push removed (hang in Scene::Start 0x13B broadcast).
 			break;
 		case 1:
 		case 2:
@@ -961,7 +962,7 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5AD2D0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Port: native @5AD2D0 has no PushToCallStack here; self-push removed (hang in Scene::Start 0x13B broadcast).
 			break;
 		case 1:
 		case 2:
@@ -1000,7 +1001,8 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5ADF40, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Native @5ADF40 pushes @5ABFB0 (was self-push: infinite re-entry).
+			thread->PushToCallStack(&Handler_5ABFB0, 0, ScriptThread::CurrentScriptNode, nullptr);
 			break;
 		case 1:
 		case 2:
@@ -1408,7 +1410,7 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5B0010, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Port: native @5B0010 has no PushToCallStack here; self-push removed (hang in Scene::Start 0x13B broadcast).
 			break;
 		case 1:
 		case 2:
@@ -1447,7 +1449,7 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5B03A0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Port: native @5B03A0 has no PushToCallStack here; self-push removed (hang in Scene::Start 0x13B broadcast).
 			break;
 		case 1:
 		case 2:
@@ -1486,7 +1488,7 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5B1060, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Port: native @5B1060 has no PushToCallStack here; self-push removed (hang in Scene::Start 0x13B broadcast).
 			break;
 		case 1:
 		case 2:
@@ -1525,7 +1527,8 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5B1C30, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Native @5B1C30 pushes @5B03A0 (was self-push: infinite re-entry).
+			thread->PushToCallStack(&Handler_5B03A0, 0, ScriptThread::CurrentScriptNode, nullptr);
 			break;
 		case 1:
 		case 2:
@@ -1564,7 +1567,7 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5B27F0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Port: native @5B27F0 has no PushToCallStack here; self-push removed (hang in Scene::Start 0x13B broadcast).
 			break;
 		case 1:
 		case 2:
@@ -1603,7 +1606,7 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5B2DB0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Port: native @5B2DB0 has no PushToCallStack here; self-push removed (hang in Scene::Start 0x13B broadcast).
 			break;
 		case 1:
 		case 2:
@@ -1962,7 +1965,7 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5B46B0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Port: native @5B46B0 has no PushToCallStack here; self-push removed (hang in Scene::Start 0x13B broadcast).
 			break;
 		case 1:
 		case 2:
@@ -2001,7 +2004,7 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5B4D10, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Port: native @5B4D10 has no PushToCallStack here; self-push removed (hang in Scene::Start 0x13B broadcast).
 			break;
 		case 1:
 		case 2:
@@ -2040,7 +2043,8 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5B5230, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Native @5B5230 pushes @5B4D10 (was self-push: infinite re-entry).
+			thread->PushToCallStack(&Handler_5B4D10, 0, ScriptThread::CurrentScriptNode, nullptr);
 			break;
 		case 1:
 		case 2:
@@ -2079,7 +2083,7 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5B54A0, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Port: native @5B54A0 has no PushToCallStack here; self-push removed (hang in Scene::Start 0x13B broadcast).
 			break;
 		case 1:
 		case 2:
@@ -2118,7 +2122,8 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5B5950, 0, ScriptThread::CurrentScriptNode, nullptr);
+			//  Native @5B5950 pushes @5B5230 (was self-push: infinite re-entry).
+			thread->PushToCallStack(&Handler_5B5230, 0, ScriptThread::CurrentScriptNode, nullptr);
 			break;
 		case 1:
 		case 2:
@@ -2294,9 +2299,23 @@ public:
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
 		case 0:
+		{
+			//  Native @5B89A0 case 0: set the CURRENT element's
+			//  state to 1, then push @5B6E10 (Handler_5B6E10)
+			//  with that element's node. The former port pushed
+			//  Handler_5B89A0 itself, which re-entered case 0
+			//  forever and hung Scene::Start's 0x13B broadcast
+			//  before the title/menu (no log output, frame
+			//  frozen). It also wrote state 1 to the NEW
+			//  element after the push, skipping the callee's
+			//  case 0.
+			auto* const current = thread->GetCurrentStackElement();
+			current->m_Current = 1;
+			Node* const currentNode = current->m_NodePtr;
 			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5B89A0, 0, ScriptThread::CurrentScriptNode, nullptr);
-			break;
+			thread->PushToCallStack(&Handler_5B6E10, 0, currentNode, nullptr);
+			return;
+		}
 		case 1:
 		case 2:
 			if (thread->HasCallStackRef())
@@ -2310,15 +2329,17 @@ public:
 				if (result == 1)
 					return;
 			}
-			break;
+			//  Native tail of cases 1/2: state 3 and park on
+			//  @48F2E0(-1.0) (Sleeping true, SleepUntil -1).
+			thread->GetCurrentStackElement()->m_Current = 3;
+			thread->SetSleepFlags(true, false);
+			thread->GetSceneTime();
+			thread->SetSleepUntil(-1);
+			return;
 		default:
 			popTail();
 			return;
 		}
-		thread->GetCurrentStackElement()->m_Current = 1;
-		thread->SetSleepFlags(true, false);
-		thread->GetSceneTime();
-		thread->SetSleepUntil(-1);
 	}
 
 	//  Paired method states (native addresses in names) are
