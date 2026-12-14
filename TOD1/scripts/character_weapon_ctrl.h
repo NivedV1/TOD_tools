@@ -2,6 +2,35 @@
 class character_weapon_ctrl : public Scriptbaked
 {
 public:
+	// Translate this script's inline VM words into ListType's slot arguments.
+	// Clear takes a list slot, push_back keeps its first word inline, and
+	// indexed assignment takes addresses for index, value and list.
+	static void PerformListOperation(DataType* type, int op, uint32_t* words)
+	{
+		int* slots[3] = {};
+		switch (op)
+		{
+		case 3:
+			slots[0] = reinterpret_cast<int*>(&words[0]);
+			break;
+		case 7: // index(x) returns the index in the third script word.
+			slots[0] = reinterpret_cast<int*>(&words[2]);
+			slots[1] = reinterpret_cast<int*>(&words[0]);
+			slots[2] = reinterpret_cast<int*>(&words[1]);
+			break;
+		case 9:
+			slots[0] = reinterpret_cast<int*>(words[0]);
+			slots[1] = reinterpret_cast<int*>(&words[1]);
+			break;
+		case 11:
+			for (int i = 0; i < 3; ++i)
+				slots[i] = reinterpret_cast<int*>(&words[i]);
+			break;
+		default:
+			return;
+		}
+		type->PerformOperation(op, slots);
+	}
 	static bool IsRegisteredNode(Node* node)
 	{
 		if (!node)
@@ -1088,14 +1117,14 @@ public:
 			PollWord_86A6A0(parent, 0x69f, poll69f);
 			Node* const trigNode = (Node*)(uintptr_t)poll69f;
 			uint32_t buf46 = 0;
-			if (trigNode)
+			if (IsRegisteredNode(trigNode))
 				trigNode->TriggerScript(0x46, 0x57, (const uint8_t*)&buf46);
 			if (thread->HasSavedCallStack())
 				return;
 			PollWord_86A6A0(parent, 0x69f, poll69f);
 			Node* const trigNode2 = (Node*)(uintptr_t)poll69f;
 			buf46 = 1;
-			if (trigNode2)
+			if (IsRegisteredNode(trigNode2))
 				trigNode2->TriggerScript(0x46, 0x57, (const uint8_t*)&buf46);
 			if (thread->HasSavedCallStack())
 				return;
@@ -1133,7 +1162,7 @@ public:
 				bufB[1] = ParamWord(node20, 0x64);
 				bufB[2] = StructWord(ParamWord(node, 0x14), 0x10);
 				if (type216)
-					type216->PerformOperation(0xb, bufB);
+					PerformListOperation(type216, 0xb, bufB);
 				if (ParamWord(node, 0x2c) != 0 && node24)
 				{
 					if (node)
@@ -1142,7 +1171,7 @@ public:
 					bufB[1] = ParamWord(node24, 0x64);
 					bufB[2] = StructWord(ParamWord(node, 0x14), 0x14);
 					if (type216)
-						type216->PerformOperation(0xb, bufB);
+						PerformListOperation(type216, 0xb, bufB);
 				}
 			}
 			const uint32_t word38 = ParamWord(node, 0x38);
@@ -1248,7 +1277,7 @@ public:
 				buf[2] = (uint32_t)(uintptr_t)"r_hand_default";
 				buf[3] = (uint32_t)(uintptr_t)"R Hand";
 				Node* const trigNode = (Node*)(uintptr_t)poll69f;
-				if (trigNode)
+				if (IsRegisteredNode(trigNode))
 					trigNode->TriggerScript(0x45, 0x56, (const uint8_t*)buf);
 				if (thread->HasSavedCallStack())
 					return;
@@ -1280,7 +1309,7 @@ public:
 					buf[2] = (uint32_t)(uintptr_t)"l_hand_default";
 					buf[3] = (uint32_t)(uintptr_t)"L Hand";
 					Node* const trigNode = (Node*)(uintptr_t)poll69f;
-					if (trigNode)
+					if (IsRegisteredNode(trigNode))
 						trigNode->TriggerScript(0x45, 0x56, (const uint8_t*)buf);
 					if (thread->HasSavedCallStack())
 						return;
@@ -1438,7 +1467,7 @@ public:
 		};
 		auto performB = [&](uint32_t* buf) {
 			if (type216)
-				type216->PerformOperation(0xb, buf);
+				PerformListOperation(type216, 0xb, buf);
 		};
 		int local4 = 0;
 		if (idx30 == 0xb || idx30 == 0x12)
@@ -1787,7 +1816,7 @@ public:
 		};
 		auto performB = [&](uint32_t* b) {
 			if (type216)
-				type216->PerformOperation(0xb, b);
+				PerformListOperation(type216, 0xb, b);
 		};
 		uint32_t result = 0;
 		if (node)
@@ -1906,7 +1935,7 @@ public:
 		};
 		auto performB = [&](uint32_t* b) {
 			if (type216)
-				type216->PerformOperation(0xb, b);
+				PerformListOperation(type216, 0xb, b);
 		};
 		if (node)
 			node->_86B4B0(0xcf);
@@ -2267,7 +2296,7 @@ public:
 			bufB[1] = 1;
 			bufB[2] = head14;
 			if (type334)
-				type334->PerformOperation(0xb, bufB);
+				PerformListOperation(type334, 0xb, bufB);
 			Node* const node20 = ParamNode(node, 0x20);
 			if (ParamWord(node, 0x28) != 0 && node20)
 			{
@@ -2305,7 +2334,7 @@ public:
 					bufB[0] = poll1f0;
 					bufB[1] = poll14;
 					if (type216)
-						type216->PerformOperation(9, bufB);
+						PerformListOperation(type216, 9, bufB);
 				}
 				else
 				{
@@ -2316,7 +2345,7 @@ public:
 					bufB[1] = 1;
 					bufB[2] = StructWord(ParamWord(node, 0x14), 4);
 					if (type334)
-						type334->PerformOperation(0xb, bufB);
+						PerformListOperation(type334, 0xb, bufB);
 				}
 				Node* const node20b = ParamNode(node, 0x20);
 				if (ParamWord(node, 0x28) != 0 && buf[0] == ParamWord(node20b, 0x14))
@@ -2339,7 +2368,7 @@ public:
 				bufB[1] = pollA76;
 				bufB[2] = StructWord(ParamWord(node, 0x14), 0x14);
 				if (type216)
-					type216->PerformOperation(0xb, bufB);
+					PerformListOperation(type216, 0xb, bufB);
 			}
 		}
 		if (buf[1] != 0)
@@ -2355,7 +2384,7 @@ public:
 			bufB[1] = pollA76;
 			bufB[2] = StructWord(ParamWord(node, 0x14), 0x10);
 			if (type216)
-				type216->PerformOperation(0xb, bufB);
+				PerformListOperation(type216, 0xb, bufB);
 		}
 		if (buf[2] != 0)
 		{
@@ -2929,7 +2958,7 @@ public:
 				bufB[1] = 1;
 				bufB[2] = StructWord(ParamWord(node, 0x14), 0);
 				if (type334)
-					type334->PerformOperation(0xb, bufB);
+					PerformListOperation(type334, 0xb, bufB);
 			}
 			idx30 = idx30c;
 			uint32_t allow = 0;
@@ -3039,7 +3068,7 @@ public:
 				bufB[1] = 1;
 				bufB[2] = StructWord(ParamWord(node, 0x14), 0);
 				if (type334)
-					type334->PerformOperation(0xb, bufB);
+					PerformListOperation(type334, 0xb, bufB);
 				Node* const node20c = ParamNode(node, 0x20);
 				const int word1c20 = (int)ParamWord(node20c, 0x1c);
 				uint32_t poll7 = 0;
@@ -3069,7 +3098,7 @@ public:
 					bufB[1] = 1;
 					bufB[2] = StructWord(ParamWord(node, 0x14), 4);
 					if (type334)
-						type334->PerformOperation(0xb, bufB);
+						PerformListOperation(type334, 0xb, bufB);
 				}
 				idx30 = idx30c;
 			}
@@ -3364,7 +3393,7 @@ public:
 			bufB[2] = StructWord(ParamWord(node, 0x14), 4);
 		}
 		if (type334)
-			type334->PerformOperation(0xb, bufB);
+			PerformListOperation(type334, 0xb, bufB);
 		(void)thread;
 	}
 
@@ -3399,7 +3428,7 @@ public:
 			bufB[1] = 1;
 			bufB[2] = StructWord(ParamWord(node, 0x14), 0);
 			if (type334)
-				type334->PerformOperation(0xb, bufB);
+				PerformListOperation(type334, 0xb, bufB);
 			if (node)
 				node->_86B4B0(2);
 			if (node)
@@ -3413,7 +3442,7 @@ public:
 			bufB2[2] = StructWord(ParamWord(node, 0x14), 8);
 			(void)pollA76;
 			if (type216)
-				type216->PerformOperation(0xb, bufB2);
+				PerformListOperation(type216, 0xb, bufB2);
 			if (node)
 				node->_86B4B0(2);
 			if (node)
@@ -3424,7 +3453,7 @@ public:
 			bufB3[0] = StructWord(ParamWord(node, 0x14), 0x10);
 			bufB3[1] = pollA76b;
 			if (type216)
-				type216->PerformOperation(0xb, bufB3);
+				PerformListOperation(type216, 0xb, bufB3);
 		}
 	}
 
@@ -3496,7 +3525,7 @@ public:
 		};
 		auto perform216 = [&](const int op, uint32_t* b) {
 			if (type216)
-				type216->PerformOperation(op, b);
+				PerformListOperation(type216, op, b);
 		};
 		const int mode = (int)buf[0];
 		auto pollPerform9 = [&]() {
@@ -3691,7 +3720,7 @@ public:
 		};
 		auto performB = [&](DataType* type, uint32_t* b) {
 			if (type)
-				type->PerformOperation(0xb, b);
+				PerformListOperation(type, 0xb, b);
 		};
 		const int maxIdx = (int)ParamWord(CommonScriptNode, 0x16c) - 1;
 		Node* const node18 = ParamNode(node, 0x18);
@@ -3895,7 +3924,7 @@ public:
 		};
 		auto performB = [&](DataType* type, uint32_t* b) {
 			if (type)
-				type->PerformOperation(0xb, b);
+				PerformListOperation(type, 0xb, b);
 		};
 		const int maxIdx = (int)ParamWord(CommonScriptNode, 0x16c) - 1;
 		for (int i = 0; i <= maxIdx; ++i)
@@ -4056,7 +4085,7 @@ public:
 		DataType* const type334 = (DataType*)GlobalScriptsArray[334];
 		auto perform = [&](DataType* type, const int op, uint32_t* b) {
 			if (type)
-				type->PerformOperation(op, b);
+				PerformListOperation(type, op, b);
 		};
 		auto word14 = [&](const int off) -> uint32_t {
 			return StructWord(ParamWord(node, 0x14), off);
@@ -4820,7 +4849,7 @@ public:
 			bufB[1] = 0;
 			bufB[2] = StructWord(ParamWord(node, 0x14), 0);
 			if (type334)
-				type334->PerformOperation(0xb, bufB);
+				PerformListOperation(type334, 0xb, bufB);
 		}
 		Helper_6179B0(thread, 0);
 		if (thread->HasSavedCallStack())
@@ -5847,7 +5876,7 @@ public:
 			bufB[1] = 0;
 			bufB[2] = StructWord(ParamWord(node, 0x14), 0);
 			if (type334)
-				type334->PerformOperation(0xb, bufB);
+				PerformListOperation(type334, 0xb, bufB);
 		}
 		Helper_6179B0(thread, 0);
 		if (thread->HasSavedCallStack())
@@ -5949,7 +5978,7 @@ public:
 			bufB[1] = 0;
 			bufB[2] = StructWord(ParamWord(node, 0x14), 0);
 			if (type334)
-				type334->PerformOperation(0xb, bufB);
+				PerformListOperation(type334, 0xb, bufB);
 		}
 		if (node)
 			node->_86B4B0(2);
@@ -5959,7 +5988,7 @@ public:
 			bufB[1] = 0;
 			bufB[2] = StructWord(ParamWord(node, 0x14), 4);
 			if (type334)
-				type334->PerformOperation(0xb, bufB);
+				PerformListOperation(type334, 0xb, bufB);
 		}
 		Helper_6179B0(thread, 0);
 		if (thread->HasSavedCallStack())
@@ -6118,7 +6147,7 @@ public:
 				bufB[1] = 1;
 				bufB[2] = StructWord(ParamWord(node, 0x14), 0);
 				if (type334)
-					type334->PerformOperation(0xb, bufB);
+					PerformListOperation(type334, 0xb, bufB);
 			}
 			if (node)
 				node->_86B4B0(2);
@@ -6134,7 +6163,7 @@ public:
 				bufB2[1] = pollA76;
 				bufB2[2] = StructWord(ParamWord(node, 0x14), 0x10);
 				if (type216)
-					type216->PerformOperation(0xb, bufB2);
+					PerformListOperation(type216, 0xb, bufB2);
 			}
 			if (node)
 				node->_86B4B0(0xb);
@@ -6412,7 +6441,7 @@ public:
 				bufB[1] = 1;
 				bufB[2] = StructWord(ParamWord(node, 0x14), 0);
 				if (type334)
-					type334->PerformOperation(0xb, bufB);
+					PerformListOperation(type334, 0xb, bufB);
 			}
 			if (node)
 				node->_86B4B0(2);
@@ -6422,7 +6451,7 @@ public:
 				bufB2[1] = 1;
 				bufB2[2] = StructWord(ParamWord(node, 0x14), 4);
 				if (type334)
-					type334->PerformOperation(0xb, bufB2);
+					PerformListOperation(type334, 0xb, bufB2);
 			}
 			if (node)
 				node->_86B4B0(0xb);
@@ -6545,7 +6574,7 @@ public:
 				bufB[2] = StructWord(ParamWord(node, 0x14), 0);
 				DataType* const type334 = (DataType*)GlobalScriptsArray[334];
 				if (type334)
-					type334->PerformOperation(0xb, bufB);
+					PerformListOperation(type334, 0xb, bufB);
 			}
 			if (node)
 				node->_86B4B0(0xb);
@@ -6961,7 +6990,7 @@ public:
 				bufB[1] = ParamWord(node20, 0x64);
 				bufB[2] = StructWord(ParamWord(node, 0x14), 0x10);
 				if (type216)
-					type216->PerformOperation(0xb, bufB);
+					PerformListOperation(type216, 0xb, bufB);
 			}
 			if (ParamWord(node, 0x2c) == 0)
 			{
@@ -6982,7 +7011,7 @@ public:
 					bufB[1] = ParamWord(node24, 0x64);
 					bufB[2] = StructWord(ParamWord(node, 0x14), 0x14);
 					if (type216)
-						type216->PerformOperation(0xb, bufB);
+						PerformListOperation(type216, 0xb, bufB);
 				}
 				if (thread->CurrentLocalSlot(6) == thread->CurrentLocalSlot(7))
 				{

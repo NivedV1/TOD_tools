@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstring>
 #include "ScriptDatabase.h"
 #include <string>
 #include <unordered_set>
@@ -11,6 +12,7 @@
 #include "AssetManager.h"
 #include "NothingType.h"
 #include "StructType.h"
+#include "ListType.h"
 #include "Entity.h"
 #include "Scene.h"
 #include "ScriptThread.h"
@@ -2829,8 +2831,10 @@ bool Scriptbaked::GetMappedPropertyValue(const uint32_t* const nodeParameters, c
 
     const Property& scriptPropertyRef = m_PropertiesList[it->second];
     const size_t size = scriptPropertyRef.m_Info->m_PropertyType->Size;
-    for (size_t k = 0; k < size; ++k)
-        outPropertyValue[k] = nodeParameters[scriptPropertyRef.m_Offset + k];
+    // CalculateSize stores both the offset and the type size in VM words.
+    // Byte-wise assignment truncated entity pointers and float bit patterns.
+    std::memcpy(outPropertyValue, nodeParameters + scriptPropertyRef.m_Offset,
+                size * sizeof(*nodeParameters));
 
     return true;
 }

@@ -12,6 +12,7 @@ public:
     ListType(DataType* elementsType); // @870630
     virtual        ~ListType();
 
+    uint32_t        ReadElementWord(uint32_t handle, int index) const;
     virtual int     GetSize(int*, int*) const; // @870CD0
     virtual void*   ReturnNew(void*) const; // @4C8A50
     virtual void    Delete(char*); // @8718D0

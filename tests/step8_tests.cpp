@@ -334,6 +334,24 @@ int main()
         listInt.PerformOperation(5, sizeParams);
         check(sizeOut == 4, "ListType::PerformOperation push_back/size");
 
+        // The animation cache reads entry 173 from a vector with spare capacity.
+        // Its end and capacity pointers are not an element buffer or a count.
+        void* cache = nullptr;
+        listInt.ReturnNew(&cache);
+        auto* storage = static_cast<std::vector<char>*>(cache);
+        storage->reserve(256 * sizeof(uint32_t));
+        storage->resize(228 * sizeof(uint32_t));
+        const uint32_t nodeWord = 0x0c4cc4c0u;
+        std::memcpy(storage->data() + 173 * sizeof(nodeWord), &nodeWord, sizeof(nodeWord));
+        const auto handle = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cache));
+        check(listInt.ReadElementWord(handle, 173) == nodeWord,
+              "ListType reads animation cache entry 173 from live storage");
+        check(listInt.ReadElementWord(handle, -1) == 0 &&
+              listInt.ReadElementWord(handle, 228) == 0 &&
+              listInt.ReadElementWord(0, 173) == 0,
+              "ListType rejects missing and out-of-range animation entries");
+        listInt.Delete(reinterpret_cast<char*>(&cache));
+
         char serialized[64] = {};
         const int words = listInt.CopyNoAllocate((char*)&listValue, serialized);
         check(words == 5 && *(int*)serialized == 4, "ListType::CopyNoAllocate");
@@ -1063,6 +1081,13 @@ int main()
         check(pid >= 0 && Scriptbaked::ScriptsList.size() == 1 &&
                   Scriptbaked::GetGlobalScriptById(0) == first,
               "ScriptProbe registers once");
+
+        std::vector<uint32_t> params(firstSize, 0);
+        params.back() = 0x12345650u;
+        uint32_t value = 0;
+        check(first->GetMappedPropertyValue(params.data(), pid, reinterpret_cast<uint8_t*>(&value)) &&
+                  value == params.back(),
+              "Mapped script property preserves all 32 bits");
 
         DataType::ClearScriptLists();
         check(Scriptbaked::ScriptsList.empty() && DataType::GetTypesListSize() == 8,

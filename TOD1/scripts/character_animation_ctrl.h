@@ -54,36 +54,21 @@ public:
 		std::memcpy(&bits, &value, sizeof(bits));
 		SetParamWord(node, byteOffset, bits);
 	}
-	//  Purpose: element word of a list(entity) params word
-	//  (GlobalScriptsArray[65] @0xA3B8A8 scale at +0x24; chain
-	//  word -> (+4) -> (+4) -> base + scale*index*4, as in
-	//  character_player_ai Helper_5B4970).
+	// Read an animation or cache entity from the port's live list storage.
 	static uint32_t ListElemWord(const uint32_t listWord, const int index)
 	{
-		DataType* const listType = (DataType*)GlobalScriptsArray[65];
-		if (!listWord || !listType)
-			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return 0;
-		const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-		return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+		const auto* listType = static_cast<const ListType*>(GlobalScriptsArray[65]);
+		return listType ? listType->ReadElementWord(listWord, index) : 0;
 	}
-	//  Purpose: element count of a list(entity) params word
-	//  ((word+8) dword / GlobalScriptsArray[65] scale at +0x24;
-	//  native computes this inline at State_50EF10/50ED50 sites).
-	static int ListCountWord(const uint32_t listWord)
+	// Bound animation selections by the number of initialized list entries.
+	static int ListCountWord(uint32_t listWord)
 	{
-		DataType* const listType = (DataType*)GlobalScriptsArray[65];
-		if (!listWord || !listType)
-			return 0;
-		const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-		if (scale == 0)
-			return 0;
-		return (int)(*(const uint32_t*)(uintptr_t)(listWord + 8)) / scale;
+		auto* listType = static_cast<DataType*>(GlobalScriptsArray[65]);
+		int count = 0;
+		int* args[] = { &count, reinterpret_cast<int*>(&listWord) };
+		if (listType)
+			listType->PerformOperation(5, args);
+		return count;
 	}
 	//  Purpose: HasPropertyId gate (@0x86A130): ga = {0, propWord}
 	//  through Node::HasPropertyId; true when ga[0] comes back set.

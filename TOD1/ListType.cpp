@@ -73,6 +73,20 @@ ListType::~ListType()
     MESSAGE_CLASS_DESTROYED(ListType);
 }
 
+// Read the first VM word of a live list element without cloning or
+// remapping an entity pointer as a serialized node ID.
+uint32_t ListType::ReadElementWord(uint32_t handle, int index) const
+{
+    const auto* list = reinterpret_cast<const ListStorage*>(static_cast<uintptr_t>(handle));
+    const unsigned int stride = m_ListElementSize * sizeof(uint32_t);
+    if (index < 0 || static_cast<unsigned int>(index) >= ElementCount(list, stride))
+        return 0;
+
+    uint32_t word;
+    std::memcpy(&word, list->data() + index * stride, sizeof(word));
+    return word;
+}
+
 int ListType::GetSize(int* a1, int* a2) const
 {
     int retsize = Size * 4;

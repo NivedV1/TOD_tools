@@ -578,8 +578,8 @@ void Character::Animate()
 void Character::AttachNode(const unsigned int index, Node* node, const String& nodeName1, const String& nodeName2)
 {
     StoreProperty(16, GetAttachment(), tSTRING);
-    if (m_AttachedNodesList.size() < index)
-        m_AttachedNodesList.resize(index + 1);
+    if (index >= m_AttachedNodesList.size())
+        m_AttachedNodesList.resize(static_cast<size_t>(index) + 1);
 
     m_AttachedNodesList[index].m_NodeMain = node;
     m_AttachedNodesList[index].m_NodeSecond = (Node*)node->FindNode(nodeName1.m_Str);
@@ -605,10 +605,11 @@ void Character::DetachNode_Script(int* args)
 
 void Character::DetachNode(const unsigned int index)
 {
-    StoreProperty(16, GetAttachment(), tSTRING);
-    if (m_AttachedNodesList.size() < index)
-        m_AttachedNodesList.resize(index + 1);
+    // Load scripts detach before the first attachment has been installed.
+    if (index >= m_AttachedNodesList.size() || !m_AttachedNodesList[index].m_NodeMain)
+        return;
 
+    StoreProperty(16, GetAttachment(), tSTRING);
     m_AttachedNodesList[index].m_NodeMain = nullptr;
 }
 

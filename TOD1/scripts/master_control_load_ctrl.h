@@ -3895,44 +3895,30 @@ public:
 			if (node)
 				node->_86B4B0(0);
 		};
-		auto dupLoop = [&](const int indexSlot, const uint32_t targetWord) -> bool {
-			// Returns true when the target is already listed
-			// (Decrease tail taken by the caller).
-			DataType* const type = (DataType*)GlobalScriptsArray[95];
-			const unsigned int size = type ? type->Size : 0;
-			while (t->CurrentLocalSlot(indexSlot) < BlockListCount(ParamWord(node, 0xc)))
+		// A nested load message can run on the caller's frame. Slot 0 can
+		// hold the StartMap folder itself, so keep this request and the
+		// duplicate scan local. The queue deep-copies the name on insertion.
+		uint32_t block = 0;
+		std::string teleportName;
+		auto alreadyQueued = [&]() {
+			marker0();
+			const uint32_t list = ParamWord(node, 0xc);
+			const int count = BlockListCount(list);
+			for (int i = 0; i < count; ++i)
 			{
 				uint32_t elem[2] = {};
-				BlockListIndexWords(ParamWord(node, 0xc), t->CurrentLocalSlot(indexSlot), elem);
-				uint32_t* const cloned = BlockLoadCloneWords(elem);
-				BlockLoadDelete(t->CurrentLocalSlot(3));
-				t->CurrentLocalSlot(3) = (int)(uintptr_t)cloned;
-				if (cloned && size > 0 && cloned[0] == targetWord)
+				BlockListIndexWords(list, i, elem);
+				if (elem[0] == block)
 					return true;
 				marker0();
-				++t->CurrentLocalSlot(indexSlot);
 			}
 			return false;
 		};
 
-		uint32_t* const l0 = (uint32_t*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(0);
-		if (l0)
-		{
-			l0[0] = 0;
-			ReleaseStringWord_4778D0(l0[1]);
-			l0[1] = PoolStrdup_488290("");
-		}
-
 		if (hasPropId(ParamWord(CacheScriptNode, 0x140)))
 		{
-			if (l0)
-				l0[0] = argWord;
-			t->CurrentLocalSlot(4) = -1;
-			BlockLoadDelete(t->CurrentLocalSlot(3));
-			BlockLoadNew(t->CurrentLocalSlot(3));
-			marker0();
-			++t->CurrentLocalSlot(4);
-			if (dupLoop(4, argWord))
+			block = argWord;
+			if (alreadyQueued())
 			{
 				t->DecreaseStateMessageCount();
 				return;
@@ -3943,12 +3929,8 @@ public:
 			if (hasPropId(ParamWord(CacheScriptNode, 0x10c)))
 			{
 				const uint32_t propWord = getSetProp(0x8d5);
-				if (l0)
-				{
-					ReleaseStringWord_4778D0(l0[1]);
-					l0[1] = propWord;
-					StringCloneSelf_5145F0(l0[1]);
-				}
+				if (propWord)
+					teleportName = (const char*)(uintptr_t)propWord;
 			}
 			if (hasPropId(ParamWord(CacheScriptNode, 0x110)))
 			{
@@ -3963,19 +3945,13 @@ public:
 						foundWord = (uint32_t)fa[0];
 					}
 				}
-				if (l0)
-					l0[0] = foundWord;
+				block = foundWord;
 				if (t->HasSavedCallStack())
 				{
 					t->DecreaseStateMessageCount();
 					return;
 				}
-				t->CurrentLocalSlot(5) = -1;
-				BlockLoadDelete(t->CurrentLocalSlot(3));
-				BlockLoadNew(t->CurrentLocalSlot(3));
-				marker0();
-				++t->CurrentLocalSlot(5);
-				if (dupLoop(5, l0 ? l0[0] : 0))
+				if (alreadyQueued())
 				{
 					t->DecreaseStateMessageCount();
 					return;
@@ -3983,20 +3959,21 @@ public:
 			}
 		}
 
-		if (!l0 || l0[0] == 0)
+		if (!block)
 		{
 			uint32_t buf[2] = { ParamWord(CacheScriptNode, 0x314), 0x3e19999au };
 			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x60), -5, buf);
 			t->DecreaseStateMessageCount();
 			return;
 		}
-		if (BlockIdOf((Node*)(uintptr_t)l0[0]) == 0)
+		if (BlockIdOf((Node*)(uintptr_t)block) == 0)
 		{
 			t->DecreaseStateMessageCount();
 			return;
 		}
 		marker0();
-		BlockLoadListPushClone(ParamWord(node, 0xc), l0);
+		const uint32_t entry[2] = { block, (uint32_t)(uintptr_t)teleportName.c_str() };
+		BlockLoadListPushClone(ParamWord(node, 0xc), entry);
 		t->ClearSleepingAndFrameWait();
 		t->DecreaseStateMessageCount();
 	}
