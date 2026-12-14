@@ -1,8 +1,10 @@
 #include "Scene.h"
+#include <algorithm>
 #include <functional>
 #include <unordered_set>
 #ifdef PLATFORM_LINUX
 #include <SDL2/SDL.h>
+#include "FollowCamera.h"
 #endif
 #include "SceneSaveLoad.h"
 #include "LogDump.h"
@@ -262,7 +264,19 @@ void Scene::Destroy()
 //  Update also uses it for the load_ctrl exhausted walk.
 static void BroadcastInitMethod(Node* node, const int scriptId);
 
-
+#ifdef PLATFORM_LINUX
+// Aim the fallback camera along the spawn heading or a mouse-adjusted
+// direction. NodeMatrix transposes stored rotations, so use the view basis.
+static void AimFollowCamera(Camera* camera, float yaw, float pitch)
+{
+    using namespace DirectX;
+    const XMVECTOR forward = XMVectorSet(std::sin(yaw) * std::cos(pitch), -std::sin(pitch),
+                                         std::cos(yaw) * std::cos(pitch), 0.f);
+    const XMMATRIX view = XMMatrixLookToLH(XMVectorZero(), forward, XMVectorSet(0, 1, 0, 0));
+    const XMVECTOR q = XMQuaternionRotationMatrix(view);
+    camera->SetOrient({ XMVectorGetW(q), XMVectorGetX(q), XMVectorGetY(q), XMVectorGetZ(q) });
+}
+#endif
 
 void Scene::Update()
 {
@@ -1279,34 +1293,24 @@ void Scene::Update()
                                     //  parent conversion landed at zero).
                                     const bool charOwned = common84NodeB->m_Position && common84NodeB->m_Position->m_Owner == common84NodeB;
                                     const bool rootOwned = playerRoot->m_Position && playerRoot->m_Position->m_Owner == playerRoot;
-                                    //  Ground offset: the Animation
-                                    //  (Character) node sits 1.12 below
-                                    //  the character root (authored local
-                                    //  offset flipped by the root
-                                    //  orientation) and the player bind
-                                    //  pose extends to y=-1.07 below the
-                                    //  Animation origin (measured ram.model
-                                    //  bind bounds), burying the body ~2.2
-                                    //  under the marker grass; raise so the
-                                    //  bind feet rest on the marker height
-                                    //  (native physic-ctrl ground snap is
-                                    //  not ported).
-                                    Vector4f placePos = charOwned ? spawnPos : rootTarget;
-                                    placePos.y += 2.19f;
+                                    // The animation child already lifts the body by
+                                    // the hip height. The root belongs at the marker.
                                     if (charOwned)
-                                        common84NodeB->SetPos(placePos);
-                                    else
-                                        playerRoot->SetPos(placePos);
+                                        common84NodeB->SetPos(spawnPos);
+                                    else if (rootOwned)
+                                        playerRoot->SetPos(rootTarget);
 
-                                    //  Place the fallback camera above and behind the spawn
-                                    //  until camera_move_ctrl takes over.
                                     if (m_GameCamera)
                                     {
-                                        Vector4f camPos(spawnPos.x, spawnPos.y + 60.f, spawnPos.z + 180.f, 0.f);
-                                        m_GameCamera->SetPos(camPos);
-                                        //  Face -Z with +Y up. SetOrient takes WXYZ and
-                                        //  converts to the scene's XYZW storage itself.
-                                        m_GameCamera->SetOrient(Orientation{0.f, 0.f, 1.f, 0.f});
+                                        DirectX::XMMATRIX marker;
+                                        teleportNodeB->GetWorldMatrix(marker);
+                                        const float yaw = std::atan2(DirectX::XMVectorGetX(marker.r[2]),
+                                                                     DirectX::XMVectorGetZ(marker.r[2]));
+                                        if (charOwned)
+                                            common84NodeB->SetOrient({ std::cos(yaw * .5f), 0.f, -std::sin(yaw * .5f), 0.f });
+                                        m_GameCamera->SetOffset(FollowCamera::Distance);
+                                        m_GameCamera->SetNearClip(.10f);
+                                        AimFollowCamera(m_GameCamera, yaw, .20f);
                                     }
                                 }
                             }
@@ -1417,23 +1421,31 @@ void Scene::Update()
     }
 
 #ifdef PLATFORM_LINUX
-    //  First-mission bridge stage 9 (Linux): character_root is an
-    //  unported stub (no field_60 thread handler), so the player
-    //  node never gets a script thread and cannot move through
-    //  its native control chain. Until that port lands, drive
-    //  the teleported player (Common[0x84]) and the follow
-    //  camera directly from keyboard state: WASD/arrows move
-    //  playerRoot in camera-relative ground directions, and the
-    //  game camera translates by the same delta.
-    if ((m_LoadedBlocks[2] || m_LoadedBlocks[3]) && m_GameCamera && CommonScriptNode && CommonScriptNode->m_Parameters)
+    // The Linux mission bridge drives camera-relative movement and right-drag
+    // orbit only while its follow camera is active.
+    if ((m_LoadedBlocks[2] || m_LoadedBlocks[3]) && m_GameCamera && m_ActiveCamera == m_GameCamera &&
+        m_GameCamera->GetOffset() == FollowCamera::Distance && CommonScriptNode && CommonScriptNode->m_Parameters)
     {
         const uint32_t playerWord = CommonScriptNode->m_Parameters[0x84 / sizeof(uint32_t)];
-        Node* const playerNode = (playerWord >= 0x1000000 && (playerWord & 3) == 0)
-            ? (Node*)(uintptr_t)playerWord : nullptr;
+        Node* playerNode = reinterpret_cast<Node*>(static_cast<uintptr_t>(playerWord));
+        if (!Node::IsLiveRegisteredNode(playerNode))
+            playerNode = nullptr;
         Node* const playerRoot = playerNode ? (playerNode->m_Parent ? playerNode->m_Parent : playerNode) : nullptr;
         const Uint8* keys = SDL_GetKeyboardState(nullptr);
         if (playerNode && playerRoot && keys)
         {
+            int mouseX = 0, mouseY = 0;
+            const Uint32 buttons = SDL_GetRelativeMouseState(&mouseX, &mouseY);
+            if ((buttons & SDL_BUTTON_RMASK) && (mouseX || mouseY))
+            {
+                DirectX::XMMATRIX current;
+                m_GameCamera->GetMatrix(current);
+                const auto forward = current.r[2];
+                const float yaw = std::atan2(DirectX::XMVectorGetX(forward), DirectX::XMVectorGetZ(forward));
+                const float pitch = std::asin(std::clamp(-DirectX::XMVectorGetY(forward), -1.f, 1.f));
+                AimFollowCamera(m_GameCamera, yaw + mouseX * .005f,
+                                std::clamp(pitch + mouseY * .005f, -.23f, .95f));
+            }
             const float fwdIn = (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP] ? 1.0f : 0.0f)
                 - (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN] ? 1.0f : 0.0f);
             const float strafeIn = (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT] ? 1.0f : 0.0f)
@@ -1446,7 +1458,7 @@ void Scene::Update()
                 const float rightLen = std::sqrt(DirectX::XMVectorGetX(camMat.r[0]) * DirectX::XMVectorGetX(camMat.r[0]) + DirectX::XMVectorGetZ(camMat.r[0]) * DirectX::XMVectorGetZ(camMat.r[0]));
                 if (fwdLen > 0.001f && rightLen > 0.001f)
                 {
-                    const float speed = 12.0f * RealTimePassed;
+                    const float speed = 5.f * RealTimePassed / std::sqrt(fwdIn * fwdIn + strafeIn * strafeIn);
                     const float dx = (DirectX::XMVectorGetX(camMat.r[0]) / rightLen * strafeIn + DirectX::XMVectorGetX(camMat.r[2]) / fwdLen * fwdIn) * speed;
                     const float dz = (DirectX::XMVectorGetZ(camMat.r[0]) / rightLen * strafeIn + DirectX::XMVectorGetZ(camMat.r[2]) / fwdLen * fwdIn) * speed;
                     //  Move whichever node owns its position (the
@@ -1467,11 +1479,15 @@ void Scene::Update()
                         playerRoot->GetWorldPos(rootPos);
                         playerRoot->SetPos(Vector4f(rootPos.x + dx, rootPos.y, rootPos.z + dz, 0.f));
                     }
-                    Vector4f camPosNow;
-                    m_GameCamera->GetWorldPos(camPosNow);
-                    m_GameCamera->SetPos(Vector4f(camPosNow.x + dx, camPosNow.y, camPosNow.z + dz, 0.f));
                 }
             }
+
+            // Camera::GetMatrix backs the eye away from this focus point
+            // along the current look direction by the configured offset.
+            Vector4f focus;
+            playerNode->GetWorldPos(focus);
+            focus.y += 1.25f;
+            m_GameCamera->SetPos(focus);
         }
     }
 #endif
@@ -1592,8 +1608,33 @@ void Scene::Render()
             for (int pi = 0; pi < 5; ++pi)
                 cammat.m_Vec[pi + 1] = m_ActiveCamera->m_CameraMatrix.m_Vec[pi];
         }
+#ifdef PLATFORM_LINUX
+        FollowCamera arm{};
+        if (m_ActiveCamera && m_ActiveCamera == m_GameCamera &&
+            (m_LoadedBlocks[2] || m_LoadedBlocks[3]) && m_GameCamera->GetOffset() == FollowCamera::Distance)
+        {
+            DirectX::XMMATRIX pivot;
+            m_GameCamera->GetWorldMatrix(pivot);
+            arm.focus = pivot.r[3];
+            arm.backward = DirectX::XMVectorNegate(pivot.r[2]);
+            FollowCamera::current = &arm;
+        }
+#endif
         for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
             child->_88C310(&cammat);
+#ifdef PLATFORM_LINUX
+        FollowCamera::current = nullptr;
+        if (arm.distance < FollowCamera::Distance)
+        {
+            // The draw commands are queued. Adjust their view before playback,
+            // leaving the requested orbit radius intact for the next frame.
+            DirectX::XMMATRIX view;
+            m_GameCamera->GetWorldMatrix(view);
+            view.r[3] = DirectX::XMVectorMultiplyAdd(arm.backward, DirectX::XMVectorReplicate(arm.distance), arm.focus);
+            g_GfxInternal->SetBufferViewMatrixByIndex(view, -1);
+            g_GfxInternal->SetBufferViewMatrixByIndex(DirectX::XMMatrixIdentity(), 27);
+        }
+#endif
     }
 
     for (uint32_t i = 30; i; i--)

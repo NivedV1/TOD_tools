@@ -386,20 +386,17 @@ namespace
         //  per-skinned texture-set indices address this table, so an
         //  unresolved (or invisible) entry still occupies its slot.
         std::vector<ModelAsset::TextureSet> textures;
-        std::vector<std::string> textureNames;
         if (texRefCount && texRefCount <= 4096 && texRefCount <= window.size / 8)
         {
             const uint8_t* const texRefs = ResolveSelfRelative(base + 0x20, window);
             if (texRefs && window.Contains(texRefs, static_cast<size_t>(texRefCount) * 8))
             {
                 textures.reserve(texRefCount);
-                textureNames.reserve(texRefCount);
                 for (uint32_t t = 0; t < texRefCount; ++t)
                 {
                     const uint8_t* const entry = texRefs + static_cast<size_t>(t) * 8;
                     std::string name = ReadRecordString(ResolveSelfRelative(entry + 4, window), window);
                     textures.push_back({ ResolveTextureAsset(name), 0, name });
-                    textureNames.push_back(std::move(name));
                 }
             }
         }
@@ -474,49 +471,17 @@ namespace
                             IndexBuffer::IndexBufferMap)
                             skinnedMesh->m_MeshBuffer = new MeshBuffer_Dx9(skinnedMesh, 1);
 
-                        //  Texture references (+0x08): TextureReference
-                        //  entries whose Name resolves against the
-                        //  top-level table (appended when absent).
-                        //  Consumers only take this vector's size
-                        //  (Model::GetNumberOfTextureSets), so every
-                        //  entry pushes, with -1 for invisible/unreadable.
-                        const uint32_t refCount = window.Contains(skinned + 0x0C, 4) ? ReadU32(skinned + 0x0C) : 0;
-                        if (refCount && refCount <= 4096 && refCount <= window.size / 8)
+                        // Each mesh references the model's texture table with one
+                        // integer per variant. The names belong to the outer table.
+                        const uint32_t refCount = ReadU32(skinned + 0x0C);
+                        if (refCount <= 4096)
                         {
-                            const uint8_t* const refs = ResolveSelfRelative(skinned + 0x08, window);
-                            if (refs && window.Contains(refs, static_cast<size_t>(refCount) * 8))
+                            for (int index : ReadIntList(skinned + 0x08, refCount, window))
                             {
-                                for (uint32_t r = 0; r < refCount; ++r)
-                                {
-                                    const uint8_t* const entry = refs + static_cast<size_t>(r) * 8;
-                                    const std::string name = ReadRecordString(ResolveSelfRelative(entry + 4, window), window);
-                                    int index = -1;
-                                    if (name.empty())
-                                    {
-                                        //  Empty-name entries carry a direct table index
-                                        //  in word 0 (observed live: sequential index
-                                        //  pairs (0,1),(2,3),(4,5) with no string at +4).
-                                        const int32_t directIndex = ReadI32(entry);
-                                        if (directIndex >= 0 && static_cast<size_t>(directIndex) < textures.size())
-                                            index = directIndex;
-                                    }
-                                    else if (!IsInvisibleTextureName(name))
-                                    {
-                                        const auto it = std::find(textureNames.begin(), textureNames.end(), name);
-                                        if (it != textureNames.end())
-                                            index = static_cast<int>(it - textureNames.begin());
-                                        else if (textures.size() < 4096)
-                                        {
-                                            textures.push_back({ ResolveTextureAsset(name), 0, name });
-                                            textureNames.push_back(name);
-                                            index = static_cast<int>(textures.size() - 1);
-                                        }
-                                    }
-                                    skinnedMesh->m_TextureReferences.push_back({ index });
-                                }
+                                const bool valid = index >= 0 && static_cast<size_t>(index) < textures.size();
+                                skinnedMesh->m_TextureReferences.push_back({ valid ? index : -1 });
                             }
                         }
-
                         //  Texture sets (+0x18): uint32 indices into
                         //  m_TextureResources. Out-of-range values become
                         //  -1, which GetPivotMeshTexture already treats
@@ -603,9 +568,11 @@ void ModelAsset::GetPivotMatrix(DirectX::XMMATRIX& outMat, const int pivotIndex)
     }
 
     const Mesh& pivot = m_PivotsList[pivotIndex];
+    // The compiled record is copied verbatim in XYZW order. Its identity
+    // (0,0,0,1) must stay identity despite Orientation's WXYZ field names.
     const DirectX::XMVECTOR quat = DirectX::XMVectorSet(
-        pivot.m_Orientation.x, pivot.m_Orientation.y,
-        pivot.m_Orientation.z, pivot.m_Orientation.w);
+        pivot.m_Orientation.w, pivot.m_Orientation.x,
+        pivot.m_Orientation.y, pivot.m_Orientation.z);
 
     //  The former (I + transpose(R)) * 0.5 form collapses to a
     //  singular matrix for 180-degree pivots (diag(0,0,1) for a
@@ -727,17 +694,14 @@ Texture* ModelAsset::GetPivotMeshTexture(const unsigned int pivotIndex, const un
         return nullptr;
     const SkinnedMeshBuffer* skMesh = skinnedMeshes[skinnedMeshIndex];
 
-    //  Texture-set indices normally come from the +0x18 sets
-    //  list; when that list parsed empty (record layout puts the
-    //  per-set indices in the +0x08 references instead --
-    //  observed live: sets=0 refs=1), fall back to the
-    //  references' table indices, which GetNumberOfTextureSets
-    //  also counts.
+    // The +0x08 references select diffuse variants (also counted by
+    // Model::GetNumberOfTextureSets). The optional +0x18 list can point
+    // to an environment map even when a diffuse texture is present.
     int textureIndex;
-    if (textureSetIndex < skMesh->m_TextureSets.size())
-        textureIndex = skMesh->m_TextureSets[textureSetIndex];
-    else if (textureSetIndex < skMesh->m_TextureReferences.size())
+    if (textureSetIndex < skMesh->m_TextureReferences.size())
         textureIndex = skMesh->m_TextureReferences[textureSetIndex].m_Index;
+    else if (skMesh->m_TextureReferences.empty() && textureSetIndex < skMesh->m_TextureSets.size())
+        textureIndex = skMesh->m_TextureSets[textureSetIndex];
     else
         return nullptr;
     if (textureIndex < 0 || static_cast<size_t>(textureIndex) >= m_TextureResources.size())

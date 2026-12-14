@@ -182,6 +182,7 @@ public:
 
     void                UpdateAnimation(); // @90B3F0
     void                Animate();  //  @910CE0
+    bool                IsAttached(const Node* node) const;
     void                AttachNode(const unsigned int index, Node* node, const String& nodeName1, const String& nodeName2); //  @910FC0
     void                AttachNode_Script(int* args); // script thunk: (index, entity, name1, name2)
     void                DetachNode(const unsigned int index);   //  @915D00

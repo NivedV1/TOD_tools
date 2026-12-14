@@ -161,9 +161,15 @@ namespace
         if (fvf & kFvfDiffuse)
         {
             glEnableClientState(GL_COLOR_ARRAY);
-            glColorPointer(4, GL_BGRA, static_cast<GLsizei>(stride), base + offset);
+            glColorPointer(GL_BGRA, GL_UNSIGNED_BYTE, static_cast<GLsizei>(stride), base + offset);
             state.color = true;
             offset += sizeof(unsigned int);
+        }
+        else
+        {
+            // Array draws leave the current color unspecified. Use neutral
+            // modulation when a textured mesh has no vertex colors.
+            glColor4f(1.f, 1.f, 1.f, 1.f);
         }
         //  TEX2 layouts carry two UV sets starting at this offset;
         //  the first set feeds texture unit 0 (D3D stage 0), the

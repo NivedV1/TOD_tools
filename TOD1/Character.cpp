@@ -575,6 +575,16 @@ void Character::Animate()
     ForceAnimationUpdate_Impl(lod > maxLod ? maxLod : lod);
 }
 
+// The render walk uses the current attachment slots to distinguish active
+// props from dormant models still parented to the character's origin.
+bool Character::IsAttached(const Node* node) const
+{
+    for (const AttachedNode& slot : m_AttachedNodesList)
+        if (slot.m_NodeMain == node)
+            return true;
+    return false;
+}
+
 void Character::AttachNode(const unsigned int index, Node* node, const String& nodeName1, const String& nodeName2)
 {
     StoreProperty(16, GetAttachment(), tSTRING);

@@ -21,6 +21,7 @@
 #include "Bone.h"
 #include "GfxInternal.h"
 #include "Model.h"
+#include "Character.h"
 #include "SavePoint.h"
 #include "RealtimeFolder.h"
 
@@ -3533,6 +3534,28 @@ void Node::_88C310(CameraMatrix* cammat)
             continue;
         }
         fr.child = child->m_NextSibling;
+#ifdef PLATFORM_LINUX
+        // A detached model and its effects otherwise draw at the actor's
+        // feet. Leave bones and independently positioned child nodes alone.
+        if (auto* character = dynamic_cast<Character*>(fr.node))
+        {
+            if (dynamic_cast<Model*>(child) && !character->IsAttached(child))
+            {
+                Vector4f pos, origin;
+                child->GetWorldPos(pos);
+                character->GetWorldPos(origin);
+                if (pos.x == origin.x && pos.y == origin.y && pos.z == origin.z)
+                    continue;
+                if (character->m_Parent)
+                {
+                    character->m_Parent->GetWorldPos(origin);
+                    if (std::fabs(pos.x - origin.x) < .001f && std::fabs(pos.y - origin.y) < .001f &&
+                        std::fabs(pos.z - origin.z) < .001f)
+                        continue;
+                }
+            }
+        }
+#endif
         processNode(child);
         stack.push_back({ child, child->m_FirstChild, 4096 });
     }

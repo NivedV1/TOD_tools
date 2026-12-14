@@ -1,4 +1,8 @@
 #include "Model.h"
+#include "Texture.h"
+#ifdef PLATFORM_LINUX
+#include "FollowCamera.h"
+#endif
 #include "NumberType.h"
 #include "IntegerType.h"
 #include "StringType.h"
@@ -314,19 +318,23 @@ void Model::Render()
 
     fb->Reset();
 
-    //  Material state: native pivot rendering submits per-mesh
-    //  render state with the draw (the executor's GL state is
-    //  sticky across frame buffers). Without the alpha-channel
-    //  disable, opaque meshes inherit blend-on from earlier
-    //  layers and vanish when their texture alpha byte is 0
-    //  (X8R8G8B8 padding in format-1 textures).
-    fb->SubmitEnableAlphaChannelCommand(false);
+    // Draw additive effects without covering the scene with their
+    // background. Opaque surfaces must not inherit blending from them.
+    const bool additive = GetAddBlend();
+    fb->SubmitEnableAlphaChannelCommand(additive);
+    fb->SubmitSetBlendModeCommand(additive ? 2 : 0);
     fb->SubmitEnableZTestCommand(true);
-    fb->SubmitEnableZWriteCommand(true);
+    fb->SubmitEnableZWriteCommand(!GetZWriteDisabled() && !additive);
+    fb->SubmitSetAlphaThreshholdCommand(GetUseHardAlphaFactor() ? GetHardAlphaFactor() : 0.f);
 
     DirectX::XMMATRIX world;
     GetWorldMatrix(world);
 
+#ifdef PLATFORM_LINUX
+    FollowCamera* const arm = FollowCamera::current;
+    const bool obstruction = arm && !additive && !GetZWriteDisabled() &&
+                             arm->InRange(world, modelAsset->m_BoundingRadius);
+#endif
     float opacity = GetOpacity();
     if (m_QuadTree->m_LodFade >= 0)
         opacity *= (float)(unsigned char)m_QuadTree->m_LodFade * (1.f / 255.f);
@@ -343,7 +351,8 @@ void Model::Render()
 
         DirectX::XMMATRIX pivotMatrix;
         modelAsset->GetPivotMatrix(pivotMatrix, (int)pivotIndex);
-        fb->SubmitSetModelMatrixCommand(DirectX::XMMatrixMultiply(pivotMatrix, world));
+        const auto transform = DirectX::XMMatrixMultiply(pivotMatrix, world);
+        fb->SubmitSetModelMatrixCommand(transform);
 
         for (unsigned int meshIndex = 0; meshIndex < pivot.m_SkinnedMeshesList.size(); ++meshIndex)
         {
@@ -352,11 +361,23 @@ void Model::Render()
                 continue;
 
             Texture* const texture = modelAsset->GetPivotMeshTexture(pivotIndex, meshIndex, m_ActiveTextureSet);
-            fb->SubmitSetCurrentTextureCommand(texture ? (Texture*)ALIGN_4BYTES(texture) : nullptr, 0);
+            Texture* const diffuse = texture ? (Texture*)ALIGN_4BYTES(texture) : nullptr;
+            // Compressed cutouts encode transparent texels in alpha. RGB
+            // surfaces may carry zero padding and must stay opaque.
+            fb->SubmitEnableAlphaTestCommand(diffuse && (GetUseHardAlphaFactor() ||
+                (diffuse->m_Format >= 7 && diffuse->m_Format <= 11)));
+            fb->SubmitSetCurrentTextureCommand(diffuse, 0);
+#ifdef PLATFORM_LINUX
+            if (obstruction)
+                arm->Clip(*skinnedMesh->m_MeshBuffer, transform);
+#endif
             fb->SubmitRenderSkinnedMeshBufferCommand(skinnedMesh);
         }
     }
 
+    fb->SubmitEnableAlphaTestCommand(false);
+    if (additive)
+        fb->SubmitSetBlendModeCommand(0);
     fb->_436BF0();
     fb->_436040(2, 0.f);
 }

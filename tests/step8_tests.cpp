@@ -14,6 +14,7 @@
 #include "AuxQuadTree.h"
 #include "CollisionProbe.h"
 #include "Folder.h"
+#include "FollowCamera.h"
 #include "Font.h"
 #include "TextAsset.h"
 #include "QuadTree.h"
@@ -298,6 +299,29 @@ int main()
     StackBasedSubAllocator stackAllocator;
     stackAllocator.stub9();
     check(true, "StackBasedSubAllocator::stub9() runs cleanly on an empty stack");
+
+    // Orbiting inside a room should keep the eye on the player's side
+    // of walls, even when triangles are submitted in reverse depth order.
+    {
+        using namespace DirectX;
+        FollowCamera arm{};
+        arm.focus = XMVectorZero();
+        arm.backward = XMVectorSet(0, 0, 1, 0);
+        auto wall = [&](float z) {
+            arm.ClipTriangle(arm.focus, arm.backward, XMVectorSet(-1, -1, z, 1),
+                             XMVectorSet(1, -1, z, 1), XMVectorSet(0, 1, z, 1));
+        };
+        wall(-1.f);
+        wall(8.f);
+        check(close(arm.distance, FollowCamera::Distance), "Camera ignores surfaces outside the orbit");
+        wall(3.f);
+        wall(2.f);
+        wall(3.f);
+        check(close(arm.distance, 1.82f), "Camera stops inside the nearest wall");
+        check(!arm.InRange(XMMatrixTranslation(0, 0, 10), {0, 0, 0, 1}) &&
+                  arm.InRange(XMMatrixIdentity(), {0, 0, 2, 1}),
+              "Camera checks bounds in world space");
+    }
 
     //  ListType / DictType: script container operations.
     DataType::InitScriptTypes();
