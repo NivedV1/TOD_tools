@@ -42,25 +42,26 @@ public:
 		thread->SetSleepUntil(-1);
 	}
 
-	//  Purpose: paired state for method 0x1E7 (@0x5EA570,
-	//  objdump): DecreaseStateMessageCount only (native is the
-	//  tail-jmp stub).
+	//  Purpose: paired state for method 0x1E7 (@0x5EA570).
+	//  Verified faithful, not a stub: the native body is only
+	//  `mov ecx,[esp+4]; jmp 0x48CD50`, i.e. a tail-call into
+	//  DecreaseStateMessageCount, so there is nothing else to port.
 	static void State_5EA570(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: paired state for method 0x532 (@0x5EA580,
-	//  objdump): DecreaseStateMessageCount only (native is the
-	//  tail-jmp stub).
+	//  Purpose: paired state for method 0x532 (@0x5EA580).
+	//  Verified faithful, not a stub: native is a tail-call into
+	//  DecreaseStateMessageCount (`mov ecx,[esp+4]; jmp 0x48CD50`).
 	static void State_5EA580(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: paired state for method 0x13C (@0x5EA590,
-	//  objdump): DecreaseStateMessageCount only (native is the
-	//  tail-jmp stub).
+	//  Purpose: paired state for method 0x13C (@0x5EA590).
+	//  Verified faithful, not a stub: native is a tail-call into
+	//  DecreaseStateMessageCount (`mov ecx,[esp+4]; jmp 0x48CD50`).
 	static void State_5EA590(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
