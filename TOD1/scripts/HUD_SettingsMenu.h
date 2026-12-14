@@ -300,6 +300,19 @@ public:
 			static_cast<Sprite*>(spriteNode)->GetSpriteSize(size);
 			static_cast<Sprite*>(spriteNode)->SetSpriteSize(Vector4f(707.0f, size.y, size.z, 0.0f));
 		}
+		else if (settings)
+		{
+			//  Port fallback (documented deviation): the VM menu
+			//  setup that writes params+0x18 is unported, so the
+			//  native tail has no target and the wide, center-
+			//  anchored menu background stays visible over the
+			//  loaded mission. Look it up by name under the HUD
+			//  and disable it directly for this teardown.
+			Node* const hud = settings->GetParent();
+			Node* const background = hud ? hud->FindNode("menu_bg_ram") : nullptr;
+			if (background && Node::IsLiveRegisteredNode(background))
+				Show(background, false);
+		}
 	}
 
 	//  Purpose: settings state for method 0x469 (@6FE7A0): runs the
@@ -307,6 +320,450 @@ public:
 	static void State_6FE7A0(ScriptThread* thread, void*)
 	{
 		Helper_6FD660(thread);
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: poll one entity property word (@869E80 thunk):
+	//  Script->GetEntityPropertyValue(node, id, &out). Out is
+	//  zeroed first (Character_ctrl PollWord_869E80 precedent).
+	//  Used by the 0x46D/0x46F teardown helpers below.
+	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+	}
+
+	//  Purpose: run the @62E140 disable helper on one settings
+	//  params word under CommonScriptNode (native sets
+	//  CurrentScriptNode = Common before each call). Returns
+	//  false when the thread bailed (HasCallStackRef) and the
+	//  caller must stop its series.
+	static bool DisableParamWord(ScriptThread* thread, Node* settings, unsigned byteOffset)
+	{
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E140(thread, ParamWord(settings, byteOffset));
+		ScriptThread::CurrentScriptNode = settings;
+		return thread && !thread->HasCallStackRef();
+	}
+
+	//  Purpose: enable-flag counterpart of DisableParamWord
+	//  (@62E110 under CommonScriptNode); same bail contract.
+	static bool EnableParamWord(ScriptThread* thread, Node* settings, unsigned byteOffset)
+	{
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E110(thread, ParamWord(settings, byteOffset));
+		ScriptThread::CurrentScriptNode = settings;
+		return thread && !thread->HasCallStackRef();
+	}
+
+	//  Purpose: disable every node in the Common params+0xBC list
+	//  (@6FD7D0, helper for settings state 0x46A): same cursor
+	//  walk as @6FD660 (journals 0x4E/0x2A, bound count-1) but
+	//  running the disable helper (@62E140) per element. Called
+	//  at the end of the 0x46E teardown (@6FE030).
+	static void Helper_6FD7D0(ScriptThread* thread)
+	{
+		Node* const common = CommonScriptNode;
+		if (!common || !common->m_Parameters)
+			return;
+		uint32_t* const p = common->m_Parameters;
+		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+
+		common->_86B4B0(0x4E);
+		p[0x14C / sizeof(uint32_t)] = 0;
+		common->_86B4B0(0x2A);
+
+		if ((int)p[0x14C / sizeof(uint32_t)] <= ListCount(p[0xBC / sizeof(uint32_t)]) - 1)
+		{
+			for (;;)
+			{
+				common->_86B4B0(0x2A);
+				const uint32_t elem = ListElem(p[0xBC / sizeof(uint32_t)], (int)p[0x14C / sizeof(uint32_t)]);
+				ScriptThread::CurrentScriptNode = common;
+				Helper_62E140(thread, elem);
+				ScriptThread::CurrentScriptNode = settings;
+				if (!thread || thread->HasCallStackRef())
+					return;
+
+				common->_86B4B0(0x4E);
+				p[0x14C / sizeof(uint32_t)] += 1;
+				common->_86B4B0(0x2A);
+				if ((int)p[0x14C / sizeof(uint32_t)] > ListCount(p[0xBC / sizeof(uint32_t)]) - 1)
+					break;
+			}
+		}
+	}
+
+	//  Purpose: settings state for method 0x46A (@6FE7C0): runs
+	//  the Common-list disable walk (@6FD7D0) and pops the state
+	//  message.
+	static void State_6FE7C0(ScriptThread* thread, void*)
+	{
+		Helper_6FD7D0(thread);
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: enable every node in the Common params+0xC8 list
+	//  (@6FD8B0, helper for settings state 0x46B): journals
+	//  0x4E/0x2D around a params+0x14C cursor walk (bound
+	//  count-1) running @62E110 per element, then moves the
+	//  settings params+0x18 node to x=264 (@5422D0 get-pos /
+	//  @8F3AA0 set-pos, preserving y/z).
+	static void Helper_6FD8B0(ScriptThread* thread)
+	{
+		Node* const common = CommonScriptNode;
+		if (!common || !common->m_Parameters)
+			return;
+		uint32_t* const p = common->m_Parameters;
+		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+
+		common->_86B4B0(0x4E);
+		p[0x14C / sizeof(uint32_t)] = 0;
+		common->_86B4B0(0x2D);
+
+		if ((int)p[0x14C / sizeof(uint32_t)] <= ListCount(p[0xC8 / sizeof(uint32_t)]) - 1)
+		{
+			for (;;)
+			{
+				common->_86B4B0(0x2D);
+				const uint32_t elem = ListElem(p[0xC8 / sizeof(uint32_t)], (int)p[0x14C / sizeof(uint32_t)]);
+				ScriptThread::CurrentScriptNode = common;
+				Helper_62E110(thread, elem);
+				ScriptThread::CurrentScriptNode = settings;
+				if (!thread || thread->HasCallStackRef())
+					return;
+
+				common->_86B4B0(0x4E);
+				p[0x14C / sizeof(uint32_t)] += 1;
+				common->_86B4B0(0x2D);
+				if ((int)p[0x14C / sizeof(uint32_t)] > ListCount(p[0xC8 / sizeof(uint32_t)]) - 1)
+					break;
+			}
+		}
+
+		Node* const bgNode = settings && settings->m_Parameters
+			? ParamNode(settings, 0x18) : nullptr;
+		if (bgNode)
+		{
+			Vector4f pos;
+			bgNode->GetPos(pos);
+			bgNode->SetPos(Vector4f(264.0f, pos.y, pos.z, 0.0f));
+		}
+		else if (settings)
+		{
+			//  Port fallback (documented deviation): same missing
+			//  params+0x18 slot as Helper_6FD660; disable the
+			//  background by name instead of moving it.
+			Node* const hud = settings->GetParent();
+			Node* const background = hud ? hud->FindNode("menu_bg_ram") : nullptr;
+			if (background && Node::IsLiveRegisteredNode(background))
+				Show(background, false);
+		}
+	}
+
+	//  Purpose: settings state for method 0x46B (@6FE7E0): runs
+	//  the Common-list enable walk (@6FD8B0) and pops the state
+	//  message.
+	static void State_6FE7E0(ScriptThread* thread, void*)
+	{
+		Helper_6FD8B0(thread);
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: disable every node in four Common parameter
+	//  lists (@6FE470): +0xCC/+0xD0/+0xD4/+0xD8 with journals
+	//  0x2E/0x2F/0x30/0x31 (bound count-1), running @62E140 per
+	//  element. Head of the 0x46F teardown (@6FE940) and the
+	//  whole of settings state 0x475 (@6FE860).
+	static void Helper_6FE470(ScriptThread* thread)
+	{
+		Node* const common = CommonScriptNode;
+		if (!common || !common->m_Parameters)
+			return;
+		uint32_t* const p = common->m_Parameters;
+		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+
+		static const unsigned listOffsets[4] = { 0xCC, 0xD0, 0xD4, 0xD8 };
+		static const unsigned journals[4] = { 0x2E, 0x2F, 0x30, 0x31 };
+		for (int w = 0; w < 4; ++w)
+		{
+			common->_86B4B0(0x4E);
+			p[0x14C / sizeof(uint32_t)] = 0;
+			common->_86B4B0(journals[w]);
+
+			if ((int)p[0x14C / sizeof(uint32_t)] <= ListCount(p[listOffsets[w] / sizeof(uint32_t)]) - 1)
+			{
+				for (;;)
+				{
+					common->_86B4B0(journals[w]);
+					const uint32_t elem = ListElem(p[listOffsets[w] / sizeof(uint32_t)], (int)p[0x14C / sizeof(uint32_t)]);
+					ScriptThread::CurrentScriptNode = common;
+					Helper_62E140(thread, elem);
+					ScriptThread::CurrentScriptNode = settings;
+					if (!thread || thread->HasCallStackRef())
+						return;
+
+					common->_86B4B0(0x4E);
+					p[0x14C / sizeof(uint32_t)] += 1;
+					common->_86B4B0(journals[w]);
+					if ((int)p[0x14C / sizeof(uint32_t)] > ListCount(p[listOffsets[w] / sizeof(uint32_t)]) - 1)
+						break;
+				}
+			}
+		}
+	}
+
+	//  Purpose: settings state for method 0x475 (@6FE860): runs
+	//  the four-list disable walk (@6FE470) and pops the state
+	//  message.
+	static void State_6FE860(ScriptThread* thread, void*)
+	{
+		Helper_6FE470(thread);
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: 0x46D page-show helper (@6FDB00): sets property
+	//  0x28 to 0.75 on the settings node, branches on property
+	//  0x4D (==1: C8 enable walk @6FD8B0; else enable the +0x1C
+	//  node then the BC enable walk @6FD660), enables the
+	//  +0xB8/+0x18/+0x20..+0x38/+0x48..+0x5C element series, and
+	//  restores full-bright colors (text +0x48/+0x4C/+0x50 via
+	//  @8FCFE0; sprite +0x5C/+0x60 via @8F4000..@8F4450).
+	static void Helper_6FDB00(ScriptThread* thread)
+	{
+		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+		if (!settings || !settings->m_Parameters)
+			return;
+
+		const float opacity = 0.75f;
+		settings->CallPropertySetter(0x28, &opacity);
+
+		uint32_t poll4D = 0;
+		PollWord_869E80(settings, 0x4D, poll4D);
+		if (poll4D == 1)
+		{
+			Helper_6FD8B0(thread);
+		}
+		else
+		{
+			if (!EnableParamWord(thread, settings, 0x1C))
+				return;
+			Helper_6FD660(thread);
+		}
+		if (!thread || thread->HasCallStackRef())
+			return;
+
+		static const unsigned enableOffsets[] = {
+			0xB8, 0x18, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34,
+			0x38, 0x48, 0x4C, 0x50, 0x54, 0x58, 0x5C
+		};
+		for (unsigned off : enableOffsets)
+			if (!EnableParamWord(thread, settings, off))
+				return;
+
+		const ColorRGB white(1.0f, 1.0f, 1.0f, 0.0f);
+		for (unsigned off : { 0x48u, 0x4Cu, 0x50u })
+		{
+			Node* const textNode = ParamNode(settings, off);
+			if (textNode && EntityType::IsParentOf(tTextBox, textNode))
+				static_cast<TextBox*>(textNode)->SetTextColor(white);
+		}
+		for (unsigned off : { 0x5Cu, 0x60u })
+		{
+			Node* const spriteNode = ParamNode(settings, off);
+			if (spriteNode && EntityType::IsParentOf(tSprite, spriteNode))
+			{
+				auto* sprite = static_cast<Sprite*>(spriteNode);
+				sprite->SetColorRGB1(white);
+				sprite->SetColorRGB2(white);
+				sprite->SetColorRGB3(white);
+				sprite->SetColorRGB4(white);
+			}
+		}
+	}
+
+	//  Purpose: settings state for method 0x46D (@6FE820): runs
+	//  the 0x46D page-show helper (@6FDB00) and pops the state
+	//  message.
+	static void State_6FE820(ScriptThread* thread, void*)
+	{
+		Helper_6FDB00(thread);
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: 0x46E page-teardown helper (@6FE030): disables
+	//  the +0x1C/+0x18/+0xB8/+0x94/+0x20..+0x38 element series
+	//  and the property-0xC1A node, then the
+	//  +0x3C..+0x5C/+0xB0/+0xB4 series, and finishes with the BC
+	//  disable walk (@6FD7D0).
+	static void Helper_6FE030(ScriptThread* thread)
+	{
+		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+		if (!settings || !settings->m_Parameters)
+			return;
+
+		static const unsigned disableOffsets[] = {
+			0x1C, 0x18, 0xB8, 0x94, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38
+		};
+		for (unsigned off : disableOffsets)
+			if (!DisableParamWord(thread, settings, off))
+				return;
+
+		uint32_t pollWord = 0;
+		settings->GetScriptEntityPropertyValue(0xC1A, (uint8_t*)&pollWord);
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E140(thread, pollWord);
+		ScriptThread::CurrentScriptNode = settings;
+		if (!thread || thread->HasCallStackRef())
+			return;
+
+		static const unsigned disableOffsets2[] = {
+			0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x58, 0x5C, 0xB0, 0xB4
+		};
+		for (unsigned off : disableOffsets2)
+			if (!DisableParamWord(thread, settings, off))
+				return;
+
+		Helper_6FD7D0(thread);
+	}
+
+	//  Purpose: settings state for method 0x46E (@6FE840): runs
+	//  the 0x46E page-teardown helper (@6FE030) and pops the
+	//  state message.
+	static void State_6FE840(ScriptThread* thread, void*)
+	{
+		Helper_6FE030(thread);
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: 0x46F page-teardown helper (@6FE940): runs the
+	//  four-list disable walk (@6FE470), triggers 0x466/0x467
+	//  on the parent HUD node, disables the property-0x0E and
+	//  property-6 nodes and the +0x90..+0x8C element series,
+	//  and finally the property-7 node.
+	static void Helper_6FE940(ScriptThread* thread)
+	{
+		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+		if (!settings || !settings->m_Parameters)
+			return;
+
+		Helper_6FE470(thread);
+		if (!thread || thread->HasCallStackRef())
+			return;
+
+		Node* const parent = settings->GetParent();
+		if (parent)
+			parent->TriggerGlobalScript(0x466, nullptr);
+		if (!thread || thread->HasCallStackRef())
+			return;
+		if (parent)
+			parent->TriggerGlobalScript(0x467, nullptr);
+		if (!thread || thread->HasCallStackRef())
+			return;
+
+		uint32_t pollWord = 0;
+		PollWord_869E80(settings, 0xE, pollWord);
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E140(thread, pollWord);
+		ScriptThread::CurrentScriptNode = settings;
+		if (!thread || thread->HasCallStackRef())
+			return;
+
+		PollWord_869E80(settings, 6, pollWord);
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E140(thread, pollWord);
+		ScriptThread::CurrentScriptNode = settings;
+		if (!thread || thread->HasCallStackRef())
+			return;
+
+		static const unsigned disableOffsets[] = {
+			0x90, 0x98, 0x9C, 0x94, 0x64, 0x68, 0x6C, 0x70,
+			0x74, 0x78, 0x7C, 0x80, 0x84, 0x88, 0x8C
+		};
+		for (unsigned off : disableOffsets)
+			if (!DisableParamWord(thread, settings, off))
+				return;
+
+		PollWord_869E80(settings, 7, pollWord);
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E140(thread, pollWord);
+		ScriptThread::CurrentScriptNode = settings;
+	}
+
+	//  Purpose: settings state for method 0x46F (@702030): runs
+	//  the 0x46F page-teardown helper (@6FE940) and pops the
+	//  state message.
+	static void State_702030(ScriptThread* thread, void*)
+	{
+		Helper_6FE940(thread);
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: 0x474 text-pair state helper (@6FECE0): copies
+	//  the slot index from params+0xAC into the +0xB0 text box
+	//  (@60FA50) and from there into +0xB4, sets property 0x28
+	//  to 1.0 on both, then rescales both text scales' x by
+	//  0.7/0.65 depending on the +0xB0 box width (@8FDCD0)
+	//  against 636 (@8FD200/@8FD1C0), and enables both nodes.
+	static void Helper_6FECE0(ScriptThread* thread)
+	{
+		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+		if (!settings || !settings->m_Parameters)
+			return;
+
+		Node* const boxA = ParamNode(settings, 0xB0);
+		Node* const boxB = ParamNode(settings, 0xB4);
+		const bool boxAIsText = boxA && EntityType::IsParentOf(tTextBox, boxA);
+		const bool boxBIsText = boxB && EntityType::IsParentOf(tTextBox, boxB);
+
+		if (boxAIsText)
+			static_cast<TextBox*>(boxA)->SetTextSlotIndex((int)ParamWord(settings, 0xAC));
+		if (boxAIsText && boxBIsText)
+			static_cast<TextBox*>(boxB)->SetTextSlotIndex(static_cast<TextBox*>(boxA)->GetTextSlotIndex());
+
+		const float one = 1.0f;
+		if (boxA)
+			boxA->CallPropertySetter(0x28, &one);
+		if (boxB)
+			boxB->CallPropertySetter(0x28, &one);
+
+		if (boxAIsText)
+		{
+			Vector4f boxSize;
+			Vector4f* const actual = static_cast<TextBox*>(boxA)->GetActualBoxSize(boxSize);
+			const float boxX = actual ? actual->x : boxSize.x;
+			const float scaleX = boxX <= 636.0f ? 0.7f : 0.65f;
+			for (Node* box : { boxA, boxB })
+			{
+				if (!box || !EntityType::IsParentOf(tTextBox, box))
+					continue;
+				auto* textBox = static_cast<TextBox*>(box);
+				Vector4f scale;
+				textBox->GetTextScale(scale);
+				const float scaleArgs[4] = { scaleX, scale.y, scale.z, 0.0f };
+				textBox->SetTextScale(scaleArgs);
+			}
+		}
+
+		if (!EnableParamWord(thread, settings, 0xB0))
+			return;
+		EnableParamWord(thread, settings, 0xB4);
+	}
+
+	//  Purpose: settings state for method 0x474 (@7020D0): runs
+	//  the 0x474 text-pair helper (@6FECE0) and pops the state
+	//  message.
+	static void State_7020D0(ScriptThread* thread, void*)
+	{
+		Helper_6FECE0(thread);
 		if (thread)
 			thread->DecreaseStateMessageCount();
 	}
@@ -395,12 +852,24 @@ public:
 		inst->AddMember(0xc4d, (char*)"27.000000", 0);
 		inst->AddMember(0x84d, nullptr, 0);
 		inst->SetField60(&Park);
-		inst->AddMethod(0x47f, &Park, &SetupGameStartMenu);
-		inst->AddMethod(0x46c, &Park, &State_6FE800);
+		//  Native census (@7054A0, thread @6FB770 for all): ids
+		//  0x468-0x47B + 0x47F in ascending order (the ascending
+		//  walk in _48A7E0 depends on it). Still unported: 0x468
+		//  (@700B70 params-init table), 0x470 (@6FF010), 0x471
+		//  (@6FF950), 0x472 (@700510), 0x473 (@6FC1B0), 0x476
+		//  (@6FC210), 0x477 (@6FD320), 0x478 (@6FD560), 0x479
+		//  (@6FC1E0), 0x47A (@7020F0), 0x47B (@702A70).
 		inst->AddMethod(0x469, &Park, &State_6FE7A0);
+		inst->AddMethod(0x46a, &Park, &State_6FE7C0);
+		inst->AddMethod(0x46b, &Park, &State_6FE7E0);
+		inst->AddMethod(0x46c, &Park, &State_6FE800);
+		inst->AddMethod(0x46d, &Park, &State_6FE820);
+		inst->AddMethod(0x46e, &Park, &State_6FE840);
+		inst->AddMethod(0x46f, &Park, &State_702030);
+		inst->AddMethod(0x474, &Park, &State_7020D0);
+		inst->AddMethod(0x475, &Park, &State_6FE860);
+		inst->AddMethod(0x47f, &Park, &SetupGameStartMenu);
 		inst->AddLocal(&Park, nullptr);
-		// Remaining non-startup handlers are still unported (0x468
-		// @700B70 Common table, 0x46A/0x46B walks, 0x474 @6FECE0).
 		inst->CalculateSize();
 		
 		return inst;
