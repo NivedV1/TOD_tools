@@ -495,7 +495,7 @@ void CollisionProbe::RemoveIgnoreNode(int* args)
 void CollisionProbe::RemoveIgnoreNode_Impl(Node* node)
 {
     auto foundNode = std::find(m_IgnoredNodes.begin(), m_IgnoredNodes.end(), node);
-    if (*foundNode)
+    if (foundNode != m_IgnoredNodes.end())
         m_IgnoredNodes.erase(foundNode);
 }
 

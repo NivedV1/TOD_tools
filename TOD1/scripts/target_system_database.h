@@ -45,7 +45,11 @@ public:
 	//  null node is a port-side guard (native dereferences).
 	static void CallSetter_86A6C0(Node* node, uint32_t propertyIndex, uint32_t value)
 	{
-		if (node)
+		//  Registered-node guard: callers pass property-poll
+		//  words reinterpreted as nodes (e.g. prop 0x69F read
+		//  as an entity word); unregistered garbage (observed
+		//  0xD0 live) must not be dereferenced.
+		if (node && Node::IsLiveRegisteredNode(node))
 			node->CallPropertySetter((unsigned short)propertyIndex, &value);
 	}
 
@@ -56,7 +60,7 @@ public:
 	//  AddProp869EA0 precedent).
 	static void AddProp_869EA0(Node* node, uint32_t propertyIndex, uint32_t value)
 	{
-		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->AddScriptProperty(propertyIndex, &value);
 	}
 

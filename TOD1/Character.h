@@ -183,7 +183,9 @@ public:
     void                UpdateAnimation(); // @90B3F0
     void                Animate();  //  @910CE0
     void                AttachNode(const unsigned int index, Node* node, const String& nodeName1, const String& nodeName2); //  @910FC0
+    void                AttachNode_Script(int* args); // script thunk: (index, entity, name1, name2)
     void                DetachNode(const unsigned int index);   //  @915D00
+    void                DetachNode_Script(int* args); // script thunk: (index)
     const int           GetPhysAttachmentIndex(const char* attachmentName) const;   //  @9083F0
     const char*         GetModelRes() const;    //  @9159E0
     void                SetModelRes(const char* const modelname);   //  @9147E0

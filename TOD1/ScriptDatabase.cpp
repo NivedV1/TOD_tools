@@ -30,6 +30,7 @@
 #include "Character.h" // complete Character for bird_root opacity timer (@4A5BA0 SetOpacity)
 #include "AnimLayer.h" // complete AnimLayer for character_root Helper_5C7E50 SetIsFrozen (@5010E0)
 #include "MotionLayer.h" // complete MotionLayer for character_root State_5C53B0 track calls (@543B40 et al.)
+#include "CollisionProbe.h" // complete CollisionProbe for character_physic_ctrl probe setters (@571A00/@571A20)
 
 //  NOTE: actual source path "/data_baked/tnt/production/_c++_/scriptresource.cpp".
 std::vector<GlobalProperty>  GlobalPropertiesList;

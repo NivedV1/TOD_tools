@@ -586,6 +586,23 @@ void Character::AttachNode(const unsigned int index, Node* node, const String& n
     m_AttachedNodesList[index].m_NodeThird = (Node*)node->FindNode(nodeName2.m_Str);
 }
 
+//  Script-dispatch wrappers (@0x86A250/_48A7E0 pass an int*
+//  args block; registering the raw (unsigned,Node*,String&,...)
+//  methods as EntityFunctionMember(void*) forwarded the args
+//  pointer value as the index -- DetachNode(2) read a stack
+//  address (~0xFFFxxxxx) and resized the attachment list to
+//  that length, aborting. SetModelResFromModel pattern.)
+void Character::AttachNode_Script(int* args)
+{
+    AttachNode(static_cast<unsigned int>(args[0]), (Node*)(uintptr_t)args[1],
+               String((const char*)(uintptr_t)args[2]), String((const char*)(uintptr_t)args[3]));
+}
+
+void Character::DetachNode_Script(int* args)
+{
+    DetachNode(static_cast<unsigned int>(args[0]));
+}
+
 void Character::DetachNode(const unsigned int index)
 {
     StoreProperty(16, GetAttachment(), tSTRING);
@@ -1941,8 +1958,8 @@ void Character::Register()
     tCharacter->RegisterProperty(tNUMBER, "phys_TrouserSideWayTolerance", (EntityGetterFunction)&GetPhysTrouserSideWayTolerance, (EntitySetterFunction)&SetPhysTrouserSideWayTolerance, "control=slider|min=0|max=0.5");
     tCharacter->RegisterProperty(tNUMBER, "phys_TrouserWideness", (EntityGetterFunction)&GetPhysTrouserWideness, (EntitySetterFunction)&SetPhysTrouserWideness, "control=slider|min=0.01|max=1.0");
 
-    tCharacter->RegisterScript("attachnode(integer,entity,string,string)", (EntityFunctionMember)&AttachNode);
-    tCharacter->RegisterScript("detachnode(integer)", (EntityFunctionMember)&DetachNode);
+    tCharacter->RegisterScript("attachnode(integer,entity,string,string)", (EntityFunctionMember)&AttachNode_Script);
+    tCharacter->RegisterScript("detachnode(integer)", (EntityFunctionMember)&DetachNode_Script);
     tCharacter->RegisterScript("setrestpose", (EntityFunctionMember)&SetRestPose);
     tCharacter->RegisterScript("setmodelresfrommodel(entity)", (EntityFunctionMember)&SetModelResFromModel);
     tCharacter->RegisterScript("forceanimationupdate", (EntityFunctionMember)&ForceAnimationUpdate);

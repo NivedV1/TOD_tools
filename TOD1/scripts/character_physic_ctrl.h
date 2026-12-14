@@ -245,8 +245,14 @@ public:
 
 		if (physNode)
 		{
-			*(float*)((char*)physNode + 0xB4) = 2.0f;
-			*(float*)((char*)physNode + 0xB0) = -1.0f;
+			//  Native writes +0xB4/+0xB0 directly (Radius/Angle
+			//  in the native layout); the port layout puts
+			//  m_IgnoredNodes at +0xB4, so the raw writes
+			//  corrupted the vector storage (crash in
+			//  IgnoreNode_Impl std::find). Use the setters.
+			auto* probe = static_cast<CollisionProbe*>(physNode);
+			probe->SetRadius(2.0f);
+			probe->SetAngle(-1.0f);
 		}
 
 		if (physNode)
