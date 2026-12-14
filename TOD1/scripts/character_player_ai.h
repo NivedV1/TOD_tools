@@ -2012,8 +2012,85 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5B8AB0 (method id 0x414, thread Handler_5B5230),
+	// 0x5B8AB0-0x5B8C4F ret (objdump). Purpose: send -3
+	// {0, 1.0f, 0} to the parent params[0x9C] node (saved
+	// bail -> Decrease). When the params[0x128] node's
+	// params[0x28] is 0: params[0x130] node's params[0xB8]
+	// == 0 -> send -51 then (unsaved) -52 to the
+	// params[0x118] node, Decrease. Else: marker 0xD on
+	// the Cache254 params[0x2C] node (its params[0x4C] =
+	// 0.0f), marker 0x1F here, marker 0x20 on params[0x118]
+	// with params[0xB8] = 0 and its params[0xD0] = 0, send
+	// -51 to it (saved bail); its params[0xD0] != 0 ->
+	// Store to Handler_5B54A0, Decrease. Else Cache274
+	// params[0x04] - params[0xDC] > 0x1E: send -49 to
+	// params[0x12C], (unsaved) Store to Handler_5ADF40.
+	// Decrease tail throughout.
 	static void State_5B8AB0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		{
+			const float one = 1.0f;
+			uint32_t buf[3] = { 0, *reinterpret_cast<const uint32_t*>(&one), 0 };
+			SendScript(ParamNode(parent, 0x9c), -3, buf);
+		}
+		if (thread->HasSavedCallStack())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		if (ParamWord(ParamNode(node, 0x128), 0x28) == 0)
+		{
+			if (ParamWord(ParamNode(node, 0x130), 0xb8) == 0)
+			{
+				SendScript(ParamNode(node, 0x118), -51, nullptr);
+				if (!thread->HasSavedCallStack())
+					SendScript(ParamNode(node, 0x118), -52, nullptr);
+			}
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		{
+			Node* const cache254_2c = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x2c);
+			if (cache254_2c)
+				cache254_2c->_86B4B0(0xd);
+			SetParamWord(cache254_2c, 0x4c, 0);
+		}
+		if (node)
+			node->_86B4B0(0x1f);
+		if (Node* const target118 = ParamNode(node, 0x118))
+			target118->_86B4B0(0x20);
+		SetParamWord(node, 0xb8, 0);
+		SetParamWord(ParamNode(node, 0x118), 0xd0, 0);
+		SendScript(ParamNode(node, 0x118), -51, nullptr);
+		if (thread->HasSavedCallStack())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		if (ParamWord(ParamNode(node, 0x118), 0xd0) != 0)
+		{
+			thread->StoreMethodInformation(&Handler_5B5230, -1, &Handler_5B54A0,
+			                               node,
+			                               (Scriptbaked*)GlobalScriptsArray[59]);
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		{
+			const int diff = (int)ParamWord(ParamNode(CacheScriptNode, 0x274), 4) - (int)ParamWord(node, 0xdc);
+			if (diff > 0x1e)
+			{
+				SendScript(ParamNode(node, 0x12c), -49, nullptr);
+				if (!thread->HasSavedCallStack())
+				{
+					thread->StoreMethodInformation(&Handler_5B5230, -1, &Handler_5ADF40,
+					                               node,
+					                               (Scriptbaked*)GlobalScriptsArray[59]);
+				}
+			}
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5AC110(ScriptThread* thread, void*)
@@ -2450,8 +2527,16 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5B5AE0 (method id 0x62F, thread Handler_5B5950),
+	// 0x5B5AE0-0x5B5B06 ret (objdump). Purpose:
+	// StoreMethodInformation (@0x48CDF0) to Handler_5AE260.
+	// Decrease tail (jmp).
 	static void State_5B5AE0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_5B5950, -1, &Handler_5AE260,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[59]);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5B5BE0(ScriptThread* thread, void*)
