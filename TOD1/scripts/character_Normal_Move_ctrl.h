@@ -27,6 +27,16 @@ public:
 		if (node && node->m_Parameters)
 			node->m_Parameters[byteOffset / 4] = value;
 	}
+	static void SetSpeedMultiplier_5010A0(Node* animLayer, float value)
+	{
+		if (!animLayer)
+			return;
+		float* speed = reinterpret_cast<float*>((char*)animLayer + 0x8C);
+		if (*speed != value)
+			animLayer->StoreProperty(31, speed, tNUMBER);
+		*speed = value;
+	}
+
 	static void SendScript(Node* node, int scriptId, void* args)
 	{
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
@@ -3034,8 +3044,21 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 562CD0 (method id 0x2F0, thread Handler_56A170),
+	// 562CD0 ret (objdump). Purpose: when this node's
+	// params[0x40] word equals the Common node's
+	// params[0x84] word, AnimLayer::SetSpeedMultiplier
+	// (@0x5010A0) 0.95f on the params[0x48] node via the
+	// local helper; then send -36 {2, 0x2f} to the
+	// parent node (node+0x40). Decrease tail.
 	static void State_562CD0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
+			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
+		uint32_t buf[2] = { 2, 0x2f };
+		SendScript(parent, -36, buf);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_55DF50(ScriptThread* thread, void*)
@@ -3074,8 +3097,21 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 5628E0 (method id 0x40A, thread Handler_56A170),
+	// 5628E0 ret (objdump). Purpose: when this node's
+	// params[0x40] word equals the Common node's
+	// params[0x84] word, AnimLayer::SetSpeedMultiplier
+	// (@0x5010A0) 0.95f on the params[0x48] node via the
+	// local helper; then send -36 {4, 0x12} to the
+	// parent node (node+0x40). Decrease tail.
 	static void State_5628E0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
+			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
+		uint32_t buf[2] = { 4, 0x12 };
+		SendScript(parent, -36, buf);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_56B2B0(ScriptThread* thread, void*)
@@ -3122,8 +3158,21 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 5629D0 (method id 0x58A, thread Handler_56A170),
+	// 5629D0 ret (objdump). Purpose: when this node's
+	// params[0x40] word equals the Common node's
+	// params[0x84] word, AnimLayer::SetSpeedMultiplier
+	// (@0x5010A0) 0.95f on the params[0x48] node via the
+	// local helper; then send -36 {2, 0x15} to the
+	// parent node (node+0x40). Decrease tail.
 	static void State_5629D0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
+			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
+		uint32_t buf[2] = { 2, 0x15 };
+		SendScript(parent, -36, buf);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_55CEC0(ScriptThread* thread, void*)
@@ -3338,8 +3387,21 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 562470 (method id 0x645, thread Handler_56A170),
+	// 562470 ret (objdump). Purpose: when this node's
+	// params[0x40] word equals the Common node's
+	// params[0x84] word, AnimLayer::SetSpeedMultiplier
+	// (@0x5010A0) 0.95f on the params[0x48] node via the
+	// local helper; then send -36 {1, 0x23} to the
+	// parent node (node+0x40). Decrease tail.
 	static void State_562470(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
+			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
+		uint32_t buf[2] = { 1, 0x23 };
+		SendScript(parent, -36, buf);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_56AD70(ScriptThread* thread, void*)
@@ -3468,20 +3530,72 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 562BA0 (method id 0x64E, thread Handler_56A170),
+	// 562BA0 ret (objdump). Purpose: when this node's
+	// params[0x40] word equals the Common node's
+	// params[0x84] word, AnimLayer::SetSpeedMultiplier
+	// (@0x5010A0) 0.95f on the params[0x48] node via the
+	// local helper; then send -36 {3, 0x16} to the
+	// parent node (node+0x40). Decrease tail.
 	static void State_562BA0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
+			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
+		uint32_t buf[2] = { 3, 0x16 };
+		SendScript(parent, -36, buf);
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 562C10 (method id 0x64F, thread Handler_56A170),
+	// 562C10 ret (objdump). Purpose: when this node's
+	// params[0x40] word equals the Common node's
+	// params[0x84] word, AnimLayer::SetSpeedMultiplier
+	// (@0x5010A0) 0.95f on the params[0x48] node via the
+	// local helper; then send -36 {2, 0x1a} to the
+	// parent node (node+0x40). Decrease tail.
 	static void State_562C10(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
+			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
+		uint32_t buf[2] = { 2, 0x1a };
+		SendScript(parent, -36, buf);
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 562C70 (method id 0x650, thread Handler_56A170),
+	// 562C70 ret (objdump). Purpose: when this node's
+	// params[0x40] word equals the Common node's
+	// params[0x84] word, AnimLayer::SetSpeedMultiplier
+	// (@0x5010A0) 0.95f on the params[0x48] node via the
+	// local helper; then send -36 {2, 0x2c} to the
+	// parent node (node+0x40). Decrease tail.
 	static void State_562C70(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
+			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
+		uint32_t buf[2] = { 2, 0x2c };
+		SendScript(parent, -36, buf);
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 562D30 (method id 0x651, thread Handler_56A170),
+	// 562D30 ret (objdump). Purpose: when this node's
+	// params[0x40] word equals the Common node's
+	// params[0x84] word, AnimLayer::SetSpeedMultiplier
+	// (@0x5010A0) 0.95f on the params[0x48] node via the
+	// local helper; then send -36 {2, 0x30} to the
+	// parent node (node+0x40). Decrease tail.
 	static void State_562D30(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
+			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
+		uint32_t buf[2] = { 2, 0x30 };
+		SendScript(parent, -36, buf);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5650F0(ScriptThread* thread, void*)
