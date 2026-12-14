@@ -390,10 +390,11 @@ void CollisionProbe::sGetClosestNode(int* args)
 //  Not reconstructed: same unported collision subsystem as Update_Impl and
 //  IsLineColliding_Impl.  TransposeBasisMatrix34 (@4684E0) is now ported, as
 //  are AuxQuadTree::GetForNode (@8A0810), GetWorldMatrix (@4842C0) and
-//  GetLocalSpaceDirection (@88BF10), but the @8B3300 descriptor seeding,
-//  the bounding-sphere helper @854130 (needs the collision-surface vtable
-//  type, slot 4, which the port does not model), the volume test @8C0A80
-//  and Update_Impl itself are still missing. The function also has no
+//  GetLocalSpaceDirection (@88BF10) and the bounding-sphere cache
+//  getter @854130 (CollisionVolumeInfo::GetBoundingSphere, which
+//  calls slot 4 through the preserved native vptr word), but the
+//  @8B3300 descriptor seeding, the volume test @8C0A80 and
+//  Update_Impl itself are still missing. The function also has no
 //  Ghidra function body - it is only reachable through the vtable/script
 //  dispatch - so the disassembly above is the sole evidence.
 bool CollisionProbe::GetClosestNode_Impl(const int, const Vector4f& vec1, const Vector4f& vec2)

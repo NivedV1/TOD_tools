@@ -6,7 +6,9 @@
 #include "QuadTree.h"
 #include "ModelAsset.h"
 #include "ScriptDatabase.h"
+#include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <unordered_set>
 
 namespace
@@ -604,6 +606,35 @@ void AuxQuadTree::_8A3320()
         child->_8A3320();
 }
 
+//  Purpose: perpendicular-rejection helper (@40B6F0), used by the
+//  @8B11E0 edge tests: out = -( (point-base) minus its projection
+//  on (end-base) ), out.a copies point.a; a degenerate direction
+//  (end == base) yields the zero vec4.
+static void PerpendicularRejection40B6F0(Vector4f& out, const Vector4f& point, const Vector3f& base, const Vector3f& end)
+{
+    const float dx = end.x - base.x;
+    const float dy = end.y - base.y;
+    const float dz = end.z - base.z;
+    const float len2 = dy * dy + dz * dz + dx * dx;
+    if (len2 > 0.0f)
+    {
+        const float px = point.x - base.x;
+        const float py = point.y - base.y;
+        const float pz = point.z - base.z;
+        const float invLen2 = 1.0f / len2;
+        const float dot = (py * dy + pz * dz) + px * dx;
+        out.x = -(px - dx * dot * invLen2);
+        out.y = -(py - dy * dot * invLen2);
+        out.z = -(pz - dz * dot * invLen2);
+        out.a = point.a;
+        return;
+    }
+    out.x = 0.0f;
+    out.y = 0.0f;
+    out.z = 0.0f;
+    out.a = 0.0f;
+}
+
 //  Purpose: read one material-table dword for this collision surface
 //  (@8AFBF0): untag the holder at +0x38; with a live holder table and
 //  nonzero count word, *out = table[index], else the default surface
@@ -625,48 +656,218 @@ void CollisionVolumeInfo::GetMaterialPropField(const int index, int* out) const
     *out = ModelAsset::DefaultSurfacePropFields;
 }
 
-const int AuxQuadTree::GetContactMaterialID(const int a1) const
+//  Purpose: resolve the surface index under a point (@8B11E0);
+//  see the declaration in AuxQuadTree.h. Faithful port of the
+//  TOD-GOG.exe body: packed LSB-first index reader, triangle-strip
+//  fan walk with @40B6F0 edge tests (tolerance 0.0001) and a plane
+//  tolerance of 0.01; the running strip index is returned on hit.
+int CollisionVolumeInfo::FindSurfaceIndex(const Vector4f& point, Vector4f* outNormal) const
 {
-    //  @8A2BE0.  Native resolves the indexed contact record, picks the surface and
-    //  node for the side of the contact that lies in our quad-tree family
-    //  (related -> surface 0x3c/node 0x44/point 0x00, else surface 0x40/node 0x48/
-    //  point 0x10), converts the point into the node's space and indexes the
-    //  surface material table.  The collision-volume lookup (@8B11E0) and the
-    //  material table accessor (@8AFBF0) are not ported, so only the record
-    //  validation is performed and the native "no material" value (-1) returned.
-    const ProbeContactRecord* record = FindProbeContactRecord(this, a1);
-    if (!record)
+    const uint32_t* const stream =
+        (const uint32_t*)(uintptr_t)(reinterpret_cast<uintptr_t>(m_IndexStream) & ~3u);
+    if (!stream)
         return -1;
 
-    const bool related = IsRecordRelated(this, record);
-    const CollisionVolumeInfo* surface = related
-        ? (const CollisionVolumeInfo*)record->m_SurfaceA
-        : (const CollisionVolumeInfo*)record->m_SurfaceB;
-
-    if (!surface || !surface->m_Materials)
+    const Vector3f* const vertices =
+        (const Vector3f*)(uintptr_t)(reinterpret_cast<uintptr_t>(m_Vertices) & ~3u);
+    if (!vertices)
         return -1;
+
+    const uint32_t flags = m_TriangleFlags;
+    const int width = (int)((flags >> 16) & 0xf);
+    const int sentinel = (width >= 32) ? -1 : (1 << width) - 1;
+    const int indexCount = (int)(flags >> 0x14);
+
+    if ((flags & 0xfff00000u) == 0)
+        return -1;
+
+    const auto readIndex = [&](const int i) -> int {
+        const int bitPos = width * i;
+        const int wordIndex = bitPos >> 5;
+        const int shift = bitPos & 0x1f;
+        const uint32_t mask = (width >= 32) ? 0xffffffffu : ((1u << width) - 1u);
+        uint32_t value = (stream[wordIndex] >> shift) & mask;
+        const int remaining = 0x20 - shift;
+        if (remaining < width)
+            value |= ((mask >> remaining) & stream[wordIndex + 1]) << remaining;
+        return (int)value;
+    };
+
+    int surfaceIndex = 0;
+    int stripPos = 0;
+    while (stripPos < indexCount)
+    {
+        const Vector3f a = vertices[readIndex(stripPos)];
+        Vector3f b = vertices[readIndex(stripPos + 1)];
+        int nextPos = stripPos + 2;
+        int cIndex = readIndex(nextPos);
+
+        if (cIndex != sentinel)
+        {
+            Vector3f c = vertices[cIndex];
+            for (;;)
+            {
+                Vector4f rej;
+                PerpendicularRejection40B6F0(rej, point, a, b);
+                const bool insideAB =
+                    ((c.x - a.x) * rej.x + (c.z - a.z) * rej.z) + (c.y - a.y) * rej.y <= 0.0001f;
+                PerpendicularRejection40B6F0(rej, point, a, c);
+                const bool insideAC =
+                    ((b.x - a.x) * rej.x + (b.z - a.z) * rej.z) + (b.y - a.y) * rej.y <= 0.0001f;
+                PerpendicularRejection40B6F0(rej, point, b, c);
+                const bool insideBC =
+                    ((a.x - b.x) * rej.x + (a.z - b.z) * rej.z) + (a.y - b.y) * rej.y <= 0.0001f;
+
+                if (insideAB && insideAC && insideBC)
+                {
+                    //  Face normal = cross(C-A, B-A), normalized when
+                    //  non-degenerate (native @8B11E0 tail).
+                    const Vector3f u = b - a;
+                    const Vector3f v = c - a;
+                    float nx = v.y * u.z - v.z * u.y;
+                    float ny = v.z * u.x - v.x * u.z;
+                    float nz = v.x * u.y - v.y * u.x;
+                    const float len2 = nx * nx + ny * ny + nz * nz;
+                    if (len2 != 0.0f)
+                    {
+                        const float invLen = 1.0f / std::sqrt(len2);
+                        nx *= invLen;
+                        ny *= invLen;
+                        nz *= invLen;
+                    }
+
+                    const float dx = point.x - a.x;
+                    const float dy = point.y - a.y;
+                    const float dz = point.z - a.z;
+                    const float dist = (dy * ny + dz * nz) + dx * nx;
+                    if (std::fabs(dist) <= 0.01f)
+                    {
+                        if (outNormal)
+                        {
+                            outNormal->x = nx;
+                            outNormal->y = ny;
+                            outNormal->z = nz;
+                            outNormal->a = 0.0f;
+                        }
+                        return surfaceIndex;
+                    }
+                }
+
+                //  Fan advance: B takes the current C, next index in.
+                b = c;
+                ++surfaceIndex;
+                ++nextPos;
+                cIndex = readIndex(nextPos);
+                if (cIndex == sentinel)
+                    break;
+                c = vertices[cIndex];
+            }
+        }
+
+        stripPos = nextPos + 1;
+    }
 
     return -1;
 }
 
+//  Purpose: bounding-sphere cache getter (@854130); see the
+//  declaration in AuxQuadTree.h. The miss path calls virtual
+//  slot 4 (+0x10) through the preserved native vptr word when
+//  present, caches the returned vec4, and copies it out.
+void CollisionVolumeInfo::GetBoundingSphere(Vector4f& out)
+{
+    if (m_CachedSphere.a >= 0.0f)
+    {
+        out = m_CachedSphere;
+        return;
+    }
+
+    void* vptr = nullptr;
+    std::memcpy(&vptr, _pad00, sizeof(vptr));
+    if (!vptr)
+    {
+        //  Port-built surface without a native vtable: no slot-4
+        //  implementation to call; return the invalid cache as-is.
+        out = m_CachedSphere;
+        return;
+    }
+
+    typedef Vector4f* (__attribute__((thiscall)) *ComputeSphereFn)(void*, Vector4f*);
+    Vector4f computed;
+    const ComputeSphereFn compute = reinterpret_cast<ComputeSphereFn>(
+        reinterpret_cast<void**>(vptr)[4]);
+    Vector4f* result = compute(this, &computed);
+    m_CachedSphere = *result;
+    out = m_CachedSphere;
+}
+
+const int AuxQuadTree::GetContactMaterialID(const int a1) const
+{
+    //  Purpose: material id of the indexed contact (@8A2BE0,
+    //  plaintext in TOD-GOG.exe). Resolves the record, picks the
+    //  far-side surface (related -> B at +0x40 with the peer point
+    //  converted in NodeB space, else A at +0x3c with the contact
+    //  point in NodeA space), runs the @8B11E0 strip lookup on the
+    //  converted point, then reads the byte id from the surface
+    //  material table at +0x3c; -1 on any failure. Native also gates
+    //  on surface virtual slot 9 (+0x24) returning the _A3DE14
+    //  probe; port surfaces are layout structs without that
+    //  virtual, so the gate is not modeled (documented deviation).
+    const ProbeContactRecord* record = FindProbeContactRecord(this, a1);
+    if (!record)
+        return -1;
+
+    const bool related = IsRecordRelated(this, record);
+    const CollisionVolumeInfo* surface = related
+        ? (const CollisionVolumeInfo*)record->m_SurfaceB
+        : (const CollisionVolumeInfo*)record->m_SurfaceA;
+    Node* const node = related ? record->m_NodeB : record->m_NodeA;
+    const Vector4f& point = related ? record->m_PeerContactPoint : record->m_ContactPoint;
+
+    if (!surface || !node)
+        return -1;
+
+    Vector4f localPoint;
+    node->ConvertFromWorldSpace(localPoint, point);
+    const int index = surface->FindSurfaceIndex(localPoint, nullptr);
+    if (index < 0 || !surface->m_Materials || !surface->m_MaterialTable)
+        return -1;
+
+    return (int)(signed char)surface->m_MaterialTable[index];
+}
+
 const int AuxQuadTree::GetContactSurfacePropFields(const int a1) const
 {
-    //  @8A2AF0.  Same record/side selection as GetContactMaterialID; the native
-    //  returns ModelAsset::DefaultSurfacePropFields (@A11090) when the surface
-    //  lookup fails.  The lookup itself needs the unported @8B11E0/@8AFBF0 pair.
+    //  Purpose: surface property field of the indexed contact
+    //  (@8A2AF0, plaintext in TOD-GOG.exe). Same record/side
+    //  selection as GetContactMaterialID; the @8B11E0 strip index
+    //  feeds @8AFBF0 (which itself falls back to the default surface
+    //  prop fields). Returns ModelAsset::DefaultSurfacePropFields
+    //  (@A11090) on any failure. The native slot-9/_A3DE14 gate is
+    //  not modeled (see GetContactMaterialID).
     const ProbeContactRecord* record = FindProbeContactRecord(this, a1);
     if (!record)
         return ModelAsset::DefaultSurfacePropFields;
 
     const bool related = IsRecordRelated(this, record);
     const CollisionVolumeInfo* surface = related
-        ? (const CollisionVolumeInfo*)record->m_SurfaceA
-        : (const CollisionVolumeInfo*)record->m_SurfaceB;
+        ? (const CollisionVolumeInfo*)record->m_SurfaceB
+        : (const CollisionVolumeInfo*)record->m_SurfaceA;
+    Node* const node = related ? record->m_NodeB : record->m_NodeA;
+    const Vector4f& point = related ? record->m_PeerContactPoint : record->m_ContactPoint;
 
-    if (!surface || !surface->m_Materials)
+    if (!surface || !node)
         return ModelAsset::DefaultSurfacePropFields;
 
-    return ModelAsset::DefaultSurfacePropFields;
+    Vector4f localPoint;
+    node->ConvertFromWorldSpace(localPoint, point);
+    const int index = surface->FindSurfaceIndex(localPoint, nullptr);
+    if (index < 0)
+        return ModelAsset::DefaultSurfacePropFields;
+
+    int out = ModelAsset::DefaultSurfacePropFields;
+    surface->GetMaterialPropField(index, &out);
+    return out;
 }
 
 const int AuxQuadTree::GetContactFlags(const int index) const

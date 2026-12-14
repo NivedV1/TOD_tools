@@ -1951,7 +1951,8 @@ void Node::ResolveObjectUsingProbe_Impl(const Node* node, int* a1, CollisionProb
     //  @8C8830 have real bodies in GOG; @891180 is
     //  PlaceHolder::GetCollisionPivot, ported and verified against
     //  the GOG body). Builder callees: @891180 x2, @854130 x2
-    //  (sphere->AABB, unported), @8A63E0 (lazy container index build,
+    //  (sphere->AABB; CollisionVolumeInfo::GetBoundingSphere),
+    //  @8A63E0 (lazy container index build,
     //  unported), @884860 (model pivot reader, ported), @4842C0
     //  (matrix/bounds getter), @8C8AD0 (container grow, unported),
     //  @8C8830 (0x4C ProbeContactRecord copy/append, unported),

@@ -1335,6 +1335,57 @@ int main()
               "CollisionVolumeInfo::GetMaterialPropField tagged holder/default (@8AFBF0)");
     }
 
+    //  CollisionVolumeInfo::FindSurfaceIndex (@8B11E0) and
+    //  GetBoundingSphere (@854130), plaintext in TOD-GOG.exe: packed
+    //  LSB-first strip indices (width 4, sentinel 15) over a 4-vertex
+    //  fan (0,0,0)(1,0,0)(0,1,0)(1,1,0); in-plane points hit strip
+    //  triangles 0/1 with normals (0,0,-1)/(0,0,1), outside and
+    //  off-plane points miss, a null stream misses. The sphere
+    //  getter returns the valid cache; with an invalid cache and a
+    //  zero vptr word it returns the cache unchanged.
+    {
+        alignas(CollisionVolumeInfo) unsigned char storage[sizeof(CollisionVolumeInfo)] = {};
+        CollisionVolumeInfo* surface = reinterpret_cast<CollisionVolumeInfo*>(storage);
+
+        static const Vector3f verts[4] = {
+            { 0.f, 0.f, 0.f }, { 1.f, 0.f, 0.f }, { 0.f, 1.f, 0.f }, { 1.f, 1.f, 0.f }
+        };
+        static uint32_t stream[1] = {};
+        {
+            const int idx[5] = { 0, 1, 2, 3, 15 };
+            uint32_t word = 0;
+            for (int i = 0; i < 5; ++i)
+                word |= (uint32_t)idx[i] << (4 * i);
+            stream[0] = word;
+        }
+        surface->m_Vertices = verts;
+        surface->m_IndexStream = stream;
+        surface->m_TriangleFlags = (5u << 20) | (4u << 16);
+
+        Vector4f normal;
+        const int hit0 = surface->FindSurfaceIndex({ 0.25f, 0.25f, 0.f, 0.f }, &normal);
+        const bool hit0ok = hit0 == 0 && normal.x == 0.f && normal.y == 0.f && normal.z == -1.f && normal.a == 0.f;
+        const int hit1 = surface->FindSurfaceIndex({ 0.75f, 0.75f, 0.f, 0.f }, &normal);
+        const bool hit1ok = hit1 == 1 && normal.x == 0.f && normal.y == 0.f && normal.z == 1.f;
+        const int missOut = surface->FindSurfaceIndex({ 2.f, 2.f, 0.f, 0.f }, nullptr);
+        const int missPlane = surface->FindSurfaceIndex({ 0.25f, 0.25f, 0.5f, 0.f }, nullptr);
+
+        surface->m_IndexStream = nullptr;
+        const int missStream = surface->FindSurfaceIndex({ 0.25f, 0.25f, 0.f, 0.f }, nullptr);
+
+        surface->m_CachedSphere = { 1.f, 2.f, 3.f, 4.f };
+        Vector4f sphere;
+        surface->GetBoundingSphere(sphere);
+        const bool cachedOk = sphere.x == 1.f && sphere.y == 2.f && sphere.z == 3.f && sphere.a == 4.f;
+
+        surface->m_CachedSphere = { 5.f, 6.f, 7.f, -1.f };
+        surface->GetBoundingSphere(sphere);
+        const bool missOk = sphere.x == 5.f && sphere.y == 6.f && sphere.z == 7.f && sphere.a == -1.f;
+
+        check(hit0ok && hit1ok && missOut == -1 && missPlane == -1 && missStream == -1 && cachedOk && missOk,
+              "CollisionVolumeInfo::FindSurfaceIndex strip hit/miss + GetBoundingSphere cache (@8B11E0/@854130)");
+    }
+
     std::printf("step8_tests: %d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

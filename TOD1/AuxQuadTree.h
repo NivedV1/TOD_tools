@@ -13,12 +13,19 @@ struct ProbeContactNode;
 //  (@8A2BE0).
 struct CollisionVolumeInfo
 {
-    uint8_t             _pad00[0x24];
-    uint32_t            m_TypeMask;         //  0x24
-    uint8_t             _pad28[0x10];
-    uint32_t            m_MaterialHolder;   //  0x38 (tagged; see @8AFBF0)
-    const char*         m_MaterialTable;     //  0x3c
-    const void*         m_Materials;         //  0x40
+    uint8_t             _pad00[0x04];       //  native vptr word (slot 4 = sphere compute, @854130)
+    Vector4f            m_CachedSphere;     //  +0x04 (center xyz, radius in a; a < 0 = no valid cache)
+    uint8_t             _pad14[0x10];
+    uint32_t            m_TypeMask;         //  +0x24
+    uint8_t             _pad28[0x04];
+    uint32_t            m_TriangleFlags;    //  +0x2c (@8B11E0: bits 20+ = packed index count, bits 16-19 = index width nibble)
+    const Vector3f*     m_Vertices;         //  +0x30 (tagged, untag & ~3; 12-byte vertex stride, @8B11E0)
+    uint8_t             _pad34[0x04];
+    uint32_t            m_MaterialHolder;   //  +0x38 (tagged; see @8AFBF0)
+    const char*         m_MaterialTable;     //  +0x3c
+    const void*         m_Materials;         //  +0x40
+    uint8_t             _pad44[0x08];
+    const uint32_t*     m_IndexStream;      //  +0x4c (tagged, untag & ~3; packed LSB-first strip indices, @8B11E0)
 
     //  Purpose: fetch one dword from this surface's material table
     //  into *out (@8AFBF0). The holder word at +0x38 is a tagged
@@ -27,7 +34,41 @@ struct CollisionVolumeInfo
     //  default surface prop fields (@A11090). Called by the contact
     //  accessors (@8A2AF0) after @8B11E0 resolves the table index.
     void                GetMaterialPropField(const int index, int* out) const; //  @8AFBF0
+
+    //  Purpose: resolve the material/surface index of the triangle
+    //  strip containing a point in surface-local space (@8B11E0).
+    //  Walks the packed index stream at +0x4c (width from the +0x2c
+    //  flags nibble, all-ones index = strip sentinel) over the vertex
+    //  array at +0x30 as triangle strips; each fan triangle is tested
+    //  with the @40B6F0 perpendicular-rejection edge tests and a
+    //  plane-distance tolerance of 0.01, and the first hit's strip
+    //  index is returned (its face normal goes to outNormal when
+    //  non-null). Returns -1 when the stream is missing or no
+    //  triangle contains the point. Called by the contact accessors
+    //  (@8A2AF0/@8A2BE0) with the contact point converted into the
+    //  surface node's local space.
+    int                 FindSurfaceIndex(const Vector4f& point, Vector4f* outNormal) const; //  @8B11E0
+
+    //  Purpose: return this surface's bounding sphere (@854130):
+    //  the cached vec4 at +0x04 when its radius (.a) is valid
+    //  (>= 0); on a miss, compute it through virtual slot 4, store
+    //  it into the cache, and copy it out. The port struct is a
+    //  native-layout record without a C++ vtable, so the slot-4
+    //  call goes through the preserved vptr word at +0x00 when
+    //  present; port-built surfaces (zero vptr word) keep the
+    //  invalid cache unchanged (documented deviation: no port
+    //  slot-4 implementation exists yet).
+    void                GetBoundingSphere(Vector4f& out); //  @854130
 };
+
+static_assert(offsetof(CollisionVolumeInfo, m_CachedSphere) == 0x04, "surface sphere cache offset");
+static_assert(offsetof(CollisionVolumeInfo, m_TypeMask) == 0x24, "surface type mask offset");
+static_assert(offsetof(CollisionVolumeInfo, m_TriangleFlags) == 0x2c, "surface triangle flags offset");
+static_assert(offsetof(CollisionVolumeInfo, m_Vertices) == 0x30, "surface vertex array offset");
+static_assert(offsetof(CollisionVolumeInfo, m_MaterialHolder) == 0x38, "surface material holder offset");
+static_assert(offsetof(CollisionVolumeInfo, m_Materials) == 0x40, "surface materials offset");
+static_assert(offsetof(CollisionVolumeInfo, m_IndexStream) == 0x4c, "surface index stream offset");
+static_assert(sizeof(CollisionVolumeInfo) == 0x50, "surface size");
 
 //  A single probe-contact record (0x4C bytes), linked from ProbeContactNode::_f10.
 //  Its layout is recovered from the native walkers AuxQuadTree::Contacts (@8A0CA0),
