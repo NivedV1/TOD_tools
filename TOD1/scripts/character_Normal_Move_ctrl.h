@@ -1311,44 +1311,654 @@ public:
 		thread->SetSleepUntil(-1);
 	}
 
-	//  Handler native @0X56EE80: 2 method(s), 11 local(s), AdjustStackSize(25).
+	//  Purpose: quat -> axis-angle extraction (@0x46BA10,
+	//  ECX = quat): when -1 < w < 1, angle = 2*acos(w) and
+	//  axis = xyz/sqrt(1-w*w) (axis[3] = w); otherwise
+	//  angle = 0 and axis = (1,0,0,0) (camera_system copy;
+	//  libm acosf substituted for the native CRT leaf).
+	static void Helper_46BA10(const float* quat, float* angleOut, float* axisOut)
+	{
+		const float w = quat[3];
+		if (w < 1.0f && -1.0f < w)
+		{
+			*angleOut = 2.0f * acosf(w);
+			const float inv = 1.0f / sqrtf(1.0f - w * w);
+			axisOut[0] = quat[0] * inv;
+			axisOut[1] = quat[1] * inv;
+			axisOut[2] = quat[2] * inv;
+			axisOut[3] = w;
+		}
+		else
+		{
+			*angleOut = 0.0f;
+			axisOut[0] = 1.0f;
+			axisOut[1] = 0.0f;
+			axisOut[2] = 0.0f;
+			axisOut[3] = 0.0f;
+		}
+	}
+
+	// Native @0x55BFB0 (helper called from Handler_56EE80
+	// state 0 with (thread, buf{out3, in3}); REA pseudocode
+	// + objdump receiver tracking). Purpose: snap this
+	// node's shared collision probe near the in-vector and
+	// report the XZ facing direction from this node toward
+	// in[] in out[0..2]: world pos (@0x88CA80) minus in[],
+	// normalized in XZ (locals prev/final). Shared probe
+	// (@0x88C790); bail when saved at any step (native
+	// runs the whole body only while no callstack is
+	// saved). Trigger 0xB8 on the probe; probe world pos
+	// with Y + 0.95 SetPos (@0x88D6C0) on it; probe+0xF0 =
+	// 0.01f; setter 0xF3 = 0.5f (@0x86A6C0); probe+0xE8 =
+	// Common params[0xBC]; TriggerScript(0x3A,0x3A,
+	// {parent word}) and (0x44,0xAE,null) on the probe.
+	// TriggerScript(0x47,0xB1, buf{sum, -nan bits, sum,
+	// in[]}) on the probe; a non-zero result word
+	// re-derives the direction (normalized XZ, flipped
+	// when opposed to prev). out = final dir, or prev
+	// when final is exactly zero.
+	static void Helper_55BFB0(ScriptThread* thread, float* pair)
+	{
+		if (!pair || !thread)
+			return;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		auto bail = [&]() { return thread->HasSavedCallStack(); };
+		if (bail())
+			return;
+		Vector4f pos(0.0f, 0.0f, 0.0f, 0.0f);
+		node->GetWorldPos(pos);
+		const float* pp = reinterpret_cast<const float*>(&pos);
+		const float dirx = pp[0] - pair[3];
+		const float dirz = pp[2] - pair[5];
+		float nx = dirx;
+		float nz = dirz;
+		if (dirx * dirx + dirz * dirz != 0.0f)
+		{
+			const float inv = 1.0f / sqrtf(dirx * dirx + dirz * dirz);
+			nx = dirx * inv;
+			nz = dirz * inv;
+		}
+		const float prevx = nx;
+		const float prevz = nz;
+		float finx = nx;
+		float finz = nz;
+		CollisionProbe* probe = nullptr;
+		node->GetSharedProbe(&probe);
+		Node* const probeNode = reinterpret_cast<Node*>(probe);
+		if (bail())
+			return;
+		if (probeNode)
+			probeNode->TriggerGlobalScript(0xb8, nullptr);
+		if (bail())
+			return;
+		{
+			Vector4f probePos(0.0f, 0.0f, 0.0f, 0.0f);
+			if (probeNode)
+				probeNode->GetWorldPos(probePos);
+			float* pf = reinterpret_cast<float*>(&probePos);
+			pf[1] += 0.95f;
+			pf[3] = 0.0f;
+			if (probeNode)
+				probeNode->SetPos(probePos);
+		}
+		if (bail())
+			return;
+		if (probe)
+			*reinterpret_cast<float*>(reinterpret_cast<char*>(probe) + 0xf0) = 0.01f;
+		if (bail())
+			return;
+		{
+			const float f05 = 0.5f;
+			if (probeNode)
+				probeNode->CallPropertySetter(0xf3, &f05);
+		}
+		if (probe)
+			*reinterpret_cast<uint32_t*>(reinterpret_cast<char*>(probe) + 0xe8) = ParamWord(CommonScriptNode, 0xbc);
+		if (bail())
+			return;
+		{
+			uint32_t buf[1] = { (uint32_t)(uintptr_t)(node ? node->m_Parent : nullptr) };
+			if (probeNode)
+				probeNode->TriggerScript(0x3a, 0x3a, (const uint8_t*)buf);
+		}
+		if (bail())
+			return;
+		if (probeNode)
+			probeNode->TriggerScript(0x44, 0xae, nullptr);
+		if (bail())
+			return;
+		const float sumx = finx + pair[3];
+		const float sumy = pair[4];
+		const float sumz = finz + pair[5];
+		uint32_t buf[8];
+		auto fbits = [&](const float v) -> uint32_t {
+			uint32_t bits;
+			std::memcpy(&bits, &v, sizeof(bits));
+			return bits;
+		};
+		buf[0] = fbits(sumx);
+		buf[1] = 0xffc00000; //  -nan bits stored by the native body
+		buf[2] = fbits(sumx);
+		buf[3] = fbits(sumy);
+		buf[4] = fbits(sumz);
+		buf[5] = fbits(pair[3]);
+		buf[6] = fbits(pair[4]);
+		buf[7] = fbits(pair[5]);
+		if (probeNode)
+			probeNode->TriggerScript(0x47, 0xb1, (const uint8_t*)buf);
+		float resf;
+		std::memcpy(&resf, &buf[0], sizeof(resf));
+		if (resf != 0.0f)
+		{
+			float dz;
+			std::memcpy(&dz, &buf[2], sizeof(dz));
+			float rnx = resf;
+			float rnz = dz;
+			if (resf * resf + dz * dz != 0.0f)
+			{
+				const float inv = 1.0f / sqrtf(resf * resf + dz * dz);
+				rnx = resf * inv;
+				rnz = dz * inv;
+			}
+			finx = rnx;
+			finz = rnz;
+			if (prevx * rnx + prevz * rnz < 0.0f)
+			{
+				finx = rnx * -1.0f;
+				finz = rnz * -1.0f;
+			}
+		}
+		if (finx == 0.0f && finz == 0.0f)
+		{
+			pair[0] = prevx;
+			pair[1] = 0.0f;
+			pair[2] = prevz;
+		}
+		else
+		{
+			pair[0] = finx;
+			pair[1] = 0.0f;
+			pair[2] = finz;
+		}
+	}
+
+	//  Handler native @0X56EE80: 25 method(s), 10 local(s), AdjustStackSize(25).
+	//  Purpose: Normal_Move random-turn / facing driver.
+	//  State 0 zeroes identity quats in locals 8-11/21-24,
+	//  stores the zero vector (@0x487F70) into the parent's
+	//  params[0x78..80] (marker 0x12 on the parent), then
+	//  runs Helper_55BFB0 on {parent params[0x68] node's
+	//  params+0x3C/40/44} into locals 0-2 (Cache = this
+	//  node). Gate 1: marker 0 on the params[0x24] node,
+	//  its params[0x24] = 0; local 3 = that node's
+	//  params[0x38] word; marker 0x1A on the parent, its
+	//  params[0xA8] = local 3; marker 0x17 on params[0x24],
+	//  its params[0x98] = 0; _86A250(0x5E, {Cache
+	//  params[0x6DC], -1}) on the parent. Gate 2: params
+	//  [0x3C] == 0 -> state 5 + sleep 1.0, else send -75
+	//  {0} to the params[0x3C] node. Gate 3: Rand_integer
+	//  (bound 3) + 8 as float, send -3 {that, 1.7f, 0} to
+	//  the parent params[0x9C] node. Gate 4 pass/none ->
+	//  state 5 + sleep 1.0. Gates 5/6: parent markers
+	//  0x1A/0x19 clear params[0xA8]/[0xA4]; marker 0x1BF on
+	//  the Cache node; local 4 = Cache params[0x77C] list
+	//  count (float); local 5 = Rand_integer(that count);
+	//  when the parent params[0x24] node's word is set,
+	//  poll prop 0xD on it into local 6, marker 0x12E on
+	//  Cache, and when local 6's Cache params[0x538] list
+	//  element is non-zero, marker 0x12E again +
+	//  TriggerGlobalScript(0x541, buf) on the element into
+	//  local 7. Shared tail (states 7/8/11 breaks):
+	//  marker 0x1BF on Cache, _86A250(0x5E, {77C list
+	//  element float at local 5, Cache params[0x1FC]}) on
+	//  the parent, gate 0xC, state 0xD + sleep -1. Gate 7:
+	//  local 7 == 7 -> state 8 + sleep 3.0; == 8 ->
+	//  Rand_integer into local 5; else local 5 = clamp
+	//  (local 7 in [0, local 4)). Gates 8/9 (states 8/9):
+	//  TriggerGlobalScript(0x605) on the params[0x34]
+	//  node. Gate 10 (state 0xA): StoreMethodInformation
+	//  (@0x48CDF0) to Handler_569D80. Gate 0xB (state
+	//  0xB): shared tail. Gate 0xE (states 0xD/0xE):
+	//  parent markers 0x1A/0x19 clear params[0xA8]/[0xA4];
+	//  Rand_number < 0.75 builds a random XZ direction
+	//  (locals 12-14), cross with the up vector
+	//  (@0x487F10, locals 15-17) into locals 18-20, the
+	//  facing matrix -> quat (Helper_46BB10) stored at the
+	//  params[0x24] node's params+0xDC (marker 0x1E);
+	//  quat multiply of its params+0xB0 block by the
+	//  negated +0xDC block into locals 21-24; axis-angle
+	//  (Helper_46BA10) under 1.8849558 restores +0xDC from
+	//  +0xB0 (marker 0x1E). Tail: state 0xF + sleep 0.2.
+	//  Gate 0x10 (states 0xF/0x10): Trigger 0x605 on
+	//  params[0x34]; gate 0x11 (state 0x11):
+	//  StoreMethodInformation to Handler_569D80; gate
+	//  0x12 (states 0x12+): result 1 = stay, else pop.
+	//  Receivers verified from objdump
+	//  (@0x56EE80-0x56FFxx); node+0x40 = parent.
 	static void Handler_56EE80(ScriptThread* thread)
 	{
-		const int adjustCount = 25;
+		Node* const node = thread->CurrentCallStackNode();
+		const int state = thread->CurrentStackState();
+		auto slotF = [&](const int index) -> float& {
+			return *reinterpret_cast<float*>(&thread->CurrentLocalSlot(index));
+		};
+		auto paramFloat = [&](Node* n, const int off) -> float {
+			const uint32_t bits = ParamWord(n, off);
+			float f;
+			std::memcpy(&f, &bits, sizeof(f));
+			return f;
+		};
+		auto setParamFloat = [&](Node* n, const int off, const float value) {
+			uint32_t bits;
+			std::memcpy(&bits, &value, sizeof(bits));
+			SetParamWord(n, off, bits);
+		};
+		auto fbitsOf = [&](const float value) -> uint32_t {
+			uint32_t bits;
+			std::memcpy(&bits, &value, sizeof(bits));
+			return bits;
+		};
 		auto popTail = [&]() {
-			for (int i = 0; i < adjustCount; ++i)
+			for (int i = 0; i < 0x19; ++i)
 				thread->DecrementStackSize();
 			thread->PopFromCallstack();
 		};
-		switch (thread->GetCurrentStackElement()->m_Current)
-		{
-		case 0:
-			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_56EE80, 0, ScriptThread::CurrentScriptNode, nullptr);
-			break;
-		case 1:
-		case 2:
-			if (thread->HasCallStackRef())
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!thread->HasSavedCallStack())
+				return true;
+			const int result = thread->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
 			{
-				const int result = thread->PopFromStackAndSetCurrent(2);
-				if (result == -1)
-				{
-					popTail();
-					return;
-				}
-				if (result == 1)
-					return;
+				popTail();
+				return false;
 			}
+			return result != 1;
+		};
+		auto sleepTail = [&](const int nextState, const float seconds) {
+			thread->SetCurrentStackState(nextState);
+			thread->SetSleepTime(seconds, false);
+		};
+		auto randInteger = [&](const int bound) -> int {
+			int buf[2] = { 0, bound };
+			if (tBuiltin)
+				tBuiltin->Rand_integer(buf);
+			return buf[0];
+		};
+		auto randNumber = [&]() -> float {
+			float value = 0.0f;
+			if (tBuiltin)
+				tBuiltin->Rand_number(&value);
+			return value;
+		};
+		auto listElemWord = [&](const uint32_t listWord, const int index) -> uint32_t {
+			uint32_t elementWord = 0;
+			DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+			if (list65 && listWord)
+			{
+				int elemIndex = index;
+				int* getParams[3] = { (int*)&elementWord, &elemIndex, (int*)&listWord };
+				list65->PerformOperation(10, getParams);
+			}
+			return elementWord;
+		};
+		auto listCount = [&](const uint32_t listWord) -> int {
+			int count = 0;
+			DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+			if (list65 && listWord)
+			{
+				int* sizeParams[2] = { &count, (int*)&listWord };
+				list65->PerformOperation(5, sizeParams);
+			}
+			return count;
+		};
+		auto sharedTail = [&]() {
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(0x1bf);
+			const uint32_t listWord = ParamWord(CacheScriptNode, 0x77c);
+			const uint32_t elemWord = listElemWord(listWord, thread->CurrentLocalSlot(5));
+			uint32_t buf[2] = { elemWord, ParamWord(CacheScriptNode, 0x1fc) };
+			Node* const parent = node ? node->m_Parent : nullptr;
+			if (parent)
+				parent->_86A250(0x5e, buf);
+		};
+		if (state < 0 || state > 0x12)
+		{
+			popTail();
+			return;
+		}
+		switch (state)
+		{
+		case 1: goto Gate1;
+		case 2: goto Gate2;
+		case 3: goto Gate3;
+		case 4: goto Gate4;
+		case 5:
+		case 6: goto Gate56;
+		case 7: goto Gate7;
+		case 8: goto Gate9Note;
+		case 9: goto Gate9Note2;
+		case 0xa: goto Gate10;
+		case 0xb: goto Gate11Check;
+		case 0xc: goto Gate12Check;
+		case 0xd:
+		case 0xe: goto Gate14;
+		case 0xf:
+		case 0x10: goto Gate16;
+		case 0x11: goto Gate17;
+		case 0x12:
+			if (!gate(0x12))
+				return;
+			popTail();
+			return;
+		case 0:
 			break;
 		default:
 			popTail();
 			return;
 		}
-		thread->GetCurrentStackElement()->m_Current = 1;
-		thread->SetSleepFlags(true, false);
-		thread->GetSceneTime();
-		thread->SetSleepUntil(-1);
+		// State 0 body.
+		thread->AdjustStackSize(0x19);
+		thread->CurrentLocalSlot(8) = 0;
+		thread->CurrentLocalSlot(9) = 0;
+		thread->CurrentLocalSlot(10) = 0;
+		thread->CurrentLocalSlot(11) = (int)0x3f800000;
+		thread->CurrentLocalSlot(21) = 0;
+		thread->CurrentLocalSlot(22) = 0;
+		thread->CurrentLocalSlot(23) = 0;
+		thread->CurrentLocalSlot(24) = (int)0x3f800000;
+		{
+			Node* const parent = node ? node->m_Parent : nullptr;
+			if (parent)
+				parent->_86B4B0(0x12);
+			setParamFloat(parent, 0x78, 0.0f);
+			setParamFloat(parent, 0x7c, 0.0f);
+			setParamFloat(parent, 0x80, 0.0f);
+			Node* const parent68 = ParamNode(parent, 0x68);
+			float pair[6] = {
+				0.0f, 0.0f, 0.0f,
+				paramFloat(parent68, 0x3c),
+				paramFloat(parent68, 0x40),
+				paramFloat(parent68, 0x44),
+			};
+			ScriptThread::CurrentScriptNode = node;
+			Helper_55BFB0(thread, pair);
+			thread->CurrentLocalSlot(0) = (int)fbitsOf(pair[0]);
+			thread->CurrentLocalSlot(1) = (int)fbitsOf(pair[1]);
+			thread->CurrentLocalSlot(2) = (int)fbitsOf(pair[2]);
+		}
+	Gate1:
+		if (!gate(1))
+			return;
+		if (Node* const target24 = ParamNode(node, 0x24))
+			target24->_86B4B0(0);
+		SetParamWord(ParamNode(node, 0x24), 0x24, 0);
+		{
+			Node* const parent = node ? node->m_Parent : nullptr;
+			Node* const parent68 = ParamNode(parent, 0x68);
+			const uint32_t word38 = ParamWord(parent68, 0x38);
+			thread->CurrentLocalSlot(3) = (int)word38;
+			if (parent)
+				parent->_86B4B0(0x1a);
+			SetParamWord(parent, 0xa8, word38);
+		}
+		if (Node* const target24 = ParamNode(node, 0x24))
+			target24->_86B4B0(0x17);
+		SetParamWord(ParamNode(node, 0x24), 0x98, 0);
+		{
+			Node* const parent = node ? node->m_Parent : nullptr;
+			uint32_t buf[2] = { ParamWord(CacheScriptNode, 0x6dc), 0xffffffff };
+			if (parent)
+				parent->_86A250(0x5e, buf);
+		}
+	Gate2:
+		if (!gate(2))
+			return;
+		if (ParamWord(node, 0x3c) == 0)
+		{
+			sleepTail(5, 1.0f);
+			return;
+		}
+		{
+			uint32_t buf = 0;
+			SendScript(ParamNode(node, 0x3c), -75, &buf);
+		}
+	Gate3:
+		if (!gate(3))
+			return;
+		{
+			const int rolled = randInteger(3);
+			const float first = (float)(rolled + 8);
+			const float one7 = 1.7f;
+			uint32_t buf[3] = { fbitsOf(first), fbitsOf(one7), 0 };
+			Node* const parent = node ? node->m_Parent : nullptr;
+			SendScript(ParamNode(parent, 0x9c), -3, buf);
+		}
+	Gate4:
+		if (!thread->HasSavedCallStack())
+		{
+			sleepTail(5, 1.0f);
+			return;
+		}
+		{
+			const int result = thread->PopFromStackAndSetCurrent(4);
+			if (result == 1)
+				return;
+			if (result == -1)
+			{
+				popTail();
+				return;
+			}
+		}
+		sleepTail(5, 1.0f);
+		return;
+	Gate56:
+		if (!gate(6))
+			return;
+		{
+			Node* const parent = node ? node->m_Parent : nullptr;
+			if (parent)
+				parent->_86B4B0(0x1a);
+			SetParamWord(parent, 0xa8, 0);
+			if (parent)
+				parent->_86B4B0(0x19);
+			setParamFloat(parent, 0xa4, 0.0f);
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(0x1bf);
+			const int count = listCount(ParamWord(CacheScriptNode, 0x77c));
+			slotF(4) = (float)count;
+			thread->CurrentLocalSlot(5) = randInteger(count);
+			if (ParamWord(parent, 0x24) != 0)
+			{
+				uint32_t pollWord = 0;
+				if (Node* const pollNode = ParamNode(parent, 0x24))
+				{
+					if (pollNode->m_ScriptEntity && pollNode->m_ScriptEntity->Script)
+						pollNode->m_ScriptEntity->Script->GetEntityPropertyValue(pollNode, 0xd, (int*)&pollWord);
+				}
+				thread->CurrentLocalSlot(6) = (int)pollWord;
+				if (CacheScriptNode)
+					CacheScriptNode->_86B4B0(0x12e);
+				const uint32_t elemWord = listElemWord(ParamWord(CacheScriptNode, 0x538), (int)pollWord);
+				if (pollWord != 0 && elemWord != 0)
+				{
+					if (CacheScriptNode)
+						CacheScriptNode->_86B4B0(0x12e);
+					Node* const elemNode = (Node*)(uintptr_t)elemWord;
+					uint32_t buf[1] = { (uint32_t)thread->CurrentLocalSlot(5) };
+					//  Native passes &fStack_b0 (the Rand buf
+					//  area) whose word 0 the trigger may
+					//  rewrite; the stored result is read
+					//  back into local 7.
+					if (elemNode && IsRegisteredNode(elemNode))
+						elemNode->TriggerGlobalScript(0x541, buf);
+					thread->CurrentLocalSlot(7) = (int)buf[0];
+					goto Gate7Flow;
+				}
+			}
+		}
+		sharedTail();
+		goto Gate12Check;
+	Gate7:
+		goto Gate7Flow;
+	Gate7Flow:
+		if (!gate(7))
+			return;
+		{
+			const int value = thread->CurrentLocalSlot(7);
+			if (value == 7)
+			{
+				sleepTail(8, 3.0f);
+				return;
+			}
+			if (value == 8)
+			{
+				slotF(4) = slotF(4);
+				thread->CurrentLocalSlot(5) = randInteger((int)slotF(4));
+			}
+			else
+			{
+				thread->CurrentLocalSlot(5) = value;
+				if (value < 0)
+					thread->CurrentLocalSlot(5) = 0;
+				else if ((int)slotF(4) <= value)
+					thread->CurrentLocalSlot(5) = 0;
+			}
+		}
+		sharedTail();
+		goto Gate12Check;
+	Gate9Note:
+		//  States 8/9 enter at gate 9 (inside the shared
+		//  LAB after the state-7 clamp): Trigger 0x605.
+		goto Gate9Flow;
+	Gate9Note2:
+		goto Gate9Flow;
+	Gate9Flow:
+		if (!gate(9))
+			return;
+		if (Node* const target34 = ParamNode(node, 0x34))
+			target34->TriggerGlobalScript(0x605, nullptr);
+	Gate10:
+		if (!gate(10))
+			return;
+		thread->StoreMethodInformation(&Handler_56EE80, -1, &Handler_569D80,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[43]);
+	Gate11Check:
+		if (!gate(11))
+			return;
+		sharedTail();
+	Gate12Check:
+		if (!gate(12))
+			return;
+		sleepTail(0xd, -1.0f);
+		return;
+	Gate14:
+		if (!gate(14))
+			return;
+		{
+			Node* const parent = node ? node->m_Parent : nullptr;
+			if (parent)
+				parent->_86B4B0(0x1a);
+			SetParamWord(parent, 0xa8, 0);
+			if (parent)
+				parent->_86B4B0(0x19);
+			setParamFloat(parent, 0xa4, 0.0f);
+			if (randNumber() < 0.75f)
+			{
+				slotF(12) = randNumber() * 2.0f - 1.0f;
+				slotF(14) = randNumber() * 2.0f - 1.0f;
+				slotF(13) = 0.0f;
+				float nx = slotF(12);
+				float nz = slotF(14);
+				if (nx * nx + nz * nz != 0.0f)
+				{
+					const float inv = 1.0f / sqrtf(nx * nx + nz * nz);
+					nx *= inv;
+					nz *= inv;
+				}
+				slotF(12) = nx;
+				slotF(13) = 0.0f;
+				slotF(14) = nz;
+				const float up[3] = { 0.0f, 1.0f, 0.0f };
+				slotF(15) = up[0];
+				slotF(16) = up[1];
+				slotF(17) = up[2];
+				slotF(18) = slotF(14) * slotF(16) - slotF(13) * slotF(17);
+				slotF(19) = slotF(17) * slotF(12) - slotF(14) * slotF(15);
+				slotF(20) = slotF(13) * slotF(15) - slotF(16) * slotF(12);
+				const float matrix[16] = {
+					slotF(18), slotF(19), slotF(20), 0.0f,
+					up[0], up[1], up[2], 0.0f,
+					nx, 0.0f, nz, 0.0f,
+					0.0f, 0.0f, 0.0f, 1.0f,
+				};
+				float quat[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+				Helper_46BB10(matrix, quat);
+				Node* const target24 = ParamNode(node, 0x24);
+				if (target24)
+					target24->_86B4B0(0x1e);
+				setParamFloat(target24, 0xdc, quat[0]);
+				setParamFloat(target24, 0xe0, quat[1]);
+				setParamFloat(target24, 0xe4, quat[2]);
+				setParamFloat(target24, 0xe8, quat[3]);
+				const float ax = paramFloat(target24, 0xb0);
+				const float ay = paramFloat(target24, 0xb4);
+				const float az = paramFloat(target24, 0xb8);
+				const float aw = paramFloat(target24, 0xbc);
+				const float bx = -paramFloat(target24, 0xdc);
+				const float by = -paramFloat(target24, 0xe0);
+				const float bz = -paramFloat(target24, 0xe4);
+				const float bw = paramFloat(target24, 0xe8);
+				slotF(21) = aw * bx + bw * ax + (bz * ay - az * by);
+				slotF(22) = by * aw + bw * ay + (az * bx - bz * ax);
+				slotF(23) = bz * aw + bw * az + (by * ax - ay * bx);
+				slotF(24) = bw * aw - (bx * ax + by * ay + bz * az);
+				const float rel[4] = { slotF(21), slotF(22), slotF(23), slotF(24) };
+				float angle = 0.0f;
+				float axis[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+				Helper_46BA10(rel, &angle, axis);
+				if (angle < 1.8849558f)
+				{
+					if (target24)
+						target24->_86B4B0(0x1e);
+					setParamFloat(target24, 0xdc, ax);
+					setParamFloat(target24, 0xe0, ay);
+					setParamFloat(target24, 0xe4, az);
+					setParamFloat(target24, 0xe8, aw);
+				}
+			}
+		}
+		sleepTail(0xf, 0.2f);
+		return;
+	Gate16:
+		if (!gate(16))
+			return;
+		if (Node* const target34 = ParamNode(node, 0x34))
+			target34->TriggerGlobalScript(0x605, nullptr);
+	Gate17:
+		if (!gate(17))
+			return;
+		thread->StoreMethodInformation(&Handler_56EE80, -1, &Handler_569D80,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[43]);
+		goto Gate12Flow;
+	Gate12Flow:
+		if (!thread->HasSavedCallStack())
+		{
+			popTail();
+			return;
+		}
+		{
+			const int result = thread->PopFromStackAndSetCurrent(0x12);
+			if (result == 1)
+				return;
+		}
+		popTail();
+		return;
 	}
+
 
 	//  Paired method states (native addresses in names) are
 	//  DecreaseStateMessageCount stubs preserving dispatch;
