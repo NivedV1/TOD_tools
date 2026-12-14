@@ -1790,8 +1790,28 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5ABF60 (method id 0x414, thread Handler_5AB1A0),
+	// 0x5ABF60-0x5ABFAA ret (objdump). Purpose: when the
+	// params[0x130] node's params[0x7C] word is 0, send -30
+	// (null) to that node (saved bail -> Decrease); then
+	// marker 0x28 on this node and params[0xE4] =
+	// params[0xE0]. Decrease tail (jmp).
 	static void State_5ABF60(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const target130 = ParamNode(node, 0x130);
+		if (ParamWord(target130, 0x7c) == 0)
+		{
+			SendScript(target130, -30, nullptr);
+			if (thread->HasSavedCallStack())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+		}
+		if (node)
+			node->_86B4B0(0x28);
+		SetParamWord(node, 0xe4, ParamWord(node, 0xe0));
 		thread->DecreaseStateMessageCount();
 	}
 	// Native 0x5AFF60 (method id 0x414, thread Handler_5AE260),
@@ -2053,8 +2073,18 @@ public:
 		}
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5AFF10 (method id 0x60B, thread Handler_5AE260),
+	// 0x5AFF10-0x5AFF52 ret (objdump). Purpose: clear thread
+	// local slot 28 ([[stack]+4][CurrentLocalOffset] + 0x70,
+	// Trigger_Activate_Mission State_7E80F0 precedent);
+	// fire TriggerGlobalScript(0x498, {0}) on the Cache264
+	// node's params[0x10] node. Decrease tail (jmp).
 	static void State_5AFF10(ScriptThread* thread, void*)
 	{
+		thread->CurrentLocalSlot(28) = 0;
+		uint32_t buf[1] = { 0 };
+		if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x10))
+			target->TriggerGlobalScript(0x498, buf);
 		thread->DecreaseStateMessageCount();
 	}
 	// Native 0x5B0310 (method id 0x60B, thread Handler_5B0010),
@@ -2075,8 +2105,13 @@ public:
 		}
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5AFEF0 (method id 0x60D, thread Handler_5AE260),
+	// 0x5AFEF0-0x5AFF07 ret (objdump). Purpose: clear thread
+	// local slot 28 ([[stack]+4][CurrentLocalOffset] + 0x70).
+	// Decrease tail (jmp).
 	static void State_5AFEF0(ScriptThread* thread, void*)
 	{
+		thread->CurrentLocalSlot(28) = 0;
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5B5350(ScriptThread* thread, void*)
@@ -2151,16 +2186,49 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5AF7F0 (method id 0x633, thread Handler_5AE260),
+	// 0x5AF7F0-0x5AF8BF ret (objdump). Purpose: send -18
+	// {thread locals 0-3 words} to the params[0x128] node;
+	// when no saved callstack, copy that node's orient
+	// (@0x483680) into its params+0x20 block (marker 2 on
+	// it first). Decrease tail.
 	static void State_5AF7F0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t buf[4] = {
+			(uint32_t)thread->CurrentLocalSlot(0),
+			(uint32_t)thread->CurrentLocalSlot(1),
+			(uint32_t)thread->CurrentLocalSlot(2),
+			(uint32_t)thread->CurrentLocalSlot(3),
+		};
+		Node* const target128 = ParamNode(node, 0x128);
+		SendScript(target128, -18, buf);
+		if (!thread->HasSavedCallStack() && target128)
+		{
+			Orientation orient{};
+			target128->GetOrient(orient);
+			float comps[4];
+			std::memcpy(comps, &orient, sizeof(comps));
+			target128->_86B4B0(2);
+			SetParamWord(target128, 0x20, *reinterpret_cast<const uint32_t*>(&comps[0]));
+			SetParamWord(target128, 0x24, *reinterpret_cast<const uint32_t*>(&comps[1]));
+			SetParamWord(target128, 0x28, *reinterpret_cast<const uint32_t*>(&comps[2]));
+			SetParamWord(target128, 0x2c, *reinterpret_cast<const uint32_t*>(&comps[3]));
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5AF8C0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5B02F0 (method id 0x635, thread Handler_5B0010),
+	// 0x5B02F0-0x5B0307 ret (objdump). Purpose: clear thread
+	// local slot 2 ([[stack]+4][CurrentLocalOffset] + 8,
+	// Trigger_Activate_Mission State_7E80F0 precedent).
+	// Decrease tail (jmp).
 	static void State_5B02F0(ScriptThread* thread, void*)
 	{
+		thread->CurrentLocalSlot(2) = 0;
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5B0380(ScriptThread* thread, void*)
