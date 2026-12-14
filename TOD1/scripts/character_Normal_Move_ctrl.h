@@ -3382,8 +3382,34 @@ public:
 		}
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x55FBD0 (method id 0x413, thread Handler_568960),
+	// 0x55FBD0-0x55FC79 ret (objdump). Purpose: speed gate
+	// (0.95f on parent params[0x48] when params[0x40] ==
+	// Common params[0x84]); when parent params[0x10C] == 0,
+	// Cache = this node, Helper_55B880; result non-zero ->
+	// marker 5 on parent, its params[0x24] = 1, Trigger
+	// 0x644 {0} on this node. Decrease tail.
 	static void State_55FBD0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
+			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
+		if (ParamWord(parent, 0x10c) == 0)
+		{
+			ScriptThread::CurrentScriptNode = node;
+			uint32_t outPair[2] = { 0, 0 };
+			Helper_55B880(thread, outPair);
+			if (outPair[0] != 0)
+			{
+				if (parent)
+					parent->_86B4B0(5);
+				SetParamWord(parent, 0x24, 1);
+				uint32_t buf[1] = { 0 };
+				if (node)
+					node->TriggerGlobalScript(0x644, buf);
+			}
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_55EA20(ScriptThread* thread, void*)
@@ -3471,8 +3497,15 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x55FB90 (method id 0x5AA, thread Handler_5685F0),
+	// 0x55FB90-0x55FBA6 ret (objdump). Purpose:
+	// TriggerGlobalScript(0x645, null) on this node.
+	// Decrease tail (jmp).
 	static void State_55FB90(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+			node->TriggerGlobalScript(0x645, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_562360(ScriptThread* thread, void*)
@@ -3619,8 +3652,13 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x55FBB0 (method id 0x5DB, thread Handler_5685F0),
+	// 0x55FBB0-0x55FBC7 ret (objdump). Purpose: set thread
+	// local slot 3 = 2 ([[stack]+4][CurrentLocalOffset] +
+	// 0xC). Decrease tail (jmp).
 	static void State_55FBB0(ScriptThread* thread, void*)
 	{
+		thread->CurrentLocalSlot(3) = 2;
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5688C0(ScriptThread* thread, void*)
