@@ -90,7 +90,7 @@ void MotionLayer::SetWorldEndPos(const Vector4f& endPos)
 
 void MotionLayer::GetWorldEndOrient(Orientation& outEndOrient) const
 {
-    outEndOrient = outEndOrient;
+    outEndOrient = WorldEndOrient;
 }
 
 void MotionLayer::SetWorldEndOrient(const Orientation& endOrient)
