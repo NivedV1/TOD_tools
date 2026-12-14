@@ -1898,12 +1898,55 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5B8860 (method id 0x3E9, thread Handler_5B3690),
+	// 0x5B8860-0x5B8916 ret (objdump). Purpose: run
+	// Helper_5ACB80; when no saved callstack: marker 0x3F
+	// on this node, params[0x140] = 4, send -36 {0,0} to
+	// the params[0x118] node; when still unsaved send -15
+	// (null) to the Cache254 node; when still unsaved set
+	// thread local slot 14 = 1 ([[stack]+4][idx] + 0x38)
+	// and StoreMethodInformation (@0x48CDF0) to
+	// Handler_5B6E10. Decrease tail.
 	static void State_5B8860(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Helper_5ACB80(thread);
+		if (!thread->HasSavedCallStack())
+		{
+			if (node)
+				node->_86B4B0(0x3f);
+			SetParamWord(node, 0x140, 4);
+			uint32_t buf[2] = { 0, 0 };
+			SendScript(ParamNode(node, 0x118), -36, buf);
+			if (!thread->HasSavedCallStack())
+			{
+				SendScript(ParamNode(CacheScriptNode, 0x254), -15, nullptr);
+				if (!thread->HasSavedCallStack())
+				{
+					thread->CurrentLocalSlot(14) = 1;
+					thread->StoreMethodInformation(&Handler_5B3690, -1, &Handler_5B6E10,
+					                               node,
+					                               (Scriptbaked*)GlobalScriptsArray[59]);
+				}
+			}
+		}
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5B8960 (method id 0x3E9, thread Handler_5B46B0),
+	// 0x5B8960-0x5B899A ret (objdump). Purpose: run
+	// Helper_5ACB80; when no saved callstack,
+	// StoreMethodInformation (@0x48CDF0) to Handler_5B6E10.
+	// Decrease tail (jmp).
 	static void State_5B8960(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Helper_5ACB80(thread);
+		if (!thread->HasSavedCallStack())
+		{
+			thread->StoreMethodInformation(&Handler_5B46B0, -1, &Handler_5B6E10,
+			                               node,
+			                               (Scriptbaked*)GlobalScriptsArray[59]);
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5B2EF0(ScriptThread* thread, void*)
