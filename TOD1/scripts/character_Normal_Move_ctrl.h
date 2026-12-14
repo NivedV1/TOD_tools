@@ -1,6 +1,38 @@
 class character_Normal_Move_ctrl : public Scriptbaked
 {
 public:
+	static bool IsRegisteredNode(Node* node)
+	{
+		if (!node)
+			return false;
+		for (int b = 0; b < 6; ++b)
+			for (Entity* e : g_AssetManager->m_NodesList[b])
+				if ((Node*)e == node)
+					return true;
+		return false;
+	}
+	static Node* ParamNode(Node* node, int byteOffset)
+	{
+		if (!node || !node->m_Parameters)
+			return nullptr;
+		Node* const result = (Node*)(uintptr_t)node->m_Parameters[byteOffset / 4];
+		return IsRegisteredNode(result) ? result : nullptr;
+	}
+	static uint32_t ParamWord(Node* node, int byteOffset)
+	{
+		return (node && node->m_Parameters) ? node->m_Parameters[byteOffset / 4] : 0;
+	}
+	static void SetParamWord(Node* node, int byteOffset, const uint32_t value)
+	{
+		if (node && node->m_Parameters)
+			node->m_Parameters[byteOffset / 4] = value;
+	}
+	static void SendScript(Node* node, int scriptId, void* args)
+	{
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
+	}
+
 	//  Thread handlers for character_Normal_Move_ctrl (native addresses in names).
 	//  Park-shaped ports (character_root Handler_5C3060 precedent):
 	//  state 0 AdjustStackSize(native Adjust) + push a second
@@ -842,10 +874,6 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
-	static void State_56B550(ScriptThread* thread, void*)
-	{
-		thread->DecreaseStateMessageCount();
-	}
 	static void State_5703E0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -1158,10 +1186,112 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x56EDC0 (method id 0x64C, thread Handler_55D760),
+	// 0x56EDC0-0x56EE70 ret (objdump). Purpose: send -3 with
+	// buf {1, 0.1f ([0x9B38F4]), 0} to the params[0x40] node's
+	// params[0x9C] node (saved bail -> Decrease); when
+	// params[0x40] node's params[0x24] word != 0: Trigger
+	// 0x337 on that node (saved bail); when params[0x3C] word
+	// != 0: send -132 (null) to params[0x3C] node (saved
+	// bail); StoreMethodInformation via 0x48CDF0
+	// (Handler_55D760, -1, Handler_569D80, node,
+	// GlobalScriptsArray[43] [0xA3B8AC]). Decrease tail.
 	static void State_56EDC0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		{
+			const float tenth = 0.1f;
+			uint32_t buf[3] = { 1, *reinterpret_cast<const uint32_t*>(&tenth), 0 };
+			SendScript(ParamNode(ParamNode(node, 0x40), 0x9c), -3, buf);
+		}
+		if (thread->HasSavedCallStack())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		if (ParamWord(ParamNode(node, 0x40), 0x24) != 0)
+		{
+			if (Node* const target = ParamNode(ParamNode(node, 0x40), 0x24))
+				target->TriggerGlobalScript(0x337, nullptr);
+			if (thread->HasSavedCallStack())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+		}
+		if (ParamWord(node, 0x3c) != 0)
+		{
+			SendScript(ParamNode(node, 0x3c), -132, nullptr);
+			if (thread->HasSavedCallStack())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+		}
+		thread->StoreMethodInformation(&Handler_55D760, -1, &Handler_569D80,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[43]);
 		thread->DecreaseStateMessageCount();
 	}
+
+	// Native 0x56B550 (method id 0x313, thread Handler_563400),
+	// 0x56B550-0x56B613 ret (objdump). Purpose: send -11
+	// (null) to params[0x24] node (saved bail); marker(0x4A)
+	// on it; its params[0x248]=1; MotionLayer::
+	// SetUpdateAbsolute(false) (@0x5230B0) on the parent node
+	// (dynamic_cast guard: native writes the parent's +0x184
+	// bool; the port parent is the Character node, not a
+	// MotionLayer, so the call is skipped unless it is one);
+	// _86A250(0x5E, {Cache params[0x6DC] word, -1}) on the
+	// parent node (saved bail); send -14 {0} to params[0x24]
+	// node (saved bail); StoreMethodInformation via
+	// 0x48CDF0 (Handler_563400, -1, Handler_56A170, node,
+	// GlobalScriptsArray[43]). Decrease tail.
+	static void State_56B550(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		SendScript(ParamNode(node, 0x24), -11, nullptr);
+		if (thread->HasSavedCallStack())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		if (Node* const target = ParamNode(node, 0x24))
+		{
+			target->_86B4B0(0x4a);
+			SetParamWord(target, 0x248, 1);
+		}
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (parent)
+		{
+			if (auto* const motion = dynamic_cast<MotionLayer*>(parent))
+				motion->SetUpdateAbsolute(false);
+		}
+		{
+			uint32_t buf[2] = { ParamWord(CacheScriptNode, 0x6dc), 0xffffffff };
+			if (parent)
+				parent->_86A250(0x5e, buf);
+		}
+		if (thread->HasSavedCallStack())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		{
+			uint32_t buf[1] = { 0 };
+			SendScript(ParamNode(node, 0x24), -14, buf);
+		}
+		if (thread->HasSavedCallStack())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		thread->StoreMethodInformation(&Handler_563400, -1, &Handler_56A170,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[43]);
+		thread->DecreaseStateMessageCount();
+	}
+
 	static void State_562A30(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
