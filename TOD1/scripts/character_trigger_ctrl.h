@@ -312,17 +312,24 @@ public:
 			return;
 		DataType* const type50 = (DataType*)GlobalScriptsArray[50];
 		DataType* const type218 = (DataType*)GlobalScriptsArray[218];
+		//  Purpose: element word of the Cache params+0x3B8 list
+		//  (the dict key string pointer). Native reads the three-level
+		//  chain [[word+4]+4] + elemSize*index*4, but the port's
+		//  list(entity) DataType stores a std::vector<char>* directly
+		//  (ListType::ReturnNew; character_player_ai ListStorageElemWord
+		//  precedent). Decode with the port representation; a bogus
+		//  element used as a char* key crashed DictType op7 after
+		//  the MM092 load (observed SIGSEGV at DictType.cpp:388).
 		auto listElem50 = [&](const uint32_t listWord, const int index) -> uint32_t {
-			if (!listWord || !type50)
+			if (!listWord || !type50 || listWord < 0x1000000 || index < 0)
 				return 0;
-			const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-			if (!mid)
+			const int stride = *(const int*)((const char*)type50 + 0x24);
+			if (stride <= 0)
 				return 0;
-			const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-			if (!base)
+			auto* list = reinterpret_cast<const std::vector<char>*>((uintptr_t)listWord);
+			if (((size_t)index + 1) * (size_t)stride * 4 > list->size())
 				return 0;
-			const int32_t scale = *(const int32_t*)((const char*)type50 + 0x24);
-			return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+			return *(const uint32_t*)(list->data() + (size_t)index * (size_t)stride * 4);
 		};
 		auto cacheBlock = [&]() -> uint32_t {
 			const uint32_t cache2D8 = ParamWord(CacheScriptNode, 0x2D8);
@@ -335,10 +342,17 @@ public:
 			uint32_t poll15 = 0;
 			PollEntityProp_869E80(ParamNode(CacheScriptNode, 0x398), 0x15, poll15);
 			const uint32_t elem = listElem50(list3B8, (int)poll15);
-			uint32_t buf[3] = { cache2D8, elem, cache3B4 };
+			//  Port DictType ops take an array of pointers to the
+			//  arguments ({out, key, dict}); the former call passed
+			//  the values directly, so op7 dereferenced the key word
+			//  itself as a char** and crashed after the MM092 load.
+			uint32_t outWord = 0;
+			uint32_t elemWord = elem;
+			uint32_t dictWord = cache3B4;
+			int* pp[3] = { (int*)&outWord, (int*)&elemWord, (int*)&dictWord };
 			if (type218)
-				type218->PerformOperation(7, buf);
-			return buf[0];
+				type218->PerformOperation(7, pp);
+			return outWord;
 		};
 		{
 			const uint32_t first = cacheBlock();

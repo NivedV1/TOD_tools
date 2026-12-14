@@ -379,14 +379,33 @@ void DictType::PerformOperation(int operationId, void* params) const
     case 6: //  haskey(string)
     {
         const char* key = *(const char**)p[1];
+        //  Port guard: an unported VM setup can leave a serialized
+        //  scalar where a string-pointer key belongs; reading it as
+        //  a char* crashed the mission-load path. Treat it as absent.
+        if (!key || (uintptr_t)key < 0x1000000)
+        {
+            *(int*)p[0] = 0;
+            break;
+        }
         DictStorage* map = *(DictStorage**)p[2];
+        if (!map)
+        {
+            *(int*)p[0] = 0;
+            break;
+        }
         *(int*)p[0] = (map->find(String(key)) != map->end()) ? 1 : 0;
         break;
     }
     case 7: //  [](string)
     {
         const char* key = *(const char**)p[1];
+        //  Port guard: see case 6. A serialized scalar key word must
+        //  not be dereferenced as a string.
+        if (!key || (uintptr_t)key < 0x1000000)
+            break;
         DictStorage* map = *(DictStorage**)p[2];
+        if (!map)
+            break;
         DictStorage::iterator it = map->find(String(key));
 
         if (it != map->end())

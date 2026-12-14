@@ -2960,7 +2960,27 @@ void Node::TriggerGlobalScript(int scriptId, void* args)
         EntityType* const entityType = m_ScriptEntity->IsBaseEntity ? m_ScriptEntity->Parent : m_ScriptEntity;
         if (!entityType)
             return;
-        EntityType::ScriptInfo* scriptinfo = entityType->ScriptsList[scriptId];
+        //  Port guard: a stale/reused EntityType (observed after the
+        //  MM092 teardown) has a corrupted ScriptsList tree; only
+        //  dereference types still in the live DataType registry.
+        bool entityTypeKnown = false;
+        for (DataType* const registered : TypesList)
+        {
+            if ((const DataType*)entityType == registered)
+            {
+                entityTypeKnown = true;
+                break;
+            }
+        }
+        if (!entityTypeKnown)
+            return;
+        //  Registered-but-not-an-EntityType objects (plain DataTypes
+        //  sharing the registry) have no ScriptsList at this offset;
+        //  require the entity type id before touching the map.
+        if (entityType->TypeId != DataType::TYPE_ENTITY)
+            return;
+        const auto scriptIt = entityType->ScriptsList.find((unsigned short)scriptId);
+        EntityType::ScriptInfo* scriptinfo = scriptIt != entityType->ScriptsList.end() ? scriptIt->second : nullptr;
         if (scriptinfo)
 #ifdef INCLUDE_FIXES
             ((Entity*)(this + (int)scriptinfo->_f4)->*(scriptinfo->ScriptPtr))(args);

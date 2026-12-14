@@ -394,12 +394,20 @@ Entity* EntityType::IsParentOf(EntityType* ett, Entity* ent)
         return nullptr;
 
     EntityType* entscript = ent->m_ScriptEntity;
-    while (ett != entscript)
+    //  Port guard: a stale Parent chain (observed after mission
+    //  teardown freed/reused type objects) must not walk forever
+    //  or dereference a garbage intermediate link. Real type
+    //  hierarchies are shallow; bound the walk.
+    for (int walkGuard = 0; ett != entscript && walkGuard < 64; ++walkGuard)
     {
+        if (!entscript || (uintptr_t)entscript < 0x1000000)
+            return nullptr;
         entscript = entscript->Parent;
         if (!entscript)
             return nullptr;
     }
+    if (ett != entscript)
+        return nullptr;
 
     return ent;
 }

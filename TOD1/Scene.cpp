@@ -1333,12 +1333,39 @@ void Scene::Update()
                                         LogDump::LogA((char*)"0x1D7 probe %s: node=null\n", tag);
                                         return;
                                     }
+                                    //  Port guard: a stale/freed node in the parent
+                                    //  chain must not crash the debug probe when
+                                    //  reading its name/type (observed during the
+                                    //  post-load 0x1D7 stage-7 completion).
+                                    if (!Node::IsLiveRegisteredNode(n))
+                                    {
+                                        LogDump::LogA((char*)"0x1D7 probe %s: node=%p stale\n", tag, (void*)n);
+                                        return;
+                                    }
                                     const char* typeName = (n->m_ScriptEntity && n->m_ScriptEntity->TypeName.m_Str)
                                         ? n->m_ScriptEntity->TypeName.m_Str : "(null)";
                                     ScriptThread* th = n->m_ScriptData ? n->m_ScriptData->m_ScriptThread : nullptr;
+                                    //  Bounded copies: a stale node's name buffer can
+                                    //  run past mapped memory in %s (observed crash
+                                    //  in vsnprintf for the pre-parent probe).
+                                    char nameBuf[64] = {};
+                                    char typeBuf[64] = {};
+                                    auto copyBounded = [](char* dst, const char* src) {
+                                        if (!src || (uintptr_t)src < 0x1000000)
+                                            return;
+                                        for (int i = 0; i < 63 && src[i]; ++i)
+                                        {
+                                            const unsigned char ch = (unsigned char)src[i];
+                                            if (ch < 0x20 || ch >= 0x7f)
+                                                break;
+                                            dst[i] = (char)ch;
+                                        }
+                                    };
+                                    copyBounded(nameBuf, n->GetName());
+                                    copyBounded(typeBuf, typeName);
                                     LogDump::LogA((char*)"0x1D7 probe %s: node=%p name=%s type=%s live=%d scriptData=%p thread=%p callstack=%d\n",
-                                                  tag, (void*)n, n->GetName() ? n->GetName() : "(null)", typeName,
-                                                  Node::IsLiveRegisteredNode(n) ? 1 : 0, (void*)n->m_ScriptData, (void*)th,
+                                                  tag, (void*)n, nameBuf[0] ? nameBuf : "(null)", typeBuf[0] ? typeBuf : "(null)",
+                                                  1, (void*)n->m_ScriptData, (void*)th,
                                                   th ? th->CallStackDepth() : -1);
                                 };
                                 Node* const playerParentB = common84NodeB ? common84NodeB->m_Parent : nullptr;

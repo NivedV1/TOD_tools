@@ -868,11 +868,16 @@ void TextBox::SetTextSlot(int* args)
     //  looped on after txSlotEntity became null (txSlot nulled but
     //  tTextSlot != nullptr still true), dereferencing null->Parent
     //  whenever the candidate's type chain never reaches tTextSlot.
+    //  Port guard: a freed/reused slot pointer (observed during the
+    //  init_cache text-slot setup) crashes on the m_ScriptEntity read
+    //  itself; require a live registered node first.
+    if (txSlot && !Node::IsLiveRegisteredNode(txSlot))
+        txSlot = nullptr;
     EntityType* txSlotEntity = txSlot ? txSlot->m_ScriptEntity : nullptr;
 
-    while (txSlotEntity && tTextSlot != txSlotEntity)
+    for (int walkGuard = 0; txSlotEntity && tTextSlot != txSlotEntity && walkGuard < 64; ++walkGuard)
         txSlotEntity = txSlotEntity->Parent;
-    if (!txSlotEntity)
+    if (!txSlotEntity || tTextSlot != txSlotEntity)
         txSlot = nullptr;
 
     m_TextSlot = txSlot;
@@ -969,12 +974,20 @@ void TextBox::SetTextSlotParam_Impl(unsigned int slotindex, unsigned short* slot
 
 void TextBox::SetTextSlotParamFromTextSlot_Impl(const int paramIndex, TextSlot* textslot, int textIndex)
 {
+    //  Port guard: callers on the mission-load path can hand us a
+    //  serialized/garbage slot word (the TriggerScript index mapping
+    //  for TextBox scripts does not yet line up with native); never
+    //  dereference an invalid slot or a missing text asset.
+    if (!textslot || !Node::IsLiveRegisteredNode(textslot))
+        return;
     TextAsset* asText = ((TextAsset*)textslot->m_TextAsset.m_AssetPtr);
+    if (!asText)
+        return;
     if (textIndex < 0)
         textIndex = 0;
 
-    if ((size_t)textIndex >= asText->m_TextIndicies.size())
-        textIndex = asText->m_TextIndicies.size() - 1;
+    if (!asText->m_TextIndicies.empty() && (size_t)textIndex >= asText->m_TextIndicies.size())
+        textIndex = (int)asText->m_TextIndicies.size() - 1;
 
     unsigned short text[1024];
 

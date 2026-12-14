@@ -2929,8 +2929,18 @@ public:
 		Helper_5A1A90(node, 0.0f);
 		{
 			Node* const sceneNode = (Node*)node->GetScene();
-			int args[2] = { 0, (int)ParamWord(node, 0x68) };
-			if (sceneNode)
+			//  Port guard: the authoring VM stores a name string pointer
+			//  in params+0x68; with the VM setup unported the word is a
+			//  serialized scalar (observed 0xffffff), which crashed
+			//  Node::FindNode as a char* during Scene::Start. Only run
+			//  the lookup when the word is a plausible string pointer.
+			const uint32_t nameWord = ParamWord(node, 0x68);
+			int args[2] = { 0, (int)nameWord };
+			const char* const name = reinterpret_cast<const char*>((uintptr_t)nameWord);
+			const bool plausibleName = nameWord >= 0x1000000 && (nameWord & 3) == 0 &&
+				*reinterpret_cast<const unsigned char*>(name) >= 0x20 &&
+				*reinterpret_cast<const unsigned char*>(name) < 0x7f;
+			if (sceneNode && plausibleName)
 				sceneNode->FindNode_Impl(args);
 			node->_86B4B0(9);
 			SetParamWord(node, 0x2c, (uint32_t)args[0]);

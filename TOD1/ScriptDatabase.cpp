@@ -2666,6 +2666,11 @@ void Scriptbaked::CalculateSize()
 
 bool Scriptbaked::_48A1B0(Node* a2, const int32_t scriptId, uint8_t* args)
 {
+    //  Port guard: a serialized id can occupy a Script slot (observed
+    //  this=0x80009 from the 0x1D7 broadcast target's m_ScriptEntity);
+    //  never dereference a non-heap Scriptbaked*.
+    if (!this || (uintptr_t)this < 0x1000000 || ((uintptr_t)this & 3) != 0)
+        return false;
     //m_Elements = this->m_MethodsList.m_Elements;
     //m_PropertyBlockId = m_Elements[scriptId].m_PropertyBlockId;
     //v7 = &m_Elements[scriptId];
@@ -2835,6 +2840,10 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
     //  Recovered from @48A7E0: resolves the baked method for 'scriptId' and
     //  dispatches every call stack entry of the node's script thread whose
     //  handler matches one of the method's thread handlers.
+    //  Port guard: see _48A1B0. A serialized id in the Script slot
+    //  (observed this=0x80009) must not be dereferenced as a Scriptbaked*.
+    if (!this || (uintptr_t)this < 0x1000000 || ((uintptr_t)this & 3) != 0)
+        return false;
     if (scriptId == -1)
         return false;
 

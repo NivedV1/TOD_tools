@@ -317,11 +317,27 @@ void AssetManager::FillFastFindNodeVector(Node* baseNode, FastFindInfo* ffi)
             EntityType* scriptEntity = child->m_ScriptEntity;
 
             //  Port guard: a freed/stale ScriptEntity tree (observed
-            //  after the MM092 teardown) can leave a non-null Parent
-            //  chain that never reaches tModel; bound the walk and
-            //  never dereference a null/intermediate garbage link.
+            //  after the MM092 teardown) can be a non-null pointer to
+            //  a reused chunk, so even reading ->Parent crashes. Validate
+            //  each link against the live DataType registry and bound
+            //  the walk; treat an unregistered link as "not a model".
+            auto isKnownType = [](const EntityType* t) -> bool {
+                if (!t || (uintptr_t)t < 0x1000000 || ((uintptr_t)t & 3) != 0)
+                    return false;
+                for (DataType* registered : TypesList)
+                    if (static_cast<EntityType*>(registered) == t)
+                        return true;
+                return false;
+            };
             for (int walkGuard = 0; scriptEntity && tModel != scriptEntity && walkGuard < 64; ++walkGuard)
+            {
+                if (!isKnownType(scriptEntity))
+                {
+                    scriptEntity = nullptr;
+                    break;
+                }
                 scriptEntity = scriptEntity->Parent;
+            }
 
             if (!scriptEntity || !((Model*)child)->m_ModelRes)
             {
