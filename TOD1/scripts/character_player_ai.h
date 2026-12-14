@@ -641,43 +641,324 @@ public:
 		thread->SetSleepUntil(-1);
 	}
 
+	//  Purpose: VM pair helper @0x62E110: clear the target
+	//  node's Disable bit via SetFlags(flags & 0xFFE)
+	//  unless the CommonScriptNode parameter at +0x88 is
+	//  set (master_control_load_ctrl Helper_62E110 copy).
+	static void Helper_62E110(ScriptThread*, int* targetSlot)
+	{
+		if (!CommonScriptNode || ParamWord(CommonScriptNode, 0x88) != 0)
+			return;
+		Node* const target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if (!target || !IsRegisteredNode(target))
+			return;
+		target->SetFlags((int)(target->m_Flags.m_Flags & 0xFFE));
+	}
+
+	//  Purpose: float sine polynomial (@0x465AA0, callee-free
+	//  leaf; bird_aictrl/camera_system copies).
+	static float Helper_465AA0(float x)
+	{
+		int sign = (x < 0.0f) ? -1 : 1;
+		const float ax = (x < 0.0f) ? -x : x;
+		if (ax > 210828720.0f)
+			return 0.0f;
+		const float scaled = ax * 0.31830987334251404f + 0.5f;
+		const int q = (scaled == scaled) ? (int)scaled : (-2147483647 - 1);
+		if (q & 1)
+			sign = -sign;
+		const float r = ax - (float)q * 3.1415927410125732f;
+		if (r > -0.0001726334885461256f && r < 0.0001726334885461256f)
+			return (float)sign * r;
+		const float r2 = r * r;
+		float p = r2 * 2.6019031338364584e-06f;
+		p = p - 0.00019807417993433774f;
+		p = p * r2;
+		p = p + 0.008333025500178337f;
+		p = p * r2;
+		p = p - 0.16666656732559204f;
+		p = p * r2;
+		p = p + 1.0f;
+		p = p * r;
+		return (float)sign * p;
+	}
+
+	//  Purpose: float cosine (@0x4659A0): sinf(x + pi/2)
+	//  via the sine leaf above.
+	static float Helper_4659A0(float x)
+	{
+		return Helper_465AA0(x + 1.5707963705062866f);
+	}
+
 	//  Handler native @0X5B3690: 4 method(s), 16 local(s), AdjustStackSize(19).
+	//  Purpose: player_ai character setup chain (states
+	//  0..0x13). State 0 inits locals (8/9/10 = 0, 11 =
+	//  1.0f, 4 = 25.0f bits, 5 = Cache274 params+4 word,
+	//  0/1/2/3/7/13/14 = 0), journals marker 0x3F on this
+	//  node, stores 0x1C to params[0x140], sends -67
+	//  {parent word} to the Cache254 params[0x3C] node.
+	//  Gates 1..0x11 then step the chain: -8/-9 to the
+	//  parent params[0x70] node; -36 {1,0x22} to
+	//  params[0x118]; -3 {7,20.0f,0} to the parent
+	//  params[0x9C] node; poll prop 2 on the Cache264
+	//  params[0x20] node, TriggerGlobalScript(0x288) on a
+	//  non-zero result (re-poll first); -36 to
+	//  params[0x12C]; -5 to the Cache264 node; Cache =
+	//  Common node + Helper_62E110 on the Cache264
+	//  params[0x24] word; marker 2 + params[0x18] = 0xB on
+	//  the parent; -5 to params[0x128]; -6 {2.0f,10.0f,
+	//  1.0f,2} to params[0x128]; -17 {params128 +0x70/74/
+	//  78 floats, 2} to params[0x128]; -10 {5.0f,2} to
+	//  params[0x128]; -11 {params128 +0x10..1C words,2}
+	//  to params[0x128]. Gate 0x10 computes slot 12 =
+	//  params128[0x78] - 2.0 and rotates the params128
+	//  +0x10 quat by cos/sin(-0.25) into locals 8-11,
+	//  journals marker 0x1F9 on the Common node, clears
+	//  Common params[0x864] and sends -37 to the Cache254
+	//  node. Gate 0x11 pass (or states 0x12/0x13) sets
+	//  state 0x12 and sleeps -1 (@0x48F2E0). Any gate
+	//  result -1 drops the 19-word frame and pops
+	//  (@0x48E470). Receivers verified from objdump
+	//  (@0x5B3690-0x5B3Fxx); node+0x40 = parent.
 	static void Handler_5B3690(ScriptThread* thread)
 	{
-		const int adjustCount = 19;
+		Node* const node = thread->CurrentCallStackNode();
+		const int state = thread->CurrentStackState();
+		auto slotF = [&](const int index) -> float& {
+			return *reinterpret_cast<float*>(&thread->CurrentLocalSlot(index));
+		};
+		auto paramFloat = [&](Node* n, const int off) -> float {
+			const uint32_t bits = ParamWord(n, off);
+			float f;
+			std::memcpy(&f, &bits, sizeof(f));
+			return f;
+		};
 		auto popTail = [&]() {
-			for (int i = 0; i < adjustCount; ++i)
+			for (int i = 0; i < 0x13; ++i)
 				thread->DecrementStackSize();
 			thread->PopFromCallstack();
 		};
-		switch (thread->GetCurrentStackElement()->m_Current)
-		{
-		case 0:
-			thread->AdjustStackSize(adjustCount);
-			thread->PushToCallStack(&Handler_5B3690, 0, ScriptThread::CurrentScriptNode, nullptr);
-			break;
-		case 1:
-		case 2:
-			if (thread->HasCallStackRef())
+		auto gate = [&](const int gateIndex) -> bool {
+			if (!thread->HasSavedCallStack())
+				return true;
+			const int result = thread->PopFromStackAndSetCurrent(gateIndex);
+			if (result == -1)
 			{
-				const int result = thread->PopFromStackAndSetCurrent(2);
-				if (result == -1)
-				{
-					popTail();
-					return;
-				}
-				if (result == 1)
-					return;
+				popTail();
+				return false;
 			}
+			return result != 1;
+		};
+		auto pollProp2 = [&]() -> uint32_t {
+			uint32_t word = 0;
+			PollEntityProp_869E80(ParamNode(ParamNode(CacheScriptNode, 0x264), 0x20), 2, word);
+			return word;
+		};
+		if (state < 0 || state > 0x13)
+		{
+			popTail();
+			return;
+		}
+		switch (state)
+		{
+		case 1: goto Gate1;
+		case 4: goto Gate4;
+		case 5: goto Gate5;
+		case 6: goto Gate6;
+		case 7: goto Gate7;
+		case 8: goto Gate8;
+		case 9: goto Gate9;
+		case 0xa: goto Gate10;
+		case 0xb: goto Gate11;
+		case 0xc: goto Gate12;
+		case 0xd: goto Gate13;
+		case 0xe: goto Gate14;
+		case 0xf: goto Gate15;
+		case 0x10: goto Gate16;
+		case 0x11: goto Gate17;
+		case 0x12:
+		case 0x13:
+			if (!gate(0x13))
+				return;
+			goto TailSleep;
+		case 0:
 			break;
 		default:
 			popTail();
 			return;
 		}
-		thread->GetCurrentStackElement()->m_Current = 1;
-		thread->SetSleepFlags(true, false);
-		thread->GetSceneTime();
-		thread->SetSleepUntil(-1);
+		// State 0 body.
+		thread->AdjustStackSize(0x13);
+		thread->CurrentLocalSlot(8) = 0;
+		thread->CurrentLocalSlot(9) = 0;
+		thread->CurrentLocalSlot(10) = 0;
+		slotF(11) = 1.0f;
+		if (node)
+			node->_86B4B0(0x3f);
+		SetParamWord(node, 0x140, 0x1c);
+		thread->CurrentLocalSlot(0) = 0;
+		thread->CurrentLocalSlot(4) = (int)0x41c80000; //  25.0f bits
+		thread->CurrentLocalSlot(1) = 0;
+		thread->CurrentLocalSlot(2) = 0;
+		thread->CurrentLocalSlot(3) = 0;
+		thread->CurrentLocalSlot(5) = (int)ParamWord(ParamNode(CacheScriptNode, 0x274), 4);
+		thread->CurrentLocalSlot(7) = 0;
+		thread->CurrentLocalSlot(13) = 0;
+		thread->CurrentLocalSlot(14) = 0;
+		{
+			Node* const parent = node ? node->m_Parent : nullptr;
+			uint32_t buf[1] = { (uint32_t)(uintptr_t)parent };
+			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x3c), -67, buf);
+		}
+	Gate1:
+		if (!gate(1))
+			return;
+		{
+			Node* const parent = node ? node->m_Parent : nullptr;
+			SendScript(ParamNode(parent, 0x70), -8, nullptr);
+		}
+	Gate4:
+		if (!gate(4))
+			return;
+		{
+			Node* const parent = node ? node->m_Parent : nullptr;
+			SendScript(ParamNode(parent, 0x70), -9, nullptr);
+		}
+	Gate5:
+		if (!gate(5))
+			return;
+		{
+			uint32_t buf[2] = { 1, 0x22 };
+			SendScript(ParamNode(node, 0x118), -36, buf);
+		}
+	Gate6:
+		if (!gate(6))
+			return;
+		{
+			Node* const parent = node ? node->m_Parent : nullptr;
+			const float twenty = 20.0f;
+			uint32_t buf[3] = { 7, *reinterpret_cast<const uint32_t*>(&twenty), 0 };
+			SendScript(ParamNode(parent, 0x9c), -3, buf);
+		}
+	Gate7:
+		if (!gate(7))
+			return;
+		if (pollProp2() != 0)
+		{
+			const uint32_t word = pollProp2();
+			Node* const target = (Node*)(uintptr_t)word;
+			if (target && IsRegisteredNode(target))
+				target->TriggerGlobalScript(0x288, nullptr);
+			goto Gate8Entry;
+		}
+		goto LabSend36;
+	Gate8:
+		goto Gate8Entry;
+	Gate8Entry:
+		if (!gate(8))
+			return;
+	LabSend36:
+		SendScript(ParamNode(node, 0x12c), -36, nullptr);
+	Gate9:
+		if (!gate(9))
+			return;
+		SendScript(ParamNode(CacheScriptNode, 0x264), -5, nullptr);
+	Gate10:
+		if (!gate(10))
+			return;
+		{
+			int slotWord = (int)ParamWord(ParamNode(CacheScriptNode, 0x264), 0x24);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110(thread, &slotWord);
+		}
+	Gate11:
+		if (!gate(11))
+			return;
+		{
+			Node* const parent = node ? node->m_Parent : nullptr;
+			if (parent)
+				parent->_86B4B0(2);
+			SetParamWord(parent, 0x18, 0xb);
+		}
+		SendScript(ParamNode(node, 0x128), -5, nullptr);
+	Gate12:
+		if (!gate(12))
+			return;
+		{
+			const float two = 2.0f;
+			const float ten = 10.0f;
+			const float one = 1.0f;
+			uint32_t buf[4] = {
+				*reinterpret_cast<const uint32_t*>(&two),
+				*reinterpret_cast<const uint32_t*>(&ten),
+				*reinterpret_cast<const uint32_t*>(&one),
+				2,
+			};
+			SendScript(ParamNode(node, 0x128), -6, buf);
+		}
+	Gate13:
+		if (!gate(13))
+			return;
+		{
+			Node* const target128 = ParamNode(node, 0x128);
+			uint32_t buf[4] = {
+				ParamWord(target128, 0x70),
+				ParamWord(target128, 0x74),
+				ParamWord(target128, 0x78),
+				2,
+			};
+			SendScript(target128, -17, buf);
+		}
+	Gate14:
+		if (!gate(14))
+			return;
+		{
+			const float five = 5.0f;
+			uint32_t buf[2] = { *reinterpret_cast<const uint32_t*>(&five), 2 };
+			SendScript(ParamNode(node, 0x128), -10, buf);
+		}
+	Gate15:
+		if (!gate(15))
+			return;
+		{
+			Node* const target128 = ParamNode(node, 0x128);
+			uint32_t buf[5] = {
+				ParamWord(target128, 0x10),
+				ParamWord(target128, 0x14),
+				ParamWord(target128, 0x18),
+				ParamWord(target128, 0x1c),
+				2,
+			};
+			SendScript(target128, -11, buf);
+		}
+	Gate16:
+		if (!gate(16))
+			return;
+		{
+			Node* const target128 = ParamNode(node, 0x128);
+			const float a = paramFloat(target128, 0x10);
+			const float b = paramFloat(target128, 0x14);
+			const float c = paramFloat(target128, 0x18);
+			const float d = paramFloat(target128, 0x1c);
+			slotF(12) = paramFloat(target128, 0x78) - 2.0f;
+			const float cosT = Helper_4659A0(-0.25f);
+			const float sinT = Helper_465AA0(-0.25f);
+			slotF(8) = cosT * a + d * sinT;
+			slotF(9) = cosT * b - c * sinT;
+			slotF(10) = cosT * c + b * sinT;
+			slotF(11) = cosT * d - a * sinT;
+		}
+		if (CommonScriptNode)
+			CommonScriptNode->_86B4B0(0x1f9);
+		SetParamWord(CommonScriptNode, 0x864, 0);
+		SendScript(ParamNode(CacheScriptNode, 0x254), -37, nullptr);
+	Gate17:
+		if (!gate(17))
+			return;
+	TailSleep:
+		thread->SetCurrentStackState(0x12);
+		thread->SetSleepTime(-1.0f, false);
+		return;
 	}
 
 	//  Handler native @0X5B46B0: 2 method(s), 1 local(s), AdjustStackSize(1) (local-count fallback; native Adjust deeper in body).
