@@ -1,6 +1,45 @@
 class character_player_ai : public Scriptbaked
 {
 public:
+	static bool IsRegisteredNode(Node* node)
+	{
+		if (!node)
+			return false;
+		for (int b = 0; b < 6; ++b)
+			for (Entity* e : g_AssetManager->m_NodesList[b])
+				if ((Node*)e == node)
+					return true;
+		return false;
+	}
+	static Node* ParamNode(Node* node, int byteOffset)
+	{
+		if (!node || !node->m_Parameters)
+			return nullptr;
+		Node* const result = (Node*)(uintptr_t)node->m_Parameters[byteOffset / 4];
+		return IsRegisteredNode(result) ? result : nullptr;
+	}
+	static uint32_t ParamWord(Node* node, int byteOffset)
+	{
+		return (node && node->m_Parameters) ? node->m_Parameters[byteOffset / 4] : 0;
+	}
+	static void SetParamWord(Node* node, int byteOffset, const uint32_t value)
+	{
+		if (node && node->m_Parameters)
+			node->m_Parameters[byteOffset / 4] = value;
+	}
+	static uint32_t ArgWord(void* args) { return args ? *reinterpret_cast<const uint32_t*>(args) : 0; }
+	static void SendScript(Node* node, int scriptId, void* args)
+	{
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
+	}
+	static void PollEntityProp_869E80(Node* node, const uint32_t propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+	}
+
 	//  Thread handlers for character_player_ai (native addresses in names).
 	//  Park-shaped ports (character_root Handler_5C3060 precedent):
 	//  state 0 AdjustStackSize(native Adjust) + push a second
@@ -947,10 +986,6 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
-	static void State_5B6840(ScriptThread* thread, void*)
-	{
-		thread->DecreaseStateMessageCount();
-	}
 	static void State_5AD1E0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -1135,16 +1170,155 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5AC300-0x5AC38B ret (helper called from
+	// State_5B53E0 with (thread, &out); REA pseudocode +
+	// objdump). Purpose: report whether the params[0x120]
+	// node's params[0x8] target is in a ready stance:
+	// target word 0 -> *out=0. HasPropertyId(Cache[0xCC]) on
+	// target absent -> 0. Poll prop 0 on target: 0 -> 1;
+	// nonzero -> re-poll, 0x13 -> 1, else 0.
+	static void Helper_5AC300(ScriptThread*, uint32_t* out)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (out)
+			*out = 0;
+		if (!out || !node || !node->m_Parameters)
+			return;
+		Node* const target = ParamNode(ParamNode(node, 0x120), 0x8);
+		if (ParamWord(ParamNode(node, 0x120), 0x8) == 0 || !target)
+			return;
+		int ga[2] = { 0, (int)ParamWord(CacheScriptNode, 0xcc) };
+		if (target->m_ScriptEntity)
+			target->HasPropertyId(ga);
+		if (ga[0] == 0)
+			return;
+		uint32_t poll = 0;
+		PollEntityProp_869E80(target, 0, poll);
+		if (poll == 0)
+		{
+			*out = 1;
+			return;
+		}
+		PollEntityProp_869E80(target, 0, poll);
+		if (poll == 0x13)
+			*out = 1;
+	}
+
+	// Native 0x5B53E0 (method id 0x608, thread Handler_5B5230),
+	// 0x5B53E0-0x5B5492 ret (objdump). Purpose: when Cache
+	// params[0xA8] == 2, gate on Helper_5AC300 (out==0 ->
+	// Decrease tail); then params[0x120] node's params[0x8]
+	// == 0 -> tail; params[0x12C] node's params[0x28] != 0
+	// -> marker(0x1F) on this node, params[0xB8]=0,
+	// StoreMethodInformation via 0x48CDF0 (Handler_5B5230,
+	// -1, Handler_5ADF40, node, GlobalScriptsArray[59]
+	// [0xA3B890]), Decrease. Else marker(0) on the
+	// params[0x120] node, its params[0x8]=0, Decrease tail.
 	static void State_5B53E0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (ParamWord(CacheScriptNode, 0xa8) == 2)
+		{
+			uint32_t out = 0;
+			Helper_5AC300(thread, &out);
+			if (out == 0)
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+		}
+		if (ParamWord(ParamNode(node, 0x120), 0x8) != 0)
+		{
+			if (ParamWord(ParamNode(node, 0x12c), 0x28) != 0)
+			{
+				if (node)
+					node->_86B4B0(0x1f);
+				SetParamWord(node, 0xb8, 0);
+				thread->StoreMethodInformation(&Handler_5B5230, -1, &Handler_5ADF40,
+				                               node,
+				                               (Scriptbaked*)GlobalScriptsArray[59]);
+			}
+			else if (Node* const target120 = ParamNode(node, 0x120))
+			{
+				target120->_86B4B0(0);
+				SetParamWord(target120, 0x8, 0);
+			}
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5B6710(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5ABEF0 (method id 0x60B, thread Handler_5AB1A0),
+	// 0x5ABEF0-0x5ABF53 ret (objdump). Purpose: fire
+	// TriggerGlobalScript(0x498, {0}) on the Cache264 node's
+	// params[0x10] node; when no saved callstack,
+	// StoreMethodInformation via 0x48CDF0 (Handler_5AB1A0,
+	// -1, Handler_5AB1A0, node, GlobalScriptsArray[59]
+	// [0xA3B890]). Decrease tail.
+	// Native 0x5B6840 (method id 0x19B, thread Handler_5B1C30),
+	// 0x5B6840-0x5B68F3 ret (objdump). Purpose: when
+	// params[0x24] node word is set, send -4 with buf
+	// {8, word20-or-nodeword} to Cache254 params[0x1C] node
+	// (word20 = that node's params[0x20] word; saved bail ->
+	// Decrease). Then marker(4) on this node, params[0x24]=0,
+	// StoreMethodInformation via 0x48CDF0 (Handler_5B1C30,
+	// -1, Handler_5B5950, node, GlobalScriptsArray[59]).
+	// Decrease tail.
+	static void State_5B6840(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (ParamWord(node, 0x24) != 0)
+		{
+			Node* const node24 = ParamNode(node, 0x24);
+			const uint32_t word20 = ParamWord(node24, 0x20);
+			uint32_t buf[2] = { 8, word20 != 0 ? word20 : ParamWord(node, 0x24) };
+			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x1c), -4, buf);
+			if (thread->HasSavedCallStack())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+		}
+		if (node)
+			node->_86B4B0(4);
+		SetParamWord(node, 0x24, 0);
+		thread->StoreMethodInformation(&Handler_5B1C30, -1, &Handler_5B5950,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[59]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	// Native 0x5ABEA0 (method id 0x60D, thread Handler_5AB1A0),
+	// 0x5ABEA0-0x5ABEE1 (tail jmp) (objdump). Purpose: when
+	// the params[0x12C] node's params[0x54] word is 0, fire
+	// TriggerGlobalScript(0x497, nullptr) on the Cache264
+	// node's params[0x10] node. Decrease tail either way.
+	// (No StoreMethodInformation in this body.)
+	static void State_5ABEA0(ScriptThread* thread, void*)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (ParamWord(ParamNode(node, 0x12c), 0x54) == 0)
+		{
+			if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x10))
+				target->TriggerGlobalScript(0x497, nullptr);
+		}
+		thread->DecreaseStateMessageCount();
+	}
+
 	static void State_5ABEF0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t buf[1] = { 0 };
+		if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x10))
+			target->TriggerGlobalScript(0x498, buf);
+		if (!thread->HasSavedCallStack())
+		{
+			thread->StoreMethodInformation(&Handler_5AB1A0, -1, &Handler_5AB1A0,
+			                               node,
+			                               (Scriptbaked*)GlobalScriptsArray[59]);
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5AFF10(ScriptThread* thread, void*)
@@ -1152,10 +1326,6 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5B0310(ScriptThread* thread, void*)
-	{
-		thread->DecreaseStateMessageCount();
-	}
-	static void State_5ABEA0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
 	}
