@@ -284,11 +284,32 @@ void EntityType::PropagateProperties()
 
 bool EntityType::HasPropertyId(const unsigned int propertyId) const
 {
-    bool found = IsBaseEntity ? Parent->PropertiesMappings.find((const unsigned short)propertyId) != Parent->PropertiesMappings.end() : PropertiesMappings.find((const unsigned short)propertyId) != PropertiesMappings.end();
+    //  Port guard: a stale EntityType (freed/reused during teardown)
+    //  has a corrupted PropertiesMappings tree; only walk maps of
+    //  types still in the live registry with TYPE_ENTITY id.
+    auto usableEntityType = [](const EntityType* entry) -> bool {
+        if (!entry || (uintptr_t)entry < 0x1000000 || entry->TypeId != TYPE_ENTITY)
+            return false;
+        for (DataType* registered : TypesList)
+            if ((const DataType*)entry == registered)
+                return true;
+        return false;
+    };
+
+    bool found = false;
+    if (!IsBaseEntity)
+    {
+        if (usableEntityType(this))
+            found = PropertiesMappings.find((const unsigned short)propertyId) != PropertiesMappings.end();
+    }
+    else if (usableEntityType(Parent))
+    {
+        found = Parent->PropertiesMappings.find((const unsigned short)propertyId) != Parent->PropertiesMappings.end();
+    }
     if (found)
         return true;
 
-    return Script && Script->HasPropertyId(propertyId);
+    return usableEntityType(this) && Script && Script->HasPropertyId(propertyId);
 }
 
 DataType* EntityType::PropertyByIndex(const int index) const

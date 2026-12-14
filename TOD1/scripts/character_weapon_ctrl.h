@@ -215,7 +215,9 @@ public:
 	}
 	static uint32_t StructWord(const uint32_t structPtr, const int byteOffset)
 	{
-		return structPtr ? *(const uint32_t*)(uintptr_t)(structPtr + byteOffset) : 0;
+		//  Port guard: a serialized scalar in the struct-pointer word
+		//  must not be dereferenced.
+		return structPtr >= 0x1000000 ? *(const uint32_t*)(uintptr_t)(structPtr + byteOffset) : 0;
 	}
 
 	//  Purpose: native @0x62E110 flag helper (barrel_
@@ -3398,8 +3400,12 @@ public:
 			bufB[0] = poll1f0;
 			bufB[1] = 1;
 			bufB[2] = StructWord(ParamWord(node, 0x14), 0);
+			//  Port ListType ops take pointers to each argument
+			//  ({&idx, &x, &list}); passing the value buffer made
+			//  op11 dereference bufB[2]'s value as a ListStorage**.
+			int* ppB[3] = { (int*)&bufB[0], (int*)&bufB[1], (int*)&bufB[2] };
 			if (type334)
-				type334->PerformOperation(0xb, bufB);
+				type334->PerformOperation(0xb, ppB);
 			if (node)
 				node->_86B4B0(2);
 			if (node)
@@ -3412,19 +3418,26 @@ public:
 			bufB2[1] = (uint32_t)((int32_t)buf[1] - 1) * (uint32_t)es216;
 			bufB2[2] = StructWord(ParamWord(node, 0x14), 8);
 			(void)pollA76;
+			int* ppB2[3] = { (int*)&bufB2[0], (int*)&bufB2[1], (int*)&bufB2[2] };
 			if (type216)
-				type216->PerformOperation(0xb, bufB2);
+				type216->PerformOperation(0xb, ppB2);
 			if (node)
 				node->_86B4B0(2);
 			if (node)
 				node->_86B4B0(0xcf);
 			uint32_t pollA76b = 0;
-			PollWord_86A6A0(node, 0xa76, pollA76b);
-			uint32_t bufB3[2];
-			bufB3[0] = StructWord(ParamWord(node, 0x14), 0x10);
+			//  Native @6145F8-@614606 polls 0xA76 on the Cache+0x3BC
+			//  list element at index buf[0], then calls op11 with
+			//  {buf[0], poll, struct+0x10 list} (@61460B-@614632).
+			Node* const elem3BC = (Node*)(uintptr_t)ListElemByType(65, ParamWord(CacheScriptNode, 0x3bc), (int)buf[0]);
+			PollWord_86A6A0(elem3BC, 0xa76, pollA76b);
+			uint32_t bufB3[3];
+			bufB3[0] = buf[0];
 			bufB3[1] = pollA76b;
+			bufB3[2] = StructWord(ParamWord(node, 0x14), 0x10);
+			int* ppB3[3] = { (int*)&bufB3[0], (int*)&bufB3[1], (int*)&bufB3[2] };
 			if (type216)
-				type216->PerformOperation(0xb, bufB3);
+				type216->PerformOperation(0xb, ppB3);
 		}
 	}
 
@@ -4054,9 +4067,21 @@ public:
 		DataType* const type65 = (DataType*)GlobalScriptsArray[65];
 		DataType* const type216 = (DataType*)GlobalScriptsArray[216];
 		DataType* const type334 = (DataType*)GlobalScriptsArray[334];
+		//  Port ListType ops take an array of pointers to the
+		//  arguments ({&x, &list} etc.); the call sites below pass
+		//  value buffers, so build the pp array here (arity by op:
+		//  3 -> {&list}, 9 -> {&x, &list}, 11 -> {&idx, &x, &list}).
+		//  Forwarding the value buffer directly made op3/op9/op11
+		//  dereference the first value word as a ListStorage**.
 		auto perform = [&](DataType* type, const int op, uint32_t* b) {
-			if (type)
-				type->PerformOperation(op, b);
+			if (!type)
+				return;
+			int* pp[3] = { (int*)&b[0], nullptr, nullptr };
+			if (op >= 9)
+				pp[1] = (int*)&b[1];
+			if (op >= 11)
+				pp[2] = (int*)&b[2];
+			type->PerformOperation(op, pp);
 		};
 		auto word14 = [&](const int off) -> uint32_t {
 			return StructWord(ParamWord(node, 0x14), off);

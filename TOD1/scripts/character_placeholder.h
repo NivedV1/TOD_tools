@@ -2936,10 +2936,44 @@ public:
 			//  the lookup when the word is a plausible string pointer.
 			const uint32_t nameWord = ParamWord(node, 0x68);
 			int args[2] = { 0, (int)nameWord };
-			const char* const name = reinterpret_cast<const char*>((uintptr_t)nameWord);
-			const bool plausibleName = nameWord >= 0x1000000 && (nameWord & 3) == 0 &&
-				*reinterpret_cast<const unsigned char*>(name) >= 0x20 &&
-				*reinterpret_cast<const unsigned char*>(name) < 0x7f;
+			//  Validate without dereferencing unmapped words: the
+			//  pointer must land in a readable mapping (cached
+			//  /proc/self/maps ranges on Linux) and start printable.
+			const bool plausibleName = [&]() -> bool {
+				if (nameWord < 0x1000000 || (nameWord & 3) != 0)
+					return false;
+#ifdef PLATFORM_LINUX
+				static bool rangesLoaded = false;
+				static std::vector<std::pair<uintptr_t, uintptr_t>> readableRanges;
+				if (!rangesLoaded)
+				{
+					rangesLoaded = true;
+					if (FILE* maps = std::fopen("/proc/self/maps", "r"))
+					{
+						char line[512];
+						while (std::fgets(line, sizeof(line), maps))
+						{
+							unsigned long start = 0, end = 0;
+							char perms[8] = {};
+							if (std::sscanf(line, "%lx-%lx %7s", &start, &end, perms) == 3 && perms[0] == 'r')
+								readableRanges.emplace_back((uintptr_t)start, (uintptr_t)end);
+						}
+						std::fclose(maps);
+					}
+				}
+				bool mapped = false;
+				for (const auto& range : readableRanges)
+					if ((uintptr_t)nameWord >= range.first && (uintptr_t)nameWord < range.second)
+					{
+						mapped = true;
+						break;
+					}
+				if (!mapped)
+					return false;
+#endif
+				const unsigned char* const name = reinterpret_cast<const unsigned char*>((uintptr_t)nameWord);
+				return name[0] >= 0x20 && name[0] < 0x7f;
+			}();
 			if (sceneNode && plausibleName)
 				sceneNode->FindNode_Impl(args);
 			node->_86B4B0(9);

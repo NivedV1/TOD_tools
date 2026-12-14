@@ -14,13 +14,32 @@ namespace
 {
     typedef std::vector<char> ListStorage;
 
+    //  Port-side plausibility check for a ListStorage (std::vector<char>)
+    //  pointer: unresolved VM param words and stale/reused heap pointers
+    //  must not reach vector::size()/data(). A genuine vector is either
+    //  empty (all internal pointers null) or has monotonic
+    //  start <= finish <= end-of-capacity heap pointers with a sane span.
+    inline bool IsPlausibleListStorage(const ListStorage* list)
+    {
+        if (!list || list < reinterpret_cast<const ListStorage*>(0x1000000))
+            return false;
+        uintptr_t start = 0, finish = 0, endOfStorage = 0;
+        std::memcpy(&start, list, sizeof(start));
+        std::memcpy(&finish, reinterpret_cast<const char*>(list) + sizeof(uintptr_t), sizeof(finish));
+        std::memcpy(&endOfStorage, reinterpret_cast<const char*>(list) + 2 * sizeof(uintptr_t), sizeof(endOfStorage));
+        if (start == 0 && finish == 0 && endOfStorage == 0)
+            return true;
+        return start >= 0x1000000 && finish >= start && endOfStorage >= finish &&
+               (finish - start) < 0x4000000 && (endOfStorage - start) < 0x8000000;
+    }
+
     inline unsigned int ElementCount(const ListStorage* list, const unsigned int stride)
     {
         //  Port-side plausibility guard (same 16MB heap threshold as
         //  Node::TriggerGlobalScript): unresolved param words (small
         //  ints/ids reinterpreted as list pointers, e.g. 0x2 from a
         //  bogus nested-list read) must not reach vector::size().
-        if (!list || list < (const ListStorage*)0x1000000)
+        if (!IsPlausibleListStorage(list))
             return 0;
         return stride ? static_cast<unsigned int>(list->size() / stride) : 0;
     }
@@ -452,7 +471,7 @@ void ListType::PerformOperation(int operationId, void* params) const
     case 3: //  clear
     {
         ListStorage* list = *(ListStorage**)p[0];
-        if (!list || list < (ListStorage*)0x1000000)
+        if (!IsPlausibleListStorage(list))
             break;
         if (m_ComplexType && stride)
             for (size_t i = 0; i < list->size(); i += stride)
@@ -529,7 +548,7 @@ void ListType::PerformOperation(int operationId, void* params) const
     case 9: //  push_back(x)
     {
         ListStorage* list = *(ListStorage**)p[1];
-        if (!list || list < (ListStorage*)0x1000000)
+        if (!IsPlausibleListStorage(list))
             break;
         const size_t offset = list->size();
         list->resize(offset + stride);
