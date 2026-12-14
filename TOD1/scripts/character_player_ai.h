@@ -40,6 +40,138 @@ public:
 			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
 	}
 
+	// Native 0x5ACB80 (helper called from State_5B8960-family
+	// states with (thread); REA pseudocode + objdump receiver
+	// tracking). Purpose: reset this character's animation
+	// layers for a stance change: TriggerScript(0x45,0x4A)
+	// on the scene node (@0x88C570 GetScene); when no saved
+	// callstack at each step: send -7 {1.0f} to the Cache
+	// params[0x29C] node; marker 2 on the parent, clear its
+	// params[0x18], AnimLayer::SetIsFrozen(false) (@0x5010E0)
+	// on the parent; clear bits 24/25 (mask 0xF3FFFFFF) of
+	// the +0x34 word behind each of the params[0x130]/
+	// [0x120]/[0x12C] nodes' params[0x20] subobjects; marker
+	// 3 on this node, params[0x20] = 0; poll prop 1 on the
+	// Cache264 params[0x10] node and TriggerGlobalScript
+	// (0x22D) on the result; send -7 {1} to Cache264; send
+	// -6 {2.0f,10.0f,1.0f,2}, -17 {params[0x128] +0x70/74/78,
+	// 2}, -10 {5.0f,2}, -11 {params[0x128] +0x10..1C, 2} and
+	// -5 to the params[0x128] node.
+	static void Helper_5ACB80(ScriptThread* thread)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		auto bail = [&]() { return thread->HasSavedCallStack(); };
+		uint32_t local18 = 0;
+		{
+			Entity* scene = node->GetScene();
+			local18 = (uint32_t)(uintptr_t)scene;
+			uint32_t buf[1] = { 0 };
+			if (scene)
+				reinterpret_cast<Node*>(scene)->TriggerScript(0x45, 0x4a, (const uint8_t*)buf);
+		}
+		if (bail())
+			return;
+		{
+			const float one = 1.0f;
+			uint32_t buf[1] = { *reinterpret_cast<const uint32_t*>(&one) };
+			SendScript(ParamNode(CacheScriptNode, 0x29c), -7, buf);
+		}
+		if (bail())
+			return;
+		{
+			Node* const parent = node->m_Parent;
+			if (parent)
+				parent->_86B4B0(2);
+			SetParamWord(parent, 0x18, 0);
+			if (parent)
+			{
+				if (auto* const anim = dynamic_cast<AnimLayer*>(parent))
+					anim->SetIsFrozen(false);
+			}
+		}
+		for (int off : { 0x130, 0x120, 0x12c })
+		{
+			Node* const layerNode = ParamNode(node, off);
+			const uint32_t subWord = ParamWord(layerNode, 0x20);
+			if (subWord != 0)
+			{
+				uint32_t* const sub = (uint32_t*)(uintptr_t)subWord;
+				if (sub[1] != 0)
+				{
+					uint32_t* const flagWord = (uint32_t*)((char*)(uintptr_t)sub[1] + 0x34);
+					*flagWord &= 0xf3ffffff;
+				}
+			}
+		}
+		if (node)
+			node->_86B4B0(3);
+		SetParamWord(node, 0x20, 0);
+		{
+			uint32_t pollWord = 0;
+			PollEntityProp_869E80(ParamNode(ParamNode(CacheScriptNode, 0x264), 0x10), 1, pollWord);
+			Node* const pollNode = (Node*)(uintptr_t)pollWord;
+			if (pollNode && IsRegisteredNode(pollNode))
+				pollNode->TriggerGlobalScript(0x22d, nullptr);
+		}
+		if (bail())
+			return;
+		{
+			uint32_t buf[1] = { 1 };
+			SendScript(ParamNode(CacheScriptNode, 0x264), -7, buf);
+		}
+		if (bail())
+			return;
+		{
+			const float two = 2.0f;
+			const float ten = 10.0f;
+			const float one = 1.0f;
+			uint32_t buf[4] = {
+				*reinterpret_cast<const uint32_t*>(&two),
+				*reinterpret_cast<const uint32_t*>(&ten),
+				*reinterpret_cast<const uint32_t*>(&one),
+				2,
+			};
+			SendScript(ParamNode(node, 0x128), -6, buf);
+		}
+		if (bail())
+			return;
+		{
+			Node* const target128 = ParamNode(node, 0x128);
+			uint32_t buf[4] = {
+				ParamWord(target128, 0x70),
+				ParamWord(target128, 0x74),
+				ParamWord(target128, 0x78),
+				2,
+			};
+			SendScript(target128, -17, buf);
+		}
+		if (bail())
+			return;
+		{
+			const float five = 5.0f;
+			uint32_t buf[2] = { *reinterpret_cast<const uint32_t*>(&five), 2 };
+			SendScript(ParamNode(node, 0x128), -10, buf);
+		}
+		if (bail())
+			return;
+		{
+			Node* const target128 = ParamNode(node, 0x128);
+			uint32_t buf[5] = {
+				ParamWord(target128, 0x10),
+				ParamWord(target128, 0x14),
+				ParamWord(target128, 0x18),
+				ParamWord(target128, 0x1c),
+				2,
+			};
+			SendScript(target128, -11, buf);
+		}
+		if (bail())
+			return;
+		SendScript(ParamNode(node, 0x128), -5, nullptr);
+	}
+
 	//  Thread handlers for character_player_ai (native addresses in names).
 	//  Park-shaped ports (character_root Handler_5C3060 precedent):
 	//  state 0 AdjustStackSize(native Adjust) + push a second
