@@ -897,6 +897,16 @@ void Scene::Update()
                 //  staged list is non-empty. Emulate the wake once
                 //  the receiver254 node's params+0xC list is
                 //  non-empty and its thread sits at state 3.
+                //  Verified 2026-12-14: with stages 6/7 disabled
+                //  the native chain stalls (no BLOCK LOAD past
+                //  StartMap within 2 min; TOD_SCRIPT_TRACE shows
+                //  State_746C40 staging entries but Proc_74BE10's
+                //  tail never pushes Proc_74A8F0 -- its
+                //  params[0x128]/poll-0xA7A clear-list gate or the
+                //  frame-wait re-entry never completes in the
+                //  port), so stages 6/7 remain load-bearing. The
+                //  scene trigger indices themselves align
+                //  (SCENE TABLE dump: idx69->key74 ... idx77->key82).
                 static bool missionBridgeStage6Done = false;
                 //  Snapshot of the staged s_blockload entries taken
                 //  at wake time: Proc_74BE10's tail clears
