@@ -61,7 +61,12 @@ void PlaceHolder::CreateCollisionNode(const bool create)
 
 const int PlaceHolder::GetCollisionPivot() const
 {
-    if (!m_ModelRes.m_AssetPtr || (size_t)m_Flags.CollisionPivot < ((ModelAsset*)m_ModelRes.m_AssetPtr)->m_PivotsList.size())
+    //  Native @891180 (TOD-GOG.exe plaintext): the signed pivot
+    //  ([this+0x100]<<14)>>16 is returned when there is no model
+    //  asset or when pivot < [asset+0x34] pivot count (signed jl,
+    //  so a negative pivot is returned as-is); otherwise the
+    //  out-of-bounds message (@9CD420) is logged and -1 returned.
+    if (!m_ModelRes.m_AssetPtr || m_Flags.CollisionPivot < (int)((ModelAsset*)m_ModelRes.m_AssetPtr)->m_PivotsList.size())
         return m_Flags.CollisionPivot;
 
     LogDump::LogA("Placeholder ID %d, '%s':\nCollisionPivot is out of bounds. The modelres has probably changed.\n", m_Id.Id, m_Name);

@@ -415,6 +415,24 @@ TODOs named `@8C6170`/`@8C60D0` as the blockers. Both claims are wrong:
 Blocks `Node::ResolveObjectUsingProbe_Impl` (`@8C73C0`, `Node.cpp`) and
 `Node::ResolveObject_Impl` (`@8C7C30`).
 
+**Correction 2026-12-14 (GOG re-census, no Windows dump needed):**
+in `TOD-GOG.exe` every function below is plaintext. `@891180` is
+`PlaceHolder::GetCollisionPivot` (already ported; verified against
+the GOG body -- signed pivot compare, `@9CD420` log, -1 on
+out-of-range); `@8A63E0` = lazy container index build (calls
+recursive append `@8A6360`); `@8C8830` = 0x4C `ProbeContactRecord`
+struct copy. Builder `@8C67A0` spans `@8C67A0-@8C73C0` (~660 insns,
+callees: `@891180` x2, `@854130` x2, `@8A63E0`, `@884860`, `@4842C0`,
+`@8C8AD0`, `@8C8830`, `@4684E0`); resolver `@8C73C0-@8C7C30` (~540
+insns) also calls `@8B62B0` (Update_Impl) and `@88B910`/`@8923A0`;
+resolver `@8C7C30` additionally walks `@8BD890`/`@8BC640`/`@8BB260`/
+`@8C5190` and the Update_Impl loop helpers `@8A6470`/`@8A64B0`
+(all plaintext, unported). Remaining work is porting, not dumping:
+builder + both resolvers + `@854130`/`@8C8AD0`/`@8A63E0` + probe
+Update_Impl loop. The SecuROM-era questions below are answered by
+the GOG bodies (`@891180` returns the signed collision pivot or -1;
+`@8C8830` appends one 76-byte record).
+
 - [ ] `@891180` — pivot index lookup, called at `@8C68B6` and
   `@8C691D`. Thunk `[0x12AF1F4]` = `0x01314340`. Supplies the index
   that every later lookup keys off, so nothing else can be ported

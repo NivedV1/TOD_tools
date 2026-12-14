@@ -15,6 +15,12 @@
 > data dir ran crash-free (intro-skip x3, 7351 camera frames).
 > Remaining from that cluster: `@8AAB70` (body verified present in
 > GOG) and the rewind recording/collect walk `@897B1A..@897E2E`.
+> Collision cluster re-censused against TOD-GOG.exe the same day:
+> builder `@8C67A0` + resolvers `@8C73C0`/`@8C7C30` and all callees
+> are plaintext in GOG (no Windows dump needed); porting them (plus
+> `@854130`, `@8C8AD0`, `@8A63E0`, probe Update_Impl loop) is the
+> next batch. `PlaceHolder::GetCollisionPivot` `@891180` verified
+> against the GOG body (signed-compare fix).
 
 
 > **Update 2026-12-14 (placeholder scripts plan complete; all 38
