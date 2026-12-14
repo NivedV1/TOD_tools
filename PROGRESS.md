@@ -1,5 +1,23 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-14 (Normal_Move stubs solved)**:
+> All 78 remaining Decrease stubs in
+> `character_Normal_Move_ctrl.h` ported via six
+> parallel subagent batches (snippets in
+> /tmp/opencode/nm_batch1-6.txt, spliced+verified by
+> main agent with a definition-anchored parser after
+> one batch-4 splice duplication fix-forward).
+> Helpers: `Helper_566190` (list sweep, batch 3;
+> batch 5's duplicate skipped). 48CE10 Stores use
+> a2=0, 48CDF0 a2=-1 throughout (verified wrappers).
+> Commits `6131e3a`..batch6 on fork/linux-port.
+> Build clean, step8_tests pass; stub count verified
+> 0, no duplicate definitions. Both player script
+> files are now stub-free. Remaining P0: sibling
+> move/combat script files (registration-only stubs)
+> + P1 systems.
+
+
 > **Update 2026-12-14 (player_ai stubs solved)**:
 > All 73 remaining Decrease stubs in
 > `character_player_ai.h` ported via six parallel
