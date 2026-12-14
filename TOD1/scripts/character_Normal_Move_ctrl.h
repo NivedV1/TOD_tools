@@ -3235,8 +3235,16 @@ public:
 		SetParamWord(node, 0x5c, buf[0]);
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x565C90 (method id 0x218, thread Handler_56BE20),
+	// 0x565C90-0x565CB2 jmp Decrease tail (objdump). Purpose:
+	// marker 0xF (@0x86B4B0) on this node; its params[0x44]
+	// = 1. Decrease tail.
 	static void State_565C90(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+			node->_86B4B0(0xf);
+		SetParamWord(node, 0x44, 1);
 		thread->DecreaseStateMessageCount();
 	}
 	// Native 0x562890 (method id 0x218, thread Handler_56A170),
@@ -3287,8 +3295,14 @@ public:
 		SendScript(parent, -36, buf);
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x55DF50 (method id 0x313, thread Handler_56EE80),
+	// 0x55DF50-0x55DF6B jmp Decrease tail (objdump). Purpose:
+	// clear the Sleeping flag ([thread+0x34] &= 0xFEFFFFFF,
+	// bit 24) and set the frame-wait deadline ([thread+0x30])
+	// to -1, via ClearSleepingAndFrameWait. Decrease tail.
 	static void State_55DF50(ScriptThread* thread, void*)
 	{
+		thread->ClearSleepingAndFrameWait();
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5683F0(ScriptThread* thread, void*)
@@ -3348,8 +3362,15 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x55CF70 (method id 0x313, thread Handler_5667E0),
+	// 0x55CF70-0x55CF8B jmp Decrease tail (objdump). Purpose:
+	// TriggerGlobalScript(0x60F, null) (@0x86A340) on this
+	// node. Decrease tail.
 	static void State_55CF70(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+			node->TriggerGlobalScript(0x60f, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_55D710(ScriptThread* thread, void*)
@@ -3465,12 +3486,30 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x568390 (method id 0x583, thread Handler_567270),
+	// 0x568390-0x5683BB jmp Decrease tail (objdump). Purpose:
+	// StoreMethodInformation via 0x48CDF0 (Handler_567270,
+	// -1, Handler_567270, node, GlobalScriptsArray[43]
+	// [0xA3B8AC]). Decrease tail.
 	static void State_568390(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_567270, -1, &Handler_567270,
+			                               node,
+			                               (Scriptbaked*)GlobalScriptsArray[43]);
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5683C0 (method id 0x586, thread Handler_567270),
+	// 0x5683C0-0x5683EB jmp Decrease tail (objdump). Purpose:
+	// StoreMethodInformation via 0x48CDF0 (Handler_567270,
+	// -1, Handler_567270, node, GlobalScriptsArray[43]
+	// [0xA3B8AC]). Decrease tail.
 	static void State_5683C0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_567270, -1, &Handler_567270,
+			                               node,
+			                               (Scriptbaked*)GlobalScriptsArray[43]);
 		thread->DecreaseStateMessageCount();
 	}
 	// Native 0x5623E0 (method id 0x588, thread Handler_56A170),
@@ -3561,8 +3600,17 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x56C040 (method id 0x59E, thread Handler_56BE20),
+	// 0x56C040-0x56C063 jmp Decrease tail (objdump). Purpose:
+	// StoreMethodInformation via 0x48CDF0 (Handler_56BE20,
+	// -1, nullptr, node, nullptr); the native pushes are
+	// (0, node, 0, Handler_56BE20), i.e. null target handler
+	// and null script. Decrease tail.
 	static void State_56C040(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_56BE20, -1, nullptr,
+			                               node, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_56D910(ScriptThread* thread, void*)
@@ -3584,12 +3632,25 @@ public:
 			node->TriggerGlobalScript(0x645, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x562360 (method id 0x5AA, thread Handler_569D80),
+	// 0x562360-0x56237B jmp Decrease tail (objdump). Purpose:
+	// TriggerGlobalScript(0x645, null) (@0x86A340) on this
+	// node. Decrease tail.
 	static void State_562360(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+			node->TriggerGlobalScript(0x645, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x55E860 (method id 0x5AD, thread Handler_567270),
+	// 0x55E860-0x55E883 jmp Decrease tail (objdump). Purpose:
+	// send -9 (null) (@0x869E60) to the params[0x40] node's
+	// params[0x28] node. Decrease tail.
 	static void State_55E860(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		SendScript(ParamNode(ParamNode(node, 0x40), 0x28), -9, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_55F630(ScriptThread* thread, void*)
@@ -3684,8 +3745,20 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x55FB50 (method id 0x5B0, thread Handler_5685F0),
+	// 0x55FB50-0x55FB87 jmp Decrease tail (objdump). Purpose:
+	// marker 5 (@0x86B4B0) on the parent, its params[0x24] =
+	// 8; TriggerGlobalScript(0x5B6, null) (@0x86A340) on
+	// this node. Decrease tail.
 	static void State_55FB50(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (parent)
+			parent->_86B4B0(5);
+		SetParamWord(parent, 0x24, 8);
+		if (node)
+			node->TriggerGlobalScript(0x5b6, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_562380(ScriptThread* thread, void*)
@@ -3777,8 +3850,21 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x568440 (method id 0x5F7, thread Handler_567270),
+	// 0x568440-0x568478 jmp Decrease tail (objdump). Purpose:
+	// when this node's params[0x88] word is 0,
+	// StoreMethodInformation via 0x48CDF0 (Handler_567270,
+	// -1, Handler_567270, node, GlobalScriptsArray[43]
+	// [0xA3B8AC]). Decrease tail.
 	static void State_568440(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (ParamWord(node, 0x88) == 0)
+		{
+			thread->StoreMethodInformation(&Handler_567270, -1, &Handler_567270,
+				                               node,
+				                               (Scriptbaked*)GlobalScriptsArray[43]);
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_56A110(ScriptThread* thread, void*)
@@ -3789,8 +3875,17 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x56C070 (method id 0x60F, thread Handler_56BE20),
+	// 0x56C070-0x56C09B jmp Decrease tail (objdump). Purpose:
+	// StoreMethodInformation via 0x48CDF0 (Handler_56BE20,
+	// -1, Handler_56A170, node, GlobalScriptsArray[43]
+	// [0xA3B8AC]). Decrease tail.
 	static void State_56C070(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_56BE20, -1, &Handler_56A170,
+			                               node,
+			                               (Scriptbaked*)GlobalScriptsArray[43]);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_56ADE0(ScriptThread* thread, void*)
@@ -3849,8 +3944,17 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5705B0 (method id 0x649, thread Handler_56BE20),
+	// 0x5705B0-0x5705DB jmp Decrease tail (objdump). Purpose:
+	// StoreMethodInformation via 0x48CDF0 (Handler_56BE20,
+	// -1, Handler_56C0A0, node, GlobalScriptsArray[43]
+	// [0xA3B8AC]). Decrease tail.
 	static void State_5705B0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->StoreMethodInformation(&Handler_56BE20, -1, &Handler_56C0A0,
+			                               node,
+			                               (Scriptbaked*)GlobalScriptsArray[43]);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_55CF90(ScriptThread* thread, void*)
@@ -4043,8 +4147,15 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5659C0 (method id 0x653, thread Handler_56BE20),
+	// 0x5659C0-0x5659DA jmp Decrease tail (objdump). Purpose:
+	// send -59 (null) (@0x869E60) to the parent node
+	// (node+0x40). Decrease tail.
 	static void State_5659C0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		SendScript(parent, -59, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 	static Scriptbaked* Create()
