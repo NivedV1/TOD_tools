@@ -1,5 +1,27 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-14 (P0 dispatcher spine complete)**:
+> All nine named player dispatchers ported from TOD-GOG.exe
+> plaintext (objdump receiver-verified): Normal_Move
+> `56A170`, `5667E0` (+`Helper_566040`), `56EE80`
+> (+`Helper_55BFB0`), `56DB10`, `56C0A0` (last, LAB slerp
+> chains modelled semantically for native stack aliasing);
+> player_ai `5B6E10`, `5B3690`, `5AE260`; field_60
+> `5ACE10`/`55CB50` faithful (no park self-push). Local
+> helper copies added per file (46BB10/46BA10/46C070,
+> 4659A0/465AA0, 62E110). `MotionLayer::GetWorldEndOrient`
+> self-assign bug fixed. Commits `e726792`..`956b5cf` on
+> fork/linux-port. Build clean, step8_tests pass throughout.
+> Drives this round still hit the pre-existing intermittent
+> menu-fade crash (`WriteScriptInformation` via
+> Scene::Update, identical stack at 431bb5a) before mission
+> load; no new mission-load evidence since drive13.
+> Remaining P0: ~180 park/stub states in
+> character_player_ai.h / character_Normal_Move_ctrl.h and
+> the registration-only sibling move/combat script files
+> (action/animation/bone/combat/weapon/sound/trigger/...).
+
+
 > **Update 2026-12-14 (P0 player dispatcher spine, partial)**:
 > Ported from TOD-GOG.exe plaintext (objdump receiver-verified):
 > Normal_Move `Handler_56A170` (locomotion driver, slots/list
