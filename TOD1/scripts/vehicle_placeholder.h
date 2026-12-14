@@ -3366,13 +3366,13 @@ public:
 		uint32_t* const params = node->m_Parameters;
 		params[0xC8 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
 		params[0xC8 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
-		Node* const nodeFC = (Node*)(uintptr_t)params[0xFC / sizeof(uint32_t)];
+		Node* const nodeFC = ParamNode(node, 0xFC);
 		uint32_t fbuf = 0.0f;
 		if (nodeFC)
 			nodeFC->CallPropertySetter(0xF3, &fbuf);
 		int trigBuf[1] = { (int)(uintptr_t)node };
 		node->TriggerScript(0x3A, 0x3A, (const uint8_t*)trigBuf);
-		Trig86A340((Node*)(uintptr_t)params[0xFC / sizeof(uint32_t)], 0x15C, nullptr);
+		Trig86A340(nodeFC, 0x15C, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 
