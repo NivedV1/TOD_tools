@@ -1826,8 +1826,38 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
-	static void State_5B5B10(ScriptThread* thread, void*)
+	// Native 0x5B5B10 (method id 0x18E, thread Handler_5B5950),
+	// 0x5B5B10-0x5B5BD8 ret (objdump). Purpose: send -5
+	// (null) to the params[0x128] node (saved bail ->
+	// Decrease); marker 4 on this node; params[0x24] =
+	// args[0] word; send -4 {7, that node's params[0x20]
+	// word or the word itself when 0} to the Cache254
+	// params[0x1C] node; when unsaved StoreMethodInformation
+	// (@0x48CDF0) to Handler_5B1C30. Decrease tail.
+	static void State_5B5B10(ScriptThread* thread, void* args)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		SendScript(ParamNode(node, 0x128), -5, nullptr);
+		if (thread->HasSavedCallStack())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		if (node)
+			node->_86B4B0(4);
+		const uint32_t* const argWords = (const uint32_t*)args;
+		const uint32_t arg0 = argWords ? argWords[0] : 0;
+		SetParamWord(node, 0x24, arg0);
+		Node* const argNode = (Node*)(uintptr_t)arg0;
+		const uint32_t word20 = ParamWord(argNode, 0x20);
+		uint32_t buf[2] = { 7, word20 != 0 ? word20 : arg0 };
+		SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x1c), -4, buf);
+		if (!thread->HasSavedCallStack())
+		{
+			thread->StoreMethodInformation(&Handler_5B5950, -1, &Handler_5B1C30,
+			                               node,
+			                               (Scriptbaked*)GlobalScriptsArray[59]);
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5B2F10(ScriptThread* thread, void*)
@@ -2098,8 +2128,58 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5B5820 (method id 0x57E, thread Handler_5ADF40),
+	// 0x5B5820-0x5B594A ret (objdump). Purpose: send -86
+	// {0} to the params[0x118] node (saved bail ->
+	// Decrease); TriggerGlobalScript(0x3E4) on the Cache264
+	// params[0x10] node (saved bail); send -10 {5.0f, 0} to
+	// the params[0x128] node (saved bail); marker 9 on it
+	// and copy its params+0x70..78 to +0x7C..84; marker 2
+	// on it and copy its params+0x10..1C to +0x20..2C;
+	// StoreMethodInformation (@0x48CDF0) to Handler_5B5230.
+	// Decrease tail.
 	static void State_5B5820(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t buf0[1] = { 0 };
+		SendScript(ParamNode(node, 0x118), -86, buf0);
+		if (thread->HasSavedCallStack())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x10))
+			target->TriggerGlobalScript(0x3e4, nullptr);
+		if (thread->HasSavedCallStack())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		{
+			const float five = 5.0f;
+			uint32_t buf[2] = { *reinterpret_cast<const uint32_t*>(&five), 0 };
+			SendScript(ParamNode(node, 0x128), -10, buf);
+		}
+		if (thread->HasSavedCallStack())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		Node* const target128 = ParamNode(node, 0x128);
+		if (target128)
+			target128->_86B4B0(9);
+		SetParamWord(target128, 0x7c, ParamWord(target128, 0x70));
+		SetParamWord(target128, 0x80, ParamWord(target128, 0x74));
+		SetParamWord(target128, 0x84, ParamWord(target128, 0x78));
+		if (target128)
+			target128->_86B4B0(2);
+		SetParamWord(target128, 0x20, ParamWord(target128, 0x10));
+		SetParamWord(target128, 0x24, ParamWord(target128, 0x14));
+		SetParamWord(target128, 0x28, ParamWord(target128, 0x18));
+		SetParamWord(target128, 0x2c, ParamWord(target128, 0x1c));
+		thread->StoreMethodInformation(&Handler_5ADF40, -1, &Handler_5B5230,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[59]);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5AD2A0(ScriptThread* thread, void*)
