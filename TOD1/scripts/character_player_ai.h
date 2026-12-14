@@ -1814,8 +1814,23 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5AD100 (method id 0x13D, thread Handler_5ACE10),
+	// 0x5AD100-0x5AD119 (tail jmp) (objdump). Purpose: call
+	// the native helper @0x5AB010 (ecx = the parent node's
+	// params[0x50] node, stack arg 0) -- that helper is
+	// Character::SetIsFrozen(false), already ported
+	// (Character.cpp; StoreProperty(10) when the freeze bit
+	// changes). Decrease tail (jmp).
 	static void State_5AD100(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		Node* const target = ParamNode(parent, 0x50);
+		if (target)
+		{
+			if (auto* const character = dynamic_cast<Character*>(target))
+				character->SetIsFrozen(false);
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5B6900(ScriptThread* thread, void*)
@@ -1860,8 +1875,10 @@ public:
 		}
 		thread->DecreaseStateMessageCount();
 	}
+	// Handler_5B6E10. Decrease tail (jmp).
 	static void State_5B2F10(ScriptThread* thread, void*)
 	{
+		thread->CurrentLocalSlot(2) = 0;
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5AD1E0(ScriptThread* thread, void*)
@@ -1937,8 +1954,15 @@ public:
 		}
 		thread->DecreaseStateMessageCount();
 	}
-	static void State_5B4690(ScriptThread* thread, void*)
+	// Native 0x5B4690 (method id 0x372, thread Handler_5B3690),
+	// 0x5B4690-0x5B469E (tail jmp) (objdump). Purpose: zero
+	// the first word of the args block ([esp+8]) -- an
+	// out/result word reported back to the caller. Decrease
+	// tail (jmp to 0x48CD50 with thread in ecx).
+	static void State_5B4690(ScriptThread* thread, void* args)
 	{
+		if (args)
+			*reinterpret_cast<uint32_t*>(args) = 0;
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5B2F30(ScriptThread* thread, void*)
@@ -2004,8 +2028,10 @@ public:
 		}
 		thread->DecreaseStateMessageCount();
 	}
+	// Handler_5B6E10. Decrease tail (jmp).
 	static void State_5B2EF0(ScriptThread* thread, void*)
 	{
+		thread->CurrentLocalSlot(1) = 0;
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5B2E90(ScriptThread* thread, void*)
@@ -2149,12 +2175,25 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5AB180 (method id 0x415, thread Handler_5B5230),
+	// 0x5AB180-0x5AB19B (tail jmp) (objdump). Purpose: send
+	// -2 (null args, native @0x869E60) to the params[0x12C]
+	// node. Decrease tail (jmp).
 	static void State_5AB180(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		SendScript(ParamNode(node, 0x12c), -2, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5AE150 (method id 0x415, thread Handler_5ADF40),
+	// 0x5AE150-0x5AE16B (tail jmp) (objdump). Purpose:
+	// identical body to State_5AB180: send -2 (null args,
+	// native @0x869E60) to the params[0x12C] node. Decrease
+	// tail (jmp).
 	static void State_5AE150(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		SendScript(ParamNode(node, 0x12c), -2, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5AFFD0(ScriptThread* thread, void*)
@@ -2495,20 +2534,41 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5B2040 (method id 0x625, thread Handler_5B1C30),
+	// 0x5B2040-0x5B2056 (tail jmp) (objdump). Purpose: clear
+	// thread local slot 0 (Handler_5B1C30's INTEGER local,
+	// native byte offset 0). Decrease tail (jmp).
 	static void State_5B2040(ScriptThread* thread, void*)
 	{
+		thread->CurrentLocalSlot(0) = 0;
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5AD240 (method id 0x628, thread Handler_5ACE10),
+	// 0x5AD240-0x5AD256 (tail jmp) (objdump). Purpose: set
+	// thread local slot 0 (Handler_5ACE10's INTEGER local,
+	// native byte offset 0 from the locals base) to 2.
+	// Decrease tail (jmp).
 	static void State_5AD240(ScriptThread* thread, void*)
 	{
+		thread->CurrentLocalSlot(0) = 2;
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5AD260 (method id 0x629, thread Handler_5ACE10),
+	// 0x5AD260-0x5AD276 (tail jmp) (objdump). Purpose:
+	// identical body to State_5AD240: set thread local
+	// slot 0 to 2. Decrease tail (jmp).
 	static void State_5AD260(ScriptThread* thread, void*)
 	{
+		thread->CurrentLocalSlot(0) = 2;
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5AD280 (method id 0x62A, thread Handler_5ACE10),
+	// 0x5AD280-0x5AD296 (tail jmp) (objdump). Purpose:
+	// identical body to State_5AD240: set thread local
+	// slot 0 to 2. Decrease tail (jmp).
 	static void State_5AD280(ScriptThread* thread, void*)
 	{
+		thread->CurrentLocalSlot(0) = 2;
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5B8A80(ScriptThread* thread, void*)
@@ -2596,16 +2656,23 @@ public:
 		thread->CurrentLocalSlot(2) = 0;
 		thread->DecreaseStateMessageCount();
 	}
+	// Handler_5B0010. Decrease tail (jmp).
 	static void State_5B0380(ScriptThread* thread, void*)
 	{
+		thread->CurrentLocalSlot(3) = 0;
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5B1B90(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5B2060 (method id 0x637, thread Handler_5B1C30),
+	// 0x5B2060-0x5B2077 (tail jmp) (objdump). Purpose: set
+	// thread local slot 1 (Handler_5B1C30's TRUTH local,
+	// native byte offset 4) to 1. Decrease tail (jmp).
 	static void State_5B2060(ScriptThread* thread, void*)
 	{
+		thread->CurrentLocalSlot(1) = 1;
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5B2DE0(ScriptThread* thread, void*)
