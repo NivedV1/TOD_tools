@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""P0 stub census for TOD_tools script ports.
+
+Reports, per TOD1/scripts/character_*.h file:
+  stubs  - bodies that are only `thread->DecreaseStateMessageCount();`
+  todo   - lingering "TODO: unported" marker comments
+  dupes  - duplicate method definitions (a splice failure mode we hit once)
+
+Exit status is 0 when a file is clean, 1 if anything remains, so it can be
+used as a gate in CI or before a commit.
+"""
+
+import glob
+import os
+import re
+import sys
+
+SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "TOD1", "scripts")
+
+STUB_RE = re.compile(
+    r"static void ((?:State|Proc)_[0-9A-F]+)\(ScriptThread\* thread, void\*\)\s*"
+    r"\{\s*thread->DecreaseStateMessageCount\(\);\s*\}",
+    re.S,
+)
+TODO_RE = re.compile(r"TODO: unported")
+DEF_RE = re.compile(r"^\tstatic [\w:<>\*&\s]+?\b(\w+)\(", re.M)
+
+
+def census(path):
+    text = open(path, encoding="utf-8", errors="replace").read()
+    stubs = sorted(set(STUB_RE.findall(text)))
+    todos = len(TODO_RE.findall(text))
+    names = DEF_RE.findall(text)
+    seen, dupes = set(), set()
+    for n in names:
+        if n in seen:
+            dupes.add(n)
+        seen.add(n)
+    return stubs, todos, sorted(dupes)
+
+
+def main():
+    files = sorted(glob.glob(os.path.join(SCRIPTS, "character_*.h")))
+    dirty = 0
+    total_stubs = 0
+    for path in files:
+        stubs, todos, dupes = census(path)
+        if not (stubs or todos or dupes):
+            continue
+        dirty += 1
+        total_stubs += len(stubs)
+        base = os.path.basename(path)
+        print(f"{base:45s} stubs={len(stubs):4d} todo={todos:3d} dupes={len(dupes):3d}")
+        for name in stubs:
+            print(f"    stub {name}")
+        for name in dupes:
+            print(f"    DUP  {name}")
+
+    print(f"\n{len(files)} character_*.h files censused; {dirty} not clean; {total_stubs} stub bodies")
+    if dirty:
+        print("P0 NOT complete")
+        return 1
+    print("P0 script ports complete: no stubs, no TODO markers, no duplicate definitions")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
