@@ -351,7 +351,7 @@ neither needs new reverse-engineering insight — only a decrypted
 runtime dump. Both sit behind `Scene::Update`'s rewind paths, so
 they block **save/load/rewind replay**, not the menu.
 
-- [ ] `@892B10` — `RealtimeFolder::Instance` realtime walk
+- [x] `@892B10` — `RealtimeFolder::Instance` realtime walk (ported 2026-12-14 from TOD-GOG.exe plaintext: RealtimeFolder::_892B10 + Node::_88E1E0)
   (`__thiscall`, no stack args; called at `Scene::Update` `@8975D3`
   and `@8975A7` early-out).
   - Thunk: `jmp [0x12AFE50]` = `0x013162B0`; `.securom` body

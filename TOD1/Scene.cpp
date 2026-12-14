@@ -299,22 +299,11 @@ void Scene::Update()
     {
         NextUpdateTime = RealTimeMs;
         TimePassed = RealTimePassed;
-        //  TODO (blocked): @892B10 is a SecuROM slot thunk. Slot dword
-        //  [0x12AFE50] = 0x013162B0 (.securom: `push $0x13162BA; call
-        //  FUN_CB86D0`, then VM bytecode; the bytes after the slot jump at
-        //  @892B16 are VM stubs of the same form), so no plaintext body
-        //  exists in the disc image to census or port. Native call context:
-        //  __thiscall on RealtimeFolder::Instance (@A3D8D4), no stack args,
-        //  @8975D3 here and @8975A7 on the early-out path above. Porting it
-        //  needs the CB86D0 VM block decrypted/emulated (or a plaintext
-        //  dump) to recover the realtime walk's node order/timing; the
-        //  port's per-node Update walk below covers the subtree meanwhile.
-        //  Runtime capture 2026-12-12 (dbg_tod5, 240 s drive): 15,572
-        //  hits; entry->return snapshots of the instance's first 0x400
-        //  bytes show zero changed bytes in sampled pairs, so whatever
-        //  the walk writes goes to child nodes/other objects, not the
-        //  folder object itself -- instance-side observation cannot
-        //  recover its node order/timing.
+        //  RealtimeFolder walk @0x892B10 (plaintext in
+        //  TOD-GOG.exe; only a SecuROM slot thunk in the old
+        //  dump): walks the folder's children with
+        //  Node::_88E1E0 recursive realtime updates.
+        RealtimeFolder::Instance->_892B10();
     }
 
     //  ---- time scaling (@8975E8..@89764A) ----

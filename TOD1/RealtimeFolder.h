@@ -16,6 +16,7 @@ public:
     }
 
     static void             Register(); //  @892B80
+    void                    _892B10(); //  @892B10
 
 private:
     static RealtimeFolder*  Create(AllocatorIndex); //  @892C20

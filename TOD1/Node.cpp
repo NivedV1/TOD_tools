@@ -2140,6 +2140,78 @@ void Node::Update()
     return;
 }
 
+//  Purpose: realtime recursive subtree update (@0x88E1E0,
+//  __thiscall, no args; called on each RealtimeFolder child by
+//  RealtimeFolder::_892B10). Walks this node's children
+//  (m_FirstChild/m_NextSibling chain): the parent's own flags
+//  word is re-tested every iteration (native reloads [this+0x28]
+//  in the loop) -- disabled/16 children are skipped, as are
+//  DisabledOnCutscene nodes while Script::CutsceneDisableAware
+//  (the @A3D891 cutscene-active byte is not declared in this
+//  port, Navigator precedent, so only the second half of the
+//  native condition is reproduced). For each remaining child
+//  with an AuxQuadTree, stores |bounds.xyz - Camera::
+//  ActiveCameraPosition.xyz| (sqrt via @0x951640) into
+//  m_LodDistance; Dynamic children (flag bit 1) recurse only
+//  when that distance is below m_TraverseDistance^2, others
+//  always recurse. After the children: if m_Id.HasPosition,
+//  calls the virtual Instantiate() (vtable +0x14) and clears
+//  the bit; runs this node's script thread
+//  (RunActiveThreadFunction @0x48E390, then RunRestAndReset
+//  @0x48EDA0 unless a saved callstack ref exists with
+//  callstack size > 1 and no MarkedForSuspend bit), clears
+//  HasScriptNode and AdjustAndPopStack (@0x48E630) when set,
+//  and tail-calls the virtual Update() (vtable +0x18).
+void Node::_88E1E0()
+{
+    for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
+    {
+        const uint32_t flags = m_Flags.m_Flags;
+        if ((flags | (flags >> 16)) & 1)
+            continue;
+        if ((flags & 0x10000000) && Script::CutsceneDisableAware)
+            continue;
+        AuxQuadTree* quad = child->m_QuadTree;
+        if (quad)
+        {
+            const float dx = quad->m_Bounds.x - Camera::ActiveCameraPosition.x;
+            const float dy = quad->m_Bounds.y - Camera::ActiveCameraPosition.y;
+            const float dz = quad->m_Bounds.z - Camera::ActiveCameraPosition.z;
+            const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+            *reinterpret_cast<float*>(&quad->m_LodDistance) = dist;
+            if (child->m_Flags.m_Flags & 2)
+            {
+                const int32_t trav = quad->m_TraverseDistance;
+                if (quad->m_LodDistance >= trav * trav)
+                    continue;
+            }
+        }
+        child->_88E1E0();
+    }
+
+    if (m_Id.HasPosition)
+    {
+        Instantiate();
+        m_Id.HasPosition = false;
+    }
+
+    ScriptThread* thread = m_ScriptData ? m_ScriptData->m_ScriptThread : nullptr;
+    if (thread)
+    {
+        thread->RunActiveThreadFunction();
+        if (thread->HasCallStackRef() || thread->IsMarkedForSuspend() ||
+            thread->CallStackSize() <= 1)
+            thread->RunRestAndReset();
+    }
+    if (thread && thread->HasScriptNodeFlag())
+    {
+        thread->ClearHasScriptNodeFlag();
+        thread->AdjustAndPopStack();
+    }
+
+    Update();
+}
+
 void Node::_88C300()
 {
     //  REA: 0x88C300 (Node::_88C300). Observed: stores 1 to Scene::_A3D890 and returns.

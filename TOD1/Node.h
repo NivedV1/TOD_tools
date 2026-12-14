@@ -117,6 +117,7 @@ public:
     virtual void        SetFlags(int);                          //  @88EC20 //  NOTE: this could be 'SetFlagsForChildren'.
     virtual void        Instantiate();                          //  @88DE70
     virtual void        Update();                               //  @8CB190
+    void                _88E1E0();                             //  @88E1E0
     virtual void        _88C300();                              //  @88C300 //  NOTE: void _88C300() { *(unsigned char*)0xA3D890 = 1; };
     virtual void        Render();                               //  @8CB190
     virtual char        ProcessCollision(int, int);             //  @484DB0 //  NOTE: char _484DB0(int, int) { return 0; }

@@ -185,6 +185,13 @@ public:
     //  Not present in the original binary.
     CallStackElement*           GetCurrentStackElement() { return m_CurrentStackElement; }
     const bool                  HasCallStackRef() const { return m_CallStackRef != nullptr; }
+    //  Purpose: native thread-flag word tests used by
+    //  Node::_88E1E0's script tail (@88E1E0 reads
+    //  [thread+0x34] bits 27/29 directly).
+    bool                        IsMarkedForSuspend() const { return m_ThreadFlags.MarkedForSuspend; }
+    bool                        HasScriptNodeFlag() const { return m_ThreadFlags.HasScriptNode; }
+    void                        ClearHasScriptNodeFlag() { m_ThreadFlags.HasScriptNode = 0; }
+    int                         CallStackSize() const { return (int)m_CallStack.size(); }
     //  Port-side accessor: node pointer of callstack element
     //  index (native handlers read frame links directly, e.g.
     //  Trigger_Root_Menu's start helper sender chain).
