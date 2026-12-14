@@ -3210,12 +3210,104 @@ public:
 	//  Paired method states (native addresses in names) are
 	//  DecreaseStateMessageCount stubs preserving dispatch;
 	//  bodies not yet ported (see TODO census in Create()).
-	static void State_55CD30(ScriptThread* thread, void*)
+	//  Native 0x55CD30 (method id 0x11E, thread Handler_55CB50),
+	//  0x55CD30-0x55CDFA jmp @0x48CD50 (both branches,
+	//  objdump + REA). Purpose: marker-sequence copy:
+	//  params[0x40] = parent's parent's parent node
+	//  (three node+0x40 steps, marker 0xE on this node);
+	//  that node's params[0x68] -> params[0x24]
+	//  (marker 7); params[0x40] node's params[0x60] ->
+	//  params[0x28] (marker 8), [0x5C] -> [0x2C]
+	//  (marker 9), [0x6C] -> [0x30] (marker 0xA) and
+	//  [0x58] -> [0x34] (marker 0xB), markers on this
+	//  node before each store; when params[0x40] ==
+	//  Common params[0x84], marker 0xC and
+	//  params[0x38] = params[0x34], else marker 0xD and
+	//  params[0x3C] = params[0x34]. Decrease tail on
+	//  both branches.
+	static void State_55CD30(ScriptThread* thread, void* args)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		Node* const grandparent = parent ? parent->m_Parent : nullptr;
+		Node* const greatGrandparent = grandparent ? grandparent->m_Parent : nullptr;
+		if (node)
+			node->_86B4B0(0xe);
+		SetParamWord(node, 0x40, (uint32_t)(uintptr_t)greatGrandparent);
+		const uint32_t w68 = ParamWord(greatGrandparent, 0x68);
+		if (node)
+			node->_86B4B0(7);
+		SetParamWord(node, 0x24, w68);
+		const uint32_t w60 = ParamWord(ParamNode(node, 0x40), 0x60);
+		if (node)
+			node->_86B4B0(8);
+		SetParamWord(node, 0x28, w60);
+		const uint32_t w5c = ParamWord(ParamNode(node, 0x40), 0x5c);
+		if (node)
+			node->_86B4B0(9);
+		SetParamWord(node, 0x2c, w5c);
+		const uint32_t w6c = ParamWord(ParamNode(node, 0x40), 0x6c);
+		if (node)
+			node->_86B4B0(0xa);
+		SetParamWord(node, 0x30, w6c);
+		const uint32_t w58 = ParamWord(ParamNode(node, 0x40), 0x58);
+		if (node)
+			node->_86B4B0(0xb);
+		SetParamWord(node, 0x34, w58);
+		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
+		{
+			if (node)
+				node->_86B4B0(0xc);
+			SetParamWord(node, 0x38, ParamWord(node, 0x34));
+		}
+		else
+		{
+			if (node)
+				node->_86B4B0(0xd);
+			SetParamWord(node, 0x3c, ParamWord(node, 0x34));
+		}
 		thread->DecreaseStateMessageCount();
 	}
-	static void State_55CBD0(ScriptThread* thread, void*)
+	//  Native 0x55CBD0 (method id 0x13A, thread Handler_55CB50),
+	//  0x55CBD0-0x55CCBD jmp @0x48CD50 (objdump + REA).
+	//  Purpose: marker-sequence copy: local slot 0 = 0
+	//  ([[stack]+4][CurrentLocalOffset]); the Cache
+	//  params[0x2B0] node's params[0xAC] -> params[0x6C]
+	//  (marker 0x15 on this node), [0xB0] -> [0x70]
+	//  (marker 0x16), [0xB4] -> [0x74] (marker 0x17);
+	//  marker 0x18, then params[0x78] (float) =
+	//  params[0x74] + 50.0f (@0x9B3968); marker 0x19,
+	//  then params[0x7C] = params[0x74]. Decrease tail.
+	static void State_55CBD0(ScriptThread* thread, void* args)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		thread->CurrentLocalSlot(0) = 0;
+		const uint32_t wac = ParamWord(ParamNode(CacheScriptNode, 0x2b0), 0xac);
+		if (node)
+			node->_86B4B0(0x15);
+		SetParamWord(node, 0x6c, wac);
+		const uint32_t wb0 = ParamWord(ParamNode(CacheScriptNode, 0x2b0), 0xb0);
+		if (node)
+			node->_86B4B0(0x16);
+		SetParamWord(node, 0x70, wb0);
+		const uint32_t wb4 = ParamWord(ParamNode(CacheScriptNode, 0x2b0), 0xb4);
+		if (node)
+			node->_86B4B0(0x17);
+		SetParamWord(node, 0x74, wb4);
+		if (node)
+			node->_86B4B0(0x18);
+		{
+			const uint32_t w74 = ParamWord(node, 0x74);
+			float f74;
+			std::memcpy(&f74, &w74, sizeof(f74));
+			const float f78 = f74 + 50.0f;
+			uint32_t w78;
+			std::memcpy(&w78, &f78, sizeof(w78));
+			SetParamWord(node, 0x78, w78);
+		}
+		if (node)
+			node->_86B4B0(0x19);
+		SetParamWord(node, 0x7c, ParamWord(node, 0x74));
 		thread->DecreaseStateMessageCount();
 	}
 	// Native 0x55CCD0 (method id 0x13C, thread Handler_55CB50),
@@ -3262,8 +3354,37 @@ public:
 		SendScript(parent, -59, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
-	static void State_55CE00(ScriptThread* thread, void*)
+	//  Native 0x55CE00 (method id 0x21B, thread Handler_55CB50),
+	//  0x55CE00-0x55CE77 call @0x48CD50 (objdump + REA).
+	//  Purpose: marker 6 on the parent; when element 5 of
+	//  the parent params[0x28] list(entity) is non-zero,
+	//  marker 6 on the parent again and
+	//  AddScriptProperty(0x12, args[0] word) (@0x869EA0)
+	//  on that element. Decrease tail.
+	static void State_55CE00(ScriptThread* thread, void* args)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (parent)
+			parent->_86B4B0(6);
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+		const uint32_t listWord = ParamWord(parent, 0x28);
+		uint32_t elemWord = 0;
+		if (list65 && listWord)
+		{
+			int idx = 5;
+			int* getParams[3] = { (int*)&elemWord, &idx, (int*)&listWord };
+			list65->PerformOperation(10, getParams);
+		}
+		if (elemWord != 0)
+		{
+			if (parent)
+				parent->_86B4B0(6);
+			uint32_t value = args ? ((const uint32_t*)args)[0] : 0;
+			Node* const elemNode = (Node*)(uintptr_t)elemWord;
+			if (IsRegisteredNode(elemNode))
+				elemNode->AddScriptProperty(0x12, &value);
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_56A670(ScriptThread* thread, void*)
@@ -3435,8 +3556,31 @@ public:
 		}
 		thread->DecreaseStateMessageCount();
 	}
-	static void State_562940(ScriptThread* thread, void*)
+	//  Native 0x562940 (method id 0x409, thread Handler_56A170),
+	//  0x562940-0x5629C4 jmp @0x48CD50 (objdump + REA).
+	//  Purpose: speed gate (0.95f on parent params[0x48]
+	//  when params[0x40] == Common params[0x84]); marker
+	//  0x28 on the parent, its params[0xF0] = 1; when the
+	//  params[0x30] node's params[0x28] is non-zero and
+	//  its params[0x20] node's params[0x14] == 0x10,
+	//  marker 0x28 on the parent again and its
+	//  params[0xF0] = 0. Decrease tail.
+	static void State_562940(ScriptThread* thread, void* args)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
+			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
+		if (parent)
+			parent->_86B4B0(0x28);
+		SetParamWord(parent, 0xf0, 1);
+		Node* const target30 = ParamNode(node, 0x30);
+		if (ParamWord(target30, 0x28) != 0 && ParamWord(ParamNode(target30, 0x20), 0x14) == 0x10)
+		{
+			if (parent)
+				parent->_86B4B0(0x28);
+			SetParamWord(parent, 0xf0, 0);
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	// Native 5628E0 (method id 0x40A, thread Handler_56A170),
@@ -3618,8 +3762,50 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
-	static void State_56DA00(ScriptThread* thread, void*)
+	//  Native 0x56DA00 (method id 0x59D, thread Handler_55CB50),
+	//  0x56DA00-0x56DAB8 jmp @0x48CD50 (objdump + REA).
+	//  Purpose: send -11 (null) to the params[0x24] node;
+	//  when the thread has no saved callstack, dispatch
+	//  on params[0xC]: 0 -> Handler_56A170; 1 -> marker
+	//  3 on this node, params[0x14] = 1, Handler_56A170;
+	//  8 -> Handler_563B10; 9/0xA -> Handler_56BE20;
+	//  0xB -> Handler_56C0A0; other values store nothing.
+	//  Stored via @0x48CE10 (Handler_55CB50, 0, target,
+	//  node, GlobalScriptsArray[43]). Decrease tail.
+	static void State_56DA00(ScriptThread* thread, void* args)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		SendScript(ParamNode(node, 0x24), -11, nullptr);
+		if (!thread->HasSavedCallStack())
+		{
+			void (*target)(ScriptThread*) = nullptr;
+			switch (ParamWord(node, 0xc))
+			{
+			case 0:
+				target = &Handler_56A170;
+				break;
+			case 1:
+				if (node)
+					node->_86B4B0(3);
+				SetParamWord(node, 0x14, 1);
+				target = &Handler_56A170;
+				break;
+			case 8:
+				target = &Handler_563B10;
+				break;
+			case 9:
+			case 0xa:
+				target = &Handler_56BE20;
+				break;
+			case 0xb:
+				target = &Handler_56C0A0;
+				break;
+			default:
+				break;
+			}
+			if (target)
+				thread->StoreMethodInformation(&Handler_55CB50, 0, target, node, (Scriptbaked*)GlobalScriptsArray[43]);
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_570260(ScriptThread* thread, void*)
@@ -3630,12 +3816,89 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
-	static void State_570500(ScriptThread* thread, void*)
+	//  Native 0x570500 (method id 0x59D, thread Handler_56BE20),
+	//  0x570500-0x5705A1 jmp @0x48CD50 (objdump + REA).
+	//  Purpose: dispatch on params[0xC]: 0 ->
+	//  Handler_56A170; 1 -> marker 3 on this node,
+	//  params[0x14] = 1, Handler_56A170; 8 ->
+	//  Handler_563B10; 9/0xA -> Handler_56BE20; 0xB ->
+	//  Handler_56C0A0; other values store nothing.
+	//  Stored via @0x48CDF0 (Handler_56BE20, -1, target,
+	//  node, GlobalScriptsArray[43]). Decrease tail.
+	static void State_570500(ScriptThread* thread, void* args)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		void (*target)(ScriptThread*) = nullptr;
+		switch (ParamWord(node, 0xc))
+		{
+		case 0:
+			target = &Handler_56A170;
+			break;
+		case 1:
+			if (node)
+				node->_86B4B0(3);
+			SetParamWord(node, 0x14, 1);
+			target = &Handler_56A170;
+			break;
+		case 8:
+			target = &Handler_563B10;
+			break;
+		case 9:
+		case 0xa:
+			target = &Handler_56BE20;
+			break;
+		case 0xb:
+			target = &Handler_56C0A0;
+			break;
+		default:
+			break;
+		}
+		if (target)
+			thread->StoreMethodInformation(&Handler_56BE20, -1, target, node, (Scriptbaked*)GlobalScriptsArray[43]);
 		thread->DecreaseStateMessageCount();
 	}
-	static void State_56D860(ScriptThread* thread, void*)
+	//  Native 0x56D860 (method id 0x59D, thread Handler_56C0A0),
+	//  0x56D860-0x56D909 jmp @0x48CD50 (objdump + REA).
+	//  Purpose: marker 5 on the Common node, its
+	//  params[0x54] = 0; dispatch on params[0xC]:
+	//  0 -> Handler_56A170; 1 -> marker 3 on this node,
+	//  params[0x14] = 1, Handler_56A170; 8 -> Handler_563B10;
+	//  9 -> Handler_56BE20; 0xB -> Handler_56C0A0; other
+	//  values store nothing. Stored via @0x48CDF0
+	//  (Handler_56C0A0, -1, target, node,
+	//  GlobalScriptsArray[43]). Decrease tail.
+	static void State_56D860(ScriptThread* thread, void* args)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (CommonScriptNode)
+			CommonScriptNode->_86B4B0(5);
+		SetParamWord(CommonScriptNode, 0x54, 0);
+		void (*target)(ScriptThread*) = nullptr;
+		switch (ParamWord(node, 0xc))
+		{
+		case 0:
+			target = &Handler_56A170;
+			break;
+		case 1:
+			if (node)
+				node->_86B4B0(3);
+			SetParamWord(node, 0x14, 1);
+			target = &Handler_56A170;
+			break;
+		case 8:
+			target = &Handler_563B10;
+			break;
+		case 9:
+			target = &Handler_56BE20;
+			break;
+		case 0xb:
+			target = &Handler_56C0A0;
+			break;
+		default:
+			break;
+		}
+		if (target)
+			thread->StoreMethodInformation(&Handler_56C0A0, -1, target, node, (Scriptbaked*)GlobalScriptsArray[43]);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_570000(ScriptThread* thread, void*)
@@ -3899,8 +4162,24 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
-	static void State_5701F0(ScriptThread* thread, void*)
+	//  Native 0x5701F0 (method id 0x5B6, thread Handler_56A170),
+	//  0x5701F0-0x570257 jmp @0x48CD50 (objdump). Purpose:
+	//  speed gate (0.95f on parent params[0x48] when
+	//  params[0x40] == Common params[0x84]);
+	//  TriggerGlobalScript(0x3EF, null) on this node; when
+	//  the thread has no saved callstack, StoreMethodInformation
+	//  via @0x48CDF0 (Handler_56A170, -1, Handler_56BE20,
+	//  node, GlobalScriptsArray[43]). Decrease tail.
+	static void State_5701F0(ScriptThread* thread, void* args)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
+			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
+		if (node)
+			node->TriggerGlobalScript(0x3ef, nullptr);
+		if (!thread->HasSavedCallStack())
+			thread->StoreMethodInformation(&Handler_56A170, -1, &Handler_56BE20, node, (Scriptbaked*)GlobalScriptsArray[43]);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_55F670(ScriptThread* thread, void*)
@@ -3922,202 +4201,6 @@ public:
 	static void State_55FBB0(ScriptThread* thread, void*)
 	{
 		thread->CurrentLocalSlot(3) = 2;
-		thread->DecreaseStateMessageCount();
-	}
-	static void State_5688C0(ScriptThread* thread, void*)
-	{
-		thread->DecreaseStateMessageCount();
-	}
-	static void State_562D90(ScriptThread* thread, void*)
-	{
-		thread->DecreaseStateMessageCount();
-	}
-	static void State_570180(ScriptThread* thread, void*)
-	{
-		thread->DecreaseStateMessageCount();
-	}
-	//  Native 0x570110 (method id 0x5E3, thread Handler_56A170),
-	//  0x570110-0x570177 jmp @0x48CD50 (objdump). Purpose:
-	//  speed gate (0.95f on parent params[0x48] when
-	//  params[0x40] == Common params[0x84]);
-	//  TriggerGlobalScript(0x3EF, null) on this node; when
-	//  the thread has no saved callstack, StoreMethodInformation
-	//  via @0x48CE10 (Handler_56A170, 0, Handler_56EE80,
-	//  node, GlobalScriptsArray[43]). Decrease tail.
-	static void State_570110(ScriptThread* thread, void* args)
-	{
-		Node* const node = ScriptThread::CurrentScriptNode;
-		Node* const parent = node ? node->m_Parent : nullptr;
-		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
-			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
-		if (node)
-			node->TriggerGlobalScript(0x3ef, nullptr);
-		if (!thread->HasSavedCallStack())
-			thread->StoreMethodInformation(&Handler_56A170, 0, &Handler_56EE80, node, (Scriptbaked*)GlobalScriptsArray[43]);
-		thread->DecreaseStateMessageCount();
-	}
-	//  Native 0x570180 (method id 0x5E0, thread Handler_56A170),
-	//  0x570180-0x5701E7 jmp @0x48CD50 (objdump). Purpose:
-	//  speed gate (0.95f on parent params[0x48] when
-	//  params[0x40] == Common params[0x84]);
-	//  TriggerGlobalScript(0x3EF, null) on this node; when
-	//  the thread has no saved callstack, StoreMethodInformation
-	//  via @0x48CE10 (Handler_56A170, 0, Handler_56DB10,
-	//  node, GlobalScriptsArray[43]). Decrease tail.
-	static void State_570180(ScriptThread* thread, void* args)
-	{
-		Node* const node = ScriptThread::CurrentScriptNode;
-		Node* const parent = node ? node->m_Parent : nullptr;
-		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
-			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
-		if (node)
-			node->TriggerGlobalScript(0x3ef, nullptr);
-		if (!thread->HasSavedCallStack())
-			thread->StoreMethodInformation(&Handler_56A170, 0, &Handler_56DB10, node, (Scriptbaked*)GlobalScriptsArray[43]);
-		thread->DecreaseStateMessageCount();
-	}
-	//  Native 0x5701F0 (method id 0x5B6, thread Handler_56A170),
-	//  0x5701F0-0x570257 jmp @0x48CD50 (objdump). Purpose:
-	//  speed gate (0.95f on parent params[0x48] when
-	//  params[0x40] == Common params[0x84]);
-	//  TriggerGlobalScript(0x3EF, null) on this node; when
-	//  the thread has no saved callstack, StoreMethodInformation
-	//  via @0x48CDF0 (Handler_56A170, -1, Handler_56BE20,
-	//  node, GlobalScriptsArray[43]). Decrease tail.
-	static void State_5701F0(ScriptThread* thread, void* args)
-	{
-		Node* const node = ScriptThread::CurrentScriptNode;
-		Node* const parent = node ? node->m_Parent : nullptr;
-		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
-			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
-		if (node)
-			node->TriggerGlobalScript(0x3ef, nullptr);
-		if (!thread->HasSavedCallStack())
-			thread->StoreMethodInformation(&Handler_56A170, -1, &Handler_56BE20, node, (Scriptbaked*)GlobalScriptsArray[43]);
-		thread->DecreaseStateMessageCount();
-	}
-	//  Native 0x55CE00 (method id 0x21B, thread Handler_55CB50),
-	//  0x55CE00-0x55CE77 call @0x48CD50 (objdump + REA).
-	//  Purpose: marker 6 on the parent; when element 5 of
-	//  the parent params[0x28] list(entity) is non-zero,
-	//  marker 6 on the parent again and
-	//  AddScriptProperty(0x12, args[0] word) (@0x869EA0)
-	//  on that element. Decrease tail.
-	static void State_55CE00(ScriptThread* thread, void* args)
-	{
-		Node* const node = ScriptThread::CurrentScriptNode;
-		Node* const parent = node ? node->m_Parent : nullptr;
-		if (parent)
-			parent->_86B4B0(6);
-		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
-		const uint32_t listWord = ParamWord(parent, 0x28);
-		uint32_t elemWord = 0;
-		if (list65 && listWord)
-		{
-			int idx = 5;
-			int* getParams[3] = { (int*)&elemWord, &idx, (int*)&listWord };
-			list65->PerformOperation(10, getParams);
-		}
-		if (elemWord != 0)
-		{
-			if (parent)
-				parent->_86B4B0(6);
-			uint32_t value = args ? ((const uint32_t*)args)[0] : 0;
-			Node* const elemNode = (Node*)(uintptr_t)elemWord;
-			if (IsRegisteredNode(elemNode))
-				elemNode->AddScriptProperty(0x12, &value);
-		}
-		thread->DecreaseStateMessageCount();
-	}
-	//  Native 0x56AE50 (method id 0x5EF, thread Handler_56A170),
-	//  0x56AE50-0x56AED2 jmp @0x48CD50 (objdump). Purpose:
-	//  speed gate (0.95f on parent params[0x48] when
-	//  params[0x40] == Common params[0x84]);
-	//  TriggerGlobalScript(0x3EF, null) on this node; when
-	//  the thread has no saved callstack, marker 0x2E on
-	//  the parent, its params[0x108] = 1, and
-	//  StoreMethodInformation via @0x48CE10
-	//  (Handler_56A170, 0, Handler_55D760, node,
-	//  GlobalScriptsArray[43]). Decrease tail.
-	static void State_56AE50(ScriptThread* thread, void* args)
-	{
-		Node* const node = ScriptThread::CurrentScriptNode;
-		Node* const parent = node ? node->m_Parent : nullptr;
-		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
-			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
-		if (node)
-			node->TriggerGlobalScript(0x3ef, nullptr);
-		if (!thread->HasSavedCallStack())
-		{
-			if (parent)
-				parent->_86B4B0(0x2e);
-			SetParamWord(parent, 0x108, 1);
-			thread->StoreMethodInformation(&Handler_56A170, 0, &Handler_55D760, node, (Scriptbaked*)GlobalScriptsArray[43]);
-		}
-		thread->DecreaseStateMessageCount();
-	}
-	//  Native 0x562940 (method id 0x409, thread Handler_56A170),
-	//  0x562940-0x5629C4 jmp @0x48CD50 (objdump + REA).
-	//  Purpose: speed gate (0.95f on parent params[0x48]
-	//  when params[0x40] == Common params[0x84]); marker
-	//  0x28 on the parent, its params[0xF0] = 1; when the
-	//  params[0x30] node's params[0x28] is non-zero and
-	//  its params[0x20] node's params[0x14] == 0x10,
-	//  marker 0x28 on the parent again and its
-	//  params[0xF0] = 0. Decrease tail.
-	static void State_562940(ScriptThread* thread, void* args)
-	{
-		Node* const node = ScriptThread::CurrentScriptNode;
-		Node* const parent = node ? node->m_Parent : nullptr;
-		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
-			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
-		if (parent)
-			parent->_86B4B0(0x28);
-		SetParamWord(parent, 0xf0, 1);
-		Node* const target30 = ParamNode(node, 0x30);
-		if (ParamWord(target30, 0x28) != 0 && ParamWord(ParamNode(target30, 0x20), 0x14) == 0x10)
-		{
-			if (parent)
-				parent->_86B4B0(0x28);
-			SetParamWord(parent, 0xf0, 0);
-		}
-		thread->DecreaseStateMessageCount();
-	}
-	//  Native 0x562B00 (method id 0x612, thread Handler_56A170),
-	//  0x562B00-0x562B8D jmp @0x48CD50 (objdump + REA).
-	//  Purpose: speed gate (0.95f on parent params[0x48]
-	//  when params[0x40] == Common params[0x84]); marker
-	//  0x1F on the parent, its params[0xCC] = 0; marker 6
-	//  on the parent; when element 2 of the parent
-	//  params[0x28] list(entity) is non-zero, marker 0x1F
-	//  on the parent again and its params[0xCC] = 1.
-	//  Decrease tail.
-	static void State_562B00(ScriptThread* thread, void* args)
-	{
-		Node* const node = ScriptThread::CurrentScriptNode;
-		Node* const parent = node ? node->m_Parent : nullptr;
-		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
-			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
-		if (parent)
-			parent->_86B4B0(0x1f);
-		SetParamWord(parent, 0xcc, 0);
-		if (parent)
-			parent->_86B4B0(6);
-		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
-		const uint32_t listWord = ParamWord(parent, 0x28);
-		uint32_t elemWord = 0;
-		if (list65 && listWord)
-		{
-			int idx = 2;
-			int* getParams[3] = { (int*)&elemWord, &idx, (int*)&listWord };
-			list65->PerformOperation(10, getParams);
-		}
-		if (elemWord != 0)
-		{
-			if (parent)
-				parent->_86B4B0(0x1f);
-			SetParamWord(parent, 0xcc, 1);
-		}
 		thread->DecreaseStateMessageCount();
 	}
 	//  Native 0x5688C0 (method id 0x5DD, thread Handler_5685F0),
@@ -4149,235 +4232,48 @@ public:
 		thread->StoreMethodInformation(&Handler_5685F0, 0, target, node, (Scriptbaked*)GlobalScriptsArray[43]);
 		thread->DecreaseStateMessageCount();
 	}
-	//  Native 0x56D860 (method id 0x59D, thread Handler_56C0A0),
-	//  0x56D860-0x56D909 jmp @0x48CD50 (objdump + REA).
-	//  Purpose: marker 5 on the Common node, its
-	//  params[0x54] = 0; dispatch on params[0xC]:
-	//  0 -> Handler_56A170; 1 -> marker 3 on this node,
-	//  params[0x14] = 1, Handler_56A170; 8 -> Handler_563B10;
-	//  9 -> Handler_56BE20; 0xB -> Handler_56C0A0; other
-	//  values store nothing. Stored via @0x48CDF0
-	//  (Handler_56C0A0, -1, target, node,
-	//  GlobalScriptsArray[43]). Decrease tail.
-	static void State_56D860(ScriptThread* thread, void* args)
+	static void State_562D90(ScriptThread* thread, void*)
 	{
-		Node* const node = ScriptThread::CurrentScriptNode;
-		if (CommonScriptNode)
-			CommonScriptNode->_86B4B0(5);
-		SetParamWord(CommonScriptNode, 0x54, 0);
-		void (*target)(ScriptThread*) = nullptr;
-		switch (ParamWord(node, 0xc))
-		{
-		case 0:
-			target = &Handler_56A170;
-			break;
-		case 1:
-			if (node)
-				node->_86B4B0(3);
-			SetParamWord(node, 0x14, 1);
-			target = &Handler_56A170;
-			break;
-		case 8:
-			target = &Handler_563B10;
-			break;
-		case 9:
-			target = &Handler_56BE20;
-			break;
-		case 0xb:
-			target = &Handler_56C0A0;
-			break;
-		default:
-			break;
-		}
-		if (target)
-			thread->StoreMethodInformation(&Handler_56C0A0, -1, target, node, (Scriptbaked*)GlobalScriptsArray[43]);
 		thread->DecreaseStateMessageCount();
 	}
-	//  Native 0x570500 (method id 0x59D, thread Handler_56BE20),
-	//  0x570500-0x5705A1 jmp @0x48CD50 (objdump + REA).
-	//  Purpose: dispatch on params[0xC]: 0 ->
-	//  Handler_56A170; 1 -> marker 3 on this node,
-	//  params[0x14] = 1, Handler_56A170; 8 ->
-	//  Handler_563B10; 9/0xA -> Handler_56BE20; 0xB ->
-	//  Handler_56C0A0; other values store nothing.
-	//  Stored via @0x48CDF0 (Handler_56BE20, -1, target,
+	//  Native 0x570180 (method id 0x5E0, thread Handler_56A170),
+	//  0x570180-0x5701E7 jmp @0x48CD50 (objdump). Purpose:
+	//  speed gate (0.95f on parent params[0x48] when
+	//  params[0x40] == Common params[0x84]);
+	//  TriggerGlobalScript(0x3EF, null) on this node; when
+	//  the thread has no saved callstack, StoreMethodInformation
+	//  via @0x48CE10 (Handler_56A170, 0, Handler_56DB10,
 	//  node, GlobalScriptsArray[43]). Decrease tail.
-	static void State_570500(ScriptThread* thread, void* args)
-	{
-		Node* const node = ScriptThread::CurrentScriptNode;
-		void (*target)(ScriptThread*) = nullptr;
-		switch (ParamWord(node, 0xc))
-		{
-		case 0:
-			target = &Handler_56A170;
-			break;
-		case 1:
-			if (node)
-				node->_86B4B0(3);
-			SetParamWord(node, 0x14, 1);
-			target = &Handler_56A170;
-			break;
-		case 8:
-			target = &Handler_563B10;
-			break;
-		case 9:
-		case 0xa:
-			target = &Handler_56BE20;
-			break;
-		case 0xb:
-			target = &Handler_56C0A0;
-			break;
-		default:
-			break;
-		}
-		if (target)
-			thread->StoreMethodInformation(&Handler_56BE20, -1, target, node, (Scriptbaked*)GlobalScriptsArray[43]);
-		thread->DecreaseStateMessageCount();
-	}
-	//  Native 0x55CD30 (method id 0x11E, thread Handler_55CB50),
-	//  0x55CD30-0x55CDFA jmp @0x48CD50 (both branches,
-	//  objdump + REA). Purpose: marker-sequence copy:
-	//  params[0x40] = parent's parent's parent node
-	//  (three node+0x40 steps, marker 0xE on this node);
-	//  that node's params[0x68] -> params[0x24]
-	//  (marker 7); params[0x40] node's params[0x60] ->
-	//  params[0x28] (marker 8), [0x5C] -> [0x2C]
-	//  (marker 9), [0x6C] -> [0x30] (marker 0xA) and
-	//  [0x58] -> [0x34] (marker 0xB), markers on this
-	//  node before each store; when params[0x40] ==
-	//  Common params[0x84], marker 0xC and
-	//  params[0x38] = params[0x34], else marker 0xD and
-	//  params[0x3C] = params[0x34]. Decrease tail on
-	//  both branches.
-	static void State_55CD30(ScriptThread* thread, void* args)
+	static void State_570180(ScriptThread* thread, void* args)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
 		Node* const parent = node ? node->m_Parent : nullptr;
-		Node* const grandparent = parent ? parent->m_Parent : nullptr;
-		Node* const greatGrandparent = grandparent ? grandparent->m_Parent : nullptr;
-		if (node)
-			node->_86B4B0(0xe);
-		SetParamWord(node, 0x40, (uint32_t)(uintptr_t)greatGrandparent);
-		const uint32_t w68 = ParamWord(greatGrandparent, 0x68);
-		if (node)
-			node->_86B4B0(7);
-		SetParamWord(node, 0x24, w68);
-		const uint32_t w60 = ParamWord(ParamNode(node, 0x40), 0x60);
-		if (node)
-			node->_86B4B0(8);
-		SetParamWord(node, 0x28, w60);
-		const uint32_t w5c = ParamWord(ParamNode(node, 0x40), 0x5c);
-		if (node)
-			node->_86B4B0(9);
-		SetParamWord(node, 0x2c, w5c);
-		const uint32_t w6c = ParamWord(ParamNode(node, 0x40), 0x6c);
-		if (node)
-			node->_86B4B0(0xa);
-		SetParamWord(node, 0x30, w6c);
-		const uint32_t w58 = ParamWord(ParamNode(node, 0x40), 0x58);
-		if (node)
-			node->_86B4B0(0xb);
-		SetParamWord(node, 0x34, w58);
 		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
-		{
-			if (node)
-				node->_86B4B0(0xc);
-			SetParamWord(node, 0x38, ParamWord(node, 0x34));
-		}
-		else
-		{
-			if (node)
-				node->_86B4B0(0xd);
-			SetParamWord(node, 0x3c, ParamWord(node, 0x34));
-		}
-		thread->DecreaseStateMessageCount();
-	}
-	//  Native 0x55CBD0 (method id 0x13A, thread Handler_55CB50),
-	//  0x55CBD0-0x55CCBD jmp @0x48CD50 (objdump + REA).
-	//  Purpose: marker-sequence copy: local slot 0 = 0
-	//  ([[stack]+4][CurrentLocalOffset]); the Cache
-	//  params[0x2B0] node's params[0xAC] -> params[0x6C]
-	//  (marker 0x15 on this node), [0xB0] -> [0x70]
-	//  (marker 0x16), [0xB4] -> [0x74] (marker 0x17);
-	//  marker 0x18, then params[0x78] (float) =
-	//  params[0x74] + 50.0f (@0x9B3968); marker 0x19,
-	//  then params[0x7C] = params[0x74]. Decrease tail.
-	static void State_55CBD0(ScriptThread* thread, void* args)
-	{
-		Node* const node = ScriptThread::CurrentScriptNode;
-		thread->CurrentLocalSlot(0) = 0;
-		const uint32_t wac = ParamWord(ParamNode(CacheScriptNode, 0x2b0), 0xac);
+			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
 		if (node)
-			node->_86B4B0(0x15);
-		SetParamWord(node, 0x6c, wac);
-		const uint32_t wb0 = ParamWord(ParamNode(CacheScriptNode, 0x2b0), 0xb0);
-		if (node)
-			node->_86B4B0(0x16);
-		SetParamWord(node, 0x70, wb0);
-		const uint32_t wb4 = ParamWord(ParamNode(CacheScriptNode, 0x2b0), 0xb4);
-		if (node)
-			node->_86B4B0(0x17);
-		SetParamWord(node, 0x74, wb4);
-		if (node)
-			node->_86B4B0(0x18);
-		{
-			const uint32_t w74 = ParamWord(node, 0x74);
-			float f74;
-			std::memcpy(&f74, &w74, sizeof(f74));
-			const float f78 = f74 + 50.0f;
-			uint32_t w78;
-			std::memcpy(&w78, &f78, sizeof(w78));
-			SetParamWord(node, 0x78, w78);
-		}
-		if (node)
-			node->_86B4B0(0x19);
-		SetParamWord(node, 0x7c, ParamWord(node, 0x74));
-		thread->DecreaseStateMessageCount();
-	}
-	//  Native 0x56DA00 (method id 0x59D, thread Handler_55CB50),
-	//  0x56DA00-0x56DAB8 jmp @0x48CD50 (objdump + REA).
-	//  Purpose: send -11 (null) to the params[0x24] node;
-	//  when the thread has no saved callstack, dispatch
-	//  on params[0xC]: 0 -> Handler_56A170; 1 -> marker
-	//  3 on this node, params[0x14] = 1, Handler_56A170;
-	//  8 -> Handler_563B10; 9/0xA -> Handler_56BE20;
-	//  0xB -> Handler_56C0A0; other values store nothing.
-	//  Stored via @0x48CE10 (Handler_55CB50, 0, target,
-	//  node, GlobalScriptsArray[43]). Decrease tail.
-	static void State_56DA00(ScriptThread* thread, void* args)
-	{
-		Node* const node = ScriptThread::CurrentScriptNode;
-		SendScript(ParamNode(node, 0x24), -11, nullptr);
+			node->TriggerGlobalScript(0x3ef, nullptr);
 		if (!thread->HasSavedCallStack())
-		{
-			void (*target)(ScriptThread*) = nullptr;
-			switch (ParamWord(node, 0xc))
-			{
-			case 0:
-				target = &Handler_56A170;
-				break;
-			case 1:
-				if (node)
-					node->_86B4B0(3);
-				SetParamWord(node, 0x14, 1);
-				target = &Handler_56A170;
-				break;
-			case 8:
-				target = &Handler_563B10;
-				break;
-			case 9:
-			case 0xa:
-				target = &Handler_56BE20;
-				break;
-			case 0xb:
-				target = &Handler_56C0A0;
-				break;
-			default:
-				break;
-			}
-			if (target)
-				thread->StoreMethodInformation(&Handler_55CB50, 0, target, node, (Scriptbaked*)GlobalScriptsArray[43]);
-		}
+			thread->StoreMethodInformation(&Handler_56A170, 0, &Handler_56DB10, node, (Scriptbaked*)GlobalScriptsArray[43]);
+		thread->DecreaseStateMessageCount();
+	}
+	//  Native 0x570110 (method id 0x5E3, thread Handler_56A170),
+	//  0x570110-0x570177 jmp @0x48CD50 (objdump). Purpose:
+	//  speed gate (0.95f on parent params[0x48] when
+	//  params[0x40] == Common params[0x84]);
+	//  TriggerGlobalScript(0x3EF, null) on this node; when
+	//  the thread has no saved callstack, StoreMethodInformation
+	//  via @0x48CE10 (Handler_56A170, 0, Handler_56EE80,
+	//  node, GlobalScriptsArray[43]). Decrease tail.
+	static void State_570110(ScriptThread* thread, void* args)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
+			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
+		if (node)
+			node->TriggerGlobalScript(0x3ef, nullptr);
+		if (!thread->HasSavedCallStack())
+			thread->StoreMethodInformation(&Handler_56A170, 0, &Handler_56EE80, node, (Scriptbaked*)GlobalScriptsArray[43]);
 		thread->DecreaseStateMessageCount();
 	}
 	// Native 0x568350 (method id 0x5EA, thread Handler_567270),
@@ -4402,8 +4298,31 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
-	static void State_56AE50(ScriptThread* thread, void*)
+	//  Native 0x56AE50 (method id 0x5EF, thread Handler_56A170),
+	//  0x56AE50-0x56AED2 jmp @0x48CD50 (objdump). Purpose:
+	//  speed gate (0.95f on parent params[0x48] when
+	//  params[0x40] == Common params[0x84]);
+	//  TriggerGlobalScript(0x3EF, null) on this node; when
+	//  the thread has no saved callstack, marker 0x2E on
+	//  the parent, its params[0x108] = 1, and
+	//  StoreMethodInformation via @0x48CE10
+	//  (Handler_56A170, 0, Handler_55D760, node,
+	//  GlobalScriptsArray[43]). Decrease tail.
+	static void State_56AE50(ScriptThread* thread, void* args)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
+			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
+		if (node)
+			node->TriggerGlobalScript(0x3ef, nullptr);
+		if (!thread->HasSavedCallStack())
+		{
+			if (parent)
+				parent->_86B4B0(0x2e);
+			SetParamWord(parent, 0x108, 1);
+			thread->StoreMethodInformation(&Handler_56A170, 0, &Handler_55D760, node, (Scriptbaked*)GlobalScriptsArray[43]);
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	// Native 0x56ED20 (method id 0x5F7, thread Handler_56DB10),
@@ -4524,8 +4443,41 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
-	static void State_562B00(ScriptThread* thread, void*)
+	//  Native 0x562B00 (method id 0x612, thread Handler_56A170),
+	//  0x562B00-0x562B8D jmp @0x48CD50 (objdump + REA).
+	//  Purpose: speed gate (0.95f on parent params[0x48]
+	//  when params[0x40] == Common params[0x84]); marker
+	//  0x1F on the parent, its params[0xCC] = 0; marker 6
+	//  on the parent; when element 2 of the parent
+	//  params[0x28] list(entity) is non-zero, marker 0x1F
+	//  on the parent again and its params[0xCC] = 1.
+	//  Decrease tail.
+	static void State_562B00(ScriptThread* thread, void* args)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
+			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
+		if (parent)
+			parent->_86B4B0(0x1f);
+		SetParamWord(parent, 0xcc, 0);
+		if (parent)
+			parent->_86B4B0(6);
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+		const uint32_t listWord = ParamWord(parent, 0x28);
+		uint32_t elemWord = 0;
+		if (list65 && listWord)
+		{
+			int idx = 2;
+			int* getParams[3] = { (int*)&elemWord, &idx, (int*)&listWord };
+			list65->PerformOperation(10, getParams);
+		}
+		if (elemWord != 0)
+		{
+			if (parent)
+				parent->_86B4B0(0x1f);
+			SetParamWord(parent, 0xcc, 1);
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	// Native 0x55CE80 (method id 0x624, thread Handler_55CB50),
