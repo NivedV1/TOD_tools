@@ -1794,8 +1794,24 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5AFF60 (method id 0x414, thread Handler_5AE260),
+	// 0x5AFF60-0x5AFFC9 ret (objdump). Purpose: send -3
+	// {6, 1.0f, 0} to the parent node's params[0x9C] node
+	// (saved bail -> Decrease); then send -49 (null) to
+	// the params[0x12C] node. Decrease tail.
 	static void State_5AFF60(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		const float one = 1.0f;
+		uint32_t buf[3] = { 6, *reinterpret_cast<const uint32_t*>(&one), 0 };
+		SendScript(ParamNode(parent, 0x9c), -3, buf);
+		if (thread->HasSavedCallStack())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		SendScript(ParamNode(node, 0x12c), -49, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5B67A0(ScriptThread* thread, void*)
@@ -2041,8 +2057,22 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x5B0310 (method id 0x60B, thread Handler_5B0010),
+	// 0x5B0310-0x5B0373 ret (objdump). Purpose: fire
+	// TriggerGlobalScript(0x498, {0}) on the Cache264 node's
+	// params[0x10] node; when no saved callstack, fire
+	// TriggerGlobalScript(0x497, null) on the same node.
+	// Decrease tail.
 	static void State_5B0310(ScriptThread* thread, void*)
 	{
+		uint32_t buf[1] = { 0 };
+		if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x10))
+			target->TriggerGlobalScript(0x498, buf);
+		if (!thread->HasSavedCallStack())
+		{
+			if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x10))
+				target->TriggerGlobalScript(0x497, nullptr);
+		}
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_5AFEF0(ScriptThread* thread, void*)
