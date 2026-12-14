@@ -27,6 +27,19 @@ public:
 		if (node && node->m_Parameters)
 			node->m_Parameters[byteOffset / 4] = value;
 	}
+	//  Purpose: pair helper @0x629490: pair[0] = pair[1]
+	//  (a node word), cleared to 0 when that node is
+	//  tagged for unload (Node::GetIsTaggedForUnload
+	//  @88D490); pair[1] untouched.
+	static void Helper_629490(uint32_t pair[2])
+	{
+		uint32_t value = pair[1];
+		Node* const target = (Node*)(uintptr_t)value;
+		if (value != 0 && target && IsRegisteredNode(target) && target->GetIsTaggedForUnload())
+			value = 0;
+		pair[0] = value;
+	}
+
 	static void SetSpeedMultiplier_5010A0(Node* animLayer, float value)
 	{
 		if (!animLayer)
@@ -3016,16 +3029,40 @@ public:
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x55CCD0 (method id 0x13C, thread Handler_55CB50),
+	// 0x55CCD0-0x55CD21 ret (objdump). Purpose: Cache =
+	// Common node; Helper_629490 on {0, params[0x5C]} (the
+	// stored node word is cleared when tagged for
+	// unload); marker 0x13 on this node; params[0x5C] =
+	// result. Decrease tail.
 	static void State_55CCD0(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t buf[2] = { 0, ParamWord(node, 0x5c) };
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_629490(buf);
+		if (node)
+			node->_86B4B0(0x13);
+		SetParamWord(node, 0x5c, buf[0]);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_565C90(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
 	}
+	// Native 0x562890 (method id 0x218, thread Handler_56A170),
+	// 0x562890-0x5628D1 ret (objdump). Purpose: when this
+	// node's params[0x40] word equals the Common node's
+	// params[0x84] word, SetSpeedMultiplier (@0x5010A0)
+	// 0.95f on the params[0x48] node; then send -59 (null)
+	// to the parent node. Decrease tail (jmp @0x48CD50).
 	static void State_562890(ScriptThread* thread, void*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		if (ParamWord(node, 0x40) == ParamWord(CommonScriptNode, 0x84))
+			SetSpeedMultiplier_5010A0(ParamNode(parent, 0x48), 0.95f);
+		SendScript(parent, -59, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 	static void State_55CE00(ScriptThread* thread, void*)
