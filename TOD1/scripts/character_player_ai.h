@@ -294,18 +294,26 @@ public:
 			std::memcpy(&bits, &value, sizeof(bits));
 			SetParamWord(n, off, bits);
 		};
+		//  Purpose: raw list(entity) element word of a Cache
+		//  parameter. Native reads the three-level list chain
+		//  [[word+4]+4] + elemSize*index*4, but the port's
+		//  list(entity) DataType stores a std::vector<char>*
+		//  directly (ListType::ReturnNew; traffic_vehicle_placeholder
+		//  ListStorageElemWord precedent). Decode with the port
+		//  representation and bounds-check the index; zero on a
+		//  missing/short list instead of chasing a node pointer
+		//  as a list (observed SIGSEGV at Scene::Start).
 		DataType* const listType = (DataType*)GlobalScriptsArray[65];
 		auto listElemWord = [&](const uint32_t listWord, const int index) -> uint32_t {
-			if (!listWord || !listType)
+			if (!listWord || !listType || index < 0)
 				return 0;
-			const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-			if (!mid)
+			const int stride = *(const int*)((const char*)listType + 0x24);
+			if (stride <= 0)
 				return 0;
-			const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-			if (!base)
+			auto* list = reinterpret_cast<const std::vector<char>*>((uintptr_t)listWord);
+			if (listWord < 0x1000000 || (((size_t)index + 1) * (size_t)stride * 4) > list->size())
 				return 0;
-			const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-			return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+			return *(const uint32_t*)(list->data() + (size_t)index * (size_t)stride * 4);
 		};
 		auto findOnCache384 = [&](const char* name) -> uint32_t {
 			Node* const target384 = ParamNode(CacheScriptNode, 0x384);
