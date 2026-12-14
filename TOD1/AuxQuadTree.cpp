@@ -1,4 +1,6 @@
 #include "AuxQuadTree.h"
+#include "CollisionProbe.h"
+#include "Probes.h"
 #include "CollisionList.h"
 #include "Camera.h"
 #include "Node.h"
@@ -1306,3 +1308,1635 @@ bool AuxQuadTree::IsUnrelatedCandidate(AuxQuadTree* selfTree, AuxQuadTree* candi
 
     return true;
 }
+
+//  @A3DE4C shared hull/trace scratch workspace (native allocation site
+//  is not recreated; static storage stands in for the singleton).
+static CollisionTraceScratch _A3DE4C_storage;
+CollisionTraceScratch* _A3DE4C = &_A3DE4C_storage;
+//  Purpose: recursively appends this aux quad tree's owner node, then every
+//  descendant whose owner has no CollisionInfo of its own, to the query
+//  node's node list -- the lazy index the collision builder @8C67A0 walks
+//  when resolving a dynamic node. Runs from _8A63E0 (and the inlined copies
+//  in _8A6470/_8A64B0) before a resolve. Operates on the AuxQuadTree
+//  FirstSibling/NextSibling subtree, appending m_Owner (Node*) per entry.
+//  Home: AuxQuadTree.cpp. Decl (AuxQuadTree.h): void _8A6360(std::vector<int>& nodes); // @8A6360
+void AuxQuadTree::_8A6360(std::vector<int>& nodes)
+{
+	//  Native appends to the raw {buffer,count,capacity,flags} container at
+	//  CollisionInfo+0x58, growing it 1.5x through @889F70 when full (skipping
+	//  the store only if buffer+count*4 computes to null); m_List_1 is the
+	//  port std::vector form of that container, so push_back is equivalent.
+	nodes.push_back((int)(uintptr_t)m_Owner);
+
+	for (AuxQuadTree* child = m_FirstSibling; child; child = child->m_NextSibling)
+	{
+		//  Native recurses only when *(child owner + 0x38) == 0, i.e. the
+		//  child owner (Node) has no CollisionInfo yet and therefore shares
+		//  the query node's expanded list.
+		if (child->m_Owner && !child->m_Owner->m_Collision)
+			child->_8A6360(nodes);
+	}
+}
+
+//  Purpose: grow/replace a 4-byte-element tagged-pointer container's buffer:
+//  allocates capacity*4 via @478180, moves the count live words into the new
+//  buffer (clearing their low tag bits in the old slots), releases the old
+//  buffer via @477CB0 when owned, and marks it owned. Called by the resize
+//  helper _8C8BA0 (exact-size grow) and the tagged append _8C5290 (1.5x grow).
+//  Home: AuxQuadTree.cpp (free helper, ECX = container). Decl (AuxQuadTree.h): void _8C4DE0(int32_t* container); // @8C4DE0
+void _8C4DE0(int32_t* container)
+{
+	uint32_t* const newBuffer = (uint32_t*)MemoryManager::AllocateByType(
+		(AllocatorIndex)((uint32_t)container[3] & 0xff), container[2] * 4); // @478180
+	if (!newBuffer)
+	{
+		container[3] |= 0x400; //  native sets only the fail flag here; buffer/count/capacity stay
+		return;
+	}
+
+	uint32_t* oldCursor = (uint32_t*)(uintptr_t)container[0];
+	uint32_t* newCursor = newBuffer;
+	uint32_t* const oldEnd = (uint32_t*)((char*)oldCursor + container[1] * 4);
+	while (oldCursor != oldEnd)
+	{
+		if (newCursor)
+		{
+			*newCursor = *oldCursor;
+			*oldCursor &= ~3u; //  ownership tags move with the copied word
+		}
+
+		if ((uint32_t)container[3] & 0x200)
+		{
+			//  Native reloads *oldCursor after the tag clear above, so
+			//  this tagged-release test sees the cleared word and the
+			//  transfer suppresses release (slot 0, arg per tag bits);
+			//  transcribed as-is.
+			const uint32_t word = *oldCursor;
+			if (word == 0 || (word & 1))
+			{
+				if ((word & ~3u) != 0)
+				{
+					typedef void (__attribute__((thiscall)) *TaggedReleaseFn)(void*, int);
+					void* const obj = (void*)(uintptr_t)(word & ~3u);
+					reinterpret_cast<TaggedReleaseFn>(((void**)obj)[0])(obj, 1);
+				}
+			}
+			else if ((word & ~3u) != 0 && (word & 2))
+			{
+				typedef void (__attribute__((thiscall)) *TaggedReleaseFn)(void*, int);
+				void* const obj = (void*)(uintptr_t)(word & ~3u);
+				reinterpret_cast<TaggedReleaseFn>(((void**)obj)[0])(obj, 0);
+			}
+		}
+
+		++oldCursor;
+		++newCursor;
+	}
+
+	if ((uint32_t)container[3] & 0x100)
+		MemoryManager::ReleaseMemory((void*)(uintptr_t)container[0], false); // @477CB0
+	container[0] = (int32_t)(uintptr_t)newBuffer;
+	container[3] |= 0x100;
+}
+
+//  Purpose: copies one 0xA0-byte query-entry record from the builder's stack
+//  temp into its container slot (dest = buffer + count*0xA0) -- the append
+//  step of the collision query builder @8C67A0 (@8C6E96). Operates on the
+//  40-dword entry (node/surface/flags header plus basis matrices); note the
+//  asm copies 0xA0 bytes, so earlier "0x4C ProbeContactRecord" labels for
+//  this address are wrong on size.
+//  Home: AuxQuadTree.cpp (free helper, ECX = dest). Decl (AuxQuadTree.h): void _8C8830(void* dest, const void* src); // @8C8830
+void _8C8830(void* dest, const void* src)
+{
+	memcpy(dest, src, 0xa0); //  native: 40 dword copies, ECX dest / stack src
+}
+
+//  Purpose: grow/reallocate a 0xA0-byte-element container's buffer to its
+//  current capacity word (the builder/resolvers set capacity = needed +
+//  needed/2 before calling): first allocates via @478180 when unowned and
+//  copies the live entries, or reallocs via @477D10 when owned, resetting
+//  the container to the alloc-failed state (@475380 tail) on null results.
+//  Called from the query builder @8C67A0 and both resolvers (@8C73C0/@8C7C30)
+//  before appending 0xA0 query entries.
+//  Home: AuxQuadTree.cpp (free helper, ECX = container). Decl (AuxQuadTree.h): void _8C8AD0(int32_t* container); // @8C8AD0
+void _8C8AD0(int32_t* container)
+{
+	const uint32_t flags = (uint32_t)container[3];
+	if (flags & 0x100)
+	{
+		if (container[0] == 0)
+		{
+			void* buffer = MemoryManager::AllocateByType(
+				(AllocatorIndex)(flags & 0xff), container[2] * 0xa0); // @478180
+			container[0] = (int32_t)(uintptr_t)buffer;
+			if (!buffer)
+			{
+				container[3] |= 0x400;
+				container[2] = 0;
+				container[1] = 0;
+			}
+			return;
+		}
+
+		container[0] = (int32_t)(uintptr_t)MemoryManager::Realloc(
+			(void*)(uintptr_t)container[0], container[2] * 0xa0, false); // @477D10
+		if (container[2] != 0 && container[0] == 0)
+		{
+			//  Tail jump @475380: null buffer => alloc-failed reset.
+			container[3] |= 0x400;
+			container[2] = 0;
+			container[1] = 0;
+		}
+		return;
+	}
+
+	container[3] = (int32_t)(flags | 0x100);
+	void* buffer = MemoryManager::AllocateByType(
+		(AllocatorIndex)(flags & 0xff), container[2] * 0xa0); // @478180
+	if (!buffer)
+	{
+		container[0] = 0;
+		container[2] = 0;
+		container[1] = 0;
+		container[3] |= 0x400;
+		return;
+	}
+
+	//  Native copies count*0xA0 bytes (rep movsl + rep movsb) and does not
+	//  free the old buffer on this not-owned path.
+	memcpy(buffer, (void*)(uintptr_t)container[0], container[1] * 0xa0);
+	container[0] = (int32_t)(uintptr_t)buffer;
+}
+
+//  Purpose: resize a 4-byte tagged-pointer container to exactly newCount:
+//  when growing, sets capacity to newCount, grows via _8C4DE0 if needed and
+//  zero-fills the new slots; when shrinking with the 0x200 tag flag, runs
+//  the tagged-release (virtual slot 0) on each dropped word. Called by the
+//  resolvers (@8C7C30 cluster) to trim/extend their candidate-node lists.
+//  Home: AuxQuadTree.cpp (free helper, ECX = container). Decl (AuxQuadTree.h): void _8C8BA0(int32_t* container, const int newCount); // @8C8BA0
+void _8C8BA0(int32_t* container, const int newCount)
+{
+	if (container[1] < newCount)
+	{
+		if (container[2] < newCount)
+		{
+			container[2] = newCount;
+			_8C4DE0(container);
+		}
+
+		uint32_t* cursor = (uint32_t*)((char*)(uintptr_t)container[0] + container[1] * 4);
+		uint32_t* const end = (uint32_t*)((char*)(uintptr_t)container[0] + newCount * 4);
+		if (cursor != end)
+		{
+			do
+			{
+				if (cursor)
+					*cursor = 0;
+				++cursor;
+			} while (cursor != end);
+		}
+
+		container[1] = newCount;
+		return;
+	}
+
+	if ((uint32_t)container[3] & 0x200)
+	{
+		uint32_t* cursor = (uint32_t*)((char*)(uintptr_t)container[0] + newCount * 4);
+		uint32_t* const end = (uint32_t*)((char*)(uintptr_t)container[0] + container[1] * 4);
+		while (cursor != end)
+		{
+			const uint32_t word = *cursor;
+			if (word == 0 || (word & 1))
+			{
+				if ((word & ~3u) != 0)
+				{
+					typedef void (__attribute__((thiscall)) *TaggedReleaseFn)(void*, int);
+					void* const obj = (void*)(uintptr_t)(word & ~3u);
+					reinterpret_cast<TaggedReleaseFn>(((void**)obj)[0])(obj, 1);
+				}
+			}
+			else if ((word & ~3u) != 0 && (word & 2))
+			{
+				typedef void (__attribute__((thiscall)) *TaggedReleaseFn)(void*, int);
+				void* const obj = (void*)(uintptr_t)(word & ~3u);
+				reinterpret_cast<TaggedReleaseFn>(((void**)obj)[0])(obj, 0);
+			}
+			++cursor;
+		}
+	}
+
+	container[1] = newCount;
+}
+
+	//  Purpose: store one tagged CollisionVolumeInfo* into a holder's
+	//  surface slot (@8C5190, thiscall ECX = holder words: +0x00 slot array,
+	//  +0x10 flags word; body 0x8C5190-0x8C527E, ret 0xC). Runs from the
+	//  resolver's candidate walk (Node::ResolveObject_Impl @8C7C30) for each
+	//  surface collected by @8BC640/@8BB260, to build the holder's flat
+	//  surface list. The low bit of the stored word is the caller's tag;
+	//  replacing a slot first releases the old surface through virtual
+	//  slot 0 (arg 1 when the old word is 0/tagged-1, arg 0 when tagged-2),
+	//  then acquires the new one the same way. Afterwards the surface's
+	//  packed type nibbles (@8A0CA0 packing of m_TypeMask +0x24) are ORed
+	//  into the holder flags byte at +0x10 (and its masked copy into the
+	//  byte at +0x11), and when slot 9 returns the _A3DE14 probe and the
+	//  @8AFC30 material-bit scan hits, flag bit 0x10000 is set. The native
+	//  slot-address == &arg self-alias guard is a compiler artifact and is
+	//  not reproduced. Slot calls go through the preserved vptr word like
+	//  CollisionVolumeInfo::GetBoundingSphere; port-built surfaces without
+	//  a vtable skip them (documented deviation, same as @854130).
+	void _8C5190(uint32_t* holder, CollisionVolumeInfo* surface, const bool tagged, const int index)
+	{
+		uint32_t* const slots = reinterpret_cast<uint32_t*>((uintptr_t)holder[0]);
+		uint32_t* const slot = slots + index;
+		const uint32_t taggedSurface = (uint32_t)(uintptr_t)surface | (tagged ? 1u : 0u);
+
+		const auto callSlot0 = [surface](const uint32_t taggedPtr, const int arg)
+		{
+			void* vptr = nullptr;
+			std::memcpy(&vptr, surface->_pad00, sizeof(vptr));
+			if (!vptr)
+				return;
+
+			typedef void (__attribute__((thiscall)) *Slot0Fn)(void*, int);
+			const Slot0Fn fn = reinterpret_cast<Slot0Fn>(reinterpret_cast<void**>(vptr)[0]);
+			fn(reinterpret_cast<void*>((uintptr_t)taggedPtr), arg);
+		};
+
+		const uint32_t oldSurface = *slot;
+		if ((oldSurface & ~3u) != (taggedSurface & ~3u))
+		{
+			if (oldSurface == 0 || (oldSurface & 1u))
+			{
+				if ((oldSurface & ~3u) != 0)
+					callSlot0(oldSurface & ~3u, 1);
+			}
+			else if ((oldSurface & ~3u) != 0 && (oldSurface & 2u))
+			{
+				callSlot0(oldSurface & ~3u, 0);
+			}
+		}
+		*slot = taggedSurface;
+
+		const uint32_t untaggedSurface = taggedSurface & ~3u;
+		if (untaggedSurface != 0)
+		{
+			if (taggedSurface & 1u)
+				callSlot0(untaggedSurface, 1);
+			else if (taggedSurface & 2u)
+				callSlot0(untaggedSurface, 0);
+		}
+
+		const uint32_t typeMask = surface->m_TypeMask;
+		const uint8_t packed = (uint8_t)((((typeMask >> 23) & 0xf) << 4) ^ ((typeMask >> 10) & 0xf));
+		uint32_t& flags = holder[4];
+		*(uint8_t*)(&flags) |= packed;
+		*(uint8_t*)((uint8_t*)&flags + 1) = (uint8_t)(packed & (uint8_t)(flags >> 8));
+
+		void* vptr = nullptr;
+		std::memcpy(&vptr, surface->_pad00, sizeof(vptr));
+		if (!vptr)
+			return;
+
+		typedef void* (__attribute__((thiscall)) *Slot9Fn)(void*);
+		const Slot9Fn slot9 = reinterpret_cast<Slot9Fn>(reinterpret_cast<void**>(vptr)[9]);
+		if (slot9(surface) != (void*)_A3DE14)
+			return;
+
+		//  @8AFC30 inlined: any material byte (stride 4 from the holder's
+		//  byte array, count at holder+4) with bits 0x3f set.
+		const uint32_t materialHolder = surface->m_MaterialHolder & ~3u;
+		if (materialHolder == 0)
+			return;
+
+		const uint32_t materialCount = *(const uint32_t*)(uintptr_t)(materialHolder + 4);
+		const uint8_t* const materialBytes = *(const uint8_t* const*)(uintptr_t)materialHolder;
+		for (uint32_t i = 0; i < materialCount; ++i)
+		{
+			if (materialBytes[i * 4] & 0x3f)
+			{
+				flags |= 0x10000;
+				break;
+			}
+		}
+	}
+
+	//  Purpose: unlink one ProbeContactNode from an AuxQuadTree's contact
+	//  list (@8C5540). Runs from the inactive-node prune (_8C60C0) to also
+	//  detach the node from its peer tree. Walks tree->m_ContactNode (+0x34)
+	//  choosing _f8 when the node's owner word (_f0) is this tree, else _fC
+	//  (the word at 8 + slot*4), and splices the node out when found;
+	//  a missing node or null list is a no-op.
+	void AuxQuadTree::_8C5540(ProbeContactNode* node, AuxQuadTree* tree)
+	{
+		ProbeContactNode* prev = nullptr;
+		int prevSlot = -1;
+		ProbeContactNode* current = (ProbeContactNode*)tree->m_ContactNode;
+		if (!current)
+			return;
+
+		while (true)
+		{
+			const int slot = ((AuxQuadTree*)current->_f0 != tree) ? 1 : 0;
+			if (current == node)
+			{
+				ProbeContactNode* const next = slot ? current->_fC : current->_f8;
+				if (!prev)
+					tree->m_ContactNode = (int*)next;
+				else if (prevSlot)
+					prev->_fC = next;
+				else
+					prev->_f8 = next;
+				return;
+			}
+
+			prev = current;
+			prevSlot = slot;
+			current = slot ? current->_fC : current->_f8;
+			if (!current)
+				return;
+		}
+	}
+
+	//  Purpose: find (or create) the ProbeContactNode pairing this tree with
+	//  `other` (@8C55E0, thiscall ECX = this tree, ESI = other tree). Runs
+	//  from the record builder (_8C6170) once a candidate pair overlaps, to
+	//  get the shell the finished contact record is prepended to. A pair
+	//  matches when the word opposite this tree (_f4 when _f0 is this tree,
+	//  else _f0) equals `other`; a hit only re-sets the active byte (_f14).
+	//  On a miss a shell is popped from the @A3DF98 dead list, wired as the
+	//  new head of both trees' m_ContactNode lists (_f8 = this head,
+	//  _fC = other head, _f10 cleared, _f14 set) and returned.
+	ProbeContactNode* AuxQuadTree::_8C55E0(AuxQuadTree* other)
+	{
+		for (ProbeContactNode* node = (ProbeContactNode*)m_ContactNode; node; )
+		{
+			const bool ownerIsThis = ((AuxQuadTree*)node->_f0 == this);
+			AuxQuadTree* const peer = ownerIsThis
+				? (AuxQuadTree*)node->_f4
+				: (AuxQuadTree*)node->_f0;
+			if (peer == other)
+			{
+				node->_f14 = 1;
+				return node;
+			}
+
+			node = ownerIsThis ? node->_f8 : node->_fC;
+		}
+
+		ProbeContactNode* const node = PopDeadContactNode();
+		node->_f0 = (QuadTreeNode*)this;
+		node->_f4 = (QuadTreeNode*)other;
+		node->_f8 = (ProbeContactNode*)m_ContactNode;
+		node->_fC = (ProbeContactNode*)other->m_ContactNode;
+		m_ContactNode = (int*)node;
+		other->m_ContactNode = (int*)node;
+		node->_f10 = nullptr;
+		node->_f14 = 1;
+		return node;
+	}
+
+	//  Purpose: contact fixup for a record that passed the _8BFB70 test
+	//  (@8C5660, record in ESI; stack args = candidate / other entries).
+	//  Runs from the record builder (_8C6170) for flag-matched pairs to
+	//  rebuild the contact against each node's current matrix when the
+	//  node's tree carries one (AuxQuadTree::field_38, via _8A14C0 at
+	//  t = -1): the first matrix of each entry is replaced by that matrix,
+	//  the second by its TransposeBasisMatrix34 (@4684E0) with row 3
+	//  zeroed to (0,0,0,1). The normal is then recomputed as the
+	//  normalized other-minus-candidate sphere delta (fallback (1,0,0,0),
+	//  w = other sphere radius), _8BFB70 re-runs, and either the normal
+	//  becomes peer-minus-contact with the record marked valid, or -- when
+	//  the test fails -- contact point, peer point and normal are all
+	//  zeroed. Body 0x8C5660-0x8C5E67 (its own ret; the following bytes are
+	//  the _8C5E70 entry).
+	void _8C5660(ProbeContactRecord* record, const uint8_t* candidate, const uint8_t* other)
+	{
+		BasisMatrix34 candidateMatrix1 = *(const BasisMatrix34*)(candidate + 0x20);
+		BasisMatrix34 candidateMatrix2 = *(const BasisMatrix34*)(candidate + 0x60);
+		BasisMatrix34 otherMatrix1 = *(const BasisMatrix34*)(other + 0x20);
+		BasisMatrix34 otherMatrix2 = *(const BasisMatrix34*)(other + 0x60);
+
+		AuxQuadTree* const candidateTree = AuxQuadTree::GetForNode(record->m_NodeA);
+		if (candidateTree->field_38)
+		{
+			BasisMatrix34 fixed;
+			float* const result = reinterpret_cast<CollisionInfo*>(candidateTree->field_38)->_8A14C0(reinterpret_cast<float*>(&fixed), record->m_NodeA, -1.0f);
+			candidateMatrix1 = *(const BasisMatrix34*)result;
+			candidateMatrix2 = *(const BasisMatrix34*)result;
+			TransposeBasisMatrix34(candidateMatrix2);
+			candidateMatrix2.m_Rows[3] = { 0.f, 0.f, 0.f, 1.f };
+		}
+
+		AuxQuadTree* const otherTree = AuxQuadTree::GetForNode(record->m_NodeB);
+		if (otherTree->field_38)
+		{
+			BasisMatrix34 fixed;
+			float* const result = reinterpret_cast<CollisionInfo*>(otherTree->field_38)->_8A14C0(reinterpret_cast<float*>(&fixed), record->m_NodeB, -1.0f);
+			otherMatrix1 = *(const BasisMatrix34*)result;
+			otherMatrix2 = *(const BasisMatrix34*)result;
+			TransposeBasisMatrix34(otherMatrix2);
+			otherMatrix2.m_Rows[3] = { 0.f, 0.f, 0.f, 1.f };
+		}
+
+		const Vector4f& candidateSphere = *(const Vector4f*)(candidate + 0x10);
+		const Vector4f& otherSphere = *(const Vector4f*)(other + 0x10);
+		const float deltaX = otherSphere.x - candidateSphere.x;
+		const float deltaY = otherSphere.y - candidateSphere.y;
+		const float deltaZ = otherSphere.z - candidateSphere.z;
+		const float lengthSquared = deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ;
+		if (lengthSquared <= 0.0f)
+		{
+			record->m_Normal = { 1.f, 0.f, 0.f, 0.f };
+		}
+		else
+		{
+			const float inverseLength = 1.0f / sqrtf(lengthSquared);
+			record->m_Normal = { deltaX * inverseLength, deltaY * inverseLength, deltaZ * inverseLength, otherSphere.a };
+		}
+
+		_8BFB70(record, (const float*)&candidateMatrix1, (const float*)&candidateMatrix2, (const float*)&otherMatrix1, (const float*)&otherMatrix2);
+		if (!record->m_Flags)
+		{
+			record->m_Normal = {
+				record->m_PeerContactPoint.x - record->m_ContactPoint.x,
+				record->m_PeerContactPoint.y - record->m_ContactPoint.y,
+				record->m_PeerContactPoint.z - record->m_ContactPoint.z,
+				record->m_PeerContactPoint.a
+			};
+			record->m_Flags = 1;
+			return;
+		}
+
+		record->m_ContactPoint = { 0.f, 0.f, 0.f, 0.f };
+		record->m_PeerContactPoint = { 0.f, 0.f, 0.f, 0.f };
+		record->m_Normal = { 0.f, 0.f, 0.f, 0.f };
+	}
+
+	//  Purpose: prune inactive contact pairs from a tree (@8C60C0, single
+	//  stack arg = the tree). Runs from the resolvers on a node's own tree
+	//  before new contacts are built. Walks tree->m_ContactNode; every node
+	//  whose active byte (_f14) is clear is unlinked here, detached from
+	//  its peer tree by _8C5540, its _f10 records spliced onto the
+	//  @A3DF9C free list (SpliceContactRecords, the native inline loop) and
+	//  the shell recycled onto the @A3DF98 dead list via _f8. Active nodes
+	//  are kept and become the unlink anchor for later removals.
+	void AuxQuadTree::_8C60C0(AuxQuadTree* tree)
+	{
+		ProbeContactNode* prev = nullptr;
+		int prevSlot = -1;
+		ProbeContactNode* node = (ProbeContactNode*)tree->m_ContactNode;
+
+		while (node)
+		{
+			ProbeContactNode* const current = node;
+			const int slot = ((AuxQuadTree*)current->_f0 != tree) ? 1 : 0;
+			ProbeContactNode* const next = slot ? current->_fC : current->_f8;
+
+			if (current->_f14 == 0)
+			{
+				if (!prev)
+					tree->m_ContactNode = (int*)next;
+				else if (prevSlot)
+					prev->_fC = next;
+				else
+					prev->_f8 = next;
+
+				AuxQuadTree* const peer = slot
+					? (AuxQuadTree*)current->_f0
+					: (AuxQuadTree*)current->_f4;
+				_8C5540(current, peer);
+
+				if (current->_f10)
+					SpliceContactRecords((ProbeContactRecord*)current->_f10);
+				current->_f10 = nullptr;
+
+				current->_f8 = DeadContactNodeList;
+				DeadContactNodeList = current;
+			}
+			else
+			{
+				prev = current;
+				prevSlot = slot;
+			}
+
+			node = next;
+		}
+	}
+
+	//  Purpose: build contact records for a probe entry against a list of
+	//  candidate entries (@8C6170, the record builder of AuxQuadTree.h).
+	//  Runs from the resolvers after the query walk collects 0xA0-byte
+	//  candidate entries (list words: +0 base, +4 count). Per candidate the
+	//  flag words at +8 must relate (shared 0x40 or 0x01, candidate 0x80
+	//  with other 0x10, or other 0x80 with candidate 0x10) and the bounding
+	//  spheres at +0x10 must overlap; then a scratch 0x4C record is taken
+	//  from the @A3AFDC (SCRATCHPAD) / @A3AFD4 (TEMP) allocators (null while
+	//  MemoryManager::Released), seeded with the normalized candidate-minus-
+	//  other delta at +0x20, the sentinel @9CAB78 (0x5368D4A5) at +0x30, a
+	//  clear valid byte at +0x34 and node/surface words from both entries,
+	//  and run through _8BEDC0. On a hit the pair shell is ensured by
+	//  _8C55E0, the normal recomputed and _8BFB70 runs, _8C5660 fixes the
+	//  record up when the other entry carries flag 0x41 (and the shell
+	//  exists or the candidate carries 0x40), and the scratch record is
+	//  copied onto a pooled record (PopContactRecord) prepended to the
+	//  shell's _f10 list. The scratch block is released (@4778D0) every
+	//  iteration. A null scratch block (Released / allocator failure)
+	//  faults on the seeded stores exactly as natively.
+	void _8C6170(const uint8_t* other, const uint32_t* list)
+	{
+		const Vector4f& otherSphere = *(const Vector4f*)(other + 0x10);
+		const uint32_t otherFlags = *(const uint32_t*)(other + 8);
+		const uint8_t* const candidates = (const uint8_t*)(uintptr_t)list[0];
+		const int count = (int)list[1];
+
+		for (int i = 0; i < count; ++i)
+		{
+			const uint8_t* const candidate = candidates + i * 0xA0;
+			const uint32_t candidateFlags = *(const uint32_t*)(candidate + 8);
+
+			bool related = false;
+			if ((candidateFlags & 0x40) && (otherFlags & 0x40))
+				related = true;
+			if ((candidateFlags & 0x01) && (otherFlags & 0x01))
+				related = true;
+			if ((candidateFlags & 0x80) && (otherFlags & 0x10))
+				related = true;
+			if (!(((otherFlags & 0x80) && (candidateFlags & 0x10)) || related))
+				continue;
+
+			const Vector4f& candidateSphere = *(const Vector4f*)(candidate + 0x10);
+			const float radiusSum = candidateSphere.a + otherSphere.a;
+			float deltaX = candidateSphere.x - otherSphere.x;
+			float deltaY = candidateSphere.y - otherSphere.y;
+			float deltaZ = candidateSphere.z - otherSphere.z;
+			float deltaW = candidateSphere.a;
+			float lengthSquared = deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ;
+			if (lengthSquared > radiusSum * radiusSum)
+				continue;
+
+			if (lengthSquared <= 0.0f)
+			{
+				deltaX = 1.f;
+				deltaY = 0.f;
+				deltaZ = 0.f;
+				deltaW = 0.f;
+			}
+			else
+			{
+				const float inverseLength = 1.0f / sqrtf(lengthSquared);
+				deltaX *= inverseLength;
+				deltaY *= inverseLength;
+				deltaZ *= inverseLength;
+			}
+
+			ProbeContactRecord* scratch = nullptr;
+			if (!MemoryManager::Released)
+			{
+				scratch = (ProbeContactRecord*)MemoryManager::AllocatorsList[SCRATCHPAD]->Allocate_A(sizeof(ProbeContactRecord), __FILE__, __LINE__);
+				if (!scratch && !MemoryManager::Released)
+					scratch = (ProbeContactRecord*)MemoryManager::AllocatorsList[TEMP]->Allocate_A(sizeof(ProbeContactRecord), __FILE__, __LINE__);
+			}
+
+			scratch->m_Normal = { deltaX, deltaY, deltaZ, deltaW };
+			scratch->m_NodeA = *(Node* const*)(candidate);
+			scratch->m_NodeB = *(Node* const*)(other);
+			scratch->m_SurfaceA = *(CollisionVolumeInfo* const*)(candidate + 4);
+			scratch->m_SurfaceB = *(CollisionVolumeInfo* const*)(other + 4);
+			scratch->m_Flags = 0;
+			scratch->field_30 = 0x5368D4A5u;
+
+			_8BEDC0(
+				scratch,
+				(const float*)(candidate + 0x20),
+				(const float*)(candidate + 0x60),
+				(const float*)(other + 0x20),
+				(const float*)(other + 0x60));
+
+			if (scratch->m_Flags != 0)
+			{
+				AuxQuadTree* const candidateTree = *(AuxQuadTree* const*)(candidate + 0xC);
+				AuxQuadTree* const otherTree = *(AuxQuadTree* const*)(other + 0xC);
+				ProbeContactNode* const contactNode = candidateTree->_8C55E0(otherTree);
+
+				deltaX = candidateSphere.x - otherSphere.x;
+				deltaY = candidateSphere.y - otherSphere.y;
+				deltaZ = candidateSphere.z - otherSphere.z;
+				deltaW = candidateSphere.a;
+				lengthSquared = deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ;
+				if (lengthSquared <= 0.0f)
+				{
+					deltaX = 1.f;
+					deltaY = 0.f;
+					deltaZ = 0.f;
+					deltaW = 0.f;
+				}
+				else
+				{
+					const float inverseLength = 1.0f / sqrtf(lengthSquared);
+					deltaX *= inverseLength;
+					deltaY *= inverseLength;
+					deltaZ *= inverseLength;
+				}
+				scratch->m_Normal = { deltaX, deltaY, deltaZ, deltaW };
+
+				_8BFB70(
+					scratch,
+					(const float*)(candidate + 0x20),
+					(const float*)(candidate + 0x60),
+					(const float*)(other + 0x20),
+					(const float*)(other + 0x60));
+				scratch->m_Flags = 1;
+
+				if ((contactNode || (candidateFlags & 0x40)) && (otherFlags & 0x41))
+					_8C5660(scratch, candidate, other);
+
+				ProbeContactRecord* const pooled = AuxQuadTree::PopContactRecord();
+				*pooled = *scratch;
+				pooled->m_Next = (ProbeContactRecord*)contactNode->_f10;
+				contactNode->_f10 = (uint32_t*)pooled;
+			}
+
+			MemoryManager::ReleaseMemory(scratch, false);
+		}
+	}
+
+//  Purpose: (re)allocate a defragmentator-backed native list's block to its
+//  preset capacity word [3] -- the grow step callers run after raising the
+//  capacity (CollisionProbe::Update_Impl m_Nodes list @8B6EDD set [3] to
+//  1.5x before calling, then appends through [1]->m_ScriptThreadPtr data;
+//  Node::GetContactRegion script list likewise). Unowned lists (flags
+//  0x100 clear) get a fresh defragmentator block via _488660 and their live
+//  4-byte elements are copied across; owned lists with no block data
+//  allocate via _488660 directly, owned lists with data realloc through
+//  _8BB220/@488060 and empty via _488630 when capacity stays nonzero.
+//  Allocation failure sets flags 0x400 and zeroes count/capacity. Element
+//  size is fixed at 4 bytes (rep movsd count + dead rep movsb remainder).
+//  Home: AuxQuadTree.cpp (free helper, ECX = list header). Decl
+//  (AuxQuadTree.h): void _921A90(int32_t* container); // @921A90
+void _921A90(int32_t* container)
+{
+	const uint32_t flags = (uint32_t)container[4];
+	const int allocHi = (int)((flags >> 0xb) & 0xff); // native esi: flags bits 11-18
+
+	if (!(flags & 0x100))
+	{
+		container[4] = (int32_t)(flags | 0x100);
+
+		DefragmentatorBase* const defrag = MemoryManager::GetDefragmentator(
+			(AllocatorIndex)(flags & 0xff)); // @4777F0
+		//  Native seeds the temp pair's second word with
+		//  [defrag+0x10] (m_AllocatedSpace); _488660 overwrites both words.
+		int32_t pair[2] = { 0, (int32_t)(uintptr_t)defrag->m_AllocatedSpace };
+		_488660(pair, allocHi, (int)(flags & 0xff), container[3]); // @488660 (ECX = &pair)
+
+		DefragmentatorBase::Defragmentator_Space* const block =
+			(DefragmentatorBase::Defragmentator_Space*)(uintptr_t)pair[1];
+		void* const data = (void*)block->m_ScriptThreadPtr; // native [block+4]
+		if (!data)
+		{
+			container[1] = pair[1];
+			container[0] = pair[0];
+			container[4] |= 0x400;
+			container[3] = 0;
+			container[2] = 0;
+			return;
+		}
+
+		DefragmentatorBase::Defragmentator_Space* const oldBlock =
+			(DefragmentatorBase::Defragmentator_Space*)(uintptr_t)container[1];
+		memcpy(data, (void*)oldBlock->m_ScriptThreadPtr,
+			(size_t)((uint32_t)container[2] & 0x3fffffff) * 4); // native: count<<2 bytes, rep movsd+movsb
+		container[1] = pair[1];
+		container[0] = pair[0];
+		return;
+	}
+
+	DefragmentatorBase::Defragmentator_Space* block =
+		(DefragmentatorBase::Defragmentator_Space*)(uintptr_t)container[1];
+	if (!block->m_ScriptThreadPtr) // native: [[container+1]+4] == 0, unchecked
+	{
+		_488660(container, allocHi, (int)(flags & 0xff), container[3]); // @488660 (ECX = container)
+		block = (DefragmentatorBase::Defragmentator_Space*)(uintptr_t)container[1];
+		if (!block->m_ScriptThreadPtr)
+		{
+			container[4] |= 0x400;
+			container[3] = 0;
+			container[2] = 0;
+		}
+		return;
+	}
+
+	_8BB220(container, allocHi, container[3]); // @8BB220 (ECX = container)
+	if (container[3] != 0)
+		_488630(container); // @488630 (ECX = container; native char return ignored here)
+}
+
+//  Purpose: barycentric closest-point update for one simplex slot of
+//  the minimum-distance search (@8BE3A0, body 0x8BE3A0-0x8BEDBC,
+//  index passed in EDI). Called by the support-mapping drivers
+//  (@8BEDC0, @8BFB70 below, @8C0A80) right after they store a new
+//  support pair into slot `index` of the shared scratch workspace
+//  (@A3DE4C). It records the slot's self point/weight, projects the
+//  new edge (slot+8: A-B) onto the four support-plane rows held in
+//  scratch, then solves the closest point on every edge from
+//  `index` to an earlier slot (loop 1) and on every face through
+//  `index` and two earlier slots (loop 2), storing barycentric
+//  weights (@+0x1E4), edge/face dot products (@+0xE4), interpolated
+//  points (@+0x334, indexed by slot bitmask) and validity bytes
+//  (@+0x2E4) for @8BE240 to select the nearest simplex feature.
+//  All scratch addressing below is by native byte offset; the
+//  @+0x2F4 block is written both per-slot (stride 0x10) and
+//  transposed per-component (stride 0x10 bases, index stride 4),
+//  exactly as the native stores do.
+void _8BE3A0(const int index)
+{
+	float* const scratch = reinterpret_cast<float*>(_A3DE4C);
+	uint8_t* const scratchBytes = reinterpret_cast<uint8_t*>(scratch);
+	const auto F = [&](const int offset) -> float& { return *reinterpret_cast<float*>(scratchBytes + offset); };
+	const auto U = [&](const int offset) -> uint32_t& { return *reinterpret_cast<uint32_t*>(scratchBytes + offset); };
+	const auto B = [&](const int offset) -> uint8_t& { return scratchBytes[offset]; };
+
+	const int edgeOffset = (index + 8) * 0x10;
+	const float edgeX = F(edgeOffset);
+	const float edgeY = F(edgeOffset + 4);
+	const float edgeZ = F(edgeOffset + 8);
+	F(0x2F4 + index * 0x14) = edgeX * edgeX + edgeY * edgeY + edgeZ * edgeZ;
+
+	const uint32_t selfBit = 1u << (index & 0x1F);
+	const int selfOffset = static_cast<int>(selfBit) * 0x10 + 0x334;
+	F(selfOffset) = edgeX;
+	F(selfOffset + 4) = edgeY;
+	F(selfOffset + 8) = edgeZ;
+	F(selfOffset + 0xC) = F(edgeOffset + 0xC);
+	F(0x1E4 + (index + static_cast<int>(selfBit) * 4) * 4) = 1.0f;
+
+	const uint32_t mask = U(0xE0);
+	if (mask == 0)
+		return;
+
+	//  Project the new edge onto the four scratch plane rows
+	//  (@+0x80 + j*0x10) into the @+0x2F4 block (per-slot store,
+	//  then the transposed per-component copy).
+	for (int j = 0; j < 4; ++j)
+	{
+		if ((mask & (1u << j)) == 0)
+			continue;
+		const int rowOffset = 0x80 + j * 0x10;
+		const float dot = (F(rowOffset + 8) * edgeZ + F(rowOffset + 4) * edgeY) + F(rowOffset) * edgeX;
+		F(0x2F4 + index * 0x10 + j * 4) = dot;
+		F(0x2F4 + j * 0x10 + index * 4) = dot;
+	}
+
+	//  Loop 1: closest point on each edge from `index` to slot j.
+	for (int j = 0; j < 4; ++j)
+	{
+		const uint32_t bitJ = 1u << j;
+		if ((mask & bitJ) == 0)
+			continue;
+		const uint32_t pairMask = bitJ | selfBit;
+		const int index1 = index + static_cast<int>(pairMask) * 4;
+		const int index2 = j + static_cast<int>(pairMask) * 4;
+		F(0xE4 + index1 * 4) = F(0x2F4 + j * 0x14) - F(0x2F4 + index * 4 + j * 0x10);
+		F(0xE4 + index2 * 4) = F(0x2F4 + index * 0x14) - F(0x2F4 + j * 4 + index * 0x10);
+		const float denom = F(0xE4 + index2 * 4) + F(0xE4 + index1 * 4);
+		B(0x2E4 + static_cast<int>(pairMask)) = 0;
+		if (denom < 0.01f)
+			continue;
+		const float invDenom = 1.0f / denom;
+		const float t1 = F(0xE4 + index1 * 4) * invDenom;
+		if (!(t1 > 0.0f) || !(t1 < 1.0f))
+			continue;
+		const float t2 = F(0xE4 + index2 * 4) * invDenom;
+		if (!(t2 > 0.0f) || !(t2 < 1.0f))
+			continue;
+		F(0x1E4 + index1 * 4) = t1;
+		F(0x1E4 + index2 * 4) = t2;
+		const int pairOffset = static_cast<int>(pairMask) * 0x10 + 0x334;
+		const int otherEdgeOffset = (j + 8) * 0x10;
+		F(pairOffset) = edgeX * t1;
+		F(pairOffset + 4) = edgeY * t1;
+		F(pairOffset + 8) = edgeZ * t1;
+		F(pairOffset + 0xC) = F(edgeOffset + 0xC);
+		F(pairOffset) += F(otherEdgeOffset) * t2;
+		F(pairOffset + 4) += F(otherEdgeOffset + 4) * t2;
+		F(pairOffset + 8) += F(otherEdgeOffset + 8) * t2;
+		B(0x2E4 + static_cast<int>(pairMask)) = 1;
+	}
+
+	//  Native gates loop 2 on the @9D0860 popcount table entry for
+	//  the mask being 1 (single-slot simplex: no faces to solve).
+	int maskBits = 0;
+	for (uint32_t m = mask; m != 0; m &= (m - 1))
+		++maskBits;
+	if (maskBits == 1)
+		return;
+
+	//  Loop 2: closest point on each face through slots a, b and
+	//  `index` (a < b, both present in the mask).
+	for (int a = 0; a < 3; ++a)
+	{
+		const uint32_t bitA = 1u << a;
+		if ((mask & bitA) == 0)
+			continue;
+		const int aOffset = 0x2F4 + index * 4 + a * 0x10;
+		const int aEdgeOffset = (a + 8) * 0x10;
+		int offset68 = 0x304 + a * 0x14;
+		for (int b = a + 1; b < 4; ++b)
+		{
+			const int bEdgeOffset = (b + 8) * 0x10;
+			const int indexOffset = 0x2F4 + index * 4 + b * 0x10;
+			const uint32_t bitB = 1u << b;
+			if ((mask & bitB) != 0)
+			{
+				const uint32_t pairMask = bitB | bitA;
+				const uint32_t tripleMask = pairMask | selfBit;
+				const int diagOffset = 0x2F4 + index * 0x14;
+				const int index1 = index + static_cast<int>(tripleMask) * 4;
+				const int index2 = a + static_cast<int>(tripleMask) * 4;
+				const int index3 = b + static_cast<int>(tripleMask) * 4;
+				F(0xE4 + index1 * 4) = (F(0x2F4 + a * 0x14) - F(aOffset)) * F(0xE4 + (a + static_cast<int>(pairMask) * 4) * 4);
+				F(0xE4 + index1 * 4) += (F(offset68) - F(indexOffset)) * F(0xE4 + (b + static_cast<int>(pairMask) * 4) * 4);
+				F(0xE4 + index2 * 4) = (F(diagOffset) - F(0x2F4 + a * 4 + index * 0x10)) * F(0xE4 + (index + static_cast<int>(bitB | selfBit) * 4) * 4);
+				F(0xE4 + index2 * 4) += (F(indexOffset) - F(offset68)) * F(0xE4 + (b + static_cast<int>(bitB | selfBit) * 4) * 4);
+				F(0xE4 + index3 * 4) = (F(diagOffset) - F(0x2F4 + b * 4 + index * 0x10)) * F(0xE4 + (index + static_cast<int>(bitA | selfBit) * 4) * 4);
+				F(0xE4 + index3 * 4) += (F(aOffset) - F(0x2F4 + b * 4 + a * 0x10)) * F(0xE4 + (a + static_cast<int>(bitA | selfBit) * 4) * 4);
+				const float denom = (F(0xE4 + index3 * 4) + F(0xE4 + index2 * 4)) + F(0xE4 + index1 * 4);
+				B(0x2E4 + static_cast<int>(tripleMask)) = 0;
+				if (denom >= 1e-6f)
+				{
+					const float invDenom = 1.0f / denom;
+					const float t1 = F(0xE4 + index1 * 4) * invDenom;
+					F(0x1E4 + index1 * 4) = t1;
+					if (t1 > 0.0f && t1 < 1.0f)
+					{
+						const float t2 = F(0xE4 + index2 * 4) * invDenom;
+						F(0x1E4 + index2 * 4) = t2;
+						if (t2 > 0.0f && t2 < 1.0f)
+						{
+							const float t3 = F(0xE4 + index3 * 4) * invDenom;
+							F(0x1E4 + index3 * 4) = t3;
+							if (t3 > 0.0f && t3 < 1.0f)
+							{
+								const int tripleOffset = static_cast<int>(tripleMask) * 0x10 + 0x334;
+								F(tripleOffset) = edgeX * t1;
+								F(tripleOffset + 4) = edgeY * t1;
+								F(tripleOffset + 8) = edgeZ * t1;
+								F(tripleOffset + 0xC) = F(edgeOffset + 0xC);
+								F(tripleOffset) += F(aEdgeOffset) * t2;
+								F(tripleOffset + 4) += F(aEdgeOffset + 4) * t2;
+								F(tripleOffset + 8) += F(aEdgeOffset + 8) * t2;
+								F(tripleOffset) += F(bEdgeOffset) * t3;
+								F(tripleOffset + 4) += F(bEdgeOffset + 4) * t3;
+								F(tripleOffset + 8) += F(bEdgeOffset + 8) * t3;
+								B(0x2E4 + static_cast<int>(tripleMask)) = 1;
+							}
+						}
+					}
+				}
+			}
+			offset68 += 0x10;
+		}
+	}
+}
+
+//  Purpose: minimum-distance search between the two collision
+//  volumes of a contact record (@8BFB70 "CalcMinimumDistance()",
+//  body 0x8BFBC7..0x8C0483 non-contiguous; the asm slice in
+//  coll_asm/8bfb70.asm stops at 0x8BFC98, the extent above is from
+//  objdump of TOD-GOG.exe). Called by the contact builders
+//  (@8C6170, @8C5660) with the record's m_Normal as the initial
+//  search direction. Each iteration takes support points of
+//  m_SurfaceA at -dir and m_SurfaceB at +dir (virtual slot 3,
+//  +0xC, through the preserved vptr word; direction transformed
+//  world->local by matrixAToLocal/matrixBToLocal, support point
+//  transformed local->world by matrixAFromLocal/matrixBFromLocal),
+//  stores them in the next free scratch simplex slot, updates the
+//  @8BE3A0 simplex closest point via @8BE240, and refines the
+//  direction from that closest point until the simplex is full,
+//  the distance stops improving, or 51 iterations elapse. On
+//  convergence it writes the closest points through @8BF670 and
+//  their separation (or -1.0f when the volumes touch, with
+//  m_Flags set) into the float at record+0x30.
+//  NOTE on arguments: the pseudocode shows four parameters, but
+//  the asm reads five stack arguments (caller @8C6170 pushes
+//  record, A+0x20, A+0x60, B+0x20, B+0x60); the fourth argument
+//  transforms surface B's support point back to world space and
+//  the fifth transforms +dir into B's local space. The pseudocode
+//  merges the last two. Also native _8BE240 writes its output
+//  over the direction locals (EBX = &dir), so the length and
+//  next-direction computations below use the returned closest
+//  point, not the direction; the direction snapshot is kept in
+//  dirX/dirY/dirZ for the degeneracy test, as in the native
+//  [esp+0x20] spills. The max-dot product uses the native spill
+//  layout verbatim: the z term multiplies the un-negated dirZ
+//  local ([esp+0x18] is never overwritten with -dirZ in the loop
+//  body; the pseudocode shows -dirZ there).
+void _8BFB70(ProbeContactRecord* record, const float* matrixAFromLocal, const float* matrixAToLocal, const float* matrixBFromLocal, const float* matrixBToLocal)
+{
+	float* const scratch = reinterpret_cast<float*>(_A3DE4C);
+	uint8_t* const scratchBytes = reinterpret_cast<uint8_t*>(scratch);
+	const auto F = [&](const int offset) -> float& { return *reinterpret_cast<float*>(scratchBytes + offset); };
+	const auto U = [&](const int offset) -> uint32_t& { return *reinterpret_cast<uint32_t*>(scratchBytes + offset); };
+
+	const auto Transform = [](const float* m, const float x, const float y, const float z, const float w) -> Vector4f
+	{
+		return { m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14], w };
+	};
+	const auto Support = [](CollisionVolumeInfo* surface, const Vector4f& in, Vector4f& out)
+	{
+		void* vptr = nullptr;
+		std::memcpy(&vptr, surface->_pad00, sizeof(vptr));
+		if (!vptr)
+		{
+			//  Port-built surface without a native vtable: no slot-3
+			//  support implementation to call (same guard as
+			//  CollisionVolumeInfo::GetBoundingSphere); pass the
+			//  direction through as the support point.
+			out = in;
+			return;
+		}
+		typedef Vector4f* (__attribute__((thiscall)) *SupportFn)(void*, Vector4f*, const Vector4f*);
+		const SupportFn support = reinterpret_cast<SupportFn>(reinterpret_cast<void**>(vptr)[3]);
+		support(surface, &out, &in);
+	};
+
+	float dirX = record->m_Normal.x;
+	float dirY = record->m_Normal.y;
+	float dirZ = record->m_Normal.z;
+	float dirW = record->m_Normal.a;
+	const float lenSq = dirX * dirX + dirZ * dirZ + dirY * dirY;
+	float minLen = 1e28f;
+	float maxDot = 0.0f;
+	U(0xE0) = 0;
+	record->m_Flags = 0;
+	if (lenSq >= 1e-12f)
+	{
+		const float invLen = 1.0f / sqrtf(lenSq);
+		dirX *= invLen;
+		dirY *= invLen;
+		dirZ *= invLen;
+	}
+	else
+	{
+		dirX = 1.0f;
+		dirY = 0.0f;
+		dirZ = 0.0f;
+		dirW = 0.0f;
+	}
+
+	int iteration = 0;
+	for (;;)
+	{
+		++iteration;
+		const uint32_t mask = U(0xE0);
+		int slot = 0;
+		while (slot < 4 && (mask & (1u << slot)) != 0)
+			++slot;
+		if (slot >= 4)
+			slot = 0;
+
+		Vector4f supportA;
+		Support(record->m_SurfaceA, Transform(matrixAToLocal, -dirX, -dirY, -dirZ, dirW), supportA);
+		const Vector4f pointA = Transform(matrixAFromLocal, supportA.x, supportA.y, supportA.z, supportA.a);
+		Vector4f supportB;
+		Support(record->m_SurfaceB, Transform(matrixBToLocal, dirX, dirY, dirZ, dirW), supportB);
+		const Vector4f pointB = Transform(matrixBFromLocal, supportB.x, supportB.y, supportB.z, supportB.a);
+
+		float* const slotA = &F(slot * 0x10);
+		slotA[0] = pointA.x;
+		slotA[1] = pointA.y;
+		slotA[2] = pointA.z;
+		slotA[3] = pointA.a;
+		float* const slotB = &F((slot + 4) * 0x10);
+		slotB[0] = pointB.x;
+		slotB[1] = pointB.y;
+		slotB[2] = pointB.z;
+		slotB[3] = pointB.a;
+		const float edgeX = pointA.x - pointB.x;
+		const float edgeY = pointA.y - pointB.y;
+		const float edgeZ = pointA.z - pointB.z;
+		float* const slotE = &F((slot + 8) * 0x10);
+		slotE[0] = edgeX;
+		slotE[1] = edgeY;
+		slotE[2] = edgeZ;
+		slotE[3] = pointA.a;
+		F(0xD0 + slot * 4) = edgeX * edgeX + edgeY * edgeY + edgeZ * edgeZ;
+
+		float dot = edgeZ * dirZ;
+		dot += edgeY * -dirY;
+		dot += edgeX * -dirX;
+		dot = -dot;
+		if (maxDot <= dot)
+			maxDot = dot;
+
+		_8BE3A0(slot);
+		U(0xE0) = U(0xE0) | (1u << slot);
+
+		Vector4f bestPoint;
+		_8BE240(&bestPoint, slot);
+		if (U(0xE0) == 0xF)
+		{
+			record->m_Flags = 1;
+			break;
+		}
+
+		const float len = sqrtf(bestPoint.x * bestPoint.x + bestPoint.z * bestPoint.z + bestPoint.y * bestPoint.y);
+		if (len <= minLen)
+			minLen = len;
+		if (minLen - maxDot < 0.01f)
+		{
+			if (minLen < 0.0001f)
+				record->m_Flags = 1;
+			break;
+		}
+
+		const float invLen = 1.0f / len;
+		const float candX = dirX - invLen * bestPoint.x;
+		const float candY = dirY - invLen * bestPoint.y;
+		const float candZ = dirZ - invLen * bestPoint.z;
+		if (candX * candX + candZ * candZ + candY * candY < 1e-16f)
+			break;
+
+		dirX = invLen * bestPoint.x;
+		dirY = invLen * bestPoint.y;
+		dirZ = invLen * bestPoint.z;
+		if (iteration > 0x32)
+		{
+			LogDump::LogA("Interrupting CalcMinimumDistance()\n");
+			break;
+		}
+	}
+
+	if (record->m_Flags == 0)
+	{
+		const uint32_t mask = U(0xE0);
+		const float* const weights = &F(0x1E4 + static_cast<int>(mask) * 0x10);
+		float* const peer = reinterpret_cast<float*>(&record->m_PeerContactPoint);
+		float* const contact = reinterpret_cast<float*>(&record->m_ContactPoint);
+		const Vector4f* const closest = _8BF670(reinterpret_cast<Vector4f*>(peer), reinterpret_cast<Vector4f*>(contact), reinterpret_cast<const Vector4f*>(weights));
+		const float dx = record->m_ContactPoint.x - closest->x;
+		const float dy = record->m_ContactPoint.y - closest->y;
+		const float dz = record->m_ContactPoint.z - closest->z;
+		const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+		//  Native stores the float at record+0x30 (the port field
+		//  is modelled as uint32_t).
+		std::memcpy(&record->field_30, &dist, sizeof(dist));
+	}
+	else
+	{
+		const float minusOne = -1.0f;
+		std::memcpy(&record->field_30, &minusOne, sizeof(minusOne));
+	}
+}
+
+//  Purpose: second-lowest-set-bit index of a 4-bit corner mask
+//  (@8C04F0, mask arrives in EAX -- a register-variable free helper, no
+//  this).  Removes the lowest set bit (bits checked 1,2,4,8 -> index
+//  0,1,2,3, or -1) and returns the index of the next lowest set bit
+//  (checked 2,4,8), or -1 when none remains.  Used by the face-normal
+//  builder @8C05E0 on the @A3DE4C scratch mask (+0xE0) to pick the
+//  second of the three active corners.
+static int _8C04F0(const uint32_t maskIn)
+{
+	const auto lowestIndex = [](const uint32_t m) -> int {
+		if (m & 1u)
+			return 0;
+		if (m & 2u)
+			return 1;
+		if (m & 4u)
+			return 2;
+		return (m & 8u) ? 3 : -1;
+	};
+
+	const int first = lowestIndex(maskIn);
+	//  Native clears bit (uint8_t)first (shift masked to 5 bits); for the
+	//  4-bit scratch mask this only matters on the empty-mask -1 path.
+	const uint32_t rest = maskIn & ~(1u << ((uint8_t)first & 0x1f));
+	if (rest & 2u)
+		return 1;
+	if (rest & 4u)
+		return 2;
+	return (rest & 8u) ? 3 : -1;
+}
+
+//  Purpose: third-lowest-set-bit index of a 4-bit corner mask
+//  (@8C0550, mask in EAX, no this).  Removes the lowest set bit, then
+//  the lowest of the remainder (full 1,2,4,8 scan), and returns the
+//  index of the next lowest set bit (checked 4,8), or -1 when none
+//  remains.  Used by @8C05E0 to pick the third active corner.
+static int _8C0550(const uint32_t maskIn)
+{
+	const auto lowestIndex = [](const uint32_t m) -> int {
+		if (m & 1u)
+			return 0;
+		if (m & 2u)
+			return 1;
+		if (m & 4u)
+			return 2;
+		return (m & 8u) ? 3 : -1;
+	};
+
+	const int first = lowestIndex(maskIn);
+	const uint32_t rest = maskIn & ~(1u << ((uint8_t)first & 0x1f));
+	const int second = lowestIndex(rest);
+	const uint32_t rest2 = rest & ~(1u << ((uint8_t)second & 0x1f));
+	if (rest2 & 4u)
+		return 2;
+	return (rest2 & 8u) ? 3 : -1;
+}
+
+//  Purpose: build the contact face normal for a traced volume hit
+//  (@8C05E0; called once from the @8C0A80 exit path).  Native register
+//  convention ported to explicit args: stack arg1 = point (aux weighted
+//  point from @8BF670), stack arg2 = outNormal, ESI = contact point
+//  (TraceLineResult base), EDI = normalized segment direction.
+//  When exactly three scratch corners are active (mask popcount == 3),
+//  the normal is the cross product of the two active edge slots
+//  (scratch slots 8-11, picked by lowest/second/third set bit of the
+//  mask via the inline clone and @8C04F0/@8C0550), scaled by its dot
+//  with (point - contact); the point is first nudged 0.001 back along
+//  the segment direction when that direction is near-perpendicular to
+//  (contact - point), and the result is flipped to oppose the segment
+//  direction.  outNormal.w copies the second corner slot's w.  Any
+//  other active-corner count leaves outNormal untouched.
+static void _8C05E0(const Vector4f* point, Vector4f* outNormal,
+	const Vector4f* contactPoint, const Vector4f* direction)
+{
+	CollisionTraceScratch* const scratch = _A3DE4C;
+	const uint32_t mask = scratch->m_Mask;
+
+	int activeCount = 0;
+	if (mask & 1u)
+		++activeCount;
+	if (mask & 2u)
+		++activeCount;
+	if (mask & 4u)
+		++activeCount;
+	if (mask & 8u)
+		++activeCount;
+	if (activeCount != 3)
+		return;
+
+	//  First active corner: inline clone of the @8C04F0 scan (native
+	//  inlines it here and calls @8C04F0/@8C0550 for the other two).
+	int first = 0;
+	if ((mask & 1u) == 0)
+	{
+		if ((mask & 2u) == 0)
+			first = (mask & 4u) ? 2 : ((mask & 8u) ? 3 : -1);
+		else
+			first = 1;
+	}
+
+	const Vector4f& cornerA = scratch->m_Slots[first + 8];
+	const Vector4f& cornerB = scratch->m_Slots[_8C04F0(mask) + 8];
+	const Vector4f& cornerC = scratch->m_Slots[_8C0550(mask) + 8];
+
+	const float edgeB[3] = { cornerB.x - cornerA.x, cornerB.y - cornerA.y, cornerB.z - cornerA.z };
+	const float edgeC[3] = { cornerC.x - cornerA.x, cornerC.y - cornerA.y, cornerC.z - cornerA.z };
+	//  cross = edgeB x edgeC (native component order).
+	const float cross[3] = {
+		edgeC[2] * edgeB[1] - edgeC[1] * edgeB[2],
+		edgeB[2] * edgeC[0] - edgeC[2] * edgeB[0],
+		edgeC[1] * edgeB[0] - edgeB[1] * edgeC[0],
+	};
+
+	float px = point->x;
+	float py = point->y;
+	float pz = point->z;
+	const float toContact[3] = { contactPoint->x - point->x, contactPoint->y - point->y, contactPoint->z - point->z };
+	const float dirDot = direction->x * toContact[0] + direction->y * toContact[1] + direction->z * toContact[2];
+	if (dirDot < 0.0001f)
+	{
+		px -= direction->x * 0.001f;
+		py -= direction->y * 0.001f;
+		pz -= direction->z * 0.001f;
+	}
+
+	const float scalar = cross[2] * (pz - contactPoint->z) + cross[1] * (py - contactPoint->y) +
+		cross[0] * (px - contactPoint->x);
+	outNormal->x = cross[0] * scalar;
+	outNormal->y = cross[1] * scalar;
+	outNormal->z = cross[2] * scalar;
+	outNormal->a = cornerB.a;
+
+	if (direction->x * outNormal->x + direction->y * outNormal->y + direction->z * outNormal->z > 0.0f)
+	{
+		outNormal->x = -outNormal->x;
+		outNormal->y = -outNormal->y;
+		outNormal->z = -outNormal->z;
+	}
+}
+
+//  Purpose: trace a segment against one polymorphic collision volume
+//  (@8C0A80, the "Interrupting NewTraceLine()" routine; called by
+//  CollisionProbe::GetClosestNode_Impl @8B8720 per candidate volume,
+//  filtered there by m_CollisionMask/hint, with the node's world
+//  matrix (arg4, transposed at the call site) and the probe world
+//  matrix (arg5) supplied alongside).  Iteratively clips the segment
+//  against the volume's four supporting planes on the @A3DE4C scratch
+//  (slots 0-3 = volume-A points from vcall slot 3 at result+0x3C,
+//  4-7 = volume-B points from dirNorm through the slot at arg4+0x40
+//  offset by t*dir, 8-11 = their edges): each corner whose edge faces
+//  the current normal is registered via @8BE3A0, a front-facing corner
+//  advances t to the earliest plane crossing and re-registers the
+//  already-active corners, and @8BE240 reduces the active set to the
+//  best combo each round (<= 50 rounds).  On a hit (all four corners
+//  active, or the normal stops changing) writes result->m_TraceDist,
+//  resolves the contact point through @8BF670 and the face normal
+//  through @8C05E0, and returns true; false on a zero-length segment
+//  or a miss.  The volume slot-3 calls go through the preserved
+//  native vptr word (cf. CollisionVolumeInfo::GetBoundingSphere
+//  @854130); port-built volumes without one fall back to identity.
+bool _8C0A80(const Vector4f* start, const Vector4f* end, TraceLineResult* result,
+	const TraceLineMatrixVolume* matrixVolumeA, const float* matrixB)
+{
+	CollisionTraceScratch* const scratch = _A3DE4C;
+
+	const auto volumeSlot3 = [](void* volume, Vector4f& out, const Vector4f& in)
+	{
+		if (!volume)
+		{
+			out = in; //  port-side guard; native dereferences unconditionally
+			return;
+		}
+		void* vptr = nullptr;
+		std::memcpy(&vptr, volume, sizeof(vptr));
+		if (!vptr)
+		{
+			out = in; //  port-built volume: no native slot 3 (see GetBoundingSphere)
+			return;
+		}
+		typedef Vector4f* (__attribute__((thiscall)) *VolumeSlot3Fn)(void*, Vector4f*, const Vector4f*);
+		const VolumeSlot3Fn slot3 = reinterpret_cast<VolumeSlot3Fn>(
+			reinterpret_cast<void**>(vptr)[3]);
+		Vector4f* mapped = slot3(volume, &out, &in);
+		if (mapped && mapped != &out)
+			out = *mapped;
+	};
+
+	//  Column-major affine transform (rows at [0,4,8], [1,5,9], [2,6,10],
+	//  translation at [12,13,14]); w of the input point is preserved.
+	const auto transformPoint = [](const float* m, const Vector4f& p) -> Vector4f
+	{
+		return {
+			m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12],
+			m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13],
+			m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14],
+			p.a,
+		};
+	};
+
+	result->m_Hit = 0;
+	const float segDx = end->x - start->x;
+	const float segDy = end->y - start->y;
+	const float segDz = end->z - start->z;
+	const float segLen2 = segDy * segDy + segDz * segDz + segDx * segDx;
+	if (segLen2 == 0.0f)
+		return false;
+
+	const float invSegLen = 1.0f / std::sqrt(segLen2);
+	const Vector4f dirNorm = { segDx * invSegLen, segDy * invSegLen, segDz * invSegLen, end->a };
+
+	Vector4f negNormal = { -result->m_NegNormal.x, -result->m_NegNormal.y, -result->m_NegNormal.z, result->m_NegNormal.a };
+	const float negLen2 = negNormal.x * negNormal.x + negNormal.y * negNormal.y + negNormal.z * negNormal.z;
+	if (negLen2 >= 1e-12f)
+	{
+		const float invNegLen = 1.0f / std::sqrt(negLen2);
+		negNormal.x *= invNegLen;
+		negNormal.y *= invNegLen;
+		negNormal.z *= invNegLen;
+	}
+	else
+	{
+		negNormal = dirNorm;
+	}
+
+	Vector4f offset = { 0.0f, 0.0f, 0.0f, 0.0f };
+	float traceT = 0.0f;
+	scratch->m_Mask = 0;
+
+	int iteration = 0;
+	for (;;)
+	{
+		++iteration;
+		Vector4f comboPoint;
+		//  Lowest corner slot whose mask bit is clear (wraps to 0).
+		int slot = 0;
+		for (int i = 0; i < 4; ++i)
+		{
+			if ((scratch->m_Mask & (1u << i)) == 0)
+			{
+				slot = i;
+				break;
+			}
+		}
+
+		const Vector4f prevNegNormal = negNormal;
+		const float savedT = traceT;
+		const Vector4f negDir = { -negNormal.x, -negNormal.y, -negNormal.z, negNormal.a };
+
+		const Vector4f localPoint = transformPoint(matrixB, negDir);
+		Vector4f mapped;
+		volumeSlot3(result->m_Volume, mapped, localPoint);
+		scratch->m_Slots[slot] = transformPoint(matrixVolumeA->m_Matrix, mapped);
+
+		const Vector4f mappedB = [&]() -> Vector4f {
+			Vector4f tmp;
+			volumeSlot3(matrixVolumeA->m_Volume, tmp, dirNorm);
+			return tmp;
+		}();
+		Vector4f& slotB = scratch->m_Slots[slot + 4];
+		slotB = { mappedB.x + offset.x, mappedB.y + offset.y, mappedB.z + offset.z, mappedB.a };
+
+		Vector4f& edge = scratch->m_Slots[slot + 8];
+		edge = { scratch->m_Slots[slot].x - slotB.x, scratch->m_Slots[slot].y - slotB.y,
+			scratch->m_Slots[slot].z - slotB.z, scratch->m_Slots[slot].a - slotB.a };
+		scratch->m_EdgeLen2[slot] = edge.x * edge.x + edge.y * edge.y + edge.z * edge.z;
+
+		const float edgeDot = negDir.x * edge.x + negDir.y * edge.y + negDir.z * edge.z;
+		bool rejected = false;
+		bool advanced = false;
+		float candidateT = traceT;
+
+		if (edgeDot >= 0.0f)
+		{
+			rejected = true;
+		}
+		else
+		{
+			const float denom = negDir.x * dirNorm.x + negDir.y * dirNorm.y + negDir.z * dirNorm.z;
+			if (std::fabs(denom) < 1e-8f || denom > 0.0f)
+				goto traceExit;
+			if (denom >= 0.0f)
+			{
+				rejected = true;
+			}
+			else
+			{
+				candidateT = edgeDot / denom + traceT;
+				if (candidateT < 0.0f || segLen2 < candidateT * candidateT)
+					goto traceExit;
+				if (candidateT <= traceT)
+				{
+					rejected = true;
+				}
+				else
+				{
+					advanced = true;
+				}
+			}
+		}
+
+		if (rejected)
+		{
+			_8BE3A0(slot);
+			scratch->m_Mask |= 1u << slot;
+		}
+		else if (advanced)
+		{
+			const float step = candidateT - traceT;
+			const Vector4f deltaStep = { dirNorm.x * step, dirNorm.y * step, dirNorm.z * step, end->a };
+			scratch->m_Mask |= 1u << slot;
+			const uint32_t savedMask = scratch->m_Mask;
+			scratch->m_Mask = 0;
+			for (int j = 0; j < 4; ++j)
+			{
+				if ((savedMask & (1u << j)) == 0)
+					continue;
+
+				Vector4f& corner = scratch->m_Slots[j];
+				corner.x += deltaStep.x;
+				corner.y += deltaStep.y;
+				corner.z += deltaStep.z;
+				Vector4f& cornerB = scratch->m_Slots[j + 4];
+				cornerB.x -= deltaStep.x;
+				cornerB.y -= deltaStep.y;
+				cornerB.z -= deltaStep.z;
+				scratch->m_EdgeLen2[j] = cornerB.x * cornerB.x + cornerB.y * cornerB.y + cornerB.z * cornerB.z;
+				_8BE3A0(j);
+				scratch->m_Mask |= 1u << j;
+			}
+			offset = { dirNorm.x * candidateT, dirNorm.y * candidateT, dirNorm.z * candidateT, end->a };
+			traceT = candidateT;
+		}
+
+		_8BE240(&comboPoint, slot);
+		if (scratch->m_Mask == 0xf)
+		{
+			scratch->m_Mask &= ~(1u << slot);
+			goto hitExit;
+		}
+
+		const float negDirLen2 = negDir.x * negDir.x + negDir.y * negDir.y + negDir.z * negDir.z;
+		if (negDirLen2 < 1e-8f)
+			goto hitExit;
+		{
+			const float invLen = 1.0f / std::sqrt(negDirLen2);
+			negNormal = { negDir.x * invLen, negDir.y * invLen, negDir.z * invLen, negNormal.a };
+		}
+		{
+			const float diffX = prevNegNormal.x - negNormal.x;
+			const float diffY = prevNegNormal.y - negNormal.y;
+			const float diffZ = prevNegNormal.z - negNormal.z;
+			if (diffX * diffX + diffY * diffY + diffZ * diffZ < 1e-10f && savedT == traceT)
+				goto hitExit;
+		}
+		if (iteration > 0x32)
+		{
+			LogDump::LogA(const_cast<char*>("Interrupting NewTraceLine()\n"));
+			goto traceExit;
+		}
+	}
+
+hitExit:
+	result->m_Hit = 1;
+	result->m_TraceDist = traceT;
+
+traceExit:
+	if (!result->m_Hit)
+		return false;
+	{
+		Vector4f auxPoint;
+		const float* const weights = scratch->m_ComboWeights[scratch->m_Mask];
+		_8BF670(&auxPoint, reinterpret_cast<Vector4f*>(result), reinterpret_cast<const Vector4f*>(weights));
+		result->m_Normal = { result->m_ContactPoint.x - auxPoint.x,
+			result->m_ContactPoint.y - auxPoint.y,
+			result->m_ContactPoint.z - auxPoint.z, result->m_ContactPoint.a };
+		_8C05E0(&auxPoint, &result->m_Normal, &result->m_ContactPoint, &dirNorm);
+	}
+	return true;
+}
+
+	//  Purpose: expanded-index count accessor @0x8A6470 (AuxQuadTree
+	//  method; ECX = entry): ensures the owner node's CollisionInfo
+	//  index is built (dirty sign bit at CollisionInfo+0x78 dword,
+	//  i.e. m_GlobalIndex < 0 here; native inlines the _8A63E0
+	//  rebuild: zero count, _8A6360 refill, clear bit31), then
+	//  returns the entry count. Returns 1 when the owner has no
+	//  CollisionInfo. Called by CollisionProbe::Update_Impl's walk
+	//  per entry and by ResolveObject_Impl.
+	int AuxQuadTree::_8A6470()
+	{
+		CollisionInfo* const collision = m_Owner ? m_Owner->m_Collision : nullptr;
+		if (!collision)
+			return 1;
+		if (collision->m_GlobalIndex < 0)
+			collision->_8A63E0();
+		return (int)collision->m_List_1.size();
+	}
+
+	//  Purpose: expanded-index entry accessor @0x8A64B0 (AuxQuadTree
+	//  method, ECX = entry, stack arg = index): index 0 returns this
+	//  entry; otherwise ensures the CollisionInfo index is built
+	//  (same inlined _8A63E0 rebuild as _8A6470) and returns the
+	//  quad tree of the indexed node in the owner's expanded list
+	//  (native: *(m_List_1 buffer + index*4) -> Node* -> +0x30).
+	//  Called by CollisionProbe::Update_Impl's inner walk and by
+	//  ResolveObject_Impl.
+	AuxQuadTree* AuxQuadTree::_8A64B0(const int index)
+	{
+		if (index == 0)
+			return this;
+		CollisionInfo* const collision = m_Owner ? m_Owner->m_Collision : nullptr;
+		if (!collision)
+			return nullptr;
+		if (collision->m_GlobalIndex < 0)
+			collision->_8A63E0();
+		if (index < 0 || (size_t)index >= collision->m_List_1.size())
+			return nullptr;
+		Node* const node = (Node*)(uintptr_t)collision->m_List_1[index];
+		return node ? node->m_QuadTree : nullptr;
+	}
+
+//  Purpose: append one 8-byte {surfaceList, ownerNode} pair to a native pair
+//  list -- the registration step of Node::_88F1E0 (batch7), called once per
+//  pivot surface list while CollisionProbe::Update builds a candidate's
+//  surface/owner pair list. When count+1 would exceed capacity the capacity
+//  grows 1.5x ((count+1) + (count+1)/2) and the buffer is regrown via
+//  @45EF60, inlined here as the 8-byte twin of _889F70's grow (batch13
+//  idiom: unowned -> AllocateByType + copy + adopt, old buffer abandoned;
+//  owned+null -> AllocateByType; owned -> Realloc + @475380 fail-flag tail;
+//  any failure zeroes buffer/count/capacity and sets flags 0x400). The pair
+//  is then stored at buffer+count*8 unless that address computes to null
+//  (native tests the computed address, not the buffer word), and count is
+//  incremented unconditionally. Operates on {buffer, count, capacity,
+//  flags} (flags low byte = allocator id for @478180).
+//  Home: AuxQuadTree.cpp (free helper, ECX = pair list). Decl
+//  (AuxQuadTree.h): void _892080(int32_t* pairList, const int32_t* pair);
+//  // @892080
+void _892080(int32_t* pairList, const int32_t* pair)
+{
+	if (pairList[2] <= pairList[1])
+	{
+		const int needed = pairList[1] + 1;
+		if (pairList[2] < needed)
+		{
+			pairList[2] = (needed >> 1) + needed; // 1.5x grow (@45EF60, inlined)
+
+			const uint32_t flags = (uint32_t)pairList[3];
+			if ((flags & 0x100) == 0)
+			{
+				pairList[3] = (int32_t)(flags | 0x100);
+				void* const newBuffer = MemoryManager::AllocateByType(
+					static_cast<AllocatorIndex>(flags & 0xFF),
+					(size_t)((uint32_t)pairList[2] << 3)); // @478180, 8-byte elements
+				if (newBuffer == nullptr)
+				{
+					pairList[0] = 0;
+					pairList[2] = 0;
+					pairList[1] = 0;
+					pairList[3] |= 0x400;
+				}
+				else
+				{
+					if (pairList[1] != 0)
+						memcpy(newBuffer, (void*)(uintptr_t)pairList[0],
+							(size_t)((uint32_t)pairList[1] << 3));
+					pairList[0] = (int32_t)(uintptr_t)newBuffer;
+				}
+			}
+			else if (pairList[0] == 0)
+			{
+				void* const newBuffer = MemoryManager::AllocateByType(
+					static_cast<AllocatorIndex>(flags & 0xFF),
+					(size_t)((uint32_t)pairList[2] << 3)); // @478180
+				pairList[0] = (int32_t)(uintptr_t)newBuffer;
+				if (newBuffer == nullptr)
+				{
+					pairList[3] |= 0x400;
+					pairList[2] = 0;
+					pairList[1] = 0;
+				}
+			}
+			else
+			{
+				void* const newBuffer = MemoryManager::Realloc(
+					(void*)(uintptr_t)pairList[0],
+					(size_t)((uint32_t)pairList[2] << 3), false); // @477D10
+				pairList[0] = (int32_t)(uintptr_t)newBuffer;
+				//  Native tail-calls @475380 when capacity != 0.
+				if (pairList[2] != 0 && newBuffer == nullptr)
+				{
+					pairList[3] |= 0x400;
+					pairList[2] = 0;
+					pairList[1] = 0;
+				}
+			}
+		}
+	}
+
+	int32_t* const dest = (int32_t*)((char*)(uintptr_t)pairList[0] + pairList[1] * 8);
+	if (dest) // native tests buffer+count*8 itself, not the buffer word
+	{
+		dest[0] = pair[0];
+		dest[1] = pair[1];
+	}
+	pairList[1] += 1;
+}
+
+	//  Purpose: native container teardown @0x859900 (ECX = container
+	//  descriptor {buffer,count,capacity,flags}): when the 0x200 tagged
+	//  flag is set, releases each tagged element through its vtable
+	//  slot 0 (arg 1 for odd words, 0 for bit-1 words, per the batch1
+	//  tagged-release idiom), then frees the owned buffer via
+	//  MemoryManager::ReleaseMemory (@477CB0) when the 0x100 flag is
+	//  set. Called by Node::ResolveObject_Impl on its contact-list
+	//  descriptor after the candidate walk. Home: AuxQuadTree.cpp.
+	void _859900(int32_t* container)
+	{
+		uint32_t* const buffer = (uint32_t*)(uintptr_t)container[0];
+		if (!buffer)
+			return;
+		if ((uint32_t)container[3] & 0x200u)
+		{
+			uint32_t* cursor = buffer;
+			uint32_t* const end = buffer + container[1];
+			while (cursor != end)
+			{
+				const uint32_t word = *cursor;
+				int releaseArg = -1;
+				if (word == 0 || (word & 1u))
+				{
+					if ((word & ~3u) != 0)
+						releaseArg = 1;
+				}
+				else if ((word & ~3u) != 0 && (word & 2u))
+				{
+					releaseArg = 0;
+				}
+				if (releaseArg >= 0)
+				{
+					typedef void (__attribute__((thiscall)) *TaggedReleaseFn)(void*, int);
+					void* const obj = (void*)(uintptr_t)(word & ~3u);
+					reinterpret_cast<TaggedReleaseFn>(((void**)obj)[0])(obj, releaseArg);
+				}
+				++cursor;
+			}
+		}
+		if ((uint32_t)container[3] & 0x100u)
+			MemoryManager::ReleaseMemory(buffer, false); // @477CB0
+	}
+

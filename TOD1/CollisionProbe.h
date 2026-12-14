@@ -19,9 +19,49 @@ struct BasisMatrix34
 //  GetClosestNode_Impl (@8B8720) and the @8C5660 contact fixup.
 void TransposeBasisMatrix34(BasisMatrix34& matrix);   //  @4684E0
 
+struct CollisionVolumeInfo;
+
+//  One 0xA0-byte query entry built by the collision-query builder
+//  (@8C67A0) and consumed by both resolvers: node/surface/type mask/
+//  quad tree header, world bounding sphere, the surface-local world
+//  matrix and its @4684E0 transposition (row 3 overwritten (0,0,0,1)).
+struct CollisionQueryRecord
+{
+    Node              *m_Node;              //  +0x00
+    CollisionVolumeInfo *m_Surface;         //  +0x04
+    uint32_t           m_TypeMask;          //  +0x08
+    AuxQuadTree       *m_QuadTree;          //  +0x0C
+    Vector4f           m_WorldSphere;       //  +0x10
+    BasisMatrix34      m_WorldMatrix;       //  +0x20
+    BasisMatrix34      m_TransposedMatrix;  //  +0x60
+};
+
+//  The 16-byte native container descriptor the builder appends query
+//  records into ({buffer, count, capacity, flags} words).
+struct CollisionQueryContainer
+{
+    CollisionQueryRecord *m_Data;           //  +0x00
+    int                   m_Count;          //  +0x04
+    int                   m_Capacity;       //  +0x08
+    uint32_t              m_Flags;          //  +0x0C
+};
+
+struct ProbeContactRecord;
+class CachedProbe;
+
+//  CollisionProbe-side free helpers ported with the query subsystem.
+uint32_t*               _8BC5C0(uint32_t* listHeader); //  @8BC5C0 (untag word list)
+uint32_t*               _8BC5E0(uint32_t* cachedProbe); //  @8BC5E0 (CachedProbe init)
+void                    _8BD820(uint32_t* descriptor); //  @8BD820 (list shrink)
+bool                    _8BDFB0(); //  @8BDFB0 (simplex validity leaf)
+void                    _8BE240(Vector4f* out, int slotIndex); //  @8BE240 (best simplex point)
+bool                    _8BEDC0(ProbeContactRecord* record, const float* matAOut, const float* matAIn, const float* matBOut, const float* matBIn); //  @8BEDC0 (hull test)
+Vector4f*               _8BF670(Vector4f* outB, Vector4f* outA, const Vector4f* weights); //  @8BF670 (combo point)
+
 class CollisionProbe : public Node
 {
     friend class Scene;
+    friend class Node; // ResolveObjectUsingProbe_Impl reads m_Updated/m_CachedProbes
 
     struct ProbeInfo
     {
@@ -104,6 +144,10 @@ public:
     void                    SetOptimisticMode(const bool mode); //  @571A50
 
     bool                    _8B6050(AuxQuadTree* entry);    //  @8B6050
+    CachedProbe*            _8B5FB0(); //  @8B5FB0 (CachedProbe allocator)
+    void                    _8B60D0(CachedProbe* probe); //  @8B60D0 (CachedProbe release)
+    bool                    _8B5C30(const Vector4f& centre, const Vector4f& probePos) const; //  @8B5C30 (angle cull)
+    bool                    _8B5E40(AuxQuadTree* entry, const Vector4f& probePos) const; //  @8B5E40 (distance/angle cull)
     void                    Update(int* args);  //  @8BDC60
     void                    Update_Impl(const bool updateForLine, const Vector4f& vec1, const Vector4f& vec2);  //  @8B62B0
     void                    UpdateForLine(int* args);   //  @8BDC80

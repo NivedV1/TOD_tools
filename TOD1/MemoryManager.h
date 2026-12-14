@@ -41,3 +41,8 @@ public:
 
     static MemoryManager  Instance; // @A3B0CC
 };
+
+void _889F70(int* descriptor); //  @889F70 (native container grow-to-capacity)
+int32_t* _488060(int32_t* container, int elemSize, const char* file, int line, int byteCount); //  @488060 (defrag container grow)
+bool _488630(int32_t* container); //  @488630 (defrag container empty check)
+void _488660(int32_t* container, int allocHi, int allocId, int capacity); //  @488660 (defrag container alloc)

@@ -1,5 +1,6 @@
 #pragma once
 #include "MemoryManager.h"
+#include <vector>
 #include "Types.h"
 
 class Node;
@@ -212,8 +213,67 @@ public:
     static int                 CountDeadContactNodes();                   //  @8C5500
     static bool                IsUnrelatedCandidate(AuxQuadTree* selfTree, AuxQuadTree* candidateTree,
                                                     Node* const* nodes, const int count);    //  @8C5E70
+    void                       _8A6360(std::vector<int>& nodes); //  @8A6360 (expanded index append)
+    int                        _8A6470(); //  @8A6470 (expanded index count)
+    AuxQuadTree*               _8A64B0(int index); //  @8A64B0 (expanded index entry tree)
+    static void                _8C5540(ProbeContactNode* node, AuxQuadTree* tree); //  @8C5540
+    ProbeContactNode*          _8C55E0(AuxQuadTree* other); //  @8C55E0
+    static void                _8C60C0(AuxQuadTree* tree); //  @8C60C0 (clear contact records)
 
     static AuxQuadTree*    GetForNode(Node* node);    //  @8A0810
 };
 
 ASSERT_CLASS_SIZE(AuxQuadTree, 88);
+
+//  Native container-descriptor helpers (words {buffer,count,capacity,flags})
+//  and contact-record builders ported with the collision query subsystem.
+void                        _8C4DE0(int32_t* container); //  @8C4DE0 (4-byte element grow)
+void                        _8C8830(void* dest, const void* src); //  @8C8830 (0xA0 record copy)
+void                        _8C8AD0(int32_t* container); //  @8C8AD0 (0xA0 element grow)
+void                        _8C8BA0(int32_t* container, int newCount); //  @8C8BA0 (container resize)
+void                        _921A90(int32_t* container); //  @921A90 (defrag list grow to capacity)
+void                        _892080(int32_t* pairList, const int32_t* pair); //  @892080 (pair append)
+void                        _859900(int32_t* container); //  @859900 (container teardown)
+void                        _8C5190(uint32_t* holder, CollisionVolumeInfo* surface, bool tagged, int index); //  @8C5190 (slot fill)
+void                        _8C5660(ProbeContactRecord* record, const uint8_t* candidate, const uint8_t* other); //  @8C5660 (contact fixup)
+void                        _8C6170(const uint8_t* other, const uint32_t* list); //  @8C6170 (record builder)
+
+//  Segment/volume trace (@8C0A80) shared types.
+struct TraceLineResult //  @8C0A80 arg3, >= 0x40 bytes
+{
+    Vector4f            m_ContactPoint;     //  +0x00 (written by @8BF670)
+    Vector4f            m_NegNormal;        //  +0x10 (caller-supplied, negated here)
+    Vector4f            m_Normal;           //  +0x20 (out: contact-aux, then @8C05E0)
+    float               m_TraceDist;        //  +0x30 (t along the segment)
+    uint8_t             m_Hit;              //  +0x34
+    uint8_t             _pad35[7];          //  +0x35
+    void*               m_Volume;           //  +0x3C (native polymorphic volume, vcall slot 3)
+};
+
+struct TraceLineMatrixVolume //  @8C0A80 arg4 holder, >= 0x44 bytes
+{
+    float               m_Matrix[16];       //  +0x00
+    void*               m_Volume;           //  +0x40
+};
+
+bool                        _8C0A80(const Vector4f* start, const Vector4f* end,
+                                    TraceLineResult* result, const TraceLineMatrixVolume* matrixVolumeA,
+                                    const float* matrixB); //  @8C0A80 (volume segment test)
+void                        _8BE3A0(int slotIndex); //  @8BE3A0 (simplex slot update)
+void                        _8BFB70(ProbeContactRecord* record, const float* matrixAFromLocal, const float* matrixAToLocal, const float* matrixBFromLocal, const float* matrixBToLocal); //  @8BFB70 (contact fixup)
+
+//  Shared hull/trace scratch workspace (@A3DE4C); fields beyond the
+//  combo weights are owned by @8BE240/@8BE3A0 via byte offsets.
+struct CollisionTraceScratch
+{
+    Vector4f            m_Slots[12];        //  +0x00: 0-3 volA points, 4-7 volB points, 8-11 edges
+    uint8_t             _padC0[0x10];       //  +0xC0
+    float               m_EdgeLen2[4];      //  +0xD0
+    uint8_t             _padDC[4];          //  +0xDC
+    uint32_t            m_Mask;             //  +0xE0 active corners (bits 0-3)
+    uint8_t             _padE4[0x100];      //  +0xE4..0x1E3
+    float               m_ComboWeights[16][4]; //  +0x1E4 indexed by mask
+    uint8_t             _pad2E4[0x150];     //  +0x2E4.. (faceValid/facePoints via offsets)
+};
+
+extern CollisionTraceScratch* _A3DE4C; //  @A3DE4C

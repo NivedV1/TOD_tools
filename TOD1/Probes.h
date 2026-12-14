@@ -36,11 +36,13 @@ public:
         ptr = nullptr;
     }
 
+    void    _8B59C0(const Vector4f& dir); //  @8B59C0 (store direction, raise field_20 bit)
+
     //  VMT@0x9D0A08
     virtual ~IProbe() = default;
     virtual void    stub2() {};
     virtual void    stub3() {};
-    virtual void    stub4() {};
+    virtual Vector4f* stub4(Vector4f* out, const Vector4f* in) { return out; }; //  slot 3 (+0x0C), hull support point
     virtual void    stub5() {};
     virtual void    stub6() {};
     virtual void    stub7() {};
@@ -126,6 +128,7 @@ public:
     UnknownProbe2();                  //  @8BDCB0
     static IProbe* Create();          //  @93F650
     void* GetInstance() override;     //  @8BDD90
+    void _8B3300(const int slot, const float* shape); //  @8B3300 (seed query shape slot)
 
 protected:
     int field_34;
@@ -168,6 +171,8 @@ extern Probe* _A3DE08;   //  BoxProbeEx      @A3DE08
 extern Probe* _A3DFB0;   //  SphereProbe     @A3DFB0
 extern Probe* _A3DE10;   //  UnknownProbe1   @A3DE10
 extern Probe* _A3DE14;   //  UnknownProbe2   @A3DE14
+extern UnknownProbe2* _A3DE18; //  @A3DE18 query-probe singleton (UnknownProbe2 instance)
+extern IProbe* _A3DE1C;       //  @A3DE1C sphere-probe singleton (line-mode query probe)
 
 ASSERT_CLASS_SIZE(IProbe, 52);
 ASSERT_CLASS_SIZE(BoxProbe, 52);

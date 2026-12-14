@@ -12,6 +12,7 @@
 class Folder_;
 class CollisionProbe;
 class Camera;
+struct CollisionQueryContainer;
 
 class INodeMatrix
 {
@@ -348,10 +349,12 @@ private:
 
     static void         ResolveObjectUsingProbe_Impl(const Node* node, int* a1, CollisionProbe* probe); //  @8C73C0
     static void         ResolveObject_Impl(const Node* node, const int a2);  //  @8C7C30
+    static void         _8C67A0(Vector4f& outSphere, AuxQuadTree* quadTree, const uint32_t collisionMask, CollisionQueryContainer* queries); //  @8C67A0 (query builder shared by both resolvers)
 
 public:
     void                GetLocalSpaceDirection(Vector4f& outDir, const Vector4f& inOffset) const; //  @88BF10
     void                GetWorldSpaceDirection(Vector4f& outDir, const Vector4f& inOffset) const; //  @88C060
+    void                _88F1E0(int32_t* pairList); //  @88F1E0 (collision surface-list collector for Update_Impl)
     void                _88D230(const int a1);  //  @88D230
     void                GetAllUniqueIds(std::vector<Utils::UniqueId>& outList) const;  //  @88F510
 

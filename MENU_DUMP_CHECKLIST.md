@@ -431,21 +431,36 @@ resolver `@8C7C30` additionally walks `@8BD890`/`@8BC640`/`@8BB260`/
 builder + both resolvers + `@854130`/`@8C8AD0`/`@8A63E0` + probe
 Update_Impl loop. The SecuROM-era questions below are answered by
 the GOG bodies (`@891180` returns the signed collision pivot or -1;
-`@8C8830` appends one 76-byte record).
+`@8C8830` copies one 0xA0 query-entry record — the earlier
+76-byte ProbeContactRecord label was wrong on size, verified
+in asm). **Ported 2026-12-14** (see below).
 
-- [ ] `@891180` — pivot index lookup, called at `@8C68B6` and
+- [x] `@891180` — pivot index lookup, called at `@8C68B6` and
   `@8C691D`. Thunk `[0x12AF1F4]` = `0x01314340`. Supplies the index
   that every later lookup keys off, so nothing else can be ported
   faithfully first. (Note: the port has a `Placeholder::GetCollisionPivot`
   for this VA, but that is the *scripted* getter, not this native body.)
-- [ ] `@8A63E0` — thunk `[0x12AF418]` = `0x01314410`, called at
+- [x] `@8A63E0` — thunk `[0x12AF418]` = `0x01314410`, called at
   `@8C67C6` under an `m_Flags < 0` test (lazy index build).
-- [ ] `@8C8830` — thunk `[0x12B01A8]` = `0x01318AB0`, called at
+- [x] `@8C8830` — thunk `[0x12B01A8]` = `0x01318AB0`, called at
   `@8C6E96` to append one record to the query result container.
-- [ ] Questions to answer: what index does `@891180` return (pivot vs
+- [x] Questions to answer: what index does `@891180` return (pivot vs
   triangle list, and what does it return on out-of-range), what state
   does `@8A63E0` populate so the `js` branch can be modelled, and what
   exact record layout does `@8C8830` append (size and field order)?
+  Answered from the GOG bodies: `@891180` returns the signed pivot
+  index or -1; `@8A63E0` rebuilds `CollisionInfo::m_List_1` via the
+  recursive `_8A6360` append and clears the dirty sign bit;
+  `@8C8830` is a 0xA0 memcpy append (not a 0x4C record copy).
+
+**Ported 2026-12-14:** the whole cluster — builder `@8C67A0`, both
+resolvers (`@8C73C0`/`@8C7C30` in Node.cpp), `Update_Impl @8B62B0`,
+`IsLineColliding_Impl @8B7000`, `GetClosestNode_Impl @8B8720`, and
+their ~50-function helper closure (container grows
+`@889F70/@488060/@488660/@892080`, quad-tree collectors/seeds,
+contact queries, hull/simplex tests) — from TOD-GOG.exe REA
+pseudocode + asm. Remaining open items below (`@872A60`, the 44
+dynamic exits) were not reached by the GOG closure and stay open.
 
 **Depth-4 transitive census (2026-12-13) — supersedes the one-level
 count above.** Walking callees from `@8C67A0` to depth 4 reaches **137

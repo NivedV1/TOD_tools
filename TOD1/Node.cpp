@@ -17,6 +17,7 @@
 #include "TruthType.h"
 #include "QuaternionType.h"
 #include "CollisionProbe.h"
+#include "Placeholder.h"
 #include "Bone.h"
 #include "GfxInternal.h"
 #include "Model.h"
@@ -1933,69 +1934,553 @@ void Node::GetContactFlags(int* args) const
         args[0] = m_QuadTree->GetContactFlags(args[2]);
 }
 
+//  @8C73C0: Node::ResolveObjectUsingProbe_Impl -- the "resolveobjectusingprobe"
+//  script path (@88D0A0 wraps this as (this, (int*)args[0], probe), so a1
+//  carries the script integer mask in its low byte, pointer-cast).
+//  Refreshes the probe (Update_Impl @8B62B0) when its m_Updated flag is clear,
+//  clears the node's previous contact records (@8C5F70/@8C60C0), rebuilds the
+//  collision-query descriptor with the builder _8C67A0 (which also yields the
+//  query sphere), then walks the probe's cached candidates: unrelated/ignored
+//  candidates and disabled owners are skipped (@8C5E70), a bounding-sphere
+//  broadphase against the candidate AuxQuadTree bounds follows, and per hull
+//  the world-space bounding sphere (@854130 through the candidate node's
+//  matrix @88B910) is tested against the query sphere; hits are emitted as
+//  contact records through _8C6170. The pseudo truncates at the _8C6170 call;
+//  this port follows the asm to the end of the body (@8C7C22).
+//  Native-only pieces not reproduced: the rdtsc accumulation into
+//  @A3DF90/@A3DF94, the @A3AFBC-gated allocator shims (the unused 0x800
+//  scratch and the 0xA0 candidate record -- the record is a stack object
+//  here), and the descriptor flag word's mask of an uninitialised stack
+//  dword (zero-initialised, then the same & 0xFFFA1B07 | 0x21B07 applied).
+//  Access note for the splice: m_Updated/m_CachedProbes are
+//  CollisionProbe-protected, so Node needs friend access to compile this.
 void Node::ResolveObjectUsingProbe_Impl(const Node* node, int* a1, CollisionProbe* probe)
 {
-    //  @8C73C0: resolves 'node' against the collision world using 'probe'.
-    if (!node || !node->m_Collision)
-    {
-        LogDump::LogA("ResolveObject() can only be used on dynamic nodes");
-        return;
-    }
+	if (!node || !node->m_Collision)
+	{
+		LogDump::LogA("ResolveObject() can only be used on dynamic nodes");
+		return;
+	}
 
-    //  NOTE: the native code only refreshes the probe when its m_Updated flag is
-    //  clear; m_Updated is protected in CollisionProbe and not exposed, so the
-    //  refresh is left to the probe's own update path.
+	//  Native-layout shadow structs for data the port types do not yet model
+	//  at native offsets (CollisionProbe::CachedProbe, its hint entries and
+	//  the _8C67A0/_8C6170 query descriptor / candidate record).
+	struct CollisionQueryDescriptor
+	{
+		void*				m_Entries;		//  +0x00 array of 0xA0-byte query entries
+		int					m_Count;		//  +0x04
+		int					m_Capacity;		//  +0x08 (seeded 8)
+		unsigned int		m_Flags;		//  +0x0C
+	};
+	struct HintVolumeDesc
+	{
+		CollisionVolumeInfo**	m_Hulls;	//  +0x00
+		int						m_HullCount;	//  +0x04
+		uint8_t					_pad08[8];
+		uint8_t					m_FilterA;	//  +0x10
+		uint8_t					m_FilterB;	//  +0x11
+	};
+	struct HintEntry
+	{
+		HintVolumeDesc*			m_Desc;		//  +0x00
+		Node*					m_Node;		//  +0x04
+	};
+	struct NativeCachedProbe
+	{
+		HintEntry*				m_Entries;	//  +0x00
+		int						m_EntryCount;	//  +0x04
+		int						field_08;
+		int						field_0C;
+		CollisionVolumeInfo**	m_Hulls;	//  +0x10 (single-owner mode)
+		int						m_HullCount;	//  +0x14
+		int						field_18;
+		int						field_1C;
+		Node*					m_Owner;	//  +0x20 collision-sphere node
+		uint8_t					m_FilterA;	//  +0x24 (single-owner mode)
+		uint8_t					m_FilterB;	//  +0x25
+		uint8_t					_pad26[2];
+		NativeCachedProbe*		m_Next;		//  +0x28
+		NativeCachedProbe*		m_Prev;		//  +0x2C
+	};
+	struct ProbeCandidateRecord
+	{
+		Node*					m_Node;		//  +0x00
+		CollisionVolumeInfo*	m_Hull;		//  +0x04
+		unsigned int			m_TypeMask;	//  +0x08 packed surface/material bits
+		AuxQuadTree*			m_Tree;		//  +0x0C candidate tree
+		Vector4f				m_WorldSphere;	//  +0x10
+		BasisMatrix34			m_Matrix;	//  +0x20 (@88B910 output)
+		BasisMatrix34			m_TransposedMatrix;	//  +0x60 (@4684E0 copy)
+	};
+	static_assert(offsetof(NativeCachedProbe, m_Hulls) == 0x10, "cached probe layout");
+	static_assert(offsetof(NativeCachedProbe, m_Owner) == 0x20, "cached probe layout");
+	static_assert(offsetof(NativeCachedProbe, m_Next) == 0x28, "cached probe layout");
+	static_assert(offsetof(HintVolumeDesc, m_FilterA) == 0x10, "hint desc layout");
+	static_assert(sizeof(ProbeCandidateRecord) == 0xA0, "candidate record size");
 
-    //  TODO (blocked): the remaining native body (@8C73C0) builds a
-    //  collision-query descriptor and runs it through the probe-contact
-    //  machinery. Ported since this comment was first written: the
-    //  QuadTree index (SeedBox @488D30, CollectNodes @488A88,
-    //  GetFirstNode @488880/@488890, GetNextNode @488360,
-    //  InsertEntryChecked/InsertEntry @8A6B20/@8A6A30), the
-    //  ProbeContactRecord type (0x4C, AuxQuadTree.h) with its pool ops
-    //  (@8C5F00/@8C5F20/@8C5F40/@8C5F70 splice+release, dead-node pool
-    //  @8C54C0/@8C54E0/@8C5500, seed/grow @8610F0/@8C8A10 -- all in
-    //  AuxQuadTree.cpp and step8-tested), and TransposeBasisMatrix34
-    //  (@4684E0, CollisionProbe.cpp). Still blocking: @8C67A0 (the query
-    //  builder, @8C67A0-@8C73C0, ~660 instructions). Census re-taken
-    //  against TOD-GOG.exe 2026-12-14: ALL builder callees are now
-    //  plaintext (the three old-dump SecuROM thunks @891180/@8A63E0/
-    //  @8C8830 have real bodies in GOG; @891180 is
-    //  PlaceHolder::GetCollisionPivot, ported and verified against
-    //  the GOG body). Builder callees: @891180 x2, @854130 x2
-    //  (sphere->AABB; CollisionVolumeInfo::GetBoundingSphere),
-    //  @8A63E0 (lazy container index build,
-    //  unported), @884860 (model pivot reader, ported), @4842C0
-    //  (matrix/bounds getter), @8C8AD0 (container grow, unported),
-    //  @8C8830 (0x4C ProbeContactRecord copy/append, unported),
-    //  @4684E0 (ported). This resolver additionally calls @8B62B0
-    //  (CollisionProbe::Update_Impl, prologue-only in the port) and
-    //  @88B910/@8923A0/@8C5E70/@8C60C0/@8C6170/@8C5F70 (mostly ported
-    //  pool ops). Porting this needs that subsystem (in
-    //  CollisionProbe/QuadTree files), not a Node.cpp-local change;
-    //  see MENU_DUMP_CHECKLIST.md P1 collision section.
+	if (!probe->m_Updated)
+	{
+		const Vector4f zeroVec(0.f, 0.f, 0.f, 0.f);	//  @9B7084
+		probe->Update_Impl(false, zeroVec, zeroVec);
+	}
+
+	AuxQuadTree* const selfTree = node->m_QuadTree;	//  node +0x30
+	selfTree->ReleaseContactRecords();	//  @8C5F70
+	AuxQuadTree::_8C60C0(selfTree);
+
+	CollisionQueryDescriptor descriptor = {};
+	descriptor.m_Capacity = 8;
+	descriptor.m_Flags = (descriptor.m_Flags & 0xFFFA1B07u) | 0x21B07u;
+	_8C8AD0((int32_t*)&descriptor);
+
+	Vector4f querySphere;
+	_8C67A0(querySphere, selfTree, (uint32_t)(uintptr_t)a1, reinterpret_cast<CollisionQueryContainer*>(&descriptor));
+
+	//  The node's ignored-node pair (native CollisionInfo +0x68 ptr /
+	//  +0x6C count; the port's m_List_1 holds it): a null pointer when the
+	//  count is zero, exactly as the native passes it to @8C5E70.
+	const int ignoredCount = (int)node->m_Collision->m_List_1.size();
+	Node* const* const ignoredNodes = ignoredCount != 0
+		? reinterpret_cast<Node* const*>(node->m_Collision->m_List_1.data()) : nullptr;
+
+	const unsigned int mask = (unsigned int)(uintptr_t)a1;
+	ProbeCandidateRecord record = {};
+
+	for (NativeCachedProbe* cached = reinterpret_cast<NativeCachedProbe*>(probe->m_CachedProbes); cached; cached = cached->m_Next)
+	{
+		Node* const ownerNode = cached->m_Owner;
+		AuxQuadTree* const candidateTree = ownerNode->m_QuadTree;
+		record.m_Tree = candidateTree;
+
+		if (!AuxQuadTree::IsUnrelatedCandidate(selfTree, candidateTree, ignoredNodes, ignoredCount))
+			continue;
+
+		if (((ownerNode->m_Flags.m_Flags >> 0x10) | ownerNode->m_Flags.m_Flags) & 1u)
+			continue;
+
+		const Vector4f& bounds = candidateTree->m_Bounds;	//  AuxQuadTree +0x40
+		const float boundDX = bounds.x - querySphere.x;
+		const float boundDY = bounds.y - querySphere.y;
+		const float boundDZ = bounds.z - querySphere.z;
+		const float boundRadius = bounds.a + querySphere.a;
+		if (!(boundDX * boundDX + boundDY * boundDY + boundDZ * boundDZ <= boundRadius * boundRadius))
+			continue;
+
+		const bool singleMode = cached->m_HullCount != 0;
+		const int entryCount = singleMode ? 1 : cached->m_EntryCount;
+		for (int entryIndex = 0; entryIndex < entryCount; ++entryIndex)
+		{
+			Node* entryNode;
+			CollisionVolumeInfo** hulls;
+			int hullCount;
+			bool acceptAllHulls;
+
+			if (singleMode)
+			{
+				entryNode = ownerNode;
+				if ((mask & cached->m_FilterA) == 0)
+					continue;
+				acceptAllHulls = (mask & cached->m_FilterB) != 0;
+				hulls = cached->m_Hulls;
+				hullCount = cached->m_HullCount;
+				if (hullCount > 0x1F4)
+					LogDump::LogA("Lots of hulls(%d)!! not using SPR\n", hullCount);
+			}
+			else
+			{
+				const HintEntry& entry = cached->m_Entries[entryIndex];
+				entryNode = entry.m_Node;
+				if (((entryNode->m_Flags.m_Flags >> 0x10) | entryNode->m_Flags.m_Flags) & 1u)
+					continue;
+				if ((mask & entry.m_Desc->m_FilterA) == 0)
+					continue;
+				acceptAllHulls = (mask & entry.m_Desc->m_FilterB) != 0;
+				hulls = entry.m_Desc->m_Hulls;
+				hullCount = entry.m_Desc->m_HullCount;
+				//  Entry-mode hulls are tagged: strip the tag bits in place
+				//  (native only does this at or below the 500-hull cap).
+				if (hullCount <= 0x1F4)
+				{
+					for (int i = 0; i < hullCount; ++i)
+						hulls[i] = reinterpret_cast<CollisionVolumeInfo*>(reinterpret_cast<uintptr_t>(hulls[i]) & ~(uintptr_t)3u);
+				}
+			}
+
+			record.m_Node = entryNode;
+			bool matrixFetched = false;
+			bool matrixTransposed = false;
+			for (int hullIndex = 0; hullIndex < hullCount; ++hullIndex)
+			{
+				CollisionVolumeInfo* const hull = hulls[hullIndex];
+				const unsigned int packedMask = ((hull->m_TypeMask >> 0x17) & 0xFu) << 4 | ((hull->m_TypeMask >> 0xA) & 0xFu);
+				if (!acceptAllHulls && (mask & packedMask) == 0)
+					continue;
+
+				if (!matrixFetched)
+				{
+					if (entryNode->m_Id.HasQuadTree)	//  native: byte +0x14 bit 1
+						entryNode->m_Position->ApplyMatrixFromQuadTree();	//  @8923A0
+					entryNode->m_Position->GetMatrix(reinterpret_cast<DirectX::XMMATRIX&>(record.m_Matrix));	//  @88B910
+					matrixFetched = true;
+				}
+
+				Vector4f sphere;
+				hull->GetBoundingSphere(sphere);	//  @854130
+
+				const Vector4f& row0 = record.m_Matrix.m_Rows[0];
+				const Vector4f& row1 = record.m_Matrix.m_Rows[1];
+				const Vector4f& row2 = record.m_Matrix.m_Rows[2];
+				const Vector4f& row3 = record.m_Matrix.m_Rows[3];
+				Vector4f worldSphere;
+				worldSphere.x = row0.x * sphere.x + row1.x * sphere.y + row2.x * sphere.z + row3.x;
+				worldSphere.y = row0.y * sphere.x + row1.y * sphere.y + row2.y * sphere.z + row3.y;
+				worldSphere.z = row0.z * sphere.x + row1.z * sphere.y + row2.z * sphere.z + row3.z;
+				worldSphere.a = sphere.a;
+
+				const float dx = worldSphere.x - querySphere.x;
+				const float dy = worldSphere.y - querySphere.y;
+				const float dz = worldSphere.z - querySphere.z;
+				const float radiusSum = worldSphere.a + querySphere.a;
+				if (!(dx * dx + dy * dy + dz * dz <= radiusSum * radiusSum))
+					continue;
+
+				if (!matrixTransposed)
+				{
+					record.m_TransposedMatrix = record.m_Matrix;
+					TransposeBasisMatrix34(record.m_TransposedMatrix);	//  @4684E0
+					record.m_TransposedMatrix.m_Rows[3] = { 0.f, 0.f, 0.f, 1.f };	//  @9B70D4
+					matrixTransposed = true;
+				}
+
+				record.m_TypeMask = packedMask;
+				record.m_Hull = hull;
+				record.m_WorldSphere = worldSphere;
+				_8C6170((const uint8_t*)&record, (const uint32_t*)&descriptor);
+			}
+		}
+	}
+
+	if (descriptor.m_Entries && (descriptor.m_Flags & 0x100u))
+		MemoryManager::ReleaseMemory(descriptor.m_Entries, 0);
 }
+
 
 void Node::ResolveObject_Impl(const Node* node, const int a2)
 {
-    //  @8C7C30: same collision query as ResolveObjectUsingProbe_Impl, but using
-    //  the node's own quad tree and an extra query parameter.
-    if (!node->m_Collision)
-    {
-        LogDump::LogA("ResolveObject() can only be used on dynamic nodes");
-        return;
-    }
+	//  @8C7C30 (body 0x8C7C30-0x8C882E): resolve a dynamic node against the
+	//  collision world using the node's own AuxQuadTree, with a2 as the
+	//  collision-type mask.  Builds a query sphere/descriptor from the
+	//  node's quad tree (@8C67A0), clears the node's previous contact
+	//  records, seeds the main QuadTree (@488D30) with the node's bounds,
+	//  then walks every candidate entry (@488880/@488360), filtering by
+	//  IsUnrelatedCandidate (@8C5E70) and bounds distance.  For each
+	//  candidate-attached item (count @8A6470 / item @8A64B0 on the entry)
+	//  it resolves the real model/placeholder node, obtains that pivot's
+	//  collision-volume list (probe walk @8BD890/@8BC640/@8BB260/@8C5190,
+	//  model pivot list @884860, or placeholder collision pivot @891180),
+	//  and for every surface whose bounding sphere overlaps the query
+	//  sphere builds a contact record through @8C6170.  The rdtsc timing
+	//  accumulation (@A3DF90/@A3DF94) is native-only and not ported, per
+	//  the Update_Impl convention in CollisionProbe.cpp.
+	if (!node->m_Collision)
+	{
+		LogDump::LogA("ResolveObject() can only be used on dynamic nodes");
+		return;
+	}
 
-    //  TODO (blocked): same collision-query subsystem as
-    //  ResolveObjectUsingProbe_Impl -- see the callee census there.
-    //  GOG re-census 2026-12-14: this variant's own walk helpers
-    //  (@8BD890/@8BC640/@8BB260/@8C5190, plus Update_Impl loop helpers
-    //  @8A6470/@8A64B0) are plaintext in TOD-GOG.exe but unported;
-    //  the @488D30/@488880/@488360 tree walks and
-    //  Placeholder::GetCollisionPivot @891180 ARE ported (the getter
-    //  was verified against the GOG body 2026-12-14, incl. the signed
-    //  compare). No faithful equivalent exists yet.
+	//  Query descriptor passed to the builder: {tag, 0, capacity 8, flags}.
+	//  Native flags word: (uninitialised & 0xFFFA1B07) | 0x21B07 (the
+	//  0x100 bit is already set by 0x21B07, so the native `or 0x100`
+	//  block is unreachable; the uninitialised high bits are not
+	//  reproduced port-side).
+	uint32_t descriptor[4] = { 0, 0, 8, 0x21B07u };
+	_8C8AD0((int32_t*)descriptor); // @8C8AD0, ECX = &descriptor
+
+	AuxQuadTree* const selfTree = node->m_QuadTree;
+	Vector4f querySphere;
+	_8C67A0(querySphere, selfTree, (uint32_t)a2, reinterpret_cast<CollisionQueryContainer*>(descriptor)); // @8C67A0 builder
+
+	//  0xA0-byte scratch context for the contact-record builder:
+	//  [0] target node, [1] surface, [2] surface type mask,
+	//  [3] current candidate item, [4..7] world contact point (+sphere
+	//  radius in [7]), +0x20 world matrix, +0x60 transposed matrix copy.
+	//  Native allocation tries the SCRATCHPAD allocator (@A3AFDC =
+	//  AllocatorsList[7]) then TEMP (@A3AFD4 = AllocatorsList[5]), both
+	//  gated on MemoryManager::Released (@A3AFBC); the filename argument
+	//  is the unrecovered string @9B3356 there, __FILE__ here per port
+	//  convention.
+	uint32_t* ctx = nullptr;
+	if (!MemoryManager::Released)
+		ctx = (uint32_t*)MemoryManager::AllocatorsList[SCRATCHPAD]->Allocate(0xA0, __FILE__, 0);
+	if (!ctx && !MemoryManager::Released)
+		ctx = (uint32_t*)MemoryManager::AllocatorsList[TEMP]->Allocate(0xA0, __FILE__, 0);
+
+	selfTree->ReleaseContactRecords(); // @8C5F70
+	AuxQuadTree::_8C60C0(selfTree); // @8C60C0
+
+	const Vector4f selfBounds = selfTree->m_Bounds;
+	const float selfRadius = selfBounds.a;
+
+	//  Native CollisionInfo ignore list: array pointer at +0x68, count at
+	//  +0x6C (only read when the count is non-zero, matching the native
+	//  conditional load).
+	Node* const* ignoreNodes = nullptr;
+	const int ignoreCount = *(const int*)((const char*)node->m_Collision + 0x6C);
+	if (ignoreCount != 0)
+		ignoreNodes = *(Node* const* const*)((const char*)node->m_Collision + 0x68);
+
+	//  Native SeedBox call passes only centre/extents and relies on the
+	//  traversal mask already stored in QuadTreeInfo::field_20 by the
+	//  builder; the port's SeedBox takes the mask explicitly, so a2 (the
+	//  mask handed to the builder) is passed here.
+	Scene::MainQuadTree->SeedBox(selfBounds, { selfRadius, selfRadius, selfRadius, 0.f }, a2);
+
+	for (AuxQuadTree* entry = Scene::MainQuadTree->GetFirstNode(); entry;
+	     entry = Scene::MainQuadTree->GetNextNode(entry))
+	{
+		if (!AuxQuadTree::IsUnrelatedCandidate(selfTree, entry, ignoreNodes, ignoreCount))
+			continue;
+
+		const Vector4f entryBounds = entry->m_Bounds;
+		const float dx = selfBounds.x - entryBounds.x;
+		const float dy = selfBounds.y - entryBounds.y;
+		const float dz = selfBounds.z - entryBounds.z;
+		const float limit = entryBounds.a + selfRadius;
+		if (limit * limit < dx * dx + dy * dy + dz * dz)
+			continue;
+
+		for (int itemIndex = 0; itemIndex < entry->_8A6470(); ++itemIndex)
+		{
+			AuxQuadTree* const item = entry->_8A64B0(itemIndex); // @8A64B0, ECX = entry
+			ctx[3] = (int)(intptr_t)item;
+			Node* const rawNode = item ? item->m_Owner : nullptr;
+
+			//  Type-chain probes on the candidate's script entity:
+			//  placeholderNode is set when the chain reaches
+			//  tPlaceholder (@A3DFE0); modelNode keeps the candidate
+			//  only when the chain reaches tModel (native global
+			//  @A3D848, assumed tModel), else it is cleared.
+			Node* placeholderNode = nullptr;
+			for (EntityType* type = rawNode ? rawNode->m_ScriptEntity : nullptr; type; type = type->Parent)
+			{
+				if (type == tPlaceholder)
+				{
+					placeholderNode = rawNode;
+					break;
+				}
+			}
+
+			Node* modelNode = nullptr;
+			for (EntityType* type = rawNode ? rawNode->m_ScriptEntity : nullptr; type; type = type->Parent)
+			{
+				if (type == tModel)
+				{
+					modelNode = rawNode;
+					break;
+				}
+			}
+
+			//  Local contact-record list descriptor fed by the probe
+			//  walk below: {array, count, unused, flags word C,
+			//  flags word 10}.  Native initialisation masks words
+			//  with 0xFFF9BB00|0x1BB00 and 0xFFFEFF00|0xFF00 on
+			//  zeroed storage (the walks then overwrite fields).
+			struct ContactListDesc
+			{
+				int*     m_Array;
+				int      m_Count;
+				int      field_8;
+				uint32_t field_C;
+				uint32_t field_10;
+			};
+			ContactListDesc contactList = {};
+			contactList.field_C = 0x1BB00u;
+			contactList.field_10 = 0xFF00u;
+
+			void* probeObj = nullptr;
+			int pivotCount = 1;
+
+			if (modelNode && *(void**)((char*)modelNode + 0x50) != nullptr)
+			{
+				const uint32_t tagged = *(const uint32_t*)((const char*)*(void**)((char*)modelNode + 0x50) + 0x54);
+				if ((tagged & ~3u) != 0)
+					probeObj = *(void**)(uintptr_t)((tagged & ~3u) + 0x10);
+
+				if (probeObj)
+				{
+					Vector4f localPos;
+					modelNode->ConvertFromWorldSpace(localPos, selfBounds); // @88BC90
+					Vector4f sphere = { selfRadius, selfRadius, selfRadius, 0.f };
+					((QuadTree*)probeObj)->_8BD890(localPos, sphere); // @8BD890, ECX = probeObj
+					_8C8BA0((int32_t*)&contactList, AuxQuadTreeInfo::Instance->field_34); // @8C8BA0, ECX = &contactList
+
+					int walkIndex = 0;
+					for (AuxQuadTree* walk = ((QuadTree*)probeObj)->_8BC640(); walk; walk = ((QuadTree*)probeObj)->_8BB260(walk))
+					{
+						_8C5190((uint32_t*)&contactList, (CollisionVolumeInfo*)(uintptr_t)(*(const uint32_t*)walk), false, walkIndex); // @8C5190, ECX = &contactList
+						++walkIndex;
+					}
+					_8C8BA0((int32_t*)&contactList, walkIndex);
+				}
+				else if (!placeholderNode)
+				{
+					pivotCount = (*(const uint32_t*)((const char*)modelNode + 0x64) & 0xFFFF0000u) == 0
+						? *(const int*)((const char*)modelNode + 0xA4)
+						: 1;
+				}
+				else
+				{
+					const int pivot = ((PlaceHolder*)placeholderNode)->GetCollisionPivot(); // @891180
+					pivotCount = (pivot == -1 || *(void**)((char*)placeholderNode + 0x50) == nullptr) ? 0 : 1;
+				}
+			}
+			else
+			{
+				//  Native zeroes the model-node slot in this case
+				//  (asm @8C820D), leaving pivotCount at its initial 1.
+				modelNode = nullptr;
+			}
+
+			for (int pivot = 0; pivot < pivotCount; ++pivot)
+			{
+				//  Surface list layout (native): [0] array of tagged
+				//  CollisionVolumeInfo*, [1] count, +0x10/+0x11 flag
+				//  bytes tested against a2 below.
+				int* surfList = nullptr;
+				Node* targetNode = nullptr;
+
+				if (!modelNode)
+				{
+					surfList = *(int**)((char*)item + 0x38);
+					if (surfList && ((uint8_t)a2 & *(uint8_t*)((char*)surfList + 0x10)) == 0)
+						continue;
+					targetNode = rawNode;
+				}
+				else if (!probeObj)
+				{
+					if (!placeholderNode)
+					{
+						surfList = reinterpret_cast<int*>(reinterpret_cast<Model*>(modelNode)->_884860(pivot)); // @884860, ECX = modelNode
+						if (surfList && ((uint8_t)a2 & *(uint8_t*)((char*)surfList + 0x10)) == 0)
+							continue;
+						targetNode = (*(const uint32_t*)((const char*)modelNode + 0x64) & 0xFFFF0000u) == 0
+							? (Node*)(intptr_t)*(const int*)((*(const char**)((const char*)modelNode + 0xA0)) + pivot * 8)
+							: modelNode;
+					}
+					else
+					{
+						//  Placeholder collision-pivot list, with the
+						//  bounds check inlined natively (asm
+						//  @8C826F; the same check GetCollisionPivot
+						//  performs, reproduced here because the
+						//  scaled pivot is needed as the index).
+						void* const holder = *(void**)((char*)placeholderNode + 0x50);
+						int pivotScaled = (*(const int*)((const char*)placeholderNode + 0x100) << 0xE) >> 0x10;
+						if (holder != nullptr && !(pivotScaled < *(const int*)((const char*)holder + 0x34)))
+						{
+							const char* const name = placeholderNode->m_Name ? placeholderNode->m_Name : "";
+							LogDump::LogA("Placeholder ID %d, '%s':\nCollisionPivot is out of bounds. The modelres has probably changed.\n",
+							              placeholderNode->m_Id.Id, name);
+							pivotScaled = -1;
+						}
+						surfList = (int*)(intptr_t)(*(const uint32_t*)((*(const char**)((const char*)holder + 0x30))
+						                                    + pivotScaled * 0x7C + 0x44) & ~3u);
+						if (surfList && ((uint8_t)a2 & *(uint8_t*)((char*)surfList + 0x10)) == 0)
+							continue;
+						targetNode = *(Node**)((char*)placeholderNode + 0x108);
+						if (!targetNode)
+							targetNode = placeholderNode;
+					}
+				}
+				else
+				{
+					surfList = (int*)&contactList;
+					if (((uint8_t)a2 & *(uint8_t*)&contactList.field_10) == 0)
+						continue;
+					targetNode = modelNode;
+				}
+
+				if (!surfList || !targetNode)
+					continue;
+
+				const bool surfFlagsPass = (*(const uint8_t*)((const char*)surfList + 0x11) & (uint8_t)a2) != 0;
+				if (((targetNode->m_Flags.m_Flags >> 0x10) | targetNode->m_Flags.m_Flags) & 1)
+					continue;
+
+				ctx[0] = (int)(intptr_t)targetNode;
+				bool hasMatrix = false;
+				bool hasTransposed = false;
+				const int surfCount = surfList[1];
+
+				for (int j = 0; j < surfCount; ++j)
+				{
+					CollisionVolumeInfo* const surf = (CollisionVolumeInfo*)(intptr_t)(
+						*(const uint32_t*)((const char*)(intptr_t)surfList[0] + j * 4) & ~3u);
+					const uint32_t surfMask = (((surf->m_TypeMask >> 0x17) & 0xF) << 4)
+					                         | ((surf->m_TypeMask >> 0xA) & 0xF);
+					if (!surfFlagsPass && (surfMask & (uint32_t)a2) == 0)
+						continue;
+
+					if (!hasMatrix)
+					{
+						targetNode->GetWorldMatrix(*(DirectX::XMMATRIX*)((char*)ctx + 0x20)); // @4842C0
+						hasMatrix = true;
+					}
+
+					Vector4f sphereVec;
+					surf->GetBoundingSphere(sphereVec); // @854130
+
+					const float* const m = (const float*)((const char*)ctx + 0x20);
+					//  Row-vector transform, native evaluation order:
+					//  wx: ((sx*m0 + sy*m4) + sz*m8) + m12
+					//  wy: ((sz*m9 + sy*m5) + sx*m1) + m13
+					//  wz: ((sz*m10 + sy*m6) + sx*m2) + m14
+					const Vector4f worldPoint = {
+						((sphereVec.x * m[0] + sphereVec.y * m[4]) + sphereVec.z * m[8]) + m[12],
+						((sphereVec.z * m[9] + sphereVec.y * m[5]) + sphereVec.x * m[1]) + m[13],
+						((sphereVec.z * m[10] + sphereVec.y * m[6]) + sphereVec.x * m[2]) + m[14],
+						sphereVec.a
+					};
+
+					const float pdx = worldPoint.x - querySphere.x;
+					const float pdy = worldPoint.y - querySphere.y;
+					const float pdz = worldPoint.z - querySphere.z;
+					const float pradius = sphereVec.a + querySphere.a;
+					if (pdx * pdx + pdy * pdy + pdz * pdz > pradius * pradius)
+						continue;
+
+					if (!hasTransposed)
+					{
+						memcpy((char*)ctx + 0x60, (char*)ctx + 0x20, 0x40);
+						TransposeBasisMatrix34(*(BasisMatrix34*)((char*)ctx + 0x60)); // @4684E0
+						float* const transRow3 = (float*)((char*)ctx + 0x90);
+						transRow3[0] = 0.f;
+						transRow3[1] = 0.f;
+						transRow3[2] = 0.f;
+						transRow3[3] = 1.f; // native constants @9B70D4..@9B70E0
+						hasTransposed = true;
+					}
+
+					ctx[2] = (int)surfMask;
+					ctx[1] = (int)(intptr_t)surf;
+					float* const ctxFloats = (float*)ctx;
+					ctxFloats[4] = worldPoint.x;
+					ctxFloats[5] = worldPoint.y;
+					ctxFloats[6] = worldPoint.z;
+					ctxFloats[7] = worldPoint.a;
+					_8C6170((const uint8_t*)ctx, descriptor); // @8C6170 record builder
+				}
+			}
+
+			_859900((int32_t*)&contactList); // @859900, ECX = &contactList
+		}
+	}
+
+	MemoryManager::ReleaseMemory(ctx, false); // @4778D0
+	if (descriptor[0] != 0 && (descriptor[3] & 0x100) != 0)
+		MemoryManager::ReleaseMemory((void*)(intptr_t)descriptor[0], false); // @477CB0
 }
+
 
 void Node::GetLocalSpaceDirection(Vector4f& outDir, const Vector4f& inOffset) const
 {
@@ -3314,3 +3799,353 @@ Orientation* NodePosition::GetWorldRotation(Orientation* rot)
 
     return rot;
 }
+//  Purpose: collect this node's collision surface lists into a pair list --
+//  the per-candidate registration step of CollisionProbe::Update_Impl
+//  (@8B62B0, called twice per accepted candidate with the candidate node as
+//  ECX and its CachedProbe's probe list as the argument; also called from
+//  DynamicSurroundGeometry::_8FA270 @8FA66A with a stack pair list). A node
+//  whose type chain does not reach tModel contributes its AuxQuadTree
+//  field_38 word paired with itself; a Model contributes one pair per pivot
+//  surface list (owner = the attached-effect node for that pivot, or this
+//  node under a solo pivot); a PlaceHolder contributes only its collision
+//  pivot's surface list (owner = its pivot node @+0x108, or itself).
+//  Home: Node.cpp. Decl (Node.h): void _88F1E0(int32_t* pairList); // @88F1E0
+void Node::_88F1E0(int32_t* pairList)
+{
+	//  Native tests byte +0x14 bit0 (EntityId.HasPosition in the port
+	//  layout) and returns before registering anything. NOTE: the ported
+	//  Model::_884860 (@884860) tests the same native byte as
+	//  m_Flags.Disable; the two readings disagree, flagged for the main
+	//  agent. This port follows the native offset.
+	if (m_Id.HasPosition)
+		return;
+
+	//  First type-chain walk (m_ScriptEntity, Parent @+0x24): the
+	//  non-Model branch.
+	bool isModel = false;
+	for (EntityType* type = m_ScriptEntity; type; type = type->Parent)
+	{
+		if (type == tModel) // @A3D848
+		{
+			isModel = true;
+			break;
+		}
+	}
+
+	if (!isModel)
+	{
+		if (!m_QuadTree)
+			return;
+		void* const surface = (void*)(uintptr_t)m_QuadTree->field_38; // native [m_QuadTree+0x38]
+		if (!surface)
+			return;
+		const int32_t pair[2] = { (int32_t)(uintptr_t)surface, (int32_t)(uintptr_t)this };
+		_892080(pairList, pair); // @892080 (native: ECX = pair list, stack = &pair)
+		return;
+	}
+
+	//  Second type-chain walk: PlaceHolder-derived nodes take the
+	//  collision-pivot branch, all other Models fall through to pivots.
+	bool isPlaceholder = false;
+	for (EntityType* type = m_ScriptEntity; type; type = type->Parent)
+	{
+		if (type == tPlaceholder) // @A3DFE0
+		{
+			isPlaceholder = true;
+			break;
+		}
+	}
+
+	Model* const model = (Model*)this; // Node is a friend of Model
+
+	if (isPlaceholder)
+	{
+		const int pivot = ((PlaceHolder*)this)->GetCollisionPivot(); // @891180
+		if (pivot == -1)
+			return;
+
+		ModelAsset* const asset = model->m_ModelRes ? (ModelAsset*)model->m_ModelRes.m_AssetPtr : nullptr;
+		if (!asset)
+			return;
+		//  Native indexes the pivot array unchecked (begin @asset+0x30,
+		//  stride 0x7C, surface list @+0x44, untagged & ~3; the port's
+		//  field_44 is stored untagged, cf. Model::_884860). The bounds
+		//  guard is port-side (GetCollisionPivot can return pivots other
+		//  than -1 that are still out of range, e.g. negatives).
+		if ((size_t)pivot >= asset->m_PivotsList.size())
+			return;
+
+		void* const surface = (void*)asset->m_PivotsList[pivot].field_44; // pivot surface-list pointer
+		if (!surface)
+			return;
+
+		//  PlaceHolder::m_PlaceholderCollisionPivot (protected; native +0x108).
+		Node* pivotNode = *(Node**)((char*)this + 0x108);
+		if (!pivotNode)
+			pivotNode = this;
+
+		const int32_t pair[2] = { (int32_t)(uintptr_t)surface, (int32_t)(uintptr_t)pivotNode };
+		_892080(pairList, pair); // @892080
+		return;
+	}
+
+	//  Plain Model: one pair per pivot. Native dword @+0x64 high word is
+	//  m_SoloPivot (limit 1, owner = this); otherwise the limit is the
+	//  attached-effects count (native words @+0xA0 array / @+0xA4 count,
+	//  8-byte AttachedEffect stride) and the owner is that effect's node.
+	//  Native fetches _884860(i) twice per hit; the port fetch is pure.
+	const bool solo = model->m_SoloPivot != 0;
+	const int limit = solo ? 1 : (int)model->m_AttachedEffects.size();
+	for (int i = 0; i < limit; ++i)
+	{
+		void* const surface = (void*)model->_884860(i); // @884860
+		if (!surface)
+			continue;
+
+		Node* const owner = solo ? this : model->m_AttachedEffects[i].m_Node;
+		const int32_t pair[2] = { (int32_t)(uintptr_t)surface, (int32_t)(uintptr_t)owner };
+		_892080(pairList, pair); // @892080
+	}
+}
+
+//  Purpose: collision-query builder (@8C67A0, body 0x8C67A0-0x8C73BC): the
+//  shared first half of both object resolvers (ResolveObjectUsingProbe_Impl
+//  @8C73C0 and ResolveObject_Impl @8C7C30). It walks the lazy-built node list
+//  on the resolving node's CollisionInfo (quadTree->m_Owner->m_Collision),
+//  filters out disabled/cutscene-disabled/locked and LOD-class-27 entries,
+//  resolves each remaining node's collision surfaces (its AuxQuadTree contact
+//  descriptor, its model pivot surface lists via @884860, or a placeholder's
+//  single collision-pivot surface via @891180), keeps the surfaces whose
+//  unpacked type mask intersects collisionMask, and appends one 0xA0 query
+//  record per kept surface to the caller's container (real node, surface,
+//  type mask, quadTree, world bounding sphere, original world matrix and
+//  its @4684E0 transposition with row 3 overwritten by (0,0,0,1)). Finally it
+//  writes the enclosing sphere of all appended records (world centres +/-
+//  radius, centre = midpoint, radius = half the diagonal) to outSphere; with
+//  no records the native +-1e12 sentinels produce the corresponding huge
+//  inverted sphere. Native calling convention is plain cdecl (4 stack args,
+//  plain ret; both callers push 4 args and add esp,0x10) -- there is no ECX
+//  this. Proposed declaration (Node.h, beside the two resolver statics):
+//  static void _8C67A0(Vector4f& outSphere, AuxQuadTree* quadTree,
+//                      const uint32_t collisionMask, CollisionQueryContainer* queries);
+//  The @A3D891 cutscene-active byte is not declared in this port (Navigator
+//  precedent), so only the @A3D892 (Script::CutsceneDisableAware) half of the
+//  native cutscene gate is reproduced.
+void Node::_8C67A0(Vector4f& outSphere, AuxQuadTree* quadTree, const uint32_t collisionMask, CollisionQueryContainer* queries)
+{
+	CollisionInfo* const collision = quadTree->m_Owner->m_Collision;
+
+	//  Native int at CollisionInfo+0x78 (the field_78|m_GlobalIndex word):
+	//  negative while unbuilt, triggering the lazy list build @8A63E0.
+	if (*(const int*)&collision->field_78 < 0)
+		collision->_8A63E0();	//  assumed: void _8A63E0(CollisionInfo*) (native ECX=this)
+
+	for (int listIndex = 0; listIndex < (int)collision->m_List_1.size(); ++listIndex)
+	{
+		Node* const listNode = (Node*)(uintptr_t)(uint32_t)collision->m_List_1[listIndex];
+		const uint32_t flags = listNode->m_Flags.m_Flags;
+
+		if (((flags >> 16) | flags) & 1)
+			continue;
+		if ((flags & (1u << 28)) && Script::CutsceneDisableAware)
+			continue;
+		if (flags & 0x40)
+			continue;
+
+		AuxQuadTree* const auxTree = listNode->m_QuadTree;
+		if (auxTree->m_UserType & 0x8000000)
+			continue;
+
+		Node* const auxOwner = auxTree->m_Owner;
+		PlaceHolder* placeholder = nullptr;
+		Node* modelNode = nullptr;
+		int surfaceCount = 1;
+
+		if (auxOwner)
+		{
+			for (EntityType* type = auxOwner->m_ScriptEntity; type; type = type->Parent)
+			{
+				if (type == tPlaceholder)
+				{
+					placeholder = (PlaceHolder*)auxOwner;
+					break;
+				}
+			}
+
+			for (EntityType* type = auxOwner->m_ScriptEntity; type; type = type->Parent)
+			{
+				if (type == tModel)
+				{
+					modelNode = auxOwner;
+					break;
+				}
+			}
+
+			if (modelNode && !((Model*)modelNode)->m_ModelRes.m_AssetPtr)
+				modelNode = nullptr;
+
+			if (modelNode)
+			{
+				if (!placeholder)
+				{
+					//  Native: solo-pivot word at Model+0x64 (high half) clear ->
+					//  the attached-effects count at +0xa4, otherwise 1.
+					Model* const model = (Model*)modelNode;
+					surfaceCount = model->m_SoloPivot == 0 ? (int)model->m_AttachedEffects.size() : 1;
+				}
+				else
+				{
+					const int pivot = placeholder->GetCollisionPivot();	//  @891180
+					surfaceCount = (pivot == -1 || !((Model*)placeholder)->m_ModelRes.m_AssetPtr) ? 0 : 1;
+				}
+			}
+		}
+
+		for (int surfaceIndex = 0; surfaceIndex < surfaceCount; ++surfaceIndex)
+		{
+			const int* surfaceData = nullptr;
+			int surfaceTotal = 0;
+			Node* realNode = nullptr;
+
+			if (!modelNode)
+			{
+				//  Native descriptor {data,count} at AuxQuadTree+0x38 (field_38).
+				const int* const descriptor = auxTree->field_38;
+				if (descriptor)
+				{
+					surfaceData = *(const int* const*)descriptor;
+					surfaceTotal = *(const int*)(descriptor + 1);
+				}
+				realNode = auxTree->m_Owner;
+			}
+			else if (placeholder)
+			{
+				const int pivot = placeholder->GetCollisionPivot();	//  @891180 (second call)
+				ModelAsset* const asset = (ModelAsset*)((Model*)placeholder)->m_ModelRes.m_AssetPtr;
+				//  Port guard: native indexes the pivot array unchecked.
+				if (asset && pivot >= 0 && pivot < (int)asset->m_PivotsList.size())
+				{
+					std::vector<int>* const surfaces = asset->m_PivotsList[pivot].field_44;
+					if (surfaces)
+					{
+						surfaceData = surfaces->data();
+						surfaceTotal = (int)surfaces->size();
+					}
+				}
+				//  PlaceHolder::m_PlaceholderCollisionPivot at native +0x108
+				//  (protected in the port; raw offset as in the native body).
+				realNode = *(Node**)((char*)placeholder + 0x108);
+				if (!realNode)
+					realNode = placeholder;
+			}
+			else
+			{
+				Model* const model = (Model*)modelNode;
+				std::vector<int>* const surfaces = model->_884860(surfaceIndex);	//  @884860
+				if (surfaces)
+				{
+					surfaceData = surfaces->data();
+					surfaceTotal = (int)surfaces->size();
+				}
+				realNode = model->m_SoloPivot == 0 ? model->m_AttachedEffects[surfaceIndex].m_Node : modelNode;
+				if (!realNode || (((realNode->m_Flags.m_Flags >> 16) | realNode->m_Flags.m_Flags) & 1))
+					continue;
+			}
+
+			if (!surfaceData || !realNode)
+				continue;
+
+			for (int i = 0; i < surfaceTotal; ++i)
+			{
+				CollisionVolumeInfo* const surface = (CollisionVolumeInfo*)(uintptr_t)((uint32_t)surfaceData[i] & ~3u);
+				const uint32_t typeMask = (((surface->m_TypeMask >> 23) & 0xf) << 4) | ((surface->m_TypeMask >> 10) & 0xf);
+				if (!(collisionMask & typeMask))
+					continue;
+
+				Vector4f sphere;
+				surface->GetBoundingSphere(sphere);	//  @854130
+
+				DirectX::XMMATRIX worldMatrix;
+				realNode->GetWorldMatrix(worldMatrix);	//  @4842C0
+				//  Native 0x40-byte matrix buffer; BasisMatrix34 is the same
+				//  four Vector4f rows.
+				const BasisMatrix34& world = *(const BasisMatrix34*)&worldMatrix;
+
+				//  Native evaluation order (row0.x, row2.x, row1.x, row3.x ...).
+				const float centerX = world.m_Rows[0].x * sphere.x + world.m_Rows[2].x * sphere.y + world.m_Rows[1].x * sphere.z + world.m_Rows[3].x;
+				const float centerY = world.m_Rows[0].y * sphere.x + world.m_Rows[2].y * sphere.y + world.m_Rows[1].y * sphere.z + world.m_Rows[3].y;
+				const float centerZ = world.m_Rows[0].z * sphere.x + world.m_Rows[2].z * sphere.y + world.m_Rows[1].z * sphere.z + world.m_Rows[3].z;
+
+				CollisionQueryRecord record;
+				record.m_Node = realNode;
+				record.m_Surface = surface;
+				record.m_TypeMask = typeMask;
+				record.m_QuadTree = quadTree;
+				record.m_WorldSphere = { centerX, centerY, centerZ, sphere.a };
+				record.m_WorldMatrix = world;
+				record.m_TransposedMatrix = world;
+				TransposeBasisMatrix34(record.m_TransposedMatrix);	//  @4684E0
+				//  Native overwrites the transposed row 3 with the
+				//  constants at @9B70D4/@9B70E0 after the call.
+				record.m_TransposedMatrix.m_Rows[3] = { 0.f, 0.f, 0.f, 1.f };
+
+				if (queries->m_Capacity <= queries->m_Count)
+				{
+					const int wanted = queries->m_Count + 1;
+					if (queries->m_Capacity < wanted)
+					{
+						queries->m_Capacity = (wanted >> 1) + wanted;
+						_8C8AD0((int32_t*)queries);	//  assumed: void _8C8AD0(CollisionQueryContainer*) (native ECX=this)
+					}
+				}
+
+				CollisionQueryRecord* const dest = (CollisionQueryRecord*)((char*)queries->m_Data + queries->m_Count * (int)sizeof(CollisionQueryRecord));
+				if (dest)
+					_8C8830(dest, &record);	//  assumed: void _8C8830(CollisionQueryRecord* dst, const CollisionQueryRecord* src) (native ECX=dst, 0xA0 copy)
+				++queries->m_Count;
+			}
+		}
+	}
+
+	float minX = 1e12f, minY = 1e12f, minZ = 1e12f;
+	float maxX = -1e12f, maxY = -1e12f, maxZ = -1e12f;
+
+	for (int i = 0; i < queries->m_Count; ++i)
+	{
+		const CollisionQueryRecord& record = queries->m_Data[i];
+
+		Vector4f sphere;
+		record.m_Surface->GetBoundingSphere(sphere);	//  @854130
+
+		const BasisMatrix34& mat = record.m_WorldMatrix;
+		const float centerX = mat.m_Rows[0].x * sphere.x + mat.m_Rows[2].x * sphere.y + mat.m_Rows[1].x * sphere.z + mat.m_Rows[3].x;
+		const float centerY = mat.m_Rows[0].y * sphere.x + mat.m_Rows[2].y * sphere.y + mat.m_Rows[1].y * sphere.z + mat.m_Rows[3].y;
+		const float centerZ = mat.m_Rows[0].z * sphere.x + mat.m_Rows[2].z * sphere.y + mat.m_Rows[1].z * sphere.z + mat.m_Rows[3].z;
+
+		const float loX = centerX - sphere.a;
+		if (loX <= minX)
+			minX = loX;
+		const float loY = centerY - sphere.a;
+		if (loY <= minY)
+			minY = loY;
+		const float loZ = centerZ - sphere.a;
+		if (loZ <= minZ)
+			minZ = loZ;
+
+		const float hiX = centerX + sphere.a;
+		if (hiX >= maxX)
+			maxX = hiX;
+		const float hiY = centerY + sphere.a;
+		if (hiY >= maxY)
+			maxY = hiY;
+		const float hiZ = centerZ + sphere.a;
+		if (hiZ >= maxZ)
+			maxZ = hiZ;
+	}
+
+	const float extentX = maxX - minX;
+	const float extentY = maxY - minY;
+	const float extentZ = maxZ - minZ;
+	outSphere = { extentX * 0.5f + minX, extentY * 0.5f + minY, extentZ * 0.5f + minZ, sqrtf(extentX * extentX + extentY * extentY + extentZ * extentZ) * 0.5f };
+}
+
