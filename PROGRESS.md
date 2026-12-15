@@ -1,5 +1,36 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-15 (P0 gameplay verification round)**:
+> Headless New Game drives (GDB intro-skip, held-key input) with a new
+> env-gated `TOD_P0_TRACE=1` diagnostic in the Linux mission bridge
+> (P0TRACE pos/state/camf, P0CENSUS named-node dump, P0ENEMY tracked
+> enemies + AICharacter pool, P0WALL/P0TRI geometry dumps):
+> player movement VERIFIED (run 5 u/s, Shift-walk 1.8, crouch 1.1,
+> strafe both ways, right-drag orbit; jump apex +0.95u with clean
+> landing; idle/run/walk/crouch/air poses all transition — the Linux
+> bridge locomotion in `Character::SubmitLocomotion`, native player
+> threads also live with callstack 3). Tent exit BLOCKED: the spawn
+> tent (`Tent_One_End_Open_ERNESTO`) is sealed in bridge collision;
+> natively the player starts hanging/sliding on the wire above camp
+> and the fall-off fires the START folder — the stage-7 teleport
+> bypasses that intro, so `Condition_START_FalloffWire`
+> (`Trigger_Condition_Vehicle`) never becomes true. New bridge
+> stage 8 dispatches the condition-met `0x219 {actor, cond+0x3C}`
+> to the START folder (all condition evaluators fire 0x219 on
+> m_Parent): the military garage door leaf opens, but the player
+> wedges in the hinge pocket at (-519.7,-2279.2) against
+> Garage_Collision + leaf + west wall (disabling those nodes
+> prevents the leaf opening — they carry the door proximity
+> trigger). Enemy AI/combat NOT reached: airstrip teleport test
+> (`TOD_P0_TELEPORT=x,y,z`, e.g. -473,-136,-2176) shows pooled
+> AICharacter1-9 stay at origin and NO enemy activates/moves —
+> ENTER-condition trigger folders never fire for the bridge
+> player; player is unarmed (no weapon-enable folder fired) and
+> LMB does nothing. Vehicles untested: mission vehicles are
+> scripted placeholders that spawn on trigger; no player-entry
+> evidence yet. Mission completion / next-mission progression
+> remain blocked behind tent exit + enemy activation.
+
 > **Update 2026-12-15 (status refresh @ `37277f7`)**:
 > New Game reaches the first mission (`MM092_EscapeJungle`) and the
 > menu-to-mission path is crash-free in headless runs. Landed since
