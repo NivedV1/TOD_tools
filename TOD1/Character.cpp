@@ -18,6 +18,7 @@
 
 #ifdef PLATFORM_LINUX
 #include "LocomotionClip.h"
+#include "MissionMotion.h"
 #include "AnimationAsset.h"
 #include <unordered_map>
 
@@ -25,7 +26,7 @@ namespace
 {
     struct Movement
     {
-        float x, z, blend;
+        float x, z, blend, walk, crouch, air;
         int frame;
     };
     std::unordered_map<const Character*, Movement> movement;
@@ -70,25 +71,44 @@ namespace
         using namespace DirectX;
         const auto& pivots = model.m_PivotsList;
         if (pivots.size() < 3 || pivots.size() > 256 || !pivots[1].m_Name ||
-            strcmp(pivots[1].m_Name, "Bip") || LocomotionClip::Idle().frames.empty() ||
-            LocomotionClip::Run().frames.empty())
+            strcmp(pivots[1].m_Name, "Bip") || LocomotionClip::Get(LocomotionClip::Idle).frames.empty() ||
+            LocomotionClip::Get(LocomotionClip::Run).frames.empty())
             return false;
         for (size_t i = 0; i < pivots.size(); ++i)
             if (pivots[i].m_ParentIndex >= int(i))
                 return false;
 
         const float x = XMVectorGetX(world.r[3]), z = XMVectorGetZ(world.r[3]);
-        auto& state = movement.try_emplace(actor, Movement{x, z, 0.f, Scene::NewFrameNumber}).first->second;
+        const bool player = missionMotion.player && actor->GetParent() == missionMotion.player;
+        auto& state = movement.try_emplace(actor, Movement{x, z, 0, 0, 0, 0, Scene::NewFrameNumber}).first->second;
         if (state.frame != Scene::NewFrameNumber)
         {
             const float distance = std::hypot(x - state.x, z - state.z);
             const float dt = Scene::RealTimePassed;
             const float target = distance > dt * .2f && distance < dt * 12.f ? 1.f : 0.f;
-            state = {x, z, state.blend + (target - state.blend) * std::clamp(dt * 12.f, 0.f, 1.f),
-                     Scene::NewFrameNumber};
+            const float t = std::clamp(dt * 12.f, 0.f, 1.f);
+            state.blend += (target - state.blend) * t;
+            state.walk += (float(player && (missionMotion.walking || missionMotion.crouched)) - state.walk) * t;
+            state.crouch += (float(player && missionMotion.crouched) - state.crouch) * t;
+            state.air += (float(player && missionMotion.airborne) - state.air) * t;
+            state.x = x;
+            state.z = z;
+            state.frame = Scene::NewFrameNumber;
         }
-        const auto idle = SampleCycle(LocomotionClip::Idle());
-        const auto run = SampleCycle(LocomotionClip::Run());
+        using Clip = LocomotionClip;
+        const auto idle = SampleCycle(Clip::Get(Clip::Idle));
+        const auto run = SampleCycle(Clip::Get(Clip::Run));
+        const auto sample = [&](Clip::Action action, Cycle fallback) {
+            const auto& clip = Clip::Get(action);
+            return clip.frames.empty() ? fallback : SampleCycle(clip);
+        };
+        const auto walk = sample(Clip::Walk, run);
+        const auto crouch = sample(Clip::Crouch, idle);
+        const auto jump = sample(state.blend > .5f ? Clip::RunningJump : Clip::Jump, idle);
+        const auto mix = [](float a, float b, float t) { return a + t * (b - a); };
+        const float stride = mix(run.Height(), walk.Height(), state.walk);
+        const float hips = mix(mix(mix(idle.Height(), stride, state.blend), crouch.Height(), state.crouch),
+                               jump.Height(), state.air);
         std::vector<XMMATRIX> bind(pivots.size()), pose(pivots.size());
         fb.SubmitStartCharacterRenderCommand();
         for (size_t i = 0; i < pivots.size(); ++i)
@@ -103,13 +123,23 @@ namespace
             const int bone = AnimationAsset::BoneIndexByName(pivot.m_Name);
             if (bone > 0)
             {
-                const auto animated = XMQuaternionSlerp(idle.Rotation(bone, rotation),
-                                                        run.Rotation(bone, rotation), state.blend);
+                auto gait = run.Rotation(bone, rotation);
+                if (state.walk > 0)
+                    gait = XMQuaternionSlerp(gait, walk.Rotation(bone, rotation), state.walk);
+                auto animated = XMQuaternionSlerp(idle.Rotation(bone, rotation), gait, state.blend);
+                if (state.crouch > 0)
+                {
+                    // Only a stationary crouch is authored. Preserve some
+                    // of the walk cycle in the leg joints while moving low.
+                    const float weight = bone >= 41 ? state.crouch * (1.f - .3f * state.blend) : state.crouch;
+                    animated = XMQuaternionSlerp(animated, crouch.Rotation(bone, rotation), weight);
+                }
+                if (state.air > 0)
+                    animated = XMQuaternionSlerp(animated, jump.Rotation(bone, rotation), state.air);
                 pose[i] = XMMatrixTranspose(XMMatrixRotationQuaternion(animated));
                 pose[i].r[3] = bind[i].r[3];
                 if (bone == 1)
-                    pose[i].r[3] = XMVectorSetY(pose[i].r[3], idle.Height() +
-                                                state.blend * (run.Height() - idle.Height()));
+                    pose[i].r[3] = XMVectorSetY(pose[i].r[3], hips);
             }
             const int parent = pivot.m_ParentIndex;
             if (parent >= 0)

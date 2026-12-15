@@ -9,18 +9,11 @@
 #include <cmath>
 #include "LocomotionClip.h"
 
-// Keep the idle cycle available while the mission controller is stationary.
-LocomotionClip& LocomotionClip::Idle()
+// Retain one decoded cycle per action across compiled block relocation.
+LocomotionClip& LocomotionClip::Get(Action action)
 {
-    static LocomotionClip clip;
-    return clip;
-}
-
-// Supply the moving cycle for the Linux player's camera-relative controls.
-LocomotionClip& LocomotionClip::Run()
-{
-    static LocomotionClip clip;
-    return clip;
+    static LocomotionClip clips[Count];
+    return clips[action];
 }
 
 // Decode the compact WXYZ tracks while offsets still refer to the compiled
@@ -209,10 +202,21 @@ void AnimationAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)
     {
         const size_t extent = AnimationRecordEnd(this);
         const auto* record = reinterpret_cast<const uint8_t*>(this);
-        if (m_ResourcePath && !strcmp(m_ResourcePath, "/data/characters/ram/ram_idle_breathe_aware.animation"))
-            LocomotionClip::Idle().Decode(record, extent);
-        else if (m_ResourcePath && !strcmp(m_ResourcePath, "/data/characters/ram/ram_run.animation"))
-            LocomotionClip::Run().Decode(record, extent);
+        static constexpr const char* paths[] = {
+            "/data/characters/ram/ram_idle_breathe_aware.animation",
+            "/data/characters/ram/ram_walk.animation",
+            "/data/characters/ram/ram_run.animation",
+            "/data/characters/ram/ram_crouch_idle_breathe.animation",
+            "/data/characters/ram/ram_jump_standing_midair_idle.animation",
+            "/data/characters/ram/ram_jump_running_midair.animation"
+        };
+        static_assert(ARRAYSIZE(paths) == LocomotionClip::Count);
+        for (unsigned i = 0; m_ResourcePath && i < ARRAYSIZE(paths); ++i)
+            if (!strcmp(m_ResourcePath, paths[i]))
+            {
+                LocomotionClip::Get(static_cast<LocomotionClip::Action>(i)).Decode(record, extent);
+                break;
+            }
         const unsigned int alignment = AssetInstance::AssetAlignment[0]
                                            ? AssetInstance::AssetAlignment[0]
                                            : 16;

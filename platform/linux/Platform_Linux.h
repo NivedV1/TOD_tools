@@ -20,10 +20,14 @@ public:
 
     std::string ConfigPath() const;
     bool IsKeyPressed(SDL_Scancode key) const;
+
+    // Preserve taps that start and end between two engine frames.
+    static bool KeyWentDown(SDL_Scancode key) { return s_Pressed[key]; }
     SDL_Window* Window() const { return m_Window; }
     SDL_GLContext GLContext() const { return m_GLContext; }
 
 private:
+    static inline bool s_Pressed[SDL_NUM_SCANCODES]{};
     SDL_Window*   m_Window;
     SDL_GLContext m_GLContext;
     std::string   m_Title;

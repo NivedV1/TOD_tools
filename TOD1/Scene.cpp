@@ -5,6 +5,8 @@
 #ifdef PLATFORM_LINUX
 #include <SDL2/SDL.h>
 #include "FollowCamera.h"
+#include "MissionMotion.h"
+#include "../platform/linux/Platform_Linux.h"
 #include <dlfcn.h>
 #endif
 #include "SceneSaveLoad.h"
@@ -1352,6 +1354,7 @@ void Scene::Update()
                                         if (charOwned)
                                             common84NodeB->SetOrient({ std::cos(yaw * .5f), 0.f, -std::sin(yaw * .5f), 0.f });
                                         missionCamera.geometry.surfaces.clear();
+                                        missionMotion = {};
                                         m_GameCamera->SetOffset(FollowCamera::Distance);
                                         m_GameCamera->SetNearClip(.10f);
                                         AimFollowCamera(m_GameCamera, yaw, .20f);
@@ -1494,41 +1497,45 @@ void Scene::Update()
                 - (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN] ? 1.0f : 0.0f);
             const float strafeIn = (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT] ? 1.0f : 0.0f)
                 - (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT] ? 1.0f : 0.0f);
-            if (fwdIn != 0.0f || strafeIn != 0.0f)
+            if (missionMotion.player != playerNode)
             {
-                DirectX::XMMATRIX camMat;
-                m_GameCamera->GetMatrix(camMat);
-                const float fwdLen = std::sqrt(DirectX::XMVectorGetX(camMat.r[2]) * DirectX::XMVectorGetX(camMat.r[2]) + DirectX::XMVectorGetZ(camMat.r[2]) * DirectX::XMVectorGetZ(camMat.r[2]));
-                const float rightLen = std::sqrt(DirectX::XMVectorGetX(camMat.r[0]) * DirectX::XMVectorGetX(camMat.r[0]) + DirectX::XMVectorGetZ(camMat.r[0]) * DirectX::XMVectorGetZ(camMat.r[0]));
-                if (fwdLen > 0.001f && rightLen > 0.001f)
+                missionMotion = {};
+                missionMotion.player = playerNode;
+            }
+            const bool crouch = keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL];
+            missionMotion.walking = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
+            const float dt = std::clamp(RealTimePassed, 0.f, .3f);
+            const float speed = crouch || missionMotion.crouched ? 1.1f : missionMotion.walking ? 1.8f : 5.f;
+            const bool charOwned = playerNode->m_Position && playerNode->m_Position->m_Owner == playerNode;
+            const bool rootOwned = playerRoot->m_Position && playerRoot->m_Position->m_Owner == playerRoot;
+            if (charOwned || rootOwned)
+            {
+                Node* owner = charOwned ? playerNode : playerRoot;
+                float dx = 0, dz = 0;
+                if (fwdIn || strafeIn)
                 {
-                    const float speed = 5.f * std::clamp(RealTimePassed, 0.f, .3f) / std::sqrt(fwdIn * fwdIn + strafeIn * strafeIn);
-                    const float dx = (DirectX::XMVectorGetX(camMat.r[0]) / rightLen * strafeIn + DirectX::XMVectorGetX(camMat.r[2]) / fwdLen * fwdIn) * speed;
-                    const float dz = (DirectX::XMVectorGetZ(camMat.r[0]) / rightLen * strafeIn + DirectX::XMVectorGetZ(camMat.r[2]) / fwdLen * fwdIn) * speed;
-                    //  Move whichever node owns its position (the
-                    //  Player folder root usually has none; the
-                    //  character node owns its matrix -- same
-                    //  ownership split as the stage-7 teleport).
-                    const bool charOwned = playerNode->m_Position && playerNode->m_Position->m_Owner == playerNode;
-                    const bool rootOwned = playerRoot->m_Position && playerRoot->m_Position->m_Owner == playerRoot;
-                    // Face the same direction as the in-place running cycle.
-                    if ((charOwned || rootOwned) && speed > 0.f)
-                    {
-                        const float halfYaw = .5f * std::atan2(dx, dz);
-                        (charOwned ? playerNode : playerRoot)->SetOrient(
-                            {std::cos(halfYaw), 0.f, -std::sin(halfYaw), 0.f});
-                    }
-                    if (charOwned || rootOwned)
-                    {
-                        Vector4f feet;
-                        playerNode->GetWorldPos(feet);
-                        const auto next = missionCamera.geometry.Move({feet.x, feet.y, feet.z}, dx, dz);
-                        Node* owner = charOwned ? playerNode : playerRoot;
-                        Vector4f pos;
-                        owner->GetWorldPos(pos);
-                        owner->SetPos(Vector4f(pos.x + (next.x - feet.x), pos.y + (next.y - feet.y),
-                                               pos.z + (next.z - feet.z), 0.f));
-                    }
+                    using namespace DirectX;
+                    XMMATRIX camera;
+                    m_GameCamera->GetMatrix(camera);
+                    const auto forward = XMVector3Normalize(XMVectorSetY(camera.r[2], 0));
+                    const auto right = XMVector3Normalize(XMVectorSetY(camera.r[0], 0));
+                    const auto delta = XMVector3Normalize(forward * fwdIn + right * strafeIn) * (speed * dt);
+                    dx = XMVectorGetX(delta);
+                    dz = XMVectorGetZ(delta);
+                    const float halfYaw = .5f * std::atan2(dx, dz);
+                    owner->SetOrient({std::cos(halfYaw), 0.f, -std::sin(halfYaw), 0.f});
+                }
+                Vector4f feet;
+                playerNode->GetWorldPos(feet);
+                const bool jump = keys[SDL_SCANCODE_SPACE] || Platform_Linux::KeyWentDown(SDL_SCANCODE_SPACE);
+                const auto next = missionMotion.Advance(missionCamera.geometry, {feet.x, feet.y, feet.z},
+                                                        dx, dz, dt, jump, crouch);
+                if (next.x != feet.x || next.y != feet.y || next.z != feet.z)
+                {
+                    Vector4f pos;
+                    owner->GetWorldPos(pos);
+                    owner->SetPos(Vector4f(pos.x + (next.x - feet.x), pos.y + (next.y - feet.y),
+                                           pos.z + (next.z - feet.z), 0.f));
                 }
             }
 
@@ -1536,7 +1543,7 @@ void Scene::Update()
             // along the current look direction by the configured offset.
             Vector4f focus;
             playerNode->GetWorldPos(focus);
-            focus.y += 1.25f;
+            focus.y += missionMotion.crouched ? .9f : 1.25f;
             m_GameCamera->SetPos(focus);
         }
     }

@@ -21,6 +21,6 @@ struct LocomotionClip
     bool Decode(const uint8_t* base, size_t extent);
 
     // Select the shared in-place clips populated during animation loading.
-    static LocomotionClip& Idle();
-    static LocomotionClip& Run();
+    enum Action { Idle, Walk, Run, Crouch, Jump, RunningJump, Count };
+    static LocomotionClip& Get(Action action);
 };

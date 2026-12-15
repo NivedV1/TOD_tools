@@ -18,6 +18,7 @@ struct FollowCollision
     std::vector<Triangle> surfaces;
     static constexpr float Radius = .36f;
     static constexpr float Step = .30f;
+    static constexpr float StandingHeight = 1.88f;
 
     // Keep nearby triangles in world units, including scaled model pivots.
     void Add(DirectX::FXMVECTOR a, DirectX::FXMVECTOR b, DirectX::FXMVECTOR c,
@@ -66,11 +67,11 @@ struct FollowCollision
     }
 
     // Remove only the inward part of a step, preserving motion along walls.
-    static void Slide(Point& pos, const Point& before, const Triangle& t)
+    static void Slide(Point& pos, const Point& before, const Triangle& t, float height)
     {
         Point lower[4], polygon[5];
         const int n = ClipHeight(t.p, 3, lower, pos.y + Step, true);
-        const int count = ClipHeight(lower, n, polygon, pos.y + 1.88f, false);
+        const int count = ClipHeight(lower, n, polygon, pos.y + height, false);
         float best = Radius * Radius, nx = 0, nz = 0;
         for (int i = 0; i < count; ++i)
         {
@@ -100,30 +101,37 @@ struct FollowCollision
         }
     }
 
-    // Resolve the highest walkable floor within stepping range. A gap in
-    // the rendered mesh must not send the character to an arbitrary height.
-    void Ground(Point& pos) const
+    // Return the first floor or ceiling in a vertical sweep. A miss
+    // leaves the supplied limit unchanged.
+    float VerticalDistance(Point pos, float direction, float limit) const
     {
         using namespace DirectX;
-        const auto origin = XMVectorSet(pos.x, pos.y + Step, pos.z, 1);
-        const auto down = XMVectorSet(0, -1, 0, 0);
-        float nearest = Step * 2.f;
+        const auto origin = XMVectorSet(pos.x, pos.y, pos.z, 1);
+        const auto ray = XMVectorSet(0, direction, 0, 0);
+        float nearest = limit;
         for (const auto& t : surfaces)
         {
             if (!t.walkable || pos.x < t.low.x || pos.x > t.high.x ||
                 pos.z < t.low.z || pos.z > t.high.z)
                 continue;
             float hit;
-            if (TriangleTests::Intersects(origin, down, XMLoadFloat3(t.p), XMLoadFloat3(t.p + 1),
+            if (TriangleTests::Intersects(origin, ray, XMLoadFloat3(t.p), XMLoadFloat3(t.p + 1),
                                           XMLoadFloat3(t.p + 2), hit) && hit < nearest)
                 nearest = hit;
         }
+        return nearest;
+    }
+
+    // Snap to nearby ground only when walking, never during a jump.
+    void Ground(Point& pos) const
+    {
+        const float nearest = VerticalDistance({pos.x, pos.y + Step, pos.z}, -1, Step * 2.f);
         if (nearest < Step * 2.f)
             pos.y += Step - nearest;
     }
 
     // Subdivide long frames so a single movement cannot cross a thin wall.
-    Point Move(Point pos, float dx, float dz) const
+    Point Move(Point pos, float dx, float dz, float height = StandingHeight, bool snap = true) const
     {
         const float length = std::hypot(dx, dz);
         const int steps = std::max(1, int(std::ceil(length / (Radius * .33f))));
@@ -134,13 +142,14 @@ struct FollowCollision
             pos.z += dz / steps;
             for (const auto& t : surfaces)
             {
-                if (t.walkable || t.high.y <= pos.y + Step || t.low.y >= pos.y + 1.88f ||
+                if (t.walkable || t.high.y <= pos.y + Step || t.low.y >= pos.y + height ||
                     pos.x < t.low.x - Radius || pos.x > t.high.x + Radius ||
                     pos.z < t.low.z - Radius || pos.z > t.high.z + Radius)
                     continue;
-                Slide(pos, before, t);
+                Slide(pos, before, t, height);
             }
-            Ground(pos);
+            if (snap)
+                Ground(pos);
         }
         return pos;
     }

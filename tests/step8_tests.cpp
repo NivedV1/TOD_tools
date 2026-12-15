@@ -15,6 +15,8 @@
 #include "CollisionProbe.h"
 #include "Folder.h"
 #include "FollowCamera.h"
+#include "MissionMotion.h"
+#include "../platform/linux/Platform_Linux.h"
 #include "Font.h"
 #include "TextAsset.h"
 #include "QuadTree.h"
@@ -398,6 +400,66 @@ int main()
         auto downhill = level.Move(uphill, 0, -2);
         check(close(uphill.y, .2f) && close(downhill.y, -.2f), "Ground follows a slope in both directions");
         check(close(level.Move({0, 3, 0}, 0, 1).y, 3), "Distant floors do not pull the player through gaps");
+    }
+
+    {
+        Platform_Linux platform("input probe", 1, 1);
+        const bool initialized = SDL_InitSubSystem(SDL_INIT_EVENTS) == 0;
+        SDL_Event event{};
+        event.type = SDL_KEYDOWN;
+        event.key.keysym.scancode = SDL_SCANCODE_SPACE;
+        const bool down = initialized && SDL_PushEvent(&event) == 1;
+        event.type = SDL_KEYUP;
+        const bool tap = down && SDL_PushEvent(&event) == 1 && platform.ProcessEvents() &&
+                         Platform_Linux::KeyWentDown(SDL_SCANCODE_SPACE);
+        event.type = SDL_KEYDOWN;
+        event.key.repeat = 1;
+        check(tap && SDL_PushEvent(&event) == 1 && platform.ProcessEvents() &&
+              !Platform_Linux::KeyWentDown(SDL_SCANCODE_SPACE),
+              "One-frame jump tap survives key release and ignores auto-repeat");
+        if (initialized)
+            SDL_QuitSubSystem(SDL_INIT_EVENTS);
+    }
+
+    // Exercise the fallback controller independently of render frame rate.
+    {
+        using namespace DirectX;
+        FollowCollision level;
+        auto platform = [&](float y, float left, float right) {
+            const auto a = XMVectorSet(left, y, -3, 1), b = XMVectorSet(right, y, -3, 1);
+            const auto c = XMVectorSet(left, y, 3, 1), d = XMVectorSet(right, y, 3, 1);
+            level.Add(a, b, c, XMVectorZero(), 5);
+            level.Add(b, c, d, XMVectorZero(), 5);
+        };
+        platform(0, -3, 3);
+        MissionMotion motion;
+        auto feet = motion.Advance(level, {0, -.1f, 0}, 0, 0, .05f, false, false);
+        check(close(feet.y, 0), "Idle player settles onto spawn floor");
+        feet = motion.Advance(level, feet, 0, 0, .4f, true, false);
+        check(motion.airborne && close(feet.y, .96f), "Jump reaches expected apex");
+        feet = motion.Advance(level, feet, 0, 0, .6f, true, false);
+        feet = motion.Advance(level, feet, 0, 0, .2f, true, false);
+        check(!motion.airborne && close(feet.y, 0), "Landing with jump held does not retrigger");
+        platform(2.2f, -3, 3);
+        feet = motion.Advance(level, feet, 0, 0, .05f, false, false);
+        feet = motion.Advance(level, feet, 0, 0, .1f, true, false);
+        check(motion.airborne && feet.y <= .321f && motion.velocity <= 0,
+              "Low ceiling stops upward motion");
+        feet = motion.Advance(level, feet, 0, 0, .5f, false, false);
+        platform(1.5f, .3f, 2);
+        feet = motion.Advance(level, feet, 1, 0, .2f, false, false);
+        check(feet.x < .3f, "Standing player cannot enter a low passage");
+        feet = motion.Advance(level, feet, 1, 0, .5f, false, true);
+        feet = motion.Advance(level, feet, 0, 0, .1f, true, false);
+        check(feet.x > 1 && motion.crouched && !motion.airborne, "Low passage blocks standing and jumping");
+        level.surfaces.clear();
+        platform(0, -3, 0);
+        platform(-1, 0, 3);
+        motion = {};
+        feet = motion.Advance(level, {-.1f, 0, 0}, .4f, 0, .2f, false, false);
+        check(motion.airborne && feet.y < 0 && feet.y > -1, "Leaving a ledge starts a fall");
+        feet = motion.Advance(level, feet, 0, 0, .5f, true, false);
+        check(!motion.airborne && close(feet.y, -1), "Midair jump is ignored and feet land on the lower platform");
     }
 
     //  ListType / DictType: script container operations.

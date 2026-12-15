@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "Platform_Linux.h"
 
 #include <csignal>
@@ -74,6 +75,7 @@ bool Platform_Linux::ProcessEvents()
     if (g_SignalQuit)
         m_QuitRequested = true;
 
+    std::fill_n(s_Pressed, SDL_NUM_SCANCODES, false);
     SDL_Event event;
     while (SDL_PollEvent(&event))
     {
@@ -81,6 +83,9 @@ bool Platform_Linux::ProcessEvents()
             m_QuitRequested = true;
         else if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE)
             m_QuitRequested = true;
+        else if (event.type == SDL_KEYDOWN && !event.key.repeat &&
+                 static_cast<unsigned>(event.key.keysym.scancode) < SDL_NUM_SCANCODES)
+            s_Pressed[event.key.keysym.scancode] = true;
     }
     return !m_QuitRequested;
 }
