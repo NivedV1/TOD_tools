@@ -1193,9 +1193,10 @@ Fixed and no longer present in the menu segment: streamed-sound
   markers, plus the untouched groups: `HUD_*` (29 files),
   `master_control*`/`master_ctrl*` (23), other (21), `database_*`
   (12), `default_*` (10), cutscene (5), `Combo_*` (3),
-  destructable (1). Next waves: finish collision_ctrl's state
-  remainder (@0x7358BB-0x738273), then the remaining
-  master_control and HUD groups.
+  destructable (1). Next waves: remaining master_control files
+  (cheat, decal, particle_damage, Probe_updater, resource_sub,
+  rewind, taxi, trigger already done; Bleed_Ctrl), then HUD_*,
+  default_* and database_* groups.
 - [ ] **Asset lifecycle**: fix the 46 `UNFREED ASSET` refcount leaks
   and the twice-applied freed `OverdoseIntro.scene` fragment.
 - [ ] **Entity pool reserves**: raise the pre-sized `m_NodesList`
