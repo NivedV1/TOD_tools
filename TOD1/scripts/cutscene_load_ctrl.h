@@ -267,6 +267,7 @@ public:
 
 	//  Purpose: paired state for method 0x13A (@0x637500, objdump):
 	//  no-op state, tail-jmps to DecreaseStateMessageCount @48CD50.
+	//  Verified faithful: native @0x637500 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_637500(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -274,6 +275,7 @@ public:
 
 	//  Purpose: paired state for method 0x13C (@0x637510, objdump):
 	//  no-op state, tail-jmps to DecreaseStateMessageCount @48CD50.
+	//  Verified faithful: native @0x637510 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_637510(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();

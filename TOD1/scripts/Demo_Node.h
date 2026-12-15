@@ -90,6 +90,7 @@ public:
 	//  Purpose: paired state for method 0x1E7 (@0x6686F0, objdump):
 	//  plain DecreaseStateMessageCount (@0x48CD50 tail jmp) on the
 	//  thread.
+	//  Verified faithful: native @0x6686f0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_6686F0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -98,6 +99,7 @@ public:
 	//  Purpose: paired state for method 0x459 (@0x668710, objdump):
 	//  plain DecreaseStateMessageCount (@0x48CD50 tail jmp) on the
 	//  thread.
+	//  Verified faithful: native @0x668710 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_668710(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -106,6 +108,7 @@ public:
 	//  Purpose: paired state for method 0x536 (@0x668740, objdump):
 	//  plain DecreaseStateMessageCount (@0x48CD50 tail jmp) on the
 	//  thread.
+	//  Verified faithful: native @0x668740 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_668740(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -114,6 +117,7 @@ public:
 	//  Purpose: paired state for method 0x537 (@0x668700, objdump):
 	//  plain DecreaseStateMessageCount (@0x48CD50 tail jmp) on the
 	//  thread.
+	//  Verified faithful: native @0x668700 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_668700(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -122,6 +126,7 @@ public:
 	//  Purpose: paired state for method 0x538 (@0x668720, objdump):
 	//  plain DecreaseStateMessageCount (@0x48CD50 tail jmp) on the
 	//  thread.
+	//  Verified faithful: native @0x668720 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_668720(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -130,6 +135,7 @@ public:
 	//  Purpose: paired state for method 0x539 (@0x668730, objdump):
 	//  plain DecreaseStateMessageCount (@0x48CD50 tail jmp) on the
 	//  thread.
+	//  Verified faithful: native @0x668730 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_668730(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -138,6 +144,7 @@ public:
 	//  Purpose: paired state for method 0x285 (@0x668780, objdump):
 	//  plain DecreaseStateMessageCount (@0x48CD50 tail jmp) on the
 	//  thread.
+	//  Verified faithful: native @0x668780 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_668780(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();

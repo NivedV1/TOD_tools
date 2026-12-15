@@ -180,6 +180,7 @@ public:
 	//  Purpose: paired state for method 0x1E7 (@0x7F0100,
 	//  objdump): two-instruction tail decrease only
 	//  (@0x48CD50).
+	//  Verified faithful: native @0x7f0100 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7F0100(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();

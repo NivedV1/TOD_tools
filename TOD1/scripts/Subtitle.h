@@ -119,7 +119,9 @@ public:
 	//  Purpose: paired states for methods 0xF5 (@0x7AB250) and 0x1E7
 	//  (@0x7AB260): native bodies only call
 	//  DecreaseStateMessageCount; reproduced verbatim.
+	//  Verified faithful: native @0x7ab250 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7AB250(ScriptThread* thread, void*) { thread->DecreaseStateMessageCount(); }
+	//  Verified faithful: native @0x7ab260 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7AB260(ScriptThread* thread, void*) { thread->DecreaseStateMessageCount(); }
 
 	//  Purpose: paired state for method 0x13A (@0x7AC380, objdump):

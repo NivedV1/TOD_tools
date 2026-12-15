@@ -44,6 +44,7 @@ public:
 
 	//  Paired state handler for method 0x1E7 (@0x493CC0, objdump):
 	//  tail DecreaseStateMessageCount @48CD50 only.
+	//  Verified faithful: native @0x493cc0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_493CC0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();

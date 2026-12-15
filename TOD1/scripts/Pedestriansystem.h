@@ -218,6 +218,7 @@ public:
 
 	//  Purpose: paired state for method 0x13C (@0x795B30, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x795b30 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_795B30(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();

@@ -34,7 +34,7 @@ POP_RE = re.compile(
     re.S,
 )
 TODO_RE = re.compile(r"TODO: unported")
-DEF_RE = re.compile(r"^\tstatic [\w:<>\*&\s]+?\b(\w+)\(", re.M)
+DEF_RE = re.compile(r"^\tstatic [\w:<>\*&\s]+?\b(\w+)\(([^)]*)\)", re.M)
 
 
 FAITHFUL_RE = re.compile(r"Verified faithful")
@@ -65,12 +65,15 @@ def census(path):
         stubs.append(m.group(1))
     stubs = sorted(set(stubs))
     todos = len(TODO_RE.findall(text))
-    names = DEF_RE.findall(text)
+    # Key dupes on name + normalized parameter list so legal
+    # overloads (e.g. ParamFloat(uint32_t*, int) vs
+    # ParamFloat(Node*, int)) are not false positives.
     seen, dupes = set(), set()
-    for n in names:
-        if n in seen:
-            dupes.add(n)
-        seen.add(n)
+    for name, params in DEF_RE.findall(text):
+        key = (name, re.sub(r"\s+", "", params))
+        if key in seen:
+            dupes.add(name)
+        seen.add(key)
     return stubs, todos, sorted(dupes)
 
 

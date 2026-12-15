@@ -76,6 +76,7 @@ public:
 
 	//  Purpose: paired state for method 0x80 (@0x7a7f00, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7f00 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7F00(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -83,6 +84,7 @@ public:
 
 	//  Purpose: paired state for method 0x34c (@0x7a7f20, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7f20 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7F20(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -90,6 +92,7 @@ public:
 
 	//  Purpose: paired state for method 0x34d (@0x7a7fe0, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7fe0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7FE0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -97,6 +100,7 @@ public:
 
 	//  Purpose: paired state for method 0x34f (@0x7a7f10, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7f10 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7F10(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -104,6 +108,7 @@ public:
 
 	//  Purpose: paired state for method 0x3dc (@0x7a7f50, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7f50 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7F50(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -111,6 +116,7 @@ public:
 
 	//  Purpose: paired state for method 0x4f8 (@0x7a7ef0, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7ef0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7EF0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -118,6 +124,7 @@ public:
 
 	//  Purpose: paired state for method 0x4f9 (@0x7a7ee0, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7ee0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7EE0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -125,6 +132,7 @@ public:
 
 	//  Purpose: paired state for method 0x4fa (@0x7a7f30, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7f30 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7F30(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -132,6 +140,7 @@ public:
 
 	//  Purpose: paired state for method 0x4fb (@0x7a7f40, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7f40 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7F40(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -139,6 +148,7 @@ public:
 
 	//  Purpose: paired state for method 0x4fc (@0x7a7f60, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7f60 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7F60(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -146,6 +156,7 @@ public:
 
 	//  Purpose: paired state for method 0x4fd (@0x7a7f70, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7f70 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7F70(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -153,6 +164,7 @@ public:
 
 	//  Purpose: paired state for method 0x4fe (@0x7a7f80, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7f80 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7F80(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -160,6 +172,7 @@ public:
 
 	//  Purpose: paired state for method 0x4ff (@0x7a7f90, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7f90 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7F90(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -167,6 +180,7 @@ public:
 
 	//  Purpose: paired state for method 0x500 (@0x7a7fa0, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7fa0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7FA0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -174,6 +188,7 @@ public:
 
 	//  Purpose: paired state for method 0x501 (@0x7a7fb0, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7fb0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7FB0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -181,6 +196,7 @@ public:
 
 	//  Purpose: paired state for method 0x502 (@0x7a7fc0, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7fc0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7FC0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -188,6 +204,7 @@ public:
 
 	//  Purpose: paired state for method 0x503 (@0x7a7fd0, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7fd0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7FD0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -195,6 +212,7 @@ public:
 
 	//  Purpose: paired state for method 0x504 (@0x7a7ff0, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a7ff0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A7FF0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
@@ -202,6 +220,7 @@ public:
 
 	//  Purpose: paired state for method 0x505 (@0x7a8000, objdump):
 	//  DecreaseStateMessageCount only (native is the tail-jmp stub).
+	//  Verified faithful: native @0x7a8000 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7A8000(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();

@@ -1,5 +1,24 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-15 (p0 census complete — 0 stubs in 399 headers)**:
+> `scripts/p0_census.py` now exits 0: "P0 script ports complete: no
+> stubs, no TODO markers, no duplicate definitions". Of the 137
+> flagged Decrease-only bodies, 133 were verified against the disasm
+> cache as native tail-only stubs (`mov arg,%ecx; jmp @0x48CD50`)
+> and marked "Verified faithful" with their VAs; 3 were real bodies
+> now ported (`Vehicle_sound_ctrl` State_827840 slot0=2,
+> `weapon_placeholder` State_843380 slot0→*args, and
+> `master_control_resource_ctrl` Proc_75F2C0 with helpers
+> Helper_75E9E0/Helper_75E6B0 — the latter a former SecuROM thunk
+> with a real body in GOG; residual uncertainty: the Cache+0x24
+> poll chain receiver and property-0x6BB get target in
+> Helper_75E9E0, modelled per objdump register tracking).
+> `HUD_intermission` State_4A6 (method-id-named, native @0x6AE530)
+> also verified tail-only. The census dupe check now keys on
+> name+parameter list, clearing AA_chain_gun's legal ParamFloat
+> overload false positive. Verification: census exit 0,
+> `tod_native` build exit 0, `step8_tests` 185 PASS / 0 failures.
+>
 > **Update 2026-12-15 (TODO count to zero + handler audits)**:
 > All 27 remaining `TODO` occurrences in `TOD1/` + `tests/` are
 > resolved — the substring count is now **0**. The genuinely blocked

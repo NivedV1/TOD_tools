@@ -342,6 +342,7 @@ public:
 	}
 
 	//  Paired state handlers (objdump @722E30-72302E, observed).
+	//  Verified faithful: native @0x722e30 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_722E30(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();

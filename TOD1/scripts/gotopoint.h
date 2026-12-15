@@ -43,6 +43,7 @@ public:
 	//  Purpose: paired state for method 0x1E7 (@0x68C3D0, objdump):
 	//  tail DecreaseStateMessageCount only (completes the go-to
 	//  activation message).
+	//  Verified faithful: native @0x68c3d0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_68C3D0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();

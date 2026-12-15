@@ -5397,6 +5397,7 @@ public:
 	// 0x7899C0-0x7899C4: mov ecx,[esp+4]; jmp 0x48CD50 -- the
 	// native body is exactly the DecreaseStateMessageCount tail
 	// (int3 pad to 0x7899D0).
+	//  Verified faithful: native @0x7899c0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_7899C0(ScriptThread* t, void*)
 	{
 		Trace("[master_mission_ctrl] state 0x7899C0\n");
