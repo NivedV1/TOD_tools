@@ -1170,10 +1170,9 @@ Fixed and no longer present in the menu segment: streamed-sound
   fast-find index holds several distinct nodes with one name
   (AnimDict/Animation children are the repeat offenders); consider
   first-child/scope restriction in `Node::FindNode`.
-- [ ] **HUD_SettingsMenu remainder**: port states `0x468` (`@700B70`),
-  `0x476` (`@6FC210`), `0x47A` (`@7020F0`), `0x47B` (`@702A70`) —
-  see the census note at `HUD_SettingsMenu.h:1460`.
-  (`HUD_mission.h` method `0x13B` ported 2026-12-15, wave 1.)
+- [x] **HUD_SettingsMenu remainder**: states `0x468`/`0x476`/`0x47A`/
+  `0x47B` ported by remote `750304c`/`ca1faf7`; `HUD_mission.h`
+  method `0x13B` ported 2026-12-15, wave 1.
 - [ ] **`character_sentry_ai.h`**: port the 8 stubs listed above.
 - [ ] **Audit `character_Normal_Move_ctrl.h` / `character_player_ai.h`**
   stale Create() TODO censuses (see audit items above); remove the
@@ -1183,15 +1182,17 @@ Fixed and no longer present in the menu segment: streamed-sound
   files completely (`HUD_mission.h`, `database_mission_specific.h`,
   `database_mission_objective.h`, `master_control_trigger_ctrl.h`,
   `master_control_delayed_message_ctrl.h`) and made partial progress
-  on `master_control_realtime_input_ctrl.h` (12/35 methods),
-  `master_control_save_ctrl.h` (15/26) and
-  `master_control_input_ctrl.h` (5/16 registered) — approx. **934
-  handlers + 1073 locals remain** in those three files' remainder
-  notes plus the untouched groups: `HUD_*` (29 files),
+  on `master_control_realtime_input_ctrl.h`; wave 2 finished
+  `master_control_input_ctrl.h` (16/16),
+  `master_control_save_ctrl.h` (26/26) and
+  `master_control_realtime_input_ctrl.h` (35/35, wave 3) —
+  approx. **889 handlers + 979 locals remain** across
+  97 files with `TODO: unported` markers, plus the untouched groups: `HUD_*` (29 files),
   `master_control*`/`master_ctrl*` (23), other (21), `database_*`
   (12), `default_*` (10), cutscene (5), `Combo_*` (3),
-  destructable (1). Next waves: the three partial remainders, then
-  save_ctrl PC/PS2/XBOX (distinct bodies, not pattern copies).
+  destructable (1). Next waves: save_ctrl PC/PS2/XBOX (distinct
+  bodies, not pattern copies), then the remaining master_control
+  and HUD groups.
 - [ ] **Asset lifecycle**: fix the 46 `UNFREED ASSET` refcount leaks
   and the twice-applied freed `OverdoseIntro.scene` fragment.
 - [ ] **Entity pool reserves**: raise the pre-sized `m_NodesList`
