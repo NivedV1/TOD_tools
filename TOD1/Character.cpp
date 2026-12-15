@@ -1,4 +1,5 @@
 #include "Character.h"
+#include "AnimLayer.h"
 #include "StringType.h"
 #include "TruthType.h"
 #include "NumberType.h"
@@ -1409,34 +1410,148 @@ void Character::SetModelResFromModel_Impl(Node* model)
 
 void Character::ForceAnimationUpdate_Impl(const int lod)
 {
-    //  REA: 0x90FFF0 (Character::ForceAnimationUpdate_Impl). Observed: returns
-    //  when bit 24 of the node flags (+0x53) is set; otherwise it builds an
-    //  animation command buffer (@904B30, command mask 0x22B07), lets every
-    //  AnimLayer child append to it (@902F20), submits it (@90EA50), calls
-    //  UpdateAnimation() (@90B3F0), copies the game pivot attachment position
-    //  into m_BipPivotPos (+0x208) and finally, when BoneControl is set and the
-    //  scene is not rewinding, triggers the 'update_bone_ctrl' global script.
-    //  The command-buffer helpers have no ported equivalent, so that part is
-    //  omitted.
-    (void)lod;
-
-    if (m_Flags._24)
-        return;
-
-    UpdateAnimation();
-
-    const int bipPivotIndex = m_Flags_1.BipPivotPhysAttachmentIndex;
-    if (bipPivotIndex != 0x7F)
+    //  REA: 0x90FFF0 (Character::ForceAnimationUpdate_Impl). Purpose:
+    //  force one animation sampling pass for this character right now.
+    //  Called from Animate() (@910CE0) with the quad-tree LOD clamped
+    //  to the model asset's list count, from Instantiate() when frozen,
+    //  and from the forceanimationupdate script method (@915D80).
+    //  Observed native flow: when bit 24 of the node flags (+0x53) is
+    //  clear it builds an animation command buffer (@904B30, flags
+    //  0x22B07) sized to the phys attachment count, clears every
+    //  record's used byte, lets every AnimLayer child append to it
+    //  (@902F20, Weight > 0), submits it (@90EA50), calls
+    //  UpdateAnimation() (@90B3F0), copies the bip pivot attachment
+    //  position (@483620) into m_BipPivotPos (+0x208) and frees the
+    //  buffer when owned (@477CB0). The BoneControl /
+    //  'update_bone_ctrl' script tail runs regardless of bit 24.
+    //
+    //  Port-side guards: the used-byte clear and the bip pivot copy
+    //  check the allocation/attachment instead of dereferencing blind.
+    if (!m_Flags._24)
     {
-        Vector4f bipPivotPos = BuiltinType::ZeroVector;
-        if (bipPivotIndex < (int)m_PhysAttachments.size() && m_PhysAttachments[bipPivotIndex])
-            m_PhysAttachments[bipPivotIndex]->GetPos(bipPivotPos);
+        AnimCommandBuffer buffer;
+        const int physCount = (int)m_PhysAttachments.size();
 
-        m_BipPivotPos = bipPivotPos;
+        //  The native code reads the compact phys-attachment index
+        //  list from the lod entry of the container at +0x1BC (built
+        //  during Instantiate from the model asset's phys attachment
+        //  lists; that conversion is not ported), so the port derives
+        //  the same compact form on the fly from the model asset's
+        //  dense per-lod flag lists (ModelAsset::AddPhysAttachmentRef
+        //  marks ancestors in a 64-entry flag array). An absent model
+        //  or lod list yields an empty list, which the native loops
+        //  treat as zero-work.
+        std::vector<int> lodIndices;
+        const ModelAsset* const modelAsset = m_ModelRes ? (const ModelAsset*)m_ModelRes.m_AssetPtr : nullptr;
+        if (modelAsset && modelAsset->m_PhysAttachmentsList && lod >= 0 && lod < (int)modelAsset->m_PhysAttachmentsList->size())
+        {
+            const std::vector<int>& lodFlags = (*modelAsset->m_PhysAttachmentsList)[lod].m_Attachments;
+            for (int index = 0; index < (int)lodFlags.size(); ++index)
+            {
+                if (lodFlags[index] != 0)
+                    lodIndices.push_back(index);
+            }
+        }
+
+        if (physCount > 0)
+        {
+            buffer.Capacity = physCount;
+            _904B30(&buffer);
+            buffer.Count = physCount;
+
+            if (buffer.Data)
+            {
+                for (int i = 0; i < physCount; ++i)
+                    buffer.Data[i].Used() = 0;
+            }
+        }
+
+        for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
+        {
+            if (!FindBaseType(child->m_ScriptEntity, tAnimLayer))
+                continue;
+
+            AnimLayer* const animLayer = (AnimLayer*)child;
+            if (animLayer->GetWeight() > 0.f)
+                animLayer->AppendToAnimBuffer(lodIndices.data(), (int)lodIndices.size(), &buffer);
+        }
+
+        SubmitAnimBuffer_Impl(lodIndices.data(), (int)lodIndices.size(), &buffer);
+
+        UpdateAnimation();
+
+        const int bipPivotIndex = m_Flags_1.BipPivotPhysAttachmentIndex;
+        if (bipPivotIndex != 0x7F)
+        {
+            Vector4f bipPivotPos = BuiltinType::ZeroVector;
+            if (bipPivotIndex < (int)m_PhysAttachments.size() && m_PhysAttachments[bipPivotIndex])
+                m_PhysAttachments[bipPivotIndex]->GetPos(bipPivotPos);
+
+            m_BipPivotPos = bipPivotPos;
+        }
+
+        buffer.Release();
     }
 
     if (m_Flags_1.BoneControl && Scene::SceneInstance && Scene::SceneInstance->m_PlayMode != Scene::MODE_REWIND)
         TriggerGlobalScript(UpdateBoneCtrlCommand, nullptr);
+}
+
+void Character::SubmitAnimBuffer_Impl(const int* lodIndices, const int lodCount, AnimCommandBuffer* buffer)
+{
+    //  REA: 0x90EA50. Purpose: apply the frame's sampled pivot
+    //  transforms to the phys attachment nodes. Called by
+    //  ForceAnimationUpdate_Impl after every AnimLayer child has
+    //  appended to the buffer. Native form indexes the lod entry of
+    //  the +0x1BC container by lod; the port takes the index list
+    //  materialized by ForceAnimationUpdate_Impl instead. For each used record
+    //  whose attachment is not invisible, the attachment receives the
+    //  sampled orientation (@5A1710) and -- only for the game pivot
+    //  and bip pivot attachments -- the sampled position (@88BB20,
+    //  a = 0). Finally every phys attachment is marked HasQuadTree
+    //  (m_Id bit 1 at +0x14) and the lod-source word at +0x1B0 gains
+    //  bit 0x10000.
+    //
+    //  Port-side guards: null/out-of-range attachments are skipped
+    //  where the native code dereferences the phys array unchecked.
+    field_1B0 |= 0x10000;
+
+    //  Native compares against the 7-bit sign-extended pivot indices
+    //  stored in m_Flags_1 (+0x64); values above 0x3F read negative.
+    const auto signExtended7 = [](const unsigned int value)
+    {
+        const int bits = (int)(value & 0x7F);
+        return bits & 0x40 ? bits - 0x80 : bits;
+    };
+    const unsigned int flags1 = *(const unsigned int*)&m_Flags_1;
+    const int gamePivotIndex = signExtended7(flags1);
+    const int bipPivotIndex = signExtended7(flags1 >> 8);
+
+    for (int lodIndex = 0; lodIndex < lodCount; ++lodIndex)
+    {
+        const int physIndex = lodIndices[lodIndex];
+        if (physIndex < 0 || physIndex >= (int)m_PhysAttachments.size() || !buffer->Data || physIndex >= buffer->Count)
+            continue;
+
+        Node* const attachment = m_PhysAttachments[physIndex];
+        if (!attachment || attachment->m_Flags.Invisible)
+            continue;
+
+        const AnimPivotRecord& record = buffer->Data[physIndex];
+        if (!record.Used())
+            continue;
+
+        if (physIndex == gamePivotIndex || physIndex == bipPivotIndex)
+            attachment->SetPosFast_Impl({ record.Position.x, record.Position.y, record.Position.z, 0.f });
+
+        attachment->SetOrientFast_Impl(record.Orientation);
+    }
+
+    for (Node* const attachment : m_PhysAttachments)
+    {
+        if (attachment)
+            attachment->m_Id.HasQuadTree = true;
+    }
 }
 
 const char* Character::GetModelRes() const

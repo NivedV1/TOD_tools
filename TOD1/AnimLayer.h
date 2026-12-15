@@ -5,6 +5,46 @@ class AnimSlot;
 class MotionLayer;
 class MotionAnimSlot;
 
+//  Purpose: one sampled pivot transform in the animation command buffer
+//  (@904B30/@906540/@9067E0): position xyz at +0x00 and orientation at
+//  +0x10, 32 bytes total. The 'used' flag is the low byte of Position.a
+//  (@+0x0C), which the sampling helpers set without touching the rest of
+//  the float; the position submitted to nodes always uses a = 0.
+struct AnimPivotRecord
+{
+    Vector4f                    Position;   //  +0x00
+    Orientation                 Orientation;    //  +0x10
+
+    uint8_t&                    Used() { return reinterpret_cast<uint8_t*>(&Position.a)[0]; }
+    uint8_t                     Used() const { return reinterpret_cast<const uint8_t*>(&Position.a)[0]; }
+};
+
+//  Purpose: the 16-byte command-buffer container descriptor
+//  {data, count, capacity, flags} that @904B30 (re)allocates and that
+//  Character/AnimLayer fill with AnimPivotRecords for one frame's
+//  forced animation update. Flags starts at 0x22B07 (low byte =
+//  SCRATCHPAD allocator for @478180, owned bit 0x100 clear) exactly as
+//  the native stack descriptors are initialised at @90FFF0/@902440.
+struct AnimCommandBuffer
+{
+    AnimPivotRecord            *Data;
+    int32_t                     Count;
+    int32_t                     Capacity;
+    uint32_t                    Flags;
+
+    AnimCommandBuffer();
+
+    //  Purpose: release the buffer through @477CB0 when the owned bit
+    //  (0x100) is set, mirroring the native teardown at every caller.
+    void                        Release();
+};
+
+//  Purpose: (re)allocate an AnimCommandBuffer's record array to its
+//  Capacity word in 32-byte records (@904B30, ECX = buffer). Called by
+//  Character::ForceAnimationUpdate_Impl and AnimLayer::CalcGamePivotData
+//  before sampling a frame's pivot transforms into the buffer.
+void _904B30(AnimCommandBuffer* buffer);   //  @904B30
+
 class AnimLayer : public Node
 {
 protected:
@@ -42,6 +82,12 @@ protected:
         }
         ~TargetData();  //  @905610
         TargetData(AssetLoader& animation, const uint32_t loopMode, const std::vector<uint32_t>& physAttachmentsList);  //  @906C10
+
+        //  Purpose: sample this cross target's animation asset into the
+        //  command-buffer records for the given LOD phys-attachment
+        //  indices (native @906540, ECX = this TargetData). Called by
+        //  CalcGamePivotData for each cross target before blending.
+        void                        Sample(const int* lodIndices, int lodCount, AnimCommandBuffer* buffer);   //  @906540
 
         inline TargetData(TargetData& rhs)
         {
@@ -223,9 +269,16 @@ public:
 
     void                        CalcAndSetGamePivot(int* args); //  @905660
 
+    //  Purpose: append this layer's blended pivot transforms to the
+    //  character's frame command buffer (native @902F20). Called by
+    //  Character::ForceAnimationUpdate_Impl for every AnimLayer child
+    //  with Weight > 0 before the buffer is submitted to the phys
+    //  attachment nodes.
+    void                        AppendToAnimBuffer(const int* lodIndices, int lodCount, AnimCommandBuffer* buffer);    //  @902F20
+
 private:
     void                        CalcAndSetGamePivot_Impl(); //  @902A00
-    void                        CalcGamePivotData(const int gamePivotIndex);   //  @902440
+    void                        CalcGamePivotData(const int* lodIndices, int lodCount, AnimCommandBuffer* buffer);   //  @902440
     void                        SetTargetCrossBlendFactor_Impl(const float factor);   //  @901A30
     void                        GetVelocity_Impl(Vector4f& velocity) const; //  @901B30
     void                        GetGamePivotEndPos_Impl(Vector4f& pivotPos) const;    //  @9053D0

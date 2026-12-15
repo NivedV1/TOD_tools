@@ -8,6 +8,8 @@
 #include "TransactionBuffer.h"
 #include "Character.h"
 #include "BuiltinType.h"
+#include <cstdlib>
+#include <cstring>
 
 EntityType* tAnimLayer;
 
@@ -34,6 +36,173 @@ namespace
             return attachments[index];
         }
     };
+
+    //  Purpose: resolve the node's parent Character (the @901E90 walk:
+    //  m_Parent at +0x40, script-entity type chain to tCharacter).
+    //  Called by the game-pivot helpers to read the parent character's
+    //  game pivot attachment index; returns nullptr when not a Character.
+    Character* ParentCharacterOf(const Node* node)
+    {
+        if (!node || !node->m_Parent)
+            return nullptr;
+
+        EntityType* scriptEntity = node->m_Parent->m_ScriptEntity;
+        while (scriptEntity && scriptEntity != tCharacter)
+            scriptEntity = scriptEntity->Parent;
+
+        return scriptEntity == tCharacter ? (Character*)node->m_Parent : nullptr;
+    }
+
+    //  Purpose: merge two sampled pivot buffers into dest over the LOD
+    //  phys-attachment indices (@9067E0): records used by only one side
+    //  are copied whole, records used by both are position-lerped and
+    //  orientation-slerped (@46C070) by factor, and records used by
+    //  neither are marked unused. Called by CalcGamePivotData to blend
+    //  the two cross targets and to weight-merge a layer into the
+    //  character's frame buffer. Dest may alias either source.
+    //  Port-side guard: out-of-range indices are skipped where the
+    //  native code indexes the record arrays unchecked.
+    void MergeAnimBuffers(const AnimCommandBuffer* first, const AnimCommandBuffer* second, const float factor,
+                          AnimCommandBuffer* dest, const int* lodIndices, const int lodCount)
+    {
+        for (int lodIndex = 0; lodIndex < lodCount; ++lodIndex)
+        {
+            const int index = lodIndices[lodIndex];
+            if (index < 0 || index >= dest->Count || !dest->Data)
+                continue;
+
+            const bool firstUsed = first->Data && index < first->Count && first->Data[index].Used();
+            const bool secondUsed = second->Data && index < second->Count && second->Data[index].Used();
+            AnimPivotRecord& destRecord = dest->Data[index];
+
+            if (!firstUsed && !secondUsed)
+            {
+                destRecord.Used() = 0;
+                continue;
+            }
+
+            if (firstUsed && !secondUsed)
+            {
+                destRecord = first->Data[index];
+                continue;
+            }
+
+            if (!firstUsed && secondUsed)
+            {
+                destRecord = second->Data[index];
+                continue;
+            }
+
+            const AnimPivotRecord& firstRecord = first->Data[index];
+            const AnimPivotRecord& secondRecord = second->Data[index];
+
+            //  Read both sides before writing dest, which may alias first.
+            const Vector4f firstPos = firstRecord.Position;
+            const Vector4f secondPos = secondRecord.Position;
+            const Orientation firstOrient = firstRecord.Orientation;
+            const Orientation secondOrient = secondRecord.Orientation;
+
+            if (factor > 0.9999f)
+            {
+                destRecord.Position.x = secondPos.x;
+                destRecord.Position.y = secondPos.y;
+                destRecord.Position.z = secondPos.z;
+                destRecord.Orientation = secondOrient;
+            }
+            else if (factor >= 0.0001f)
+            {
+                const float firstWeight = 1.f - factor;
+                destRecord.Position.x = secondPos.x * factor + firstPos.x * firstWeight;
+                destRecord.Position.y = secondPos.y * factor + firstPos.y * firstWeight;
+                destRecord.Position.z = secondPos.z * factor + firstPos.z * firstWeight;
+
+                //  @46C070: quaternion slerp, symmetric under component
+                //  permutation (see AnimationAsset::GetPivotInformation_Impl).
+                const DirectX::XMVECTOR firstVec = DirectX::XMVectorSet(firstOrient.w, firstOrient.x, firstOrient.y, firstOrient.z);
+                const DirectX::XMVECTOR secondVec = DirectX::XMVectorSet(secondOrient.w, secondOrient.x, secondOrient.y, secondOrient.z);
+                destRecord.Orientation = Orientation(DirectX::XMQuaternionSlerp(firstVec, secondVec, factor));
+            }
+            else
+            {
+                destRecord.Position.x = firstPos.x;
+                destRecord.Position.y = firstPos.y;
+                destRecord.Position.z = firstPos.z;
+                destRecord.Orientation = firstOrient;
+            }
+
+            destRecord.Used() = 1;
+        }
+    }
+}
+
+AnimCommandBuffer::AnimCommandBuffer() : Data(nullptr), Count(0), Capacity(0), Flags(0x22B07)
+{
+}
+
+void AnimCommandBuffer::Release()
+{
+    if (Data && (Flags & 0x100))
+        MemoryManager::ReleaseMemory(Data, false);    //  @477CB0
+    Data = nullptr;
+}
+
+//  Purpose: (re)allocate the command buffer's 32-byte record array to
+//  its Capacity word (@904B30, ECX = buffer). Called by
+//  Character::ForceAnimationUpdate_Impl for the frame buffer and by
+//  AnimLayer::CalcGamePivotData for its two scratch buffers. Operates
+//  on the {data, count, capacity, flags} descriptor: when the buffer
+//  is not allocator-owned (flags & 0x100 clear) it allocates
+//  capacity*0x20 via @478180 (allocator id = flags low byte), copies
+//  the count live records over and adopts the new block (the old
+//  block is abandoned, never freed); when owned it reallocs via
+//  @477D10, resetting to the alloc-failed state (flags |= 0x400,
+//  count/capacity zeroed, @475380 tail) on a null result.
+//  Port-side guard: the copy is skipped when there is no old block.
+void _904B30(AnimCommandBuffer* buffer)
+{
+    const uint32_t flags = buffer->Flags;
+
+    if (flags & 0x100)
+    {
+        if (!buffer->Data)
+        {
+            buffer->Data = (AnimPivotRecord*)MemoryManager::AllocateByType(
+                (AllocatorIndex)(flags & 0xff), (size_t)buffer->Capacity * 0x20);  //  @478180
+            if (!buffer->Data)
+            {
+                buffer->Flags |= 0x400;
+                buffer->Capacity = 0;
+                buffer->Count = 0;
+            }
+            return;
+        }
+
+        buffer->Data = (AnimPivotRecord*)MemoryManager::Realloc(buffer->Data, (size_t)buffer->Capacity * 0x20, false);   //  @477D10
+        if (buffer->Capacity != 0 && !buffer->Data)
+        {
+            //  Tail jump @475380: null buffer => alloc-failed reset.
+            buffer->Flags |= 0x400;
+            buffer->Capacity = 0;
+            buffer->Count = 0;
+        }
+        return;
+    }
+
+    buffer->Flags = flags | 0x100;
+    AnimPivotRecord* const newData = (AnimPivotRecord*)MemoryManager::AllocateByType(
+        (AllocatorIndex)(flags & 0xff), (size_t)buffer->Capacity * 0x20);  //  @478180
+    if (!newData)
+    {
+        buffer->Data = nullptr;
+        buffer->Capacity = 0;
+        buffer->Count = 0;
+        buffer->Flags |= 0x400;
+        return;
+    }
+
+    if (buffer->Data && buffer->Count > 0)
+        memcpy(newData, buffer->Data, (size_t)buffer->Count * 0x20);
+    buffer->Data = newData;
 }
 
 AnimLayer::AnimLayer() : Node(NODE_MASK_EMPTY), Flags{}, CrossBlendSpeed(0.f),
@@ -950,24 +1119,14 @@ void AnimLayer::CalcAndSetGamePivot(int* args)
 
 void AnimLayer::CalcAndSetGamePivot_Impl()
 {
-    //  REA: 0x902A00.
-    Character* parentCharacter = nullptr;
-    if (m_Parent)
-    {
-        EntityType* scriptEntity = m_Parent->m_ScriptEntity;
-        if (scriptEntity)
-        {
-            while (tCharacter != scriptEntity)
-            {
-                scriptEntity = scriptEntity->Parent;
-                if (!scriptEntity)
-                    break;
-            }
-        }
-
-        if (scriptEntity == tCharacter)
-            parentCharacter = (Character*)m_Parent;
-    }
+    //  REA: 0x902A00. Purpose: refresh the game pivot attachment's local
+    //  transform from this layer's blended animation. Called by the
+    //  calcandsetgamepivot script method. The native body sizes the
+    //  pivot list to the larger cross target attachment list (never
+    //  below 0x40), runs CalcGamePivotData (@902440) over the single
+    //  game-pivot LOD index into that list, then copies the used record
+    //  onto the parent character's game pivot attachment node.
+    Character* const parentCharacter = ParentCharacterOf(this);
 
     const int gamePivotIndex = parentCharacter ? CharacterAccessor::GetGamePivotPhysAttachmentIndex(parentCharacter) : -1;
 
@@ -984,80 +1143,277 @@ void AnimLayer::CalcAndSetGamePivot_Impl()
         GamePivotList.resize(pivotCount);
     }
 
-    CalcGamePivotData(gamePivotIndex);
+    //  Native: CalcGamePivotData({gamePivotIndex}, 1, &GamePivotList).
+    //  The port's GamePivotList keeps its GamePivotInfo record type, so
+    //  the native @902440 output buffer is a scratch AnimCommandBuffer
+    //  whose used record is copied back into the list below.
+    AnimCommandBuffer buffer;
+    buffer.Capacity = (int32_t)GamePivotList.size();
+    _904B30(&buffer);
+    buffer.Count = buffer.Capacity;
 
-    if (parentCharacter && gamePivotIndex >= 0 && gamePivotIndex < (int)GamePivotList.size() && GamePivotList[gamePivotIndex].m_Used)
+    CalcGamePivotData(&gamePivotIndex, 1, &buffer);
+
+    if (parentCharacter && gamePivotIndex >= 0 && gamePivotIndex < (int)GamePivotList.size() &&
+        buffer.Data && buffer.Data[gamePivotIndex].Used())
     {
+        const AnimPivotRecord& record = buffer.Data[gamePivotIndex];
+
+        GamePivotInfo& pivotInfo = GamePivotList[gamePivotIndex];
+        pivotInfo.m_Position = { record.Position.x, record.Position.y, record.Position.z, 0.f };
+        pivotInfo.m_Orientation = record.Orientation;
+        pivotInfo.m_Used = true;
+
         Node* const attachment = CharacterAccessor::GetPhysAttachment(parentCharacter, gamePivotIndex);
         if (attachment && !attachment->m_Flags.Invisible)
         {
-            attachment->SetPos(GamePivotList[gamePivotIndex].m_Position);
-            attachment->SetOrient(GamePivotList[gamePivotIndex].m_Orientation);
+            attachment->SetPos(pivotInfo.m_Position);
+            attachment->SetOrient(pivotInfo.m_Orientation);
         }
     }
+
+    buffer.Release();
 }
 
-void AnimLayer::CalcGamePivotData(const int gamePivotIndex)
+void AnimLayer::CalcGamePivotData(const int* lodIndices, const int lodCount, AnimCommandBuffer* buffer)
 {
-    //  REA: 0x902440. Samples the pivot data of the cross target that currently
-    //  dominates the blend into GamePivotList, then applies the override
-    //  pivots. The native helper finally merges both pivot lists through the
-    //  animation command buffer (@9067E0); that part depends on the unported
-    //  command machinery and is omitted.
-    const bool useSecondTarget = CrossBlendFactor >= 0.5f;
-    TargetData& target = CrossTargets[useSecondTarget ? 1 : 0];
-    AnimSlot* const slot = useSecondTarget ? TargetAnimNode_2 : TargetAnimNode_1;
-    AnimationAsset* const animationAsset = target.TargetAsset.GetAsset<AnimationAsset>();
-
-    if (slot && animationAsset)
+    //  REA: 0x902440. Purpose: sample both cross targets over the LOD
+    //  phys-attachment indices into scratch command buffers, blend them
+    //  by CrossBlendFactor, weight-merge the result into the caller's
+    //  buffer (@9067E0 twice), apply the per-target game pivot overrides
+    //  to the game pivot record, and copy the selected target's game
+    //  pivot record into GamePivotPosition/GamePivotOrientation.
+    //  Called by AppendToAnimBuffer (@902F20, character frame buffer)
+    //  and by CalcAndSetGamePivot_Impl (@902A00, single game pivot index).
+    //
+    //  Port-side guards: record accesses are bounds-checked where the
+    //  native code indexes unchecked, and the game pivot record is only
+    //  copied out when marked used (the native copy reads the record
+    //  regardless of its used flag).
+    const int gamePivotIndex = [&]
     {
-        for (uint32_t boneIndex = 0; boneIndex < target.PhysAttachmentsList.size(); ++boneIndex)
+        Character* const parentCharacter = ParentCharacterOf(this);
+        return parentCharacter ? CharacterAccessor::GetGamePivotPhysAttachmentIndex(parentCharacter) : -1;
+    }();
+
+    int32_t pivotCount = CrossTargets[0].PhysAttachmentsList.size() > CrossTargets[1].PhysAttachmentsList.size()
+        ? (int32_t)CrossTargets[0].PhysAttachmentsList.size()
+        : (int32_t)CrossTargets[1].PhysAttachmentsList.size();
+    if (pivotCount < 0x40)
+        pivotCount = 0x40;
+
+    AnimCommandBuffer firstBuffer;
+    firstBuffer.Capacity = pivotCount;
+    _904B30(&firstBuffer);
+    firstBuffer.Count = pivotCount;
+
+    AnimCommandBuffer secondBuffer;
+    secondBuffer.Capacity = pivotCount;
+    _904B30(&secondBuffer);
+    secondBuffer.Count = pivotCount;
+
+    const auto applyGamePivot = [&](AnimCommandBuffer& targetBuffer, const bool overrideTarget, const Vector4f& overridePos, const uint32_t targetIndex)
+    {
+        if (gamePivotIndex < 0 || gamePivotIndex >= targetBuffer.Count || !targetBuffer.Data)
+            return;
+
+        AnimPivotRecord& record = targetBuffer.Data[gamePivotIndex];
+        if (overrideTarget)
         {
-            const int32_t pivotIndex = (int32_t)target.PhysAttachmentsList[boneIndex];
-            if (pivotIndex < 0 || boneIndex >= GamePivotList.size())
-                continue;
-
-            const uint32_t endFrame = animationAsset->GetPivotEndFrame(pivotIndex);
-            if (!endFrame)
-                continue;
-
-            uint32_t frame = (uint32_t)((endFrame - 1) * target.PlayPos);
-            if (frame >= endFrame)
-                frame = endFrame - 1;
-
-            GamePivotInfo& pivotInfo = GamePivotList[boneIndex];
-            animationAsset->GetPivotPos(pivotInfo.m_Position, pivotIndex, frame);
-            animationAsset->GetPivotOrient(pivotInfo.m_Orientation, pivotIndex, frame);
-            pivotInfo.m_Used = true;
+            record.Position.x = overridePos.x;
+            record.Position.y = overridePos.y;
+            record.Position.z = overridePos.z;
         }
+
+        if (TargetAnimationNodeIndex == targetIndex && record.Used())
+        {
+            GamePivotPosition = { record.Position.x, record.Position.y, record.Position.z, 0.f };
+            GamePivotOrientation = record.Orientation;
+        }
+    };
+
+    if (CrossBlendFactor <= 0.0001f)
+    {
+        CrossTargets[0].Sample(lodIndices, lodCount, &firstBuffer);
+        applyGamePivot(firstBuffer, OverrideTarget.Target1, GamePivotPos_1, 1);
+        MergeAnimBuffers(buffer, &firstBuffer, Weight, buffer, lodIndices, lodCount);
     }
-
-    if (gamePivotIndex < 0 || gamePivotIndex >= (int)GamePivotList.size())
-        return;
-
-    GamePivotInfo& pivotInfo = GamePivotList[gamePivotIndex];
-
-    if (useSecondTarget)
+    else if (CrossBlendFactor >= 0.9999f)
     {
-        if (OverrideTarget.Target2)
-            pivotInfo.m_Position = GamePivotPos_2;
-
-        if (TargetAnimationNodeIndex == 2)
-        {
-            GamePivotPosition = pivotInfo.m_Position;
-            GamePivotOrientation = pivotInfo.m_Orientation;
-        }
+        CrossTargets[1].Sample(lodIndices, lodCount, &secondBuffer);
+        applyGamePivot(secondBuffer, OverrideTarget.Target2, GamePivotPos_2, 2);
+        MergeAnimBuffers(buffer, &secondBuffer, Weight, buffer, lodIndices, lodCount);
     }
     else
     {
-        if (OverrideTarget.Target1)
-            pivotInfo.m_Position = GamePivotPos_1;
+        CrossTargets[0].Sample(lodIndices, lodCount, &firstBuffer);
+        applyGamePivot(firstBuffer, OverrideTarget.Target1, GamePivotPos_1, 1);
 
-        if (TargetAnimationNodeIndex == 1)
+        CrossTargets[1].Sample(lodIndices, lodCount, &secondBuffer);
+        applyGamePivot(secondBuffer, OverrideTarget.Target2, GamePivotPos_2, 2);
+
+        MergeAnimBuffers(&firstBuffer, &secondBuffer, CrossBlendFactor, &firstBuffer, lodIndices, lodCount);
+        MergeAnimBuffers(buffer, &firstBuffer, Weight, buffer, lodIndices, lodCount);
+    }
+
+    firstBuffer.Release();
+    secondBuffer.Release();
+}
+
+void AnimLayer::AppendToAnimBuffer(const int* lodIndices, const int lodCount, AnimCommandBuffer* buffer)
+{
+    //  REA: 0x902F20. Purpose: append this layer's weighted pivot
+    //  samples to the character's frame command buffer. Called by
+    //  Character::ForceAnimationUpdate_Impl (@90FFF0) for every
+    //  AnimLayer child with Weight > 0. After sampling, a layer with a
+    //  motion layer clears the game pivot record's used flag so the
+    //  submit step does not move the game pivot attachment from this
+    //  layer's sample.
+    CalcGamePivotData(lodIndices, lodCount, buffer);
+
+    if (!MotionLayerNode)
+        return;
+
+    //  Native: when the parent chain reaches a Character, the game
+    //  pivot index comes from the character (@901E90); otherwise the
+    //  index used is -1 and the write lands 20 bytes before the buffer
+    //  data (record[-1] used byte at data-0x14). That unchecked write
+    //  is not reproduced: the clear only happens for a valid record.
+    Character* const parentCharacter = ParentCharacterOf(this);
+    if (!parentCharacter)
+        return;
+
+    const int gamePivotIndex = CharacterAccessor::GetGamePivotPhysAttachmentIndex(parentCharacter);
+    if (gamePivotIndex >= 0 && buffer->Data && gamePivotIndex < buffer->Count)
+        buffer->Data[gamePivotIndex].Used() = 0;
+}
+
+void AnimLayer::TargetData::Sample(const int* lodIndices, const int lodCount, AnimCommandBuffer* buffer)
+{
+    //  REA: 0x906540. Purpose: sample this cross target's animation
+    //  asset into the command-buffer records named by the LOD
+    //  phys-attachment indices, marking each record used when its bone
+    //  track exists. Called by CalcGamePivotData for each cross target.
+    //  Operates on the target asset's pivot tracks through the
+    //  AnimationAsset single-frame samplers (@904C30/@904CC0), the
+    //  frame-count test (@904BF0) and the interpolated record fill
+    //  (@906C60, or @904D80 with a random frame pair for RANDOM loop
+    //  mode); the native frame globals set by @906440 are computed
+    //  locally here instead.
+    AnimationAsset* const animationAsset = TargetAsset.GetAsset<AnimationAsset>();
+    if (!animationAsset)
+        return;
+
+    const int framesTotal = animationAsset->FramesTotal;
+
+    //  Non-random frame pair (@906440): scaled play position split into
+    //  neighbouring frames, wrapped for LOOP, clamped otherwise.
+    int frameA = 0;
+    int frameB = 0;
+    float frameFrac = 0.f;
+    if (LoopMode != 2 && framesTotal > 0)
+    {
+        const float scaled = (float)(framesTotal - 1) * PlayPos;
+        const int scaledInt = (int)scaled;
+        frameFrac = scaled - (float)scaledInt;
+        if (LoopMode == 0)
         {
-            GamePivotPosition = pivotInfo.m_Position;
-            GamePivotOrientation = pivotInfo.m_Orientation;
+            frameA = scaledInt % framesTotal;
+            frameB = (scaledInt + 1) % framesTotal;
         }
+        else
+        {
+            frameA = scaledInt < framesTotal ? scaledInt : framesTotal - 1;
+            frameB = scaledInt + 1 < framesTotal ? scaledInt + 1 : framesTotal - 1;
+        }
+    }
+
+    for (int lodIndex = 0; lodIndex < lodCount; ++lodIndex)
+    {
+        const int physIndex = lodIndices[lodIndex];
+        if (physIndex < 0 || physIndex >= buffer->Count || !buffer->Data)
+            continue;
+
+        AnimPivotRecord& record = buffer->Data[physIndex];
+
+        //  Port-side guard: the native code reads the attachment map
+        //  unchecked; a phys index outside it has no bone to sample.
+        if (physIndex >= (int)PhysAttachmentsList.size())
+        {
+            record.Used() = 0;
+            continue;
+        }
+
+        const int32_t boneIndex = (int32_t)PhysAttachmentsList[physIndex];
+        const uint32_t endFrame = boneIndex >= 0 ? animationAsset->GetPivotEndFrame((uint32_t)boneIndex) : 0;
+        if (boneIndex < 0 || endFrame < 1)
+        {
+            record.Used() = 0;
+            continue;
+        }
+
+        if (LoopMode == 2)
+        {
+            //  RANDOM: reseed the frame pair when the integer part of
+            //  PlayPos changes (previous B becomes A, B = rand() %
+            //  endFrame), then interpolate by the fractional position.
+            float previousPlayPos;
+            memcpy(&previousPlayPos, &field_24, sizeof(previousPlayPos));
+            if ((int)PlayPos != (int)previousPlayPos)
+            {
+                field_20 = field_22;
+                field_24 = *(const uint32_t*)&PlayPos;
+                field_22 = (uint16_t)(rand() % (int)endFrame);   //  @424BC0
+            }
+
+            const float frac = PlayPos - (float)(int)PlayPos;
+            const int randomA = (int16_t)field_20;
+            const int randomB = (int16_t)field_22;
+
+            if (frac == 0.f)
+            {
+                animationAsset->GetPivotPos(record.Position, (uint32_t)boneIndex, (uint32_t)randomA);
+                animationAsset->GetPivotOrient(record.Orientation, (uint32_t)boneIndex, (uint32_t)randomA);
+            }
+            else
+            {
+                Vector4f posA, posB;
+                Orientation orientA, orientB;
+                animationAsset->GetPivotPos(posA, (uint32_t)boneIndex, (uint32_t)randomA);
+                animationAsset->GetPivotPos(posB, (uint32_t)boneIndex, (uint32_t)randomB);
+                animationAsset->GetPivotOrient(orientA, (uint32_t)boneIndex, (uint32_t)randomA);
+                animationAsset->GetPivotOrient(orientB, (uint32_t)boneIndex, (uint32_t)randomB);
+
+                record.Position.x = posB.x * frac + posA.x * (1.f - frac);
+                record.Position.y = posB.y * frac + posA.y * (1.f - frac);
+                record.Position.z = posB.z * frac + posA.z * (1.f - frac);
+
+                const DirectX::XMVECTOR vecA = DirectX::XMVectorSet(orientA.w, orientA.x, orientA.y, orientA.z);
+                const DirectX::XMVECTOR vecB = DirectX::XMVectorSet(orientB.w, orientB.x, orientB.y, orientB.z);
+                record.Orientation = Orientation(DirectX::XMQuaternionSlerp(vecA, vecB, frac));    //  @46C070
+            }
+        }
+        else
+        {
+            //  Interpolated sample (@906C60): position lerp and
+            //  orientation slerp between the neighbouring frames.
+            Vector4f posA, posB;
+            Orientation orientA, orientB;
+            animationAsset->GetPivotPos(posA, (uint32_t)boneIndex, (uint32_t)frameA);
+            animationAsset->GetPivotPos(posB, (uint32_t)boneIndex, (uint32_t)frameB);
+            animationAsset->GetPivotOrient(orientA, (uint32_t)boneIndex, (uint32_t)frameA);
+            animationAsset->GetPivotOrient(orientB, (uint32_t)boneIndex, (uint32_t)frameB);
+
+            record.Position.x = posB.x * frameFrac + posA.x * (1.f - frameFrac);
+            record.Position.y = posB.y * frameFrac + posA.y * (1.f - frameFrac);
+            record.Position.z = posB.z * frameFrac + posA.z * (1.f - frameFrac);
+
+            const DirectX::XMVECTOR vecA = DirectX::XMVectorSet(orientA.w, orientA.x, orientA.y, orientA.z);
+            const DirectX::XMVECTOR vecB = DirectX::XMVectorSet(orientB.w, orientB.x, orientB.y, orientB.z);
+            record.Orientation = Orientation(DirectX::XMQuaternionSlerp(vecA, vecB, frameFrac));    //  @46C070
+        }
+
+        record.Used() = 1;
     }
 }
 
