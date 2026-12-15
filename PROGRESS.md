@@ -88,6 +88,21 @@
 > use-after-free in `Trigger_Activate_Sound` findPhase name
 > words (crashes some runs, clean others).
 
+> **Update 2026-12-15 (subagent waves 1-6 complete)**:
+> Mission-path script ports via parallel subagents: HUD_mission,
+> database_mission_specific/objective, and the entire
+> `master_control_*` family (load, save + PC/PS2/XBOX siblings,
+> input, realtime_input, cheat, decal, particle_damage,
+> pedestrian_path, collision, time, rewind, taxi, rumble,
+> Probe_updater, resource_sub, streamed_sound_Emitter, Bleed,
+> select_powerup, trigger, delayed_message, on_movable_object)
+> are fully ported. Also landed: camera/render fixes, skeletal
+> animation fallback, streamed-sound acceptance, controller
+> input mapping, TextSlot fix (24 -> 0). Build clean,
+> 183 step8 checks pass, menu + MM092 verified headless.
+> Backlog: 79 files / ~703 handlers (~699 locals), led by
+> the `HUD_*` group (29 files).
+
 > **Update 2026-12-15 (status refresh @ `37277f7`)**:
 > New Game reaches the first mission (`MM092_EscapeJungle`) and the
 > menu-to-mission path is crash-free in headless runs. Landed since
@@ -1248,9 +1263,11 @@ Fixed and no longer present in the menu segment: streamed-sound
 
 ### Next TODO fixes (prioritized)
 
-- [ ] **TextSlot assignments**: trace the 12 call sites behind the 24
-  `Failed to set pTextSlot` lines; fix the stale/null slot words at
-  the callers instead of guarding in `TextBox::SetTextSlot`.
+- [x] **TextSlot assignments**: single caller found — load_ctrl
+  `Helper_747FA0` passed `Common[0x2E4]` (a count) instead of
+  `Cache[0x2E4]` (the TextSlot node, native @74870F); plus
+  `SetTextSlot` no longer logs null slots (native @8FD3B0 silent).
+  Menu-segment failures 24 -> 0.
 - [ ] **ResolveObject gating**: stop calling the probe resolver on
   non-dynamic nodes (or give those callers a collision list); this is
   the largest remaining per-frame log spam in gameplay.
@@ -1261,7 +1278,8 @@ Fixed and no longer present in the menu segment: streamed-sound
 - [x] **HUD_SettingsMenu remainder**: states `0x468`/`0x476`/`0x47A`/
   `0x47B` ported by remote `750304c`/`ca1faf7`; `HUD_mission.h`
   method `0x13B` ported 2026-12-15, wave 1.
-- [ ] **`character_sentry_ai.h`**: port the 8 stubs listed above.
+- [x] **`character_sentry_ai.h`**: 8 stubs ported by remote `2ab7645`
+  (which also extended `p0_census.py` to catch `Proc_`/`t` tails).
 - [ ] **Audit `character_Normal_Move_ctrl.h` / `character_player_ai.h`**
   stale Create() TODO censuses (see audit items above); remove the
   notes only with a handler-by-handler check.
@@ -1276,15 +1294,15 @@ Fixed and no longer present in the menu segment: streamed-sound
   `master_control_realtime_input_ctrl.h` (35/35, wave 3);
   wave 4 closed save XBOX/PS2, time, pedestrian_path and
   streamed_sound_Emitter and select_powerup, and partially
-  ported collision_ctrl — approx. **757 handlers + 780 locals
-  remain** across 90 files with `TODO: unported`
-  markers, plus the untouched groups: `HUD_*` (29 files),
-  `master_control*`/`master_ctrl*` (23), other (21), `database_*`
-  (12), `default_*` (10), cutscene (5), `Combo_*` (3),
-  destructable (1). Next waves: remaining master_control files
-  (cheat, decal, particle_damage, Probe_updater, resource_sub,
-  rewind, taxi, trigger already done; Bleed_Ctrl), then HUD_*,
-  default_* and database_* groups.
+  ported collision_ctrl; waves 5-6 finished collision_ctrl,
+  save_PC, cheat, particle_damage, Bleed, Probe_updater, rewind,
+  taxi, rumble, on_movable_object, decal and resource_sub —
+  the entire `master_control_*` family is complete. Approx.
+  **703 handlers + 699 locals remain** across 79 files with
+  `TODO: unported` markers, plus the untouched groups: `HUD_*`
+  (29 files), other (21), `database_*` (12), `default_*` (10),
+  cutscene (5), `Combo_*` (3), destructable (1).
+  Next waves: HUD_* group, then default_* and database_*.
 - [ ] **Asset lifecycle**: fix the 46 `UNFREED ASSET` refcount leaks
   and the twice-applied freed `OverdoseIntro.scene` fragment.
 - [ ] **Entity pool reserves**: raise the pre-sized `m_NodesList`
