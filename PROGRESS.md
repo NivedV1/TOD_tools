@@ -30,6 +30,35 @@
 > scripted placeholders that spawn on trigger; no player-entry
 > evidence yet. Mission completion / next-mission progression
 > remain blocked behind tent exit + enemy activation.
+>
+> **Tent-exit follow-up (same day, drives v14–v30)**: the garage
+> leaf opens on player proximity (timing-flaky at software-GL
+> frame rates; a long W hold at the door usually opens it) and
+> the player crosses into the north strip (z −2284..−2279.6
+> barrier), but that strip is a dead-end pocket in the bridge's
+> render-derived collision: north wall (z≈−2283.2 face), west
+> wall (x≈−520), barrier + open leaf — the only free direction
+> from the NW corner (-519.5,-2282.2) is back SE through the
+> door. A vertex-level dump (`P0TRI`, 325 triangles at the
+> vestibule) shows the two diagonal north-wall segments meeting
+> at vertex (-517.6,-2283.2); offline raycast (R=0.36) finds
+> NE exits (yaw 110–160° from strip points (-518..-516,
+> -2283..-2279)) through that vertex gap, which in-engine
+> `Slide()` deflects around on coarse approaches. Next attempt
+> queued: feedback-orbit the camera to yaw 195° (reads camf
+> from P0TRACE, drags, re-measures — drag gain 0.005 rad/px
+> measured) so Shift+W+A heads yaw150° through the vertex.
+> Disabling `Garage_Collision`/`MilitaryGarageDoor_Closed`
+> does NOT free the player (drives 16–18: leaf then never
+> opens — those nodes carry the door proximity trigger).
+> Desktop `:0` note: title screen renders fine on hardware GL
+> in the current tree; the “black screen” on launch is the
+> ~30s init + full-length intro movies. Clean `8c5e766`
+> segfaults on `:0` during intro render (parked, parallel
+> gfx session owns that area); `TOD_SCREENSHOT` readback in
+> `GfxInternal_OGL::Present` was moved before the swap
+> (still black — engine clears via deferred FBO copies, so
+> the helper can't probe the default framebuffer).
 
 > **Update 2026-12-15 (status refresh @ `37277f7`)**:
 > New Game reaches the first mission (`MM092_EscapeJungle`) and the

@@ -1814,7 +1814,7 @@ void Scene::Update()
                     // triangle vertices near the player so the blocking
                     // leaf/flap/wall planes can be raycast offline.
                     static bool p0VestibuleDumpDone = false;
-                    if (!p0VestibuleDumpDone && pos.z < -2278.8f && pos.x < -518.f)
+                    if (!p0VestibuleDumpDone && pos.z < -2278.0f && pos.x < -518.f)
                     {
                         p0VestibuleDumpDone = true;
                         int printed = 0;
