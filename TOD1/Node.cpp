@@ -1,5 +1,9 @@
 #include "Node.h"
 #include <algorithm>
+#include <unordered_set>
+#ifdef PLATFORM_LINUX
+#include <dlfcn.h>
+#endif
 #include "Fragment.h"
 #include "AssetManager.h"
 #include "LogDump.h"
@@ -29,6 +33,25 @@ EntityType* tNode;
 std::vector<Node::NodeInfo> Node::NodesWithUpdateOrBlockingScripts;
 std::vector<Node::PackedBoundsInfo> Node::NodesList;
 String Node::IgnoredCollisionNodes;
+
+//  Purpose: authoritative live-node registry (inserted by the Node
+//  ctor, erased by Destroy/~Node). The asset-manager pools retain
+//  dangling pointers after Destroy, so pool membership alone cannot
+//  distinguish freed nodes during teardown walks (observed
+//  null-vptr Update dispatch crash in NodeTick after the MM092
+//  load). IsLiveRegisteredNode consults this set first; the pool
+//  scan remains only as a fallback for creation paths that bypass
+//  counting through the ctor. Addresses of destroyed nodes are
+//  remembered until a new Node reuses the chunk (ctor erases).
+static std::unordered_set<const Node*> g_LiveNodes;
+static std::unordered_set<const Node*> g_DestroyedNodes;
+
+#ifdef PLATFORM_LINUX
+//  Anchor for dladdr executable-range discovery in _88C310.
+static void ExecutableAnchor()
+{
+}
+#endif
 
 NodeMatrix::NodeMatrix(Node* owner)
 {
@@ -111,6 +134,11 @@ void NodeMatrix::SetTransformationFromMatrix(const DirectX::XMMATRIX& mat)
 
 void Node::Destroy()
 {
+    if (g_DestroyedNodes.count(this) != 0)
+        return;
+    g_DestroyedNodes.insert(this);
+    g_LiveNodes.erase(this);
+
     //  Detach first (port-side reorder): SetParent's aux-quadtree
     //  refresh walks this subtree's quad nodes, whose owners and
     //  collisions must still be alive; destroying children first
@@ -336,8 +364,20 @@ void Node::GetScriptEntityPropertyValue(const int propertyId, uint8_t* outProper
 
 void Node::TriggerScript(const uint16_t scriptId, const uint16_t scriptIdA, const uint8_t* scriptParams) const
 {
+    //  Port-side invalid-target guards (mirrors TriggerGlobalScript):
+    //  script sends whose target word still holds a serialized
+    //  id/small int (observed this=0x10/0x70 from character_weapon_ctrl
+    //  polls during the load walk) crash on the m_ScriptEntity deref.
+    if ((uintptr_t)this < 0x1000000 || ((uintptr_t)this & 3) != 0)
+        return;
+    if (!IsLiveRegisteredNode(this))
+        return;
+    if (!m_ScriptEntity)
+        return;
     const bool isBaseEntity = m_ScriptEntity->IsBaseEntity;
     const EntityType* entity = isBaseEntity ? m_ScriptEntity->Parent : m_ScriptEntity;
+    if (!entity)
+        return;
     const size_t scriptsListSize = entity->ScriptsList.size();
 
     //  One-time scene-table dump (2026-12-13): the load gate chain
@@ -2796,10 +2836,15 @@ Node::Node(unsigned char allocationBitmask)
 
     m_GlobalIdInBlockigList = -1;
     m_GlobalIdInSceneList = -1;
+
+    g_DestroyedNodes.erase(this);
+    g_LiveNodes.insert(this);
 }
 
 Node::~Node()
 {
+    g_DestroyedNodes.insert(this);
+    g_LiveNodes.erase(this);
     MESSAGE_CLASS_DESTROYED(Node);
 }
 
@@ -3394,16 +3439,23 @@ void Node::_869F80(const unsigned int paramind, const void* paramptr, DataType& 
 }
 
 //  Purpose: port-side live-node predicate (pointer comparisons only,
-//  no candidate dereference): rejects null/small/unaligned words and
-//  anything not found in the asset-manager node pools; the scene root
-//  is exempt (it is not pool-registered). Called from
-//  TriggerGlobalScript's entry guard and from script ports filtering
-//  param-slot Node* words (e.g. traffic_vehicle_placeholder ParamNode).
+//  no candidate dereference): rejects null/small/unaligned words, any
+//  address already destroyed, and anything neither in the live-node
+//  set (ctor/Destroy maintained; the asset pools retain dangling
+//  entries after Destroy, so pool membership alone resurrects freed
+//  nodes) nor the pools as fallback; the scene root is exempt (it is
+//  not pool-registered). Called from TriggerGlobalScript's entry
+//  guard and from script ports filtering param-slot Node* words
+//  (e.g. traffic_vehicle_placeholder ParamNode).
 bool Node::IsLiveRegisteredNode(const Node* node)
 {
     if (!node || (uintptr_t)node < 0x1000000 || ((uintptr_t)node & 3) != 0)
         return false;
     if ((Node*)Scene::SceneInstance == node)
+        return true;
+    if (g_DestroyedNodes.count(node) != 0)
+        return false;
+    if (g_LiveNodes.count(node) != 0)
         return true;
     if (!g_AssetManager)
         return false;
@@ -3497,6 +3549,74 @@ void Node::_88C310(CameraMatrix* cammat)
     //  Body for the root is inlined below via the same code path as
     //  children: process node, then descend.
     auto processNode = [&](Node* n) {
+        //  Port guard: a stale node freed during teardown has a
+        //  zeroed/garbage vptr word; virtual Instantiate/Render
+        //  dispatch on it crashes (same class as the NodeTick
+        //  null-vptr Update crash after the MM092 load). The
+        //  ctor/Destroy live set is authoritative; the vptr range
+        //  check additionally covers pool-fallback candidates.
+        if (!IsLiveRegisteredNode(n))
+            return;
+        const uintptr_t vptr = *reinterpret_cast<const uintptr_t*>(n);
+        if (vptr < 0x1000000 || (vptr & 3) != 0)
+            return;
+#ifdef PLATFORM_LINUX
+        //  Validate the Instantiate/Render vtable slots themselves:
+        //  a chunk freed bypassing Destroy/~Node can carry a heap
+        //  free-list pointer as its first word (passes the range
+        //  check) whose virtual slots read null. (Itanium PMF
+        //  encoding: virtual ptr = slot*sizeof(void*) + 1.)
+        static const size_t instantiateSlot = [] {
+            auto pmf = &Node::Instantiate;
+            uintptr_t raw = 0;
+            std::memcpy(&raw, &pmf, sizeof(raw));
+            return (size_t)((raw - 1) / sizeof(void*));
+        }();
+        static const size_t renderSlot = [] {
+            auto pmf = &Node::Render;
+            uintptr_t raw = 0;
+            std::memcpy(&raw, &pmf, sizeof(raw));
+            return (size_t)((raw - 1) / sizeof(void*));
+        }();
+        void* const* const vtable = reinterpret_cast<void* const*>(vptr);
+        if (!vtable[instantiateSlot] || (uintptr_t)vtable[instantiateSlot] < 0x1000000)
+            return;
+        if (!vtable[renderSlot] || (uintptr_t)vtable[renderSlot] < 0x1000000)
+            return;
+        //  Slots must point into the executable image (a reused
+        //  chunk's free-list word is a heap pointer whose "slots"
+        //  are heap data; observed dispatch into the heap).
+        static bool exeRangeLoaded = false;
+        static uintptr_t exeLo = 0, exeHi = 0;
+        if (!exeRangeLoaded)
+        {
+            exeRangeLoaded = true;
+            Dl_info info{};
+            if (dladdr(reinterpret_cast<void*>(&ExecutableAnchor), &info) && info.dli_fbase)
+            {
+                exeLo = (uintptr_t)info.dli_fbase;
+                exeHi = exeLo;
+                if (FILE* maps = std::fopen("/proc/self/maps", "r"))
+                {
+                    char line[512];
+                    while (std::fgets(line, sizeof(line), maps))
+                    {
+                        unsigned long s = 0, e = 0;
+                        char perms[8] = {};
+                        if (std::sscanf(line, "%lx-%lx %7s", &s, &e, perms) == 3 &&
+                            info.dli_fname && std::strstr(line, info.dli_fname))
+                            exeHi = std::max(exeHi, (uintptr_t)e);
+                    }
+                    std::fclose(maps);
+                }
+            }
+        }
+        auto inExecutable = [](uintptr_t fn) {
+            return exeLo && fn >= exeLo && fn < exeHi;
+        };
+        if (!inExecutable((uintptr_t)vtable[instantiateSlot]) || !inExecutable((uintptr_t)vtable[renderSlot]))
+            return;
+#endif
         if ((n->m_Flags.m_Flags & 0x10001) == 0 && !n->m_Flags.Invisible)
         {
             if (n->m_Id.HasPosition)
@@ -3557,7 +3677,8 @@ void Node::_88C310(CameraMatrix* cammat)
         }
 #endif
         processNode(child);
-        stack.push_back({ child, child->m_FirstChild, 4096 });
+        if (IsLiveRegisteredNode(child))
+            stack.push_back({ child, child->m_FirstChild, 4096 });
     }
     return;
 }

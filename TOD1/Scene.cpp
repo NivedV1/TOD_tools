@@ -5,6 +5,7 @@
 #ifdef PLATFORM_LINUX
 #include <SDL2/SDL.h>
 #include "FollowCamera.h"
+#include <dlfcn.h>
 #endif
 #include "SceneSaveLoad.h"
 #include "LogDump.h"
@@ -444,24 +445,64 @@ void Scene::Update()
             if (depth > 64)
                 return;
 
-            //  Port-side liveness snapshot for this walk: scene
+            //  Port-side liveness check for this walk: scene
             //  switches/teardowns during a node's Update can free
             //  siblings (or the node itself) mid-walk; the native
             //  walk's VM setups keep those pointers valid, the
-            //  port's teardown states may not. Membership is by
-            //  pointer value only (no dereference of candidates),
-            //  rebuilt once per top-level walk.
-            thread_local std::unordered_set<const Node*> liveNodes;
-            if (depth == 0)
-            {
-                liveNodes.clear();
-                if (g_AssetManager)
-                    for (int b = 0; b < 6; ++b)
-                        for (Entity* e : g_AssetManager->m_NodesList[b])
-                            liveNodes.insert((const Node*)e);
-            }
+            //  port's teardown states may not. IsLiveRegisteredNode
+            //  consults the ctor/Destroy-maintained live set, so
+            //  mid-walk frees are detected authoritatively
+            //  (pointer-value membership only, no dereference)
+            //  even though the asset pools retain dangling entries.
             auto isLive = [&](const Node* n) {
-                return n == Scene::SceneInstance || liveNodes.count(n) != 0;
+                if (!Node::IsLiveRegisteredNode(n))
+                    return false;
+                //  A chunk freed through a path that bypasses
+                //  Destroy/~Node keeps its live-set entry but its
+                //  vptr word becomes a free-list link whose Update
+                //  slot reads null (observed PC=0 dispatch after the
+                //  MM092 load). Validate the Update slot itself.
+                static const size_t updateSlot = [] {
+                    auto pmf = &Node::Update;
+                    uintptr_t raw = 0;
+                    std::memcpy(&raw, &pmf, sizeof(raw));
+                    return (size_t)((raw - 1) / sizeof(void*));
+                }();
+                const uintptr_t vptr = *reinterpret_cast<const uintptr_t*>(n);
+                if (vptr < 0x1000000 || (vptr & 3) != 0)
+                    return false;
+                void* const updateFn = reinterpret_cast<void* const*>(vptr)[updateSlot];
+                if (!updateFn || (uintptr_t)updateFn < 0x1000000)
+                    return false;
+                //  The slot must point into the executable image: a
+                //  reused chunk's free-list word can be a heap pointer
+                //  whose "slot" is heap data (observed PC in heap).
+                static bool exeRangeLoaded = false;
+                static uintptr_t exeLo = 0, exeHi = 0;
+                if (!exeRangeLoaded)
+                {
+                    exeRangeLoaded = true;
+                    Dl_info info{};
+                    if (dladdr(reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(&NodeTick::Run)), &info) && info.dli_fbase)
+                    {
+                        exeLo = (uintptr_t)info.dli_fbase;
+                        exeHi = exeLo;
+                        if (FILE* maps = std::fopen("/proc/self/maps", "r"))
+                        {
+                            char line[512];
+                            while (std::fgets(line, sizeof(line), maps))
+                            {
+                                unsigned long s = 0, e = 0;
+                                char perms[8] = {};
+                                if (std::sscanf(line, "%lx-%lx %7s", &s, &e, perms) == 3 &&
+                                    info.dli_fname && std::strstr(line, info.dli_fname))
+                                    exeHi = std::max(exeHi, (uintptr_t)e);
+                            }
+                            std::fclose(maps);
+                        }
+                    }
+                }
+                return exeLo && (uintptr_t)updateFn >= exeLo && (uintptr_t)updateFn < exeHi;
             };
 
             for (; node;)

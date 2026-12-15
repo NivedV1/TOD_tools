@@ -244,7 +244,9 @@ public:
 	}
 	static uint32_t StructWord(const uint32_t structPtr, const int byteOffset)
 	{
-		return structPtr ? *(const uint32_t*)(uintptr_t)(structPtr + byteOffset) : 0;
+		//  Port guard: a serialized scalar in the struct-pointer word
+		//  must not be dereferenced.
+		return structPtr >= 0x1000000 ? *(const uint32_t*)(uintptr_t)(structPtr + byteOffset) : 0;
 	}
 
 	//  Purpose: native @0x62E110 flag helper (barrel_
@@ -3427,6 +3429,9 @@ public:
 			bufB[0] = poll1f0;
 			bufB[1] = 1;
 			bufB[2] = StructWord(ParamWord(node, 0x14), 0);
+			//  Port ListType ops take pointers to each argument
+			//  ({&idx, &x, &list}); passing the value buffer made
+			//  op11 dereference bufB[2]'s value as a ListStorage**.
 			if (type334)
 				PerformListOperation(type334, 0xb, bufB);
 			if (node)
@@ -3448,10 +3453,15 @@ public:
 			if (node)
 				node->_86B4B0(0xcf);
 			uint32_t pollA76b = 0;
-			PollWord_86A6A0(node, 0xa76, pollA76b);
-			uint32_t bufB3[2];
-			bufB3[0] = StructWord(ParamWord(node, 0x14), 0x10);
+			//  Native @6145F8-@614606 polls 0xA76 on the Cache+0x3BC
+			//  list element at index buf[0], then calls op11 with
+			//  {buf[0], poll, struct+0x10 list} (@61460B-@614632).
+			Node* const elem3BC = (Node*)(uintptr_t)ListElemByType(65, ParamWord(CacheScriptNode, 0x3bc), (int)buf[0]);
+			PollWord_86A6A0(elem3BC, 0xa76, pollA76b);
+			uint32_t bufB3[3];
+			bufB3[0] = buf[0];
 			bufB3[1] = pollA76b;
+			bufB3[2] = StructWord(ParamWord(node, 0x14), 0x10);
 			if (type216)
 				PerformListOperation(type216, 0xb, bufB3);
 		}

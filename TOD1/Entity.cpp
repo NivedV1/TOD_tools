@@ -189,12 +189,13 @@ void Entity::GetPropertyId(int* args) const
 
 void Entity::HasProperty(int* args) const
 {
-    *args = m_ScriptEntity->HasPropertyId(GetPropertyIdByName((const char* const)args[1]));
+    //  Port guard: script-less/stale entities have no usable type.
+    *args = m_ScriptEntity ? m_ScriptEntity->HasPropertyId(GetPropertyIdByName((const char* const)args[1])) : 0;
 }
 
 void Entity::HasPropertyId(int* args) const
 {
-    *args = m_ScriptEntity->HasPropertyId(args[1]);
+    *args = m_ScriptEntity ? m_ScriptEntity->HasPropertyId(args[1]) : 0;
 }
 
 void Entity::SaveScriptDataToFile(int* params)
