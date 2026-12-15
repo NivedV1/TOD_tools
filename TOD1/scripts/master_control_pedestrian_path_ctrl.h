@@ -265,10 +265,15 @@ public:
 	// Purpose: s_pedestrian_points (Global[43]; PathPoint,
 	// Neighborhood entity words) struct buffer modelling, after
 	// master_control_delayed_message_ctrl's DelayedStruct* (repo
-	// StructType has no ReturnNew/Delete/Clone override; native
-	// ReturnNew @0x87AE70 allocates a zeroed Size buffer, Delete
-	// @0x87AE10 frees it after per-field deletes of scalar entity
-	// fields, Clone @0x87AD80 memcpy's).
+	// StructType has no ReturnNew/Delete/Clone override -- the
+	// base DataType::Clone only CopyValue's slot-to-slot and
+	// would not allocate; native StructType::Clone @0x87AD80
+	// allocates Size<<2 via the pool allocator, stores the new
+	// buffer in *dstSlot and per-field-clones from *srcSlot.
+	// Native ReturnNew @0x87AE70 allocates a zeroed Size buffer,
+	// Delete @0x87AE10 frees it after per-field deletes of scalar
+	// entity fields; for these two entity words per-field clone
+	// is a plain memcpy, modelled by PedPointsCloneWords).
 	static void PedPointsNew(int& slot)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[43];
@@ -640,13 +645,14 @@ public:
 	//  - GetLod(chosen) >= 8 or Common84->params[0x58] prop-4 poll
 	//    nonzero: SetWorldPos(element, worldPos(chosen)) (gate 20);
 	//  - else GetLodDistance(chosen) > 50: scan w22 for an element
-	//    with GetLodDistance > 40 (w23/w24), interpolate
+	//    with GetLodDistance < 40 (w23/w24; native fld/fcomip
+	//    ja on 40.0 vs dist @0x752907), interpolate
 	//    vecE = P + (Q-P) * (45-dP)/(dQ-dP) (P = world pos of the
 	//    found element, Q = of chosen) (gates 15/16);
-	//  - else <= 50 and > 40: scan for GetLodDistance > 50,
-	//    vecE = P + (P-Q) * (45-dQ)/(dP-dQ) (gates 17/18);
-	//  - else <= 40: SetWorldPos(element, worldPos(chosen))
-	//    (gate 19).
+	//  - else >= 40 (and <= 50): SetWorldPos(element,
+	//    worldPos(chosen)) (gate 19);
+	//  - else < 40: scan for GetLodDistance > 50,
+	//    vecE = P + (P-Q) * (45-dQ)/(dP-dQ) (gates 17/18).
 	// Shared tail @0x7534BB: CallPropertySetter(0x287,{0.0f}) and
 	// ForceLodCalculation on the element (gate 21), trigger 0x3C9
 	// {element,0} on w0 (gate 22), CallPropertySetter(0x281,{1|2})
@@ -1024,7 +1030,9 @@ public:
 			? (Node*)(uintptr_t)t->CurrentLocalSlot(20) : nullptr;
 		chosenNode = (t->CurrentLocalSlot(21) && IsRegisteredNode((Node*)(uintptr_t)t->CurrentLocalSlot(21)))
 			? (Node*)(uintptr_t)t->CurrentLocalSlot(21) : nullptr;
-		lodF = chosenNode ? (float)(int)chosenNode->GetLod() : 0.0f;
+		// Native GetLod @0x501080 returns movzx byte (unsigned
+		// 0..255) in eax; the caller compares full eax >= 8.
+		lodF = chosenNode ? (float)(int)(unsigned char)chosenNode->GetLod() : 0.0f;
 		{
 			Node* const common84_58 = ParamNode(ParamNode(CommonScriptNode, 0x84), 0x58);
 			PollEntityProp(common84_58, 4, pollWord);
@@ -1063,7 +1071,10 @@ public:
 			t->CurrentLocalSlot(23) = (int)candWord;
 			foundNode = (candWord && IsRegisteredNode((Node*)(uintptr_t)candWord))
 				? (Node*)(uintptr_t)candWord : nullptr;
-			if (lodDistanceOf(foundNode) > 40.0f)
+			// Native far scan (@0x752907): fld 40.0; fcomip
+			// against the element distance; ja sets the flag --
+			// i.e. 40.0 > dist, flag when dist < 40.0f.
+			if (lodDistanceOf(foundNode) < 40.0f)
 			{
 				t->CurrentLocalSlot(24) = 1;
 				break;
@@ -1077,7 +1088,10 @@ public:
 		{
 			const float dFound = lodDistanceOf(foundNode);
 			const float dChosen = lodDistanceOf(chosenNode);
-			localFloat(26) = (45.0f - dFound) / (dChosen - dFound);
+			// Native x87: (45.0f - dFound) is rounded to float
+			// (fstp temp @0x7529F4), the division itself runs in
+			// 80-bit and rounds once on fstp to local26.
+			localFloat(26) = (float)((double)(45.0f - dFound) / ((double)dChosen - (double)dFound));
 			worldPosOf(foundNode, vecP);
 			worldPosOf(chosenNode, vecQ);
 			vecE = Vector4f(
@@ -1097,8 +1111,12 @@ public:
 			return;
 		goto blockTail7534BB;
 	blockScanMid:
+		// Native (@0x752E91, dist <= 50 branch): fld 40.0;
+		// fcomip vs dist; jbe to the own-pos SetWorldPos block
+		// when 40.0 <= dist (equality included) -- scan only
+		// when dist < 40.0f.
 		distElem = lodDistanceOf(chosenNode);
-		if (distElem <= 40.0f)
+		if (distElem >= 40.0f)
 			goto blockSetOwnPos;
 		t->CurrentLocalSlot(23) = 0;
 		t->CurrentLocalSlot(24) = 0;
@@ -1126,7 +1144,9 @@ public:
 		{
 			const float dChosen = lodDistanceOf(chosenNode);
 			const float dFound = lodDistanceOf(foundNode);
-			localFloat(26) = (45.0f - dChosen) / (dFound - dChosen);
+			// Native x87 ratio (see far branch): float-rounded
+			// numerator, 80-bit division, single rounding.
+			localFloat(26) = (float)((double)(45.0f - dChosen) / ((double)dFound - (double)dChosen));
 			worldPosOf(foundNode, vecP);
 			worldPosOf(chosenNode, vecQ);
 			vecE = Vector4f(
@@ -1684,6 +1704,10 @@ public:
 			Helper_62F310(t, pair);
 			if (node)
 				node->_86B4B0(2);
+			// Native caller deletes the old params[0x0C] list
+			// (@0x8718D0 on &params[0x0C] @0x753C2E) before storing
+			// the filtered clone.
+			ListDeleteWord(ParamWord(node, 0xc), 65);
 			SetParamWord(node, 0xc, (uint32_t)pair[0]);
 			if (t && t->HasSavedCallStack())
 			{
