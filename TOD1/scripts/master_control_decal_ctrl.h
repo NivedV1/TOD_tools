@@ -28,15 +28,18 @@
 // Proc_73C940 (the blood-decal drain thread, states 0..5,
 // jump table @0x73CBD4 -> 73C973, 73C9AA x2, 73CB62,
 // 73C9D0 x2), Helper_73C320 (full: the averaged-direction
-// TriggerGlobalScript(0x42B) send), and Helper_7387F0 up to
-// the segment boundary at 0x73AFC9 / 0x739831: entry buffer
-// setup, the probe-setup + Cache-bucket drain
-// (0x73891F-0x738C22), the zero-direction test
-// (0x738C22-0x738CD2) and the nonzero-direction rotation
-// writes (0x738CD2-0x73982C, journals 1-4). Helper_7387F0
-// returns buf[0] = 0 at that boundary (the native no-hit
-// default); the remaining native segments are documented
-// in its comment. Native code dereferences the current node
+// TriggerGlobalScript(0x42B) send), and Helper_7387F0 in
+// full: entry buffer setup, the probe-setup +
+// Cache-bucket drain (0x73891F-0x738C22), the zero-direction
+// test (0x738C22-0x738CD2), the nonzero-direction rotation
+// writes (0x738CD2-0x73982C, journals 1-4), the
+// zero-direction quat segment (0x739831-0x73A96C, alt
+// segment 0x73A971-0x73AF9B, params+0x2C store
+// 0x73AF9C-0x73AFC6) and the four cast segments
+// (0x73AFC9-0x73C313: TriggerScript 0x47/0xB1 casts from
+// params+0x08/+0x14/+0x20/+0x2C with probe normal/contact
+// polls; result buf[0] = 1 only on the cast-4 dot pass).
+// Native code dereferences the current node
 // and params unchecked; null guards in this file are
 // port-side. StoreMethodInformation wrapper verified in
 // GOG: 0x48CE10 forwards with a2=0 into 0x48CD70, modelled
@@ -44,6 +47,7 @@
 // (GlobalScriptsArray[5] list(s_waiting_blood_decal)) args are
 // pointers to words in this port.
 #include <cstddef>
+#include <cmath>
 #include <cstring>
 
 class master_control_decal_ctrl : public Scriptbaked
@@ -352,8 +356,91 @@ public:
 		t->SetSleepUntil(-1);
 	}
 
+	// Purpose: build the orientation quaternion for a
+	// direction vector in place in a 7-word message buffer
+	// (native helper @0x629AD0, local copy as in
+	// character_Combat_Move_ctrl's deathpose copy; the
+	// database_decal original is included after this file):
+	// reads the direction at buf[4..6], builds an
+	// orthonormal basis (n1 = normalize(Right x dir),
+	// falling back to Up x dir while |cross|^2 < 0.9f
+	// [0x9B38F0]; n2 = n1 x dir), forms the rotation matrix
+	// with rows (n2, n1, dir) and converts it to a
+	// quaternion with the trace-based matrix-to-quaternion
+	// conversion (@0x46BB10), writing buf[0..3] = (x,y,z,w).
+	// The thread argument is unused by the math (the native
+	// body reads only buf).
+	static void Helper_629AD0(ScriptThread*, float* buf)
+	{
+		const float vx = buf[4], vy = buf[5], vz = buf[6];
+		float cx = 0.0f, cy = -vz, cz = vy;
+		float len2 = cx * cx + cy * cy + cz * cz;
+		if (len2 < 0.9f)
+		{
+			cx = vz;
+			cy = 0.0f;
+			cz = -vx;
+			len2 = cx * cx + cy * cy + cz * cz;
+		}
+		if (len2 != 0.0f)
+		{
+			const float invLen = 1.0f / sqrtf(len2);
+			cx *= invLen;
+			cy *= invLen;
+			cz *= invLen;
+		}
+		const float nx = cy * vz - cz * vy;
+		const float ny = cz * vx - cx * vz;
+		const float nz = cx * vy - cy * vx;
+		const float m00 = nx, m01 = ny, m02 = nz;
+		const float m10 = cx, m11 = cy, m12 = cz;
+		const float m20 = vx, m21 = vy, m22 = vz;
+		float qx, qy, qz, qw;
+		const float trace = m00 + m11 + m22;
+		if (trace > 0.0f)
+		{
+			const float s = sqrtf(trace + 1.0f);
+			const float invS = 0.5f / s;
+			qx = (m21 - m12) * invS;
+			qy = (m02 - m20) * invS;
+			qz = (m10 - m01) * invS;
+			qw = 0.5f * s;
+		}
+		else if (m00 > m11 && m00 > m22)
+		{
+			const float s = sqrtf(1.0f + m00 - m11 - m22);
+			const float invS = 0.5f / s;
+			qw = (m21 - m12) * invS;
+			qx = 0.5f * s;
+			qy = (m01 + m10) * invS;
+			qz = (m02 + m20) * invS;
+		}
+		else if (m11 > m22)
+		{
+			const float s = sqrtf(1.0f + m11 - m00 - m22);
+			const float invS = 0.5f / s;
+			qw = (m02 - m20) * invS;
+			qx = (m01 + m10) * invS;
+			qy = 0.5f * s;
+			qz = (m12 + m21) * invS;
+		}
+		else
+		{
+			const float s = sqrtf(1.0f + m22 - m00 - m11);
+			const float invS = 0.5f / s;
+			qw = (m10 - m01) * invS;
+			qx = (m02 + m20) * invS;
+			qy = (m12 + m21) * invS;
+			qz = 0.5f * s;
+		}
+		buf[0] = qx;
+		buf[1] = qy;
+		buf[2] = qz;
+		buf[3] = qw;
+	}
+
 	// Native 0x7387F0 (cdecl (thread, buf), Helper_7387F0),
-	// 0x7387F0-0x73C313 ret: SKIPPED past 0x73982C. Callees
+	// 0x7387F0-0x73C313 ret. Callees
 	// (full native census): _86B4B0 x18, TriggerScript
 	// @0x86A2B0 x8, CopyVec4_70 @0x496C60 x4, CopyVec4_60
 	// @0x91CD80 x4, vec3 copy @0x484ED0 x4, StructDelete
@@ -412,32 +499,59 @@ public:
 	//     - Bv); journal 4 and params+0x08 += -2 * SS * Bv
 	//     (cross-product forms verified against the native
 	//     SSE sequences by symbolic simplification).
-	// REMAINDER (unported, exact bounds): the zero-direction
-	// segment 0x739831-0x73A96C (Helper_629AD0 quat build
-	// from buf[4..6] into the F+0x30 buffer, x87 quat
-	// normalize + vector rotation, journals 1-4 writes to
-	// params+0x08/+0x20/+0x2C at 0x73A28F/0x73A483/
-	// 0x73A610/0x73A7A4, gated by B[0] and a mode word,
-	// jmp 0x73AF9C), the params+0x2C store block
-	// 0x73AF9C-0x73AFC6, and the cast segments
-	// 0x73AFC9-0x73C2E1: N * 0.2f [0x9B3B90] temps,
-	// target word+0xF0 = 0, B[4] dispatch to 0x73B576,
-	// four TriggerScript cast blocks (@0x73B375 0x47/0xB1,
-	// @0x73B813, @0x73BCAD, @0x73C11E) with
-	// CopyVec4_70/60 probe polls (@0x73B3DA/@0x73B42C x4,
-	// @0x73B87A/@0x73B8C7, @0x73BD14/@0x73BD4B,
-	// @0x73C185/@0x73C1BC), vec3 copies @0x484ED0
-	// (@0x73BD1E/@0x73BD55, @0x73C18F/@0x73C1C6), dot
-	// (> 0.9f [0x9B38F0]) checks, journal 0xDD-style
-	// _86B4B0 sends, and the epilogue flag at
-	// F+0x114 (B[31]): result [buf+0] = 0 @0x73B56E or
-	// 1 @0x73C2F0 when B[31] != 0, then the shared
-	// epilogue Delete @0x73C2F6-0x73C313. This port
-	// truncates at 0x73AFC9 (nonzero path) / 0x739831
-	// (zero path): buf[0] = 0 (the native no-hit
-	// default written @0x73B56E) and the epilogue
-	// Delete runs. Bailouts to @0x73C2F6 (saved
-	// callstack after a send) run the same Delete.
+	//   zero-direction segment (0x739831-0x73A96C, alt
+	//     0x73A971-0x73AF9B, store 0x73AF9C-0x73AFC6):
+	//     B[4] = 0, Helper_629AD0 builds a quat from
+	//     buf[4..6] into the F+0x30 buffer (CurrentScriptNode
+	//     = Common for the call, left set natively), the
+	//     quat is stored over B[18..21] and x87-normalized
+	//     (length sum ((w*w+z*z)+y*y)+x*x, 1.0f [0x9B33EC]
+	//     / sqrt). With P = buf[1..3], s = buf[10],
+	//     RA = |qRaw| * rotate((1,0,0), conj(qn)) and
+	//     RB = |qRaw| * rotate((0,1,0), conj(qn)) (the
+	//     conjugated-xyz expansion; the |qRaw| factor comes
+	//     from the native mix of normalized and raw reads,
+	//     verified numerically), gated by B[0] and
+	//     buf[13] == 3: main path (B[0] != 0 and != 3,
+	//     journals 1-4 @0x73A28F/@0x73A483/@0x73A610/
+	//     @0x73A7A4) writes params+0x08 = P +
+	//     RA*(s*0.6f)*0.6f [0x9BE5B4], params+0x14 = P +
+	//     RB*s, params+0x20 = P - RB*s and temps
+	//     P - RA*(s*0.6f)*0.6f, then jmp 0x73AF9C; alt
+	//     path (journals @0x73A98B/@0x73AB16/@0x73ACA4/
+	//     @0x73AE38) writes the same shape with
+	//     RA*(s*0.8f) [0x9B3B80] and falls through into
+	//     the params+0x2C store (temps -> params+0x2C).
+	//   cast segments (0x73AFC9-0x73C313): N * 0.2f
+	//     [0x9B3B90] into B[28..30], target word+0xF0 =
+	//     0.0f, bail check, B[4] dispatch (nonzero path
+	//     jumps straight to cast 2 @0x73B576; the jmp at
+	//     0x73982C ends the nonzero rotation segment).
+	//     Each cast builds {A-N02, -1, A+N02, A-N02} (8
+	//     words, A = params+0x08/+0x14/+0x20/+0x2C vec,
+	//     N02 = N*0.2f), sends TriggerScript(0x47, 0xB1,
+	//     buf) @0x73B375/@0x73B813/@0x73BCAD/@0x73C11E on
+	//     the target, misses to the B[31] test when buf[0]
+	//     is 0 or either target word+0x80/+0x84 node's
+	//     word+0x28 bit (0xFFF>>1)&1 is set, else polls
+	//     CopyVec4_70 (normal) / CopyVec4_60 (contact)
+	//     @0x496C60/@0x91CD80, journals 1-4, stores the
+	//     contact into A (params+0x08/+0x14/+0x20/+0x2C),
+	//     and passes on when normal . N > 0.9f
+	//     [0x9B38F0]. B[31] (F+0x114) is reset at each
+	//     cast entry (@0x73B0F3/@0x73B591/@0x73BA2E/
+	//     @0x73BEA1) and tested on miss (@0x73B55D/
+	//     @0x73BA04/@0x73BE70); cast 3/4 also route the
+	//     probe vec3s through @0x484ED0 copies into
+	//     F+0x74 before the contact store. Only the
+	//     cast-4 dot pass (@0x73C2D2: dot <= 0.9f goes to
+	//     the epilogue flag test @0x73C2E1) sets result
+	//     buf[0] = 1 (@0x73C2F0); every miss/dot-fail
+	//     reaches buf[0] = 0 @0x73B568 or the same flag
+	//     test, then the shared epilogue Delete
+	//     @0x73C2F6-0x73C313. Bailouts to @0x73C2F6
+	//     (saved callstack) run the Delete with buf[0]
+	//     untouched.
 	static void Helper_7387F0(ScriptThread* t, uint32_t* buf)
 	{
 		if (!buf)
@@ -625,12 +739,117 @@ public:
 		}
 
 		//  Direction test (0x738C22-0x738CD2): B[4] = 1;
-		//  the zero vector (ordered) takes the unported
-		//  0x739831 segment (truncated below), any nonzero
-		//  or unordered component falls into the rotation.
+		//  the zero vector (ordered) takes the quat segment
+		//  at 0x739831, any nonzero or unordered component
+		//  falls into the rotation below.
 		stackB[4] = 1;
 		const bool dirZero = (bufF(0x1C) == 0.0f) && (bufF(0x20) == 0.0f) && (bufF(0x24) == 0.0f);
-		if (!dirZero && node && node->m_Parameters)
+		auto paramVec = [&](int byteOff, float outVec[3])
+		{
+			for (int i = 0; i < 3; ++i)
+				outVec[i] = (node && node->m_Parameters) ? paramF(node, byteOff + i * 4) : 0.0f;
+		};
+		auto setParamVec = [&](int byteOff, const float inVec[3])
+		{
+			if (!node || !node->m_Parameters)
+				return;
+			for (int i = 0; i < 3; ++i)
+				paramF(node, byteOff + i * 4) = inVec[i];
+		};
+		if (dirZero)
+		{
+			//  Zero-direction quat segment (0x739831-
+			//  0x73A96C; alt 0x73A971-0x73AF9B): B[4] = 0
+			//  (0x739850), Helper_629AD0 quat from
+			//  buf[4..6], stored over B[18..21],
+			//  x87-normalized, RA/RB inverse rotations of
+			//  the unit x/y axes (conjugated xyz), gated
+			//  journal writes, then params+0x2C store at
+			//  0x73AF9C. Native leaves CurrentScriptNode
+			//  = Common after this segment.
+			stackB[4] = 0;
+			float qbuf[7] = { 0.0f, 0.0f, 0.0f, 0.0f, bufF(0x10), bufF(0x14), bufF(0x18) };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_629AD0(t, qbuf);
+			const float qx = qbuf[0], qy = qbuf[1], qz = qbuf[2], qw = qbuf[3];
+			stackB[18] = *(const uint32_t*)&qx;
+			stackB[19] = *(const uint32_t*)&qy;
+			stackB[20] = *(const uint32_t*)&qz;
+			stackB[21] = *(const uint32_t*)&qw;
+			if (savedBail())
+			{
+				finishDelete();
+				return;
+			}
+			const float len2 = ((qw * qw + qz * qz) + qy * qy) + qx * qx;
+			const float rawLen = sqrtf(len2);
+			const float invLen = (rawLen != 0.0f) ? 1.0f / rawLen : 0.0f;
+			const float qnx = qx * invLen, qny = qy * invLen, qnz = qz * invLen, qnw = qw * invLen;
+			auto rotConj = [&](const float v[3], float outVec[3])
+			{
+				const float cvx = -qnx, cvy = -qny, cvz = -qnz;
+				const float tx = 2.0f * (cvy * v[2] - cvz * v[1]);
+				const float ty = 2.0f * (cvz * v[0] - cvx * v[2]);
+				const float tz = 2.0f * (cvx * v[1] - cvy * v[0]);
+				outVec[0] = v[0] + qnw * tx + (cvy * tz - cvz * ty);
+				outVec[1] = v[1] + qnw * ty + (cvz * tx - cvx * tz);
+				outVec[2] = v[2] + qnw * tz + (cvx * ty - cvy * tx);
+			};
+			const float unitX[3] = { 1.0f, 0.0f, 0.0f };
+			const float unitY[3] = { 0.0f, 1.0f, 0.0f };
+			float rA[3] = {}, rB[3] = {};
+			rotConj(unitX, rA);
+			rotConj(unitY, rB);
+			for (int i = 0; i < 3; ++i)
+			{
+				rA[i] *= rawLen;
+				rB[i] *= rawLen;
+			}
+			const float posVec[3] = { bufF(0x04), bufF(0x08), bufF(0x0C) };
+			const float scaleS = bufF(0x28);
+			float vecOut[3] = {};
+			float temps2C[3] = {};
+			if (stackB[0] != 0 && buf[13] != 3)
+			{
+				const float ss06 = scaleS * 0.6f;
+				Marker(node, 1);
+				for (int i = 0; i < 3; ++i)
+					vecOut[i] = posVec[i] + rA[i] * ss06 * 0.6f;
+				setParamVec(0x08, vecOut);
+				Marker(node, 2);
+				for (int i = 0; i < 3; ++i)
+					vecOut[i] = posVec[i] + scaleS * rB[i];
+				setParamVec(0x14, vecOut);
+				Marker(node, 3);
+				for (int i = 0; i < 3; ++i)
+					vecOut[i] = posVec[i] - scaleS * rB[i];
+				setParamVec(0x20, vecOut);
+				Marker(node, 4);
+				for (int i = 0; i < 3; ++i)
+					temps2C[i] = posVec[i] - rA[i] * ss06 * 0.6f;
+			}
+			else
+			{
+				const float ss08 = scaleS * 0.8f;
+				Marker(node, 1);
+				for (int i = 0; i < 3; ++i)
+					vecOut[i] = posVec[i] + rA[i] * ss08;
+				setParamVec(0x08, vecOut);
+				Marker(node, 2);
+				for (int i = 0; i < 3; ++i)
+					vecOut[i] = posVec[i] + rB[i] * scaleS;
+				setParamVec(0x14, vecOut);
+				Marker(node, 3);
+				for (int i = 0; i < 3; ++i)
+					vecOut[i] = posVec[i] - rB[i] * scaleS;
+				setParamVec(0x20, vecOut);
+				Marker(node, 4);
+				for (int i = 0; i < 3; ++i)
+					temps2C[i] = posVec[i] - rA[i] * ss08;
+			}
+			setParamVec(0x2C, temps2C);
+		}
+		else if (node && node->m_Parameters)
 		{
 			const float nx = bufF(0x10), ny = bufF(0x14), nz = bufF(0x18);
 			const float dx = bufF(0x1C), dy = bufF(0x20), dz = bufF(0x24);
@@ -663,13 +882,144 @@ public:
 			p8(1) += (-by * ss) * 2.0f;
 			p8(2) += (-bz * ss) * 2.0f;
 		}
-		(void)targetNode;
-		(void)stackB;
-		//  Remainder boundary (0x739831 zero-direction /
-		//  0x73AFC9 cast segments, documented above):
-		//  native no-hit default result, epilogue Delete.
-		buf[0] = 0;
-		finishDelete();
+		//  Cast segment head (0x73AFC9-0x73B0D2): N * 0.2f
+		//  temps into B[28..30], target word+0xF0 = 0.0f,
+		//  bail check, B[4] dispatch (nonzero path jumps
+		//  straight to cast 2 at 0x73B576).
+		const float n02[3] = { bufF(0x10) * 0.2f, bufF(0x14) * 0.2f, bufF(0x18) * 0.2f };
+		for (int i = 0; i < 3; ++i)
+			stackB[28 + i] = *(const uint32_t*)&n02[i];
+		if (targetNode)
+			*(float*)((char*)targetNode + 0xF0) = 0.0f;
+		if (savedBail())
+		{
+			finishDelete();
+			return;
+		}
+		CollisionProbe* const targetProbe = (CollisionProbe*)(uintptr_t)stackB[1];
+		auto targetFlagBit = [&](int byteOff) -> bool
+		{
+			if (!targetNode)
+				return false;
+			const uint32_t inner = *(const uint32_t*)((const char*)targetNode + byteOff);
+			if (!inner)
+				return false;
+			const uint32_t flags = *(const uint32_t*)((const char*)(uintptr_t)inner + 0x28);
+			return (((flags & 0xFFF) >> 1) & 1) != 0;
+		};
+		//  One cast block (casts 1-3 shape): reset B[31],
+		//  TriggerScript(0x47, 0xB1) from params vec at
+		//  aOff, miss on zero result or either flag bit,
+		//  else poll normal/contact, journal, store the
+		//  contact into A, and pass on dot > 0.9f. Returns
+		//  true when the helper is finished (result 0
+		//  written + epilogue Delete run).
+		auto runCast = [&](int aOff, int journalId, int dotKind) -> bool
+		{
+			stackB[31] = 0;
+			float aVec[3] = {};
+			paramVec(aOff, aVec);
+			uint32_t castBuf[8];
+			auto setCastF = [&](int i, float v)
+			{
+				*reinterpret_cast<float*>(&castBuf[i]) = v;
+			};
+			setCastF(0, aVec[0] - n02[0]);
+			castBuf[1] = 0xFFFFFFFF;
+			setCastF(2, aVec[0] + n02[0]);
+			setCastF(3, aVec[1] + n02[1]);
+			setCastF(4, aVec[2] + n02[2]);
+			setCastF(5, aVec[0] - n02[0]);
+			setCastF(6, aVec[1] - n02[1]);
+			setCastF(7, aVec[2] - n02[2]);
+			if (targetNode)
+				targetNode->TriggerScript(0x47, 0xB1, (const uint8_t*)castBuf);
+			auto missFinish = [&]() -> bool
+			{
+				if (stackB[31] == 0)
+				{
+					buf[0] = 0;
+					finishDelete();
+					return true;
+				}
+				return false;
+			};
+			if (castBuf[0] == 0 || targetFlagBit(0x80) || targetFlagBit(0x84))
+				return missFinish();
+			Vector4f normalVec;
+			Vector4f contactVec;
+			if (targetProbe)
+			{
+				targetProbe->GetClosestNormal(normalVec);
+				targetProbe->GetContactPos(contactVec);
+			}
+			Marker(node, (uint32_t)journalId);
+			const float contactOut[3] = { contactVec.x, contactVec.y, contactVec.z };
+			setParamVec(aOff, contactOut);
+			const float nx = bufF(0x10), ny = bufF(0x14), nz = bufF(0x18);
+			float dot = 0.0f;
+			if (dotKind == 1)
+				dot = ((normalVec.x * nx + normalVec.z * nz) + normalVec.y * ny);
+			else if (dotKind == 3)
+				dot = ((normalVec.y * ny + normalVec.z * nz) + normalVec.x * nx);
+			else
+				dot = ((normalVec.z * nz + normalVec.y * ny) + normalVec.x * nx);
+			if (dot > 0.9f)
+				return false;
+			return missFinish();
+		};
+		if (stackB[4] == 0 && runCast(0x08, 1, 1))
+			return;
+		if (runCast(0x14, 2, 1))
+			return;
+		if (runCast(0x20, 3, 3))
+			return;
+		//  Cast 4 (0x73BE7F-0x73C2F0): same shape from
+		//  params+0x2C with the vec3-copy polls; miss and
+		//  dot-fail go to the epilogue flag test
+		//  @0x73C2E1, dot pass sets B[31] = 1 and result 1.
+		{
+			stackB[31] = 0;
+			float aVec[3] = {};
+			paramVec(0x2C, aVec);
+			uint32_t castBuf[8];
+			auto setCastF = [&](int i, float v)
+			{
+				*reinterpret_cast<float*>(&castBuf[i]) = v;
+			};
+			setCastF(0, aVec[0] - n02[0]);
+			castBuf[1] = 0xFFFFFFFF;
+			setCastF(2, aVec[0] + n02[0]);
+			setCastF(3, aVec[1] + n02[1]);
+			setCastF(4, aVec[2] + n02[2]);
+			setCastF(5, aVec[0] - n02[0]);
+			setCastF(6, aVec[1] - n02[1]);
+			setCastF(7, aVec[2] - n02[2]);
+			if (targetNode)
+				targetNode->TriggerScript(0x47, 0xB1, (const uint8_t*)castBuf);
+			bool hit = (castBuf[0] != 0) && !targetFlagBit(0x80) && !targetFlagBit(0x84);
+			float dot = 0.0f;
+			if (hit)
+			{
+				Vector4f normalVec;
+				Vector4f contactVec;
+				if (targetProbe)
+				{
+					targetProbe->GetClosestNormal(normalVec);
+					targetProbe->GetContactPos(contactVec);
+				}
+				Marker(node, 4);
+				const float contactOut[3] = { contactVec.x, contactVec.y, contactVec.z };
+				setParamVec(0x2C, contactOut);
+				const float nx = bufF(0x10), ny = bufF(0x14), nz = bufF(0x18);
+				dot = ((normalVec.z * nz + normalVec.y * ny) + normalVec.x * nx);
+				hit = dot > 0.9f;
+			}
+			if (hit)
+				stackB[31] = 1;
+			buf[0] = (stackB[31] != 0) ? 1 : 0;
+			finishDelete();
+		}
 	}
 
 	// Native 0x73C320 (cdecl (thread, buf), Helper_73C320),

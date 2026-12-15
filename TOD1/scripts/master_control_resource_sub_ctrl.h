@@ -33,21 +33,19 @@
 // State_761CC0 (0x3C9), State_763BF0 (0x13A) with Helper_763700 and
 // Helper_763440, State_763C50 (0x1D7) via Helper_763440,
 // State_763C70 (0x27C) via Helper_762070, State_763C90 (0x2FF),
-// State_765920 (0x2AE) via Helper_763FF0 (stub, below),
+// State_765920 (0x2AE) via Helper_763FF0,
 // State_766B90 (0x3C8) via Helper_765FA0, State_766BB0 (0x2BD,
 // 0x48CDF0 a2=-1 store) and State_766BE0 (0x161, 0x48CE10 a2=0
-// store). Helpers ported below: 0x761D80, 0x762070, 0x763110,
-// 0x7631F0, 0x763440, 0x763700, 0x763890, 0x763D90, 0x765940,
-// 0x7659F0, 0x765AA0, 0x765D20, 0x765FA0. Native code dereferences
-// the current node and params unchecked; null guards here are
-// port-side.
+// store). Helpers ported below: 0x7607F0, 0x760850, 0x760940,
+// 0x761D80, 0x762070, 0x762160, 0x763110, 0x7631F0, 0x763440,
+// 0x763700, 0x763890, 0x763D90, 0x763FF0, 0x629AD0 (shared
+// quaternion), 0x764EA0, 0x765940, 0x7659F0, 0x765AA0, 0x765D20
+// and 0x765FA0. Native code dereferences the current node and
+// params unchecked; null guards here are port-side.
 //
-// TODO: unported 4 helper(s) -- 0x760940, 0x762160, 0x763FF0 and
-// 0x764EA0 are env-gated (TOD_SCRIPT_TRACE) no-op stubs (see their
-// census comments); callers zero-initialise their result buffers,
-// so a stubbed helper is observed as a 0 result. All 11 method
-// states, both thread procs and all 14 locals are registered and
-// ported above.
+// TODO: nothing outstanding in this file (11/11 method states,
+// both thread procs, 14/14 locals, and every helper in the closure
+// ported above). field_60 (0x7618C0) is ported above.
 
 class master_control_resource_sub_ctrl : public Scriptbaked
 {
@@ -229,6 +227,19 @@ public:
 	// buffer (struct elements; master_mission_ctrl
 	// MissionListIndexWords precedent). Buffer must be sized to
 	// the element type.
+	// Purpose: ListType op11 assign-at of a word (index/value/list
+	// by pointer, save_ctrl ListAssignWord precedent).
+	static void ListAssignWord(const uint32_t listWord, const int globalIndex, const int index, const uint32_t valueWord)
+	{
+		uint32_t word = listWord;
+		uint32_t val = valueWord;
+		int idx = index;
+		DataType* const listType = (DataType*)GlobalScriptsArray[globalIndex];
+		if (!listType || !word)
+			return;
+		int* pp[3] = { &idx, (int*)&val, (int*)&word };
+		listType->PerformOperation(11, pp);
+	}
 	static void ListIndexWords(const uint32_t listWord, const int globalIndex, const int index, uint32_t* out)
 	{
 		if (!listWord || !out)
@@ -604,7 +615,6 @@ public:
 			ListEraseAtWord(ParamWord(node, 0x48), 65, index);
 			goto block76635A;
 		}
-	block766549:
 		t->CurrentLocalSlot(6) = 1;
 		if (node)
 			node->_86B4B0(0x11);
@@ -1404,22 +1414,373 @@ public:
 		buf[0] = result;
 	}
 
-	// Native 0x764EA0 (script-local helper called from
-	// Helper_765940/7659F0 with (thread, buf); buf[1] is the node
-	// word, buf[0] receives the result): SKIPPED.
-	// 0x764EA0-0x76591D ret (multiple exits), int3 pad to
-	// 0x765920. Callees: Helper_763110 x2, Helper_7631F0,
-	// PollEntityProp (0x869E80) x7, 0x869EA0 x3,
-	// GetScriptEntityPropertyValue (0x86A6A0) x8, HasPropertyId
-	// (0x86A130), TriggerScript (0x86A2B0), TriggerGlobalScript
-	// (0x86A340), _86B4B0 x2, 0x88C960, 0x88CA80 x4, 0x493F70 x2,
-	// 0x501080, 0x7607F0. Stub leaves buf[0] untouched (callers
-	// zero-initialise it, so they observe a 0 result).
-	static void Helper_764EA0(ScriptThread* t, uint32_t* buf)
+	// Native 0x7607F0 (script-local helper called from
+	// Helper_764EA0 with (thread, buf); buf[1]/buf[2] are node
+	// words, buf[0] receives the result), 0x7607F0-0x76084C ret,
+	// int3 pad to 0x760850. Callees: TriggerGlobalScript
+	// (0x86A340) x2.
+	// Purpose: probe buf[1] with TriggerGlobalScript(0x335, &out);
+	// out != 0 -> buf[0] = 1. Else probe buf[2] with
+	// TriggerGlobalScript(0x168, &out); buf[0] = (out != 0).
+	static void Helper_7607F0(ScriptThread* t, uint32_t* buf)
 	{
 		(void)t;
-		(void)buf;
-		Trace("[master_control_resource_sub_ctrl] helper 0x764ea0 stub\n");
+		if (!buf)
+			return;
+		uint32_t out1 = 0;
+		if (Node* const a = WordNode(buf[1]))
+			a->TriggerGlobalScript(0x335, &out1);
+		if (out1 != 0)
+		{
+			buf[0] = 1;
+			return;
+		}
+		uint32_t out2 = 0;
+		if (Node* const b = WordNode(buf[2]))
+			b->TriggerGlobalScript(0x168, &out2);
+		buf[0] = out2 != 0 ? 1 : 0;
+	}
+
+	// Native 0x760850 (script-local helper called from
+	// Helper_760940 with (thread, buf); buf[1] is the node word,
+	// buf[0] receives the result), 0x760850-0x760937 ret, int3 pad
+	// to 0x760940. Callees: PollEntityProp (0x869E80) properties
+	// 0x17/5, GetScriptEntityPropertyValue (0x86A6A0) property
+	// 0xC7C.
+	// Purpose: buf[0] = 1 iff all gates pass, else 0: node set;
+	// params+0x64 node's params+0x08 word == Common params+0x84
+	// word; params+0x6C node's params+0x20 word nonzero; and
+	// params+0x64 node's params+0x10 float <= poll-0xC7C(on
+	// poll-5(on poll-0x17(node))) float * poll-0x17 float.
+	static void Helper_760850(ScriptThread* t, uint32_t* buf)
+	{
+		(void)t;
+		if (!buf)
+			return;
+		Node* const node = WordNode(buf[1]);
+		if (!node)
+		{
+			buf[0] = 0;
+			return;
+		}
+		Node* const node64 = ParamNode(node, 0x64);
+		if (ParamWord(node64, 0x8) != ParamWord(CommonScriptNode, 0x84))
+		{
+			buf[0] = 0;
+			return;
+		}
+		Node* const node6c = ParamNode(node, 0x6c);
+		if (ParamWord(node6c, 0x20) == 0)
+		{
+			buf[0] = 0;
+			return;
+		}
+		Node* const w20Node = ParamNode(node6c, 0x20);
+		(void)RawNodeWord(w20Node, 0x88);
+		uint32_t pv23 = 0;
+		PollEntityProp(node, 0x17, pv23);
+		uint32_t pv5 = 0;
+		PollEntityProp(WordNode(pv23), 5, pv5);
+		uint32_t vc7c = 0;
+		PollScriptProp(WordNode(pv5), 0xc7c, vc7c);
+		const float f23 = *reinterpret_cast<const float*>(&pv23);
+		const float fc7c = *reinterpret_cast<const float*>(&vc7c);
+		const uint32_t threshWord = ParamWord(node64, 0x10);
+		const float thresh = *reinterpret_cast<const float*>(&threshWord);
+		buf[0] = thresh > fc7c * f23 ? 0 : 1;
+	}
+
+	// Native 0x764EA0 (script-local helper called from
+	// Helper_765940/7659F0 with (thread, buf); buf[1] is the node
+	// word, buf[0] receives the result), 0x764EA0-0x76591D ret
+	// (multiple exits), int3 pad to 0x765920. Callees:
+	// Helper_763110 x2, Helper_7631F0, Helper_7607F0,
+	// PollEntityProp (0x869E80) x7, AddScriptProperty (0x869EA0)
+	// x3, GetScriptEntityPropertyValue (0x86A6A0) x8,
+	// HasPropertyId (0x86A130), TriggerScript (0x86A2B0),
+	// TriggerGlobalScript (0x86A340) x2, _86B4B0 x2 (markers
+	// 0x10), GetWorldPos (0x88CA80) x4, ConvertFromWorldSpace
+	// (0x88C960 wrapper) x1, GetLod (0x501080), GetLodDistance
+	// (0x493F70) x2, Global[65] ListType op7/op4.
+	// Purpose: mode extraction from buf[1] by poll-1 (0: node
+	// +0x50 bits / params+0x14 chain; 3: node+0x10C bits /
+	// params+0x18 chain; 2: params+0x60/0x50/0x2C/0x24 words /
+	// params+0x20 chain; else polls 0x280/3/0x281/0x1F0/0x282),
+	// bail buf[0]=0 on the flag bit or mode 2/3 chain gates.
+	// Then the params+0x28/0x68 gate block: params+0x58==0 ->
+	// distance(target, Cache260) vs params+0x2C (40.0 when mode2
+	// ==2), ConvertFromWorldSpace(chain, diff).z > 0 gate,
+	// Helper_763110 bail; else Lod/LodDistance vs params+0x2C
+	// (x0.25 when lod >= 7) with Helper_763110/Helper_7631F0.
+	// Then params+0x3C + mode 0/1 block: Helper_7607F0, poll-1/
+	// poll-0x28E==8 flag, HasPropertyId(Cache params+0x194 name),
+	// poll-0x10/AddScriptProperty(0x10) bookkeeping, Trigger-
+	// GlobalScript(0xD7, {diff288-287,0,0,0,0,0,0,0,1}), saved
+	// bail, markers 0x10, op7/op4 on params+0x48; params+0x34 ->
+	// TriggerScript(0x32,0x32,{target pos,0.3f,10,3}) on the
+	// current node, buf[0]=0 unless saved. Helper_7607F0 success
+	// sets property 0x10 = -100. Falls through to buf[0] = 1.
+	static void Helper_764EA0(ScriptThread* t, uint32_t* buf)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!buf || !node || !node->m_Parameters)
+			return;
+		Node* const target = WordNode(buf[1]);
+		uint32_t mode5c = 0;
+		uint32_t mode50 = 0;
+		uint32_t mode2 = 0;
+		uint32_t flagBit = 0;
+		uint32_t chain48 = 0;
+		uint32_t chainBits = 0;
+		uint32_t v = 0;
+		PollEntityProp(target, 1, v);
+		if (v == 0)
+		{
+			mode5c = (RawNodeWord(target, 0x50) >> 4) & 3;
+			chainBits = ParamWord(target, 0x14);
+			mode2 = (RawNodeWord(target, 0x50) >> 6) & 3;
+			mode50 = RawNodeWord(target, 0x58) & 7;
+			flagBit = (RawNodeWord(target, 0x50) >> 8) & 1;
+			if (chainBits != 0)
+				chain48 = ParamWord(WordNode(chainBits), 0x20);
+		}
+		else
+		{
+			PollEntityProp(target, 1, v);
+			if (v == 3)
+			{
+				mode5c = (RawNodeWord(target, 0x10c) >> 4) & 3;
+				chainBits = ParamWord(target, 0x18);
+				mode2 = (RawNodeWord(target, 0x10c) >> 7) & 3;
+				mode50 = RawNodeWord(target, 0x114) & 7;
+				flagBit = (RawNodeWord(target, 0x10c) >> 6) & 1;
+				if (chainBits != 0)
+					chain48 = ParamWord(WordNode(chainBits), 0x24);
+			}
+			else
+			{
+				PollEntityProp(target, 1, v);
+				if (v == 2)
+				{
+					mode5c = ParamWord(target, 0x60);
+					chainBits = ParamWord(target, 0x20);
+					mode2 = ParamWord(target, 0x50);
+					mode50 = ParamWord(target, 0x2c);
+					flagBit = ParamWord(target, 0x24);
+					if (chainBits != 0)
+						chain48 = ParamWord(WordNode(chainBits), 0x1c);
+				}
+				else
+				{
+					PollScriptProp(target, 0x280, mode5c);
+					PollEntityProp(target, 3, chainBits);
+					PollScriptProp(target, 0x281, mode2);
+					PollScriptProp(target, 0x1f0, mode50);
+					PollScriptProp(target, 0x282, flagBit);
+					if (chainBits != 0)
+					{
+						PollEntityProp(target, 3, v);
+						PollScriptProp(target, 0x282, chain48);
+					}
+				}
+			}
+		}
+		if (flagBit != 0)
+		{
+			buf[0] = 0;
+			return;
+		}
+		if (mode5c == 2)
+		{
+			Node* const common84 = ParamNode(CommonScriptNode, 0x84);
+			const uint32_t cmpWord = ParamWord(ParamNode(common84, 0x64), 0x8);
+			if (chainBits == 0 || chain48 != 0 || chainBits == cmpWord)
+			{
+				buf[0] = 0;
+				return;
+			}
+		}
+		else if (mode5c == 3 && (chainBits == 0 || chain48 != 0))
+		{
+			buf[0] = 0;
+			return;
+		}
+		if (((ParamWord(node, 0x28) != 0 && mode2 == 0) || mode2 == 2) &&
+		    (mode50 != 3 && ParamWord(node, 0x68) == 0))
+		{
+			Node* const cache260 = ParamNode(CacheScriptNode, 0x260);
+			if (ParamWord(node, 0x58) == 0)
+			{
+				Vector4f posT(0.0f, 0.0f, 0.0f, 0.0f);
+				if (target)
+					target->GetWorldPos(posT);
+				Vector4f posC(0.0f, 0.0f, 0.0f, 0.0f);
+				if (cache260)
+					cache260->GetWorldPos(posC);
+				const float dx = posT.x - posC.x;
+				const float dy = posT.y - posC.y;
+				const float dz = posT.z - posC.z;
+				const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+				if (t && t->HasSavedCallStack())
+					return;
+				Vector4f posT2(0.0f, 0.0f, 0.0f, 0.0f);
+				if (target)
+					target->GetWorldPos(posT2);
+				Vector4f convOut(0.0f, 0.0f, 0.0f, 0.0f);
+				const Vector4f diffVec(dx, dy, dz, 0.0f);
+				if (Node* const chainNode = WordNode(chainBits))
+					chainNode->ConvertFromWorldSpace(convOut, diffVec);
+				if (t && t->HasSavedCallStack())
+					return;
+				const uint32_t threshWord = ParamWord(node, 0x2c);
+				float thresh = *reinterpret_cast<const float*>(&threshWord);
+				if (mode2 == 2)
+					thresh = 40.0f;
+				if (convOut.z > 0.0f && dist < thresh)
+				{
+					uint32_t hbuf[3] = { 0, (uint32_t)(uintptr_t)cache260, buf[1] };
+					ScriptThread::CurrentScriptNode = node;
+					Helper_763110(t, hbuf);
+					if (hbuf[0] != 0)
+					{
+						buf[0] = 0;
+						return;
+					}
+				}
+			}
+			else
+			{
+				const uint32_t threshWord2 = ParamWord(node, 0x2c);
+				float thresh = *reinterpret_cast<const float*>(&threshWord2);
+				float limit34 = 0.0f;
+				if (mode2 == 2)
+				{
+					thresh = 30.0f;
+					limit34 = 50.0f;
+					if (mode50 > 1)
+						limit34 = 2.0f;
+					if (mode5c == 1)
+					{
+						uint32_t hbuf[2] = { 0, buf[1] };
+						ScriptThread::CurrentScriptNode = node;
+						Helper_7631F0(t, hbuf);
+						const float bestF = *reinterpret_cast<const float*>(&hbuf[0]);
+						if (bestF < limit34)
+						{
+							buf[0] = 0;
+							return;
+						}
+					}
+				}
+				const char lod = target ? target->GetLod() : 0;
+				const float lodDist = target ? target->GetLodDistance() : 0.0f;
+				const float cmpDist = lod < 7 ? thresh : thresh * 0.25f;
+				if (lodDist < cmpDist)
+				{
+					uint32_t hbuf[3] = { 0, (uint32_t)(uintptr_t)cache260, buf[1] };
+					ScriptThread::CurrentScriptNode = node;
+					Helper_763110(t, hbuf);
+					if (hbuf[0] != 0)
+					{
+						buf[0] = 0;
+						return;
+					}
+				}
+			}
+		}
+		if (ParamWord(node, 0x3c) != 0 && (mode5c == 1 || mode5c == 0))
+		{
+			Node* const parent = node->m_Parent;
+			uint32_t hbuf[3] = { 0, buf[1], ParamWord(parent, 0x10) };
+			ScriptThread::CurrentScriptNode = node;
+			Helper_7607F0(t, hbuf);
+			if (hbuf[0] == 0)
+			{
+				bool flag = false;
+				PollEntityProp(target, 1, v);
+				if (v == 0)
+				{
+					PollScriptProp(target, 0x28e, v);
+					if (v == 8)
+						flag = true;
+				}
+				bool hasProp = false;
+				if (target)
+				{
+					int ga[2] = { 0, (int)ParamWord(CacheScriptNode, 0x194) };
+					target->HasPropertyId(ga);
+					hasProp = ga[0] != 0;
+				}
+				if (!flag && hasProp)
+				{
+					PollEntityProp(target, 0x10, v);
+					if ((int32_t)v < 0)
+					{
+						uint32_t val = ParamWord(ParamNode(CacheScriptNode, 0x274), 0x4);
+						if (target)
+							target->AddScriptProperty(0x10, &val);
+					}
+					else
+					{
+						Node* const cache274 = ParamNode(CacheScriptNode, 0x274);
+						if ((int32_t)(v + 1000) < (int32_t)ParamWord(cache274, 0x4))
+						{
+							uint32_t minus100 = 0xffffff9cu;
+							if (target)
+								target->AddScriptProperty(0x10, &minus100);
+							uint32_t v288 = 0, v287 = 0;
+							PollScriptProp(target, 0x288, v288);
+							PollScriptProp(target, 0x287, v287);
+							const float f288 = *reinterpret_cast<const float*>(&v288);
+							const float f287 = *reinterpret_cast<const float*>(&v287);
+							const float diff = f288 - f287;
+							uint32_t tbuf[9] = {};
+							tbuf[0] = *reinterpret_cast<const uint32_t*>(&diff);
+							tbuf[8] = 1;
+							if (target)
+								target->TriggerGlobalScript(0xd7, tbuf);
+							if (t && t->HasSavedCallStack())
+								return;
+							if (node)
+								node->_86B4B0(0x10);
+							const int idx = ListFindIndexWord(ParamWord(node, 0x48), 65, buf[1]);
+							if (idx >= 0)
+							{
+								if (node)
+									node->_86B4B0(0x10);
+								ListEraseAtWord(ParamWord(node, 0x48), 65, idx);
+							}
+						}
+					}
+				}
+				if (ParamWord(node, 0x34) != 0)
+				{
+					Vector4f posT(0.0f, 0.0f, 0.0f, 0.0f);
+					if (target)
+						target->GetWorldPos(posT);
+					uint32_t tbuf[6] = {};
+					tbuf[0] = *reinterpret_cast<const uint32_t*>(&posT.x);
+					tbuf[1] = *reinterpret_cast<const uint32_t*>(&posT.y);
+					tbuf[2] = *reinterpret_cast<const uint32_t*>(&posT.z);
+					const float f03 = 0.3f;
+					tbuf[3] = *reinterpret_cast<const uint32_t*>(&f03);
+					tbuf[4] = 10;
+					tbuf[5] = 3;
+					if (node)
+						node->TriggerScript(0x32, 0x32, (const uint8_t*)tbuf);
+					if (t && t->HasSavedCallStack())
+						return;
+					buf[0] = 0;
+					return;
+				}
+				buf[0] = 0;
+				return;
+			}
+			uint32_t minus100 = 0xffffff9cu;
+			if (target)
+				target->AddScriptProperty(0x10, &minus100);
+		}
+		buf[0] = 1;
 	}
 
 	// Native 0x765940 (script-local helper called from
@@ -1509,18 +1870,287 @@ public:
 	}
 
 	// Native 0x760940 (script-local helper (thread, buf);
-	// buf[1]/buf[2] are node words, buf[0] receives the result):
-	// SKIPPED. 0x760940-0x7618B5 ret (multiple exits), int3 pad to
+	// buf[1]/buf[2] are node words A/B, buf[0] receives 1 or 0),
+	// 0x760940-0x7618B5 ret (multiple exits), int3 pad to
 	// 0x7618C0. Callees: PollEntityProp (0x869E80) x10,
 	// GetScriptEntityPropertyValue (0x86A6A0) x8, GetWorldPos
-	// (0x88CA80) x12, 0x88C960 x4, 0x493F70 x4, 0x501080 x8,
-	// 0x760850 x2. Stub leaves buf[0] untouched (callers
-	// zero-initialise it, so they observe a 0 result).
+	// (0x88CA80) x12, ConvertFromWorldSpace (0x88C960 wrapper) x4,
+	// GetLodDistance (0x493F70) x4, GetLod (0x501080) x8,
+	// Helper_760850 x2.
+	// Purpose: mode-pair distance comparison between A and B.
+	// Modes come from poll-1 (0 -> node+0x58 &7, 3 -> node+0x114
+	// &7, else poll-0x1F0). Early outs: poll-1(A)==0 with
+	// poll-0x28E(A)==4 -> 1; poll-1(B)==0 with poll-0x28E(A)==4
+	// -> 0; modeA<2<modeB -> 0, modeB<2<=modeA -> 1. Far flags are
+	// |pos-Cache260pos|>35 per endpoint (world-pos branch when
+	// params+0x58==0 or params+0x68!=0, else GetLodDistance>35);
+	// both near and unequal modes decide by mode order. When
+	// params+0x1C==0, Helper_760850 on poll-3(A)/poll-3(B) gates
+	// (exactly one zero decides). Final distances d1(A), d2(B):
+	// world-pos branch uses |pos-Cache260pos| plus params+0x2C
+	// when ConvertFromWorldSpace(Cache260, pos).z < 0; lod branch
+	// compares GetLod pairs, poll-0x280 pairs (2,1)->1/(1,2)->0
+	// under params+0x28, then GetLodDistance adjusted by the
+	// Convert |y|*0.5+|x| < 15 term (lod<7, params+0x40) or by
+	// params+0x2C (x0.3 when poll-1==7). d2 <= d1+0.2 -> 0 else 1.
+	// Saved-callstack bails return without storing.
 	static void Helper_760940(ScriptThread* t, uint32_t* buf)
 	{
-		(void)t;
-		(void)buf;
-		Trace("[master_control_resource_sub_ctrl] helper 0x760940 stub\n");
+		Node* const savedCurrent = ScriptThread::CurrentScriptNode;
+		if (!buf)
+			return;
+		Node* const nodeA = WordNode(buf[1]);
+		Node* const nodeB = WordNode(buf[2]);
+		auto modeOf = [&](Node* n) -> int {
+			uint32_t v = 0;
+			PollEntityProp(n, 1, v);
+			if (v == 0)
+				return (int)(RawNodeWord(n, 0x58) & 7);
+			PollEntityProp(n, 1, v);
+			if (v == 3)
+				return (int)(RawNodeWord(n, 0x114) & 7);
+			PollScriptProp(n, 0x1f0, v);
+			return (int)v;
+		};
+		const int modeA = modeOf(nodeA);
+		const int modeB = modeOf(nodeB);
+		uint32_t v = 0;
+		PollEntityProp(nodeA, 1, v);
+		if (v == 0)
+		{
+			PollScriptProp(nodeA, 0x28e, v);
+			if (v == 4)
+			{
+				buf[0] = 1;
+				return;
+			}
+		}
+		PollEntityProp(nodeB, 1, v);
+		if (v == 0)
+		{
+			PollScriptProp(nodeA, 0x28e, v);
+			if (v == 4)
+			{
+				buf[0] = 0;
+				return;
+			}
+		}
+		if (modeA < 2)
+		{
+			if (modeB > 1)
+			{
+				buf[0] = 0;
+				return;
+			}
+		}
+		else if (modeB < 2)
+		{
+			buf[0] = 1;
+			return;
+		}
+		Node* const cache260 = ParamNode(CacheScriptNode, 0x260);
+		auto worldPos = [&](Node* n) {
+			Vector4f p(0.0f, 0.0f, 0.0f, 0.0f);
+			if (n)
+				n->GetWorldPos(p);
+			return p;
+		};
+		auto distToCache = [&](Node* n) {
+			const Vector4f a = worldPos(n);
+			const Vector4f c = worldPos(cache260);
+			const float dx = a.x - c.x, dy = a.y - c.y, dz = a.z - c.z;
+			return sqrtf(dx * dx + dy * dy + dz * dz);
+		};
+		auto saved = [&]() { return t && t->HasSavedCallStack(); };
+		bool far1 = false, far2 = false;
+		float d1 = 0.0f, d2 = 0.0f;
+		if (ParamWord(savedCurrent, 0x58) == 0 || ParamWord(savedCurrent, 0x68) != 0)
+		{
+			far1 = distToCache(nodeA) > 35.0f;
+			if (saved())
+				return;
+			far2 = distToCache(nodeB) > 35.0f;
+			if (saved())
+				return;
+		}
+		else
+		{
+			far1 = (nodeA ? nodeA->GetLodDistance() : 0.0f) > 35.0f;
+			far2 = (nodeB ? nodeB->GetLodDistance() : 0.0f) > 35.0f;
+		}
+		if (!far1 && !far2)
+		{
+			if (modeB < modeA)
+			{
+				buf[0] = 1;
+				return;
+			}
+			if (modeA < modeB)
+			{
+				buf[0] = 0;
+				return;
+			}
+		}
+		if (ParamWord(savedCurrent, 0x1c) == 0)
+		{
+			uint32_t pA = 0, pB = 0;
+			PollEntityProp(nodeA, 3, pA);
+			uint32_t hbuf[2] = { 0, pA };
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			Helper_760850(t, hbuf);
+			const uint32_t r1 = hbuf[0];
+			if (saved())
+				return;
+			PollEntityProp(nodeB, 3, pB);
+			hbuf[0] = 0;
+			hbuf[1] = pB;
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			Helper_760850(t, hbuf);
+			const uint32_t r2 = hbuf[0];
+			if (saved())
+				return;
+			if (r1 == 0)
+			{
+				if (r2 != 0)
+				{
+					buf[0] = 0;
+					return;
+				}
+			}
+			else if (r2 == 0)
+			{
+				buf[0] = 1;
+				return;
+			}
+		}
+		if (ParamWord(savedCurrent, 0x58) == 0 || ParamWord(savedCurrent, 0x68) != 0)
+		{
+			d1 = distToCache(nodeA);
+			if (saved())
+				return;
+			{
+				const Vector4f inV = worldPos(nodeA);
+				Vector4f outV(0.0f, 0.0f, 0.0f, 0.0f);
+				if (cache260)
+					cache260->ConvertFromWorldSpace(outV, inV);
+				if (outV.z < 0.0f)
+				{
+					const uint32_t w = ParamWord(savedCurrent, 0x2c);
+					d1 += *reinterpret_cast<const float*>(&w);
+				}
+			}
+			d2 = distToCache(nodeB);
+			if (saved())
+				return;
+			{
+				const Vector4f inV = worldPos(nodeB);
+				Vector4f outV(0.0f, 0.0f, 0.0f, 0.0f);
+				if (cache260)
+					cache260->ConvertFromWorldSpace(outV, inV);
+				if (outV.z < 0.0f)
+				{
+					const uint32_t w = ParamWord(savedCurrent, 0x2c);
+					d2 += *reinterpret_cast<const float*>(&w);
+				}
+			}
+		}
+		else
+		{
+			const char lodA1 = nodeA ? nodeA->GetLod() : 0;
+			const char lodB1 = nodeB ? nodeB->GetLod() : 0;
+			if (lodA1 < lodB1)
+			{
+				buf[0] = 1;
+				return;
+			}
+			const char lodA2 = nodeA ? nodeA->GetLod() : 0;
+			const char lodB2 = nodeB ? nodeB->GetLod() : 0;
+			if (lodB2 < lodA2)
+			{
+				buf[0] = 0;
+				return;
+			}
+			if (ParamWord(savedCurrent, 0x28) != 0)
+			{
+				const char lodA3 = nodeA ? nodeA->GetLod() : 0;
+				const char lodB3 = nodeB ? nodeB->GetLod() : 0;
+				if (lodA3 < 7 && lodB3 < 7)
+				{
+					uint32_t x = 0, y = 0;
+					PollScriptProp(nodeA, 0x280, x);
+					PollScriptProp(nodeB, 0x280, y);
+					if (x == 2 && y == 1)
+					{
+						buf[0] = 1;
+						return;
+					}
+					PollScriptProp(nodeA, 0x280, x);
+					PollScriptProp(nodeB, 0x280, y);
+					if (x == 1 && y == 2)
+					{
+						buf[0] = 0;
+						return;
+					}
+				}
+			}
+			d1 = nodeA ? nodeA->GetLodDistance() : 0.0f;
+			{
+				const char lod = nodeA ? nodeA->GetLod() : 0;
+				if (lod < 7)
+				{
+					if (ParamWord(savedCurrent, 0x40) != 0)
+					{
+						const Vector4f inV = worldPos(nodeA);
+						Vector4f outV(0.0f, 0.0f, 0.0f, 0.0f);
+						if (cache260)
+							cache260->ConvertFromWorldSpace(outV, inV);
+						if (saved())
+							return;
+						const float f = fabsf(outV.y) * 0.5f + fabsf(outV.x);
+						if (f < 15.0f)
+							d1 -= (15.0f - f) * 2.0f;
+					}
+				}
+				else
+				{
+					uint32_t pv = 0;
+					PollEntityProp(nodeA, 1, pv);
+					const uint32_t w = ParamWord(savedCurrent, 0x2c);
+					float f = *reinterpret_cast<const float*>(&w);
+					if (pv == 7)
+						f *= 0.3f;
+					d1 += f;
+				}
+			}
+			d2 = nodeB ? nodeB->GetLodDistance() : 0.0f;
+			{
+				const char lod = nodeB ? nodeB->GetLod() : 0;
+				if (lod < 7)
+				{
+					if (ParamWord(savedCurrent, 0x40) != 0)
+					{
+						const Vector4f inV = worldPos(nodeB);
+						Vector4f outV(0.0f, 0.0f, 0.0f, 0.0f);
+						if (cache260)
+							cache260->ConvertFromWorldSpace(outV, inV);
+						if (saved())
+							return;
+						const float f = fabsf(outV.y) * 0.5f + fabsf(outV.x);
+						if (f < 15.0f)
+							d2 -= (15.0f - f) * 2.0f;
+					}
+				}
+				else
+				{
+					uint32_t pv = 0;
+					PollEntityProp(nodeB, 1, pv);
+					const uint32_t w = ParamWord(savedCurrent, 0x2c);
+					const float f = *reinterpret_cast<const float*>(&w);
+					d2 += pv == 7 ? f * 0.3f : f;
+				}
+			}
+		}
+		buf[0] = d2 <= d1 + 0.2f ? 0 : 1;
 	}
 
 	// Native 0x765AA0 (script-local helper called from
@@ -1796,37 +2426,664 @@ public:
 		Helper_763890(t, ebuf);
 	}
 
+	// Native 0x629AD0 (shared helper (thread, buf7)): build the
+	// orientation quaternion for the direction at buf[4..6] into
+	// buf[0..3] (character_deathpose Helper_629AD0 copy, native
+	// @0x629AD0). Reads dir, picks a non-parallel helper axis,
+	// orthonormalizes, forms rows (n2, n1, dir), converts the
+	// rotation matrix to a quaternion.
+	static void Helper_629AD0(ScriptThread*, float* buf)
+	{
+		if (!buf)
+			return;
+		const float vx = buf[4], vy = buf[5], vz = buf[6];
+		float cx = 0.0f, cy = -vz, cz = vy;
+		float len2 = cx * cx + cy * cy + cz * cz;
+		if (len2 < 0.9f)
+		{
+			cx = vz;
+			cy = 0.0f;
+			cz = -vx;
+			len2 = cx * cx + cy * cy + cz * cz;
+		}
+		if (len2 != 0.0f)
+		{
+			const float invLen = 1.0f / sqrtf(len2);
+			cx *= invLen;
+			cy *= invLen;
+			cz *= invLen;
+		}
+		const float nx = cy * vz - cz * vy;
+		const float ny = cz * vx - cx * vz;
+		const float nz = cx * vy - cy * vx;
+		const float m00 = nx, m01 = ny, m02 = nz;
+		const float m10 = cx, m11 = cy, m12 = cz;
+		const float m20 = vx, m21 = vy, m22 = vz;
+		float qx, qy, qz, qw;
+		const float trace = m00 + m11 + m22;
+		if (trace > 0.0f)
+		{
+			const float sAl = sqrtf(trace + 1.0f);
+			const float invS = 0.5f / sAl;
+			qx = (m21 - m12) * invS;
+			qy = (m02 - m20) * invS;
+			qz = (m10 - m01) * invS;
+			qw = 0.5f * sAl;
+		}
+		else if (m00 > m11 && m00 > m22)
+		{
+			const float sAl = sqrtf(1.0f + m00 - m11 - m22);
+			const float invS = 0.5f / sAl;
+			qw = (m21 - m12) * invS;
+			qx = 0.5f * sAl;
+			qy = (m01 + m10) * invS;
+			qz = (m02 + m20) * invS;
+		}
+		else if (m11 > m22)
+		{
+			const float sAl = sqrtf(1.0f + m11 - m00 - m22);
+			const float invS = 0.5f / sAl;
+			qw = (m02 - m20) * invS;
+			qx = (m01 + m10) * invS;
+			qy = 0.5f * sAl;
+			qz = (m12 + m21) * invS;
+		}
+		else
+		{
+			const float sAl = sqrtf(1.0f + m22 - m00 - m11);
+			const float invS = 0.5f / sAl;
+			qw = (m10 - m01) * invS;
+			qx = (m02 + m20) * invS;
+			qy = (m12 + m21) * invS;
+			qz = 0.5f * sAl;
+		}
+		buf[0] = qx;
+		buf[1] = qy;
+		buf[2] = qz;
+		buf[3] = qw;
+	}
+
 	// Native 0x762160 (script-local helper called only from
-	// Proc_7660E0 state 20/21 with (thread, 0)): SKIPPED.
-	// 0x762160-0x763105 ret, int3 pad to 0x763110. Callees:
-	// GetWorldPos (0x88CA80) x2, ConvertDirectionToWorldSpace
-	// (0x88C9C0) x2, TriggerScript (0x86A2B0) x7, SetPos
-	// (0x88D6C0), SetOrient (0x88DB20), GetSharedProbe (0x88C790),
-	// 0x88CA80-family, PollEntityProp (0x869E80) x2,
-	// CallPropertySetter (0x86A6C0), TriggerGlobalScript
-	// (0x86A340), _86B4B0 x11, 0x629AD0, ListType vtable+0x44 x4.
-	// Stub returns without effect.
+	// Proc_7660E0 state 20/21 with (thread, 0); the 0 argument is
+	// never read; thread saved-callstack bails return without
+	// storing), 0x762160-0x762C68 + 0x762C70-0x763105 ret
+	// (non-contiguous in Ghidra; int3 gap), int3 pad to 0x763110.
+	// Callees: GetWorldPos (0x88CA80) x2,
+	// ConvertDirectionToWorldSpace (0x88C9C0) x2, GetSharedProbe
+	// (0x88C790), TriggerGlobalScript (0x86A340) 0xB8,
+	// TriggerScript (0x86A2B0) x7 (0x3A/0x3A, 0x45/0xAF,
+	// 0x46/0xB0 x2), PollEntityProp (0x869E80) property 4 x2,
+	// SetPos (0x88D6C0), CallPropertySetter (0x86A6C0) 0xF3,
+	// Helper_629AD0 quaternion, SetOrient (0x88DB20),
+	// _86B4B0 x11 (markers 0x15 x2, 0x30 loop, 6, 0x16, 0x17),
+	// Global[65] ListType op4/op7/op9, Global[334] op9/op11.
+	// Purpose: place the Cache params+0x260 node (esi) between
+	// params+0x5C element 0 (erased, marker 0x15 x2 + op4) and
+	// itself: posE = elem0 world pos + (0,0.6,0); dir1/dir2 =
+	// Cache260 ConvertDirection({+/-0.5,0,0}); mid1/mid2 =
+	// posE+dir. Bail when |posE-Cache260pos| > 120. Normalize
+	// the delta, mid = average of the two positions,
+	// probe = Current GetSharedProbe (probe+0xC8=2,
+	// probe+0xE8 = Common params+0xC8 word), TriggerGlobalScript
+	// (0xB8) and TriggerScript(0x3A,0x3A,{elem0}) /
+	// ({Common params+0x84}) on Cache260, then TriggerScript per
+	// nonzero Common84 params+0xD8 element (marker 0x30), and the
+	// params+0x48-list elem0 poll-4 gate (marker 6) with another
+	// TriggerScript(0x3A,0x3A,{poll4}) on Cache260. SetPos(mid),
+	// CallPropertySetter 0xF3 {dist*0.55}, quaternion orient
+	// from the normalized delta (under Common), probe+0xF0 =
+	// 0.5f, TriggerScript(0x45,0xAF,nullptr), probe+0xF0 =
+	// 0.01f, TriggerScript(0x46,0xB0,{0,-1,Cache260pos,mid1})
+	// then (mid2) on a nonzero result. Flag = first result==0
+	// or second result==0. Marker 0x16; find the current node
+	// in params+0x60 (op7): missing -> marker 0x16, push it
+	// (op9), marker 0x17, push flag into params+0x64 (op9);
+	// found -> marker 0x17, assign flag at the index in
+	// params+0x64 (op11).
 	static void Helper_762160(ScriptThread* t, int*)
 	{
-		(void)t;
-		Trace("[master_control_resource_sub_ctrl] helper 0x762160 stub\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!t || !node || !node->m_Parameters)
+			return;
+		Node* const cache260 = ParamNode(CacheScriptNode, 0x260);
+		auto saved = [&]() { return t->HasSavedCallStack(); };
+		auto worldPos = [&](Node* n) {
+			Vector4f p(0.0f, 0.0f, 0.0f, 0.0f);
+			if (n)
+				n->GetWorldPos(p);
+			return p;
+		};
+		node->_86B4B0(0x15);
+		const uint32_t elem0Word = ListIndexWord(ParamWord(node, 0x5c), 65, 0);
+		Node* const elem0 = WordNode(elem0Word);
+		node->_86B4B0(0x15);
+		ListEraseAtWord(ParamWord(node, 0x5c), 65, 0);
+		const Vector4f posC = worldPos(cache260);
+		if (saved())
+			return;
+		Vector4f posE = worldPos(elem0);
+		posE.y += 0.6f;
+		if (saved())
+			return;
+		auto convertDir = [&](const float fx) {
+			// Port ConvertDirectionToWorldSpace reads args[3..5]
+			// and writes the result to args[0..2] (character_action
+			// conv[6] precedent).
+			int conv[6] = { 0, 0, 0, *reinterpret_cast<const int*>(&fx), 0, 0 };
+			if (cache260)
+				cache260->ConvertDirectionToWorldSpace(conv);
+			Vector4f d(0.0f, 0.0f, 0.0f, 0.0f);
+			d.x = *reinterpret_cast<const float*>(&conv[0]);
+			d.y = *reinterpret_cast<const float*>(&conv[1]);
+			d.z = *reinterpret_cast<const float*>(&conv[2]);
+			return d;
+		};
+		const Vector4f dir1 = convertDir(0.5f);
+		const Vector4f mid1(posE.x + dir1.x, posE.y + dir1.y, posE.z + dir1.z, 0.0f);
+		if (saved())
+			return;
+		const Vector4f dir2 = convertDir(-0.5f);
+		const Vector4f mid2(posE.x + dir2.x, posE.y + dir2.y, posE.z + dir2.z, 0.0f);
+		if (saved())
+			return;
+		float vx = posE.x - posC.x;
+		float vy = posE.y - posC.y;
+		float vz = posE.z - posC.z;
+		const float dist = sqrtf(vx * vx + vy * vy + vz * vz);
+		if (dist > 120.0f)
+			return;
+		{
+			const float inv = 1.0f / dist;
+			vx *= inv;
+			vy *= inv;
+			vz *= inv;
+		}
+		const Vector4f mid((posE.x + posC.x) * 0.5f, (posE.y + posC.y) * 0.5f,
+		                   (posE.z + posC.z) * 0.5f, 0.0f);
+		const float scale055 = dist * 0.55f;
+		CollisionProbe* probe = nullptr;
+		node->GetSharedProbe(&probe);
+		if (saved())
+			return;
+		if (cache260)
+			cache260->TriggerGlobalScript(0xb8, nullptr);
+		if (saved())
+			return;
+		{
+			uint32_t tb[1] = { elem0Word };
+			if (cache260)
+				cache260->TriggerScript(0x3a, 0x3a, (const uint8_t*)tb);
+		}
+		if (saved())
+			return;
+		{
+			uint32_t tb[1] = { ParamWord(CommonScriptNode, 0x84) };
+			if (cache260)
+				cache260->TriggerScript(0x3a, 0x3a, (const uint8_t*)tb);
+		}
+		if (saved())
+			return;
+		if (probe)
+		{
+			*reinterpret_cast<uint32_t*>((char*)probe + 0xc8) = 2;
+			*reinterpret_cast<uint32_t*>((char*)probe + 0xe8) = ParamWord(CommonScriptNode, 0xc8);
+		}
+		if (saved())
+			return;
+		Node* const common84 = ParamNode(CommonScriptNode, 0x84);
+		const uint32_t listD8 = ParamWord(common84, 0xd8);
+		if (common84)
+			common84->_86B4B0(0x30);
+		if (ListCountWord(listD8, 65) - 1 >= 0)
+		{
+			for (int i = 0;;)
+			{
+				if (common84)
+					common84->_86B4B0(0x30);
+				const uint32_t elem = ListIndexWord(listD8, 65, i);
+				if (elem != 0)
+				{
+					if (common84)
+						common84->_86B4B0(0x30);
+					uint32_t tb[1] = { elem };
+					if (cache260)
+						cache260->TriggerScript(0x3a, 0x3a, (const uint8_t*)tb);
+					if (saved())
+						return;
+				}
+				++i;
+				if (common84)
+					common84->_86B4B0(0x30);
+				if (i > ListCountWord(listD8, 65) - 1)
+					break;
+			}
+		}
+		{
+			Node* const n48 = ParamNode(common84, 0x48);
+			const uint32_t elem28 = ListIndexWord(ParamWord(n48, 0x28), 65, 0);
+			node->_86B4B0(6);
+			if (elem28 != 0)
+			{
+				uint32_t pv = 0;
+				PollEntityProp(elem0, 4, pv);
+				if (pv != 0)
+				{
+					PollEntityProp(elem0, 4, pv);
+					uint32_t tb[1] = { pv };
+					if (cache260)
+						cache260->TriggerScript(0x3a, 0x3a, (const uint8_t*)tb);
+					if (saved())
+						return;
+				}
+			}
+		}
+		if (cache260)
+			cache260->SetPos(mid);
+		if (cache260)
+			cache260->CallPropertySetter(0xf3, &scale055);
+		{
+			float qbuf[7] = { mid.x, mid.y, mid.z, 0.0f, vx, vy, vz };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_629AD0(t, qbuf);
+			Orientation orient;
+			float* of = (float*)&orient;
+			for (int i = 0; i < 4; ++i)
+				of[i] = qbuf[i];
+			if (cache260)
+				cache260->SetOrient(orient);
+		}
+		if (saved())
+			return;
+		if (probe)
+			*reinterpret_cast<float*>((char*)probe + 0xf0) = 0.5f;
+		if (saved())
+			return;
+		if (cache260)
+			cache260->TriggerScript(0x45, 0xaf, nullptr);
+		if (saved())
+			return;
+		if (probe)
+			*reinterpret_cast<float*>((char*)probe + 0xf0) = 0.01f;
+		if (saved())
+			return;
+		uint32_t flag = 1;
+		{
+			uint32_t tbuf[8] = {};
+			tbuf[1] = 0xffffffffu;
+			tbuf[2] = *reinterpret_cast<const uint32_t*>(&posC.x);
+			tbuf[3] = *reinterpret_cast<const uint32_t*>(&posC.y);
+			tbuf[4] = *reinterpret_cast<const uint32_t*>(&posC.z);
+			tbuf[5] = *reinterpret_cast<const uint32_t*>(&mid1.x);
+			tbuf[6] = *reinterpret_cast<const uint32_t*>(&mid1.y);
+			tbuf[7] = *reinterpret_cast<const uint32_t*>(&mid1.z);
+			if (cache260)
+				cache260->TriggerScript(0x46, 0xb0, (const uint8_t*)tbuf);
+			if (tbuf[0] != 0)
+			{
+				tbuf[5] = *reinterpret_cast<const uint32_t*>(&mid2.x);
+				tbuf[6] = *reinterpret_cast<const uint32_t*>(&mid2.y);
+				tbuf[7] = *reinterpret_cast<const uint32_t*>(&mid2.z);
+				if (cache260)
+					cache260->TriggerScript(0x46, 0xb0, (const uint8_t*)tbuf);
+				flag = tbuf[0] != 0 ? 0 : 1;
+			}
+		}
+		node->_86B4B0(0x16);
+		const uint32_t nodeWord = (uint32_t)(uintptr_t)node;
+		const int idx = ListFindIndexWord(ParamWord(node, 0x60), 65, nodeWord);
+		if (idx < 0)
+		{
+			node->_86B4B0(0x16);
+			ListPushWord(ParamWord(node, 0x60), 65, nodeWord);
+			node->_86B4B0(0x17);
+			ListPushWord(ParamWord(node, 0x64), 334, flag);
+		}
+		else
+		{
+			node->_86B4B0(0x17);
+			ListAssignWord(ParamWord(node, 0x64), 334, idx, flag);
+		}
 	}
 
 	// Native 0x763FF0 (script-local helper called from
-	// State_765920 with (thread, 0) and from Proc_7660E0):
-	// SKIPPED. 0x763FF0-0x764E95 ret, int3 pad to 0x764EA0.
-	// Callees: PollEntityProp (0x869E80) x5,
+	// State_765920 with (thread, 0) and from Proc_7660E0),
+	// 0x763FF0-0x764E95 ret, int3 pad to 0x764EA0. Callees:
+	// ListType::ReturnNew (0x4C8A50) / Delete (0x8718D0) on
+	// Global[65], QuadTreeQuery (0x486950 on tBuiltin),
+	// ConvertDirectionToWorldSpace (0x88C9C0), GetWorldPos
+	// (0x88CA80) x2, PollEntityProp (0x869E80) x5,
 	// GetScriptEntityPropertyValue (0x86A6A0) x7,
-	// CallPropertySetter (0x86A6C0) x2, _86B4B0 x20, Helper_761D80,
-	// Helper_763890 x3, ForceLodCalculation (0x88D0F0) x2,
-	// GetWorldPos (0x88CA80), ConvertDirectionToWorldSpace
-	// (0x88C9C0), 0x88CA80-family, ListType vtable+0x44 x5,
-	// Delete (0x8718D0) x2, 0x486950, 0x493F70 x2, 0x4C8A50,
-	// 0x75E510 x2. Stub returns without effect.
+	// CallPropertySetter (0x86A6C0) x2, _86B4B0 x20 (markers
+	// 0x11/2/0x10/0x1A), Helper_763890 x3, Helper_761D80,
+	// ForceLodCalculation (0x88D0F0) x2, GetTraverseDistance
+	// (0x75E510) x2, GetLodDistance (0x493F70) x2, IsDisabled
+	// (0x88C8D0), Global[65] ListType op7/op4/op3/op9.
+	// Purpose: ReturnNew an empty Global[65] list. When
+	// params+0x38 nonzero, ramp params+0x10 float by 10.0f
+	// toward params+0x14 (marker 0x17, count gate) and back
+	// toward 0 (marker 0x17, marker 2). Direction = Cache260
+	// ConvertDirection({0,0,1}) with y forced to 0, normalized;
+	// point = Cache260 world pos + dir * params+0x08 float.
+	// QuadTreeQuery {0, point, params+0x10+params+0x08,
+	// params+0x50, 1, 0} on tBuiltin; Delete the ReturnNew
+	// list and adopt the query list. Loop 1 over params+0x4C
+	// (markers 0x11): mode-extract per element (764EA0-style
+	// poll-1 branches), ForceLodCalculation, saved bail to the
+	// final Delete; chain==0 or mode==1 or Helper_763890 hit ->
+	// erase the element (markers 0x11 x2, op7/op4); mode==0 ->
+	// setter 0x280 {2}; otherwise IsDisabled / Traverse<
+	// LodDistance Helper_763890 gates, then the flag/chain,
+	// mode50!=3, marker 0x10 + params+0x48-count gate with the
+	// |posE-point| vs params+0x10+params+0x08+15 Helper_763890
+	// gate. Loop 2 over the query list: poll-0x282!=0 skip;
+	// poll-0x280 2/3 -> Helper_761D80 (saved bail to Delete);
+	// Traverse<LodDistance -> marker 0x1A, params+0x70=1; else
+	// setter 0x280 {1}, ForceLodCalculation, saved bail,
+	// marker 0x10, push into params+0x48 (op9). Marker 0x16 +
+	// op3 clear of params+0x48 and marker 0x1A/params+0x70=0
+	// precede loop 2. Always Delete the query list at the end.
 	static void Helper_763FF0(ScriptThread* t, int*)
 	{
-		(void)t;
-		Trace("[master_control_resource_sub_ctrl] helper 0x763ff0 stub\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+		uint32_t listWord = 0;
+		if (list65)
+			list65->ReturnNew((char*)&listWord);
+		auto paramF = [&](const int off) {
+			const uint32_t w = ParamWord(node, off);
+			return *reinterpret_cast<const float*>(&w);
+		};
+		auto setParamF = [&](const int off, const float f) {
+			SetParamWord(node, off, *reinterpret_cast<const uint32_t*>(&f));
+		};
+		if (ParamWord(node, 0x38) != 0)
+		{
+			node->_86B4B0(0x11);
+			if (ParamWord(node, 0x70) == 0)
+			{
+				float f10 = paramF(0x10);
+				const float f14 = paramF(0x14);
+				if (f14 > f10 && ListCountWord(ParamWord(node, 0x4c), 65) < (int)ParamWord(node, 0x18) - 1)
+				{
+					node->_86B4B0(2);
+					f10 = f10 + 10.0f;
+					setParamF(0x10, f10);
+					if (f10 > f14)
+					{
+						node->_86B4B0(2);
+						SetParamWord(node, 0x10, ParamWord(node, 0x14));
+					}
+				}
+			}
+			node->_86B4B0(0x11);
+			if (paramF(0x10) > 0.0f && (int)ParamWord(node, 0x18) <= ListCountWord(ParamWord(node, 0x4c), 65))
+			{
+				node->_86B4B0(2);
+				float f10 = paramF(0x10) - 10.0f;
+				setParamF(0x10, f10);
+				if (f10 < 0.0f)
+				{
+					node->_86B4B0(2);
+					SetParamWord(node, 0x10, 0);
+				}
+			}
+		}
+		Node* const cache260 = ParamNode(CacheScriptNode, 0x260);
+		Vector4f dirVec(0.0f, 0.0f, 0.0f, 0.0f);
+		{
+			int conv[6] = { 0, 0, 0, 0, 0, 0x3f800000 };
+			if (cache260)
+				cache260->ConvertDirectionToWorldSpace(conv);
+			dirVec.x = *reinterpret_cast<const float*>(&conv[0]);
+			dirVec.y = 0.0f;
+			dirVec.z = *reinterpret_cast<const float*>(&conv[2]);
+		}
+		if (t && t->HasSavedCallStack())
+			goto deleteRet;
+		{
+			Vector4f posC(0.0f, 0.0f, 0.0f, 0.0f);
+			if (cache260)
+				cache260->GetWorldPos(posC);
+			float nx = dirVec.x, ny = 0.0f, nz = dirVec.z;
+			const float len2 = nx * nx + nz * nz;
+			if (len2 != 0.0f)
+			{
+				const float inv = 1.0f / sqrtf(len2);
+				nx *= inv;
+				nz *= inv;
+			}
+			const float f8 = paramF(0x8);
+			const Vector4f point(posC.x + nx * f8, posC.y + ny * f8, posC.z + nz * f8, 0.0f);
+			if (t && t->HasSavedCallStack())
+				goto deleteRet;
+			{
+				const float radius = paramF(0x10) + paramF(0x8);
+				int query[8] = { 0, (int)*reinterpret_cast<const uint32_t*>(&point.x),
+				                 (int)*reinterpret_cast<const uint32_t*>(&point.y),
+				                 (int)*reinterpret_cast<const uint32_t*>(&point.z),
+				                 (int)*reinterpret_cast<const uint32_t*>(&radius),
+				                 (int)ParamWord(node, 0x50), 1, 0 };
+				if (tBuiltin)
+					tBuiltin->QuadTreeQuery(query);
+				if (list65)
+					list65->Delete((char*)&listWord);
+				listWord = (uint32_t)query[0];
+			}
+			node->_86B4B0(0x11);
+			{
+				int index1 = 0;
+				uint32_t modeA8 = 0, chainA4 = 0, modeA0 = 0, flag9c = 0, chain48 = 0;
+				uint32_t elemWord = 0;
+				while (index1 < ListCountWord(ParamWord(node, 0x4c), 65))
+				{
+					node->_86B4B0(0x11);
+					elemWord = ListIndexWord(ParamWord(node, 0x4c), 65, index1);
+					Node* const elem = WordNode(elemWord);
+					modeA8 = 0;
+					chainA4 = 0;
+					modeA0 = 0;
+					flag9c = 0;
+					chain48 = 0;
+					{
+						uint32_t v = 0;
+						PollEntityProp(elem, 1, v);
+						if (v == 0)
+						{
+							modeA8 = (RawNodeWord(elem, 0x50) >> 4) & 3;
+							chainA4 = ParamWord(elem, 0x14);
+							modeA0 = RawNodeWord(elem, 0x58) & 7;
+							flag9c = (RawNodeWord(elem, 0x50) >> 8) & 1;
+							if (chainA4 != 0)
+								chain48 = ParamWord(WordNode(chainA4), 0x20);
+						}
+						else
+						{
+							PollEntityProp(elem, 1, v);
+							if (v == 3)
+							{
+								modeA8 = (RawNodeWord(elem, 0x10c) >> 4) & 3;
+								chainA4 = ParamWord(elem, 0x18);
+								modeA0 = RawNodeWord(elem, 0x114) & 7;
+								flag9c = (RawNodeWord(elem, 0x10c) >> 6) & 1;
+								if (chainA4 != 0)
+									chain48 = ParamWord(WordNode(chainA4), 0x24);
+							}
+							else
+							{
+								PollEntityProp(elem, 1, v);
+								if (v == 2)
+								{
+									modeA8 = ParamWord(elem, 0x60);
+									chainA4 = ParamWord(elem, 0x20);
+									modeA0 = ParamWord(elem, 0x2c);
+									flag9c = ParamWord(elem, 0x24);
+									if (chainA4 != 0)
+										chain48 = ParamWord(WordNode(chainA4), 0x1c);
+								}
+								else
+								{
+									PollScriptProp(elem, 0x280, modeA8);
+									PollEntityProp(elem, 3, chainA4);
+									PollScriptProp(elem, 0x1f0, modeA0);
+									PollScriptProp(elem, 0x282, flag9c);
+									if (chainA4 != 0)
+									{
+										uint32_t dead = 0;
+										PollEntityProp(elem, 3, dead);
+										PollScriptProp(elem, 0x282, chain48);
+									}
+								}
+							}
+						}
+					}
+					if (elem)
+						elem->ForceLodCalculation();
+					if (t && t->HasSavedCallStack())
+						goto deleteRet;
+					if (chainA4 == 0)
+						goto eraseBlock;
+					if (modeA8 != 0)
+					{
+						if (modeA8 == 1)
+							goto eraseBlock;
+						{
+							bool disabled = false;
+							if (elem)
+								elem->IsDisabled(&disabled);
+							if (disabled)
+							{
+								uint32_t hbuf[2] = { 0, elemWord };
+								ScriptThread::CurrentScriptNode = node;
+								Helper_763890(t, hbuf);
+								if (hbuf[0] == 0)
+									goto lab962;
+								goto eraseBlock;
+							}
+						}
+					lab962:
+						{
+							const float lodD = elem ? elem->GetLodDistance() : 0.0f;
+							const float trav = elem ? elem->GetTraverseDistance() : 0.0f;
+							if (trav < lodD)
+							{
+								if (chainA4 == 0)
+									goto eraseBlock;
+								uint32_t hbuf[2] = { 0, elemWord };
+								ScriptThread::CurrentScriptNode = node;
+								Helper_763890(t, hbuf);
+								if (hbuf[0] != 0)
+									goto eraseBlock;
+							}
+							if (flag9c == 0 && chain48 == 0)
+							{
+								if (modeA0 != 3)
+								{
+									node->_86B4B0(0x10);
+									if (ListCountWord(ParamWord(node, 0x48), 65) > 0)
+									{
+										Vector4f posE(0.0f, 0.0f, 0.0f, 0.0f);
+										if (elem)
+											elem->GetWorldPos(posE);
+										const float dx = posE.x - point.x;
+										const float dy = posE.y - point.y;
+										const float dz = posE.z - point.z;
+										const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+										if (paramF(0x10) + paramF(0x8) + 15.0f < dist)
+										{
+											uint32_t hbuf[2] = { 0, elemWord };
+											ScriptThread::CurrentScriptNode = node;
+											Helper_763890(t, hbuf);
+											if (hbuf[0] != 0)
+												goto eraseBlock;
+										}
+									}
+								}
+							}
+						}
+						goto loopTail1;
+					eraseBlock:
+						node->_86B4B0(0x11);
+						node->_86B4B0(0x11);
+						{
+							const int eidx = ListFindIndexWord(ParamWord(node, 0x4c), 65, elemWord);
+							ListEraseAtWord(ParamWord(node, 0x4c), 65, eidx);
+						}
+					loopTail1:
+						++index1;
+						node->_86B4B0(0x11);
+						continue;
+					}
+					{
+						const uint32_t two = 2;
+						if (elem)
+							elem->CallPropertySetter(0x280, &two);
+					}
+					++index1;
+					node->_86B4B0(0x11);
+				}
+			}
+			node->_86B4B0(0x10);
+			ListClearWord(ParamWord(node, 0x48), 65);
+			node->_86B4B0(0x1a);
+			SetParamWord(node, 0x70, 0);
+			{
+				int index2 = 0;
+				while (index2 < ListCountWord(listWord, 65))
+				{
+					const uint32_t elemWord2 = ListIndexWord(listWord, 65, index2);
+					Node* const elem2 = WordNode(elemWord2);
+					uint32_t v282 = 0;
+					PollScriptProp(elem2, 0x282, v282);
+					if (v282 == 0)
+					{
+						uint32_t v280 = 0;
+						PollScriptProp(elem2, 0x280, v280);
+						if (v280 == 2)
+							goto call761d80;
+						PollScriptProp(elem2, 0x280, v280);
+						if (v280 == 3)
+						{
+						call761d80:
+							{
+								uint32_t hbuf[1] = { elemWord2 };
+								ScriptThread::CurrentScriptNode = node;
+								Helper_761D80(t, hbuf);
+							}
+							if (t && t->HasSavedCallStack())
+								goto deleteRet;
+						}
+						else
+						{
+							const float trav = elem2 ? elem2->GetTraverseDistance() : 0.0f;
+							const float lodD = elem2 ? elem2->GetLodDistance() : 0.0f;
+							if (trav < lodD)
+							{
+								node->_86B4B0(0x1a);
+								SetParamWord(node, 0x70, 1);
+							}
+							else
+							{
+								const uint32_t one = 1;
+								if (elem2)
+									elem2->CallPropertySetter(0x280, &one);
+								if (elem2)
+									elem2->ForceLodCalculation();
+								if (t && t->HasSavedCallStack())
+									goto deleteRet;
+								node->_86B4B0(0x10);
+								ListPushWord(ParamWord(node, 0x48), 65, elemWord2);
+							}
+						}
+					}
+					++index2;
+				}
+			}
+		}
+	deleteRet:
+		if (list65)
+			list65->Delete((char*)&listWord);
 	}
 
 	// Native 0x761940 (method id 0x13C, thread Proc_7618C0),
@@ -2106,8 +3363,7 @@ public:
 
 	// Native 0x765920 (method id 0x2AE, thread Proc_7660E0),
 	// 0x765920-0x765933 (tail jmp 0x48CD50), int3 pad to 0x765940.
-	// Purpose: run Helper_763FF0 (thread, 0) -- stubbed above, see
-	// its census comment; Decrease tail jmp.
+	// Purpose: run Helper_763FF0 (thread, 0); Decrease tail jmp.
 	static void State_765920(ScriptThread* t, void*)
 	{
 		Trace("[master_control_resource_sub_ctrl] state 0x765920\n");
@@ -2199,11 +3455,8 @@ public:
 		//	Registrations extracted from native ctor 0x766C20
 		//	(field_60 0x7618C0 above; 11 methods and 14 locals below
 		//	in native order). Proc_7618C0 and its paired states are
-		//	ported above; Proc_7660E0 is a stub (see its census
-		//	comment) preserving registration indices and dispatch
-		//	shape, with its clean paired states (0x27C/0x28E/0x2BD/
-		//	0x3C9) ported above and the remaining paired states
-		//	(0x2AE/0x2FF/0x3C8) stubbed.
+		//	ported above; Proc_7660E0 and all its paired states are
+		//	ported above with their helper closures.
 		inst->AddMethod(0x13a, &Proc_7618C0, &State_763BF0);
 		inst->AddMethod(0x13c, &Proc_7618C0, &State_761940);
 		inst->AddMethod(0x161, &Proc_7618C0, &State_766BE0);
