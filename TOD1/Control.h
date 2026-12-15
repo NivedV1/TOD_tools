@@ -56,8 +56,14 @@ private:
     const int  GetKey() const; // @8F92C0
     void   SetKey(const int keyind); // @924590
 
+public:
+    //  Port note: native script helpers (@6FD320/@6FD560) call these
+    //  directly on Control nodes; kept public here for those callers
+    //  (they remain the key-name property bodies).
     const char* GetKeyStr() const; // @9249C0
     void   SetKeyStr(const char* args); // @9247B0
+
+private:
 
     const char* DPadKeyToStr(const unsigned int keyid) const; // @924730
     float       GetDPadPressForce(const DPadKey key) const; //  @924630

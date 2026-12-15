@@ -1067,6 +1067,311 @@ public:
 			thread->DecreaseStateMessageCount();
 	}
 
+	//  Purpose: owned string copy/release pair for the 0x477
+	//  helper (native @488290 pool strdup / @4778D0 release;
+	//  same new char[] model as master_control_load_ctrl).
+	static uint32_t HudPoolStrdup(const char* src)
+	{
+		if (!src)
+			return 0;
+		char* const copy = new char[std::strlen(src) + 1];
+		std::strcpy(copy, src);
+		return (uint32_t)(uintptr_t)copy;
+	}
+
+	static void HudReleaseString(uint32_t& word)
+	{
+		if (word)
+		{
+			delete[] (char*)(uintptr_t)word;
+			word = 0;
+		}
+	}
+
+	//  Purpose: settings state helper for method 0x473 (@6FC1B0 ->
+	//  @6FB860): disables +0x3C/+0x40/+0x44, spacing from poll
+	//  0xB1 (40 vs 70), positions the node at arg x (then
+	//  x-+0x148) via GetPos/SetPos, with box-width follow-ups
+	//  gated on the +0x4C/+0x50 slot indices and polls
+	//  0xD0/0x31/0xB1.
+	static void Helper_6FB860(ScriptThread* thread, const float* argX)
+	{
+		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+		if (!settings || !settings->m_Parameters || !argX)
+			return;
+
+		if (!DisableParamWord(thread, settings, 0x3C))
+			return;
+		if (!DisableParamWord(thread, settings, 0x40))
+			return;
+		if (!DisableParamWord(thread, settings, 0x44))
+			return;
+
+		uint32_t pollB1 = 0;
+		PollWord_869E80(settings, 0xB1, pollB1);
+		const float spacing = pollB1 == 1 ? 40.0f : 70.0f;
+		const float param148 = *(const float*)&settings->m_Parameters[0x148 / sizeof(uint32_t)];
+
+		SetNodePosX(settings, argX[0]);
+		SetNodePosX(settings, argX[0] - param148);
+		float layoutX = argX[0];
+
+		Node* const node4C = ParamNode(settings, 0x4C);
+		const uint32_t d84C = node4C ? *(const uint32_t*)((const char*)node4C + 0xD8) : 0;
+		if ((d84C & 0x7FF0000u) != 0)
+		{
+			uint32_t pollD0 = 0, poll31 = 0;
+			PollWord_869E80(settings, 0xD0, pollD0);
+			PollWord_869E80(settings, 0x31, poll31);
+			const int slot4C = (int)((int32_t)(d84C << 5) >> 0x15);
+			if (pollD0 != 1 || slot4C != (int)poll31)
+			{
+				if (!EnableParamWord(thread, settings, 0x3C))
+					return;
+				if (settings && EntityType::IsParentOf(tTextBox, settings))
+				{
+					auto* textBox = static_cast<TextBox*>(settings);
+					Vector4f boxSize;
+					textBox->GetActualBoxSize(boxSize);
+					Vector4f pos;
+					settings->GetPos(pos);
+					SetNodePosX(settings, (float)textBox->GetStringWidth() + argX[0] + 5.0f);
+					settings->GetPos(pos);
+					layoutX = boxSize.x + pos.x + spacing;
+				}
+			}
+		}
+
+		SetNodePosX(settings, layoutX);
+		SetNodePosX(settings, layoutX - param148);
+
+		Node* const node50 = ParamNode(settings, 0x50);
+		const uint32_t d850 = node50 ? *(const uint32_t*)((const char*)node50 + 0xD8) : 0;
+		const int slot50 = (int)((int32_t)(d850 << 5) >> 0x15);
+		if (slot50 != 0)
+		{
+			if (settings && EntityType::IsParentOf(tTextBox, settings))
+			{
+				auto* textBox = static_cast<TextBox*>(settings);
+				Vector4f boxSize;
+				textBox->GetActualBoxSize(boxSize);
+				if (!EnableParamWord(thread, settings, 0x40))
+					return;
+				Vector4f pos;
+				settings->GetPos(pos);
+				SetNodePosX(settings, (float)textBox->GetStringWidth() + layoutX + 5.0f);
+				settings->GetPos(pos);
+				layoutX = boxSize.x + pos.x + spacing;
+			}
+		}
+
+		SetNodePosX(settings, layoutX);
+		SetNodePosX(settings, layoutX - param148);
+		SetNodePosX(settings, layoutX - param148);
+
+		uint32_t pollB1b = 0;
+		PollWord_869E80(settings, 0xB1, pollB1b);
+		if (pollB1b == 1)
+		{
+			if (!EnableParamWord(thread, settings, 0x44))
+				return;
+			if (settings && EntityType::IsParentOf(tTextBox, settings))
+			{
+				Vector4f pos;
+				settings->GetPos(pos);
+				SetNodePosX(settings, (float)static_cast<TextBox*>(settings)->GetStringWidth() + layoutX + 5.0f);
+			}
+		}
+	}
+
+	//  Purpose: settings state for method 0x473 (@6FC1B0): runs
+	//  the 0x473 helper (@6FB860) on the dereferenced first
+	//  argument word as float x, and pops the state message.
+	static void State_6FC1B0(ScriptThread* thread, void* args)
+	{
+		const float* const argPtr = args ? reinterpret_cast<const float*>(args) : nullptr;
+		const float argX = argPtr ? *argPtr : 0.0f;
+		Helper_6FB860(thread, &argX);
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: settings state helper for method 0x477 (@6FD320):
+	//  reset params+0xE0/-0xE4 string to "", walk the Cache+0x3B0
+	//  list (bound Common+0x2CC) for the element whose Control key
+	//  string (@9249C0) equals the argument word; on match clear
+	//  its key (@9247B0 ""), record the cursor in +0xE0, and store
+	//  a pool copy of the argument string (or 0) in +0xE4.
+	static void Helper_6FD320(ScriptThread* thread, const uint32_t* buf)
+	{
+		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+		if (!settings || !settings->m_Parameters || !buf)
+			return;
+		uint32_t* const p = settings->m_Parameters;
+
+		settings->_86B4B0(0x33);
+		p[0xE0 / sizeof(uint32_t)] = 0xFFFFFFFFu;
+		uint32_t currentString = HudPoolStrdup("");
+		settings->_86B4B0(0x34);
+		HudReleaseString(p[0xE4 / sizeof(uint32_t)]);
+		p[0xE4 / sizeof(uint32_t)] = currentString;
+
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		auto listElemNode = [&](const uint32_t listWord, const int index) -> Node* {
+			if (!listWord || !listType || listWord < 0x1000000 || index < 0)
+				return nullptr;
+			const int stride = *(const int*)((const char*)listType + 0x24);
+			if (stride <= 0)
+				return nullptr;
+			auto* list = reinterpret_cast<const std::vector<char>*>((uintptr_t)listWord);
+			if (((size_t)index + 1) * (size_t)stride * 4 > list->size())
+				return nullptr;
+			return (Node*)(uintptr_t)*(const uint32_t*)(list->data() + (size_t)index * (size_t)stride * 4);
+		};
+
+		settings->_86B4B0(0x4E);
+		p[0x14C / sizeof(uint32_t)] = 0;
+		const int bound = CommonScriptNode && CommonScriptNode->m_Parameters
+			? (int)CommonScriptNode->m_Parameters[0x2CC / sizeof(uint32_t)] - 1
+			: -1;
+		while ((int)p[0x14C / sizeof(uint32_t)] <= bound)
+		{
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(0xCC);
+			Node* const elem = listElemNode(ParamWord(CacheScriptNode, 0x3B0), (int)p[0x14C / sizeof(uint32_t)]);
+			if (elem && Node::IsLiveRegisteredNode(elem))
+			{
+				if (CacheScriptNode)
+					CacheScriptNode->_86B4B0(0xCC);
+				uint32_t poll1 = 0;
+				PollWord_869E80(elem, 1, poll1);
+				if (poll1 == 1)
+				{
+					if (CacheScriptNode)
+						CacheScriptNode->_86B4B0(0xCC);
+					const char* keyStr = nullptr;
+					if (EntityType::IsParentOf(tControl, elem))
+						keyStr = static_cast<Control*>(elem)->GetKeyStr();
+					const char* wantStr = reinterpret_cast<const char*>((uintptr_t)buf[0]);
+					const bool equal = keyStr && wantStr && std::strcmp(keyStr, wantStr) == 0;
+					if (equal)
+					{
+						//  Native @9249C0 result check folds into the
+						//  string equality above (StringType op1).
+						if (CacheScriptNode)
+							CacheScriptNode->_86B4B0(0xCC);
+						if (EntityType::IsParentOf(tControl, elem))
+							static_cast<Control*>(elem)->SetKeyStr("");
+						settings->_86B4B0(0x33);
+						p[0xE0 / sizeof(uint32_t)] = p[0x14C / sizeof(uint32_t)];
+						currentString = buf[0] ? HudPoolStrdup(wantStr) : 0;
+						settings->_86B4B0(0x34);
+						HudReleaseString(p[0xE4 / sizeof(uint32_t)]);
+						p[0xE4 / sizeof(uint32_t)] = currentString;
+					}
+				}
+			}
+			settings->_86B4B0(0x4E);
+			p[0x14C / sizeof(uint32_t)] += 1;
+		}
+	}
+
+	//  Purpose: settings state for method 0x477 (@6FE8C0): copies
+	//  the two argument words, runs the 0x477 helper (@6FD320),
+	//  and pops the state message.
+	static void State_6FE8C0(ScriptThread* thread, void* args)
+	{
+		uint32_t buf[2] = {};
+		if (args)
+			std::memcpy(buf, args, sizeof(buf));
+		Helper_6FD320(thread, buf);
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: settings state helper for method 0x478 (@6FD560):
+	//  set the Control key string (@9247B0) from the argument word,
+	//  journal 0xCC, then repeat per property-0x16 poll outcome
+	//  (0/1/5 continue, others stop).
+	static void Helper_6FD560(ScriptThread* thread, const uint32_t* buf)
+	{
+		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+		if (!settings || !settings->m_Parameters || !buf)
+			return;
+
+		uint32_t poll16 = 0;
+		PollWord_869E80(settings, 0x16, poll16);
+		const char* const keyStr = reinterpret_cast<const char*>((uintptr_t)buf[0]);
+		auto setKey = [&]() {
+			if (EntityType::IsParentOf(tControl, settings))
+				static_cast<Control*>(settings)->SetKeyStr(keyStr);
+		};
+
+		settings->_86B4B0(0xCC);
+		setKey();
+		if (poll16 == 0)
+		{
+			settings->_86B4B0(0xCC);
+			setKey();
+			return;
+		}
+		if (poll16 == 1 || poll16 == 5)
+		{
+			settings->_86B4B0(0xCC);
+			setKey();
+		}
+	}
+
+	//  Purpose: settings state for method 0x478 (@6FE900): copies
+	//  the two argument words, runs the 0x478 helper (@6FD560),
+	//  and pops the state message.
+	static void State_6FE900(ScriptThread* thread, void* args)
+	{
+		uint32_t buf[2] = {};
+		if (args)
+			std::memcpy(buf, args, sizeof(buf));
+		Helper_6FD560(thread, buf);
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: settings state helper for method 0x479 (@6FB7E0):
+	//  index-search the Cache+0x3B8 list (Global[50] op7) for the
+	//  argument word; journal 0x32 and record found/not-found in
+	//  params+0xDC (1/0).
+	static void Helper_6FB7E0(ScriptThread* thread, const uint32_t* buf)
+	{
+		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+		if (!settings || !settings->m_Parameters || !buf)
+			return;
+
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0xCE);
+		DataType* const type50 = (DataType*)GlobalScriptsArray[50];
+		uint32_t listWord = ParamWord(CacheScriptNode, 0x3B8);
+		int foundIndex = -1;
+		if (type50 && listWord)
+		{
+			uint32_t elemWord = buf[0];
+			int* pp[3] = { (int*)&foundIndex, (int*)&elemWord, (int*)&listWord };
+			type50->PerformOperation(7, pp);
+		}
+		settings->_86B4B0(0x32);
+		settings->m_Parameters[0xDC / sizeof(uint32_t)] = foundIndex >= 0 ? 1u : 0u;
+	}
+
+	//  Purpose: settings state for method 0x479 (@6FC1E0): runs
+	//  the 0x479 helper (@6FB7E0) on the dereferenced first
+	//  argument word, and pops the state message.
+	static void State_6FC1E0(ScriptThread* thread, void* args)
+	{
+		const uint32_t* const argPtr = args ? reinterpret_cast<const uint32_t*>(args) : nullptr;
+		const uint32_t argWord = argPtr ? *argPtr : 0;
+		Helper_6FB7E0(thread, &argWord);
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("HUD_SettingsMenu", "Node", false, false);
@@ -1154,9 +1459,8 @@ public:
 		//  Native census (@7054A0, thread @6FB770 for all): ids
 		//  0x468-0x47B + 0x47F in ascending order (the ascending
 		//  walk in _48A7E0 depends on it). Still unported: 0x468
-		//  (@700B70 params-init table), 0x473 (@6FC1B0 -> @6FB860),
-		//  0x476 (@6FC210), 0x477 (@6FD320), 0x478 (@6FD560), 0x479
-		//  (@6FC1E0 -> @6FB7E0), 0x47A (@7020F0), 0x47B (@702A70).
+		//  (@700B70 params-init table), 0x476 (@6FC210), 0x47A
+		//  (@7020F0), 0x47B (@702A70).
 		inst->AddMethod(0x469, &Park, &State_6FE7A0);
 		inst->AddMethod(0x46a, &Park, &State_6FE7C0);
 		inst->AddMethod(0x46b, &Park, &State_6FE7E0);
@@ -1167,8 +1471,12 @@ public:
 		inst->AddMethod(0x470, &Park, &State_702050);
 		inst->AddMethod(0x471, &Park, &State_702070);
 		inst->AddMethod(0x472, &Park, &State_702090);
+		inst->AddMethod(0x473, &Park, &State_6FC1B0);
 		inst->AddMethod(0x474, &Park, &State_7020D0);
 		inst->AddMethod(0x475, &Park, &State_6FE860);
+		inst->AddMethod(0x477, &Park, &State_6FE8C0);
+		inst->AddMethod(0x478, &Park, &State_6FE900);
+		inst->AddMethod(0x479, &Park, &State_6FC1E0);
 		inst->AddMethod(0x47f, &Park, &SetupGameStartMenu);
 		inst->AddLocal(&Park, nullptr);
 		inst->CalculateSize();
