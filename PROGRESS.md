@@ -1,5 +1,20 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-15 (status refresh @ `37277f7`)**:
+> New Game reaches the first mission (`MM092_EscapeJungle`) and the
+> menu-to-mission path is crash-free in headless runs. Landed since
+> the 2026-12-14 updates: streamed-sound acceptance + Linux playback
+> (`03ac918`), Linux controller/mouse binding names (`12d5714`),
+> facial + chicken animation bindings (`43f7e7a`), HUD settings
+> states 0x470-0x479 (`5c9c4a5`, `6b509b5`). `step8_tests`: 183 pass.
+> Startup log budget (menu segment, duplicate logging included):
+> sound INPUT errors 0, NULL animation 0, keystr 0; remaining:
+> `ResolveObject()` on non-dynamic nodes, invalid TextSlot
+> assignments, duplicate-name lookups, unfreed assets. See
+> **Current status (2026-12-15)** below for the fully-ported file
+> table and the prioritized next-fix list (the detailed checklist
+> further down remains the cumulative baseline).
+
 > **Update 2026-12-14 (Normal_Move stubs solved)**:
 > All 78 remaining Decrease stubs in
 > `character_Normal_Move_ctrl.h` ported via six
@@ -1054,54 +1069,181 @@
 > kept unchanged as the 2026-12-05 baseline until 2026-12-10, when it became a
 > cumulative checklist that retains resolved items as ticked entries.
 
-Snapshot: 2026-12-12 · source tree at `e80f659` (fork `NivedV1/TOD_tools`, branch `linux-port`); resolved entries date back to the 2026-12-05 baseline
+Snapshot: 2026-12-15 · source tree at `37277f7` (fork `NivedV1/TOD_tools`, branch `linux-port`); resolved entries date back to the 2026-12-05 baseline. The `## Full checklist` below is the cumulative baseline — entries it still shows as open but that the **Current status** section above supersedes should be read against that section.
 
 This file inventories every `TODO` marker in the C++ sources so the remaining decompilation/port work can be tracked. It is a snapshot: line numbers drift as files are edited, so re-run the count in [How to update](#how-to-update) before relying on a specific line.
 
+## Current status (2026-12-15)
+
+Verified this session (headless Xvfb + GDB intro-skip, full game data):
+menu loads after the three intro movies, New Game loads
+`StartMap` -> `MAINMAP_Map09_Jungle` -> `SUBMAP01_Map09_Jungle` ->
+`MM092_EscapeJungle`, and the player is visible, animated, and
+controllable (WASD run, Shift walk, Ctrl crouch, Space jump,
+right-drag camera orbit) with wall/ground/camera collision.
+`step8_tests`: **183 checks, 0 failures**. `scripts/p0_census.py`:
+29 `character_*.h` files, **0 Decrease-stub bodies** flagged
+(caveats below — the census regex misses `Proc_` pop-frame stubs
+and `State_` bodies whose parameter is named `t`).
+
+### Fully ported script files (commit-titled "fully", census-clean)
+
+| File | Scope (commit) |
+|---|---|
+| `character_animation_ctrl.h` | 114 methods (`a47dfc6`) |
+| `character_action_ctrl.h` | 87 methods / 114 bodies (`dc2f455`) * |
+| `character_weapon_ctrl.h` | 67 methods / 84 bodies (`f9fc748`) * |
+| `character_physic_ctrl.h` | 23 methods / 39 bodies (`bbf1abf`) |
+| `character_combat_ctrl.h` | 43 methods / 57 bodies (`15d9ec9`) |
+| `character_Combat_Move_ctrl.h` | 51 methods / 67 bodies (`d88f509`) |
+| `character_Take_A_Hit_Move_ctrl.h` | 37 methods / 53 bodies (`08feda2`) |
+| `character_Inside_vehicle_Move_ctrl.h` | 33 methods / 47 bodies (`37160b6`) |
+| `character_special_Move_ctrl.h` | 32 methods / 44 bodies (`2db6061`) |
+| `character_placeholder.h` | 37 methods (`29efc1e`) |
+| `character_sound_ctrl.h` | 34 methods (`1b2c424`) |
+
+\* `VmCall_501050` (SecuROM VM entry `@0x13126A0`) remains a documented
+derived no-op stub in both files; behaviour is not statically recoverable.
+
+### Batch-ported, census-clean (no Decrease stubs, no `TODO: unported`)
+
+- `character_sync_ctrl.h`, `character_Misc_Move_ctrl.h`,
+  `character_Victim_Move_ctrl.h` (`b5caa5b`)
+- `character_deathpose.h`, `character_goodie_ctrl.h`,
+  `character_bone_ctrl.h` (`60f4831`)
+- `character_navigator.h`, `character_powerup_ctrl.h` (`e011020`)
+- `character_trigger_ctrl.h`, `character_action_ctrl_monitor.h`,
+  `character_deathpose_placeholder.h` (`8325aef`)
+- `character_root.h` — full handler/states ported (`66af8b0`; in-file
+  note: "No stubs remain in this file")
+- `character_face_ctrl.h` — handlers + local + 3 states (`41a2563`);
+  facial slots now bound from `init_cache` (`43f7e7a`)
+- `character_sentry_draw.h` — census-clean; Decrease-only states are
+  documented verified-faithful natives (`5616800`, `a84c928`)
+
+### Census-clean but audit pending before calling "fully ported"
+
+- [ ] `character_Normal_Move_ctrl.h`: batch updates above report all
+  78 Decrease stubs solved, but `Create()` still carries a stale
+  census note ("TODO: port 20 thread-handler bodies and 99 paired
+  states", ~L8080). Audit the Handler_ bodies, then delete or port.
+- [ ] `character_player_ai.h`: same pattern (~L6165: "TODO: port 23
+  thread-handler bodies and 92 paired states") plus two in-body
+  "bodies not yet ported (see TODO census in Create())" notes
+  (~L709, ~L2347) that predate the batch solves. Audit and reconcile.
+- [ ] `character_health_bar.h`: census-clean, no "fully" commit title;
+  confirm registrations/methods against the binary before promotion.
+
+### Partial character file
+
+- [ ] `character_sentry_ai.h`: **8 explicit stubs remain** the census
+  does not flag — `Proc_5D6B70`, `Proc_5D8B80`, `Proc_5D8E20`,
+  `Proc_5E6E30` (pop-frame stubs) and `State_5E7BE0`, `State_5E3580`,
+  `State_5D6B50`, `State_5D8B50` (Decrease tails). Port from
+  `TOD-GOG.exe` and extend `p0_census.py` to catch `Proc_`/`t`-named
+  bodies so this cannot hide again.
+
+### Remaining startup log errors (menu segment; lines are doubled by logging)
+
+| Message | Count | Source |
+|---|---:|---|
+| `Warning: vEntity[N] is grown to size …` | 524 | `AssetManager::AddEntity` — pre-size the entity pools |
+| `FindNode: duplicate node name …` | 672 | `Node::FindNode` fast path (`TOD1/Node.cpp:273`); distinct-node duplicates (same-node index repeats already filtered) |
+| `ResolveObject() can only be used on dynamic nodes` | 34 in menu segment, 290 across a full New-Game run | `Node::ResolveObjectUsingProbe_Impl` / `ResolveObject` (`TOD1/Node.cpp:2002,2228`) called on nodes without `m_Collision` |
+| `TextBox::SetTextSlot() - Failed … not a TextSlot` | 24 | `TOD1/TextBox.cpp:893`; callers pass null/stale slot words |
+| `UNFREED ASSET: …` | 46 | teardown refcount leaks (e.g. `/Textures/Black.bmp`, HUD flag textures) |
+| `WARNING! Tried to apply free'd fragment 'OverdoseIntro.scene'` | 2 | `FragmentAsset.cpp:159` — intro scene applied after free |
+
+Fixed and no longer present in the menu segment: streamed-sound
+`ERROR:` flood (1132 -> 0, `03ac918`), unmapped keystr warnings
+(234 -> 0, `12d5714`), `NULL animation` (48 -> 0, `43f7e7a`).
+
+### Next TODO fixes (prioritized)
+
+- [ ] **TextSlot assignments**: trace the 12 call sites behind the 24
+  `Failed to set pTextSlot` lines; fix the stale/null slot words at
+  the callers instead of guarding in `TextBox::SetTextSlot`.
+- [ ] **ResolveObject gating**: stop calling the probe resolver on
+  non-dynamic nodes (or give those callers a collision list); this is
+  the largest remaining per-frame log spam in gameplay.
+- [ ] **Duplicate-name lookups**: decide the intended node when the
+  fast-find index holds several distinct nodes with one name
+  (AnimDict/Animation children are the repeat offenders); consider
+  first-child/scope restriction in `Node::FindNode`.
+- [ ] **HUD_SettingsMenu remainder**: port states `0x468` (`@700B70`),
+  `0x476` (`@6FC210`), `0x47A` (`@7020F0`), `0x47B` (`@702A70`) —
+  see the census note at `HUD_SettingsMenu.h:1460`; then
+  `HUD_mission.h` method `0x13B` (its sole `TODO: unported`).
+- [ ] **`character_sentry_ai.h`**: port the 8 stubs listed above.
+- [ ] **Audit `character_Normal_Move_ctrl.h` / `character_player_ai.h`**
+  stale Create() TODO censuses (see audit items above); remove the
+  notes only with a handler-by-handler check.
+- [ ] **Non-character script backlog**: 104 files carry
+  `TODO: unported` markers totalling **991 method handlers + 1123
+  locals** (field_60 handlers included). Groups: `HUD_*` (29 files),
+  `master_control*`/`master_ctrl*` (23), other (21), `database_*`
+  (12), `default_*` (10), cutscene (5), `Combo_*` (3),
+  destructable (1). Prioritise by mission path:
+  `master_control_*` load/save/realtime-input, `HUD_mission.h`,
+  `database_mission_objective.h`, `database_mission_specific.h`.
+- [ ] **Asset lifecycle**: fix the 46 `UNFREED ASSET` refcount leaks
+  and the twice-applied freed `OverdoseIntro.scene` fragment.
+- [ ] **Entity pool reserves**: raise the pre-sized `m_NodesList`
+  capacities (or silence once-per-block) to clear the 524
+  `vEntity … grown` warnings during menu/intro load.
+- [ ] **Logging hygiene**: every `LogA` line prints twice and object
+  created/destroyed chatter exceeds 100k lines per launch; gate
+  verbose classes behind an env flag and drop the duplicate sink.
+- [ ] **Full scripted animation**: `Character::ForceAnimationUpdate_Impl`
+  still omits the AnimLayer command-buffer path
+  (`@904B30`/`@902F20`/`@90EA50`); the Linux locomotion fallback
+  (idle/walk/run/crouch/jump clips) covers the player and biped NPCs
+  only until the script layers produce a palette.
+- [ ] **Mission progression**: verify objectives, scripted events,
+  checkpoints and mission completion through `MM092_EscapeJungle`
+  end-to-end (combat/win/lose triggers are still untested).
+- [ ] **Rendering residuals**: bind-pose limbs for actors without a
+  locomotion palette, remaining transparency/lighting gaps, and
+  the `menu_bg_ram` overlay question documented at the end of the
+  checklist below.
+
 ## Summary
 
-Counts below are **open** TODOs in the current source; the full checklist additionally retains `799` resolved entries as ticked history.
+Counts below are **open** TODOs in the current source (recounted 2026-12-15, `linux-port` @ `37277f7`); the full checklist additionally retains resolved entries as ticked history.
 
 | Metric | Count |
 |---|---|
-| `TODO` occurrences (substring count, `.cpp` + `.h`) | 142 |
-| Lines containing `TODO` | 142 |
-| Files containing `TODO` | 133 |
-| `#pragma message(TODO_IMPLEMENTATION)` lines | 0 |
-| Standalone `// TODO` comment lines | 176 |
-| Resolved entries retained in the full checklist | 799 |
+| `TODO` occurrences (substring count, `.cpp` + `.h`) | 126 |
+| Lines containing `TODO` | 125 |
+| Files containing `TODO` | 115 |
+| `#pragma message(TODO_IMPLEMENTATION)` usages | 0 (macro definitions in `TOD1/stdafx.h`: 2) |
+| Standalone `// TODO` comment lines | 123 |
+| Resolved entries retained in the full checklist | 844 |
+| Open checkboxes in the full checklist | 155 | (138 legacy baseline + 17 in Current status above)
 
-**Engine TODOs (recounted 2026-12-13)** — 5 marker lines outside `TOD1/scripts/`:
+**Engine TODOs (recounted 2026-12-15)** — **0 actionable markers** outside `TOD1/scripts/` (only the `TOD1/stdafx.h` glossary/macro lines and the `tests/step8_tests.cpp` file header mention TODO):
 
 | Location | Status |
 |---|---|
-| `TOD1/Scene.cpp` L300 `@892B10` realtime walk | **Needs Windows dump** — promoted to `MENU_DUMP_CHECKLIST.md` |
-| `TOD1/Scene.cpp` L370 `@894BF0` rewind flush | **Needs Windows dump** — 4-function cluster, promoted |
-| `TOD1/Scene.cpp` L385 `@893B30` ModelsList tags | Blocked on `@884960` (`jmp ds:0x12b0124`, SecuROM). `@894850`/`@894860` are 2-line plaintext, portable |
-| `TOD1/Node.cpp` L1881 `@8C73C0` collision query | **Needs Windows dump** — entry `@8C67A0` is plaintext but a depth-4 census reaches 137 functions and **7** SecuROM entry points (3 direct, 3 inside `@891180`, 1 at depth 3 via `@872A60`) plus 44 dynamic exits that cannot be proven `.securom`-free statically |
-| `TOD1/Node.cpp` L1912 `@8C7C30` ResolveObject | Falls out of the above |
-| ~~`TOD1/AssetManager.cpp` L183~~ | **Closed 2026-12-13** — dead on PC: `@420160` is `xor eax,eax; ret`, so `region != 0` never holds |
-| `TOD1/stdafx.h` L9, `tests/step8_tests.cpp` L1 | Not work — glossary + file header |
-
-Net actionable engine backlog: **5 → 4**, and **all 4 need a Windows
-capture**. The earlier note here claimed 2 were "plaintext-portable
-today"; that was withdrawn on 2026-12-13 after a depth-4 callee census
-of `@8C67A0` (137 functions, 7 SecuROM entry points, 44 dynamic exits).
-A plaintext entry point does not imply a portable subtree.
+| `TOD1/Scene.cpp` `@892B10` realtime walk | **Closed** — ported from `TOD-GOG.exe` (`22ed11a`, `RealtimeFolder::_892B10`) |
+| `TOD1/Scene.cpp` `@894BF0` rewind flush | **Closed** — rewind cluster ported (`b60f425`) |
+| `TOD1/Scene.cpp` `@893B30` ModelsList tags | **Closed** — ported incl. `@884960` (`b60f425`) |
+| `TOD1/Node.cpp` `@8C73C0` collision query / `@8C7C30` ResolveObject | **Closed** — query builder + both resolvers ported (`538d547`, 56 bodies); residual runtime gating is tracked under Next TODO fixes above |
+| `TOD1/AssetManager.cpp` region branch | **Closed 2026-12-13** — dead on PC (`@420160` returns 0) |
 
 ### By directory (occurrences)
 
 | Directory | Occurrences |
 |---|---:|
-| `TOD1/` | 182 |
+| `TOD1/` | 125 |
 | `tests/` | 1 |
 
 ### By extension (occurrences)
 
 | Extension | Occurrences |
 |---|---:|
-| `.cpp` | 7 |
-| `.h` | 176 |
+| `.cpp` | 1 |
+| `.h` | 125 |
 ## Full checklist
 
 ### `TOD1/AnimLayer.cpp` (3 resolved)
@@ -1508,10 +1650,10 @@ A plaintext entry point does not imply a portable subtree.
 - [x] L668 *(resolved 2026-12-08, `b93bc5d`)*: `//  TODO: no code is left. Maybe look somewhere for implementation?`
 - [x] L480 *(resolved, `1365037`)*: `//  TODO: check this! Not sure about what original code does!`
 
-### `TOD1/Node.cpp` (2 open, 28 resolved)
+### `TOD1/Node.cpp` (0 open, 30 resolved)
 
-- [ ] L1873: `//  TODO (blocked): the remaining native body (@8C73C0) builds a`
-- [ ] L1904: `//  TODO (blocked): same collision-query subsystem as`
+- [x] L1873 *(resolved 2026-12-14, `538d547`)*: `//  TODO (blocked): the remaining native body (@8C73C0) builds a` — query builder + both resolvers ported (56 bodies)
+- [x] L1904 *(resolved 2026-12-14, `538d547`)*: `//  TODO (blocked): same collision-query subsystem as`
 - [x] L50 *(stub, resolved 2026-12-06, `caf1bb6`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void NodeMatrix::ApplyMatrixFromQuadTree()`
 - [x] L112 *(stub, resolved 2026-12-06, `caf1bb6`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `Node* Node::FindNode(const char* nodeName)`
 - [x] L147 *(stub, resolved 2026-12-06, `caf1bb6`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `Node* Node::FindNodeSlowRecursive(const char* const nodeName)`
@@ -1604,11 +1746,11 @@ A plaintext entry point does not imply a portable subtree.
 - [x] L219 *(stub, resolved 2026-12-08, `58ef402`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void RigidBody::SetEllipsoidInertialMatrix_Impl(const Vector4f& pos)`
 - [x] L224 *(stub, resolved 2026-12-08, `58ef402`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void RigidBody::SetBoxInertialMatrix_Impl(const Vector4f& pos)`
 
-### `TOD1/Scene.cpp` (3 open, 14 resolved)
+### `TOD1/Scene.cpp` (0 open, 17 resolved)
 
-- [ ] L293: `//  TODO (blocked): @892B10 is a SecuROM slot thunk. Slot dword`
-- [ ] L363: `//  TODO (blocked): @894BF0 is a SecuROM slot thunk. Slot dword`
-- [ ] L378: `//  TODO (blocked): @893B30..@893BB4 is plaintext (sole caller @897B15,`
+- [x] L293 *(resolved, `22ed11a`)*: `//  TODO (blocked): @892B10 is a SecuROM slot thunk. Slot dword` — ported from `TOD-GOG.exe` (`RealtimeFolder::_892B10`)
+- [x] L363 *(resolved, `b60f425`)*: `//  TODO (blocked): @894BF0 is a SecuROM slot thunk. Slot dword` — rewind cluster ported
+- [x] L378 *(resolved, `b60f425`)*: `//  TODO (blocked): @893B30..@893BB4 is plaintext (sole caller @897B15,` — ModelsList tags ported
 - [x] L245 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void Scene::Update()`
 - [x] L327 *(resolved 2026-12-10, `1640795`)*: `DynamicSurroundGeometry::_8FA270(DynamicSurroundGeometry::_A3E0DC); //  TODO: convert to object method once complete.`
 - [x] L356 *(stub, resolved 2026-12-06, `2470738`)*: `#pragma message(TODO_IMPLEMENTATION)` — was `void Scene::ReleaseQuadTreeAndRenderlist()`
