@@ -21,6 +21,7 @@
 #include "Sprite.h" // Sprite::SetSpriteSize for IntroMain MenuBuilder_723E70
 #include "LoadScreenNode.h"
 #include "TextBox.h" // TextBox::SetText for IntroMain MenuBuilder_723E70
+#include "Control.h" // Control::GetKeyStr/SetKeyStr for HUD_SettingsMenu 0x477/0x478
 #include "IntegerType.h" // complete IntegerType for IntroMain AddLocal(tINTEGER)
 #include "StringType.h" // complete StringType for IntroMain AddLocal(tSTRING)
 #include "NumberType.h" // complete NumberType for IntroMain AddLocal(tNUMBER)
