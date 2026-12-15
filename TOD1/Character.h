@@ -4,6 +4,7 @@
 
 class FrameBuffer;
 class PhysSystem;
+struct AnimCommandBuffer;
 
 class Character : public Node
 {
@@ -291,6 +292,7 @@ public:
 private:
     void                SetModelResFromModel_Impl(Node* model); //  @914880
     void                ForceAnimationUpdate_Impl(const int);   //  @90FFF0
+    void                SubmitAnimBuffer_Impl(const int* lodIndices, int lodCount, AnimCommandBuffer* buffer);   //  @90EA50
 
 public:
     static void         Register(); //  @914A20
