@@ -1185,14 +1185,17 @@ Fixed and no longer present in the menu segment: streamed-sound
   on `master_control_realtime_input_ctrl.h`; wave 2 finished
   `master_control_input_ctrl.h` (16/16),
   `master_control_save_ctrl.h` (26/26) and
-  `master_control_realtime_input_ctrl.h` (35/35, wave 3) —
-  approx. **889 handlers + 979 locals remain** across
-  97 files with `TODO: unported` markers, plus the untouched groups: `HUD_*` (29 files),
+  `master_control_realtime_input_ctrl.h` (35/35, wave 3);
+  wave 4 closed save XBOX/PS2, time, pedestrian_path and
+  streamed_sound_Emitter and select_powerup, and partially
+  ported collision_ctrl — approx. **757 handlers + 780 locals
+  remain** across 90 files with `TODO: unported`
+  markers, plus the untouched groups: `HUD_*` (29 files),
   `master_control*`/`master_ctrl*` (23), other (21), `database_*`
   (12), `default_*` (10), cutscene (5), `Combo_*` (3),
-  destructable (1). Next waves: save_ctrl PC/PS2/XBOX (distinct
-  bodies, not pattern copies), then the remaining master_control
-  and HUD groups.
+  destructable (1). Next waves: finish collision_ctrl's state
+  remainder (@0x7358BB-0x738273), then the remaining
+  master_control and HUD groups.
 - [ ] **Asset lifecycle**: fix the 46 `UNFREED ASSET` refcount leaks
   and the twice-applied freed `OverdoseIntro.scene` fragment.
 - [ ] **Entity pool reserves**: raise the pre-sized `m_NodesList`
@@ -1201,11 +1204,10 @@ Fixed and no longer present in the menu segment: streamed-sound
 - [ ] **Logging hygiene**: every `LogA` line prints twice and object
   created/destroyed chatter exceeds 100k lines per launch; gate
   verbose classes behind an env flag and drop the duplicate sink.
-- [ ] **Full scripted animation**: `Character::ForceAnimationUpdate_Impl`
-  still omits the AnimLayer command-buffer path
-  (`@904B30`/`@902F20`/`@90EA50`); the Linux locomotion fallback
-  (idle/walk/run/crouch/jump clips) covers the player and biped NPCs
-  only until the script layers produce a palette.
+- [x] **Full scripted animation**: AnimLayer command-buffer path
+  (`@904B30`/`@902F20`/`@90EA50`) ported by remote `e81f3b2`;
+  Linux locomotion fallback remains for the bridge player until
+  character_root scripting drives it natively.
 - [ ] **Mission progression**: verify objectives, scripted events,
   checkpoints and mission completion through `MM092_EscapeJungle`
   end-to-end (combat/win/lose triggers are still untested).
