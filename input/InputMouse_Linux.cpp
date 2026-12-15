@@ -116,8 +116,8 @@ const char* Input::Mouse::MouseButtonToStr(unsigned int button)
 
 const char* Input::Mouse::MousePositionTostr(unsigned int axis)
 {
-    if (axis == 0) return "X";
-    if (axis == 1) return "Y";
+    if (axis == 0) return "MOUSE_POSITION_X";
+    if (axis == 1) return "MOUSE_POSITION_Y";
     if (axis == 2) return "Z";
     return "AXIS_UNKNOWN";
 }

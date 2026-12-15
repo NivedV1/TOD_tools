@@ -25,10 +25,11 @@ namespace
 Input::Gamepad* g_InputGamepad[INPUT_GAMEPAD_MAX_GAMEPADS] = {};
 
 const char* g_GamepadButtons[INPUT_GAMEPAD_MAX_BUTTONS] = {
-    "A", "B", "X", "Y",
-    "LB", "RB", "Back", "Start",
-    "LeftThumb", "RightThumb", "DPadUp", "DPadDown",
-    "DPadLeft", "DPadRight", "Guide", "Unknown",
+    // Numeric IDs are also used by scripts and the editor camera.
+    "SELECT", "L3", "R3", "START",
+    "D_UP", "D_RIGHT", "D_DOWN", "D_LEFT",
+    "L2", "R2", "L1", "R1",
+    "TRIANGLE", "CIRCLE", "CROSS", "SQUARE",
 };
 
 namespace Input
@@ -104,7 +105,7 @@ namespace Input
     {
         if (buttonNumber >= 0 && buttonNumber < INPUT_GAMEPAD_MAX_BUTTONS)
             return g_GamepadButtons[buttonNumber];
-        return "Unknown";
+        return buttonNumber == INPUT_GAMEPAD_MAX_BUTTONS ? "Guide" : nullptr;
     }
 
     void Gamepad::_Acquire()
@@ -130,7 +131,7 @@ namespace Input
         if (axisNumber == 1)
         {
             outPos->x = m_AxisPosition.z;
-            outPos->y = m_AxisRotation.z;
+            outPos->y = m_AxisPosition.a;
         }
         else
         {
@@ -159,14 +160,14 @@ namespace Input
     {
         if (!m_DirectInputDevice || button >= 32)
             return false;
-        return (m_ButtonsStates[button] & 1) != 0;
+        return m_ButtonsStates[button] == 1;
     }
 
     bool Gamepad::IsReleased(int button)
     {
         if (!m_DirectInputDevice || button < 0 || button >= 32)
             return false;
-        return (m_ButtonsStates[button] & 1) == 0;
+        return m_ButtonsStates[button] == 2;
     }
 
     char Gamepad::IsButtonPressed(int button)
@@ -178,6 +179,9 @@ namespace Input
 
     double Gamepad::GetPressure(int button)
     {
+        const int index = IndexOf(this);
+        if (m_DirectInputDevice && index >= 0 && (button == 8 || button == 9))
+            return g_LinuxGamepads[index].Axis(button - 8 + 4);
         return IsButtonPressed(button) ? 1.0 : 0.0;
     }
 
@@ -236,8 +240,9 @@ namespace Input
 
         for (int i = 0; i < 32; ++i)
         {
-            const bool down = i < 16 && device.IsButtonDown(i);
-            m_ButtonsStates[i] = down ? 1 : 0;
+            // Bit 0 is the current level and bit 1 is the previous one.
+            const int previous = m_ButtonsStates[i] & 1;
+            m_ButtonsStates[i] = (previous << 1) | int(device.IsButtonDown(i));
         }
 
         m_AxisPosition.x = device.Axis(0);

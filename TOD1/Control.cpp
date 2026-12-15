@@ -261,9 +261,22 @@ void Control::SetKeyStr(const char* args)
         }
     }
 
-    for (unsigned int i = 0; i < 255; ++i)
+#ifdef PLATFORM_LINUX
+    // Also accept the previous Linux labels after keyboard lookup so
+    // single-letter keys keep their keyboard bindings.
+    static constexpr const char* aliases[INPUT_GAMEPAD_MAX_BUTTONS] = {
+        "Back", "LeftThumb", "RightThumb", "Start",
+        "DPadUp", "DPadRight", "DPadDown", "DPadLeft",
+        "LT", "RT", "LB", "RB", "Y", "B", "A", "X"
+    };
+#endif
+    for (unsigned int i = 0; i <= INPUT_GAMEPAD_MAX_BUTTONS; ++i)
     {
-        if (keyStrEq(Input::Gamepad::GamepadButtonToString(i), args))
+        if (keyStrEq(Input::Gamepad::GamepadButtonToString(i), args)
+#ifdef PLATFORM_LINUX
+            || (i < INPUT_GAMEPAD_MAX_BUTTONS && keyStrEq(aliases[i], args))
+#endif
+            )
         {
             m_Key = i;
             m_ControlType = GAMEPAD;

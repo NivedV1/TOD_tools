@@ -5,6 +5,8 @@
 #include "DataType.h"
 #include "DictType.h"
 #include "IntegerType.h"
+#include "InputGameController.h"
+#include "InputMouse.h"
 #include "KapowEngineClass.h"
 #include "ListType.h"
 #include "Math.h"
@@ -440,6 +442,77 @@ int main()
               "One-frame jump tap survives key release and ignores auto-repeat");
         if (initialized)
             SDL_QuitSubSystem(SDL_INIT_EVENTS);
+    }
+
+    {
+        const char* names[] = {
+            "SELECT", "L3", "R3", "START", "D_UP", "D_RIGHT", "D_DOWN", "D_LEFT",
+            "L2", "R2", "L1", "R1", "TRIANGLE", "CIRCLE", "CROSS", "SQUARE"
+        };
+        bool namesMatch = true;
+        for (unsigned i = 0; i < SDL_arraysize(names); ++i)
+            namesMatch &= !std::strcmp(Input::Gamepad::GamepadButtonToString(i), names[i]);
+        check(namesMatch, "Gamepad binding names match all 16 scene button IDs");
+        check(!std::strcmp(Input::Mouse::MousePositionTostr(0), "MOUSE_POSITION_X") &&
+              !std::strcmp(Input::Mouse::MousePositionTostr(1), "MOUSE_POSITION_Y"),
+              "Mouse axes match scene binding names");
+
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+        // Simulate physical presses through SDL, including analog triggers.
+        const bool init = SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) == 0;
+        const int index = init ? SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,
+            SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0) : -1;
+        SDL_Joystick* device = index >= 0 ? SDL_JoystickOpen(index) : nullptr;
+        check(device != nullptr, "SDL virtual controller is available");
+        if (device && index < INPUT_GAMEPAD_MAX_GAMEPADS)
+        {
+            Input::Gamepad pad(index, 1);
+            const int buttons[] = {
+                SDL_CONTROLLER_BUTTON_BACK, SDL_CONTROLLER_BUTTON_LEFTSTICK,
+                SDL_CONTROLLER_BUTTON_RIGHTSTICK, SDL_CONTROLLER_BUTTON_START,
+                SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_RIGHT,
+                SDL_CONTROLLER_BUTTON_DPAD_DOWN, SDL_CONTROLLER_BUTTON_DPAD_LEFT,
+                -1, -1, SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,
+                SDL_CONTROLLER_BUTTON_Y, SDL_CONTROLLER_BUTTON_B,
+                SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_X
+            };
+            SDL_JoystickSetVirtualAxis(device, SDL_CONTROLLER_AXIS_TRIGGERLEFT, -32768);
+            SDL_JoystickSetVirtualAxis(device, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, -32768);
+            pad.ProcessController();
+            for (int i = 0; i < INPUT_GAMEPAD_MAX_BUTTONS; ++i)
+            {
+                const auto setDown = [&](bool down) {
+                    if (buttons[i] >= 0)
+                        SDL_JoystickSetVirtualButton(device, buttons[i], down);
+                    else
+                        SDL_JoystickSetVirtualAxis(device, i == 8 ? SDL_CONTROLLER_AXIS_TRIGGERLEFT :
+                                                  SDL_CONTROLLER_AXIS_TRIGGERRIGHT, down ? 32767 : -32768);
+                    pad.ProcessController();
+                };
+                setDown(true);
+                bool ok = pad.KeyPressed(i) && !pad.IsReleased(i) && pad.GetPressure(i) > .99;
+                for (int j = 0; j < INPUT_GAMEPAD_MAX_BUTTONS; ++j)
+                    ok &= bool(pad.IsButtonPressed(j)) == (i == j);
+                setDown(true);
+                ok &= !pad.KeyPressed(i) && pad.IsButtonPressed(i);
+                setDown(false);
+                ok &= pad.IsReleased(i) && !pad.IsButtonPressed(i);
+                setDown(false);
+                check(ok && !pad.IsReleased(i), names[i]);
+            }
+            SDL_JoystickSetVirtualAxis(device, SDL_CONTROLLER_AXIS_RIGHTY, -16384);
+            pad.ProcessController();
+            Vector4f axis;
+            pad.GetAxisPosition(&axis, 1);
+            check(close(axis.y, -.5f), "Right stick vertical movement reaches the engine");
+        }
+        if (device)
+            SDL_JoystickClose(device);
+        if (index >= 0)
+            SDL_JoystickDetachVirtual(index);
+        if (init)
+            SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
+#endif
     }
 
     // Exercise the fallback controller independently of render frame rate.

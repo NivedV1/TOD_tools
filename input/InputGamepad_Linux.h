@@ -2,9 +2,7 @@
 
 #include <SDL2/SDL.h>
 
-// SDL2 replacement for the DirectInput gamepad wrapper. The original
-// Input::Gamepad class is not ported; this provides the device-level API the
-// game-facing code will be mapped onto.
+// SDL2 input presented in the engine's button order, with Guide last.
 class InputGamepad_Linux
 {
 public:
@@ -24,6 +22,6 @@ public:
 
 private:
     SDL_GameController* m_Controller;
-    bool     m_Buttons[16];
-    float    m_Axes[4];
+    bool     m_Buttons[17];
+    float    m_Axes[6];
 };
