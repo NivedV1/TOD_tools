@@ -263,6 +263,8 @@ void StreamedSoundBuffers::_43D200(LPDIRECTSOUNDBUFFER, const float, const int, 
 
 void StreamedSoundBuffers::RemoveSoundBufferFromList(StreamedSoundBuffer* soundbuffer)
 {
+    // A later slot may reuse this address for a different stream.
+    linuxPcmCache().erase(soundbuffer);
     bool sndbuffound = false;
     std::vector<StreamedSoundBuffer*> soundbufferstemplist;
     soundbufferstemplist.reserve(m_StreamDataBufferList.size());
@@ -326,11 +328,11 @@ bool StreamedSoundBuffers::PlayOneShotLinux(StreamedSoundBuffer* soundBuffer, bo
         std::vector<int16_t> stereo;
         stereo.reserve(pcm.size() * 2);
         const size_t frames = pcm.size() / (size_t)channels;
-        const size_t outFrames = frames * 44100 / (size_t)rate;
+        const size_t outFrames = static_cast<uint64_t>(frames) * 44100 / rate;
         for (size_t i = 0; i < outFrames; ++i)
         {
             const float srcPos = (float)i * (float)rate / 44100.0f;
-            const size_t srcIdx = (size_t)srcPos;
+            const size_t srcIdx = std::min((size_t)srcPos, frames - 1);
             const size_t nextIdx = std::min(srcIdx + 1, frames - 1);
             const float frac = srcPos - (float)srcIdx;
             for (int c = 0; c < 2; ++c)

@@ -23,6 +23,8 @@
 #include "QuaternionType.h"
 #include "RenderList.h"
 #include "Scene.h"
+#include "SoundSlot.h"
+#include "StreamedSoundBuffer.h"
 #include "ScriptDatabase.h"
 #include "ScriptThread.h"
 #include "VectorType.h"
@@ -67,6 +69,25 @@ namespace
 
 int main()
 {
+    {
+        StreamedSoundBuffer inactive(nullptr, 0, 0, 0, 0, 0);
+        check(!inactive.IsCreated() && inactive.Play(0, false, 0) == -1,
+              "An unresolved stream cannot start playback");
+        StreamedSoundBuffer stream(false, 0, 0, 0, 0, 0, false, 0, 0, "/data/sounds/menu.stream");
+        check(stream.IsCreated(), "A resolved stream initializes the Linux decoder without a native thread");
+    }
+    {
+        struct SoundSlotProbe : SoundSlot { using SoundSlot::ConflictsWithSound; };
+        const auto conflict = SoundSlotProbe::ConflictsWithSound;
+        String empty;
+        check(!conflict("menu.wav", false, empty.m_Str) && !conflict("menu.wav", false, nullptr),
+              "An empty sound slot accepts a streamed path");
+        check(conflict("menu.wav", false, "effect.wav") && conflict("menu.wav", true, empty.m_Str),
+              "A deferred path or loaded sound blocks the opposite sound type");
+        check(!conflict(nullptr, true, "effect.wav") && !conflict("", true, "effect.wav"),
+              "Clearing either sound property is allowed on an occupied slot");
+    }
+
     {
         check(AnimationAsset::BoneIndexByName("R Toe0") == 48 &&
               AnimationAsset::BoneIndexByName("custom pivot") == -1 &&

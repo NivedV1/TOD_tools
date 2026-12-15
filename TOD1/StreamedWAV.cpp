@@ -299,7 +299,11 @@ bool StreamedWAV::DecodeAllPcm(std::vector<int16_t>& outSamples, int& outRate, i
     callbacks.tell_func = OggTellCallback;
     callbacks.close_func = OggCloseCallback;
     if (ov_open_callbacks(f, &vf, nullptr, 0, callbacks) < 0)
-        return false; // close callback owns f in all paths below
+    {
+        // Vorbis assumes ownership only on a successful open.
+        delete f;
+        return false;
+    }
 
     vorbis_info* vi = ov_info(&vf, -1);
     if (!vi || vi->rate <= 0 || vi->channels <= 0)

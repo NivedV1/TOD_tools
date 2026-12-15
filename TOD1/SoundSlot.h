@@ -10,6 +10,13 @@ class SoundSlot : public Node
 {
     friend class SoundEmitter;
 protected:
+    // Both setters allow clearing. A named static sound reserves the slot
+    // even when its asset is loaded lazily. String::Empty is inverted here.
+    static bool ConflictsWithSound(const char* incoming, bool otherLoaded, const char* otherPath = nullptr)
+    {
+        return incoming && incoming[0] && (otherLoaded || (otherPath && otherPath[0]));
+    }
+
     float                       m_MinRange;
     float                       m_MaxRange;
     float                       m_RollOff;

@@ -6,6 +6,7 @@
 #include "Math.h"
 #include "Timer.h"
 #include "Scene.h"
+#include <string>
 
 namespace
 {
@@ -44,20 +45,51 @@ StreamedSoundBuffer::~StreamedSoundBuffer()
     LogDump::LogA("Streamed sound buffer deleted\n");
 }
 
-//  NOTE: @445770 is SecuROM-wrapped: the entry jumps through the protection
-//  layer and the recoverable fragments depend on the original object and
-//  SoundFile layouts. The stub keeps the base StreamBuffer initialisation until
-//  the streaming backend is ported.
-StreamedSoundBuffer::StreamedSoundBuffer(SoundFile* sndfile, int, int, int, char, char)
+// SoundFile-based requests without a resolved path start inactive.
+StreamedSoundBuffer::StreamedSoundBuffer(SoundFile*, int, int, int, char, char)
+    : StreamedSoundBuffer(false, 0, 0, 0, 0, 0, false, 0, 0, nullptr)
 {
-    MESSAGE_CLASS_CREATED(StreamedSoundBuffer);
 }
 
-//  NOTE: @441A10 is a SecuROM/import thunk (jmp *0x12af174); no constructor
-//  body is recoverable from the disassembly.
+// Initialize the playback state before a slot can query or release it.
+// Linux uses the same archive key as the .stream record with an Ogg suffix.
 StreamedSoundBuffer::StreamedSoundBuffer(bool a2, unsigned int totalchunks, int channels, unsigned int isstereo, float bytespersec, unsigned int frequency, bool ismonosound, unsigned int a9, char a10, const char* filepath)
+    : field_4C(nullptr), Flags{}, field_54(0), field_58(0), field_5C(0),
+      StoppingFinished(true), field_61(false), SoundBufferBlockStartPtr(nullptr),
+      SoundBufferBlockSize(0), field_6C(0), field_70(0), StreamedWAVSound(nullptr),
+      field_78(0), field_7C(0), ThreadId(nullptr), field_84(0), DirectSoundBuffer(nullptr),
+      field_8C(nullptr), DirectSound3DBuffer(nullptr), DieselPower3DStream(nullptr),
+      DieselPowerSoundBuffer(nullptr), field_9C(nullptr), field_A0(nullptr), EventNotify(nullptr),
+      m_EvHandle_2(nullptr), TerminateThreadEvent(nullptr), field_B0(nullptr), m_StreamThread(nullptr),
+      CurrentAudioPosition(0), field_BC(0), Frequency(0), Pan(0), Position{},
+      MaxDistance(0), MinDistance(0), RollOff(0), Volume(1), field_E8(0), field_EC(0)
 {
     MESSAGE_CLASS_CREATED(StreamedSoundBuffer);
+    SamplesPerSec = frequency ? frequency : 44100;
+    Channels = channels;
+    TotalChunks = totalchunks;
+    BytesPerSec = bytespersec;
+    field_9 = field_A = field_B = 0;
+    SampledDataSize = 0;
+    DopplerFactor = 0.f;
+    field_34 = 0;
+    field_1C = 0;
+    field_20 = 0.f;
+#ifdef PLATFORM_LINUX
+    if (!filepath)
+        return;
+    std::string path(filepath);
+    const size_t dot = path.rfind('.');
+    if (dot == std::string::npos || path.compare(dot, std::string::npos, ".stream") != 0)
+        return;
+    path.replace(dot, std::string::npos, ".ogg");
+    StreamedWAVSound = new StreamedWAV(0);
+    if (!StreamedWAVSound)
+        return;
+    StreamedWAVSound->m_FileName = path.c_str();
+    field_61 = true; // This buffer owns the decoder.
+    Flags.PreLoaded = true;
+#endif
 }
 
 void StreamedSoundBuffer::stub2()
@@ -102,6 +134,10 @@ bool StreamedSoundBuffer::IsLooped(const uint32_t streamIndex) const
 
 int StreamedSoundBuffer::Play(const uint32_t streamIndex, bool looped, int)
 {
+#ifdef PLATFORM_LINUX
+    if (!IsCreated() || !g_StreamedSoundBuffers)
+        return -1;
+#endif
     Flags._4 = 0;
     g_StreamedSoundBuffers->_43D200(DirectSoundBuffer, field_20, (field_1C >> 20) & 0xFFFFFF01, (field_1C >> 30) & 0xFFFFFF01, Is3DSound(0));
     field_54 = field_54 & 0xFFFF00FF | (((field_54 >> 8) + 1) << 8);
@@ -227,7 +263,11 @@ bool StreamedSoundBuffer::IsPaused(const uint32_t streamIndex) const
 
 bool StreamedSoundBuffer::IsCreated() const
 {
+#ifdef PLATFORM_LINUX
+    return StreamedWAVSound && Flags.PreLoaded;
+#else
     return StreamedWAVSound && ThreadId;
+#endif
 }
 
 uint8_t* StreamedSoundBuffer::GetBufferDataPtr()
@@ -714,7 +754,7 @@ void StreamedSoundBuffer::ShutdownThread()
 
     field_58 = 0xDEA110CA;
 
-    if (IsCreated())
+    if (IsCreated() && g_StreamedSoundBuffers)
         g_StreamedSoundBuffers->RemoveSoundBufferFromList(this);
 
     if (m_StreamThread)

@@ -23,7 +23,7 @@ StreamedSoundBuffer* SoundSlot::GlobalStreamedSound;
 
 EntityType* tSoundSlot;
 
-SoundSlot::SoundSlot() : Node(NODE_MASK_EMPTY)
+SoundSlot::SoundSlot() : Node(NODE_MASK_EMPTY), m_Flags{}
 {
     MESSAGE_CLASS_CREATED(SoundSlot);
 
@@ -92,7 +92,7 @@ const char* const SoundSlot::GetSound() const
     if (m_SoundResource)
         return m_SoundResource.m_AssetPtr->GetName();
 
-    if (!m_Sound.Empty())
+    if (m_Sound.m_Str && m_Sound.m_Str[0])
         return m_Sound.m_Str;
 
     return nullptr;
@@ -112,13 +112,13 @@ const char* const SoundSlot::GetSound() const
 //  no named port fields, so the tagging is not modelled yet.
 void SoundSlot::SetSound(const char* const sound)
 {
-    if (sound && m_StreamingSoundResource)
+    if (ConflictsWithSound(sound, static_cast<bool>(m_StreamingSoundResource)))
     {
         LogDump::LogA("ERROR: You cannot specify a NON-STREAMED sound-file on a SoundSlot, if you already have specified a STREAMED sound-file. Clear the STREAMED sound-file first, before selecting a NON-STREAMED sound-file.\n");
         return;
     }
 
-    m_Flags._5 = 1;
+    m_Flags._5 = sound && sound[0];
 
     if (sound && sound[0])
     {
@@ -140,7 +140,7 @@ void SoundSlot::SetSound(const char* const sound)
     }
     else
     {
-        m_SoundResource.m_AssetPtr = nullptr;
+        m_SoundResource = AssetLoader();
         m_Sound = "";
     }
 }
@@ -361,6 +361,7 @@ void SoundSlot::SetHasStaticMode(const bool enabled)
 const char* const SoundSlot::GetStreamingSound()
 {
     delete[] m_StreamingSoundName;
+    m_StreamingSoundName = nullptr;
 
     if (!m_StreamingSoundResource)
         return nullptr;
@@ -375,7 +376,7 @@ const char* const SoundSlot::GetStreamingSound()
 
 void SoundSlot::SetStreamingSound(const char* const sound)
 {
-    if (sound && (m_SoundResource || !m_Sound.Empty()))
+    if (ConflictsWithSound(sound, static_cast<bool>(m_SoundResource), m_Sound.m_Str))
     {
         LogDump::LogA("ERROR: You cannot specify a STREAMED sound-file on a SoundSlot, if you already have specified a NON-STREAMED sound-file. Clear the NON-STREAMED sound-file first, before selecting a STREAMED sound-file.\n");
         return;
@@ -397,11 +398,10 @@ void SoundSlot::SetStreamingSound(const char* const sound)
     }
     else
     {
-        m_StreamingSoundResource.m_AssetPtr = nullptr;
+        m_StreamingSoundResource = AssetLoader();
     }
 
-    if (m_StreamingSoundResource)
-        m_Flags.HasStreamedSound = 1;
+    m_Flags.HasStreamedSound = static_cast<bool>(m_StreamingSoundResource);
 }
 
 const bool SoundSlot::Is3DEnabled() const
@@ -830,7 +830,7 @@ const char* const SoundSlot::GetSoundName()
     if (m_SoundResource)
         sndResName = (char*)m_SoundResource.m_AssetPtr->GetName();
 
-    if (!m_Sound.Empty())
+    if (m_Sound.m_Str && m_Sound.m_Str[0])
         sndResName = m_Sound.m_Str;
 
     if (!sndResName)
@@ -873,7 +873,14 @@ void SoundSlot::AllocateStream_Impl(Node* allocationCallbackNode, const bool ste
             if (m_StreamBuffer)
                 DeallocateStream_Impl();
 
+#ifdef PLATFORM_LINUX
+            // The compiled SoundFile field is a record offset. Give the SDL
+            // decoder the resolved stream path instead of a native pointer.
+            const auto* path = m_StreamingSoundResource.m_AssetPtr->m_ResourcePath;
+            m_StreamBuffer = new StreamedSoundBuffer(false, 0, 0, stereoStream, 0, 0, false, 0, 0, path);
+#else
             m_StreamBuffer = new StreamedSoundBuffer(((StreamedSoundInfoAsset*)m_StreamingSoundResource.m_AssetPtr)->m_StreamBuffer, 0, m_Flags.Is3D, m_Flags.Looped & 0xFFFFFF01, 0, stereoStream);
+#endif
             if (!m_StreamBuffer->IsCreated())
             {
                 if (m_StreamAllocationCallback)
