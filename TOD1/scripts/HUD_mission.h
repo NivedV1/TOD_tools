@@ -196,17 +196,168 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  TODO: unported 1 method handler (0x13B, native state
-	//  @0x6D8E60 -> script-local helper @0x6D89C0): the helper
-	//  resolves Countdown_TB/Countdown_TB_BG under the current
-	//  node (journals 0/1, params+0x04/+0x08), clears/sizes them
-	//  (SetText @8FD8F0, SetSpriteSize @8F3AA0 {128,50,0,0},
-	//  SetTextScale @8FD200), polls a Cache params+0x264 chain
-	//  (@869E80 x2 + journal 4), and positions them via GetPos/
-	//  SetPos with CacheParams80/98 math. The step-7+ vector
-	//  shuffles (@6D8AF5..@6D8E06) were not confidently decodable
-	//  from disassembly alone, so 0x13B stays unregistered rather
-	//  than guessed; register it once Helper_6D89C0 is ported.
+	//  Purpose: poll one entity property word (@869E80 thunk):
+	//  Script->GetEntityPropertyValue(node, id, &out). Out is
+	//  zeroed first (HUD_SettingsMenu PollWord_869E80 precedent).
+	//  Used by Helper_6D89C0's Cache params+0x264 chain.
+	static void PollWord_869E80(Node* node, const uint32_t propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+	}
+
+	//  Purpose: raw poll-chain dereference for Helper_6D89C0's
+	//  GetPos target (@0x6D8AF5..@0x6D8B06, objdump): the second
+	//  poll word is walked as [[word+4]+4][0]+4 to reach the node
+	//  whose position anchors the countdown text box. Null and
+	//  implausible-pointer guards are port-side (native
+	//  dereferences directly; the word is a heap pointer in
+	//  every live native run).
+	static Node* CountdownChainNode(const uint32_t pollWord)
+	{
+		uintptr_t word = pollWord;
+		if (word < 0x1000000)
+			return nullptr;
+		word = *(const uint32_t*)(word + 4);
+		if (word < 0x1000000)
+			return nullptr;
+		word = *(const uint32_t*)(word + 4);
+		if (word < 0x1000000)
+			return nullptr;
+		word = *(const uint32_t*)word;
+		if (word < 0x1000000)
+			return nullptr;
+		return (Node*)(uintptr_t)*(const uint32_t*)(word + 4);
+	}
+
+	//  Purpose: countdown HUD setup helper @0x6D89C0 (called by
+	//  State_6D8E60 with a success-flag out slot the wrapper
+	//  discards; objdump/REA pseudocode): resolves
+	//  Countdown_TB/Countdown_TB_BG under the current node
+	//  (journals 0/1, params+0x04/+0x08), clears the fg box and
+	//  sizes it to {128,50,0,0}, reads its sprite size, polls
+	//  property 4 twice down the Cache params+0x264 -> +0x10
+	//  chain (journal 4 on the intermediate node), anchors the
+	//  fg box at {Cache params+0x80*0.5 - size.x*0.5,
+	//  chainNode pos.y + 5} with text scale {0.5,0.75,1,0},
+	//  disables it under CommonScriptNode, then clears and
+	//  blackens the bg box, copies the fg sprite size onto it,
+	//  positions it at fg pos + {2,2}, copies the fg text scale
+	//  onto it, disables it under CommonScriptNode, and on
+	//  completion journals 2, zeroes params+0x0C and sets
+	//  *outFlag = 1. A set thread callstack ref bails after
+	//  each segment exactly as native. Null guards on the
+	//  resolved boxes are port-side.
+	static void Helper_6D89C0(ScriptThread* thread, int* outFlag)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const parameters = node->m_Parameters;
+
+		int findArgs[2] = {0, (int)(uintptr_t)"Countdown_TB"};
+		node->FindNode_Impl(findArgs);
+		node->_86B4B0(0);
+		parameters[0x04 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+		if (thread && thread->HasCallStackRef())
+			return;
+
+		findArgs[0] = 0;
+		findArgs[1] = (int)(uintptr_t)"Countdown_TB_BG";
+		node->FindNode_Impl(findArgs);
+		node->_86B4B0(1);
+		parameters[0x08 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+		if (thread && thread->HasCallStackRef())
+			return;
+
+		Node* const fgBox = ParamNode(node, 0x04);
+		Node* const bgBox = ParamNode(node, 0x08);
+		if (fgBox)
+			((TextBox*)fgBox)->SetText("");
+		if (fgBox)
+			((Sprite*)fgBox)->SetSpriteSize(Vector4f(128.0f, 50.0f, 0.0f, 0.0f));
+
+		const float cache80 = (CacheScriptNode && CacheScriptNode->m_Parameters)
+			? *(const float*)&CacheScriptNode->m_Parameters[0x80 / sizeof(uint32_t)]
+			: 0.0f;
+		Vector4f size;
+		if (fgBox)
+			((Sprite*)fgBox)->GetSpriteSize(size);
+
+		uint32_t pollWordA = 0;
+		PollWord_869E80(ParamNode(ParamNode(CacheScriptNode, 0x264), 0x10), 4, pollWordA);
+		uint32_t pollWordB = 0;
+		PollWord_869E80((Node*)(uintptr_t)pollWordA, 4, pollWordB);
+		if (pollWordA >= 0x1000000 && (pollWordA & 3) == 0)
+			((Node*)(uintptr_t)pollWordA)->_86B4B0(4);
+
+		Vector4f chainPos;
+		if (Node* const chainNode = CountdownChainNode(pollWordB))
+			chainNode->GetPos(chainPos);
+
+		if (fgBox)
+			fgBox->SetPos(Vector4f(cache80 * 0.5f - size.x * 0.5f, chainPos.y + 5.0f, 0.0f, 0.0f));
+		if (fgBox)
+		{
+			const float textScale[4] = {0.5f, 0.75f, 1.0f, 0.0f};
+			((TextBox*)fgBox)->SetTextScale(textScale);
+		}
+		{
+			int slot = (int)parameters[0x04 / sizeof(uint32_t)];
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, &slot);
+		}
+		if (thread && thread->HasCallStackRef())
+			return;
+
+		if (bgBox)
+			((TextBox*)bgBox)->SetText("");
+		if (bgBox)
+			((TextBox*)bgBox)->SetTextColor(ColorRGB(0.0f, 0.0f, 0.0f, 0.0f));
+
+		Vector4f fgSize;
+		if (fgBox)
+			((Sprite*)fgBox)->GetSpriteSize(fgSize);
+		if (bgBox)
+			((Sprite*)bgBox)->SetSpriteSize(Vector4f(fgSize.x, fgSize.y, fgSize.z, 0.0f));
+
+		Vector4f fgPos;
+		if (fgBox)
+			fgBox->GetPos(fgPos);
+		if (bgBox)
+			bgBox->SetPos(Vector4f(fgPos.x + 2.0f, fgPos.y + 2.0f, fgPos.z, 0.0f));
+
+		Vector4f fgScale;
+		if (fgBox)
+			((TextBox*)fgBox)->GetTextScale(fgScale);
+		if (bgBox)
+			((TextBox*)bgBox)->SetTextScale((const float*)&fgScale);
+		{
+			int slot = (int)parameters[0x08 / sizeof(uint32_t)];
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, &slot);
+		}
+		if (thread && thread->HasCallStackRef())
+			return;
+
+		node->_86B4B0(2);
+		parameters[0x0C / sizeof(uint32_t)] = 0;
+		if (outFlag)
+			*outFlag = 1;
+	}
+
+	//  Purpose: paired state for method 0x13B (@0x6D8E60,
+	//  objdump): runs the countdown setup Helper_6D89C0 (the
+	//  success-flag out slot is written by the helper but
+	//  discarded here, as native), then
+	//  DecreaseStateMessageCount.
+	static void State_6D8E60(ScriptThread* thread, void*)
+	{
+		int outFlag = 0;
+		Helper_6D89C0(thread, &outFlag);
+		thread->DecreaseStateMessageCount();
+	}
 
 	static Scriptbaked* Create()
 	{
@@ -218,11 +369,12 @@ public:
 
 		//  Native ctor @0x6D8E80 (objdump): field_60 = 0x6D8660
 		//  ([esi+0x60] store at 0x6D8EC8); AddMethod @48A690
-		//  (state, thread, id): 0x13B state 0x6D8E60 (UNPORTED,
-		//  see TODO above), 0x13C state 0x6D86D0, 0x341 state
-		//  0x6D8730, 0x461 state 0x6D89A0, thread 0x6D8660 for all;
-		//  AddLocal @48A700 (type 0, proc 0x6D8660).
+		//  (state, thread, id): 0x13B state 0x6D8E60, 0x13C state
+		//  0x6D86D0, 0x341 state 0x6D8730, 0x461 state 0x6D89A0,
+		//  thread 0x6D8660 for all; AddLocal @48A700 (type 0,
+		//  proc 0x6D8660).
 		inst->SetField60(&Handler_6D8660);
+		inst->AddMethod(0x13b, &Handler_6D8660, &State_6D8E60);
 		inst->AddMethod(0x13c, &Handler_6D8660, &State_6D86D0);
 		inst->AddMethod(0x341, &Handler_6D8660, &State_6D8730);
 		inst->AddMethod(0x461, &Handler_6D8660, &State_6D89A0);

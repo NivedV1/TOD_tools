@@ -62,6 +62,10 @@ public:
 
     static void     Register(); //  @8EEB70
 
+    // Script-facing: database_mission_specific sets mesh-precise shadows
+    // on genericres elements during mission-category rebuilds (@543B00).
+    void            SetComplexity(const ShadowComplexity complexity);   //  @543B00
+
     static int  TotalShadows; // @A3E094
 
 private:
@@ -70,7 +74,6 @@ private:
     const float     GetOpacity() const; //  @8EBBA0
     void            SetAlignRotation(const bool align); //  @668B30
     const bool      GetAlignRotation() const;   //  @8EBB90
-    void            SetComplexity(const ShadowComplexity complexity);   //  @543B00
     const ShadowComplexity GetComplexity() const;   //  @8EBB80
     void            SetBoneName(const char* const bonename);    //  @8EC480
     const char* const   GetBoneName() const;    //  @8A6D00

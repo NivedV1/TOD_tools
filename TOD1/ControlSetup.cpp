@@ -221,7 +221,9 @@ void ControlSetup::GetKeyPressedString(char** args) const
 
 void ControlSetup::SetWaitForControllerText(int* args) const
 {
-    if (!args[0] || !((Node*)args[1])->m_ScriptEntity)
+    //  Native @9254B0 guards on args[0] (the entity); args[1] is the integer
+    //  text index and must never be dereferenced as a node.
+    if (!args[0] || !Node::IsLiveRegisteredNode((Node*)args[0]) || !((Node*)args[0])->m_ScriptEntity)
     {
         SetWaitForControllerText_Impl(nullptr, args[1]);
         return;
@@ -363,19 +365,19 @@ void ControlSetup::SetWaitForControllerText_Impl(TextSlot* textslot, const int t
         TextAsset::CopyCharArrayToGameString(WaitForControllerText, "Please insert controller and press START");
 
     unsigned int textIndexActual = textindex < 0 ? 0 : textindex;
-    auto& texIndiciesList = ((TextAsset*)textslot->m_TextAsset.m_AssetPtr)->m_TextIndicies;
-    if (textslot->m_TextAsset)
-        textIndexActual = textIndexActual >= texIndiciesList.size() ? texIndiciesList.size() - 1 : textIndexActual;
-
     WaitForControllerText[0] = NULL;
 
-    if (textslot->m_TextAsset)
-    {
-        if (textIndexActual < texIndiciesList.size())
-            ((TextAsset*)textslot->m_TextAsset.m_AssetPtr)->GetGameString(texIndiciesList[textIndexActual], WaitForControllerText, 255, true);
-        else
-            WaitForControllerText[0] = NULL;
-    }
+    //  Port guard: callers pass a null slot when the entity is not a
+    //  TextSlot (native @9252F0 checks before dereferencing it).
+    if (!textslot || !textslot->m_TextAsset)
+        return;
+
+    auto& texIndiciesList = ((TextAsset*)textslot->m_TextAsset.m_AssetPtr)->m_TextIndicies;
+    if (textIndexActual >= texIndiciesList.size())
+        textIndexActual = texIndiciesList.size() ? (unsigned int)texIndiciesList.size() - 1 : 0;
+
+    if (textIndexActual < texIndiciesList.size())
+        ((TextAsset*)textslot->m_TextAsset.m_AssetPtr)->GetGameString(texIndiciesList[textIndexActual], WaitForControllerText, 255, true);
 }
 
 void ControlSetup::Register()

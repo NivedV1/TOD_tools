@@ -1172,20 +1172,26 @@ Fixed and no longer present in the menu segment: streamed-sound
   first-child/scope restriction in `Node::FindNode`.
 - [ ] **HUD_SettingsMenu remainder**: port states `0x468` (`@700B70`),
   `0x476` (`@6FC210`), `0x47A` (`@7020F0`), `0x47B` (`@702A70`) —
-  see the census note at `HUD_SettingsMenu.h:1460`; then
-  `HUD_mission.h` method `0x13B` (its sole `TODO: unported`).
+  see the census note at `HUD_SettingsMenu.h:1460`.
+  (`HUD_mission.h` method `0x13B` ported 2026-12-15, wave 1.)
 - [ ] **`character_sentry_ai.h`**: port the 8 stubs listed above.
 - [ ] **Audit `character_Normal_Move_ctrl.h` / `character_player_ai.h`**
   stale Create() TODO censuses (see audit items above); remove the
   notes only with a handler-by-handler check.
-- [ ] **Non-character script backlog**: 104 files carry
-  `TODO: unported` markers totalling **991 method handlers + 1123
-  locals** (field_60 handlers included). Groups: `HUD_*` (29 files),
+- [ ] **Non-character script backlog**: was 104 files / **991 method
+  handlers + 1123 locals**; wave 1 (2026-12-15, subagents) closed 5
+  files completely (`HUD_mission.h`, `database_mission_specific.h`,
+  `database_mission_objective.h`, `master_control_trigger_ctrl.h`,
+  `master_control_delayed_message_ctrl.h`) and made partial progress
+  on `master_control_realtime_input_ctrl.h` (12/35 methods),
+  `master_control_save_ctrl.h` (15/26) and
+  `master_control_input_ctrl.h` (5/16 registered) — approx. **934
+  handlers + 1073 locals remain** in those three files' remainder
+  notes plus the untouched groups: `HUD_*` (29 files),
   `master_control*`/`master_ctrl*` (23), other (21), `database_*`
   (12), `default_*` (10), cutscene (5), `Combo_*` (3),
-  destructable (1). Prioritise by mission path:
-  `master_control_*` load/save/realtime-input, `HUD_mission.h`,
-  `database_mission_objective.h`, `database_mission_specific.h`.
+  destructable (1). Next waves: the three partial remainders, then
+  save_ctrl PC/PS2/XBOX (distinct bodies, not pattern copies).
 - [ ] **Asset lifecycle**: fix the 46 `UNFREED ASSET` refcount leaks
   and the twice-applied freed `OverdoseIntro.scene` fragment.
 - [ ] **Entity pool reserves**: raise the pre-sized `m_NodesList`
