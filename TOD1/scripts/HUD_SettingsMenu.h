@@ -768,6 +768,305 @@ public:
 			thread->DecreaseStateMessageCount();
 	}
 
+	//  Purpose: set one script property word on the settings node
+	//  (@869EA0 AddScriptProperty).
+	static void AddPropWord(Node* node, const uint32_t propertyIndex, const uint32_t value)
+	{
+		if (node)
+			node->AddScriptProperty(propertyIndex, &value);
+	}
+
+	//  Purpose: set the settings node's text slot index (@60FA50)
+	//  when the node is a TextBox (native calls it directly on the
+	//  current node, which is text-typed there).
+	static void SetSlotIndexOn(Node* node, const int index)
+	{
+		if (node && EntityType::IsParentOf(tTextBox, node))
+			static_cast<TextBox*>(node)->SetTextSlotIndex(index);
+	}
+
+	//  Purpose: move the settings node to x (preserving y/z) via
+	//  GetPos/SetPos (@483620/@88D6C0 family used by the 0x470+
+	//  positioning blocks).
+	static void SetNodePosX(Node* node, const float x)
+	{
+		if (!node)
+			return;
+		Vector4f pos;
+		node->GetPos(pos);
+		node->SetPos(Vector4f(x, pos.y, pos.z, 0.0f));
+	}
+
+	//  Purpose: settings state helper for method 0x470 (@702050 ->
+	//  @6FF010): slot-index writes, disable/enable element series,
+	//  property words 0xAF/0xB0/0xB1/0xB2, and a positioning pass
+	//  (width+1, +0x144, width+pos+5/+70, +0x144-+0x148 setpos
+	//  blocks on the settings node). Bail checks follow the native
+	//  nested-if cascade.
+	static void Helper_6FF010(ScriptThread* thread)
+	{
+		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+		if (!settings || !settings->m_Parameters)
+			return;
+
+		SetSlotIndexOn(settings, 0);
+		if (!DisableParamWord(thread, settings, 0x4C))
+			return;
+		if (!DisableParamWord(thread, settings, 0x58))
+			return;
+		AddPropWord(settings, 0xAF, 0);
+		SetSlotIndexOn(settings, (int)ParamWord(settings, 0x110));
+		if (!EnableParamWord(thread, settings, 0x50))
+			return;
+		if (!EnableParamWord(thread, settings, 0x5C))
+			return;
+		AddPropWord(settings, 0xB0, 1);
+		SetSlotIndexOn(settings, (int)ParamWord(settings, 0x108));
+		SetSlotIndexOn(settings, 0);
+		for (int i = 0; i < 3; ++i)
+		{
+			if (settings && EntityType::IsParentOf(tTextBox, settings))
+				SetNodePosX(settings, (float)static_cast<TextBox*>(settings)->GetStringWidth() + 1.0f);
+		}
+		if (!DisableParamWord(thread, settings, 0x54))
+			return;
+		if (!DisableParamWord(thread, settings, 0x4C))
+			return;
+		if (!DisableParamWord(thread, settings, 0x3C))
+			return;
+		if (!EnableParamWord(thread, settings, 0x48))
+			return;
+		if (!EnableParamWord(thread, settings, 0x60))
+			return;
+		if (!EnableParamWord(thread, settings, 0x40))
+			return;
+		if (!EnableParamWord(thread, settings, 0x44))
+			return;
+		AddPropWord(settings, 0xB2, 0);
+		AddPropWord(settings, 0xB1, 1);
+		SetNodePosX(settings, *(const float*)&settings->m_Parameters[0x144 / sizeof(uint32_t)]);
+		if (settings && EntityType::IsParentOf(tTextBox, settings))
+		{
+			Vector4f pos;
+			settings->GetPos(pos);
+			SetNodePosX(settings, (float)static_cast<TextBox*>(settings)->GetStringWidth() + pos.x + 5.0f);
+			SetNodePosX(settings, *(const float*)&settings->m_Parameters[0x144 / sizeof(uint32_t)] -
+				*(const float*)&settings->m_Parameters[0x148 / sizeof(uint32_t)]);
+			SetNodePosX(settings, (float)static_cast<TextBox*>(settings)->GetStringWidth() + pos.x + 70.0f);
+			SetNodePosX(settings, *(const float*)&settings->m_Parameters[0x144 / sizeof(uint32_t)]);
+			SetNodePosX(settings, (float)static_cast<TextBox*>(settings)->GetStringWidth() + pos.x + 4.0f);
+			SetNodePosX(settings, *(const float*)&settings->m_Parameters[0x144 / sizeof(uint32_t)] -
+				*(const float*)&settings->m_Parameters[0x148 / sizeof(uint32_t)]);
+		}
+	}
+
+	//  Purpose: settings state for method 0x470 (@702050): runs
+	//  the 0x470 helper (@6FF010) and pops the state message.
+	static void State_702050(ScriptThread* thread, void*)
+	{
+		Helper_6FF010(thread);
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: settings state helper for method 0x471 (@702070 ->
+	//  @6FF950): disable/enable element series with property-word
+	//  polls (0xAF/0xB0/0xB1/0xB2), gated enables on polls 0xB0/0xB1,
+	//  and positioning blocks (box +0x144+70, +0x144, +0x144-+0x148,
+	//  box +0x144+5, width+1 x3) on the settings node.
+	static void Helper_6FF950(ScriptThread* thread)
+	{
+		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+		if (!settings || !settings->m_Parameters)
+			return;
+
+		if (!DisableParamWord(thread, settings, 0x4C))
+			return;
+		if (!DisableParamWord(thread, settings, 0x58))
+			return;
+		AddPropWord(settings, 0xAF, 0);
+		SetSlotIndexOn(settings, 0);
+		if (!DisableParamWord(thread, settings, 0x48))
+			return;
+		if (!DisableParamWord(thread, settings, 0x54))
+			return;
+		AddPropWord(settings, 0xB2, 0);
+		SetSlotIndexOn(settings, (int)ParamWord(settings, 0xEC));
+		if (!EnableParamWord(thread, settings, 0x50))
+			return;
+		if (!EnableParamWord(thread, settings, 0x5C))
+			return;
+		AddPropWord(settings, 0xB0, 1);
+		SetSlotIndexOn(settings, (int)ParamWord(settings, 0xE8));
+		if (!EnableParamWord(thread, settings, 0x4C))
+			return;
+		if (!EnableParamWord(thread, settings, 0x60))
+			return;
+		AddPropWord(settings, 0xB1, 1);
+
+		const float param144 = *(const float*)&settings->m_Parameters[0x144 / sizeof(uint32_t)];
+		const float param148 = *(const float*)&settings->m_Parameters[0x148 / sizeof(uint32_t)];
+		if (settings && EntityType::IsParentOf(tTextBox, settings))
+		{
+			auto* textBox = static_cast<TextBox*>(settings);
+			Vector4f boxSize;
+			textBox->GetActualBoxSize(boxSize);
+			SetNodePosX(settings, boxSize.x + param144 + 70.0f);
+			SetNodePosX(settings, param144);
+			SetNodePosX(settings, param144 - param148);
+		}
+
+		uint32_t pollB0 = 0;
+		PollWord_869E80(settings, 0xB0, pollB0);
+		if (pollB0 == 1 && !EnableParamWord(thread, settings, 0x40))
+			return;
+		uint32_t pollB1 = 0;
+		PollWord_869E80(settings, 0xB1, pollB1);
+		if (pollB1 == 1 && !EnableParamWord(thread, settings, 0x44))
+			return;
+
+		if (settings && EntityType::IsParentOf(tTextBox, settings))
+		{
+			auto* textBox = static_cast<TextBox*>(settings);
+			SetNodePosX(settings, param144 - param148);
+			SetNodePosX(settings, param144);
+			Vector4f boxSize;
+			textBox->GetActualBoxSize(boxSize);
+			Vector4f pos;
+			settings->GetPos(pos);
+			SetNodePosX(settings, boxSize.x + param144 + 5.0f);
+			for (int i = 0; i < 3; ++i)
+				SetNodePosX(settings, (float)textBox->GetStringWidth() + 1.0f);
+		}
+	}
+
+	//  Purpose: settings state for method 0x471 (@702070): runs
+	//  the 0x471 helper (@6FF950) and pops the state message.
+	static void State_702070(ScriptThread* thread, void*)
+	{
+		Helper_6FF950(thread);
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: settings state helper for method 0x472 (@700510):
+	//  four-word argument {w0,w1,w2,w3} drives three slot-index /
+	//  enable-disable branches (property polls 0xD0/0x31 gate the
+	//  first), property words 0xAF/0xB0/0xB1/0xB2 record the
+	//  branch outcomes, and the tail repositions the node to
+	//  string-width+1 three times.
+	static void Helper_700510(ScriptThread* thread, const uint32_t* buf)
+	{
+		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+		if (!settings || !settings->m_Parameters || !buf)
+			return;
+
+		bool firstBranch = false;
+		if (buf[0] != 0)
+		{
+			uint32_t pollD0 = 0, poll31 = 0;
+			PollWord_869E80(settings, 0xD0, pollD0);
+			PollWord_869E80(settings, 0x31, poll31);
+			if (pollD0 != 1 || buf[0] != poll31)
+			{
+				SetSlotIndexOn(settings, (int)buf[0]);
+				if (!EnableParamWord(thread, settings, 0x4C))
+					return;
+				if (!EnableParamWord(thread, settings, 0x58))
+					return;
+				firstBranch = true;
+			}
+		}
+		if (!firstBranch)
+		{
+			SetSlotIndexOn(settings, 0);
+			if (!DisableParamWord(thread, settings, 0x4C))
+				return;
+			if (!DisableParamWord(thread, settings, 0x58))
+				return;
+			AddPropWord(settings, 0xAF, 0);
+		}
+		AddPropWord(settings, 0xAF, 1);
+
+		uint32_t branchWord = 0;
+		if (buf[1] == 0)
+		{
+			SetSlotIndexOn(settings, 0);
+			if (!DisableParamWord(thread, settings, 0x50))
+				return;
+			if (!DisableParamWord(thread, settings, 0x5C))
+				return;
+			branchWord = 0;
+		}
+		else
+		{
+			SetSlotIndexOn(settings, (int)buf[1]);
+			if (!EnableParamWord(thread, settings, 0x50))
+				return;
+			if (!EnableParamWord(thread, settings, 0x5C))
+				return;
+			branchWord = 1;
+		}
+		AddPropWord(settings, 0xB0, branchWord);
+
+		uint32_t pollD0b = 0;
+		PollWord_869E80(settings, 0xD0, pollD0b);
+		if (buf[2] == 0 || (pollD0b != 0 && buf[3] == 0))
+		{
+			SetSlotIndexOn(settings, 0);
+			if (!DisableParamWord(thread, settings, 0x48))
+				return;
+			if (!DisableParamWord(thread, settings, 0x54))
+				return;
+			if (!DisableParamWord(thread, settings, 0x60))
+				return;
+			AddPropWord(settings, 0xB1, 0);
+			branchWord = 0;
+		}
+		else
+		{
+			SetSlotIndexOn(settings, (int)buf[2]);
+			if (!EnableParamWord(thread, settings, 0x48))
+				return;
+			if (buf[3] == 0)
+			{
+				if (!EnableParamWord(thread, settings, 0x54))
+					return;
+				if (!DisableParamWord(thread, settings, 0x60))
+					return;
+				AddPropWord(settings, 0xB1, 0);
+				branchWord = 1;
+			}
+			else
+			{
+				if (!EnableParamWord(thread, settings, 0x60))
+					return;
+				if (!DisableParamWord(thread, settings, 0x54))
+					return;
+				AddPropWord(settings, 0xB1, 1);
+				branchWord = 0;
+			}
+		}
+		AddPropWord(settings, 0xB2, branchWord);
+
+		if (settings && EntityType::IsParentOf(tTextBox, settings))
+			for (int i = 0; i < 3; ++i)
+				SetNodePosX(settings, (float)static_cast<TextBox*>(settings)->GetStringWidth() + 1.0f);
+	}
+
+	//  Purpose: settings state for method 0x472 (@702090): copies
+	//  the four argument words, runs the 0x472 helper (@700510),
+	//  and pops the state message.
+	static void State_702090(ScriptThread* thread, void* args)
+	{
+		uint32_t buf[4] = {};
+		if (args)
+			std::memcpy(buf, args, sizeof(buf));
+		Helper_700510(thread, buf);
+		if (thread)
+			thread->DecreaseStateMessageCount();
+	}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("HUD_SettingsMenu", "Node", false, false);
@@ -855,10 +1154,9 @@ public:
 		//  Native census (@7054A0, thread @6FB770 for all): ids
 		//  0x468-0x47B + 0x47F in ascending order (the ascending
 		//  walk in _48A7E0 depends on it). Still unported: 0x468
-		//  (@700B70 params-init table), 0x470 (@6FF010), 0x471
-		//  (@6FF950), 0x472 (@700510), 0x473 (@6FC1B0), 0x476
-		//  (@6FC210), 0x477 (@6FD320), 0x478 (@6FD560), 0x479
-		//  (@6FC1E0), 0x47A (@7020F0), 0x47B (@702A70).
+		//  (@700B70 params-init table), 0x473 (@6FC1B0 -> @6FB860),
+		//  0x476 (@6FC210), 0x477 (@6FD320), 0x478 (@6FD560), 0x479
+		//  (@6FC1E0 -> @6FB7E0), 0x47A (@7020F0), 0x47B (@702A70).
 		inst->AddMethod(0x469, &Park, &State_6FE7A0);
 		inst->AddMethod(0x46a, &Park, &State_6FE7C0);
 		inst->AddMethod(0x46b, &Park, &State_6FE7E0);
@@ -866,6 +1164,9 @@ public:
 		inst->AddMethod(0x46d, &Park, &State_6FE820);
 		inst->AddMethod(0x46e, &Park, &State_6FE840);
 		inst->AddMethod(0x46f, &Park, &State_702030);
+		inst->AddMethod(0x470, &Park, &State_702050);
+		inst->AddMethod(0x471, &Park, &State_702070);
+		inst->AddMethod(0x472, &Park, &State_702090);
 		inst->AddMethod(0x474, &Park, &State_7020D0);
 		inst->AddMethod(0x475, &Park, &State_6FE860);
 		inst->AddMethod(0x47f, &Park, &SetupGameStartMenu);
