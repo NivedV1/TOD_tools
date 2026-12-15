@@ -3922,7 +3922,10 @@ public:
 			if (argUsable)
 			{
 				argNode->GetScriptEntityPropertyValue((const int)propId, (uint8_t*)&propWord);
+				P0GateLog("P0746C40 getSetProp id=0x%x afterGet=0x%x asStr='%s'\n", propId, propWord,
+				          propWord > 0x1000000 ? (const char*)(uintptr_t)propWord : "(small)");
 				argNode->_86BB80(propId, &propWord);
+				P0GateLog("P0746C40 getSetProp id=0x%x afterSet=0x%x\n", propId, propWord);
 			}
 			return propWord;
 		};
@@ -3998,11 +4001,24 @@ public:
 			}
 		}
 
-		P0GateLog("P0746C40: block=%u blockId=%d teleportName='%s' hasA140=%d hasA10C=%d hasA110=%d\n",
+		if (argNode && argNode->m_Parameters && hasPropId(ParamWord(CacheScriptNode, 0x10c)))
+		{
+			for (int wi = 0; wi < 48; ++wi)
+				if (argNode->m_Parameters[wi])
+					P0GateLog("P0746C40 paramscan word[%d] off=0x%x val=0x%x\n", wi, wi * 4, argNode->m_Parameters[wi]);
+			// (member offsets are protected in Scriptbaked; paramscan
+			// words above are enough to locate the string slots.)
+		}
+		P0GateLog("P0746C40: block=%u blockId=%d teleportName='%s' hasA140=%d hasA10C=%d hasA110=%d argNode=%s argType=%s cache140=0x%x cache10C=0x%x cache110=0x%x\n",
 		          block, block ? BlockIdOf((Node*)(uintptr_t)block) : -1, teleportName.c_str(),
 		          hasPropId(ParamWord(CacheScriptNode, 0x140)) ? 1 : 0,
 		          hasPropId(ParamWord(CacheScriptNode, 0x10c)) ? 1 : 0,
-		          hasPropId(ParamWord(CacheScriptNode, 0x110)) ? 1 : 0);
+		          hasPropId(ParamWord(CacheScriptNode, 0x110)) ? 1 : 0,
+		          argNode && argNode->GetName() ? argNode->GetName() : "(null)",
+		          argNode && argNode->m_ScriptEntity && argNode->m_ScriptEntity->TypeName.m_Str
+		              ? argNode->m_ScriptEntity->TypeName.m_Str : "(null)",
+		          ParamWord(CacheScriptNode, 0x140), ParamWord(CacheScriptNode, 0x10c),
+		          ParamWord(CacheScriptNode, 0x110));
 		if (!block)
 		{
 			uint32_t buf[2] = { ParamWord(CacheScriptNode, 0x314), 0x3e19999au };

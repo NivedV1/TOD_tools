@@ -59,6 +59,34 @@
 > `GfxInternal_OGL::Present` was moved before the swap
 > (still black — engine clears via deferred FBO copies, so
 > the helper can't probe the default framebuffer).
+>
+> **Native load chain unblocked (same day, drives v31–v47)**:
+> `State_74C2A0` re-read `CurrentScriptNode` after
+> `Helper_747FA0` (which sets it to Common and never restores
+> it), attaching the `Proc_74BE10` thread to `common(Node)` —
+> its tail read common params+0xC=0 forever and `Proc_74A8F0`
+> was never pushed. Native `@0x74C2A6` saves the node in edi
+> *before* the helper and pushes that; port now captures it
+> the same way. With stages 7/8 off the native chain runs
+> end-to-end (`74BE10 → 74A8F0` loops → BLOCK LOADs →
+> `Helper_745DA0` walks → `Proc_7478E0` finish pass), after
+> fixing `Trigger_*` list-op conventions (op3/op4/op7/op9
+> address-of-listWord; `Helper_7FC750` crashed on `{0,list}`)
+> and `Trigger_Root::ElemAt`/`listCount` raw-layout reads
+> (repo `ListStorage` is a `vector<char>`). Remaining breaks
+> in chain order: (1) wrong map slots — Map10 folders record
+> instead of Map09 because mission-entity polls (props
+> 0xA/0xB, OptionValueType3/4 indices into DB_MAP/SUBMAP_LIST)
+> return Map10 indices; (2) Loop5 teleport names empty —
+> `Proc_78D3F0` writes MissionCtrl params+0x34 (prop 0x8D5)
+> from mission-entity poll 9 and +0x30 (prop 0x5B6) from poll
+> `out`, both read 0 in the port, so Branch B/C staging
+> produces `{block,""}` and the player is never placed on
+> the wire — same mission-entity property mapping problem
+> as (1), likely fragment application/registration order
+> for `database_Mission_ID` folder nodes; (3) flaky
+> use-after-free in `Trigger_Activate_Sound` findPhase name
+> words (crashes some runs, clean others).
 
 > **Update 2026-12-15 (status refresh @ `37277f7`)**:
 > New Game reaches the first mission (`MM092_EscapeJungle`) and the
