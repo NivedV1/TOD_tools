@@ -888,8 +888,10 @@ void TextBox::SetTextSlot(int* args)
         if (m_QuadTree)
             m_QuadTree->Refresh();
     }
-    else
+    else if (args[0])
     {
+        //  Native @8FD3B0 logs only for a nonzero wrong-type argument;
+        //  a null slot is stored silently.
         LogDump::LogA("TextBox::SetTextSlot() - Failed to set pTextSlot, Entity not a TextSlot.\n");
     }
 }

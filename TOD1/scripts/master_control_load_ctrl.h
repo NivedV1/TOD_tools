@@ -870,8 +870,8 @@ public:
 	// by the saved-callstack check. Helper_62E140 disables the
 	// LoadScreen_TB node with CurrentScriptNode =
 	// CommonScriptNode (left set, as native). Then
-	// TriggerScript(0x48,0xD3,{Common params[0x2E4]}) on each
-	// of params[0x60]/[0x64]/[0x68]/[0x6C] and ({Common
+	// TriggerScript(0x48,0xD3,{Cache params[0x2E4]}) on each
+	// of params[0x60]/[0x64]/[0x68]/[0x6C] and ({Cache
 	// params[0x2E0]}) on params[0x70]/[0x74], saved-check after
 	// each. Full success: *out = 1. Found words are stored raw;
 	// later reads go through ParamNode. Null bases are port-side
@@ -1043,7 +1043,10 @@ public:
 			const int tbSlots[6] = { 0x60, 0x64, 0x68, 0x6c, 0x70, 0x74 };
 			for (int i = 0; i < 6; ++i)
 			{
-				uint32_t buf[1] = { ParamWord(CommonScriptNode, i < 4 ? 0x2e4 : 0x2e0) };
+				//  Native reads Cache params here (@74870F: [0xA3B58C]+0x18,
+				//  +0x2E4/+0x2E0 TextSlot nodes), not Common (whose
+				//  +0x2E4 word is the ResetGame count used above).
+				uint32_t buf[1] = { ParamWord(CacheScriptNode, i < 4 ? 0x2e4 : 0x2e0) };
 				if (Node* const tb = ParamNode(node, tbSlots[i]))
 					tb->TriggerScript(0x48, 0xd3, (const uint8_t*)buf);
 				if (saved())

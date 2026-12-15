@@ -1160,9 +1160,11 @@ Fixed and no longer present in the menu segment: streamed-sound
 
 ### Next TODO fixes (prioritized)
 
-- [ ] **TextSlot assignments**: trace the 12 call sites behind the 24
-  `Failed to set pTextSlot` lines; fix the stale/null slot words at
-  the callers instead of guarding in `TextBox::SetTextSlot`.
+- [x] **TextSlot assignments**: single caller found — load_ctrl
+  `Helper_747FA0` passed `Common[0x2E4]` (a count) instead of
+  `Cache[0x2E4]` (the TextSlot node, native @74870F); plus
+  `SetTextSlot` no longer logs null slots (native @8FD3B0 silent).
+  Menu-segment failures 24 -> 0.
 - [ ] **ResolveObject gating**: stop calling the probe resolver on
   non-dynamic nodes (or give those callers a collision list); this is
   the largest remaining per-frame log spam in gameplay.
