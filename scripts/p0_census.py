@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """P0 stub census for TOD_tools script ports.
 
-Reports, per TOD1/scripts/character_*.h file:
+Reports, per TOD1/scripts/*.h script header file:
   stubs  - bodies that are only `...->DecreaseStateMessageCount();`
            (State_* tails, `thread` or `t` parameter), or Proc_*
            pop-frame bodies that only `...->PopFromCallstack();`
@@ -75,7 +75,7 @@ def census(path):
 
 
 def main():
-    files = sorted(glob.glob(os.path.join(SCRIPTS, "character_*.h")))
+    files = sorted(glob.glob(os.path.join(SCRIPTS, "*.h")))
     dirty = 0
     total_stubs = 0
     for path in files:
@@ -91,7 +91,7 @@ def main():
         for name in dupes:
             print(f"    DUP  {name}")
 
-    print(f"\n{len(files)} character_*.h files censused; {dirty} not clean; {total_stubs} stub bodies")
+    print(f"\n{len(files)} script headers censused; {dirty} not clean; {total_stubs} stub bodies")
     if dirty:
         print("P0 NOT complete")
         return 1
