@@ -34,7 +34,7 @@
 // used by master_control_save_ctrl. The baked Scriptbaked argument
 // in every store below is GlobalScriptsArray[164] ([0xA3BA34]).
 //
-// TODO: nothing outstanding in this file (28/28 methods, 34/34
+// Nothing outstanding in this file (28/28 methods, 34/34
 // locals, field_60 0x77C190 ported above). Four unregistered stub
 // rets sit between Proc_77C340 and State_77C390 (0x77C350 stores 0
 // through its arg, 0x77C360/0x77C370/0x77C380 are bare rets); they

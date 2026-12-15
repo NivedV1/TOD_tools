@@ -41,7 +41,7 @@
 // ListType PerformOperation/Clone/Delete args are pointers to
 // words in this port (see List*Word helpers below).
 //
-// TODO: nothing outstanding in this file (26/26 methods, 21/21
+// Nothing outstanding in this file (26/26 methods, 21/21
 // locals, both thread machines). field_60 (0x769970) is ported
 // above.
 #include <cstddef>

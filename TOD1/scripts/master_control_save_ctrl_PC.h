@@ -42,7 +42,7 @@
 // word is GlobalScriptsArray[371] (@0xA3BD70), not the generic
 // file's [175].
 //
-// TODO: nothing outstanding in this file (25/25 methods,
+// Nothing outstanding in this file (25/25 methods,
 // 21/21 locals, 18/18 procs: 11 thread handlers incl.
 // field_60 + 7 local-only, incl. the 36-state 0x779370 and
 // 33-state 0x779D40 machines). field_60

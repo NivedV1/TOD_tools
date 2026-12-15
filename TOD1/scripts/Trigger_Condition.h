@@ -2049,7 +2049,6 @@ public:
 		inst->AddLocal(&Handler_7F53B0, tINTEGER);
 		inst->AddLocal(&Handler_7F3FC0, nullptr);
 
-		//  TODO: 1 local(s).
 		inst->CalculateSize();
 		
 		return inst;

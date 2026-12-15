@@ -561,7 +561,14 @@ void ListType::PerformOperation(int operationId, void* params) const
     }
     case 9: //  push_back(x)
     {
-        ListStorage* list = *(ListStorage**)p[1];
+        //  Native layout: element words first, then a pointer to the
+        //  list-handle word at params[elemSize] (the multi-word
+        //  push sites store the handle there; elemSize==1 callers
+        //  are unaffected). Reading p[1] unconditionally treated
+        //  element word 1 as the handle pointer for multi-word
+        //  elements and silently dropped those pushes.
+        const unsigned int handleIndex = m_ListElementSize ? m_ListElementSize : 1;
+        ListStorage* list = *(ListStorage**)p[handleIndex];
         if (!IsPlausibleListStorage(list))
             break;
         const size_t offset = list->size();

@@ -407,29 +407,28 @@ public:
 				child->HasPropertyId(ga2);
 				if (ga2[0] != 0)
 				{
-					//  Native op9 buffer: element words then the
-					//  list-handle word; repo case 9 dereferences
-					//  p[1], so pass &parameters[..] for the handle
-					//  slot (byte offsets 0x04/0x08/0x0C).
+					//  Native op9 buffer: element words then a pointer
+					//  to the list-handle word at params[elemSize]
+					//  (repo ListType case 9 reads p[elemSize];
+					//  handle slots at byte offsets 0x04/0x08/0x0C).
 					node->_86B4B0(0);
 					int* buf65[2] = {(int*)(uintptr_t)child, (int*)&parameters[0x04 / sizeof(uint32_t)]};
 					if (list65)
 						list65->PerformOperation(9, buf65);
 
-					//  TODO (blocked): native op9 stores the list
-					//  handle at params[elemSize] (3 for list(vector)
-					//  @0x496AC4, 4 for list(quaternion) @0x496B2E),
-					//  but repo ListType::PerformOperation case 9
-					//  reads it from p[1]; all ported callers use
-					//  that p[1] convention. Passing the raw
-					//  {floats, handle} buffer therefore makes p[1]
-					//  an element word (invalid list pointer), and
-					//  the p[1]-wrapper loses the later float words.
-					//  A faithful fix needs a case-9 + all-callers
-					//  census; until then skip these multi-dword
-					//  pushes rather than crash. The marker and
-					//  saved-callstack check are preserved.
 					node->_86B4B0(1);
+					{
+						//  Native @0x496AC4: GetWorldPos (@0x88CA80)
+						//  into the buffer, then list380 (vector)
+						//  op9 push {pos.x, pos.y, pos.z, &handle}.
+						Vector4f pos;
+						child->GetWorldPos(pos);
+						int buf380[4] = {*(const int*)&pos.x, *(const int*)&pos.y,
+						                 *(const int*)&pos.z,
+						                 (int)&parameters[0x08 / sizeof(uint32_t)]};
+						if (list380)
+							list380->PerformOperation(9, buf380);
+					}
 
 					if (thread->HasCallStackRef())
 					{
@@ -438,7 +437,18 @@ public:
 					}
 
 					node->_86B4B0(2);
-					(void)list25; //  op9 skip (case-9 handle-index census above)
+					{
+						//  Native @0x496B2E: GetWorldOrient
+						//  (@0x88CAE0) into the buffer, then list25
+						//  (quaternion) op9 push {quat[0..3], &handle}.
+						int orientBuf[4] = {0, 0, 0, 0};
+						child->GetWorldOrient(orientBuf);
+						int buf25[5] = {orientBuf[0], orientBuf[1], orientBuf[2],
+						                orientBuf[3],
+						                (int)&parameters[0x0C / sizeof(uint32_t)]};
+						if (list25)
+							list25->PerformOperation(9, buf25);
+					}
 
 					if (thread->HasCallStackRef())
 					{

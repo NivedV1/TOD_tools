@@ -2313,7 +2313,7 @@ public:
 		//	(@0x48A700: null (Handler_514620), null
 		//	(Handler_514CC0), [0xA3CEB8]=tINTEGER
 		//	(Handler_514E00)) -- counts cross-checked against
-		//	the skeleton TODO (12 handlers, 3 locals).
+		//	the skeleton census (12 handlers, 3 locals).
 		inst->SetField60(&Handler_514620);
 		inst->AddMethod(0x11e, &Handler_514CC0, &State_51B9C0);
 		inst->AddMethod(0x11f, &Handler_514E00, &State_514F60);

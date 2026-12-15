@@ -367,7 +367,7 @@ public:
 				if (entNode)
 					entNode->GetPos(pos);
 				int buf[4] = {*(const int*)&pos.x, *(const int*)&pos.y,
-				              *(const int*)&pos.z, (int)params[0x20 / sizeof(uint32_t)]};
+				              *(const int*)&pos.z, (int)&params[0x20 / sizeof(uint32_t)]};
 				if (type380)
 					type380->PerformOperation(9, buf);
 
@@ -380,7 +380,7 @@ public:
 					entNode->GetOrient(orient);
 				int buf2[5] = {((const int*)&orient)[0], ((const int*)&orient)[1],
 				               ((const int*)&orient)[2], ((const int*)&orient)[3],
-				               (int)params[0x24 / sizeof(uint32_t)]};
+				               (int)&params[0x24 / sizeof(uint32_t)]};
 				if (type25)
 					type25->PerformOperation(9, buf2);
 			}

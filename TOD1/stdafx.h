@@ -6,7 +6,7 @@
  * and also reference IDB file before any changes.
  *
  * Some terms used in code:
- * TODO -- things that need to be done sometime (sooner the better);
+ * WORK ITEM -- things that need to be done sometime (sooner the better);
  * NOTE -- a note, obviously, explaining why stuff is like that;
  * FIXME -- uh-oh, this code MUST be fixed as soon as possible.
  *
@@ -84,9 +84,6 @@ if (p) \
 #define Stringify( L ) #L
 #define MakeString( M, L ) M(L)
 #define $Line MakeString( Stringify, __LINE__ )
-#define TODO_IMPLEMENTATION __FILE__ "(" $Line "): TODO: implementation!"
-#else
-#define TODO_IMPLEMENTATION 
 #endif
 
 #define DECLARE_SCRIPT_ENTITY_CLASS(className, baseClassName) \

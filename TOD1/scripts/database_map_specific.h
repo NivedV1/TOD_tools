@@ -1,6 +1,6 @@
 //  database_map_specific — Scriptbaked for the map-specific folder
 //  script (native ctor @0x646F80; name string @0x9C0ED0).
-//  Port of TODO item: 1 method handler, 2 methods, 8 locals, field_60.
+//  Port: 1 method handler, 2 methods, 8 locals, field_60.
 //
 //  Globals/VM facts (TOD-GOG.exe, ImageBase 0x400000):
 //    GlobalScriptsArray[255] @A3BBA0 — this script's own s_genericres

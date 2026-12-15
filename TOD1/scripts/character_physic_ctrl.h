@@ -8339,7 +8339,7 @@ public:
 	//  XZ-projected when standing on the common node in
 	//  mode 0 (velocity negated when pointing down past
 	//  -0.95), stored to params+0x330 and pushed to
-	//  list380 (op9 TODO-blocked, see below). Mode 1
+	//  list380 (op9 push, see below). Mode 1
 	//  probes candidates with Helper_58EA60; both modes
 	//  record contact node (@88CED0)/peer point (@88CE30)/
 	//  real node (@88CF00) -- or the params+0x78/+0x6C/
@@ -8351,7 +8351,7 @@ public:
 	//  params+0x29C node, then decays. Tail per iteration:
 	//  params+0x108 -> +0x114, Helper_582530 transforms
 	//  the normal, list380 op4 erases the last entry, op9
-	//  pushes the transformed normal (TODO-blocked),
+	//  pushes the transformed normal,
 	//  then Helper_582DF0/584260/584AF0 routing to the
 	//  LAB_595A60 velocity restore (zero +0x108/+0x110,
 	//  params+0x27C counter, saved-velocity restore) or
@@ -8667,15 +8667,15 @@ public:
 				paramF(0x334) = normalY;
 				paramF(0x338) = normalZ;
 				node->_86B4B0(0x3C);
-				//  TODO (blocked): native list380 op9 push
-				//  {normal.x/y/z, params+0x1F4} here (and the
-				//  transformed-normal push below); repo
-				//  ListType::PerformOperation case 9 reads
-				//  the handle from p[1] while native stores
-				//  it at params[elemSize==3], so a faithful
-				//  push needs the case-9 census (barrel_
-				//  respawn_manager precedent: skip rather
-				//  than dereference an element word).
+				{
+					//  Native list380 op9 push {normal.x/y/z,
+					//  &params+0x1F4} (repo case 9 reads the handle
+					//  at p[elemSize==3]).
+					int buf380[4] = {(int)floatBits(normalX), (int)floatBits(normalY),
+					                 (int)floatBits(normalZ), (int)&paramW(0x1F4)};
+					if (list380)
+						list380->PerformOperation(9, buf380);
+				}
 
 				if ((int)paramW(0x294) == 1)
 				{
@@ -8891,9 +8891,14 @@ LAB_594C11:
 						list380->PerformOperation(4, pp4);
 				}
 				node->_86B4B0(0x3C);
-				//  list380 op9 push of the transformed normal
-				//  {trBuf[0..2], params+0x1F4} skipped here
-				//  (case-9 census TODO above).
+				{
+					//  Native list380 op9 push of the transformed
+					//  normal {trBuf[0..2], &params+0x1F4}.
+					int buf380b[4] = {trBuf[0], trBuf[1], trBuf[2],
+					                  (int)&paramW(0x1F4)};
+					if (list380)
+						list380->PerformOperation(9, buf380b);
+				}
 
 				if (paramW(0x36C) != 0)
 					goto LAB_595A60;

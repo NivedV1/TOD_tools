@@ -740,7 +740,7 @@ public:
 						int buf9[4] = { (int)*(const uint32_t*)&pos.x,
 						                (int)*(const uint32_t*)&pos.y,
 						                (int)*(const uint32_t*)&pos.z,
-						                (int)params5C[0x20 / sizeof(uint32_t)] };
+						                (int)&params5C[0x20 / sizeof(uint32_t)] };
 						if (list380)
 							list380->PerformOperation(9, buf9);
 					}
@@ -754,7 +754,7 @@ public:
 						                (int)*(const uint32_t*)&orient[1],
 						                (int)*(const uint32_t*)&orient[2],
 						                (int)*(const uint32_t*)&orient[3],
-						                (int)params5C[0x24 / sizeof(uint32_t)] };
+						                (int)&params5C[0x24 / sizeof(uint32_t)] };
 						if (list25)
 							list25->PerformOperation(9, buf9);
 					}

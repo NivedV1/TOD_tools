@@ -44,7 +44,7 @@
 // PopFromCallstack (@0x48E470) thunks as in native, and every
 // state ends in the DecreaseStateMessageCount (@0x48CD50) tail.
 //
-// TODO: nothing outstanding in this file (25/25 methods, 21/21
+// Nothing outstanding in this file (25/25 methods, 21/21
 // locals, field_60 ported). Double-check items are listed in the
 // final report (unreferenced stubs, TriggerScript buffer words
 // modelled zero where native leaves them uninitialised).
