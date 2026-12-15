@@ -2030,6 +2030,790 @@ static void State_702010(ScriptThread* thread, void*)
 		thread->DecreaseStateMessageCount();
 }
 
+
+//  Purpose: settings state helper for method 0x47A (@7020F0, wrapper
+//  @7053E0): rebuilds the parent HUD node's s_TaxiZapOptions entry
+//  list (parent property 0x7F, Global[47]) from the Cache
+//  params+0x294 node's params+0x04 list (Global[65] clone). Each
+//  list element node that polls property 10 == 1 on itself becomes
+//  the selected entry in a first walk (journal 0x30 on settings per
+//  emitted entry, icon from the settings params+0xD4 list with a
+//  wrapping cursor, detail index from poll 2 on the element node
+//  indexing the Cache params+0x264->params+0x2C node's property-0x11
+//  list (Global[216]), script 0xD0 on the icon node with the
+//  property-0x10 list element as argument, icon enabled under
+//  Common); a second walk emits every remaining element with
+//  spacing 1 on the first entry after the selected one. Falls back
+//  to a single {0,0,0,0x29,0,0,0,1,1} entry when the built list is
+//  empty, records Cache params+0x390 node's property 0x13 in
+//  settings params+0xAC (journal 0x26), then runs the shared
+//  0x474/0x472/0x473 tail (Helper_6FECE0/700510/6FB860 on
+//  settings+0xF4 and polls 0x31/0x30 of the Cache+0x390 node),
+//  disables the settings params+0xBC list element 8 under Common
+//  (journal 0x2A first), triggers 0x465 on the parent, and sets
+//  property 0x83/0xB5 to 0 on the parent. Head triggers 0x464 on
+//  the parent and journals 0 on the Cache+0x294 node.
+static void Helper_7020F0(ScriptThread* thread)
+{
+	Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+	if (!settings || !settings->m_Parameters)
+		return;
+	uint32_t* const p = settings->m_Parameters;
+	Node* const parent = settings->GetParent();
+	Node* const cache294Node = ParamNode(CacheScriptNode, 0x294);
+	Node* const cache390Node = ParamNode(CacheScriptNode, 0x390);
+	Node* const cache264_2CNode = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x2C);
+
+	DataType* const entryListType = (DataType*)GlobalScriptsArray[47];
+	DataType* const list216Type = (DataType*)GlobalScriptsArray[216];
+
+	//  @87AE70 s_TaxiZapOptions local (stack Entry; @87AE10 release
+	//  is a no-op in the port). Native @4C8A50/@8717D0 clone of the
+	//  Cache+0x294 list local is aliased below (reads only).
+	Entry entry = {};
+
+	auto entryListCount = [&](const uint32_t listWord) -> int {
+		int count = 0;
+		if (entryListType && listWord)
+		{
+			uint32_t word = listWord;
+			int* pp[2] = { &count, (int*)&word };
+			entryListType->PerformOperation(5, pp);
+		}
+		return count;
+	};
+	auto elem216At = [&](const uint32_t listWord, const int index) -> uint32_t {
+		if (!list216Type || !listWord || listWord < 0x1000000 || index < 0)
+			return 0;
+		const int stride = *(const int*)((const char*)list216Type + 0x24);
+		if (stride <= 0)
+			return 0;
+		auto* list = reinterpret_cast<const std::vector<char>*>((uintptr_t)listWord);
+		const size_t elemBytes = (size_t)stride * sizeof(uint32_t);
+		if (((size_t)index + 1) * elemBytes > list->size())
+			return 0;
+		return *(const uint32_t*)(list->data() + (size_t)index * elemBytes);
+	};
+	auto pushEntry = [&]() {
+		uint32_t listWord = 0;
+		PollWord_869E80(parent, 0x7F, listWord);
+		if (parent)
+			parent->_86B4B0(0x7F);
+		if (entryListType && listWord >= 0x1000000)
+		{
+			//  Manual insert (SetupGameStartMenu precedent): port
+			//  ListType op9's Clone source convention does not
+			//  reliably copy the multi-word Entry struct.
+			auto* entries = reinterpret_cast<std::vector<char>*>((uintptr_t)listWord);
+			const char* const entryBytes = reinterpret_cast<const char*>(&entry);
+			entries->insert(entries->end(), entryBytes, entryBytes + sizeof(entry));
+		}
+	};
+
+	if (parent)
+		parent->TriggerGlobalScript(0x464, nullptr);
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	if (cache294Node)
+		cache294Node->_86B4B0(0);
+	const uint32_t sourceList = ParamWord(cache294Node, 0x04);
+
+	{
+		uint32_t listWord = 0;
+		PollWord_869E80(parent, 0x7F, listWord);
+		if (parent)
+			parent->_86B4B0(0x7F);
+		if (entryListType && listWord)
+		{
+			int* pp[1] = { (int*)&listWord };
+			entryListType->PerformOperation(3, pp);
+		}
+	}
+
+	int selectedFlag = 0; // native local_18
+	int selectedIndex = -1; // native local_14
+	int d4Cursor = 0; // native local_10 (settings params+0xD4)
+
+	settings->_86B4B0(0x4E);
+	p[0x14C / sizeof(uint32_t)] = 0;
+	if (ListCount(sourceList) - 1 >= 0)
+	{
+		do
+		{
+			const uint32_t elemWord = ListElem(sourceList, (int)p[0x14C / sizeof(uint32_t)]);
+			Node* const elemNode = (Node*)(uintptr_t)elemWord;
+			uint32_t poll10 = 0;
+			PollWord_869E80(elemNode, 10, poll10);
+			if (poll10 == 1)
+			{
+				entry.node = elemWord;
+				settings->_86B4B0(0x30);
+				entry.icon = ListElem(p[0xD4 / sizeof(uint32_t)], d4Cursor);
+
+				uint32_t list11Word = 0;
+				PollWord_869E80(cache264_2CNode, 0x11, list11Word);
+				if (cache264_2CNode)
+					cache264_2CNode->_86B4B0(0x11);
+				uint32_t poll2 = 0;
+				PollWord_869E80(elemNode, 2, poll2);
+				const int detailIndex = (int)elem216At(list11Word, (int)poll2);
+
+				uint32_t list10Word = 0;
+				PollWord_869E80(cache264_2CNode, 0x10, list10Word);
+				if (cache264_2CNode)
+					cache264_2CNode->_86B4B0(0x10);
+				uint32_t trigArg = ListElem(list10Word, detailIndex);
+				Node* const iconNode = (Node*)(uintptr_t)entry.icon;
+				if (iconNode)
+					iconNode->TriggerGlobalScript(0xD0, &trigArg);
+				if (!thread || thread->HasCallStackRef())
+					return;
+
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E110(thread, entry.icon);
+				ScriptThread::CurrentScriptNode = settings;
+				if (!thread || thread->HasCallStackRef())
+					return;
+
+				d4Cursor += 1;
+				settings->_86B4B0(0x30);
+				if (d4Cursor > ListCount(p[0xD4 / sizeof(uint32_t)]) - 1)
+					d4Cursor = 0;
+
+				entry.showIcon = 1;
+				uint32_t poll0 = 0;
+				PollWord_869E80(elemNode, 0, poll0);
+				if ((int)poll0 < 0)
+				{
+					entry.text = 0;
+				}
+				else
+				{
+					uint32_t poll0b = 0;
+					PollWord_869E80(elemNode, 0, poll0b);
+					entry.text = (int)poll0b;
+				}
+				entry.action = 1;
+				entry.detail = 0;
+				entry.detailIndex = 0;
+				entry.spacing = 0;
+				entry.active = 1;
+				pushEntry();
+
+				selectedFlag = 1;
+				selectedIndex = (int)p[0x14C / sizeof(uint32_t)];
+			}
+
+			settings->_86B4B0(0x4E);
+			p[0x14C / sizeof(uint32_t)] += 1;
+		} while ((int)p[0x14C / sizeof(uint32_t)] <= ListCount(sourceList) - 1);
+	}
+
+	settings->_86B4B0(0x4E);
+	p[0x14C / sizeof(uint32_t)] = 0;
+	if (ListCount(sourceList) - 1 >= 0)
+	{
+		do
+		{
+			if ((int)p[0x14C / sizeof(uint32_t)] != selectedIndex)
+			{
+				const uint32_t elemWord = ListElem(sourceList, (int)p[0x14C / sizeof(uint32_t)]);
+				Node* const elemNode = (Node*)(uintptr_t)elemWord;
+				entry.node = elemWord;
+				settings->_86B4B0(0x30);
+				entry.icon = ListElem(p[0xD4 / sizeof(uint32_t)], d4Cursor);
+
+				uint32_t list11Word = 0;
+				PollWord_869E80(cache264_2CNode, 0x11, list11Word);
+				if (cache264_2CNode)
+					cache264_2CNode->_86B4B0(0x11);
+				uint32_t poll2 = 0;
+				PollWord_869E80(elemNode, 2, poll2);
+				const int detailIndex = (int)elem216At(list11Word, (int)poll2);
+
+				uint32_t list10Word = 0;
+				PollWord_869E80(cache264_2CNode, 0x10, list10Word);
+				if (cache264_2CNode)
+					cache264_2CNode->_86B4B0(0x10);
+
+				if (detailIndex < ListCount(list10Word) && detailIndex >= 0 && entry.icon != 0)
+				{
+					list10Word = 0;
+					PollWord_869E80(cache264_2CNode, 0x10, list10Word);
+					if (cache264_2CNode)
+						cache264_2CNode->_86B4B0(0x10);
+					uint32_t trigArg = ListElem(list10Word, detailIndex);
+					Node* const iconNode = (Node*)(uintptr_t)entry.icon;
+					if (iconNode)
+						iconNode->TriggerGlobalScript(0xD0, &trigArg);
+					if (!thread || thread->HasCallStackRef())
+						return;
+
+					ScriptThread::CurrentScriptNode = CommonScriptNode;
+					Helper_62E110(thread, entry.icon);
+					ScriptThread::CurrentScriptNode = settings;
+					if (!thread || thread->HasCallStackRef())
+						return;
+				}
+
+				d4Cursor += 1;
+				settings->_86B4B0(0x30);
+				if (d4Cursor > ListCount(p[0xD4 / sizeof(uint32_t)]) - 1)
+					d4Cursor = 0;
+
+				entry.showIcon = 1;
+				uint32_t poll0 = 0;
+				PollWord_869E80(elemNode, 0, poll0);
+				if ((int)poll0 < 0)
+				{
+					entry.text = 0;
+				}
+				else
+				{
+					uint32_t poll0b = 0;
+					PollWord_869E80(elemNode, 0, poll0b);
+					entry.text = (int)poll0b;
+				}
+				entry.action = 1;
+				entry.detail = 0;
+				entry.detailIndex = 0;
+				if (selectedFlag == 0)
+				{
+					entry.spacing = 0;
+				}
+				else
+				{
+					selectedFlag = 0;
+					entry.spacing = 1;
+				}
+				entry.active = 1;
+				pushEntry();
+			}
+
+			settings->_86B4B0(0x4E);
+			p[0x14C / sizeof(uint32_t)] += 1;
+		} while ((int)p[0x14C / sizeof(uint32_t)] <= ListCount(sourceList) - 1);
+	}
+
+	{
+		uint32_t listWord = 0;
+		PollWord_869E80(parent, 0x7F, listWord);
+		if (parent)
+			parent->_86B4B0(0x7F);
+		if (entryListCount(listWord) < 1)
+		{
+			entry = { 0, 0, 0, 0x29, 0, 0, 0, 1, 1 };
+			pushEntry();
+		}
+	}
+
+	uint32_t poll13 = 0;
+	PollWord_869E80(cache390Node, 0x13, poll13);
+	settings->_86B4B0(0x26);
+	p[0xAC / sizeof(uint32_t)] = poll13;
+
+	Helper_6FECE0(thread);
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	AddPropWord(parent, 0x83, 0);
+	uint32_t poll31 = 0, poll30 = 0;
+	PollWord_869E80(cache390Node, 0x31, poll31);
+	const uint32_t paramF4 = p[0xF4 / sizeof(uint32_t)];
+	PollWord_869E80(cache390Node, 0x30, poll30);
+	uint32_t buf[4] = { poll31, paramF4, poll30, 0 };
+	Helper_700510(thread, buf);
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	const float argX = *(const float*)&p[0x144 / sizeof(uint32_t)];
+	Helper_6FB860(thread, &argX);
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	settings->_86B4B0(0x2A);
+	{
+		const uint32_t bcElem = ListElem(p[0xBC / sizeof(uint32_t)], 8);
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E140(thread, bcElem);
+		ScriptThread::CurrentScriptNode = settings;
+	}
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	if (parent)
+		parent->TriggerGlobalScript(0x465, nullptr);
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	AddPropWord(parent, 0xB5, 0);
+}
+
+//  Purpose: settings state for method 0x47A (@7053E0): runs the
+//  0x47A helper (@7020F0) and pops the state message.
+static void State_7053E0(ScriptThread* thread, void*)
+{
+	Helper_7020F0(thread);
+	if (thread)
+		thread->DecreaseStateMessageCount();
+}
+
+//  Purpose: settings state helper for method 0x47B (@702A70, wrapper
+//  @705400): rebuilds the parent HUD node's s_TaxiZapOptions entry
+//  list (parent property 0x7F, Global[47]) from the Cache
+//  params+0x25C node's params+0x1C list (Global[290] struct elements
+//  with the node word at +0x10 and flag words at +0x14/+0x18;
+//  journal 4 on the 0x25C node per re-read). Elements whose +0x10
+//  node polls property 8 == 0, +0x18 == 1 and +0x14 != 1 emit
+//  entries (icon from the settings params+0xCC list with a wrapping
+//  cursor, enabled under Common); elements polling 8 == 1 and
+//  0x1B == 0 with the same flags become candidates in a fresh
+//  Global[65] list, which a selection pass (smallest property-2
+//  poll first, initial best 200, skipping nodes already selected:
+//  Global[65] op7 membership test) orders into a second list.
+//  Winners emit entries (icon from params+0xD0, spacing 1 on the
+//  first entry when the parent list was already non-empty), with a
+//  {0,0,0,poll14,3,8,pollDE,0,1} fallback entry when the parent
+//  list stays empty (polls 0x14 on the Cache+0x390 node and 0xDE
+//  on the parent). Tail mirrors 0x47A: property 0x15 of the
+//  Cache+0x390 node into params+0xAC (journal 0x26), the shared
+//  0x474/0x472/0x473 tail (Helper_6FECE0/700510 with polls
+//  0x31/0x30 of the Cache+0x390 node gated on parent property
+//  0x45 == 2 / Helper_6FB860), enable of the params+0xBC list
+//  element 8 under Common (journal 0x2A first), trigger 0x465 on
+//  the parent, and property 0x83/0xB5 = 0 on the parent. Head
+//  journals 0 on the Cache+0x294 node and triggers 0x464 on the
+//  parent; the @8717D0 clone of the Cache+0x294 list is unused in
+//  the native body (fresh 0x25C reads drive both walks).
+static void Helper_702A70(ScriptThread* thread)
+{
+	Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+	if (!settings || !settings->m_Parameters)
+		return;
+	uint32_t* const p = settings->m_Parameters;
+	Node* const parent = settings->GetParent();
+	Node* const cache390Node = ParamNode(CacheScriptNode, 0x390);
+	Node* const cache25CNode = ParamNode(CacheScriptNode, 0x25C);
+
+	DataType* const entryListType = (DataType*)GlobalScriptsArray[47];
+	DataType* const list65Type = (DataType*)GlobalScriptsArray[65];
+	DataType* const list290Type = (DataType*)GlobalScriptsArray[290];
+
+	Entry entry = {};
+	uint32_t candidates = 0; // native local_20 (@4C8A50)
+	uint32_t winners = 0; // native local_14 (@4C8A50)
+	if (list65Type)
+	{
+		list65Type->ReturnNew(&candidates);
+		list65Type->ReturnNew(&winners);
+	}
+	auto releaseLists = [&]() {
+		if (list65Type)
+		{
+			list65Type->Delete((char*)&candidates);
+			list65Type->Delete((char*)&winners);
+		}
+	};
+
+	auto entryListCount = [&](const uint32_t listWord) -> int {
+		int count = 0;
+		if (entryListType && listWord)
+		{
+			uint32_t word = listWord;
+			int* pp[2] = { &count, (int*)&word };
+			entryListType->PerformOperation(5, pp);
+		}
+		return count;
+	};
+	auto pushEntry = [&]() {
+		uint32_t listWord = 0;
+		PollWord_869E80(parent, 0x7F, listWord);
+		if (parent)
+			parent->_86B4B0(0x7F);
+		if (entryListType && listWord >= 0x1000000)
+		{
+			//  Manual insert (SetupGameStartMenu precedent): port
+			//  ListType op9's Clone source convention does not
+			//  reliably copy the multi-word Entry struct.
+			auto* entries = reinterpret_cast<std::vector<char>*>((uintptr_t)listWord);
+			const char* const entryBytes = reinterpret_cast<const char*>(&entry);
+			entries->insert(entries->end(), entryBytes, entryBytes + sizeof(entry));
+		}
+	};
+	auto word25C = [&]() -> uint32_t {
+		if (cache25CNode)
+			cache25CNode->_86B4B0(4);
+		return ParamWord(cache25CNode, 0x1C);
+	};
+	auto count290 = [&](const uint32_t listWord) -> int {
+		if (!list290Type || !listWord || listWord < 0x1000000)
+			return 0;
+		const int stride = *(const int*)((const char*)list290Type + 0x24);
+		if (stride <= 0)
+			return 0;
+		auto* list = reinterpret_cast<const std::vector<char>*>((uintptr_t)listWord);
+		return (int)(list->size() / ((size_t)stride * sizeof(uint32_t)));
+	};
+	auto elem290Field = [&](const uint32_t listWord, const int index, const unsigned byteOffset) -> uint32_t {
+		if (!list290Type || !listWord || listWord < 0x1000000 || index < 0)
+			return 0;
+		const int stride = *(const int*)((const char*)list290Type + 0x24);
+		if (stride <= 0 || byteOffset + sizeof(uint32_t) > (size_t)stride * sizeof(uint32_t))
+			return 0;
+		auto* list = reinterpret_cast<const std::vector<char>*>((uintptr_t)listWord);
+		const size_t elemBytes = (size_t)stride * sizeof(uint32_t);
+		if (((size_t)index + 1) * elemBytes > list->size())
+			return 0;
+		return *(const uint32_t*)(list->data() + (size_t)index * elemBytes + byteOffset);
+	};
+
+	if (Node* const cache294Node = ParamNode(CacheScriptNode, 0x294))
+		cache294Node->_86B4B0(0);
+	if (parent)
+		parent->TriggerGlobalScript(0x464, nullptr);
+	if (!thread || thread->HasCallStackRef())
+	{
+		releaseLists();
+		return;
+	}
+
+	{
+		uint32_t listWord = 0;
+		PollWord_869E80(parent, 0x7F, listWord);
+		if (parent)
+			parent->_86B4B0(0x7F);
+		if (entryListType && listWord)
+		{
+			int* pp[1] = { (int*)&listWord };
+			entryListType->PerformOperation(3, pp);
+		}
+	}
+
+	int idx290 = -1;
+	int ccCursor = 0;
+	uint32_t list290 = 0;
+	if (idx290 < count290(word25C()) - 1)
+	{
+		do
+		{
+			idx290 += 1;
+			list290 = word25C();
+			const uint32_t field10 = elem290Field(list290, idx290, 0x10);
+			if (field10 != 0)
+			{
+				list290 = word25C();
+				Node* const field10Node = (Node*)(uintptr_t)field10;
+				uint32_t poll8 = 0;
+				PollWord_869E80(field10Node, 8, poll8);
+				if (poll8 == 0)
+				{
+					list290 = word25C();
+					const uint32_t field10Copy = elem290Field(list290, idx290, 0x10);
+					list290 = word25C();
+					if (elem290Field(list290, idx290, 0x18) == 1)
+					{
+						list290 = word25C();
+						if (elem290Field(list290, idx290, 0x14) != 1)
+						{
+							entry.node = field10Copy;
+							settings->_86B4B0(0x2E);
+							entry.icon = ListElem(p[0xCC / sizeof(uint32_t)], ccCursor);
+
+							ScriptThread::CurrentScriptNode = CommonScriptNode;
+							Helper_62E110(thread, entry.icon);
+							ScriptThread::CurrentScriptNode = settings;
+							if (!thread || thread->HasCallStackRef())
+							{
+								releaseLists();
+								return;
+							}
+
+							ccCursor += 1;
+							settings->_86B4B0(0x2E);
+							if (ccCursor > ListCount(p[0xCC / sizeof(uint32_t)]) - 1)
+								ccCursor = 0;
+
+							entry.showIcon = 1;
+							uint32_t poll4 = 0;
+							PollWord_869E80(field10Node, 4, poll4);
+							entry.text = (int)poll4;
+							entry.action = 2;
+							entry.detail = 2;
+							entry.detailIndex = 0;
+							entry.spacing = 0;
+							entry.active = 1;
+							pushEntry();
+						}
+					}
+				}
+			}
+			list290 = word25C();
+		} while (idx290 < count290(list290) - 1);
+	}
+
+	if (list65Type)
+	{
+		int* pp[1] = { (int*)&candidates };
+		list65Type->PerformOperation(3, pp);
+	}
+
+	int idx290b = -1;
+	if (idx290b < count290(word25C()) - 1)
+	{
+		do
+		{
+			idx290b += 1;
+			list290 = word25C();
+			const uint32_t field10 = elem290Field(list290, idx290b, 0x10);
+			if (field10 != 0)
+			{
+				list290 = word25C();
+				Node* const field10Node = (Node*)(uintptr_t)field10;
+				uint32_t poll8 = 0;
+				PollWord_869E80(field10Node, 8, poll8);
+				if (poll8 == 1)
+				{
+					list290 = word25C();
+					uint32_t poll1B = 0;
+					PollWord_869E80(field10Node, 0x1B, poll1B);
+					if (poll1B == 0)
+					{
+						list290 = word25C();
+						const uint32_t field10Copy = elem290Field(list290, idx290b, 0x10);
+						list290 = word25C();
+						if (elem290Field(list290, idx290b, 0x18) == 1)
+						{
+							list290 = word25C();
+							if (elem290Field(list290, idx290b, 0x14) != 1 && list65Type)
+							{
+								uint32_t elemWord = field10Copy;
+								uint32_t listWord = candidates;
+								int* pp[2] = { (int*)(uintptr_t)elemWord, (int*)&listWord };
+								list65Type->PerformOperation(9, pp);
+							}
+						}
+					}
+				}
+			}
+			list290 = word25C();
+		} while (idx290b < count290(list290) - 1);
+	}
+
+	if (list65Type)
+	{
+		int* pp[1] = { (int*)&winners };
+		list65Type->PerformOperation(3, pp);
+	}
+
+	int appended = 0;
+	if (appended < ListCount(candidates))
+	{
+		do
+		{
+			bool found = false;
+			uint32_t winnerWord = 0;
+			int minValue = 200;
+			settings->_86B4B0(0x4E);
+			p[0x14C / sizeof(uint32_t)] = 0;
+			if (ListCount(candidates) - 1 >= 0)
+			{
+				do
+				{
+					const uint32_t candWord = ListElem(candidates, (int)p[0x14C / sizeof(uint32_t)]);
+					int foundIndex = -1;
+					if (list65Type)
+					{
+						uint32_t elemWord = candWord;
+						uint32_t listWord = winners;
+						int* pp[3] = { &foundIndex, (int*)&elemWord, (int*)&listWord };
+						list65Type->PerformOperation(7, pp);
+					}
+					Node* const candNode = (Node*)(uintptr_t)candWord;
+					uint32_t poll2 = 0;
+					PollWord_869E80(candNode, 2, poll2);
+					if (foundIndex < 0 && (int)poll2 < minValue)
+					{
+						winnerWord = candWord;
+						uint32_t poll2b = 0;
+						PollWord_869E80(candNode, 2, poll2b);
+						minValue = (int)poll2b;
+						found = true;
+					}
+					settings->_86B4B0(0x4E);
+					p[0x14C / sizeof(uint32_t)] += 1;
+				} while ((int)p[0x14C / sizeof(uint32_t)] <= ListCount(candidates) - 1);
+			}
+			if (found && list65Type)
+			{
+				uint32_t elemWord = winnerWord;
+				uint32_t listWord = winners;
+				int* pp[2] = { (int*)(uintptr_t)elemWord, (int*)&listWord };
+				list65Type->PerformOperation(9, pp);
+				appended += 1;
+			}
+		} while (appended < ListCount(candidates));
+	}
+
+	int idx65 = -1;
+	int d0Cursor = 0;
+	uint32_t firstFlag = 0;
+	{
+		uint32_t listWord = 0;
+		PollWord_869E80(parent, 0x7F, listWord);
+		if (parent)
+			parent->_86B4B0(0x7F);
+		firstFlag = entryListCount(listWord) > 0 ? 1u : 0u;
+	}
+	if (idx65 < ListCount(winners) - 1)
+	{
+		do
+		{
+			idx65 += 1;
+			entry.node = ListElem(winners, idx65);
+			settings->_86B4B0(0x2F);
+			entry.icon = ListElem(p[0xD0 / sizeof(uint32_t)], d0Cursor);
+
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110(thread, entry.icon);
+			ScriptThread::CurrentScriptNode = settings;
+			if (!thread || thread->HasCallStackRef())
+			{
+				releaseLists();
+				return;
+			}
+
+			d0Cursor += 1;
+			settings->_86B4B0(0x2F);
+			if (d0Cursor > ListCount(p[0xD0 / sizeof(uint32_t)]) - 1)
+				d0Cursor = 0;
+
+			entry.showIcon = 1;
+			uint32_t poll4 = 0;
+			PollWord_869E80((Node*)(uintptr_t)entry.node, 4, poll4);
+			entry.text = (int)poll4;
+			entry.action = 2;
+			if (firstFlag == 0)
+			{
+				entry.spacing = 0;
+			}
+			else
+			{
+				entry.spacing = 1;
+				firstFlag = 0;
+			}
+			entry.detail = 2;
+			entry.detailIndex = 0;
+			entry.active = 1;
+			pushEntry();
+		} while (idx65 < ListCount(winners) - 1);
+	}
+
+	{
+		uint32_t listWord = 0;
+		PollWord_869E80(parent, 0x7F, listWord);
+		if (parent)
+			parent->_86B4B0(0x7F);
+		if (entryListCount(listWord) == 0)
+		{
+			entry = {};
+			entry.active = 1;
+			uint32_t poll14 = 0;
+			PollWord_869E80(cache390Node, 0x14, poll14);
+			entry.text = (int)poll14;
+			entry.action = 3;
+			entry.detail = 8;
+			uint32_t pollDE = 0;
+			PollWord_869E80(parent, 0xDE, pollDE);
+			entry.detailIndex = (int)pollDE;
+			pushEntry();
+		}
+	}
+
+	uint32_t poll15 = 0;
+	PollWord_869E80(cache390Node, 0x15, poll15);
+	settings->_86B4B0(0x26);
+	p[0xAC / sizeof(uint32_t)] = poll15;
+
+	Helper_6FECE0(thread);
+	if (!thread || thread->HasCallStackRef())
+	{
+		releaseLists();
+		return;
+	}
+
+	AddPropWord(parent, 0x83, 0);
+	uint32_t poll45 = 0;
+	PollWord_869E80(parent, 0x45, poll45);
+	uint32_t buf[4] = { 0, 0, 0, 0 };
+	if (poll45 == 2)
+	{
+		uint32_t poll31 = 0;
+		PollWord_869E80(cache390Node, 0x31, poll31);
+		buf[0] = poll31;
+		buf[1] = p[0x110 / sizeof(uint32_t)];
+		buf[2] = 0;
+		buf[3] = 1;
+	}
+	else
+	{
+		uint32_t poll31 = 0, poll30 = 0;
+		PollWord_869E80(cache390Node, 0x31, poll31);
+		buf[0] = poll31;
+		buf[1] = p[0x110 / sizeof(uint32_t)];
+		PollWord_869E80(cache390Node, 0x30, poll30);
+		buf[2] = poll30;
+		buf[3] = 0;
+	}
+	Helper_700510(thread, buf);
+	if (!thread || thread->HasCallStackRef())
+	{
+		releaseLists();
+		return;
+	}
+
+	const float argX = *(const float*)&p[0x144 / sizeof(uint32_t)];
+	Helper_6FB860(thread, &argX);
+	if (!thread || thread->HasCallStackRef())
+	{
+		releaseLists();
+		return;
+	}
+
+	settings->_86B4B0(0x2A);
+	{
+		const uint32_t bcElem = ListElem(p[0xBC / sizeof(uint32_t)], 8);
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E110(thread, bcElem);
+		ScriptThread::CurrentScriptNode = settings;
+	}
+	if (!thread || thread->HasCallStackRef())
+	{
+		releaseLists();
+		return;
+	}
+
+	if (parent)
+		parent->TriggerGlobalScript(0x465, nullptr);
+	if (!thread || thread->HasCallStackRef())
+	{
+		releaseLists();
+		return;
+	}
+
+	AddPropWord(parent, 0xB5, 0);
+	releaseLists();
+}
+
+//  Purpose: settings state for method 0x47B (@705400): runs the
+//  0x47B helper (@702A70) and pops the state message.
+static void State_705400(ScriptThread* thread, void*)
+{
+	Helper_702A70(thread);
+	if (thread)
+		thread->DecreaseStateMessageCount();
+}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("HUD_SettingsMenu", "Node", false, false);
@@ -2116,10 +2900,10 @@ static void State_702010(ScriptThread* thread, void*)
 		inst->SetField60(&Park);
 		//  Native census (@7054A0, thread @6FB770 for all): ids
 		//  0x468-0x47B + 0x47F in ascending order (the ascending
-		//  walk in _48A7E0 depends on it). Still unported: 0x47A
-		//  (@7020F0), 0x47B (@702A70); 0x468's border/icon
-		//  list-building tail after the GfxBorders find is a
-		//  documented stub in Helper_700B70.
+		//  walk in _48A7E0 depends on it). All census states are
+		//  ported except 0x468's border/icon list-building tail
+		//  after the GfxBorders find (documented stub in
+		//  Helper_700B70).
 		inst->AddMethod(0x468, &Park, &State_702010);
 		inst->AddMethod(0x469, &Park, &State_6FE7A0);
 		inst->AddMethod(0x46a, &Park, &State_6FE7C0);
@@ -2138,6 +2922,8 @@ static void State_702010(ScriptThread* thread, void*)
 		inst->AddMethod(0x477, &Park, &State_6FE8C0);
 		inst->AddMethod(0x478, &Park, &State_6FE900);
 		inst->AddMethod(0x479, &Park, &State_6FC1E0);
+		inst->AddMethod(0x47a, &Park, &State_7053E0);
+		inst->AddMethod(0x47b, &Park, &State_705400);
 		inst->AddMethod(0x47f, &Park, &SetupGameStartMenu);
 		inst->AddLocal(&Park, nullptr);
 		inst->CalculateSize();
