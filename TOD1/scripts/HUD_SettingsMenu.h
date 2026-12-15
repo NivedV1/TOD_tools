@@ -1372,6 +1372,664 @@ public:
 			thread->DecreaseStateMessageCount();
 	}
 
+
+//  Purpose: settings state helper for method 0x476 (@6FC210):
+//  index-searches the Cache params+0x3B8 list (Global[50]
+//  list(string) op7, journal 0xCE on Cache) for buf[0] and
+//  records the result index (or -1) as property 0x17 on the
+//  buf[1] node. It then maps a mode word (buf[2]==1 ?
+//  settings params+0xE0 : property-0x16 poll of buf[1]) through
+//  the 51-row table below: on a mapped mode it repeats the
+//  search (journal 0xCE on Cache again) and writes the index as
+//  the mapped property 0x10..0x42 on the Cache params+0x398
+//  node; unmapped modes skip that store. The tail always runs:
+//  poll property 0x17 back off buf[1], take that element of
+//  the Cache+0x3B8 list, look it up in the Cache+0x3B4 dict
+//  (Global[218] op7), and store the result as property 0x19 on
+//  buf[1]. Runs when a baked settings script invokes 0x476
+//  with {searched word, target node, mode selector}.
+static void Helper_6FC210(ScriptThread* thread, const uint32_t* buf)
+{
+	Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+	if (!settings || !settings->m_Parameters || !buf)
+		return;
+
+	//  Native ECX for the head/tail property calls and both
+	//  polls is [buf+4] (assembly), not the settings node.
+	Node* argNode = (Node*)(uintptr_t)buf[1];
+	//  Port guard: buf[1] is a caller-supplied node word;
+	//  only use it when it is a live registered node.
+	if (argNode && !Node::IsLiveRegisteredNode(argNode))
+		argNode = nullptr;
+	DataType* const type50 = (DataType*)GlobalScriptsArray[50]; // @A3B86C list(string)
+	DataType* const type218 = (DataType*)GlobalScriptsArray[218]; // @A3BB0C dict(integer)
+
+	//  Purpose: element word of the Cache params+0x3B8 list at
+	//  index (Global[50] stride at type+0x24). Native reads the
+	//  three-level [[listWord+4]+4] buffer unchecked; the port's
+	//  list(string) storage is a std::vector<char>* directly
+	//  (ListStorageElemWord / character_trigger_ctrl listElem50
+	//  precedent), so decode that and bounds-check instead.
+	auto listElem50 = [&](const uint32_t listWord, const int index) -> uint32_t {
+		if (!listWord || !type50 || listWord < 0x1000000 || index < 0)
+			return 0;
+		const int stride = *(const int*)((const char*)type50 + 0x24);
+		if (stride <= 0)
+			return 0;
+		auto* list = reinterpret_cast<const std::vector<char>*>((uintptr_t)listWord);
+		if (((size_t)index + 1) * (size_t)stride * 4 > list->size())
+			return 0;
+		return *(const uint32_t*)(list->data() + (size_t)index * (size_t)stride * 4);
+	};
+
+	//  Head search: list word is loaded before the journal.
+	const uint32_t headListWord = ParamWord(CacheScriptNode, 0x3B8);
+	if (CacheScriptNode)
+		CacheScriptNode->_86B4B0(0xCE);
+	int headFoundIndex = -1;
+	if (type50 && headListWord)
+	{
+		uint32_t elemWord = buf[0];
+		uint32_t listWord = headListWord;
+		int* pp[3] = { (int*)&headFoundIndex, (int*)&elemWord, (int*)&listWord };
+		type50->PerformOperation(7, pp);
+	}
+	AddPropWord(argNode, 0x17, (uint32_t)headFoundIndex);
+
+	//  Mode word: params+0xE0 when buf[2]==1, else the buf[1]
+	//  node's property 0x16.
+	uint32_t modeWord = 0;
+	if (buf[2] == 1)
+		modeWord = ParamWord(settings, 0xE0);
+	else
+		PollWord_869E80(argNode, 0x16, modeWord);
+
+	//  Native compare-chain (@6FC28F..@6FC44F, common AddProp at
+	//  @6FD272): 51 duplicated blocks differing only in the
+	//  property index. Collapsed to a row table as in
+	//  Trigger_Root_Menu's Helper_7FECB0. Row order below keeps
+	//  the native chain's anomalies: 0x34->0x26 sits after
+	//  0x15, 0x30->0x3B between 0x29/0x2A, 0x31->0x3F, the
+	//  crossed 0x2E->0x40 / 0x2F->0x41 pair, and 0x32->0x42
+	//  last. Modes 0x2D and 0x33 (and anything outside the
+	//  table) match no row and jump straight to the tail.
+	struct ModeRow { uint32_t mode; uint32_t propertyIndex; };
+	static const ModeRow modeRows[] = {
+		{0x00, 0x10}, {0x01, 0x11}, {0x02, 0x12}, {0x03, 0x13},
+		{0x04, 0x14}, {0x05, 0x15}, {0x06, 0x16}, {0x07, 0x17},
+		{0x08, 0x18}, {0x09, 0x19}, {0x0a, 0x1a}, {0x0b, 0x1b},
+		{0x0c, 0x1c}, {0x0d, 0x1d}, {0x0e, 0x1e}, {0x0f, 0x1f},
+		{0x10, 0x20}, {0x11, 0x21}, {0x12, 0x22}, {0x13, 0x23},
+		{0x14, 0x24}, {0x15, 0x25}, {0x34, 0x26}, {0x16, 0x27},
+		{0x17, 0x28}, {0x18, 0x29}, {0x19, 0x2a}, {0x1a, 0x2b},
+		{0x1b, 0x2c}, {0x1c, 0x2d}, {0x1d, 0x2e}, {0x1e, 0x2f},
+		{0x1f, 0x30}, {0x20, 0x31}, {0x21, 0x32}, {0x22, 0x33},
+		{0x23, 0x34}, {0x24, 0x35}, {0x25, 0x36}, {0x26, 0x37},
+		{0x27, 0x38}, {0x28, 0x39}, {0x29, 0x3a}, {0x30, 0x3b},
+		{0x2a, 0x3c}, {0x2b, 0x3d}, {0x2c, 0x3e}, {0x31, 0x3f},
+		{0x2f, 0x41}, {0x2e, 0x40}, {0x32, 0x42},
+	};
+	for (const ModeRow& row : modeRows)
+	{
+		if (row.mode != modeWord)
+			continue;
+		//  Per-case loads (EDI=+0x398 node, EBX=+0x3B8 list)
+		//  happen before the repeated journal/search.
+		Node* const cache398Node = ParamNode(CacheScriptNode, 0x398);
+		const uint32_t caseListWord = ParamWord(CacheScriptNode, 0x3B8);
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0xCE);
+		int caseFoundIndex = -1;
+		if (type50 && caseListWord)
+		{
+			uint32_t elemWord = buf[0];
+			uint32_t listWord = caseListWord;
+			int* pp[3] = { (int*)&caseFoundIndex, (int*)&elemWord, (int*)&listWord };
+			type50->PerformOperation(7, pp);
+		}
+		AddPropWord(cache398Node, row.propertyIndex, (uint32_t)caseFoundIndex);
+		break;
+	}
+
+	//  Tail (@6FD281, reached on both paths): journal 0xCD
+	//  (Cache+0x3B4 word loaded first), journal 0xCE
+	//  (Cache+0x3B8 list reloaded first), poll buf[1] property
+	//  0x17 as a list index, read that element, run Global[218]
+	//  op7 over it against the +0x3B4 dict, and store the result
+	//  as buf[1] property 0x19. Same Cache pattern as
+	//  character_trigger_ctrl's Helper_60C990 cacheBlock.
+	const uint32_t cache3B4Word = ParamWord(CacheScriptNode, 0x3B4);
+	if (CacheScriptNode)
+		CacheScriptNode->_86B4B0(0xCD);
+	const uint32_t cache3B8Word = ParamWord(CacheScriptNode, 0x3B8);
+	if (CacheScriptNode)
+		CacheScriptNode->_86B4B0(0xCE);
+	uint32_t poll17 = 0;
+	PollWord_869E80(argNode, 0x17, poll17);
+	const uint32_t tailElemWord = listElem50(cache3B8Word, (int)poll17);
+	uint32_t tailOutWord = 0;
+	{
+		uint32_t elemWord = tailElemWord;
+		uint32_t dictWord = cache3B4Word;
+		int* pp[3] = { (int*)&tailOutWord, (int*)&elemWord, (int*)&dictWord };
+		if (type218)
+			type218->PerformOperation(7, pp);
+	}
+	AddPropWord(argNode, 0x19, tailOutWord);
+}
+
+//  Purpose: settings state for method 0x476 (@6FE880): copies
+//  the three argument words, runs the 0x476 helper (@6FC210),
+//  and pops the state message.
+static void State_6FE880(ScriptThread* thread, void* args)
+{
+	uint32_t buf[3] = {};
+	if (args)
+		std::memcpy(buf, args, sizeof(buf));
+	Helper_6FC210(thread, buf);
+	if (thread)
+		thread->DecreaseStateMessageCount();
+}
+
+
+//  Purpose: settings state helper for method 0x468 (@700B70, called
+//  by @702010): seeds the settings node's script-slot table
+//  (params+0xE8..+0x144 slot indices, +0x148/+0x144 layout floats),
+//  then resolves every settings-menu element node by name into its
+//  params slot -- GfxFolder artwork (TopBlackBg/YellowBG/EffectBG/
+//  edges/headers), StartMap under the scene, MenuCursor, the
+//  mission-locked/teaser/won text boxes, PC key hints, scroll/select/
+//  back captions and sprites -- so the 0x469..0x475 page states can
+//  show, hide and relabel them. Each resolved element also gets
+//  TriggerScript(0x48, 0xD3, {Cache params+0x2D4 word}) and a text
+//  slot index (polls 0x1C/0x30/0x31/0x32 on the Cache params+0x390
+//  node, constants 0x15F/0x78/0x111/0x162..0x164 elsewhere), and the
+//  PcVersionNum box receives the builtin version string. Bail
+//  checks follow the native nested-if cascade on the thread's
+//  call-stack ref (flattened to early returns, file idiom).
+//  The border/icon list-building tail after the GfxBorders find is
+//  NOT implemented here; see the flagged tail comment at the end.
+static void Helper_700B70(ScriptThread* thread)
+{
+	Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+	if (!settings || !settings->m_Parameters)
+		return;
+	Node* const hud = settings->GetParent();
+	Node* foundNode = nullptr;
+	Node* gfxFolder = nullptr;
+
+	settings->_86B4B0(0x35);
+	settings->_86B4B0(0x36);
+	settings->m_Parameters[0xE8 / sizeof(uint32_t)] = 0x18;
+	settings->_86B4B0(0x37);
+	settings->m_Parameters[0xEC / sizeof(uint32_t)] = 0x19;
+	settings->_86B4B0(0x38);
+	settings->m_Parameters[0xF0 / sizeof(uint32_t)] = 0x1A;
+	settings->_86B4B0(0x39);
+	settings->m_Parameters[0xF4 / sizeof(uint32_t)] = 0x25;
+	settings->_86B4B0(0x3A);
+	settings->m_Parameters[0xF8 / sizeof(uint32_t)] = 0x2B;
+	settings->_86B4B0(0x3B);
+	settings->m_Parameters[0xFC / sizeof(uint32_t)] = 0x2C;
+	settings->_86B4B0(0x3C);
+	settings->m_Parameters[0x100 / sizeof(uint32_t)] = 0x2D;
+	settings->_86B4B0(0x3D);
+	settings->m_Parameters[0x104 / sizeof(uint32_t)] = 0x31;
+	settings->_86B4B0(0x3E);
+	settings->m_Parameters[0x108 / sizeof(uint32_t)] = 0x41;
+	settings->_86B4B0(0x3F);
+	settings->m_Parameters[0x10C / sizeof(uint32_t)] = 0x42;
+	settings->_86B4B0(0x40);
+	settings->m_Parameters[0x110 / sizeof(uint32_t)] = 0x64;
+	settings->_86B4B0(0x41);
+	settings->m_Parameters[0x114 / sizeof(uint32_t)] = 0x67;
+	settings->_86B4B0(0x42);
+	settings->m_Parameters[0x118 / sizeof(uint32_t)] = 0x8A;
+	settings->_86B4B0(0x43);
+	settings->m_Parameters[0x11C / sizeof(uint32_t)] = 0xB7;
+	settings->_86B4B0(0x44);
+	settings->m_Parameters[0x120 / sizeof(uint32_t)] = 0xB8;
+	settings->_86B4B0(0x45);
+	settings->m_Parameters[0x124 / sizeof(uint32_t)] = 0xB9;
+	settings->_86B4B0(0x46);
+	settings->m_Parameters[0x128 / sizeof(uint32_t)] = 0xBA;
+	settings->_86B4B0(0x47);
+	settings->m_Parameters[0x12C / sizeof(uint32_t)] = 0xBB;
+	settings->_86B4B0(0x48);
+	settings->m_Parameters[0x130 / sizeof(uint32_t)] = 0x134;
+	settings->_86B4B0(0x49);
+	settings->m_Parameters[0x134 / sizeof(uint32_t)] = 0x135;
+	settings->_86B4B0(0x4A);
+	settings->m_Parameters[0x138 / sizeof(uint32_t)] = 0x136;
+	settings->_86B4B0(0x4B);
+	settings->m_Parameters[0x13C / sizeof(uint32_t)] = 0x35;
+	settings->_86B4B0(0x4C);
+	settings->m_Parameters[0x140 / sizeof(uint32_t)] = 0x15;
+	settings->_86B4B0(0x4D);
+	settings->m_Parameters[0x144 / sizeof(uint32_t)] = 0x42F80000;
+	settings->_86B4B0(0x4C);
+	settings->m_Parameters[0x148 / sizeof(uint32_t)] = 0x42000000;
+	settings->_86B4B0(0x4D);
+	settings->m_Parameters[0x144 / sizeof(uint32_t)] = 0x42E40000;
+	//  Native stores params+0x148 = 0x41B00000 here with no paired
+	//  journal, immediately before the GfxFolder find (asm @700D97).
+	settings->m_Parameters[0x148 / sizeof(uint32_t)] = 0x41B00000;
+
+	foundNode = hud ? hud->FindNode("GfxFolder") : nullptr;
+	gfxFolder = foundNode;
+	settings->_86B4B0(0x0);
+	settings->m_Parameters[0x14 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("TopBlackBg") : nullptr;
+	settings->_86B4B0(0x3);
+	settings->m_Parameters[0x20 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("YellowBG") : nullptr;
+	settings->_86B4B0(0x2);
+	settings->m_Parameters[0x1C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	{
+		Node* const scene = static_cast<Node*>(settings->GetScene());
+		Node* const startMap = scene ? scene->FindNode("StartMap") : nullptr;
+		settings->_86B4B0(0x24);
+		settings->m_Parameters[0xA4 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)startMap;
+		if (!thread || thread->HasCallStackRef())
+			return;
+		if (!startMap)
+		{
+			settings->_86B4B0(0x25);
+			settings->m_Parameters[0xA8 / sizeof(uint32_t)] = 1;
+		}
+	}
+
+	foundNode = hud ? hud->FindNode("MenuCursor") : nullptr;
+	settings->_86B4B0(0x29);
+	settings->m_Parameters[0xB8 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("EffectBG") : nullptr;
+	settings->_86B4B0(0x1);
+	settings->m_Parameters[0x18 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("BottomBlackBg") : nullptr;
+	settings->_86B4B0(0x4);
+	settings->m_Parameters[0x24 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("TopEdgeBg") : nullptr;
+	settings->_86B4B0(0x5);
+	settings->m_Parameters[0x28 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("BottomEdgeBg") : nullptr;
+	settings->_86B4B0(0x6);
+	settings->m_Parameters[0x2C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("HeaderLineTop") : nullptr;
+	settings->_86B4B0(0x7);
+	settings->m_Parameters[0x30 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("HeaderBg") : nullptr;
+	settings->_86B4B0(0x8);
+	settings->m_Parameters[0x34 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("HeaderLineBottom") : nullptr;
+	settings->_86B4B0(0x9);
+	settings->m_Parameters[0x38 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("MisLockedTb") : nullptr;
+	settings->_86B4B0(0x14);
+	settings->m_Parameters[0x64 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("MisLockedTbBg") : nullptr;
+	settings->_86B4B0(0x15);
+	settings->m_Parameters[0x68 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	//  Purpose: native TriggerScript @86A2B0 (0x48, 0xD3, &word)
+	//  on the node in the given settings params slot, word reloaded
+	//  from Cache params+0x2D4 on every call (asm push order verified
+	//  for all 21 sites; ECX targets listed in the ambiguity block).
+	auto triggerOnParam = [&](unsigned byteOffset) {
+		Node* const target = ParamNode(settings, byteOffset);
+		if (target)
+		{
+			uint32_t word = ParamWord(CacheScriptNode, 0x2D4);
+			target->TriggerScript(0x48, 0xD3, (const uint8_t*)&word);
+		}
+	};
+	triggerOnParam(0x64);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	triggerOnParam(0x68);
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	Node* const cache390 = ParamNode(CacheScriptNode, 0x390);
+	uint32_t pollWord = 0;
+	PollWord_869E80(cache390, 0x1C, pollWord);
+	SetSlotIndexOn(ParamNode(settings, 0x64), (int)pollWord);
+	PollWord_869E80(cache390, 0x1C, pollWord);
+	SetSlotIndexOn(ParamNode(settings, 0x68), (int)pollWord);
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("FailedTextTb") : nullptr;
+	settings->_86B4B0(0x1F);
+	settings->m_Parameters[0x90 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("AudioSysDetailTextTB") : nullptr;
+	settings->_86B4B0(0x21);
+	settings->m_Parameters[0x98 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	triggerOnParam(0x98);
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("ScreenResDetailTextTB") : nullptr;
+	settings->_86B4B0(0x22);
+	settings->m_Parameters[0x9C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	triggerOnParam(0x9C);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	SetSlotIndexOn(ParamNode(settings, 0x9C), 0x15F);
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("PcVersionNum") : nullptr;
+	settings->_86B4B0(0x20);
+	settings->m_Parameters[0x94 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	{
+		char* versionStr = nullptr;
+		tBuiltin->GetVersionNumber(&versionStr);
+		Node* const versionNode = ParamNode(settings, 0x94);
+		if (versionNode && versionStr && EntityType::IsParentOf(tTextBox, versionNode))
+			static_cast<TextBox*>(versionNode)->SetText(versionStr);
+		delete[] versionStr;
+	}
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("GoldTeaserTb") : nullptr;
+	settings->_86B4B0(0x16);
+	settings->m_Parameters[0x6C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("SilverTeaserTb") : nullptr;
+	settings->_86B4B0(0x17);
+	settings->m_Parameters[0x70 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("BronzeTeaserTb") : nullptr;
+	settings->_86B4B0(0x18);
+	settings->m_Parameters[0x74 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("GoldWonTb") : nullptr;
+	settings->_86B4B0(0x19);
+	settings->m_Parameters[0x78 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("SilverWonTb") : nullptr;
+	settings->_86B4B0(0x1A);
+	settings->m_Parameters[0x7C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("BronzeWonTb") : nullptr;
+	settings->_86B4B0(0x1B);
+	settings->m_Parameters[0x80 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("GoldWonTbBg") : nullptr;
+	settings->_86B4B0(0x1C);
+	settings->m_Parameters[0x84 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("SilverWonTbBg") : nullptr;
+	settings->_86B4B0(0x1D);
+	settings->m_Parameters[0x88 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("BronzeWonTbBg") : nullptr;
+	settings->_86B4B0(0x1E);
+	settings->m_Parameters[0x8C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	triggerOnParam(0x6C);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	SetSlotIndexOn(ParamNode(settings, 0x6C), 0x78);
+	triggerOnParam(0x70);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	SetSlotIndexOn(ParamNode(settings, 0x70), 0x78);
+	triggerOnParam(0x74);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	SetSlotIndexOn(ParamNode(settings, 0x74), 0x78);
+	triggerOnParam(0x78);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	SetSlotIndexOn(ParamNode(settings, 0x78), 0x111);
+	triggerOnParam(0x7C);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	SetSlotIndexOn(ParamNode(settings, 0x7C), 0x111);
+	triggerOnParam(0x80);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	SetSlotIndexOn(ParamNode(settings, 0x80), 0x111);
+	triggerOnParam(0x84);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	SetSlotIndexOn(ParamNode(settings, 0x84), 0x111);
+	triggerOnParam(0x88);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	SetSlotIndexOn(ParamNode(settings, 0x88), 0x111);
+	triggerOnParam(0x8C);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	SetSlotIndexOn(ParamNode(settings, 0x8C), 0x111);
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("Enter_KEY_Tb") : nullptr;
+	settings->_86B4B0(0xA);
+	settings->m_Parameters[0x3C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("Esc_KEY_Tb") : nullptr;
+	settings->_86B4B0(0xB);
+	settings->m_Parameters[0x40 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("A_KEY_Tb") : nullptr;
+	settings->_86B4B0(0xC);
+	settings->m_Parameters[0x44 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	triggerOnParam(0x3C);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	triggerOnParam(0x40);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	triggerOnParam(0x44);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	SetSlotIndexOn(ParamNode(settings, 0x3C), 0x162);
+	SetSlotIndexOn(ParamNode(settings, 0x40), 0x163);
+	SetSlotIndexOn(ParamNode(settings, 0x44), 0x164);
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("Scroll_Tb") : nullptr;
+	settings->_86B4B0(0xD);
+	settings->m_Parameters[0x48 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("Select_Tb") : nullptr;
+	settings->_86B4B0(0xE);
+	settings->m_Parameters[0x4C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("Back_Tb") : nullptr;
+	settings->_86B4B0(0xF);
+	settings->m_Parameters[0x50 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	//  Native AddScriptProperty @869EA0 runs on the parent HUD node
+	//  (asm ECX = [EDI+0x40]), property 0xD0 = 1.
+	AddPropWord(hud, 0xD0, 1);
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("scroll_pc_spr") : nullptr;
+	settings->_86B4B0(0x10);
+	settings->m_Parameters[0x54 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("select_pc_spr") : nullptr;
+	settings->_86B4B0(0x11);
+	settings->m_Parameters[0x58 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("back_pc_spr") : nullptr;
+	settings->_86B4B0(0x12);
+	settings->m_Parameters[0x5C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("delete_pc_spr") : nullptr;
+	settings->_86B4B0(0x13);
+	settings->m_Parameters[0x60 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("Caption_Yellow") : nullptr;
+	settings->_86B4B0(0x27);
+	settings->m_Parameters[0xB0 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	foundNode = gfxFolder ? gfxFolder->FindNode("Caption_Black") : nullptr;
+	settings->_86B4B0(0x28);
+	settings->m_Parameters[0xB4 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)foundNode;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	triggerOnParam(0xB0);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	triggerOnParam(0xB4);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	triggerOnParam(0x48);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	triggerOnParam(0x4C);
+	if (!thread || thread->HasCallStackRef())
+		return;
+	triggerOnParam(0x50);
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	PollWord_869E80(cache390, 0x30, pollWord);
+	SetSlotIndexOn(ParamNode(settings, 0x48), (int)pollWord);
+	PollWord_869E80(cache390, 0x31, pollWord);
+	SetSlotIndexOn(ParamNode(settings, 0x4C), (int)pollWord);
+	PollWord_869E80(cache390, 0x32, pollWord);
+	SetSlotIndexOn(ParamNode(settings, 0x50), (int)pollWord);
+
+	settings->_86B4B0(0x2A);
+	{
+		//  Native clears the params+0xBC list here (vtable op 3 on
+		//  GlobalScriptsArray[65] @A3B8A8, arg &word; pseudocode
+		//  stack arg 0x3 before the indirect call).
+		uint32_t listWord = ParamWord(settings, 0xBC);
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (listType && listWord)
+		{
+			int* pp[1] = { (int*)&listWord };
+			listType->PerformOperation(3, pp);
+		}
+	}
+
+	Node* const gfxBorders = hud ? hud->FindNode("GfxBorders") : nullptr;
+	(void)gfxBorders;
+	if (!thread || thread->HasCallStackRef())
+		return;
+
+	//  TAIL NOT IMPLEMENTED (flagged, see ambiguity block A7):
+	//  native continues with StringType::Clone @5145F0 of the string
+	//  at 0x9B3356 into a local string slot on tSTRING [0xA3CEB0],
+	//  FUN_004014B0(0), then if (gfxBorders) two cursor loops
+	//  (params+0x14C = 1; bounds params+0xC0, then params+0xC4;
+	//  name = FUN_00485E20(format 0x9C4220 / 0x9C4210, cursor);
+	//  FUN_004014B0(prevName); FindNode_Impl on gfxBorders ->
+	//  found; if (found) { journal 0x2A; list op 9 push {found,
+	//  params+0xBC} }; journal 0x4E; cursor++), journal 0x2D +
+	//  op 3 clear of params+0xC8, a child walk of the params+0xBC
+	//  list head (+0x44 / +0x34 links) pushing children into the
+	//  +0xC8 list under journal 0x2D (FUN_0048C3E0 + tSTRING op 1
+	//  with name 0x9C4204), journals 0x2E/0x2F/0x30/0x31 each with
+	//  an op 3 clear of params+0xCC/+0xD0/+0xD4/+0xD8, a find on
+	//  the parent HUD node for the string at 0x9C41F4, and a child
+	//  walk of that node pushing into +0xCC/+0xD0/+0xD4/+0xD8 under
+	//  journals 0x2E..0x31 with tSTRING op 1 names "misicon",
+	//  0x9C41D0, "taxiicon", "completeicon" (FUN_0048C3E0 between),
+	//  *param_2 = 1, and the LAB_00701FE9 epilogue
+	//  FUN_004778D0(local string). Ghidra pseudocode for this tail
+	//  is register-relative and garbled; do not paste guesses.
+}
+
+//  Purpose: settings state for method 0x468 (@702010): runs the
+//  0x468 params-init helper (@700B70) and pops the state message.
+static void State_702010(ScriptThread* thread, void*)
+{
+	Helper_700B70(thread);
+	if (thread)
+		thread->DecreaseStateMessageCount();
+}
+
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("HUD_SettingsMenu", "Node", false, false);
@@ -1458,9 +2116,11 @@ public:
 		inst->SetField60(&Park);
 		//  Native census (@7054A0, thread @6FB770 for all): ids
 		//  0x468-0x47B + 0x47F in ascending order (the ascending
-		//  walk in _48A7E0 depends on it). Still unported: 0x468
-		//  (@700B70 params-init table), 0x476 (@6FC210), 0x47A
-		//  (@7020F0), 0x47B (@702A70).
+		//  walk in _48A7E0 depends on it). Still unported: 0x47A
+		//  (@7020F0), 0x47B (@702A70); 0x468's border/icon
+		//  list-building tail after the GfxBorders find is a
+		//  documented stub in Helper_700B70.
+		inst->AddMethod(0x468, &Park, &State_702010);
 		inst->AddMethod(0x469, &Park, &State_6FE7A0);
 		inst->AddMethod(0x46a, &Park, &State_6FE7C0);
 		inst->AddMethod(0x46b, &Park, &State_6FE7E0);
@@ -1474,6 +2134,7 @@ public:
 		inst->AddMethod(0x473, &Park, &State_6FC1B0);
 		inst->AddMethod(0x474, &Park, &State_7020D0);
 		inst->AddMethod(0x475, &Park, &State_6FE860);
+		inst->AddMethod(0x476, &Park, &State_6FE880);
 		inst->AddMethod(0x477, &Park, &State_6FE8C0);
 		inst->AddMethod(0x478, &Park, &State_6FE900);
 		inst->AddMethod(0x479, &Park, &State_6FC1E0);
