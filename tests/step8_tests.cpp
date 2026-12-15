@@ -97,7 +97,7 @@ int main()
 
         // Two dynamic Bip keys and one fixed pelvis key, in the packed
         // 32-bit record format. Quaternion components are signed WXYZ.
-        uint32_t record[26 + 13]{};
+        uint32_t record[26 + 13 + 6]{};
         record[0x20 / 4] = 0x41c80000; // 25 fps
         record[0x28 / 4] = 2;
         record[0x5c / 4] = 12;
@@ -118,8 +118,34 @@ int main()
               close(clip.fps, 25.f) && close(clip.frames[0].rotation[1].w, 1.f) &&
               close(clip.frames[1].rotation[1].x, -1.f) && close(clip.frames[1].rotation[2].y, 1.f),
               "Packed animation samples honor signed components, stride and constant tracks");
+        auto* asset = reinterpret_cast<AnimationAsset*>(record);
+        check(asset->GetBoneName(0) && !std::strcmp(asset->GetBoneName(0), "Bip") &&
+              !asset->GetBoneName(2), "Animation layer reads indexed track names within the packed table");
+        Orientation rotation;
+        asset->GetPivotOrient(rotation, 0, 1);
+        check(asset->GetPivotEndFrame(0) == 2 && close(rotation.x, -1.f),
+              "Layer sampling reads the second signed rotation from the packed clip");
+        data[1] = 7;
+        const float position[] = {1.f, 2.f, 3.f};
+        std::memcpy(data + 7, position, sizeof(position));
+        Vector4f sample;
+        asset->GetPivotPos(sample, 0, 0);
+        check(close(sample.x, 1.f) && close(sample.y, 2.f) && close(sample.z, 3.f),
+              "Layer sampling preserves all three position components");
+        data[1] = 0;
+        data[6] = 44;
+        std::memcpy(data + 11, "Wing", 5);
+        check(asset->GetBoneName(1) && !std::strcmp(asset->GetBoneName(1), "Wing"),
+              "Custom track names are relative to the start of the track table");
+        data[6] = 52;
+        check(!asset->GetBoneName(1), "Track names cannot start past the last animation word");
+        record[0x2c / 4] = 39 * 4 - 0x2c;
+        record[0x30 / 4] = 1;
+        asset->ResetPlaybackEvents();
+        check(record[44] == 1 && record[43] == 0, "Playback rearms the compiled event flag");
+        data[6] = 0x7002;
         data[2] = 11;
-        check(!clip.Decode(bytes, sizeof(record)) && !clip.Decode(bytes, sizeof(record) - 4) &&
+        check(!clip.Decode(bytes, sizeof(record)) && !clip.Decode(bytes, 38 * sizeof(uint32_t)) &&
               clip.frames.size() == 2 && close(clip.frames[1].rotation[1].x, -1.f),
               "Invalid animation offsets and truncated records preserve the last valid cycle");
     }

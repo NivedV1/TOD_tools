@@ -135,6 +135,7 @@ protected:
     float                     field_140;
 
 protected:
+    void                        BindTarget(unsigned index, AnimSlot* target);
     void                        BlendTo_Impl(AnimSlot* animSlot, const uint32_t event); //  @903C20
 
 public:

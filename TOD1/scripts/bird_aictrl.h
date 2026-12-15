@@ -192,13 +192,27 @@ public:
 			out4[i] = words[i];
 	}
 
-	//  Purpose: SecuROM thunk callee @0x496FA0 (jmp *[0x12B07C8]):
-	//  invoked by State_497340 with (thread, 0) as a script-start
-	//  probe; the caller then gates on thread+0x3C. Behavior is
-	//  not statically recoverable; documented no-op stub
-	//  (Lever_Root precedent), accepted pending runtime capture.
-	static void VmCall_496FA0(ScriptThread*, int)
+	// Bind the chicken controller's pose and movement slots at startup,
+	// in script parameter order (GOG @496FA0).
+	static void VmCall_496FA0(ScriptThread* thread, int)
 	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		Node* dict = (Node*)(uintptr_t)CommonScriptNode->m_Parameters[0x9C / 4];
+		Node* animals = dict ? dict->FindNode("AnimalAnimDict") : nullptr;
+		Node* chicken = animals ? animals->FindNode("Chicken") : nullptr;
+		const char* const clips[] = {
+			"chicken_deathpose01", "chicken_deathpose02", "chicken_deathpose03",
+			"chicken_lying", "chicken_shake", "chicken_single_peck", "chicken_double_peck",
+			"chicken_walk", "chicken_run", "chicken_run_flap", "chicken_flying"
+		};
+		for (unsigned i = 0; i < sizeof(clips) / sizeof(clips[0]); ++i)
+		{
+			Node* slot = chicken ? chicken->FindNode(clips[i]) : nullptr;
+			node->_86B4B0(8 + i);
+			node->m_Parameters[0x38 / 4 + i] = (uint32_t)(uintptr_t)slot;
+			if (thread->HasCallStackRef())
+				return;
+		}
 	}
 
 	//  Purpose: matrix-to-quaternion conversion (@0x46BB10,
@@ -463,8 +477,7 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x13A (@0x497340, objdump):
-	//  SecuROM-thunk probe VmCall_496FA0(thread, 0) (stubbed,
-	//  see helper); gated on thread+0x3C between steps. Sets
+	//  bind animation slots via VmCall_496FA0(thread, 0); gated on thread+0x3C between steps. Sets
 	//  script priority 2 (SetScriptPriority @4A0C40), then two
 	//  FindNode_Impl lookups on the parent node ("Eeg_EmitterrPoint"
 	//  -> params+0x68 journaled _86B4B0(0x14),

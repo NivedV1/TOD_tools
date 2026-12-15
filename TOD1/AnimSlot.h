@@ -37,7 +37,7 @@ protected:
         struct
         {
             unsigned    StallFirstFrame : 1;
-            unsigned    GamePivotIndex : 12;    //  NOTE: not sure how much bits is reserved for this.
+            signed      GamePivotIndex : 12;    // -1 when no game pivot is bound.
         };
     }                   Flags;
 

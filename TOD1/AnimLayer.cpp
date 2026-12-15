@@ -36,7 +36,8 @@ namespace
     };
 }
 
-AnimLayer::AnimLayer() : Node(NODE_MASK_EMPTY)
+AnimLayer::AnimLayer() : Node(NODE_MASK_EMPTY), Flags{}, CrossBlendSpeed(0.f),
+    field_134(0.f), field_138(0.f), field_13C(0.f), field_140(0.f)
 {
     MESSAGE_CLASS_CREATED(AnimLayer);
 
@@ -148,55 +149,48 @@ void AnimLayer::GetLoopMode(int& outLoopMode) const
     outLoopMode = TargetAnimationNodeIndex == 1 ? TargetAnimNode_1->LoopMode : TargetAnimNode_2->LoopMode;
 }
 
-void AnimLayer::SetCrossTarget1(AnimSlot* target)
+// Keep the selected slot and its attachment map together when starting
+// playback, cross-fading, or clearing either side of the blend.
+void AnimLayer::BindTarget(unsigned index, AnimSlot* target)
 {
-    AnimSlot* currentTargetAnimEntity = TargetAnimNode_1;
-    if (target != TargetAnimNode_1)
-        StoreProperty(15, &TargetAnimNode_1, tEntity);
-
-    currentTargetAnimEntity = target;
-    TargetData* currentCrossTarget = &CrossTargets[0];
-
-    if (!target)
+    AnimSlot*& slot = index ? TargetAnimNode_2 : TargetAnimNode_1;
+    if (target != slot)
+        StoreProperty(15 + index, &slot, tEntity);
+    slot = target;
+    if (!slot)
     {
-        CrossTargets[0] = TargetData();
+        CrossTargets[index] = TargetData();
         return;
     }
 
-    Character* targetCharacter = nullptr;
-    if (m_Parent)
+    std::vector<uint32_t> attachments(64, (uint32_t)-1);
+    const auto* asset = slot->TargetAnimation.GetAsset<AnimationAsset>();
+    if (asset && m_Parent && EntityType::IsParentOf(tCharacter, m_Parent))
     {
-        EntityType* scriptEntity = m_Parent->m_ScriptEntity;
-        if (scriptEntity)
+        const auto* character = static_cast<const Character*>(m_Parent);
+        const uint32_t* tracks = asset->TrackData();
+        for (uint32_t bone = 0; tracks && bone < tracks[0]; ++bone)
         {
-            while (tCharacter != scriptEntity)
+            const char* name = asset->GetBoneName(bone);
+            if (!name)
+                continue;
+            for (unsigned i = 0; i < attachments.size(); ++i)
             {
-                scriptEntity = scriptEntity->Parent;
-                if (!scriptEntity)
+                const Node* part = CharacterAccessor::GetPhysAttachment(character, i);
+                if (part && part->m_Name && !strcmp(part->m_Name, name))
+                {
+                    attachments[i] = bone;
                     break;
+                }
             }
         }
-
-        targetCharacter = (Character*)m_Parent;
     }
+    CrossTargets[index] = TargetData(slot->TargetAnimation, slot->LoopMode, attachments);
+}
 
-    //  The native code fills the list with -1 (0xFFFFFFFF) first; unmapped
-    //  attachment entries must stay invalid.
-    std::vector<uint32_t> physAttachmentsList(64, (uint32_t)-1);
-    const AnimationAsset* targetAnimationAsset = target->TargetAnimation.GetAsset<AnimationAsset>();
-    const uint32_t framesTotal = targetAnimationAsset->field_5C->Data.FramesTotal;
-
-    if (framesTotal)
-    {
-        for (uint32_t boneIndex = 0; boneIndex < framesTotal; ++boneIndex)
-        {
-            const int32_t physAttachmentIndex = targetCharacter->GetPhysAttachmentIndex(targetAnimationAsset->GetBoneName(boneIndex));
-            if (physAttachmentIndex >= 0)
-                physAttachmentsList[physAttachmentIndex] = boneIndex;
-        }
-    }
-
-    CrossTargets[0] = TargetData(target->TargetAnimation, target->LoopMode, physAttachmentsList);
+void AnimLayer::SetCrossTarget1(AnimSlot* target)
+{
+    BindTarget(0, target);
 }
 
 Node* AnimLayer::GetCrossTarget2() const
@@ -206,60 +200,7 @@ Node* AnimLayer::GetCrossTarget2() const
 
 void AnimLayer::SetCrossTarget2(AnimSlot* target)
 {
-    AnimSlot* currentTargetAnimEntity = TargetAnimNode_2;
-    if (target != TargetAnimNode_2)
-        StoreProperty(15, &TargetAnimNode_2, tEntity);
-
-    currentTargetAnimEntity = target;
-    TargetData* currentCrossTarget = &CrossTargets[1];
-
-    if (!target)
-    {
-        CrossTargets[0] = TargetData();
-        return;
-    }
-
-    Character* targetCharacter = nullptr;
-    if (m_Parent)
-    {
-        EntityType* scriptEntity = m_Parent->m_ScriptEntity;
-        if (scriptEntity)
-        {
-            while (tCharacter != scriptEntity)
-            {
-                scriptEntity = scriptEntity->Parent;
-                if (!scriptEntity)
-                    break;
-            }
-        }
-
-        targetCharacter = (Character*)m_Parent;
-    }
-#ifdef INCLUDE_FIXES
-    else
-    {
-        LogDump::LogA("AnimLayer::SetCrossTarget2 has no parent, so can't decide what target character should be! Aborting.");
-        return;
-    }
-#endif
-
-    //  The native code fills the list with -1 (0xFFFFFFFF) first; unmapped
-    //  attachment entries must stay invalid.
-    std::vector<uint32_t> physAttachmentsList(64, (uint32_t)-1);
-    const AnimationAsset* targetAnimationAsset = target->TargetAnimation.GetAsset<AnimationAsset>();
-    const uint32_t framesTotal = targetAnimationAsset->field_5C->Data.FramesTotal;
-
-    if (framesTotal)
-    {
-        for (uint32_t boneIndex = 0; boneIndex < framesTotal; ++boneIndex)
-        {
-            const int32_t physAttachmentIndex = targetCharacter->GetPhysAttachmentIndex(targetAnimationAsset->GetBoneName(boneIndex));
-            if (physAttachmentIndex >= 0)
-                physAttachmentsList[physAttachmentIndex] = boneIndex;
-        }
-    }
-
-    CrossTargets[1] = TargetData(target->TargetAnimation, target->LoopMode, physAttachmentsList);
+    BindTarget(1, target);
 }
 
 const float AnimLayer::GetPlayPos1() const
@@ -873,7 +814,7 @@ void AnimLayer::GetGamePivotEndPos_Impl(Vector4f& pivotPos) const
     if (!animationAsset)
         return;
 
-    const uint32_t gamePivotIndex = animSlot->Flags.GamePivotIndex;
+    const int gamePivotIndex = animSlot->Flags.GamePivotIndex;
     if (gamePivotIndex >= 0)
         animationAsset->GetPivotPos(pivotPos, gamePivotIndex, animationAsset->GetPivotEndFrame(gamePivotIndex));
 }
@@ -908,14 +849,8 @@ void AnimLayer::Play_Impl(AnimSlot* animSlot, const uint32_t event)
 
     Flags.StallFirstFrame = true;
 
-    AnimSlot* animSlot_ = TargetAnimationNodeIndex == 1 ? TargetAnimNode_1 : TargetAnimNode_2;
-    AnimationAsset* animationAsset = animSlot_->TargetAnimation.GetAsset<AnimationAsset>();
-
-    if (animationAsset->m_List_1.size())
-    {
-        for (uint32_t i = 0; i < animationAsset->m_List_1.size(); ++i)
-            animationAsset->m_List_1[i].field_14 = 1;
-    }
+    if (auto* asset = animSlot->TargetAnimation.GetAsset<AnimationAsset>())
+        asset->ResetPlaybackEvents();
 
     TargetAnimNode_1->GetGamePivotPos_Impl(GamePivotPosition, CrossTargets[0].PlayPos);
     TargetAnimNode_1->GetGamePivotOrient(GamePivotOrientation, CrossTargets[0].PlayPos);
@@ -1079,7 +1014,7 @@ void AnimLayer::CalcGamePivotData(const int gamePivotIndex)
         for (uint32_t boneIndex = 0; boneIndex < target.PhysAttachmentsList.size(); ++boneIndex)
         {
             const int32_t pivotIndex = (int32_t)target.PhysAttachmentsList[boneIndex];
-            if (pivotIndex < 0 || pivotIndex >= (int32_t)GamePivotList.size())
+            if (pivotIndex < 0 || boneIndex >= GamePivotList.size())
                 continue;
 
             const uint32_t endFrame = animationAsset->GetPivotEndFrame(pivotIndex);
@@ -1090,7 +1025,7 @@ void AnimLayer::CalcGamePivotData(const int gamePivotIndex)
             if (frame >= endFrame)
                 frame = endFrame - 1;
 
-            GamePivotInfo& pivotInfo = GamePivotList[pivotIndex];
+            GamePivotInfo& pivotInfo = GamePivotList[boneIndex];
             animationAsset->GetPivotPos(pivotInfo.m_Position, pivotIndex, frame);
             animationAsset->GetPivotOrient(pivotInfo.m_Orientation, pivotIndex, frame);
             pivotInfo.m_Used = true;

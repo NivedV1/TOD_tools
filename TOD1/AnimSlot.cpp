@@ -26,6 +26,7 @@ void AnimSlot::GetGamePivotEndOrient(Orientation& orient) const
 AnimSlot::AnimSlot() : Node(NODE_MASK_EMPTY)
 {
     MESSAGE_CLASS_CREATED(AnimSlot);
+    Flags.GamePivotIndex = -1;
 
     TargetAnimation = nullptr;
     Flags.StallFirstFrame = true;

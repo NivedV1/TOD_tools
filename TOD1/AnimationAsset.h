@@ -79,6 +79,8 @@ public:
     virtual void            ApplyAssetData(CompiledAssetInfo* assetInfoPtr) override;
     virtual void            DestroyResource() override; //  @900130
 
+    const uint32_t*         TrackData() const;
+    void                    ResetPlaybackEvents();
     const char*             GetBoneName(const uint32_t boneIndex) const;    //  @8FFF50
     void                    GetPivotOrient(Orientation& orient, const uint32_t pivotIndex, const uint32_t frameNumber) const; //  @904CC0
     const uint32_t          GetPivotEndFrame(const uint32_t pivotIndex) const;  //  @904BF0

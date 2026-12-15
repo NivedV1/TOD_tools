@@ -268,8 +268,8 @@ Node* Node::FindNode(const char* nodeName)
             {
                 if (!foundNode)
                     foundNode = node;
-                else
-                    //  NOTE: the native exact message string is not recoverable.
+                else if (node != foundNode)
+                    // The name index can contain multiple entries for one node.
                     LogDump::LogA("FindNode: duplicate node name '%s' under '%s'\n", nodeName, m_Name ? m_Name : "");
             }
         }

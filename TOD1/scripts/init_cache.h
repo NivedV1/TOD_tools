@@ -1254,6 +1254,13 @@ public:
 		if (!fillBlock(0x3F4, (Node*)(uintptr_t)cacheParams[0x358 / sizeof(uint32_t)])) return;
 
 		//  Tail: chained list fills F4 -> F3 -> F2 (stubbed above).
+		// Facial expression IDs index the player slots used by face controllers
+		// during the first scene walk (GOG @715E80).
+		Node* playerAnims = findOn((Node*)(uintptr_t)commonParams[0x9C / 4], "PlayerAnims");
+		Node* facials = findOn(playerAnims, "Facials");
+		if (!resizeBlock(0x53C, 0x12F, 0x294)) return;
+		if (!fillBlock(0x53C, facials)) return;
+
 		MegaProc71E280(thread, 0);
 	}
 

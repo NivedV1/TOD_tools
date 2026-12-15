@@ -234,64 +234,145 @@ void AnimationAsset::DestroyResource()
     FramesTotal = 0;
 }
 
+#ifdef PLATFORM_LINUX
+// The three compiled list headers are each four bytes larger than libstdc++
+// vectors. Read track metadata at the file offsets during playback.
+static uint32_t AnimationWord(const AnimationAsset* asset, size_t offset)
+{
+    uint32_t word;
+    std::memcpy(&word, reinterpret_cast<const uint8_t*>(asset) + offset, sizeof(word));
+    return word;
+}
+#endif
+
+// Resolve the track table for attachment binding. Linux keeps compiled
+// offsets relative to their own fields, including the event list below.
+const uint32_t* AnimationAsset::TrackData() const
+{
+#ifdef PLATFORM_LINUX
+    const auto* base = reinterpret_cast<const uint8_t*>(this);
+    int32_t relative;
+    std::memcpy(&relative, base + 0x5C, 4);
+    const uint32_t trackWords = AnimationWord(this, 0x60);
+    const int64_t start = 0x5Cll + relative;
+    if (start < 0x68 || start % 4 || trackWords == 0 ||
+        start + 4ll * trackWords > kMaxAssetRecordOffset)
+        return nullptr;
+    const auto* data = reinterpret_cast<const uint32_t*>(base + start);
+    return data[0] <= (trackWords - 1u) / 3 ? data : nullptr;
+#else
+    return reinterpret_cast<const uint32_t*>(ALIGN_4BYTES(field_5C));
+#endif
+}
+
+// Rearm each event when a clip starts, without treating serialized list
+// offsets and counts as a live std::vector.
+void AnimationAsset::ResetPlaybackEvents()
+{
+#ifdef PLATFORM_LINUX
+    auto* base = reinterpret_cast<uint8_t*>(this);
+    int32_t relative;
+    uint32_t count;
+    std::memcpy(&relative, base + 0x2C, 4);
+    std::memcpy(&count, base + 0x30, 4);
+    const int64_t start = 0x2Cll + relative;
+    if (start < 0x68 || start + 0x18ll * count > kMaxAssetRecordOffset)
+        return;
+    const uint32_t enabled = 1;
+    for (uint32_t i = 0; i < count; ++i)
+        std::memcpy(base + start + 0x18 * i + 0x14, &enabled, 4);
+#else
+    for (auto& event : m_List_1)
+        event.field_14 = 1;
+#endif
+}
+
 const char* AnimationAsset::GetBoneName(const uint32_t boneIndex) const
 {
-    const PivotData* pivotData = (PivotData*)ALIGN_4BYTES(field_5C);
-    const uint32_t boneNameIndex = pivotData[boneIndex + 1].Data.BoneIndexOrOffset;
-    const bool isBoneIndex = pivotData[boneIndex + 1].Data.IsBoneIndex;
-    if (isBoneIndex)
-        return Bones[boneNameIndex];
-    else
-        return (const char* const)(((uint32_t*)&pivotData) + 1) + boneNameIndex;
+    const uint32_t* tracks = TrackData();
+    if (!tracks || boneIndex >= tracks[0])
+        return nullptr;
+    const uint32_t flags = tracks[3 * boneIndex + 3];
+    const uint32_t id = flags & 0xfff;
+    if (flags & 0x4000)
+        return id < sizeof(Bones) / sizeof(Bones[0]) ? Bones[id] : nullptr;
+
+#ifdef PLATFORM_LINUX
+    const uint32_t trackWords = AnimationWord(this, 0x60);
+#else
+    const uint32_t trackWords = field_60;
+#endif
+    const size_t bytes = trackWords * sizeof(uint32_t);
+    if (id >= bytes)
+        return nullptr;
+    const char* name = reinterpret_cast<const char*>(tracks) + id;
+    return memchr(name, 0, bytes - id) ? name : nullptr;
 }
 
 void AnimationAsset::GetPivotOrient(Orientation& orient, const uint32_t pivotIndex, const uint32_t frameNumber) const
 {
     orient = BuiltinType::Orient;
-    const PivotData* pivotData = (PivotData*)ALIGN_4BYTES(field_5C);
-    uint32_t pivotOrientOffset = pivotData[pivotIndex].field_8 & 0xFFFFFF;
-
-    if (!pivotOrientOffset)
+    const auto* tracks = TrackData();
+    if (!tracks || pivotIndex >= tracks[0] || FramesTotal <= 0)
         return;
-
-    if (!pivotData[pivotIndex + 1].Data._13)
-        pivotOrientOffset += 2 * frameNumber * field_66;
-
-    pivotOrientOffset <<= 1;
-
-    orient.x = (float)(*((uint16_t*)pivotData + pivotOrientOffset + 1)) * 0.000030518509f;
-    orient.y = (float)(*((uint16_t*)pivotData + pivotOrientOffset + 3)) * 0.000030518509f;
-    orient.z = (float)(*((uint16_t*)pivotData + pivotOrientOffset + 4)) * 0.000030518509f;
-    orient.w = (float)(*((uint16_t*)pivotData + pivotOrientOffset + 2)) * 0.000030518509f;
+    const auto* track = tracks + 1 + 3 * pivotIndex;
+    uint64_t offset = track[1] & 0xffffff;
+    if (offset < 1 + 3 * tracks[0])
+        return;
+#ifdef PLATFORM_LINUX
+    const uint32_t trackWords = AnimationWord(this, 0x60), rotationStride = AnimationWord(this, 0x64) >> 16;
+#else
+    const uint32_t trackWords = field_60, rotationStride = field_66;
+#endif
+    if (!(track[2] & 0x2000))
+    {
+        const uint32_t frame = frameNumber < (uint32_t)FramesTotal ? frameNumber : FramesTotal - 1;
+        offset += 2ull * frame * rotationStride;
+    }
+    if (offset + 2 > trackWords)
+        return;
+    int16_t q[4];
+    memcpy(q, tracks + offset, sizeof(q));
+    orient.x = q[1] / 32767.f;
+    orient.y = q[2] / 32767.f;
+    orient.z = q[3] / 32767.f;
+    orient.w = q[0] / 32767.f;
 }
 
 const uint32_t AnimationAsset::GetPivotEndFrame(const uint32_t pivotIndex) const
 {
-    uint32_t frame1 = field_5C[pivotIndex].field_4 & 0xFFFFFF;
-    frame1 = frame1 != 0 ? FramesTotal : 0;
-
-    uint32_t frame2 = field_5C[pivotIndex].field_8 & 0xFFFFFF;
-    frame2 = frame2 != 0 ? FramesTotal : 0;
-
-    return frame1 <= frame2 ? frame2 : frame1;
+    const auto* tracks = TrackData();
+    if (!tracks || pivotIndex >= tracks[0] || FramesTotal <= 0)
+        return 0;
+    const auto* track = tracks + 1 + 3 * pivotIndex;
+    return ((track[0] | track[1]) & 0xffffff) ? FramesTotal : 0;
 }
 
 void AnimationAsset::GetPivotPos(Vector4f& pos, const uint32_t pivotIndex, const uint32_t frameNumber) const
 {
     pos = BuiltinType::ZeroVector;
-    const PivotData* pivotData = (PivotData*)ALIGN_4BYTES(field_5C);
-    uint32_t pivotDataOffset = pivotData[pivotIndex].field_4 & 0xFFFFFF;
-
-    if (!pivotDataOffset)
+    const auto* tracks = TrackData();
+    if (!tracks || pivotIndex >= tracks[0] || FramesTotal <= 0)
         return;
-
-    if (!pivotData[pivotIndex + 1].Data._12)
-        pivotDataOffset += (frameNumber * field_64 * 2) + (frameNumber * field_64);
-
-    pos.x = *((float*)pivotData + pivotDataOffset);
-    pos.y = *((float*)pivotData + pivotDataOffset);
-    pos.z = *((float*)pivotData + pivotDataOffset);
-    pos.a = 0.f;
+    const auto* track = tracks + 1 + 3 * pivotIndex;
+    uint64_t offset = track[0] & 0xffffff;
+    if (offset < 1 + 3 * tracks[0])
+        return;
+#ifdef PLATFORM_LINUX
+    const uint32_t trackWords = AnimationWord(this, 0x60), positionStride = AnimationWord(this, 0x64) & 0xffff;
+#else
+    const uint32_t trackWords = field_60, positionStride = field_64;
+#endif
+    if (!(track[2] & 0x1000))
+    {
+        const uint32_t frame = frameNumber < (uint32_t)FramesTotal ? frameNumber : FramesTotal - 1;
+        offset += 3ull * frame * positionStride;
+    }
+    if (offset + 3 > trackWords)
+        return;
+    float xyz[3];
+    memcpy(xyz, tracks + offset, sizeof(xyz));
+    pos = {xyz[0], xyz[1], xyz[2], 0.f};
 }
 
 const float AnimationAsset::GetFOVForFrame(const float frame) const
@@ -311,19 +392,12 @@ const float AnimationAsset::GetFOVForFrame(const float frame) const
 
 void AnimationAsset::GetPivotInformation(const uint32_t pivotIndex, const float playPos, Orientation& pivotOrientation, const bool looped, const uint32_t a5, const uint32_t a6) const
 {
-    uint32_t endFrame, endFrame_1;
-    if ((field_5C[pivotIndex].field_4 & 0xFFFFFF) != 0)
-        endFrame = FramesTotal;
-    else
-        endFrame = 0;
-
-    if ((field_5C[pivotIndex].field_8 & 0xFFFFFF) != 0)
-        endFrame_1 = FramesTotal;
-    else
-        endFrame_1 = 0;
-
-    if (endFrame <= endFrame_1)
-        endFrame = endFrame_1;
+    const uint32_t endFrame = GetPivotEndFrame(pivotIndex);
+    if (!endFrame)
+    {
+        pivotOrientation = BuiltinType::Orient;
+        return;
+    }
 
     const float startFramePos = ((float)endFrame - 1.f) * playPos;
     const uint32_t startFramePosInt = (uint32_t)startFramePos;
