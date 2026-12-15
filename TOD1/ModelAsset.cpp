@@ -240,10 +240,6 @@ namespace
     //  any other FVF/stride pair is FillFromMesh-unrepresentable and the
     //  mesh is left null rather than approximated.
     //
-    //  Deferred sub-fields, precisely: the MeshBuffer+0x44 skin arrays
-    //  (per-vertex bone indices/weights that follow the index data in the
-    //  file) are not copied - MeshBuffer_Dx9's ctor leaves its skinning
-    //  arrays null in this tree and the Linux SWSkin pass is a no-op;
     //  BaseMesh Flags/IsTrianglesList words do not exist in the file
     //  (see above), so HasDiffuse/TexCoordsLevel and the triangles flag
     //  are derived from the VB FVF/stride and the IB primitive type
@@ -251,7 +247,8 @@ namespace
     //  has no setter (the ctor sets only HasDiffuse/TexCoordsLevel) and
     //  stays whatever the allocator memory holds, as for every other
     //  ctor-created mesh in this tree.
-    ::Mesh* BuildRecordMesh(const uint8_t* skinned, const BlockWindow& window)
+    ::Mesh* BuildRecordMesh(const uint8_t* skinned, const BlockWindow& window,
+                            SkinnedMeshBuffer& output, unsigned pivotCount)
     {
         const uint8_t* const meshBuffer = ResolveSelfRelative(skinned, window);
         if (!meshBuffer || !window.Contains(meshBuffer, 0x14))
@@ -348,6 +345,41 @@ namespace
                     }
                     if (declaration == 7)
                         std::memcpy(&faces[i].m_TexCoord[1], vertex + 32, sizeof(Vector2f));
+                }
+            }
+        }
+        // The serialized DX9 mesh stores 96-byte skin records and a
+        // parallel array of influence counts. Keep rigid meshes untouched.
+        if (window.Contains(meshBuffer, 0x4C) && ReadU32(meshBuffer + 0x44) &&
+            ReadU32(meshBuffer + 0x48))
+        {
+            const auto* skin = ResolveSelfRelative(meshBuffer + 0x44, window);
+            const auto* counts = ResolveSelfRelative(meshBuffer + 0x48, window);
+            if (skin && counts && window.Contains(skin, vertexCount * 96) &&
+                window.Contains(counts, vertexCount * 2))
+            {
+                output.m_SkinOffsets.reserve(vertexCount + 1);
+                output.m_SkinOffsets.push_back(0);
+                for (unsigned v = 0; v < vertexCount; ++v, skin += 96)
+                {
+                    const unsigned count = ReadU16(counts + v * 2);
+                    float sum = 0.f;
+                    // Rounded single-bone weights can slightly exceed one.
+                    // The draw pass normalizes accepted totals.
+                    for (unsigned j = 0; count <= 8 && j < count; ++j)
+                    {
+                        const unsigned bone = ReadU32(skin + 32 + j * 4);
+                        float weight;
+                        std::memcpy(&weight, skin + 64 + j * 4, sizeof(weight));
+                        if (bone < pivotCount && weight > 0.f && weight <= 1.01f)
+                        {
+                            output.m_Influences.push_back({static_cast<int>(bone), weight});
+                            sum += weight;
+                        }
+                    }
+                    if (std::abs(sum - 1.f) > .01f)
+                        output.m_Influences.resize(output.m_SkinOffsets.back());
+                    output.m_SkinOffsets.push_back(output.m_Influences.size());
                 }
             }
         }
@@ -465,7 +497,7 @@ namespace
                         //  maps, so the buffer stays null (no current
                         //  consumer reads it) while m_Mesh still serves
                         //  CalculateBounds and a later Cloth construction.
-                        skinnedMesh->m_Mesh = BuildRecordMesh(skinned, window);
+                        skinnedMesh->m_Mesh = BuildRecordMesh(skinned, window, *skinnedMesh, pivotCount);
                         skinnedMesh->m_MeshBuffer = nullptr;
                         if (skinnedMesh->m_Mesh && VertexBuffer::VertexBufferMap &&
                             IndexBuffer::IndexBufferMap)

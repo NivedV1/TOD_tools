@@ -6,6 +6,91 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <cmath>
+#include "LocomotionClip.h"
+
+// Keep the idle cycle available while the mission controller is stationary.
+LocomotionClip& LocomotionClip::Idle()
+{
+    static LocomotionClip clip;
+    return clip;
+}
+
+// Supply the moving cycle for the Linux player's camera-relative controls.
+LocomotionClip& LocomotionClip::Run()
+{
+    static LocomotionClip clip;
+    return clip;
+}
+
+// Decode the compact WXYZ tracks while offsets still refer to the compiled
+// record. GamePivot movement belongs to Scene, so keep only Bip's vertical bob.
+bool LocomotionClip::Decode(const uint8_t* base, size_t extent)
+{
+    if (!base || extent < 0x68)
+        return false;
+    const auto word = [base](size_t offset) {
+        uint32_t value;
+        std::memcpy(&value, base + offset, 4);
+        return value;
+    };
+    const unsigned frameCount = word(0x28), words = word(0x60);
+    const int64_t start = 0x5Cll + static_cast<int32_t>(word(0x5C));
+    float fps;
+    std::memcpy(&fps, base + 0x20, 4);
+    if (start < 0x68 || static_cast<size_t>(start) >= extent || words > (extent - start) / 4 ||
+        !words || !frameCount || frameCount > 512 || !(fps > 0 && fps <= 120))
+        return false;
+    const unsigned tracks = word(start);
+    if (!tracks || tracks > (words - 1) / 3)
+        return false;
+
+    // Offsets and strides are in 32-bit words. Each track has a position
+    // offset, a rotation offset and a packed name/constant-channel word.
+    constexpr unsigned fixedPosition = 0x1000, fixedRotation = 0x2000, indexedName = 0x4000;
+    const unsigned posStride = 3 * (word(0x64) & 0xffff);
+    const unsigned rotStride = 2 * (word(0x64) >> 16);
+    LocomotionClip decoded;
+    decoded.fps = fps;
+    decoded.frames.resize(frameCount);
+    bool hasRotation = false;
+    for (unsigned t = 0; t < tracks; ++t)
+    {
+        const size_t entry = start + 4 + 12 * t;
+        const unsigned flags = word(entry + 8), bone = flags & 0xfff;
+        if (!(flags & indexedName) || bone >= 49)
+            continue;
+        const unsigned pos = word(entry) & 0xffffff;
+        const unsigned rot = word(entry + 4) & 0xffffff;
+        for (unsigned f = 0; f < frameCount; ++f)
+        {
+            auto& frame = decoded.frames[f];
+            if (rot)
+            {
+                const unsigned at = rot + ((flags & fixedRotation) ? 0 : f * rotStride);
+                if (at < 1 + 3 * tracks || at + 2 > words)
+                    return false;
+                int16_t q[4];
+                std::memcpy(q, base + start + 4 * at, sizeof(q));
+                hasRotation = true;
+                frame.rotation[bone] = {q[1]/32767.f, q[2]/32767.f, q[3]/32767.f, q[0]/32767.f};
+            }
+            if (bone == 1 && pos)
+            {
+                const unsigned at = pos + ((flags & fixedPosition) ? 0 : f * posStride);
+                if (at < 1 + 3 * tracks || at + 3 > words)
+                    return false;
+                std::memcpy(&frame.hipHeight, base + start + 4 * at + 4, 4);
+                if (!(std::abs(frame.hipHeight) < 1.f))
+                    return false;
+            }
+        }
+    }
+    if (!hasRotation)
+        return false;
+    *this = std::move(decoded);
+    return true;
+}
 
 namespace
 {
@@ -123,6 +208,11 @@ void AnimationAsset::ApplyAssetData(CompiledAssetInfo* assetInfoPtr)
     if (assetInfoPtr && assetInfoPtr->AssetType == CompiledAssetInfo::tAssetType::ZERO)
     {
         const size_t extent = AnimationRecordEnd(this);
+        const auto* record = reinterpret_cast<const uint8_t*>(this);
+        if (m_ResourcePath && !strcmp(m_ResourcePath, "/data/characters/ram/ram_idle_breathe_aware.animation"))
+            LocomotionClip::Idle().Decode(record, extent);
+        else if (m_ResourcePath && !strcmp(m_ResourcePath, "/data/characters/ram/ram_run.animation"))
+            LocomotionClip::Run().Decode(record, extent);
         const unsigned int alignment = AssetInstance::AssetAlignment[0]
                                            ? AssetInstance::AssetAlignment[0]
                                            : 16;
@@ -276,12 +366,9 @@ AnimationAsset* AnimationAsset::Create()
 
 int32_t AnimationAsset::BoneIndexByName(const char* const boneName)
 {
-    uint32_t i = 0;
-    const size_t bonesTotal = ARRAYSIZE(Bones);
-
-    while (strcmp(Bones[i], boneName))
-        if (i++ >= bonesTotal)
-            return -1;
-
-    return i;
+    if (boneName)
+        for (unsigned i = 0; i < ARRAYSIZE(Bones); ++i)
+            if (!strcmp(Bones[i], boneName))
+                return i;
+    return -1;
 }

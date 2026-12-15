@@ -25,6 +25,8 @@
 #include "ScriptThread.h"
 #include "VectorType.h"
 #include "ZipArch.h"
+#include "AnimationAsset.h"
+#include "LocomotionClip.h"
 #include "StackBasedSubAllocator.h"
 #include "SystemSubAllocator.h"
 
@@ -63,6 +65,40 @@ namespace
 
 int main()
 {
+    {
+        check(AnimationAsset::BoneIndexByName("R Toe0") == 48 &&
+              AnimationAsset::BoneIndexByName("custom pivot") == -1 &&
+              AnimationAsset::BoneIndexByName(nullptr) == -1, "Biped track lookup handles custom pivots");
+
+        // Two dynamic Bip keys and one fixed pelvis key, in the packed
+        // 32-bit record format. Quaternion components are signed WXYZ.
+        uint32_t record[26 + 13]{};
+        record[0x20 / 4] = 0x41c80000; // 25 fps
+        record[0x28 / 4] = 2;
+        record[0x5c / 4] = 12;
+        record[0x60 / 4] = 13;
+        record[0x64 / 4] = 1u << 16;
+        uint32_t* data = record + 26;
+        data[0] = 2;
+        data[2] = 7;
+        data[3] = 0x4001;
+        data[5] = 11;
+        data[6] = 0x7002;
+        data[7] = 32767;
+        data[9] = 0x80010000;
+        data[12] = 32767;
+        LocomotionClip clip;
+        const auto* bytes = reinterpret_cast<const uint8_t*>(record);
+        check(clip.Decode(bytes, sizeof(record)) && clip.frames.size() == 2 &&
+              close(clip.fps, 25.f) && close(clip.frames[0].rotation[1].w, 1.f) &&
+              close(clip.frames[1].rotation[1].x, -1.f) && close(clip.frames[1].rotation[2].y, 1.f),
+              "Packed animation samples honor signed components, stride and constant tracks");
+        data[2] = 11;
+        check(!clip.Decode(bytes, sizeof(record)) && !clip.Decode(bytes, sizeof(record) - 4) &&
+              clip.frames.size() == 2 && close(clip.frames[1].rotation[1].x, -1.f),
+              "Invalid animation offsets and truncated records preserve the last valid cycle");
+    }
+
     {
         int words[] = { -1, -1 };
         RenderList commands(0, DEFAULT);

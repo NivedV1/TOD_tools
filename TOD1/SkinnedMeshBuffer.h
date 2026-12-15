@@ -58,6 +58,17 @@ public:
     }                       m_Flags;
 
 public:
+#ifdef PLATFORM_LINUX
+    struct Influence
+    {
+        int bone;
+        float weight;
+    };
+    // One contiguous range per vertex, indexed by m_SkinOffsets[v..v+1].
+    std::vector<Influence> m_Influences;
+    std::vector<unsigned> m_SkinOffsets;
+#endif
+
     SkinnedMeshBuffer();    //  @85A170
     SkinnedMeshBuffer& operator=(const SkinnedMeshBuffer& rhs);    //  @85A1F0
 

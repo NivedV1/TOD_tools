@@ -173,7 +173,48 @@ namespace
         }
     }
 
-    void DrawMeshBuffer(const MeshBuffer* meshBuffer)
+    using BonePalette = std::vector<DirectX::XMMATRIX>;
+
+    // Skin an actor into draw-local storage so instances sharing a model
+    // always start with the same unmodified vertices and texture coordinates.
+    void SkinVertices(const VertexBuffer& vb, const SkinnedMeshBuffer& mesh,
+                      const BonePalette& palette, std::vector<char>& vertices)
+    {
+        using namespace DirectX;
+        const unsigned count = vb.m_InitialVerticiesCapacity;
+        if (vb.m_Stride < 24 || mesh.m_SkinOffsets.size() != count + 1 || mesh.m_Influences.empty())
+            return;
+
+        vertices.assign(vb.m_BufferPtr, vb.m_BufferPtr + count * vb.m_Stride);
+        for (unsigned v = 0; v < count; ++v)
+        {
+            char* dst = vertices.data() + v * vb.m_Stride;
+            XMFLOAT3 src[2];
+            std::memcpy(src, dst, sizeof(src));
+            const auto p = XMLoadFloat3(src), n = XMLoadFloat3(src + 1);
+            auto pos = XMVectorZero(), normal = XMVectorZero();
+            float total = 0;
+            for (unsigned j = mesh.m_SkinOffsets[v]; j < mesh.m_SkinOffsets[v+1]; ++j)
+            {
+                const auto& influence = mesh.m_Influences[j];
+                if (static_cast<unsigned>(influence.bone) >= palette.size())
+                    continue;
+                const auto& m = palette[influence.bone];
+                pos += XMVector3Transform(p, m) * influence.weight;
+                normal += XMVector3TransformNormal(n, m) * influence.weight;
+                total += influence.weight;
+            }
+            if (total > .99f)
+            {
+                XMStoreFloat3(src, pos / total);
+                XMStoreFloat3(src + 1, XMVector3Normalize(normal));
+                std::memcpy(dst, src, sizeof(src));
+            }
+        }
+    }
+
+    void DrawMeshBuffer(const MeshBuffer* meshBuffer, const SkinnedMeshBuffer* mesh = nullptr,
+                        const BonePalette* palette = nullptr)
     {
         if (!meshBuffer || !g_GfxInternal_OGL)
             return;
@@ -183,9 +224,12 @@ namespace
         if (!vertexBuffer || !indexBuffer || !vertexBuffer->m_BufferPtr || !indexBuffer->m_BufferPtr)
             return;
 
+        std::vector<char> vertices;
+        if (mesh && palette && !palette->empty())
+            SkinVertices(*vertexBuffer, *mesh, *palette, vertices);
         BindStagedTextures();
         g_GfxInternal_OGL->DrawIndexedMesh(
-            vertexBuffer->m_BufferPtr,
+            vertices.empty() ? vertexBuffer->m_BufferPtr : vertices.data(),
             static_cast<unsigned int>(vertexBuffer->m_Stride),
             static_cast<unsigned int>(vertexBuffer->m_FVF),
             reinterpret_cast<const unsigned short*>(indexBuffer->m_BufferPtr),
@@ -464,6 +508,7 @@ namespace
         if (!g_GfxInternal_OGL || !list.m_ParamsArray || list.m_CurrentParamIndex == 0)
             return true;
 
+        BonePalette palette;
         RenderCursor cursor{list.m_ParamsArray, 0};
         const unsigned int end = list.m_CurrentParamIndex;
 
@@ -744,17 +789,27 @@ namespace
                 break;
             case RenderList::CMD_STARTCHARACTERRENDER:
             case RenderList::CMD_ENDCHARACTERRENDER:
+                palette.clear();
                 break;
             case RenderList::CMD_RENDERSKINNEDMESHBUFFER:
                 {
                     const SkinnedMeshBuffer* skinned =
                         reinterpret_cast<const SkinnedMeshBuffer*>(static_cast<intptr_t>(cursor.Int()));
                     if (skinned)
-                        DrawMeshBuffer(skinned->m_MeshBuffer);
+                        DrawMeshBuffer(skinned->m_MeshBuffer, skinned, &palette);
                 }
                 break;
             case RenderList::CMD_SETBONEMATRIX:
-                cursor.Skip(13);
+                {
+                    const unsigned bone = cursor.UInt();
+                    const auto matrix = ReadModelMatrix(cursor);
+                    if (bone < 256)
+                    {
+                        if (palette.size() <= bone)
+                            palette.resize(bone + 1, DirectX::XMMatrixIdentity());
+                        palette[bone] = matrix;
+                    }
+                }
                 break;
             case RenderList::CMD_BEGINTEXT:
                 {

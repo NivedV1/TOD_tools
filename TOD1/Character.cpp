@@ -16,6 +16,115 @@
 #include <cmath>
 #include <cstring>
 
+#ifdef PLATFORM_LINUX
+#include "LocomotionClip.h"
+#include "AnimationAsset.h"
+#include <unordered_map>
+
+namespace
+{
+    struct Movement
+    {
+        float x, z, blend;
+        int frame;
+    };
+    std::unordered_map<const Character*, Movement> movement;
+
+    // Interpolate a looping pair of authored frames at the clip's own rate.
+    struct Cycle
+    {
+        const LocomotionClip::Frame &a, &b;
+        float fraction;
+
+        // Sample a local joint, retaining its bind rotation on missing tracks.
+        DirectX::XMVECTOR Rotation(int bone, DirectX::FXMVECTOR bind) const
+        {
+            using namespace DirectX;
+            const auto q = XMLoadFloat4(&a.rotation[bone]);
+            const auto next = XMLoadFloat4(&b.rotation[bone]);
+            if (XMVectorGetX(XMVector4LengthSq(q)) < .9f ||
+                XMVectorGetX(XMVector4LengthSq(next)) < .9f)
+                return bind;
+            return XMQuaternionSlerp(XMQuaternionNormalize(q), XMQuaternionNormalize(next), fraction);
+        }
+
+        // Keep the hip motion in sync with the interpolated leg rotations.
+        float Height() const { return a.hipHeight + fraction * (b.hipHeight - a.hipHeight); }
+    };
+
+    // The final frame repeats the first in the locomotion cycles.
+    Cycle SampleCycle(const LocomotionClip& clip)
+    {
+        const auto& frames = clip.frames;
+        const float time = std::fmod(static_cast<unsigned>(Scene::RealTimeMs) * .001f * clip.fps,
+                                     float(std::max<size_t>(1, frames.size() - 1)));
+        const size_t index = static_cast<size_t>(time);
+        return {frames[index], frames[(index + 1) % frames.size()], time - index};
+    }
+
+    // Drive compatible bipeds until the script animation layers produce a
+    // palette. Scene owns horizontal motion, including teleports at spawn.
+    bool SubmitLocomotion(Character* actor, ModelAsset& model, const DirectX::XMMATRIX& world,
+                          FrameBuffer& fb)
+    {
+        using namespace DirectX;
+        const auto& pivots = model.m_PivotsList;
+        if (pivots.size() < 3 || pivots.size() > 256 || !pivots[1].m_Name ||
+            strcmp(pivots[1].m_Name, "Bip") || LocomotionClip::Idle().frames.empty() ||
+            LocomotionClip::Run().frames.empty())
+            return false;
+        for (size_t i = 0; i < pivots.size(); ++i)
+            if (pivots[i].m_ParentIndex >= int(i))
+                return false;
+
+        const float x = XMVectorGetX(world.r[3]), z = XMVectorGetZ(world.r[3]);
+        auto& state = movement.try_emplace(actor, Movement{x, z, 0.f, Scene::NewFrameNumber}).first->second;
+        if (state.frame != Scene::NewFrameNumber)
+        {
+            const float distance = std::hypot(x - state.x, z - state.z);
+            const float dt = Scene::RealTimePassed;
+            const float target = distance > dt * .2f && distance < dt * 12.f ? 1.f : 0.f;
+            state = {x, z, state.blend + (target - state.blend) * std::clamp(dt * 12.f, 0.f, 1.f),
+                     Scene::NewFrameNumber};
+        }
+        const auto idle = SampleCycle(LocomotionClip::Idle());
+        const auto run = SampleCycle(LocomotionClip::Run());
+        std::vector<XMMATRIX> bind(pivots.size()), pose(pivots.size());
+        fb.SubmitStartCharacterRenderCommand();
+        for (size_t i = 0; i < pivots.size(); ++i)
+        {
+            const auto& pivot = pivots[i];
+            const auto& q = pivot.m_Orientation;
+            const auto rotation = XMVectorSet(q.w, q.x, q.y, q.z);
+            const auto& p = pivot.m_Position;
+            bind[i] = XMMatrixTranspose(XMMatrixRotationQuaternion(rotation));
+            bind[i].r[3] = XMVectorSet(p.x, p.y, p.z, 1.f);
+            pose[i] = bind[i];
+            const int bone = AnimationAsset::BoneIndexByName(pivot.m_Name);
+            if (bone > 0)
+            {
+                const auto animated = XMQuaternionSlerp(idle.Rotation(bone, rotation),
+                                                        run.Rotation(bone, rotation), state.blend);
+                pose[i] = XMMatrixTranspose(XMMatrixRotationQuaternion(animated));
+                pose[i].r[3] = bind[i].r[3];
+                if (bone == 1)
+                    pose[i].r[3] = XMVectorSetY(pose[i].r[3], idle.Height() +
+                                                state.blend * (run.Height() - idle.Height()));
+            }
+            const int parent = pivot.m_ParentIndex;
+            if (parent >= 0)
+            {
+                bind[i] *= bind[parent];
+                pose[i] *= pose[parent];
+            }
+            auto delta = XMMatrixInverse(nullptr, bind[i]) * pose[i];
+            fb.SubmitSetBoneMatrixCommand(i, delta);
+        }
+        return true;
+    }
+}
+#endif
+
 namespace
 {
     //  Port-side validity check for a ModelAsset side-table pivot
@@ -232,6 +341,9 @@ Character::Character() : Node(NODE_MASK_POSITION | NODE_MASK_QUADTREE)
 
 Character::~Character()
 {
+#ifdef PLATFORM_LINUX
+    movement.erase(this);
+#endif
     //  REA: 0x910DA0 (Character::~Character). Observed: delete the PhysSystem
     //  pointers at +0x60 (m_PhysPony) and +0x54 (m_PhysBreastL) via @4361E0+
     //  @4778D0 before the base teardown; remaining owned pointers follow the
@@ -488,6 +600,9 @@ void Character::Render()
     DirectX::XMMATRIX world;
     GetWorldMatrix(world);
 
+#ifdef PLATFORM_LINUX
+    const bool animated = SubmitLocomotion(this, *modelAsset, world, *fb);
+#endif
     const float opacity = GetOpacity();
     if (opacity < 0.99f)
         fb->SubmitSetOpacityCommand(opacity, nullptr);
@@ -496,13 +611,7 @@ void Character::Render()
     {
         const ModelAsset::Mesh& pivot = modelAsset->m_PivotsList[pivotIndex];
 
-        //  Bind-pose submission without the pivot matrix:
-        //  character pivots are bone-local transforms (all
-        //  meshes live on the root pivot, whose authored
-        //  orientation flips the bind pose), and native
-        //  placement comes from the bone palette, which the
-        //  Linux executor skips (CMD_SETBONEMATRIX) while
-        //  drawing the model-space bind pose directly.
+        // Skin transforms act in model space before the actor's world transform.
         fb->SubmitSetModelMatrixCommand(world);
 
         for (unsigned int meshIndex = 0; meshIndex < pivot.m_SkinnedMeshesList.size(); ++meshIndex)
@@ -517,6 +626,10 @@ void Character::Render()
         }
     }
 
+#ifdef PLATFORM_LINUX
+    if (animated)
+        fb->SubmitEndCharacterRenderCommand();
+#endif
     fb->_436BF0();
     fb->_436040(2, 0.f);
 }

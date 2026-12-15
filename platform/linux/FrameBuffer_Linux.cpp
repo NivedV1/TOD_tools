@@ -670,3 +670,23 @@ void FrameBuffer::SubmitEndTextCommand()
 {
     m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_ENDTEXT);
 }
+
+// Begin the palette for one actor's mesh submissions.
+void FrameBuffer::SubmitStartCharacterRenderCommand()
+{
+    m_RenderBuffer[0].push_back(RenderList::CMD_STARTCHARACTERRENDER);
+}
+
+// Record the bind-to-pose transform for one indexed bone in this draw.
+void FrameBuffer::SubmitSetBoneMatrixCommand(int bone, DirectX::XMMATRIX& matrix)
+{
+    m_RenderBuffer[0].push_back(RenderList::CMD_SETBONEMATRIX);
+    m_RenderBuffer[0].push_back(bone);
+    m_RenderBuffer[0].PushModelMatrix(matrix);
+}
+
+// Release the actor's palette before rendering subsequent rigid meshes.
+void FrameBuffer::SubmitEndCharacterRenderCommand()
+{
+    m_RenderBuffer[0].push_back(RenderList::CMD_ENDCHARACTERRENDER);
+}

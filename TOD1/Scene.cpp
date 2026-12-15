@@ -1467,6 +1467,13 @@ void Scene::Update()
                     //  ownership split as the stage-7 teleport).
                     const bool charOwned = playerNode->m_Position && playerNode->m_Position->m_Owner == playerNode;
                     const bool rootOwned = playerRoot->m_Position && playerRoot->m_Position->m_Owner == playerRoot;
+                    // Face the same direction as the in-place running cycle.
+                    if ((charOwned || rootOwned) && speed > 0.f)
+                    {
+                        const float halfYaw = .5f * std::atan2(dx, dz);
+                        (charOwned ? playerNode : playerRoot)->SetOrient(
+                            {std::cos(halfYaw), 0.f, -std::sin(halfYaw), 0.f});
+                    }
                     if (charOwned)
                     {
                         Vector4f charPos;
