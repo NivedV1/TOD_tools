@@ -26,9 +26,7 @@ public:
 	//  (@0x646A90, objdump 0x646A90-0x646B46).
 	//
 	//  Purpose: method 0x13B's thread handler. State 0 grows the
-	//  frame by 8 (AdjustStackSize(8), native @48E6A0) and pushes 8
-	//  element words out of the GlobalScriptsArray[255] list
-	//  (native element-copy @87AE70), then parks. States 1/2 test
+	//  frame by 8 and initializes its resource record. States 1/2 test
 	//  the callstack ref (thread+0x3C): ref present ->
 	//  PopFromStackAndSetCurrent(2) and re-park; -1 -> release
 	//  path; 1 -> plain return. Release path (>=3) @0x646AD1:
@@ -95,7 +93,7 @@ public:
 		Node* const node = ScriptThread::CurrentScriptNode;
 		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
 		DataType* const list216 = (DataType*)GlobalScriptsArray[216];
-		if (!node || !node->m_Parameters || !list216)
+		if (!node || !node->m_Parameters || !list65 || !list216)
 			return;
 
 		// The parameter block contains a list handle at +4. It is
@@ -153,7 +151,7 @@ public:
 	//  HasPropertyId @86A130, journal 0x32 on a hit), then polls
 	//  the found node's property 0x2711 (property poll @0x869E80
 	//  thunk, 4-word out buffer), journals 0xF1 on the HUD node
-	//  and stores the value into local slot +8. Ends with
+	//  and stores the entity in local slot 4. Ends with
 	//  DecreaseStateMessageCount (@48CD50).
 	static void State_646DC0(ScriptThread* thread, void*)
 	{
@@ -179,7 +177,7 @@ public:
 				node->_86B4B0(0x32);
 
 				//  property poll @0x869E80 (4-word out buffer);
-				//  journal 0xF1 on the HUD node, store into slot +8.
+				//  journal 0xF1 on the HUD node, store into entity slot 4.
 				uint32_t out[4] = {0, 0, 0, 0};
 				GetEntityPropWord_869E80(dest, 0x2711, out);
 				Node* const hudNode = HudNode();
@@ -227,18 +225,6 @@ public:
 	static void GenericResReturnNew(int& slot)
 	{
 		slot = (int)(uint32_t)(uintptr_t)new uint32_t[2]();
-	}
-
-	static void GenericResCloneWords(const uint32_t* srcWords, int& slot)
-	{
-		GenericResDelete(slot);
-		uint32_t* buf = new uint32_t[2]();
-		if (srcWords)
-		{
-			buf[0] = srcWords[0];
-			buf[1] = srcWords[1];
-		}
-		slot = (int)(uint32_t)(uintptr_t)buf;
 	}
 
 	//  Purpose: node chain walker by child param offset

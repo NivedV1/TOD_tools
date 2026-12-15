@@ -881,16 +881,6 @@ void Scene::Update()
                 //  staged list is non-empty. Emulate the wake once
                 //  the receiver254 node's params+0xC list is
                 //  non-empty and its thread sits at state 3.
-                //  Verified 2026-12-14: with stages 6/7 disabled
-                //  the native chain stalls (no BLOCK LOAD past
-                //  StartMap within 2 min; TOD_SCRIPT_TRACE shows
-                //  State_746C40 staging entries but Proc_74BE10's
-                //  tail never pushes Proc_74A8F0 -- its
-                //  params[0x128]/poll-0xA7A clear-list gate or the
-                //  frame-wait re-entry never completes in the
-                //  port), so stages 6/7 remain load-bearing. The
-                //  scene trigger indices themselves align
-                //  (SCENE TABLE dump: idx69->key74 ... idx77->key82).
                 static bool missionBridgeStage6Done = false;
                 //  Snapshot of the staged s_blockload entries taken
                 //  at wake time: Proc_74BE10's tail clears
@@ -939,17 +929,8 @@ void Scene::Update()
                         }
                     }
                 }
-                //  Stage 7: perform the scene-load effects the
-                //  staged entries would reach through
-                //  Proc_74A8F0 (still a stub): its Loops 3/4 record
-                //  each folder via scene SetLoadedBlock
-                //  (0x4A,0x4F,{blockId-1,pBlock}) and then fires
-                //  UpdateLoadedBlocks (0x4B,0x50,{frameNode}), whose
-                //  port (Scene::UpdateLoadedBlocks_Impl) does
-                //  Folder::LoadAssetBlock + LoadFragment per slot.
-                //  The Map09 folder's block_id reads 0 in the port
-                //  (its staging aborted in State_746C40), so record
-                //  slots explicitly: Map=1->0, Mission=3->2.
+                // Stage 7 keeps the playable bridge's synchronous load and
+                // player placement until native startup is verified end to end.
                 static bool missionBridgeStage7Done = false;
                 if (!missionBridgeStage7Done && missionBridgeStage2Done &&
                     entityListType && CacheScriptNode->m_Parameters)

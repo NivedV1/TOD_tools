@@ -2894,21 +2894,25 @@ public:
 		uint32_t sendBuf[2] = {};
 		uint32_t pollWord = 0;
 		int fa[2] = {};
-		auto slot = [&](const int index) -> int& { return t->CurrentLocalSlot(index); };
+		// Descendant sends can change the VM's global local offset.
+		// Keep this frame's base across those calls and re-fetch each
+		// slot in case nested dispatch reallocates the flat stack.
+		const unsigned base = t->GetCurrentStackElement()->m_LocalOffset;
+		auto slot = [&](const int index) -> int& { return t->StackSlotAt(base + index); };
 		auto l0buf = [&]() -> uint32_t* {
-			return (uint32_t*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(0);
+			return (uint32_t*)(uintptr_t)(uint32_t)slot(0);
 		};
-		auto l2word = [&]() -> uint32_t { return (uint32_t)t->CurrentLocalSlot(2); };
-		auto l3node = [&]() -> Node* { return (Node*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(3); };
+		auto l2word = [&]() -> uint32_t { return (uint32_t)slot(2); };
+		auto l3node = [&]() -> Node* { return (Node*)(uintptr_t)(uint32_t)slot(3); };
 		auto marker = [&](const uint32_t mark) {
 			if (node)
 				node->_86B4B0(mark);
 		};
 		auto popTail = [&]() {
-			BlockLoadDelete(t->CurrentLocalSlot(0));
+			BlockLoadDelete(slot(0));
 			if (DataType* const listType = (DataType*)GlobalScriptsArray[83])
-				listType->Delete((char*)&t->CurrentLocalSlot(2));
-			ReleaseStringWord_4778D0(reinterpret_cast<uint32_t&>(t->CurrentLocalSlot(5)));
+				listType->Delete((char*)&slot(2));
+			ReleaseStringWord_4778D0(reinterpret_cast<uint32_t&>(slot(5)));
 			for (int i = 0; i < 9; ++i)
 				t->DecrementStackSize();
 			t->PopFromCallstack();
@@ -2940,9 +2944,9 @@ public:
 		auto cloneElemToL0 = [&](const uint32_t listWord, const int index) {
 			BlockListIndexWords(listWord, index, elemW);
 			clonedBuf = BlockLoadCloneWords(elemW);
-			BlockLoadDelete(t->CurrentLocalSlot(0));
-			t->CurrentLocalSlot(0) = (int)(uintptr_t)clonedBuf;
-			t->CurrentLocalSlot(3) = clonedBuf ? (int)clonedBuf[0] : 0;
+			BlockLoadDelete(slot(0));
+			slot(0) = (int)(uintptr_t)clonedBuf;
+			slot(3) = clonedBuf ? (int)clonedBuf[0] : 0;
 		};
 		auto pushL0ToL2 = [&]() {
 			if (uint32_t* const buf = l0buf())
@@ -2985,13 +2989,13 @@ public:
 		}
 		// State 0 body.
 		t->AdjustStackSize(9);
-		BlockLoadNew(t->CurrentLocalSlot(0));
+		BlockLoadNew(slot(0));
 		{
 			DataType* const listType = (DataType*)GlobalScriptsArray[83];
 			if (listType)
-				listType->ReturnNew(&t->CurrentLocalSlot(2));
+				listType->ReturnNew(&slot(2));
 		}
-		t->CurrentLocalSlot(5) = 0;
+		slot(5) = 0;
 		t->SetCurrentStackState(1);
 		t->PushToCallStack(&Proc_748840, 0, node, (void*)GlobalScriptsArray[360]);
 		return;
@@ -2999,13 +3003,13 @@ public:
 		if (!gate(2))
 			return;
 		BlockListClear(l2word());
-		t->CurrentLocalSlot(1) = 0;
+		slot(1) = 0;
 	Loop1Top:
 		marker(0);
-		if (!(t->CurrentLocalSlot(1) <= BlockListCount(ParamWord(node, 0xc)) - 1))
+		if (!(slot(1) <= BlockListCount(ParamWord(node, 0xc)) - 1))
 			goto Loop2Setup;
 		marker(0);
-		cloneElemToL0(ParamWord(node, 0xc), t->CurrentLocalSlot(1));
+		cloneElemToL0(ParamWord(node, 0xc), slot(1));
 		if (BlockIdOf(l3node()) == 1)
 		{
 			if (const uint32_t result = sceneTrigger49(0))
@@ -3015,16 +3019,16 @@ public:
 			pushL0ToL2();
 		}
 	Loop1Next:
-		++t->CurrentLocalSlot(1);
+		++slot(1);
 		goto Loop1Top;
 	Loop2Setup:
-		t->CurrentLocalSlot(1) = 0;
+		slot(1) = 0;
 	Loop2Top:
 		marker(0);
-		if (!(t->CurrentLocalSlot(1) <= BlockListCount(ParamWord(node, 0xc)) - 1))
+		if (!(slot(1) <= BlockListCount(ParamWord(node, 0xc)) - 1))
 			goto Loop3Setup;
 		marker(0);
-		cloneElemToL0(ParamWord(node, 0xc), t->CurrentLocalSlot(1));
+		cloneElemToL0(ParamWord(node, 0xc), slot(1));
 		if (BlockIdOf(l3node()) == 2)
 		{
 			if (const uint32_t result = sceneTrigger49(1))
@@ -3035,16 +3039,16 @@ public:
 			poll2Stamp();
 		}
 	Loop2Next:
-		++t->CurrentLocalSlot(1);
+		++slot(1);
 		goto Loop2Top;
 	Loop3Setup:
-		t->CurrentLocalSlot(1) = 0;
+		slot(1) = 0;
 	Loop3Top:
 		marker(0);
-		if (!(t->CurrentLocalSlot(1) <= BlockListCount(ParamWord(node, 0xc)) - 1))
+		if (!(slot(1) <= BlockListCount(ParamWord(node, 0xc)) - 1))
 			goto AfterLoop3;
 		marker(0);
-		cloneElemToL0(ParamWord(node, 0xc), t->CurrentLocalSlot(1));
+		cloneElemToL0(ParamWord(node, 0xc), slot(1));
 		if (uint32_t* const buf = l0buf())
 		{
 			if (BlockListIndexOf(l2word(), buf) == -1)
@@ -3057,7 +3061,7 @@ public:
 			}
 		}
 	Loop3Next:
-		++t->CurrentLocalSlot(1);
+		++slot(1);
 		goto Loop3Top;
 	AfterLoop3:
 		{
@@ -3066,33 +3070,33 @@ public:
 				cache25C->_86B4B0(0x27);
 			if (BlockListCount(ParamWord(cache25C, 0xa8)) != 0)
 			{
-				t->CurrentLocalSlot(1) = 0;
+				slot(1) = 0;
 				if (cache25C)
 					cache25C->_86B4B0(0x27);
-				if (t->CurrentLocalSlot(1) <= BlockListCount(ParamWord(cache25C, 0xa8)) - 1)
+				if (slot(1) <= BlockListCount(ParamWord(cache25C, 0xa8)) - 1)
 				{
 					do
 					{
 						if (cache25C)
 							cache25C->_86B4B0(0x27);
-						BlockListIndexWords(ParamWord(cache25C, 0xa8), t->CurrentLocalSlot(1), elemW);
+						BlockListIndexWords(ParamWord(cache25C, 0xa8), slot(1), elemW);
 						BlockLoadListPushClone(l2word(), elemW);
-						++t->CurrentLocalSlot(1);
+						++slot(1);
 						if (cache25C)
 							cache25C->_86B4B0(0x27);
-					} while (t->CurrentLocalSlot(1) <= BlockListCount(ParamWord(cache25C, 0xa8)) - 1);
+					} while (slot(1) <= BlockListCount(ParamWord(cache25C, 0xa8)) - 1);
 				}
 				if (cache25C)
 					cache25C->_86B4B0(0x27);
 				BlockListClear(ParamWord(cache25C, 0xa8));
 			}
-			t->CurrentLocalSlot(1) = 0;
+			slot(1) = 0;
 		}
 	Loop4Top:
-		if (!(BlockListCount(l2word()) - 1 >= t->CurrentLocalSlot(1)))
+		if (!(BlockListCount(l2word()) - 1 >= slot(1)))
 			goto PostLoop;
-		cloneElemToL0(l2word(), t->CurrentLocalSlot(1));
-		if (t->CurrentLocalSlot(3) != 0)
+		cloneElemToL0(l2word(), slot(1));
+		if (slot(3) != 0)
 		{
 			bool hasProp = false;
 			if (Node* const l3 = l3node())
@@ -3104,10 +3108,10 @@ public:
 			}
 			if (hasProp)
 			{
-				t->CurrentLocalSlot(4) = BlockIdOf(l3node()) - 1;
+				slot(4) = BlockIdOf(l3node()) - 1;
 				if (BlockIdOf(l3node()) == 3)
 				{
-					uint32_t buf[2] = { (uint32_t)t->CurrentLocalSlot(4), (uint32_t)t->CurrentLocalSlot(3) };
+					uint32_t buf[2] = { (uint32_t)slot(4), (uint32_t)slot(3) };
 					if (Node* const scene = SceneNode(node))
 						scene->TriggerScript(0x4a, 0x4f, (const uint8_t*)buf);
 					if (!gate(6))
@@ -3120,7 +3124,7 @@ public:
 						if (Node* const cache25C = ParamNode(CacheScriptNode, 0x25c))
 						{
 							cache25C->_86B4B0(0x25);
-							SetParamWord(cache25C, 0xa0, (uint32_t)t->CurrentLocalSlot(3));
+							SetParamWord(cache25C, 0xa0, (uint32_t)slot(3));
 						}
 					}
 					else if (BlockIdOf(l3node()) == 2)
@@ -3128,10 +3132,10 @@ public:
 						if (Node* const cache25C = ParamNode(CacheScriptNode, 0x25c))
 						{
 							cache25C->_86B4B0(0x24);
-							SetParamWord(cache25C, 0x9c, (uint32_t)t->CurrentLocalSlot(3));
+							SetParamWord(cache25C, 0x9c, (uint32_t)slot(3));
 						}
 					}
-					uint32_t buf[2] = { (uint32_t)t->CurrentLocalSlot(4), (uint32_t)t->CurrentLocalSlot(3) };
+					uint32_t buf[2] = { (uint32_t)slot(4), (uint32_t)slot(3) };
 					if (Node* const scene = SceneNode(node))
 						scene->TriggerScript(0x4a, 0x4f, (const uint8_t*)buf);
 					if (!gate(7))
@@ -3140,7 +3144,7 @@ public:
 			}
 		}
 	Loop4Next:
-		++t->CurrentLocalSlot(1);
+		++slot(1);
 		goto Loop4Top;
 	PostLoop:
 		{
@@ -3156,47 +3160,47 @@ public:
 		if (!gate(9))
 			return;
 	Loop5Setup:
-		t->CurrentLocalSlot(7) = -1;
-		BlockLoadDelete(t->CurrentLocalSlot(0));
-		BlockLoadNew(t->CurrentLocalSlot(0));
+		slot(7) = -1;
+		BlockLoadDelete(slot(0));
+		BlockLoadNew(slot(0));
 	Loop5Top:
-		while (++t->CurrentLocalSlot(7) < BlockListCount(l2word()))
+		while (++slot(7) < BlockListCount(l2word()))
 		{
-			BlockListIndexWords(l2word(), t->CurrentLocalSlot(7), elemW);
+			BlockListIndexWords(l2word(), slot(7), elemW);
 			clonedBuf = BlockLoadCloneWords(elemW);
-			BlockLoadDelete(t->CurrentLocalSlot(0));
-			t->CurrentLocalSlot(0) = (int)(uintptr_t)clonedBuf;
+			BlockLoadDelete(slot(0));
+			slot(0) = (int)(uintptr_t)clonedBuf;
 			{
 				uint32_t* const buf = l0buf();
 				const uint32_t clonedStr = buf ? buf[1] : 0;
 				const uint32_t newWord = clonedStr ? PoolStrdup_488290((const char*)(uintptr_t)clonedStr) : 0;
-				ReleaseStringWord_4778D0(reinterpret_cast<uint32_t&>(t->CurrentLocalSlot(5)));
-				t->CurrentLocalSlot(5) = (int)newWord;
+				ReleaseStringWord_4778D0(reinterpret_cast<uint32_t&>(slot(5)));
+				slot(5) = (int)newWord;
 			}
 			//  tSTRING PerformOperation(2) != "" gate (modelled
 			//  as a nonempty-string test, Proc_78A7C0 precedent).
-			if (t->CurrentLocalSlot(5) != 0 && ((const char*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(5))[0] != '\0')
+			if (slot(5) != 0 && ((const char*)(uintptr_t)(uint32_t)slot(5))[0] != '\0')
 			{
 				fa[0] = 0;
-				fa[1] = t->CurrentLocalSlot(5);
+				fa[1] = slot(5);
 				if (Node* const scene = SceneNode(node))
 					scene->FindNode_Impl(fa);
-				t->CurrentLocalSlot(6) = fa[0];
+				slot(6) = fa[0];
 				if (!gate(10))
 					return;
 			Loop5FoundCheck:
-				if (t->CurrentLocalSlot(6) != 0)
+				if (slot(6) != 0)
 				{
 					if (ParamWord(ParamNode(CacheScriptNode, 0x258), 0x24) == 0)
 					{
-						sendBuf[0] = (uint32_t)t->CurrentLocalSlot(6);
+						sendBuf[0] = (uint32_t)slot(6);
 						SendScript(ParamNode(ParamNode(CommonScriptNode, 0x84), 0x48), -20, sendBuf);
 						if (!gate(13))
 							return;
 					}
 					else
 					{
-						sendBuf[0] = (uint32_t)t->CurrentLocalSlot(6);
+						sendBuf[0] = (uint32_t)slot(6);
 						SendScript(ParamNode(ParamNode(ParamNode(CacheScriptNode, 0x258), 0x24), 0x48), -43, sendBuf);
 						if (!gate(11))
 							return;

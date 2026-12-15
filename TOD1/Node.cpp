@@ -3353,7 +3353,7 @@ void Node::_88E6A0(Node* node)
             AuxQuadTree* const qdtree = m_QuadTree ? AuxQuadTree::GetForNode(this) : nullptr;
             node->m_Collision = new CollisionInfo(node);
 
-            if (qdtree && qdtree->m_Owner != this)
+            if (qdtree && qdtree->m_Owner && qdtree->m_Owner != this && qdtree->m_Owner->m_Collision)
                 qdtree->m_Owner->m_Collision->field_78 |= 0x80000000;
         }
     }
@@ -3363,7 +3363,7 @@ void Node::_88E6A0(Node* node)
         node->m_Collision = nullptr;
 
         AuxQuadTree* const qdtree = m_QuadTree ? AuxQuadTree::GetForNode(this) : nullptr;
-        if (qdtree && qdtree->m_Owner != this)
+        if (qdtree && qdtree->m_Owner && qdtree->m_Owner != this && qdtree->m_Owner->m_Collision)
             qdtree->m_Owner->m_Collision->field_78 |= 0x80000000;
     }
 

@@ -332,10 +332,8 @@ public:
 	//  script-entity property 0x47 (@0x86A6A0) on it (slot
 	//  pre-seeded with the +0x40 word) and calls
 	//  CallPropertySetter(0x47, {CommonScriptNode
-	//  params+0xC8 | property} as data[0]) on the thread
-	//  contents-base object (native buffer slots alias the
-	//  argument slot; see the structural note in the comment
-	//  at the call). When params+0x30 == 3, three name-resolve
+	//  params+0xC8 | property} as data[0]) on that same parent.
+	//  When params+0x30 == 3, three name-resolve
 	//  blocks run for params+0x34 (journal 0xB), params+0x38
 	//  (journal 0xC) and params+0x3C (journal 0xD): tSTRING op2
 	//  over {"", word}; a zero result skips to the next block.
@@ -358,7 +356,7 @@ public:
 		if (!node || !node->m_Parameters || !thread)
 			return;
 		uint32_t* const params = node->m_Parameters;
-		Node* const contentsObj = (Node*)(uintptr_t)&thread->StackSlotAt(0);
+
 
 		node->_86B4B0(0);
 		{
@@ -382,17 +380,17 @@ public:
 			params[0x24 / sizeof(uint32_t)] = 0;
 			thread->CurrentLocalSlot(0) = (int)(uintptr_t)node;
 
-			Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+			Node* const node40 = node->m_Parent;
 			int hasBuf[2] = {0, (int)(uintptr_t)"CollisionFlags"};
 			if (node40)
 				((Entity*)node40)->HasProperty(hasBuf);
 			if (hasBuf[0] != 0 && node40)
 			{
-				uint32_t prop47 = *(const uint32_t*)((const char*)node + 0x40);
+				uint32_t prop47 = 0;
 				node40->GetScriptEntityPropertyValue(0x47, (uint8_t*)&prop47);
 				const uint32_t combined = ParamWord(CommonScriptNode, 0xC8) | prop47;
 				int setterBuf[2] = { (int)combined, 0 };
-				contentsObj->CallPropertySetter(0x47, setterBuf);
+				node40->CallPropertySetter(0x47, setterBuf);
 			}
 		}
 

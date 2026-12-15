@@ -1,10 +1,38 @@
+//  Ported members (decoded from TOD-GOG.exe):
+//    ctor @0x69B7E0, Handler_698D00 @0x698D00 (field_60, methods
+//    0x161/0x344/0x461/0x4B7), Handler_698E10 @0x698E10 (method 0x11E),
+//    Handler_698E60 @0x698E60 (method 0x22D), Handler_69B3F0 @0x69B3F0
+//    (methods 0x11F/0x22D/0x343/0x48D/0x495/0x4B8/0x4BC/0x4BD/0x4BE/
+//    0x4BF/0x4CF), State_698D70 @0x698D70 (method 0x4B7),
+//    State_698DC0 @0x698DC0 (method 0x344), State_69B3D0 @0x69B3D0
+//    (method 0x461), State_69B470 @0x69B470 (method 0x343),
+//    State_69B560 @0x69B560 (method 0x11F), State_69B5A0 @0x69B5A0
+//    (method 0x4B8), State_69B5C0 @0x69B5C0 (method 0x495),
+//    State_69B5E0 @0x69B5E0 (method 0x48D), State_69B600 @0x69B600
+//    (method 0x4BD), State_69B630 @0x69B630 (method 0x4BC),
+//    State_69B660 @0x69B660 (method 0x4BE), State_69B6A0 @0x69B6A0
+//    (method 0x4BF), State_69B6C0 @0x69B6C0 (method 0x4CF),
+//    State_69B6E0 @0x69B6E0 (method 0x22D), State_69B710 @0x69B710
+//    (method 0x161), State_69B780 @0x69B780 (method 0x11E).
+//
+//  HUD combo meter: the on-screen combo-chain meter widget the combo
+//  system drives while a chain is running. Its methods are the widget's
+//  staged plumbing — show/hide and per-stage alpha/colour/position
+//  refresh driven through the engine's staged-call machinery, plus the
+//  flag-set/flag-clear widget primitives and the meter teardown path.
+//
+//  Stage messages: gated blocks follow the repo idiom — test
+//  thread->HasCallStackRef() ([thread+0x3C]), PopFromStackAndSetCurrent(n)
+//  and treat -1 as "run the tail", 1 as "return to the caller". The
+//  common staged tail is DecreaseStateMessageCount (@0x48CD50).
+
 class HUD_combo_meter : public Scriptbaked
 {
 public:
 	static Scriptbaked* Create()
 	{
 		Scriptbaked* inst = new Scriptbaked("HUD_combo_meter", "Node", false, true);
-		
+
 		inst->AddMember(0x7ea, (char*)"true", 0);
 		inst->AddMember(0x1095, nullptr, 0);
 		inst->AddMember(0x1096, nullptr, 0);
@@ -24,12 +52,654 @@ public:
 		inst->AddMember(0x10c3, nullptr, 0);
 		inst->AddMember(0x10c4, nullptr, 0);
 		inst->AddMember(0x10c5, nullptr, 0);
-		//	TODO: unported 16 method handler(s) and 4 local(s) and field_60 handler (binary-only function addresses).
-		
+
+		inst->SetField60(&Handler_698D00);
+
+		inst->AddMethod(0x11e, &Handler_698E10, &State_69B780);
+		inst->AddMethod(0x11f, &Handler_69B3F0, &State_69B560);
+		inst->AddMethod(0x161, &Handler_698D00, &State_69B710);
+		inst->AddMethod(0x22d, &Handler_69B3F0, &State_69B6E0);
+		inst->AddMethod(0x343, &Handler_69B3F0, &State_69B470);
+		inst->AddMethod(0x344, &Handler_698D00, &State_698DC0);
+		inst->AddMethod(0x461, &Handler_698D00, &State_69B3D0);
+		inst->AddMethod(0x48d, &Handler_69B3F0, &State_69B5E0);
+		inst->AddMethod(0x495, &Handler_69B3F0, &State_69B5C0);
+		inst->AddMethod(0x4b7, &Handler_698D00, &State_698D70);
+		inst->AddMethod(0x4b8, &Handler_69B3F0, &State_69B5A0);
+		inst->AddMethod(0x4bc, &Handler_69B3F0, &State_69B630);
+		inst->AddMethod(0x4bd, &Handler_69B3F0, &State_69B600);
+		inst->AddMethod(0x4be, &Handler_69B3F0, &State_69B660);
+		inst->AddMethod(0x4bf, &Handler_69B3F0, &State_69B6A0);
+		inst->AddMethod(0x4cf, &Handler_69B3F0, &State_69B6C0);
+
+		inst->AddLocal(&Handler_698D00, nullptr);
+		inst->AddLocal(&Handler_698E10, nullptr);
+		inst->AddLocal(&Handler_69B3F0, tINTEGER);
+		inst->AddLocal(&Handler_698E60, nullptr);
+
 		inst->CalculateSize();
-		
+
 		return inst;
-	};
+	}
+
+	//  Purpose: staged-pop gate (per-file copy of the HUD_countdown
+	//  helper). When the thread has a saved callstack ref, pop `words`
+	//  from the script stack: -1 releases the tail (DecrementStackSize
+	//  + PopFromCallstack), 1 resumes the caller. Returns true only
+	//  when the gated body should run now.
+	static bool GatePop(ScriptThread* thread, const int words)
+	{
+		if (thread->HasCallStackRef())
+		{
+			const int result = thread->PopFromStackAndSetCurrent(words);
+
+			if (result == -1)
+			{
+				thread->DecrementStackSize();
+				thread->PopFromCallstack();
+				return false;
+			}
+
+			if (result == 1)
+				return false;
+		}
+
+		return true;
+	}
+
+	//  Purpose: staged tail (per-file copy of the HUD_countdown
+	//  helper). Park the thread without touching the callstack —
+	//  GetSceneTime, SetCurrentStackState(1), flip the thread flag
+	//  word to sleeping (clear bit 25, set bit 24), read the scene
+	//  time when bit 25 was clear and set the sleep deadline to -1.
+	//  The native inlines exactly this in the state-0 branch of
+	//  Handler_698D00 / Handler_698E10.
+	static void ParkThreadStage(ScriptThread* thread)
+	{
+		thread->GetSceneTime();
+		thread->SetCurrentStackState(1);
+		thread->MarkSleepingNoFrameWait();
+	}
+
+	//  Native 0x698D00 (objdump). Purpose: field_60 default handler,
+	//  shared by methods 0x161/0x344/0x461/0x4B7. State 0 parks the
+	//  stage (ParkThreadStage); states 1/2 gate pop(2) — -1 releases,
+	//  1 resumes the caller, otherwise the gate parks the tail; any
+	//  other state releases the callstack.
+	static void Handler_698D00(ScriptThread* thread)
+	{
+		const int state = thread->CurrentStackState();
+
+		if (state == 0)
+		{
+			ParkThreadStage(thread);
+			return;
+		}
+
+		if (state == 1 || state == 2)
+		{
+			if (!GatePop(thread, 2))
+				return;
+
+			ParkThreadStage(thread);
+			return;
+		}
+
+		//  State > 2 (native 0x698D64): release.
+		thread->PopFromCallstack();
+	}
+
+	//  Native 0x698E10 (objdump). Purpose: handler for method 0x11E —
+	//  the meter's idle tick. State 0 marks the stage consumed
+	//  (SetCurrentStackState(1)) then puts the thread to sleep for one
+	//  real-time frame (SetSleepTime(-1.0f), the 0xBF800000 push).
+	//  States 1/2 gate pop(2); other states release.
+	static void Handler_698E10(ScriptThread* thread)
+	{
+		const int state = thread->CurrentStackState();
+
+		if (state == 0)
+		{
+			thread->SetCurrentStackState(1);
+			thread->SetSleepTime(-1.0f, false);
+			return;
+		}
+
+		if (state == 1 || state == 2)
+		{
+			if (!GatePop(thread, 2))
+				return;
+
+			ParkThreadStage(thread);
+			return;
+		}
+
+		//  State > 2 (native 0x698E43): release.
+		thread->PopFromCallstack();
+	}
+
+	//  Native 0x698E60 (objdump). Purpose: handler for method 0x22D —
+	//  the meter's staged alpha refresh on the current script node's
+	//  widget chain. State 0 runs the @0x86A2B0 TriggerScript (script
+	//  0x4C, param 0xFF) on the node at CurrentScriptNode->[0x1C];
+	//  state 1 gates pop(1), then runs the @0x86A340 TriggerGlobalScript
+	//  (script 0xF9) on the node at [0x20]; state 2 gates pop(2). Any
+	//  failure releases the callstack.
+	static void Handler_698E60(ScriptThread* thread)
+	{
+		//  Native: edi = [node + 0x18] (the script-entity holder read
+		//  off the current stack element's node, [esi+0x40] -> field_0
+		//  -> +0x18); state 0 = TriggerScript(edi->[0x1C], 0x4C, 0xFF)
+		//  via 0x86A2B0; state 1 gated pop(1) then TriggerGlobalScript
+		//  (edi->[0x20], 0xF9) via 0x86A340; state 2 gated pop(2).
+		Node* const edi = (Node*)(uintptr_t)ScriptThread::CurrentScriptNode->m_Parameters[0x18 / sizeof(uint32_t)];
+		if (!edi)
+			return;
+
+		const int state = thread->CurrentStackState();
+
+		if (state == 0)
+			((Node*)(uintptr_t)edi->m_Parameters[0x1C / sizeof(uint32_t)])
+				->TriggerScript(0x4C, 0xFF, nullptr);
+
+		if (state == 0 || state == 1)
+		{
+			if (!GatePop(thread, 1))
+				return;
+
+			((Node*)(uintptr_t)edi->m_Parameters[0x20 / sizeof(uint32_t)])
+				->TriggerGlobalScript(0xF9, nullptr);
+		}
+
+		if (!GatePop(thread, 2))
+			return;
+
+		//  Native 0x698ED9: release.
+		thread->PopFromCallstack();
+	}
+
+	//  Purpose: native @0x62E180 pair-flag helper (per-file copy of
+	//  the HUD_countdown helper): when pair[0] (a node handle) is
+	//  non-null, SetFlags((flags & 0xFFF) | pair[1]).
+	static void Helper_62E180(ScriptThread*, uint32_t pair[2])
+	{
+		if (!pair)
+			return;
+		Node* const target = (Node*)(uintptr_t)pair[0];
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFF) | pair[1]));
+	}
+
+	//  Purpose: native @0x62E1B0 pair-flag helper (per-file copy):
+	//  when pair[0] is non-null, SetFlags((flags & ~pair[1]) & 0xFFF).
+	static void Helper_62E1B0(ScriptThread*, uint32_t pair[2])
+	{
+		if (!pair)
+			return;
+		Node* const target = (Node*)(uintptr_t)pair[0];
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & ~pair[1]) & 0xFFF));
+	}
+
+	//  Native 0x69B3F0 (objdump). Purpose: per-class shared handler
+	//  for methods 0x11F/0x22D/0x343/0x48D/0x495/0x4B8/0x4BC/0x4BD/
+	//  0x4BE/0x4BF/0x4CF. State 0 claims one extra stack word for the
+	//  staged call (AdjustStackSize(1)); states 1/2 gate pop(2);
+	//  other states release.
+	static void Handler_69B3F0(ScriptThread* thread)
+	{
+		const int state = thread->CurrentStackState();
+
+		if (state == 0)
+		{
+			thread->AdjustStackSize(1);
+			return;
+		}
+
+		if (state == 1 || state == 2)
+		{
+			if (!GatePop(thread, 2))
+				return;
+
+			ParkThreadStage(thread);
+			return;
+		}
+
+		//  State > 2 (native 0x69B46x release branch): release.
+		thread->PopFromCallstack();
+	}
+
+	//  Native 0x698D70 (objdump). Purpose: method 0x4B7 state — build
+	//  the flag pair {word at node->[0x18]->[0xC], 4} from the current
+	//  script node's chain entry and switch it ON via the native
+	//  0x62E180 helper, with CurrentScriptNode swapped to
+	//  CommonScriptNode for the call (the native does not restore it);
+	//  tail is DecreaseStateMessageCount (@0x48CD50).
+	static void State_698D70(ScriptThread* thread)
+	{
+		Node* const holder = ScriptThread::CurrentScriptNode;
+		if (!holder)
+			return;
+
+		Node* const entry = (Node*)(uintptr_t)holder->m_Parameters[0x18 / sizeof(uint32_t)];
+		if (!entry)
+			return;
+
+		uint32_t pair[2] = { entry->m_Parameters[0x0C / sizeof(uint32_t)], 0x4 };
+
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+
+		Helper_62E180(thread, pair);
+
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Native 0x698DC0 (objdump). Purpose: method 0x344 state — the
+	//  native 0x62E1B0 counterpart of State_698D70: build the same
+	//  flag pair {word at node->[0x18]->[0xC], 4} and switch it OFF,
+	//  again with CurrentScriptNode swapped to CommonScriptNode for
+	//  the call (not restored); tail is DecreaseStateMessageCount.
+	static void State_698DC0(ScriptThread* thread)
+	{
+		Node* const holder = ScriptThread::CurrentScriptNode;
+		if (!holder)
+			return;
+
+		Node* const entry = (Node*)(uintptr_t)holder->m_Parameters[0x18 / sizeof(uint32_t)];
+		if (!entry)
+			return;
+
+		uint32_t pair[2] = { entry->m_Parameters[0x0C / sizeof(uint32_t)], 0x4 };
+
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+
+		Helper_62E1B0(thread, pair);
+
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Native 0x69B3D0 (objdump). Purpose: method 0x461 state — kick
+	//  the one-shot meter reset walker (Local_69AC50) with no argument,
+	//  then DecreaseStateMessageCount.
+	static void State_69B3D0(ScriptThread* thread)
+	{
+		Local_69AC50(thread, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Native 0x69B470 (objdump). Purpose: method 0x343 state — the
+	//  meter's per-frame position/alpha refresh on the widget chain
+	//  rooted at CurrentScriptNode->[0x18]. Sequence, each gated on
+	//  thread->HasCallStackRef() being clear ([esi+0x3C] == 0):
+	//  1. Local_699D60(thread, &vec) with a zeroed local vec3.
+	//  2. TriggerScript(0x4D, 0x100, nullptr) on the node at
+	//     CurrentScriptNode->[0x1C].
+	//  3. Walk the cached chain CacheScriptNode->[0x18]->[0x268]->
+	//     [0x18]->[0x10]; bail to the tail when null.
+	//  4. CallPropertySetter(0x28, &one) on the [0x1C] node with the
+	//     constant float 1.0 read from 0x9B33EC.
+	//  5. TriggerScript(0x4C, 0xFF, nullptr) on the [0x1C] node.
+	//  6. TriggerScript(0x4F, 0x102, &out) with the float pointer the
+	//     Local_699D60 walker wrote into the local vec.
+	//  7. TriggerScript(0x4E, 0x101, &one) with the same 1.0 constant.
+	//  Tail: DecreaseStateMessageCount.
+	static void State_69B470(ScriptThread* thread)
+	{
+		Node* const chain = ScriptThread::CurrentScriptNode
+			? (Node*)(uintptr_t)ScriptThread::CurrentScriptNode->m_Parameters[0x18 / sizeof(uint32_t)]
+			: nullptr;
+		if (!chain)
+			return;
+
+		float vec[3] = { 0.0f, 0.0f, 0.0f };
+		float* out = nullptr;
+
+		Local_699D60(thread, vec);
+
+		if (!thread->HasCallStackRef())
+		{
+			Node* const widget = (Node*)(uintptr_t)chain->m_Parameters[0x1C / sizeof(uint32_t)];
+
+			widget->TriggerScript(0x4D, 0x100, nullptr);
+
+			if (thread->HasCallStackRef())
+				return;
+
+			Node* const cached = CacheScriptNode
+				? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x18 / sizeof(uint32_t)]
+				: nullptr;
+			Node* const inner = cached && cached->m_Parameters[0x268 / sizeof(uint32_t)]
+				? (Node*)(uintptr_t)cached->m_Parameters[0x268 / sizeof(uint32_t)]
+				: nullptr;
+			Node* const target = inner && inner->m_Parameters[0x18 / sizeof(uint32_t)]
+				? (Node*)(uintptr_t)inner->m_Parameters[0x18 / sizeof(uint32_t)]
+				: nullptr;
+			if (!target || !target->m_Parameters[0x10 / sizeof(uint32_t)])
+				return;
+
+			const float one = 1.0f;
+			widget->CallPropertySetter(0x28, &one);
+			widget->TriggerScript(0x4C, 0xFF, nullptr);
+
+			if (thread->HasCallStackRef())
+				return;
+
+			const float value = out ? *out : 0.0f;
+			widget->TriggerScript(0x4F, 0x102, (const uint8_t*)&value);
+			widget->TriggerScript(0x4E, 0x101, (const uint8_t*)&one);
+		}
+
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Native 0x69B560 (objdump). Purpose: method 0x11F state — kick
+	//  Local_6999B0 (colour/alpha refresh) with no argument and, when
+	//  the thread has no saved callstack ref, register the staged
+	//  pair (Handler_69B3F0 / Handler_698E10) against the current
+	//  script node via StoreMethodInformation (@0x48CDF0) with the
+	//  Scriptbaked* slot at 0xA3BA5C. Tail: DecreaseStateMessageCount.
+	static void State_69B560(ScriptThread* thread)
+	{
+		Node* const saved = ScriptThread::CurrentScriptNode;
+
+		Local_6999B0(thread, nullptr);
+
+		if (!thread->HasCallStackRef())
+			thread->StoreMethodInformation(&Handler_69B3F0, 0, &Handler_698E10,
+			                               saved, (Scriptbaked*)GlobalScriptsArray[174]);
+
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Native 0x69B5A0 (objdump). Purpose: method 0x4B8 state — kick
+	//  Local_699CD0 (visibility toggle) with no argument; tail is
+	//  DecreaseStateMessageCount.
+	static void State_69B5A0(ScriptThread* thread)
+	{
+		Local_699CD0(thread, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Native 0x69B5C0 (objdump). Purpose: method 0x495 state — kick
+	//  Local_699B20 (fade walker) with no argument; tail is
+	//  DecreaseStateMessageCount.
+	static void State_69B5C0(ScriptThread* thread)
+	{
+		Local_699B20(thread, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Native 0x69B5E0 (objdump). Purpose: method 0x48D state — kick
+	//  Local_6999B0 (colour/alpha refresh) with no argument; tail is
+	//  DecreaseStateMessageCount.
+	static void State_69B5E0(ScriptThread* thread)
+	{
+		Local_6999B0(thread, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Native 0x69B600 (objdump). Purpose: method 0x4BD state — kick
+	//  Local_698EF0 (step walker) with a zero-initialized local argument
+	//  slot; tail is DecreaseStateMessageCount.
+	static void State_69B600(ScriptThread* thread)
+	{
+		uint32_t arg = 0;
+		Local_698EF0(thread, &arg);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Native 0x69B630 (objdump). Purpose: method 0x4BC state — same
+	//  as State_69B600 but with the local argument slot pre-set to 1.
+	static void State_69B630(ScriptThread* thread)
+	{
+		uint32_t arg = 1;
+		Local_698EF0(thread, &arg);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Native 0x69B660 (objdump). Purpose: method 0x4BE state — kick
+	//  Local_698F70 (chain walker) with no argument, restore
+	//  CurrentScriptNode from the saved value, and when the thread has
+	//  no saved callstack ref kick Local_699870 (property-list walker)
+	//  as the follow-up step. Tail: DecreaseStateMessageCount.
+	static void State_69B660(ScriptThread* thread)
+	{
+		Node* const saved = ScriptThread::CurrentScriptNode;
+
+		Local_698F70(thread, nullptr);
+
+		if (!thread->HasCallStackRef())
+		{
+			ScriptThread::CurrentScriptNode = saved;
+			Local_699870(thread, nullptr);
+		}
+
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Native 0x69B6A0 (objdump). Purpose: method 0x4BF state — kick
+	//  Local_699930 (alpha poll) with no argument; tail is
+	//  DecreaseStateMessageCount.
+	static void State_69B6A0(ScriptThread* thread)
+	{
+		Local_699930(thread, nullptr);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Native 0x69B6C0 (objdump). Purpose: method 0x4CF state — zero
+	//  one integer local: base pointer from the thread's current stack
+	//  element (+8 -> +4), index from the CurrentLocalOffset global
+	//  (@0xA3B760). Tail: DecreaseStateMessageCount.
+	static void State_69B6C0(ScriptThread* thread)
+	{
+		//  Native addresses the flat stack as [[thread+8]+4]
+		//  [CurrentLocalOffset + index]; with the local base in the
+		//  index this is exactly local slot 0 (CurrentLocalSlot()).
+		thread->CurrentLocalSlot() = 0;
+
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Native 0x69B6E0 (objdump). Purpose: method 0x22D state —
+	//  register the staged alpha-refresh pair (Handler_69B3F0 /
+	//  Handler_698E60) against the current script node via
+	//  StoreMethodInformation (@0x48CE10) with the Scriptbaked* slot
+	//  at 0xA3BA5C. Tail: DecreaseStateMessageCount.
+	static void State_69B6E0(ScriptThread* thread)
+	{
+		thread->StoreMethodInformation(&Handler_69B3F0, 0, &Handler_698E60,
+		                               ScriptThread::CurrentScriptNode,
+		                               (Scriptbaked*)GlobalScriptsArray[174]);
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Native 0x69B710 (objdump). Purpose: method 0x161 state — kick
+	//  Local_699FE0 (layout walker) with a local node slot, and when
+	//  it produced a node, hand that slot to Local_699D60 (restoring
+	//  CurrentScriptNode from the saved value first, step flag 1) and,
+	//  when the thread has no saved callstack ref, register the staged
+	//  pair (Handler_698D00 / Handler_69B3F0) against the current
+	//  script node via StoreMethodInformation (@0x48CE10). Tail:
+	//  DecreaseStateMessageCount.
+	static void State_69B710(ScriptThread* thread)
+	{
+		Node* const saved = ScriptThread::CurrentScriptNode;
+
+		Node* local = nullptr;
+		Local_699FE0(thread, &local);
+
+		if (local)
+		{
+			ScriptThread::CurrentScriptNode = saved;
+			Local_699D60(thread, &local, 1);
+
+			if (!thread->HasCallStackRef())
+				thread->StoreMethodInformation(&Handler_698D00, 0, &Handler_69B3F0,
+				                               saved, (Scriptbaked*)GlobalScriptsArray[174]);
+		}
+
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  Native 0x69B780 (objdump). Purpose: method 0x11E state — walk
+	//  the cached chain CacheScriptNode->[0x18]->[0x268]->[0x18]->
+	//  [0x10]; when the widget handle is live, kick Local_699B20 (fade
+	//  walker) with no argument and, when the thread has no saved
+	//  callstack ref, register the staged pair (Handler_69B3F0 /
+	//  Handler_698E10) against the current script node via
+	//  StoreMethodInformation (@0x48CDF0). Tail:
+	//  DecreaseStateMessageCount.
+	static void State_69B780(ScriptThread* thread)
+	{
+		Node* const saved = ScriptThread::CurrentScriptNode;
+
+		Node* const cached = CacheScriptNode
+			? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x18 / sizeof(uint32_t)]
+			: nullptr;
+		Node* const inner = cached && cached->m_Parameters[0x268 / sizeof(uint32_t)]
+			? (Node*)(uintptr_t)cached->m_Parameters[0x268 / sizeof(uint32_t)]
+			: nullptr;
+		Node* const target = inner && inner->m_Parameters[0x18 / sizeof(uint32_t)]
+			? (Node*)(uintptr_t)inner->m_Parameters[0x18 / sizeof(uint32_t)]
+			: nullptr;
+		Node* const widget = target && target->m_Parameters[0x10 / sizeof(uint32_t)]
+			? (Node*)(uintptr_t)target->m_Parameters[0x10 / sizeof(uint32_t)]
+			: nullptr;
+
+		if (widget)
+		{
+			Local_699B20(thread, nullptr);
+
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		thread->StoreMethodInformation(&Handler_69B3F0, 0, &Handler_698E10,
+		                               saved, (Scriptbaked*)GlobalScriptsArray[174]);
+
+		thread->DecreaseStateMessageCount();
+	}
+
+	//  NOTE: not fully decoded (native @0x69AC50). Large engine walker
+	//  for the one-shot meter reset: pulls a vec3 from property 8 of
+	//  the cached script node, hands it to Sub_5422D0, then walks the
+	//  node's parameter chain (0x8F3AA0, 0x8FD200, 0x88D6C0, 0x483620)
+	//  and finishes on the `cmp $0x63, +0x24` chain-count guard. Body
+	//  kept in the reference binary; only the call shape is
+	//  reconstructed here.
+	static void Local_69AC50(ScriptThread* thread, void* arg)
+	{
+		(void)thread;
+		(void)arg;
+		//  unported: engine reset walker — see NOTE above.
+	}
+
+	//  NOTE: not fully decoded (native @0x699D60). Engine walker that
+	//  refreshes the meter widget's per-frame position from the vec3
+	//  in the argument slot, using the cached script node's property
+	//  table as input; writes a float* result pointer into the caller
+	//  slot when the `step` variant is used.
+	static void Local_699D60(ScriptThread* thread, void* arg, int step = 0)
+	{
+		(void)thread;
+		(void)arg;
+		(void)step;
+		//  unported: engine position refresh — see NOTE above.
+	}
+
+	//  NOTE: not fully decoded (native @0x6999B0). Engine walker that
+	//  refreshes the meter widget's colour/alpha from the Common
+	//  script node's parameter chain.
+	static void Local_6999B0(ScriptThread* thread, void* arg)
+	{
+		(void)thread;
+		(void)arg;
+		//  unported: engine colour/alpha refresh — see NOTE above.
+	}
+
+	//  NOTE: not fully decoded (native @0x699CD0). Engine walker that
+	//  toggles the meter's on-screen visibility from the cached node's
+	//  fade factor (+0x44).
+	static void Local_699CD0(ScriptThread* thread, void* arg)
+	{
+		(void)thread;
+		(void)arg;
+		//  unported: engine visibility toggle — see NOTE above.
+	}
+
+	//  NOTE: not fully decoded (native @0x699B20). Engine fade walker:
+	//  reads the constant at 0x9B33EC (1.0f) and drives the widget
+	//  alpha toward it through the property-set thunks.
+	static void Local_699B20(ScriptThread* thread, void* arg)
+	{
+		(void)thread;
+		(void)arg;
+		//  unported: engine fade walker — see NOTE above.
+	}
+
+	//  NOTE: not fully decoded (native @0x698EF0). Engine step walker
+	//  used by methods 0x4BD/0x4BC to advance the meter's staged
+	//  refresh by one chain link (argument slot holds the step flag).
+	static void Local_698EF0(ScriptThread* thread, void* arg)
+	{
+		(void)thread;
+		(void)arg;
+		//  unported: engine step walker — see NOTE above.
+	}
+
+	//  NOTE: not fully decoded (native @0x698F70). Engine chain walker:
+	//  reads an IntegerType-typed value off the cached node's property
+	//  table (+0x24) and walks the widget chain.
+	static void Local_698F70(ScriptThread* thread, void* arg)
+	{
+		(void)thread;
+		(void)arg;
+		//  unported: engine chain walker — see NOTE above.
+	}
+
+	//  NOTE: not fully decoded (native @0x699870). Engine walker that
+	//  iterates the cached node's property list (+0x28) with an
+	//  IntegerType cursor and applies each entry.
+	static void Local_699870(ScriptThread* thread, void* arg)
+	{
+		(void)thread;
+		(void)arg;
+		//  unported: engine property-list walker — see NOTE above.
+	}
+
+	//  NOTE: not fully decoded (native @0x699930). Engine walker that
+	//  reads the widget's current alpha (property 0x28) through the
+	//  GetScriptEntityPropertyValue getter and stores it back into the
+	//  local slot.
+	static void Local_699930(ScriptThread* thread, void* arg)
+	{
+		(void)thread;
+		(void)arg;
+		//  unported: engine alpha poll — see NOTE above.
+	}
+
+	//  NOTE: not fully decoded (native @0x699FE0). Engine layout walker
+	//  that rebuilds the meter widget's on-screen node chain (13 chained
+	//  journal calls at 0x86B4B0) and writes the resulting handle into
+	//  the argument slot.
+	static void Local_699FE0(ScriptThread* thread, void* arg)
+	{
+		(void)thread;
+		(void)arg;
+		//  unported: engine layout walker — see NOTE above.
+	}
 };
 
-HUD_combo_meter::Create();
+//  Cached globals the ported states read (all decoded from TOD-GOG.exe):
+//    ScriptThread::CurrentScriptNode   @0xA3B75C — the 'this' node for
+//    TNT scripts, saved/restored around the walker calls.
+//    ScriptThread::CurrentLocalOffset  @0xA3B760 — index of the integer
+//    local slot zeroed by State_69B6C0.
+//    CacheScriptNode                   @0xA3B58C — root of the widget
+//    chain walked by State_69B780 / State_69B470.
+//    CommonScriptNode                  @0xA3B590 — CurrentScriptNode
+//    swap target for the flag helpers (State_698D70 / State_698DC0).
+//    GlobalScriptsArraySlot            @0xA3BA5C — Scriptbaked* slot
+//    handed to StoreMethodInformation by the staged registrations.
