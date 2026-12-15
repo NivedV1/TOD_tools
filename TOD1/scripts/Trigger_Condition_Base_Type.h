@@ -271,9 +271,9 @@ public:
 
 	BODY:
 		{
-			int buf[1] = { slotAt(slotOffset + 4) };
+			int* pp[1] = {(int)&slotAt(slotOffset + 4)};
 			if (list65)
-				list65->PerformOperation(3, buf);
+				list65->PerformOperation(3, pp);
 		}
 		{
 			Vector4f vec;
@@ -337,7 +337,7 @@ public:
 			{
 				int buf[2] = { (int)(uintptr_t)ElemAt((uint32_t)slotAt(slotOffset + 4),
 				                                     slotAt(slotOffset), list65),
-				               (int)params[0x30 / sizeof(uint32_t)] };
+				               (int)(uintptr_t)&params[0x30 / sizeof(uint32_t)] };
 				if (list65)
 					list65->PerformOperation(9, buf);
 			}
@@ -383,7 +383,7 @@ public:
 					node->_86B4B0(0xB);
 					const int32_t count30b = listCount(params[0x30 / sizeof(uint32_t)]);
 					int buf[2] = { (int)(count30b - 1),
-					               (int)params[0x30 / sizeof(uint32_t)] };
+					               (int)(uintptr_t)&params[0x30 / sizeof(uint32_t)] };
 					if (list65)
 						list65->PerformOperation(4, buf);
 					++slotAt(slotOffset);
@@ -443,7 +443,7 @@ public:
 			{
 				node->_86B4B0(0xB);
 				int buf[2] = { slotAt(slotOffset),
-				               (int)params[0x30 / sizeof(uint32_t)] };
+				               (int)(uintptr_t)&params[0x30 / sizeof(uint32_t)] };
 				if (list65)
 					list65->PerformOperation(4, buf);
 			}
@@ -466,9 +466,9 @@ public:
 		if (node && node->m_Parameters)
 		{
 			node->_86B4B0(0xB);
-			int buf[1] = { (int)node->m_Parameters[0x30 / sizeof(uint32_t)] };
+			int* pp[1] = {(int*)&node->m_Parameters[0x30 / sizeof(uint32_t)]};
 			if (DataType* const list65 = (DataType*)GlobalScriptsArray[65])
-				list65->PerformOperation(3, buf);
+				list65->PerformOperation(3, pp);
 		}
 		thread->DecreaseStateMessageCount();
 	}
@@ -522,9 +522,9 @@ public:
 			uint32_t* const params = node->m_Parameters;
 			thread->CurrentLocalSlot(0) = (int)params[0x2C / sizeof(uint32_t)];
 			node->_86B4B0(0xB);
-			int buf[1] = { (int)params[0x30 / sizeof(uint32_t)] };
+			int* pp[1] = {(int*)&params[0x30 / sizeof(uint32_t)]};
 			if (DataType* const list65 = (DataType*)GlobalScriptsArray[65])
-				list65->PerformOperation(3, buf);
+				list65->PerformOperation(3, pp);
 			node->_86B4B0(0xA);
 			params[0x2C / sizeof(uint32_t)] = (uint32_t)thread->CurrentLocalSlot(0);
 			if (thread->CurrentLocalSlot(0) == 0)

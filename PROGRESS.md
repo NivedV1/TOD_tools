@@ -1,5 +1,93 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-15 (P0 gameplay verification round)**:
+> Headless New Game drives (GDB intro-skip, held-key input) with a new
+> env-gated `TOD_P0_TRACE=1` diagnostic in the Linux mission bridge
+> (P0TRACE pos/state/camf, P0CENSUS named-node dump, P0ENEMY tracked
+> enemies + AICharacter pool, P0WALL/P0TRI geometry dumps):
+> player movement VERIFIED (run 5 u/s, Shift-walk 1.8, crouch 1.1,
+> strafe both ways, right-drag orbit; jump apex +0.95u with clean
+> landing; idle/run/walk/crouch/air poses all transition — the Linux
+> bridge locomotion in `Character::SubmitLocomotion`, native player
+> threads also live with callstack 3). Tent exit BLOCKED: the spawn
+> tent (`Tent_One_End_Open_ERNESTO`) is sealed in bridge collision;
+> natively the player starts hanging/sliding on the wire above camp
+> and the fall-off fires the START folder — the stage-7 teleport
+> bypasses that intro, so `Condition_START_FalloffWire`
+> (`Trigger_Condition_Vehicle`) never becomes true. New bridge
+> stage 8 dispatches the condition-met `0x219 {actor, cond+0x3C}`
+> to the START folder (all condition evaluators fire 0x219 on
+> m_Parent): the military garage door leaf opens, but the player
+> wedges in the hinge pocket at (-519.7,-2279.2) against
+> Garage_Collision + leaf + west wall (disabling those nodes
+> prevents the leaf opening — they carry the door proximity
+> trigger). Enemy AI/combat NOT reached: airstrip teleport test
+> (`TOD_P0_TELEPORT=x,y,z`, e.g. -473,-136,-2176) shows pooled
+> AICharacter1-9 stay at origin and NO enemy activates/moves —
+> ENTER-condition trigger folders never fire for the bridge
+> player; player is unarmed (no weapon-enable folder fired) and
+> LMB does nothing. Vehicles untested: mission vehicles are
+> scripted placeholders that spawn on trigger; no player-entry
+> evidence yet. Mission completion / next-mission progression
+> remain blocked behind tent exit + enemy activation.
+>
+> **Tent-exit follow-up (same day, drives v14–v30)**: the garage
+> leaf opens on player proximity (timing-flaky at software-GL
+> frame rates; a long W hold at the door usually opens it) and
+> the player crosses into the north strip (z −2284..−2279.6
+> barrier), but that strip is a dead-end pocket in the bridge's
+> render-derived collision: north wall (z≈−2283.2 face), west
+> wall (x≈−520), barrier + open leaf — the only free direction
+> from the NW corner (-519.5,-2282.2) is back SE through the
+> door. A vertex-level dump (`P0TRI`, 325 triangles at the
+> vestibule) shows the two diagonal north-wall segments meeting
+> at vertex (-517.6,-2283.2); offline raycast (R=0.36) finds
+> NE exits (yaw 110–160° from strip points (-518..-516,
+> -2283..-2279)) through that vertex gap, which in-engine
+> `Slide()` deflects around on coarse approaches. Next attempt
+> queued: feedback-orbit the camera to yaw 195° (reads camf
+> from P0TRACE, drags, re-measures — drag gain 0.005 rad/px
+> measured) so Shift+W+A heads yaw150° through the vertex.
+> Disabling `Garage_Collision`/`MilitaryGarageDoor_Closed`
+> does NOT free the player (drives 16–18: leaf then never
+> opens — those nodes carry the door proximity trigger).
+> Desktop `:0` note: title screen renders fine on hardware GL
+> in the current tree; the “black screen” on launch is the
+> ~30s init + full-length intro movies. Clean `8c5e766`
+> segfaults on `:0` during intro render (parked, parallel
+> gfx session owns that area); `TOD_SCREENSHOT` readback in
+> `GfxInternal_OGL::Present` was moved before the swap
+> (still black — engine clears via deferred FBO copies, so
+> the helper can't probe the default framebuffer).
+>
+> **Native load chain unblocked (same day, drives v31–v47)**:
+> `State_74C2A0` re-read `CurrentScriptNode` after
+> `Helper_747FA0` (which sets it to Common and never restores
+> it), attaching the `Proc_74BE10` thread to `common(Node)` —
+> its tail read common params+0xC=0 forever and `Proc_74A8F0`
+> was never pushed. Native `@0x74C2A6` saves the node in edi
+> *before* the helper and pushes that; port now captures it
+> the same way. With stages 7/8 off the native chain runs
+> end-to-end (`74BE10 → 74A8F0` loops → BLOCK LOADs →
+> `Helper_745DA0` walks → `Proc_7478E0` finish pass), after
+> fixing `Trigger_*` list-op conventions (op3/op4/op7/op9
+> address-of-listWord; `Helper_7FC750` crashed on `{0,list}`)
+> and `Trigger_Root::ElemAt`/`listCount` raw-layout reads
+> (repo `ListStorage` is a `vector<char>`). Remaining breaks
+> in chain order: (1) wrong map slots — Map10 folders record
+> instead of Map09 because mission-entity polls (props
+> 0xA/0xB, OptionValueType3/4 indices into DB_MAP/SUBMAP_LIST)
+> return Map10 indices; (2) Loop5 teleport names empty —
+> `Proc_78D3F0` writes MissionCtrl params+0x34 (prop 0x8D5)
+> from mission-entity poll 9 and +0x30 (prop 0x5B6) from poll
+> `out`, both read 0 in the port, so Branch B/C staging
+> produces `{block,""}` and the player is never placed on
+> the wire — same mission-entity property mapping problem
+> as (1), likely fragment application/registration order
+> for `database_Mission_ID` folder nodes; (3) flaky
+> use-after-free in `Trigger_Activate_Sound` findPhase name
+> words (crashes some runs, clean others).
+
 > **Update 2026-12-15 (subagent waves 1-6 complete)**:
 > Mission-path script ports via parallel subagents: HUD_mission,
 > database_mission_specific/objective, and the entire

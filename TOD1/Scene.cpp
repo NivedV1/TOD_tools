@@ -1,5 +1,6 @@
 #include "Scene.h"
 #include <algorithm>
+#include <cstdlib>
 #include <functional>
 #include <unordered_set>
 #ifdef PLATFORM_LINUX
@@ -281,6 +282,7 @@ static void AimFollowCamera(Camera* camera, float yaw, float pitch)
     const XMVECTOR q = XMQuaternionRotationMatrix(view);
     camera->SetOrient({ XMVectorGetW(q), XMVectorGetX(q), XMVectorGetY(q), XMVectorGetZ(q) });
 }
+#include "../platform/linux/MapViewer.inl"
 #endif
 
 void Scene::Update()
@@ -299,6 +301,26 @@ void Scene::Update()
     //  (@8974AD); that section is not present in the truncated image or dumps.
     if (m_FixedFramerate)
         RealTimePassed = m_FixedFramerateVal;
+
+#ifdef PLATFORM_LINUX
+    if (const char* map = std::getenv("TOD_VIEW_MAP"))
+    {
+        static MapViewer viewer;
+        if (!viewer.ready)
+        {
+            viewer.Load(*this, map);
+            m_ActiveCamera = m_GameCamera ? m_GameCamera : m_ActiveCamera;
+            if (!m_ActiveCamera)
+                std::exit(3);
+            m_ActiveCamera->SetOffset(0);
+            m_ActiveCamera->SetNearClip(.1f);
+            m_ActiveCamera->SetFarClip(1200);
+            m_ActiveCamera->SetFov(70);
+        }
+        viewer.Tick(m_ActiveCamera, std::clamp(RealTimePassed, 0.f, .15f));
+        return;
+    }
+#endif
 
     //  ---- frame rate history (@8974EC..@897560) ----
     RealTimeMs += (int)(RealTimePassed * 1000.f);
@@ -1322,6 +1344,21 @@ void Scene::Update()
                                 {
                                     Vector4f spawnPos;
                                     teleportNodeB->GetWorldPos(spawnPos);
+                                    // P0 test override (TOD_P0_TELEPORT=x,y,z):
+                                    // place the player at an arbitrary open
+                                    // area (e.g. airstrip enemy/vehicle
+                                    // testing) instead of the tent marker.
+                                    // Test-only; unset in normal runs.
+                                    if (const char* p0Teleport = std::getenv("TOD_P0_TELEPORT"))
+                                    {
+                                        float tx = spawnPos.x, ty = spawnPos.y, tz = spawnPos.z;
+                                        if (std::sscanf(p0Teleport, "%f,%f,%f", &tx, &ty, &tz) == 3)
+                                        {
+                                            LogDump::LogA((char*)"BRIDGE stage7: TOD_P0_TELEPORT override (%.1f,%.1f,%.1f) replaces marker\n",
+                                                          tx, ty, tz);
+                                            spawnPos = Vector4f(tx, ty, tz, 0.f);
+                                        }
+                                    }
                                     //  Move the Player root by the delta
                                     //  (direct SetWorldPos on the character
                                     //  landed at origin: its position is
@@ -1448,6 +1485,91 @@ void Scene::Update()
                         missionBridgeStage7Done = true;
                     }
                 }
+                //  Stage 8: fire the mission START trigger folder. Stage 7
+                //  teleports the player into the spawn tent, bypassing the
+                //  native wire-fall intro, so the folder's
+                //  Condition_START_FalloffWire pending-logic condition can
+                //  never become true and the folder (objective, exit-gate
+                //  enable, military garage door open) never fires -- the
+                //  player is sealed in the tent (P0 drives 2026-12-15:
+                //  movement/jump/crouch fine, all four tent walls block).
+                //  Natively master_control_trigger_ctrl's processor
+                //  dispatches TriggerGlobalScript(0x219, {actorWord,
+                //  cond+0x3C}) to the parent folder when its condition
+                //  becomes true (all Trigger_Condition_* evaluators share
+                //  the node+0x40 = m_Parent 0x219 send; the folder's 0x219
+                //  state then fires its Activate_* children: objective,
+                //  exit-gate enable, garage door). The START condition is
+                //  Trigger_Condition_Vehicle (wire-fall sweep @7FAA40 on
+                //  its params+0x20 object), which never becomes true after
+                //  the stage-7 teleport, so send the 0x219 folder dispatch
+                //  directly once stage 7 completes (v10: 0x222 to folder,
+                //  no effect; v11: 0x222 to condition, no 0x222 method on
+                //  Trigger_Condition_Vehicle, no effect).
+                static bool missionBridgeStage8Done = false;
+                static Node* missionBridgeStage8Node = nullptr;
+                static int missionBridgeStage8Frames = 0;
+                if (missionBridgeStage8Node && ++missionBridgeStage8Frames == 30 && missionBridgeStage8Node->m_Parameters)
+                {
+                    Node* const n8 = missionBridgeStage8Node;
+                    bool disabled = false;
+                    n8->IsDisabled(&disabled);
+                    LogDump::LogA((char*)"BRIDGE stage8 post30: w14=%u w18=%u w24=%u w28=%u w38=%u disabled=%d thread=%p\n",
+                                  n8->m_Parameters[0x14 / sizeof(uint32_t)],
+                                  n8->m_Parameters[0x18 / sizeof(uint32_t)],
+                                  n8->m_Parameters[0x24 / sizeof(uint32_t)],
+                                  n8->m_Parameters[0x28 / sizeof(uint32_t)],
+                                  n8->m_Parameters[0x38 / sizeof(uint32_t)],
+                                  disabled ? 1 : 0,
+                                  (void*)(n8->m_ScriptData ? n8->m_ScriptData->m_ScriptThread : nullptr));
+                    missionBridgeStage8Node = nullptr;
+                    // No explicit door teardown: drives16-18 showed
+                    // disabling MilitaryGarageDoor_Closed/Garage_Collision
+                    // prevents the leaf opening at all (the collision
+                    // nodes carry the door proximity trigger), while
+                    // drive14 (no teardown) opened the leaf as the player
+                    // approached. The folder's own children handle it.
+                }
+                if (missionBridgeStage7Done && !missionBridgeStage8Done)
+                {
+                    missionBridgeStage8Done = true;
+                    if (Node* const startNode = SceneInstance ? SceneInstance->FindNode("Condition_START_FalloffWire_Trigger") : nullptr)
+                    {
+                        const uint32_t playerWord = CommonScriptNode && CommonScriptNode->m_Parameters
+                            ? CommonScriptNode->m_Parameters[0x84 / sizeof(uint32_t)] : 0;
+                        const char* typeName = startNode->m_ScriptEntity && startNode->m_ScriptEntity->TypeName.m_Str
+                            ? startNode->m_ScriptEntity->TypeName.m_Str : "(null)";
+                        const char* parentType = startNode->m_Parent && startNode->m_Parent->m_ScriptEntity
+                            && startNode->m_Parent->m_ScriptEntity->TypeName.m_Str
+                            ? startNode->m_Parent->m_ScriptEntity->TypeName.m_Str : "(null)";
+                        const uint32_t cond34 = startNode->m_Parameters ? startNode->m_Parameters[0x34 / sizeof(uint32_t)] : 0;
+                        const uint32_t cond3C = startNode->m_Parameters ? startNode->m_Parameters[0x3C / sizeof(uint32_t)] : 0;
+                        LogDump::LogA((char*)"BRIDGE stage8: firing START folder 0x219 actor=%u cond34=%u cond3C=%u condType=%s parentType=%s parent=%s\n",
+                                      playerWord, cond34, cond3C, typeName, parentType,
+                                      startNode->m_Parent && startNode->m_Parent->GetName()
+                                          ? startNode->m_Parent->GetName() : "(null)");
+                        uint32_t buf219[2] = { cond34 ? cond34 : playerWord, cond3C };
+                        if (startNode->m_Parent)
+                            startNode->m_Parent->TriggerGlobalScript(0x219, buf219);
+                        // Door-open teardown is DELAYED to the post30
+                        // snapshot below: disabling MilitaryGarageDoor_Closed
+                        // immediately after the dispatch races the folder's
+                        // own door-open processing on the script pump and
+                        // leaves the leaf shut (drive16). After the leaf
+                        // has rotated open (drive14), the closed-door
+                        // collision volumes still wedge the player at the
+                        // doorway (-519.7,-2279.2: every direction
+                        // Slide-blocked), so tear them down at +30 frames.
+                        // Deferred snapshot: the folder's 0x219 state may
+                        // run on a later pump, so re-log the condition
+                        // words after ~30 bridge frames.
+                        missionBridgeStage8Node = startNode;
+                    }
+                    else
+                    {
+                        LogDump::LogA((char*)"BRIDGE stage8: Condition_START_FalloffWire_Trigger not found\n");
+                    }
+                }
                 //  Bridge watchdog (2026-12-13): one line every 300
                 //  frames while a MissionCtrl thread exists, so a
                 //  single headless New Game run shows exactly which
@@ -1536,6 +1658,183 @@ void Scene::Update()
                     owner->GetWorldPos(pos);
                     owner->SetPos(Vector4f(pos.x + (next.x - feet.x), pos.y + (next.y - feet.y),
                                            pos.z + (next.z - feet.z), 0.f));
+                }
+            }
+
+            // P0 gameplay diagnostic (TOD_P0_TRACE=1, log-only): once per
+            // mission entry, dump world positions of named nodes relevant
+            // to enemy/vehicle/trigger verification; then trace the
+            // player's bridge-driven position and motion state so headless
+            // drives can measure movement, walk/crouch speeds and jumps
+            // without relying on screenshot pixel diffs alone.
+            static const bool p0Trace = std::getenv("TOD_P0_TRACE") != nullptr;
+            if (p0Trace)
+            {
+                // Placed enemy nodes near the player at census time, kept
+                // alive for the periodic P0ENEMY trace below (positions
+                // only; the walk itself happens once).
+                static std::vector<std::pair<float, Node*>> p0Enemies;
+                static std::vector<Node*> p0AIChars;
+                static bool p0CensusDone = false;
+                if (!p0CensusDone)
+                {
+                    p0CensusDone = true;
+                    static const char* const keywords[] = {
+                        "Vehicle", "Enemy", "Soldier", "Trigger", "Teleport",
+                        "Jeep", "Character", "Player", "Marco", "Rocco", "Checkpoint",
+                        "Door", "Gate", "Garage", "Tent", "Truck", "Military",
+                        "Exit", "Wire", "SlideWire", "SPECIAL",
+                    };
+                    std::vector<Node*> stack;
+                    if (m_FirstChild)
+                        stack.push_back(m_FirstChild);
+                    int visited = 0;
+                    while (!stack.empty() && visited < 60000)
+                    {
+                        Node* node = stack.back();
+                        stack.pop_back();
+                        ++visited;
+                        if (node->m_FirstChild)
+                            stack.push_back(node->m_FirstChild);
+                        if (node->m_NextSibling)
+                            stack.push_back(node->m_NextSibling);
+                        const char* name = node->GetName();
+                        if (!name)
+                            continue;
+                        for (const char* keyword : keywords)
+                        {
+                            if (std::strstr(name, keyword))
+                            {
+                                Vector4f pos;
+                                node->GetWorldPos(pos);
+                                LogDump::LogA((char*)"P0CENSUS %s pos=(%.1f,%.1f,%.1f)\n",
+                                              name, pos.x, pos.y, pos.z);
+                                if (std::strncmp(name, "AICharacter", 11) == 0 &&
+                                    (pos.x != 0.f || pos.y != 0.f || pos.z != 0.f))
+                                    p0AIChars.push_back(node);
+                                if (std::strstr(name, "Enemy") &&
+                                    (pos.x != 0.f || pos.y != 0.f || pos.z != 0.f))
+                                {
+                                    Vector4f spawnPos;
+                                    playerNode->GetWorldPos(spawnPos);
+                                    const float dx = pos.x - spawnPos.x;
+                                    const float dz = pos.z - spawnPos.z;
+                                    const float dist = std::sqrt(dx * dx + dz * dz);
+                                    if (dist < 150.f)
+                                        p0Enemies.emplace_back(dist, node);
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    LogDump::LogA((char*)"P0CENSUS done visited=%d\n", visited);
+                    std::sort(p0Enemies.begin(), p0Enemies.end(),
+                              [](const auto& a, const auto& b) { return a.first < b.first; });
+                    if (p0Enemies.size() > 24)
+                        p0Enemies.resize(24);
+                    LogDump::LogA((char*)"P0CENSUS enemies tracked=%zu\n", p0Enemies.size());
+                }
+                // One-shot wall dump: non-walkable collision triangles near
+                // the player (min/max xz + y span) so headless navigation
+                // can find tent/door gaps instead of probing blindly.
+                static bool p0WallDumpDone = false;
+                static int p0WallFrames = 0;
+                if (!p0WallDumpDone && ++p0WallFrames > 20)
+                {
+                    p0WallDumpDone = true;
+                    Vector4f playerPos;
+                    playerNode->GetWorldPos(playerPos);
+                    int printed = 0;
+                    for (const auto& t : missionCamera.geometry.surfaces)
+                    {
+                        if (t.walkable)
+                            continue;
+                        const float cx = .5f * (t.low.x + t.high.x) - playerPos.x;
+                        const float cz = .5f * (t.low.z + t.high.z) - playerPos.z;
+                        if (cx * cx + cz * cz > 625.f)
+                            continue;
+                        LogDump::LogA((char*)"P0WALL x[%.1f,%.1f] z[%.1f,%.1f] y[%.1f,%.1f]\n",
+                                      t.low.x, t.high.x, t.low.z, t.high.z, t.low.y, t.high.y);
+                        if (++printed >= 300)
+                            break;
+                    }
+                    LogDump::LogA((char*)"P0WALL done printed=%d surfaces=%zu\n",
+                                  printed, missionCamera.geometry.surfaces.size());
+                }
+                static int p0EnemyFrames = 0;
+                if ((++p0EnemyFrames % 100) == 0 && (!p0Enemies.empty() || !p0AIChars.empty()))
+                {
+                    Vector4f playerPos;
+                    playerNode->GetWorldPos(playerPos);
+                    for (auto& [spawnDist, enemy] : p0Enemies)
+                    {
+                        if (!Node::IsLiveRegisteredNode(enemy))
+                            continue;
+                        Vector4f pos;
+                        enemy->GetWorldPos(pos);
+                        const float dx = pos.x - playerPos.x;
+                        const float dz = pos.z - playerPos.z;
+                        LogDump::LogA((char*)"P0ENEMY %s pos=(%.1f,%.1f,%.1f) dist=%.1f\n",
+                                      enemy->GetName() ? enemy->GetName() : "?",
+                                      pos.x, pos.y, pos.z, std::sqrt(dx * dx + dz * dz));
+                    }
+                    for (Node* aiChar : p0AIChars)
+                    {
+                        if (!Node::IsLiveRegisteredNode(aiChar))
+                            continue;
+                        Vector4f pos;
+                        aiChar->GetWorldPos(pos);
+                        const float dx = pos.x - playerPos.x;
+                        const float dz = pos.z - playerPos.z;
+                        LogDump::LogA((char*)"P0ENEMY %s pos=(%.1f,%.1f,%.1f) dist=%.1f\n",
+                                      aiChar->GetName() ? aiChar->GetName() : "?",
+                                      pos.x, pos.y, pos.z, std::sqrt(dx * dx + dz * dz));
+                    }
+                }
+                static int p0TraceFrames = 0;
+                if ((++p0TraceFrames % 2) == 0)
+                {
+                    Vector4f pos;
+                    playerNode->GetWorldPos(pos);
+                    DirectX::XMMATRIX cameraMatrix;
+                    m_GameCamera->GetMatrix(cameraMatrix);
+                    const auto camFwd = DirectX::XMVector3Normalize(
+                        DirectX::XMVectorSetY(cameraMatrix.r[2], 0));
+                    LogDump::LogA((char*)"P0TRACE pos=(%.2f,%.2f,%.2f) fwd=%.0f strafe=%.0f "
+                                        "walk=%d crouch=%d airborne=%d vel=%.2f dt=%.3f jump=%d camf=(%.2f,%.2f)\n",
+                                  pos.x, pos.y, pos.z, fwdIn, strafeIn,
+                                  missionMotion.walking ? 1 : 0,
+                                  missionMotion.crouched ? 1 : 0,
+                                  missionMotion.airborne ? 1 : 0,
+                                  missionMotion.velocity, dt,
+                                  missionMotion.jumpHeld ? 1 : 0,
+                                  DirectX::XMVectorGetX(camFwd), DirectX::XMVectorGetZ(camFwd));
+                    // One-shot vertex dump when the player first enters
+                    // the tent north vestibule (door wedge area): exact
+                    // triangle vertices near the player so the blocking
+                    // leaf/flap/wall planes can be raycast offline.
+                    static bool p0VestibuleDumpDone = false;
+                    if (!p0VestibuleDumpDone && pos.z < -2278.0f && pos.x < -518.f)
+                    {
+                        p0VestibuleDumpDone = true;
+                        int printed = 0;
+                        for (const auto& t : missionCamera.geometry.surfaces)
+                        {
+                            const float cx = .5f * (t.low.x + t.high.x) - pos.x;
+                            const float cz = .5f * (t.low.z + t.high.z) - pos.z;
+                            if (cx * cx + cz * cz > 225.f)
+                                continue;
+                            LogDump::LogA((char*)"P0TRI walk=%d v0=(%.2f,%.2f,%.2f) v1=(%.2f,%.2f,%.2f) v2=(%.2f,%.2f,%.2f)\n",
+                                          t.walkable ? 1 : 0,
+                                          t.p[0].x, t.p[0].y, t.p[0].z,
+                                          t.p[1].x, t.p[1].y, t.p[1].z,
+                                          t.p[2].x, t.p[2].y, t.p[2].z);
+                            if (++printed >= 400)
+                                break;
+                        }
+                        LogDump::LogA((char*)"P0TRI done printed=%d at (%.1f,%.1f,%.1f)\n",
+                                      printed, pos.x, pos.y, pos.z);
+                    }
                 }
             }
 

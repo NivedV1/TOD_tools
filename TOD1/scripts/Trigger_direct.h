@@ -362,8 +362,7 @@ public:
 
 		node->_86B4B0(0);
 		{
-			int pair[2] = { ScriptThread::CurrentLocalOffset,
-			                (int)params[0x08 / sizeof(uint32_t)] };
+			int* pair[1] = {(int*)&params[0x08 / sizeof(uint32_t)]};
 			DataType* const listType = (DataType*)GlobalScriptsArray[65];
 			if (listType)
 				listType->PerformOperation(3, pair);
@@ -419,7 +418,7 @@ public:
 				{
 					node->_86B4B0(0);
 					int op9Buf[2] = { thread->CurrentLocalSlot(1),
-					                  (int)params[0x08 / sizeof(uint32_t)] };
+					                  (int)(uintptr_t)&params[0x08 / sizeof(uint32_t)] };
 					DataType* const listType = (DataType*)GlobalScriptsArray[65];
 					if (listType)
 						listType->PerformOperation(9, op9Buf);

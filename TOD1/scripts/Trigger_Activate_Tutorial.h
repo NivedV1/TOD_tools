@@ -556,7 +556,7 @@ public:
 						node->_86B4B0(0x10);
 						PollWord_869E80(linkNode, 0, poll0);
 						int buf9[2] = { (int)poll0,
-						                (int)params[0x48 / sizeof(uint32_t)] };
+						                (int)(uintptr_t)&params[0x48 / sizeof(uint32_t)] };
 						if (list216)
 							list216->PerformOperation(9, buf9);
 					}
@@ -565,7 +565,7 @@ public:
 						node->_86B4B0(0xF);
 						PollWord_869E80(linkNode, 0, poll0);
 						int buf9[2] = { (int)poll0,
-						                (int)params[0x44 / sizeof(uint32_t)] };
+						                (int)(uintptr_t)&params[0x44 / sizeof(uint32_t)] };
 						if (list216)
 							list216->PerformOperation(9, buf9);
 					}
@@ -617,15 +617,15 @@ public:
 
 		node->_86B4B0(0xF);
 		{
-			int buf[1] = { (int)params[0x44 / sizeof(uint32_t)] };
+			int* pp[1] = {(int*)&params[0x44 / sizeof(uint32_t)]};
 			if (list216)
-				list216->PerformOperation(3, buf);
+				list216->PerformOperation(3, pp);
 		}
 		node->_86B4B0(0x10);
 		{
-			int buf[1] = { (int)params[0x48 / sizeof(uint32_t)] };
+			int* pp[1] = {(int*)&params[0x48 / sizeof(uint32_t)]};
 			if (list216)
-				list216->PerformOperation(3, buf);
+				list216->PerformOperation(3, pp);
 		}
 		*out = 1;
 	}

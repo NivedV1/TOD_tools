@@ -1,5 +1,30 @@
 # TOD Tools
 
+## Linux map viewer
+
+With Zenity installed and the Linux build configured, run
+
+```sh
+cmake --build build --target tod_native
+./map-viewer
+```
+
+Select a section and click **Explore**. The launcher looks for the game in
+`../Tod_recomp/Program Files/Eidos/Total Overdose` and otherwise opens a
+folder picker. You can also run `./map-viewer "/path/to/Total Overdose"`
+with the folder containing the original archives.
+
+Fly with **WASD**, look with the **mouse** or **arrow keys**, and use **E/Q**
+to rise or descend. Hold **Left Shift** for speed or **Left Ctrl** for precision.
+The overlay shows world X/Y/Z and facing in degrees. Yaw starts at +Z and
+increases toward +X. Positive pitch points up. Press **H** to hide or show it.
+**R** resets the view. **Esc** closes the current engine process and returns to
+the map list.
+
+Each section loads its parent map and one submap. Gameplay scripts are paused,
+so mission objects and scripted effects may be missing. Starting positions are
+estimated from model locations. If the view is obstructed, fly up or through it.
+
 ## Summary
 
 TOD Tools - this is a reverse engineered engine and game code project for Total Overdose and possibly, other games that use this version of Kapow Engine.

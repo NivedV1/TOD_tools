@@ -432,9 +432,9 @@ public:
 
 		node->_86B4B0(8);
 		{
-			int buf[1] = { (int)params[0x24 / sizeof(uint32_t)] };
+			int* pp[1] = {(int*)&params[0x24 / sizeof(uint32_t)]};
 			if (list216)
-				list216->PerformOperation(3, buf);
+				list216->PerformOperation(3, pp);
 		}
 		node->_86B4B0(0xA);
 		params[0x2C / sizeof(uint32_t)] = 0;
@@ -446,7 +446,7 @@ public:
 		auto push9 = [&](int offset)
 		{
 			int buf[2] = { (int)params[offset / sizeof(uint32_t)],
-			               (int)params[0x24 / sizeof(uint32_t)] };
+			               (int)(uintptr_t)&params[0x24 / sizeof(uint32_t)] };
 			if (list216)
 				list216->PerformOperation(9, buf);
 		};

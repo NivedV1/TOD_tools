@@ -3,6 +3,9 @@
 #ifdef PLATFORM_LINUX
 #include <GL/gl.h>
 #include <cmath>
+#include <algorithm>
+#include <cstring>
+#include "../platform/linux/MapViewerHud.h"
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -120,6 +123,72 @@ namespace
         }
     };
 
+    // Draw a small screen-space camera readout without relying on the game's
+    // menu fonts, which are unavailable in some standalone map sections.
+    void DrawMapViewerHud()
+    {
+        using namespace MapViewerHud;
+        const float heading = std::fmod(DirectX::XMConvertToDegrees(yaw), 360.f);
+        const int degrees = (int(std::round(heading)) + 360) % 360;
+        const char* axes[] = {"+Z", "+Z+X", "+X", "-Z+X", "-Z", "-Z-X", "-X", "+Z-X"};
+        char position[96], facing[96];
+        std::snprintf(position, sizeof(position), "X %.2f  Y %.2f  Z %.2f", x, y, z);
+        std::snprintf(facing, sizeof(facing), "YAW %03d* %-4s  PITCH %+d*", degrees,
+                      axes[((degrees + 22) / 45) % 8], int(std::round(-DirectX::XMConvertToDegrees(pitch))));
+
+        PixelSpaceOrtho ortho;
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_ALPHA_TEST);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_SCISSOR_TEST);
+        for (int stage = 0; stage < 2; ++stage)
+        {
+            glActiveTexture(GL_TEXTURE0 + stage);
+            glDisable(GL_TEXTURE_2D);
+        }
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        const int width = 20 + 12 * int(std::max(std::strlen(position), std::strlen(facing)));
+        glColor4ub(8, 16, 24, 210);
+        glRecti(12, 12, 12 + width, 68);
+
+        // Five columns per glyph, low bit at the top. '*' is the degree sign.
+        static constexpr char keys[] = "0123456789XYZAWPITCH.+-*";
+        static constexpr unsigned char glyphs[][5] = {
+            {62,81,73,69,62}, {0,66,127,64,0}, {66,97,81,73,70}, {33,65,69,75,49},
+            {24,20,18,127,16}, {39,69,69,69,57}, {60,74,73,73,48}, {1,113,9,5,3},
+            {54,73,73,73,54}, {6,73,73,41,30}, {99,20,8,20,99}, {3,4,120,4,3},
+            {97,81,73,69,67}, {126,9,9,9,126}, {63,64,56,64,63}, {127,9,9,9,6},
+            {0,65,127,65,0}, {1,1,127,1,1}, {62,65,65,65,34}, {127,8,8,8,127},
+            {0,96,96,0,0}, {8,8,62,8,8}, {8,8,8,8,8}, {6,9,9,6,0}
+        };
+        static_assert(sizeof(keys) - 1 == sizeof(glyphs) / sizeof(glyphs[0]));
+        glBegin(GL_QUADS);
+        for (int row = 0; row < 2; ++row)
+        {
+            const char* line = row ? facing : position;
+            if (row) glColor3ub(109, 229, 224);
+            else glColor3ub(255, 255, 255);
+            for (int i = 0; line[i]; ++i)
+            {
+                const char* key = std::strchr(keys, line[i]);
+                if (!key) continue;
+                for (int col = 0; col < 5; ++col)
+                    for (int bit = 0; bit < 7; ++bit)
+                        if (glyphs[key - keys][col] & (1 << bit))
+                        {
+                            const int left = 22 + 12 * i + 2 * col;
+                            const int top = 22 + 22 * row + 2 * bit;
+                            glVertex2i(left, top);
+                            glVertex2i(left + 2, top);
+                            glVertex2i(left + 2, top + 2);
+                            glVertex2i(left, top + 2);
+                        }
+            }
+        }
+        glEnd();
+    }
+
     GLenum PrimitiveMode(int primitiveTypeIndex)
     {
         // IndexBuffer::PrimitiveTypes order.
@@ -166,7 +235,9 @@ namespace
         if (fvf & kFvfDiffuse)
         {
             glEnableClientState(GL_COLOR_ARRAY);
-            glColorPointer(4, GL_BGRA, static_cast<GLsizei>(stride), base + offset);
+            // GL_BGRA selects component order in the size slot. Passing it as
+            // the scalar type leaves the enabled array without a valid pointer.
+            glColorPointer(GL_BGRA, GL_UNSIGNED_BYTE, static_cast<GLsizei>(stride), base + offset);
             state.color = true;
             offset += sizeof(unsigned int);
         }
@@ -333,12 +404,26 @@ void GfxInternal_OGL::SetClearColor(float r, float g, float b, float a)
     m_ClearR = r; m_ClearG = g; m_ClearB = b; m_ClearA = a;
 }
 
+// A D3D depth clear is independent of the previous draw's depth-write state.
+// OpenGL applies the mask to glClear too, so restore it after clearing.
+static void ClearRenderBuffers(GLbitfield bits)
+{
+    GLboolean writable = GL_TRUE;
+    if (bits & GL_DEPTH_BUFFER_BIT)
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &writable);
+    if (!writable)
+        glDepthMask(GL_TRUE);
+    glClear(bits);
+    if (!writable)
+        glDepthMask(GL_FALSE);
+}
+
 void GfxInternal_OGL::Clear(float r, float g, float b, float a)
 {
     if (!m_Context) return;
     SetClearColor(r, g, b, a);
     glClearColor(m_ClearR, m_ClearG, m_ClearB, m_ClearA);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    ClearRenderBuffers(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
 void GfxInternal_OGL::SwapBuffers()
@@ -426,7 +511,16 @@ bool GfxInternal_OGL::BeginScene()
 
 void GfxInternal_OGL::Present()
 {
-    SwapBuffers();
+    if (MapViewerHud::visible)
+    {
+        glPushAttrib(GL_ALL_ATTRIB_BITS);
+        DrawMapViewerHud();
+        glPopAttrib();
+    }
+    // The screenshot readback below must run BEFORE SwapBuffers: after
+    // SDL_GL_SwapWindow the back buffer contents are undefined (read
+    // back pure black on real DRI3/Intel, which also masked the
+    // :0 black-screen diagnosis -- rendering itself was fine).
 
 #ifdef PLATFORM_LINUX
     // Headless verification helper: TOD_SCREENSHOT=<path.ppm> writes one frame
@@ -481,6 +575,7 @@ void GfxInternal_OGL::Present()
             writeFrame(path);
     }
 #endif
+    SwapBuffers();
 }
 
 void GfxInternal_OGL::Clear(unsigned char flags, const ColorRGB& color)
@@ -497,7 +592,7 @@ void GfxInternal_OGL::Clear(unsigned char flags, const ColorRGB& color)
     if (flags & 2)
         bits |= GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT;
     if (bits)
-        glClear(bits);
+        ClearRenderBuffers(bits);
 }
 
 void GfxInternal_OGL::EnableFog(bool enabled)

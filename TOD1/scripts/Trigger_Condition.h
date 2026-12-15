@@ -1844,9 +1844,9 @@ public:
 
 		node->_86B4B0(0x10);
 		{
-			int buf[1] = { (int)params[0x48 / sizeof(uint32_t)] };
+			int* pp[1] = {(int*)&params[0x48 / sizeof(uint32_t)]};
 			if (list65)
-				list65->PerformOperation(3, buf);
+				list65->PerformOperation(3, pp);
 		}
 		uint32_t link = *(const uint32_t*)((const char*)node + 0x44);
 		while (link != 0)
@@ -1869,7 +1869,7 @@ public:
 				{
 					node->_86B4B0(0x10);
 					int buf9[2] = { (int)link,
-					                (int)params[0x48 / sizeof(uint32_t)] };
+					                (int)(uintptr_t)&params[0x48 / sizeof(uint32_t)] };
 					if (list65)
 						list65->PerformOperation(9, buf9);
 				}

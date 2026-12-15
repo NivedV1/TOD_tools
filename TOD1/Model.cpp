@@ -316,6 +316,9 @@ void Model::Render()
         }
     }
 
+// STEPSTART
+    if(Scene::TotalFrames==1)fprintf(stderr,"FBID %p %s %s %s\n",fb,GetName(),m_Parent->GetName(),GetModelRes());
+// STEPEND
     fb->Reset();
 
     // Draw additive effects without covering the scene with their
@@ -354,12 +357,47 @@ void Model::Render()
         const auto transform = DirectX::XMMatrixMultiply(pivotMatrix, world);
         fb->SubmitSetModelMatrixCommand(transform);
 
+#ifdef PLATFORM_LINUX
+        // Loaded terrain can include the full storefront and its simplified
+        // facade in one pivot. Draw one available detail group, never both.
+        static const bool viewer = std::getenv("TOD_VIEW_MAP") != nullptr;
+        const auto detail = [](const SkinnedMeshBuffer* mesh) {
+            return int(mesh->m_Flags._0 | (mesh->m_Flags._1 << 1));
+        };
+        int selected = -1;
+        if (viewer)
+        {
+            const int target = m_QuadTree->m_Lod;
+            for (const auto* mesh : pivot.m_SkinnedMeshesList)
+            {
+                if (!mesh || !mesh->m_MeshBuffer)
+                    continue;
+                const int level = detail(mesh);
+                if (selected < 0 || std::abs(level - target) < std::abs(selected - target))
+                    selected = level;
+                if (selected == target)
+                    break;
+            }
+        }
+#endif
         for (unsigned int meshIndex = 0; meshIndex < pivot.m_SkinnedMeshesList.size(); ++meshIndex)
         {
             SkinnedMeshBuffer* const skinnedMesh = pivot.m_SkinnedMeshesList[meshIndex];
             if (!skinnedMesh || !skinnedMesh->m_MeshBuffer)
                 continue;
 
+#ifdef PLATFORM_LINUX
+            if (viewer && detail(skinnedMesh) != selected)
+                continue;
+            // Keep signs and decals just above their base surfaces. Reset
+            // the bias after each draw so it cannot affect the next model.
+            const int bias = viewer ? skinnedMesh->m_Flags._8 | (skinnedMesh->m_Flags._9 << 1) : 0;
+            const bool blendOverlay = bias && skinnedMesh->m_Flags._5 && !additive;
+            if (bias)
+                fb->SubmitSetZBiasCommand(bias);
+            if (blendOverlay)
+                fb->SubmitEnableAlphaChannelCommand(true);
+#endif
             Texture* const texture = modelAsset->GetPivotMeshTexture(pivotIndex, meshIndex, m_ActiveTextureSet);
             Texture* const diffuse = texture ? (Texture*)ALIGN_4BYTES(texture) : nullptr;
             // Compressed cutouts encode transparent texels in alpha. RGB
@@ -372,6 +410,12 @@ void Model::Render()
                 arm->Clip(*skinnedMesh->m_MeshBuffer, transform);
 #endif
             fb->SubmitRenderSkinnedMeshBufferCommand(skinnedMesh);
+#ifdef PLATFORM_LINUX
+            if (blendOverlay)
+                fb->SubmitEnableAlphaChannelCommand(false);
+            if (bias)
+                fb->SubmitSetZBiasCommand(0);
+#endif
         }
     }
 

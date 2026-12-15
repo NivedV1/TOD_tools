@@ -213,12 +213,13 @@ target_include_directories(tod_engine_renderer PRIVATE
 
 add_executable(gfx_smoke
     gfx/main_gfx_linux.cpp
-    gfx/GfxInternal_OGL.cpp
+    TOD1/GfxInternal_OGL.cpp
     gfx/Texture_OGL.cpp
     gfx/MeshBuffer_OGL.cpp
 )
 target_include_directories(gfx_smoke PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/TOD1
+    ${CMAKE_CURRENT_SOURCE_DIR}/gfx
     ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty
     ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/directxmath/include
     ${SDL2_INCLUDE_DIRS}

@@ -55,12 +55,28 @@
 // dereferences the current node and params unchecked; null
 // guards here are port-side. All registered handlers/bodies
 // in this file are ported; no stubs remain.
+#include <cstdarg>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 
 class master_mission_ctrl : public Scriptbaked
 {
 public:
+	// P0 diagnostic (TOD_P0_TRACE): mission-cascade milestones.
+	static void P0GateLog(const char* fmt, ...)
+	{
+		static const bool enabled = std::getenv("TOD_P0_TRACE") != nullptr;
+		if (!enabled)
+			return;
+		char buf[512];
+		va_list ap;
+		va_start(ap, fmt);
+		std::vsnprintf(buf, sizeof(buf), fmt, ap);
+		va_end(ap);
+		LogDump::LogA(buf);
+	}
+
 	static void Trace(const char* label)
 	{
 		static int logged = 0;
@@ -3405,6 +3421,8 @@ public:
 			return;
 		Node* const node = t->CurrentCallStackNode();
 		const int state = t->CurrentStackState();
+		P0GateLog("P078D3F0 entry state=%d p3C=0x%x\n", state,
+		          node && node->m_Parameters ? node->m_Parameters[0x3C / sizeof(uint32_t)] : 0);
 
 		//  Native frame registers: ebp = stack node, ebx = its
 		//  params, edi = locals base ([thread+8]->[4] + index*4).
@@ -3458,6 +3476,9 @@ public:
 		//  Owned-string replace (0x4014B0 release + slot store).
 		auto replaceParamString = [&](const int offset, const uint32_t value) {
 			uint32_t old = ParamWord(node, offset);
+			P0GateLog("P078D3F0 replaceParamString off=0x%x old=0x%x val=0x%x str='%s'\n",
+			          offset, old, value,
+			          value > 0x1000000 ? (const char*)(uintptr_t)value : "(small)");
 			ReleaseStringWord_4778D0(old);
 			SetParamWord(node, offset, value);
 		};

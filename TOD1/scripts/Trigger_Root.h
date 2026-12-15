@@ -208,9 +208,9 @@ public:
 				slotAt(slotOffset) = 0;
 				goto SHARED_C4;
 			}
-			int buf[2] = { slotAt(slotOffset + 1), 0 };
+			int* pp[1] = {(int)&slotAt(slotOffset + 1)};
 			if (list216)
-				list216->PerformOperation(3, buf);
+				list216->PerformOperation(3, pp);
 			slotAt(slotOffset) = 0;
 			goto FIND_LOOP;
 		}
@@ -268,12 +268,13 @@ public:
 			if (tBuiltin)
 				tBuiltin->Rand_integer(randBuf);
 			slotAt(slotOffset + 2) = randBuf[0];
-			int op7Buf[3] = {0, slotAt(slotOffset + 2), slotAt(slotOffset + 1)};
+			int op7Buf[3] = {0, slotAt(slotOffset + 2), (int)(uintptr_t)&slotAt(slotOffset + 1)};
+			op7Buf[0] = (int)(uintptr_t)&op7Buf[0]; // repo op7 writes result through p[0]
 			if (list216)
 				list216->PerformOperation(7, op7Buf);
 			if (op7Buf[0] != -1)
 				goto FIND_LOOP;
-			int op9Buf[2] = { slotAt(slotOffset + 2), slotAt(slotOffset + 1) };
+			int op9Buf[2] = { slotAt(slotOffset + 2), (int)(uintptr_t)&slotAt(slotOffset + 1) };
 			if (list216)
 				list216->PerformOperation(9, op9Buf);
 			node->_86B4B0(5);
@@ -890,17 +891,21 @@ public:
 	//  dereferences directly).
 	static Node* ElemAt(uint32_t listWord, int index, DataType* listType)
 	{
-		if (!listWord || !listType)
-			return nullptr;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return nullptr;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
+		// Repo ListStorage is a std::vector<char>: the native raw chain
+		// *(*(listWord+4)+4) reads vector internals as pointers and
+		// segfaults (crash in Helper_7FD190 during Loop5's 0x161 walk).
+		// Use the ListElemPtrOf idiom (master_control_trigger_ctrl).
+		if (!listWord || !listType || index < 0 || listWord < 0x1000000)
 			return nullptr;
 		const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-		return (Node*)(uintptr_t)(*(const uint32_t*)(uintptr_t)(
-			base + (uint32_t)(scale * index) * 4));
+		if (scale <= 0)
+			return nullptr;
+		const size_t strideBytes = (size_t)scale * sizeof(uint32_t);
+		auto* list = reinterpret_cast<std::vector<char>*>((uintptr_t)listWord);
+		if (((size_t)index + 1) * strideBytes > list->size())
+			return nullptr;
+		return reinterpret_cast<Node*>(*(const uint32_t*)(uintptr_t)(
+			list->data() + (size_t)index * strideBytes));
 	}
 
 	//  Purpose: element-size word of a list type ([type+0x24],
@@ -947,15 +952,17 @@ public:
 		params[0x68 / sizeof(uint32_t)] = 0;
 		node->_86B4B0(4);
 		{
-			int buf[2] = {0, (int)params[0x18 / sizeof(uint32_t)]};
+			// Repo op3 convention: pp[0] = &listWord (native passes
+			// {0, listWord} inline; dereferencing p[0]=0 crashed).
+			int* pp[1] = {(int*)&params[0x18 / sizeof(uint32_t)]};
 			if (list65)
-				list65->PerformOperation(3, buf);
+				list65->PerformOperation(3, pp);
 		}
 		node->_86B4B0(5);
 		{
-			int buf[2] = {0, (int)params[0x1C / sizeof(uint32_t)]};
+			int* pp[1] = {(int*)&params[0x1C / sizeof(uint32_t)]};
 			if (list65)
-				list65->PerformOperation(3, buf);
+				list65->PerformOperation(3, pp);
 		}
 
 		uint32_t link = *(const uint32_t*)((const char*)node + 0x44);
@@ -1001,8 +1008,9 @@ public:
 							if (poll2 == 0 || poll2 == 2)
 							{
 								node->_86B4B0(5);
+								// Repo op9: p[1] = &listWord (see op3 note).
 								int buf9[2] = { (int)(uintptr_t)linkNode,
-								                (int)params[0x1C / sizeof(uint32_t)] };
+								                (int)(uintptr_t)&params[0x1C / sizeof(uint32_t)] };
 								if (list65)
 									list65->PerformOperation(9, buf9);
 							}
@@ -1013,7 +1021,7 @@ public:
 				{
 					node->_86B4B0(4);
 					int buf9[2] = { (int)(uintptr_t)linkNode,
-					                (int)params[0x18 / sizeof(uint32_t)] };
+					                (int)(uintptr_t)&params[0x18 / sizeof(uint32_t)] };
 					if (list65)
 						list65->PerformOperation(9, buf9);
 					int hasBuf2[2] = {0, (int)ParamWord(CacheScriptNode, 0x148)};
@@ -1047,9 +1055,12 @@ public:
 		const int32_t elemSize = ListElemSize(list65);
 		auto listCount = [&](uint32_t listObj) -> int32_t
 		{
-			if (!listObj || elemSize == 0)
+			// Native [listObj+8] is the word count; repo ListStorage is
+			// a vector<char> (word at +8 is _M_end_of_storage, a pointer).
+			if (!listObj || elemSize == 0 || listObj < 0x1000000)
 				return 0;
-			return (int32_t)*(const uint32_t*)(uintptr_t)(listObj + 8) / elemSize;
+			auto* list = reinterpret_cast<std::vector<char>*>((uintptr_t)listObj);
+			return (int32_t)(list->size() / ((size_t)elemSize * sizeof(uint32_t)));
 		};
 		params[0x20 / sizeof(uint32_t)] = (uint32_t)listCount(params[0x18 / sizeof(uint32_t)]);
 		node->_86B4B0(5);
