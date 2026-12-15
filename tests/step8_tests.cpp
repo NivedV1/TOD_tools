@@ -342,9 +342,9 @@ int main()
         using namespace DirectX;
         FollowCamera arm{};
         arm.focus = XMVectorZero();
-        arm.backward = XMVectorSet(0, 0, 1, 0);
+        const auto backward = XMVectorSet(0, 0, 1, 0);
         auto wall = [&](float z) {
-            arm.ClipTriangle(arm.focus, arm.backward, XMVectorSet(-1, -1, z, 1),
+            arm.ClipTriangle(arm.focus, backward, XMVectorSet(-1, -1, z, 1),
                              XMVectorSet(1, -1, z, 1), XMVectorSet(0, 1, z, 1));
         };
         wall(-1.f);
@@ -357,6 +357,47 @@ int main()
         check(!arm.InRange(XMMatrixTranslation(0, 0, 10), {0, 0, 0, 1}) &&
                   arm.InRange(XMMatrixIdentity(), {0, 0, 2, 1}),
               "Camera checks bounds in world space");
+    }
+
+    // Mission movement and camera use the same two-sided world geometry.
+    {
+        using namespace DirectX;
+        FollowCamera arm{};
+        arm.focus = XMVectorSet(0, 1.25f, 0, 1);
+        auto& level = arm.geometry;
+        auto point = [](float x, float y, float z) { return XMVectorSet(x, y, z, 1); };
+        auto wall = [&](float z, float low, float high) {
+            level.Add(point(-4, low, z), point(4, low, z), point(4, high, z), arm.focus, 4.4f);
+            level.Add(point(-4, low, z), point(-4, high, z), point(4, high, z), arm.focus, 4.4f);
+        };
+        wall(-1, 0, 5);
+        auto stopped = level.Move({0, 0, 0}, 0, -2);
+        check(close(stopped.z, -1 + FollowCollision::Radius), "Long step stops before a thin wall");
+        auto slide = level.Move({0, 0, 0}, 1, -2);
+        check(close(slide.x, 1) && close(slide.z, stopped.z), "Diagonal movement slides along a wall");
+        check(close(level.Move(stopped, 0, 1).z, stopped.z + 1), "Player can back away from contact");
+        arm.focus = point(0, 1.25f, stopped.z);
+        auto eye = arm.Resolve(XMMatrixIdentity());
+        check(arm.distance > 2.25f && XMVectorGetZ(eye.r[3]) > -1 && XMVectorGetY(eye.r[3]) > 2 &&
+              std::abs(XMVectorGetX(eye.r[3])) > 1.f, "Camera finds a clear side view at a wall");
+        for (float x : {-.45f, .45f})
+            level.Add(point(x, -5, -6), point(x, 9, -6), point(x, 2, 6), arm.focus, 4.4f);
+        eye = arm.Resolve(XMMatrixIdentity());
+        check(arm.distance > 1.65f && XMVectorGetZ(eye.r[3]) > -1 && XMVectorGetY(eye.r[3]) > 2,
+              "Camera lifts over the actor when both sides are blocked");
+        level.surfaces.clear();
+        eye = arm.Resolve(XMMatrixIdentity());
+        check(close(arm.distance, FollowCamera::Distance) && close(XMVectorGetY(eye.r[3]), 1.25f),
+              "Camera returns to requested orbit after obstruction clears");
+        wall(-1, 2.2f, 4);
+        wall(-1, 0, .15f);
+        check(close(level.Move({0, 0, 0}, 0, -2).z, -2), "Overhead beams and low curbs allow passage");
+        level.surfaces.clear();
+        level.Add(point(-3, -.6f, -3), point(3, -.6f, -3), point(0, .6f, 3), arm.focus, 4.4f);
+        auto uphill = level.Move({0, 0, 0}, 0, 1);
+        auto downhill = level.Move(uphill, 0, -2);
+        check(close(uphill.y, .2f) && close(downhill.y, -.2f), "Ground follows a slope in both directions");
+        check(close(level.Move({0, 3, 0}, 0, 1).y, 3), "Distant floors do not pull the player through gaps");
     }
 
     //  ListType / DictType: script container operations.

@@ -3419,7 +3419,10 @@ void Node::_869EC0(const unsigned int paramind, const void* paramptr, DataType& 
     Scene::RewindBuffer1DataPtr += paramtype.CopyNoAllocate((char*)paramptr, (char*)Scene::RewindBuffer1DataPtr);
 
     TransactionBuffer* tb = Scene::SceneInstance->m_RewindBuffer1;
-    if (tb->BufferData[tb->ChunksTotal - (int)Scene::RewindBuffer1DataPtr] < 1024)
+    // Compare the space left in the rewind buffer, not a word indexed
+    // by the absolute write address. ChunksTotal counts 32-bit words.
+    const auto* end = reinterpret_cast<const int*>(tb->BufferData + tb->ChunksTotal);
+    if (end - Scene::RewindBuffer1DataPtr < 1024)
         tb->_8AA1F0(&Scene::RewindBuffer1DataPtr);
 
     m_ScriptSlots[paramind / 8] |= 1 << (paramind & 7);

@@ -266,6 +266,8 @@ void Scene::Destroy()
 static void BroadcastInitMethod(Node* node, const int scriptId);
 
 #ifdef PLATFORM_LINUX
+static FollowCamera missionCamera;
+
 // Aim the fallback camera along the spawn heading or a mouse-adjusted
 // direction. NodeMatrix transposes stored rotations, so use the view basis.
 static void AimFollowCamera(Camera* camera, float yaw, float pitch)
@@ -1349,6 +1351,7 @@ void Scene::Update()
                                                                      DirectX::XMVectorGetZ(marker.r[2]));
                                         if (charOwned)
                                             common84NodeB->SetOrient({ std::cos(yaw * .5f), 0.f, -std::sin(yaw * .5f), 0.f });
+                                        missionCamera.geometry.surfaces.clear();
                                         m_GameCamera->SetOffset(FollowCamera::Distance);
                                         m_GameCamera->SetNearClip(.10f);
                                         AimFollowCamera(m_GameCamera, yaw, .20f);
@@ -1499,7 +1502,7 @@ void Scene::Update()
                 const float rightLen = std::sqrt(DirectX::XMVectorGetX(camMat.r[0]) * DirectX::XMVectorGetX(camMat.r[0]) + DirectX::XMVectorGetZ(camMat.r[0]) * DirectX::XMVectorGetZ(camMat.r[0]));
                 if (fwdLen > 0.001f && rightLen > 0.001f)
                 {
-                    const float speed = 5.f * RealTimePassed / std::sqrt(fwdIn * fwdIn + strafeIn * strafeIn);
+                    const float speed = 5.f * std::clamp(RealTimePassed, 0.f, .3f) / std::sqrt(fwdIn * fwdIn + strafeIn * strafeIn);
                     const float dx = (DirectX::XMVectorGetX(camMat.r[0]) / rightLen * strafeIn + DirectX::XMVectorGetX(camMat.r[2]) / fwdLen * fwdIn) * speed;
                     const float dz = (DirectX::XMVectorGetZ(camMat.r[0]) / rightLen * strafeIn + DirectX::XMVectorGetZ(camMat.r[2]) / fwdLen * fwdIn) * speed;
                     //  Move whichever node owns its position (the
@@ -1515,17 +1518,16 @@ void Scene::Update()
                         (charOwned ? playerNode : playerRoot)->SetOrient(
                             {std::cos(halfYaw), 0.f, -std::sin(halfYaw), 0.f});
                     }
-                    if (charOwned)
+                    if (charOwned || rootOwned)
                     {
-                        Vector4f charPos;
-                        playerNode->GetWorldPos(charPos);
-                        playerNode->SetPos(Vector4f(charPos.x + dx, charPos.y, charPos.z + dz, 0.f));
-                    }
-                    else if (rootOwned)
-                    {
-                        Vector4f rootPos;
-                        playerRoot->GetWorldPos(rootPos);
-                        playerRoot->SetPos(Vector4f(rootPos.x + dx, rootPos.y, rootPos.z + dz, 0.f));
+                        Vector4f feet;
+                        playerNode->GetWorldPos(feet);
+                        const auto next = missionCamera.geometry.Move({feet.x, feet.y, feet.z}, dx, dz);
+                        Node* owner = charOwned ? playerNode : playerRoot;
+                        Vector4f pos;
+                        owner->GetWorldPos(pos);
+                        owner->SetPos(Vector4f(pos.x + (next.x - feet.x), pos.y + (next.y - feet.y),
+                                               pos.z + (next.z - feet.z), 0.f));
                     }
                 }
             }
@@ -1657,28 +1659,28 @@ void Scene::Render()
                 cammat.m_Vec[pi + 1] = m_ActiveCamera->m_CameraMatrix.m_Vec[pi];
         }
 #ifdef PLATFORM_LINUX
-        FollowCamera arm{};
+        FollowCamera& arm = missionCamera;
+        arm.geometry.surfaces.clear();
         if (m_ActiveCamera && m_ActiveCamera == m_GameCamera &&
             (m_LoadedBlocks[2] || m_LoadedBlocks[3]) && m_GameCamera->GetOffset() == FollowCamera::Distance)
         {
             DirectX::XMMATRIX pivot;
             m_GameCamera->GetWorldMatrix(pivot);
             arm.focus = pivot.r[3];
-            arm.backward = DirectX::XMVectorNegate(pivot.r[2]);
             FollowCamera::current = &arm;
         }
 #endif
         for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
             child->_88C310(&cammat);
 #ifdef PLATFORM_LINUX
-        FollowCamera::current = nullptr;
-        if (arm.distance < FollowCamera::Distance)
+        if (FollowCamera::current)
         {
-            // The draw commands are queued. Adjust their view before playback,
-            // leaving the requested orbit radius intact for the next frame.
-            DirectX::XMMATRIX view;
-            m_GameCamera->GetWorldMatrix(view);
-            view.r[3] = DirectX::XMVectorMultiplyAdd(arm.backward, DirectX::XMVectorReplicate(arm.distance), arm.focus);
+            FollowCamera::current = nullptr;
+            // Apply the collision-adjusted eye to queued draws without
+            // changing the player's orbit input or movement heading.
+            DirectX::XMMATRIX pivot;
+            m_GameCamera->GetWorldMatrix(pivot);
+            const auto view = arm.Resolve(pivot);
             g_GfxInternal->SetBufferViewMatrixByIndex(view, -1);
             g_GfxInternal->SetBufferViewMatrixByIndex(DirectX::XMMatrixIdentity(), 27);
         }
