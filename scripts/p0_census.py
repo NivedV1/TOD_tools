@@ -2,7 +2,9 @@
 """P0 stub census for TOD_tools script ports.
 
 Reports, per TOD1/scripts/character_*.h file:
-  stubs  - bodies that are only `thread->DecreaseStateMessageCount();`
+  stubs  - bodies that are only `...->DecreaseStateMessageCount();`
+           (State_* tails, `thread` or `t` parameter), or Proc_*
+           pop-frame bodies that only `...->PopFromCallstack();`
   todo   - lingering "TODO: unported" marker comments
   dupes  - duplicate method definitions (a splice failure mode we hit once)
 
@@ -18,8 +20,17 @@ import sys
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "TOD1", "scripts")
 
 STUB_RE = re.compile(
-    r"static void ((?:State|Proc)_[0-9A-F]+)\(ScriptThread\* thread, void\*\)\s*"
-    r"\{\s*thread->DecreaseStateMessageCount\(\);\s*\}",
+    r"static void ((?:State|Proc)_[0-9A-F]+)\(ScriptThread\* (?:thread|t), void\*\)\s*"
+    r"\{\s*(?:Trace\([^;]*\);\s*)?(?:thread|t)->DecreaseStateMessageCount\(\);\s*\}",
+    re.S,
+)
+# Pop-frame stub shape used by character_sentry_ai.h Proc_* handlers:
+# a lone Trace plus `if (t) t->PopFromCallstack();` (or the thread-
+# named equivalent), with no state switch at all.
+POP_RE = re.compile(
+    r"static void (Proc_[0-9A-F]+)\(ScriptThread\* (?:thread|t)\)\s*"
+    r"\{\s*(?:Trace\([^;]*\);\s*)?(?:if\s*\(\s*(?:thread|t)\s*\)\s*)?"
+    r"(?:thread|t)->PopFromCallstack\(\);\s*\}",
     re.S,
 )
 TODO_RE = re.compile(r"TODO: unported")
@@ -32,7 +43,7 @@ FAITHFUL_RE = re.compile(r"Verified faithful")
 def census(path):
     text = open(path, encoding="utf-8", errors="replace").read()
     stubs = []
-    for m in STUB_RE.finditer(text):
+    for m in list(STUB_RE.finditer(text)) + list(POP_RE.finditer(text)):
         # A Decrease-only body is not a stub when its purpose comment
         # documents it as verified faithful (native body really is just
         # the tail-call into DecreaseStateMessageCount, e.g.
