@@ -699,7 +699,7 @@ public:
 					              node->GetName() ? node->GetName() : "(null)", srcOffset,
 					              params[srcOffset / sizeof(uint32_t)]);
 			}
-			int findArgs[1] = { (int)params[srcOffset / sizeof(uint32_t)] };
+			int findArgs[2] = { 0, (int)params[srcOffset / sizeof(uint32_t)] };
 			node->FindNode_Impl(findArgs);
 			node->_86B4B0(journalAfter);
 			params[dstOffset / sizeof(uint32_t)] = (uint32_t)findArgs[0];
@@ -709,7 +709,7 @@ public:
 				return true;
 			Entity* const scene = node->GetScene();
 			node->_86B4B0(journalBefore);
-			int findArgs2[1] = { (int)params[srcOffset / sizeof(uint32_t)] };
+			int findArgs2[2] = { 0, (int)params[srcOffset / sizeof(uint32_t)] };
 			if (scene)
 				((Node*)scene)->FindNode_Impl(findArgs2);
 			node->_86B4B0(journalAfter);

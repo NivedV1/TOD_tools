@@ -3267,9 +3267,10 @@ Scriptbaked* Scriptbaked::GetGlobalScriptByName(const char* name)
     if (!ScriptsList.size())
         return nullptr;
 
-    const size_t namelen = strlen(name);
+    // Fragment script names are complete. A prefix can bind a different
+    // property layout (database_mission_award_info precedes database_mission_award).
     for (unsigned int i = 0; i < ScriptsList.size(); ++i)
-        if (strncmp(ScriptsList[i]->m_Name.m_Str, name, namelen) == NULL)
+        if (strcmp(ScriptsList[i]->m_Name.m_Str, name) == 0)
             return ScriptsList[i];
 
     return nullptr;

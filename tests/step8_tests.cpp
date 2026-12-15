@@ -1364,6 +1364,12 @@ int main()
         check(pid >= 0 && Scriptbaked::ScriptsList.size() == 1 &&
                   Scriptbaked::GetGlobalScriptById(0) == first,
               "ScriptProbe registers once");
+        check(!Scriptbaked::GetGlobalScriptByName("step8"),
+              "An unregistered script prefix does not match a longer name");
+        auto* shorter = new Scriptbaked("step8", "Node", false, false);
+        check(Scriptbaked::GetGlobalScriptByName("step8") == shorter &&
+                  Scriptbaked::GetGlobalScriptByName("step8_probe") == first,
+              "An earlier longer name cannot shadow an exact script match");
 
         std::vector<uint32_t> params(firstSize, 0);
         params.back() = 0x12345650u;

@@ -94,18 +94,18 @@ public:
 	//  [[storage+4]+4], slot = buffer + elemSize*index*4,
 	//  target_system_database RawListElemWord precedent);
 	//  0 when any link is missing (port-side guard).
-	static uint32_t RawListElemWord(uint32_t storageWord, int index, DataType* type)
+	static uint32_t RawListElemWord(uint32_t storageWord, int index, DataType* type, int field = 0)
 	{
 		const int elemSize = ListElemSizeDwords(type);
-		if (!storageWord || storageWord < 0x1000000 || elemSize == 0 || index < 0)
+		if (!storageWord || storageWord < 0x1000000 || field < 0 || field >= elemSize || index < 0)
 			return 0;
 		//  Port ListType storage is a std::vector<char>* (see
 		//  RawListCount); bounds-checked element word.
 		auto* list = (std::vector<char>*)(uintptr_t)storageWord;
 		const size_t stride = (size_t)elemSize * 4;
-		if (((size_t)index + 1) * stride > list->size())
+		if ((size_t)index >= list->size() / stride)
 			return 0;
-		return *(const uint32_t*)(list->data() + (size_t)index * stride);
+		return *(const uint32_t*)(list->data() + (size_t)index * stride + field * sizeof(uint32_t));
 	}
 
 	//  Purpose: list(index) lookup of a value word in a
@@ -1093,15 +1093,10 @@ public:
 				if (cacheVal > -1)
 				{
 					node->_86B4B0(4);
-					const uint32_t missionElem = RawListElemWord(
-						ParamWord(cache25C, 0x1C), cacheVal, list290);
-					const uint32_t* const missionBuf =
-						(const uint32_t*)(uintptr_t)missionElem;
-					//  Field at element+0x10 (native
-					//  mov 0x10(%eax),%ecx).
-					uint32_t propNodeWord = 0;
-					if (missionBuf)
-						propNodeWord = missionBuf[0x10 / sizeof(uint32_t)];
+					// Mission records are inline. Word 0 is a validity flag,
+					// word 4 is the mission definition used by the visibility check.
+					const uint32_t propNodeWord = RawListElemWord(
+						ParamWord(cache25C, 0x1C), cacheVal, list290, 4);
 					uint32_t prop1B = 0;
 					PollWord_869E80((Node*)(uintptr_t)propNodeWord, 0x1b, prop1B);
 					if (prop1B == 1)

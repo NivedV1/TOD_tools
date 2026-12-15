@@ -739,60 +739,66 @@ void Scene::Update()
                         entityListType->PerformOperation(5, pp);
                     return count;
                 };
+                // MissionCtrl indexes all three caches by authored ID. Sibling
+                // order is reversed and the dictionary has gaps between IDs.
                 if (missionThread && entityListType && list450 && entityListCount() == 0)
                 {
-                    //  DB_MISSIONDICT_LIST (+0x450) entries are the
-                    //  MainMissions root's mission definition nodes
-                    //  in sibling order (MM120 first, MM010 last in
-                    //  the authored tree).
-                    if (Node* const mainMissions = SceneInstance->FindNode("MainMissions"))
-                    {
-                        for (Node* child = mainMissions->m_FirstChild; child; child = child->m_NextSibling)
+                    Node* const dict = SceneInstance->FindNode("MissionDict");
+                    Node* const maps = SceneInstance->FindNode("Maps");
+                    std::vector<Node*> missions, mainMaps, subMaps;
+                    auto* const award = Scriptbaked::GetGlobalScriptByName("database_mission_award");
+                    auto* const map = Scriptbaked::GetGlobalScriptByName("database_Map_ID");
+                    auto* const subMap = Scriptbaked::GetGlobalScriptByName("database_SubMap_ID");
+                    auto collect = [](std::vector<Node*>& entries, Node* n, Scriptbaked* script, unsigned field) {
+                        if (!script || !n->m_Parameters || !n->m_ScriptEntity || n->m_ScriptEntity->Script != script)
+                            return;
+                        int id = -1;
+                        script->GetEntityPropertyValue(n, field, &id);
+                        if (id < 0 || id > 0xffff)
+                            return;
+                        if (entries.size() <= (size_t)id)
+                            entries.resize(id + 1);
+                        entries[id] = n;
+                    };
+                    for (Node* n = dict ? dict->m_FirstChild : nullptr; n; n = n->m_NextSibling)
+                        collect(missions, n, award, 1);
+                    for (Node* group = maps ? maps->m_FirstChild : nullptr; group; group = group->m_NextSibling)
+                        for (Node* n = group->m_FirstChild; n; n = n->m_NextSibling)
                         {
-                            uint32_t word = list450;
-                            int* pp[2] = { (int*)(uintptr_t)child, (int*)&word };
-                            entityListType->PerformOperation(9, pp);
+                            collect(mainMaps, n, map, 0);
+                            collect(subMaps, n, subMap, 0);
                         }
-                    }
-                }
-                //  DB_MAP_LIST (+0x460) / DB_SUBMAP_LIST (+0x464):
-                //  the same VM walk fills these from the Maps root
-                //  (MapXX children, then their SUBMAPxx children);
-                //  Proc_78D3F0's watches index them by the mission
-                //  entity's OptionValueType3/4 polls.
-                for (const uint32_t listOff : { 0x460u, 0x464u })
-                {
-                    const uint32_t listWord = CacheScriptNode->m_Parameters[listOff / sizeof(uint32_t)];
-                    if (!entityListType || !listWord)
-                        continue;
-                    int count = 0;
-                    { uint32_t word = listWord; int* pp[2] = { &count, (int*)&word }; entityListType->PerformOperation(5, pp); }
-                    if (count > 0)
-                        continue;
-                    if (Node* const mapsRoot = SceneInstance->FindNode("Maps"))
-                    {
-                        for (Node* child = mapsRoot->m_FirstChild; child; child = child->m_NextSibling)
+                    auto fill = [&](unsigned offset, const std::vector<Node*>& entries) {
+                        uint32_t word = CacheScriptNode->m_Parameters[offset / sizeof(uint32_t)];
+                        if (!word)
+                            return;
+                        int count = 0;
+                        int* query[] = { &count, (int*)&word };
+                        entityListType->PerformOperation(5, query);
+                        if (count)
+                            return;
+                        for (Node* entry : entries)
                         {
-                            if (listOff == 0x460u)
-                            {
-                                uint32_t word = listWord;
-                                int* pp[2] = { (int*)(uintptr_t)child, (int*)&word };
-                                entityListType->PerformOperation(9, pp);
-                            }
-                            else
-                            {
-                                for (Node* sub = child->m_FirstChild; sub; sub = sub->m_NextSibling)
-                                {
-                                    const char* const subName = sub->GetName();
-                                    if (subName && subName[0] == 'S' && subName[1] == 'U' && subName[2] == 'B')
-                                    {
-                                        uint32_t word = listWord;
-                                        int* pp[2] = { (int*)(uintptr_t)sub, (int*)&word };
-                                        entityListType->PerformOperation(9, pp);
-                                    }
-                                }
-                            }
+                            int* args[] = { (int*)entry, (int*)&word };
+                            entityListType->PerformOperation(9, args);
                         }
+                    };
+                    if (!missions.empty() && !mainMaps.empty() && !subMaps.empty())
+                    {
+                        // The missing cache initialization leaves all three property
+                        // selectors at 120. State_746C40 uses them to distinguish
+                        // block folders from mission controllers with destination names.
+                        auto* selectors = CacheScriptNode->m_Parameters;
+                        if (selectors[0x140 / 4] == 120 && selectors[0x10c / 4] == 120 &&
+                            selectors[0x110 / 4] == 120)
+                        {
+                            selectors[0x140 / 4] = GetProperty("block_id:integer", true);
+                            selectors[0x10c / 4] = 0x8d5; // Teleport_to_on_start
+                            selectors[0x110 / 4] = 0x5b6; // Teleport_to
+                        }
+                        fill(0x460, mainMaps);
+                        fill(0x464, subMaps);
+                        fill(0x450, missions);
                     }
                 }
                 if (!missionListsReady && missionThread && entityListType && list450 && entityListCount() > 0 &&
@@ -806,30 +812,21 @@ void Scene::Update()
                 if (NewGameRequested && missionListsReady && missionThread &&
                     missionThread->CallStackDepth() == 2 && missionThread->CurrentStackState() == 1)
                 {
-                    uint32_t missionIndex15 = 0;
-                    if (entityListType && list450)
+                    // The fragment folder carries the Mission ID, while the
+                    // dictionary entry at that index carries the load settings.
+                    Node* const folder = SceneInstance->FindNode("MM092_EscapeJungle");
+                    int missionIndex15 = -1;
+                    if (folder && folder->m_Parameters && folder->m_ScriptEntity &&
+                        folder->m_ScriptEntity->Script == Scriptbaked::GetGlobalScriptByName("database_Mission_ID") &&
+                        folder->m_ScriptEntity->Script)
+                        folder->m_ScriptEntity->Script->GetEntityPropertyValue(folder, 0, &missionIndex15);
+                    if (missionIndex15 >= 0 && missionIndex15 < entityListCount())
                     {
-                        const int filled450 = entityListCount();
-                        for (int i = 0; i < filled450; ++i)
-                        {
-                            uint32_t out = 0;
-                            uint32_t word = list450;
-                            int idx = i;
-                            int* pp[3] = { (int*)&out, &idx, (int*)&word };
-                            entityListType->PerformOperation(10, pp);
-                            Node* const cand = (Node*)(uintptr_t)out;
-                            if (cand && cand->GetName() &&
-                                std::strcmp(cand->GetName(), "MM092_EscapeJungle") == 0)
-                            {
-                                missionIndex15 = (uint32_t)i;
-                                break;
-                            }
-                        }
+                        LogDump::LogA((char*)"BRIDGE stage1.5: sending 0x208 select index=%d\n", missionIndex15);
+                        uint32_t selectArgs[2] = { (uint32_t)missionIndex15, 0 };
+                        NewGameRequested = false;
+                        missionNode->TriggerGlobalScript(0x208, selectArgs);
                     }
-                    LogDump::LogA((char*)"BRIDGE stage1.5: sending 0x208 select index=%u\n", missionIndex15);
-                    uint32_t selectArgs[2] = { missionIndex15, 0 };
-                    NewGameRequested = false;
-                    missionNode->TriggerGlobalScript(0x208, selectArgs);
                 }
                 //  Stage 2: Proc_78D0E0 parks at its sleep tail
                 //  (state 0x17/23) after its slot-3 send; natively
@@ -837,79 +834,13 @@ void Scene::Update()
                 //  0x2ED, State_790120) which installs Proc_78D3F0.
                 //  That timer never expires in the port, so dispatch
                 //  0x2ED once when the park state is observed.
-                //  Stage 3: Proc_78D3F0's watches index the filled
-                //  map lists by polls on the mission entity, but the
-                //  ported MM092 node carries no map-index property
-                //  (index reads 0 -> wrong map), so send the
-                //  triggerElem equivalent directly: 0x273 on the
-                //  receiver254 node (load_ctrl) with the Map09_Jungle
-                //  node from the filled DB_MAP_LIST.
+                // Proc_78D3F0 now stages the authored map, submap and
+                // mission folder via 0x273 without duplicate manual sends.
                 static bool missionBridgeStage2Done = false;
                 if (!missionBridgeStage2Done && missionThread &&
                     missionThread->CallStackDepth() == 2 && missionThread->CurrentStackState() == 23)
                 {
                     missionNode->TriggerGlobalScript(0x2ED, nullptr);
-                    auto paramNode = [](Node* const node, const uint32_t byteOffset) -> Node* {
-                        if (!node || !node->m_Parameters)
-                            return nullptr;
-                        const uint32_t word = node->m_Parameters[byteOffset / sizeof(uint32_t)];
-                        return (word >= 0x1000000 && (word & 3) == 0) ? (Node*)(uintptr_t)word : nullptr;
-                    };
-                    Node* const receiver = paramNode(paramNode(CacheScriptNode, 0x254), 0x4C);
-                    Node* mapNode = nullptr;
-                    {
-                        const uint32_t list460 = CacheScriptNode->m_Parameters[0x460 / sizeof(uint32_t)];
-                        if (entityListType && list460)
-                        {
-                            int count460 = 0;
-                            { uint32_t word = list460; int* pp[2] = { &count460, (int*)&word }; entityListType->PerformOperation(5, pp); }
-                            for (int i = 0; i < count460 && !mapNode; ++i)
-                            {
-                                uint32_t out = 0;
-                                uint32_t word = list460;
-                                int idx = i;
-                                int* pp[3] = { (int*)&out, &idx, (int*)&word };
-                                entityListType->PerformOperation(10, pp);
-                                Node* const cand = (Node*)(uintptr_t)out;
-                                if (cand && cand->GetName() && std::strcmp(cand->GetName(), "Map09_Jungle") == 0)
-                                {
-                                    mapNode = cand;
-                                }
-                            }
-                        }
-                    }
-                    if (receiver && mapNode)
-                    {
-                        uint32_t triggerArgs[1] = { (uint32_t)(uintptr_t)mapNode };
-                        receiver->TriggerGlobalScript(0x273, triggerArgs);
-                    }
-                    //  Also stage the MM092 mission folder itself:
-                    //  natively the mission cascade sends 0x273 per
-                    //  folder (State_790770 shape). Map09's folder
-                    //  block_id reads 0 in the port, so its Branch-A
-                    //  staging aborts at State_746C40's GetBlockId
-                    //  gate, but MM092 (block_id 3, has Cache+0x140
-                    //  property 2) stages a real {pBlock,""} entry.
-                    if (receiver && entityListType && list450)
-                    {
-                        const int filled450 = entityListCount();
-                        for (int i = 0; i < filled450; ++i)
-                        {
-                            uint32_t out = 0;
-                            uint32_t word = list450;
-                            int idx = i;
-                            int* pp[3] = { (int*)&out, &idx, (int*)&word };
-                            entityListType->PerformOperation(10, pp);
-                            Node* const candMm = (Node*)(uintptr_t)out;
-                            if (candMm && candMm->GetName() &&
-                                std::strcmp(candMm->GetName(), "MM092_EscapeJungle") == 0)
-                            {
-                                uint32_t triggerArgs[1] = { (uint32_t)(uintptr_t)candMm };
-                                receiver->TriggerGlobalScript(0x273, triggerArgs);
-                                break;
-                            }
-                        }
-                    }
                     missionBridgeStage2Done = true;
                 }
                 //  Stage 4: Proc_78D3F0 parks at its sleep tail
@@ -1041,39 +972,9 @@ void Scene::Update()
                         }
                         return nullptr;
                     };
-                    Node* const mapNode7 = scanByName(CacheScriptNode->m_Parameters[0x460 / sizeof(uint32_t)], "Map09_Jungle");
-                    Node* const mmNode7 = scanByName(list450, "MM092_EscapeJungle");
-                    //  The Map09_Jungle descriptor (block_id 0, no
-                    //  fragment of its own) parents the real fragment
-                    //  folders: MAINMAP_Map09_Jungle (block_id 1) and
-                    //  SUBMAP01/02 (block_id 2). Record the MAINMAP
-                    //  folder in the Map slot; MM092 is itself the
-                    //  Mission fragment folder (block_id 3).
-                    Node* mainMapNode7 = nullptr;
-                    Node* subMapNode7 = nullptr;
-                    if (mapNode7)
-                    {
-                        for (Node* child7 = mapNode7->m_FirstChild; child7; child7 = child7->m_NextSibling)
-                        {
-                            if (!EntityType::IsParentOf(tFolder, child7))
-                                continue;
-                            const int childBlockId = ((Folder_*)child7)->GetBlockId();
-                            if (childBlockId == 1 && !mainMapNode7)
-                                mainMapNode7 = child7;
-                            else if (childBlockId == 2)
-                            {
-                                //  Prefer SUBMAP01 (the MM092 mission
-                                //  submap) over the first block-2 child.
-                                const char* const childName = child7->GetName();
-                                if (childName && std::strcmp(childName, "SUBMAP01_Map09_Jungle") == 0)
-                                    subMapNode7 = child7;
-                                else if (!subMapNode7)
-                                    subMapNode7 = child7;
-                            }
-                            if (mainMapNode7 && subMapNode7)
-                                break;
-                        }
-                    }
+                    Node* const mmNode7 = SceneInstance->FindNode("MM092_EscapeJungle");
+                    Node* const mainMapNode7 = scanByName(CacheScriptNode->m_Parameters[0x460 / sizeof(uint32_t)], "MAINMAP_Map09_Jungle");
+                    Node* const subMapNode7 = scanByName(CacheScriptNode->m_Parameters[0x464 / sizeof(uint32_t)], "SUBMAP01_Map09_Jungle");
                     if (mainMapNode7 && mmNode7)
                     {
                         //  The playable jungle geometry lives in the
