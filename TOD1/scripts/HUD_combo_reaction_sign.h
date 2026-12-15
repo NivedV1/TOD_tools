@@ -8,9 +8,8 @@
 //    State_69C4B0 @0x69C4B0 (0x4CE), State_69CB20 @0x69CB20 (0x4C0),
 //    Local_69BCE0 @0x69BCE0 (reaction-case mapper), Local_69BD70
 //    @0x69BD70 (cursor-move dispatcher), Local_69C170 @0x69C170 (grid
-//    navigation local; middle predicates trimmed from the dump —
-//    partial), Helper_69C820 @0x69C820 (reaction-step helper), and the
-//    grid-clone sub-helper Local_69C4F0 @0x69C4F0 (partial).
+//    navigation local), Helper_69C820 @0x69C820 (reaction-step helper,
+//    recursive), and the grid-clone sub-helper Local_69C4F0 @0x69C4F0.
 //
 //  Globals: the method/state pairs journal against
 //  GlobalScriptsArray[160] (@0xA3BA24); the grid helpers read the
@@ -253,13 +252,19 @@ public:
 	static void State_69C3D0(ScriptThread* thread, void* args)
 	{
 		(void)args;
-		uint32_t* const params = *(uint32_t**)((char*)thread + 0x18);
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t* const params = (node && node->m_Parameters) ? node->m_Parameters : nullptr;
 
-		const int result = Local_69C170(thread, params);
+		//  Native out slot is the caller's pushed ecx (the thread under
+		//  the dispatcher convention); Local_69C170 overwrites it with 1
+		//  only when the cursor walk completes.
+		uint32_t out = (uint32_t)(uintptr_t)thread;
+		Local_69C170(thread, &out);
+		const int result = (int)out;
 
 		if (result == 0)
 		{
-			if (Node* const node = ScriptThread::CurrentScriptNode)
+			if (node)
 				node->_86B4B0(0);
 			if (params)
 				params[0x4 / 4] = 0;
@@ -344,6 +349,8 @@ public:
 	//  translate a script direction id into the internal case index:
 	//  7/13->0, 8->1, 9->2, 10->3, 11->4, 12->6, 14->8, 15->9,
 	//  16->10, 17->11, anything else 0 (with 0x11 -> 11).
+	//  Native takes one 2-word buffer {out, caseValue}; this wrapper
+	//  keeps the (out, caseValue) call shape used by the ports.
 	static void Local_69BCE0(int* out, const int caseValue)
 	{
 		int mapped;
@@ -362,6 +369,76 @@ public:
 			default:            mapped = 0x0; break;
 		}
 		*out = mapped;
+	}
+
+	//  Purpose: native pair helper @0x629A10 (Trigger_Condition_Logical
+	//  Pair_629A10 copy): pair[0] = pair[1], or pair[1]->m_NextSibling
+	//  when pair[1] is named "NodeCursor"; null input yields 0.
+	static void Pair_629A10(ScriptThread*, int pair[2])
+	{
+		if (!pair)
+			return;
+		Node* const input = (Node*)(uintptr_t)(uint32_t)pair[1];
+		if (!input)
+		{
+			pair[0] = 0;
+			return;
+		}
+		const char* const name = input->GetName();
+		if (name && std::strcmp(name, "NodeCursor") == 0)
+			pair[0] = (int)(uintptr_t)input->m_NextSibling;
+		else
+			pair[0] = pair[1];
+	}
+
+	//  Purpose: element scale (word count) of a list type: its
+	//  m_ListElementSize at +0x24 (AA_chain_gun ListElemScale copy).
+	static int ListElemScale(DataType* type)
+	{
+		return type ? *(const int*)((const char*)type + 0x24) : 0;
+	}
+
+	//  Purpose: element word of a list handle: [[list+4]+4] plus
+	//  index*elemSize words, the native list addressing idiom
+	//  (AA_chain_gun ListWordAt copy). Null guards are port-side.
+	static uint32_t ListElemWord(const uint32_t listHandle, DataType* type, const int index)
+	{
+		if (!listHandle || listHandle < 0x1000000)
+			return 0;
+		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listHandle + 4);
+		if (!mid || mid < 0x1000000)
+			return 0;
+		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
+		if (!base || base < 0x1000000)
+			return 0;
+		return *(const uint32_t*)(uintptr_t)(base + 4 * index * ListElemScale(type));
+	}
+
+	//  Purpose: element count of a list handle: the length word at
+	//  +8 divided by the type's element scale (native idivl +0x24).
+	static int ListCount(const uint32_t listHandle, DataType* type)
+	{
+		const int scale = ListElemScale(type);
+		if (!listHandle || !scale)
+			return 0;
+		return *(const int*)(uintptr_t)(listHandle + 8) / scale;
+	}
+
+	//  Purpose: model a StructType self-clone (@0x87AD80, called with
+	//  from == to == &slot): allocate a fresh type->Size buffer, copy
+	//  the struct words, store the new pointer back (camera_sound_ctrl
+	//  StructCloneSelf copy).
+	static void StructCloneSelf_87AD80(uint32_t& slot, DataType* type)
+	{
+		if (!type)
+			return;
+		uint32_t* const src = (uint32_t*)(uintptr_t)slot;
+		if (!src)
+			return;
+		uint32_t* const dst = new uint32_t[type->Size]();
+		for (int i = 0; i < type->Size; ++i)
+			dst[i] = src[i];
+		slot = (uint32_t)(uintptr_t)dst;
 	}
 
 	//  Native 0x69BD70 (objdump). Purpose: the cursor-move dispatcher
@@ -462,30 +539,115 @@ public:
 	static void Helper_69C820(ScriptThread* thread, const int stepArg)
 	{
 		(void)stepArg;
-		uint32_t* const params = *(uint32_t**)((char*)thread + 0x18);
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const type207 = (DataType*)GlobalScriptsArray[207];
+		DataType* const list216 = (DataType*)GlobalScriptsArray[216];
+		DataType* const list363 = (DataType*)GlobalScriptsArray[363];
 
-		if (Node* const node = ScriptThread::CurrentScriptNode)
+		//  Reaction-record temporary: an s_comboaward struct
+		//  {+0 bound, +4 fire id, +8 grid list, +0xC reaction}
+		//  allocated through slot 207 (@0x87AE70).
+		uint32_t record = 0;
+		GenericResReturnNew(record);
+		uint32_t* rec = (uint32_t*)(uintptr_t)record;
+
+		node->_86B4B0(3);
+
+		//  Walk the combo grid rows while the reaction counter
+		//  (params+0x0C) is below the list length.
+		if ((int)params[0xC / 4] < ListCount(params[0x10 / 4], list363))
+		{
 			node->_86B4B0(3);
 
-		//  Journal the reaction-record temporary (native 0x69c823:
-		//  ecx = slot-207 type @0xA3BAE0, ReturnNew @0x87AE70 into the
-		//  scratch block at +0x1c; camera_sound_ctrl GenericRes
-		//  modelling precedent).
-		uint32_t scratch = 0;
-		GenericResReturnNew(scratch);
-		(void)scratch;
+			//  Clone the current grid row into the record and
+			//  swap it in for the previous temporary.
+			uint32_t cloneWord = ListElemWord(params[0x10 / 4], list363, (int)params[0xC / 4]);
+			StructCloneSelf_87AD80(cloneWord, type207);
+			GenericResDelete(record);
+			record = cloneWord;
+			rec = (uint32_t*)(uintptr_t)record;
 
-		//  NOTE: the middle of this helper (0x69c860-0x69cafd) mixes
-		//  the data-manager table walk (slot 216, [+0x24] columns),
-		//  the 0x87AD80 row fetch, the 0x127 overflow script on the
-		//  CacheScriptNode params+0x268 node and the 0x23A script on
-		//  the params+0x264 node (Local_69C170's own tail). The dump
-		//  covers every instruction; the C port of the table walk is
-		//  deferred with Local_69C170/Local_69C4F0 below.
-		//
-		//  Commit tail (native 0x69cafd): Delete @0x87AE10 frees the
-		//  scratch buffer without nulling the slot.
-		GenericResDelete(scratch);
+			//  Row bound check: params+0x08 (current column) must
+			//  be >= the row bound word.
+			if (rec[0] <= params[0x8 / 4])
+			{
+				//  Fire the row's 0x127 overflow script when set.
+				if (rec[1] > 0)
+				{
+					int fireArg = (int)rec[1];
+					Node* const fireTarget =
+						ParamNode(ParamNode(CacheScriptNode, 0x268), 0x20);
+					if (fireTarget)
+						fireTarget->TriggerGlobalScript(0x127, &fireArg);
+					if (thread->HasCallStackRef())
+						goto cleanup;
+				}
+
+				{
+					//  Pick a grid column for the current row.
+					int pair[2] = {0, (int)(uintptr_t)record};
+					ScriptThread::CurrentScriptNode = node;
+					Local_69C4F0(thread, pair);
+					const int column = pair[0];
+					if (thread->HasCallStackRef())
+						goto cleanup;
+
+					if (column != -1)
+					{
+						int moveWord = (int)ListElemWord(rec[2], list216, column);
+						ScriptThread::CurrentScriptNode = node;
+						Local_69BD70(thread, &moveWord);
+						if (thread->HasCallStackRef())
+							goto cleanup;
+
+						if (rec[3] != 0)
+						{
+							int buf[10];
+							const bool columnEmpty =
+								ListElemWord(rec[2], list216, column) == 0;
+							if (columnEmpty)
+							{
+								node->_86B4B0(3);
+								buf[0] = *(int*)(uintptr_t)(
+									ListElemWord(params[0x10 / 4], list363, 0) + 0xC);
+							}
+							else
+							{
+								buf[0] = (int)rec[3];
+							}
+							buf[1] = (int)ParamWord(CommonScriptNode, 0x1EC);
+							buf[2] = (int)ParamWord(CommonScriptNode, 0x1F0);
+							buf[3] = (int)ParamWord(CommonScriptNode, 0x1F4);
+							buf[4] = (int)0x3F800000;   //  1.0f
+							buf[5] = (int)0x3F800000;   //  1.0f
+							buf[6] = 1;
+							buf[7] = 1;
+							buf[8] = (int)ParamWord(CacheScriptNode, 0x2DC);
+							buf[9] = 0;
+							Node* const target =
+								ParamNode(ParamNode(CacheScriptNode, 0x264), 0x14);
+							if (target)
+								target->TriggerGlobalScript(0x23A, buf);
+							if (thread->HasCallStackRef())
+								goto cleanup;
+						}
+					}
+				}
+
+				//  Advance the grid counter and recurse for the
+				//  next row.
+				node->_86B4B0(2);
+				++params[0xC / 4];
+				ScriptThread::CurrentScriptNode = node;
+				Helper_69C820(thread, 0);
+			}
+		}
+
+	cleanup:
+		GenericResDelete(record);
 	}
 
 	static void GenericResDelete(uint32_t& slot)
@@ -493,37 +655,231 @@ public:
 		delete[] (uint32_t*)(uintptr_t)slot;
 	}
 
+	//  Purpose: allocate the s_comboaward temporary: the struct has
+	//  four words (fields at +0/+4/+8/+0xC, see Local_69C170's writes).
 	static void GenericResReturnNew(uint32_t& slot)
 	{
-		slot = (uint32_t)(uintptr_t)new uint32_t[2]();
+		slot = (uint32_t)(uintptr_t)new uint32_t[4]();
 	}
 
-	//  Native 0x69C170 (objdump). Purpose: grid-navigation local used
-	//  by State_69C3D0 — clones/deletes temporaries on the data
-	//  manager (slot 216), computes the element's column ([manager+0x24]
-	//  idiv), compares row/column against the element's bounds, maps
-	//  the direction through Local_69BCE0, fires global script 0x23A
-	//  on the cached params+0x264 node's params+0x14 target, journals
-	//  slots 3 and 2, bumps the element's counter and commits the
-	//  journal. PARTIAL: the comparison predicates at 0x69c73b/0x69c755
-	//  were trimmed from the dump; the C port below covers the decoded
-	//  skeleton and returns 0 (no move) until re-decoded.
+	//  Native 0x69C170 (objdump + REA). Purpose: grid-navigation
+	//  local used by State_69C3D0. It allocates an s_comboaward
+	//  temporary (slot 207), clears params+0x8/+0xC (journals 1/2/3),
+	//  resets the params+0x10 grid list (op 3 on list 363), then walks
+	//  the child/cursor chain under Cache params+0x328: for every
+	//  element it polls properties 0/1/2 into the temporary
+	//  ({+0/+4/+0xC}), clears the element's grid columns (op 3 on list
+	//  216), pushes the property value plus the temporary's grid-list
+	//  word (op 9) for every child, then advances the cursor
+	//  (Helper_629A10) and pushes the temporary into the params+0x10
+	//  list (op 9). The out slot is set to 1 only when the walk ends
+	//  normally; a saved callstack ref bails out.
 	static int Local_69C170(ScriptThread* thread, void* args)
 	{
-		(void)thread; (void)args;
-		//  TODO: unported (partial) — grid-navigation body, see comment.
-		return 0;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		int out = (int)(uintptr_t)thread;
+		if (!node || !node->m_Parameters)
+			return out;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const list216 = (DataType*)GlobalScriptsArray[216];
+		DataType* const list363 = (DataType*)GlobalScriptsArray[363];
+
+		uint32_t record = 0;
+		GenericResReturnNew(record);
+		uint32_t* const rec = (uint32_t*)(uintptr_t)record;
+
+		node->_86B4B0(1);
+		params[0x8 / 4] = 0;
+		node->_86B4B0(2);
+		params[0xC / 4] = 0;
+		node->_86B4B0(3);
+
+		uint32_t firstRow = params[0x10 / 4];
+		if (list363)
+			list363->PerformOperation(3, &firstRow);
+
+		int pair[2] = {0, 0};
+		if (Node* const cached = ParamNode(CacheScriptNode, 0x328))
+			pair[1] = (int)(uintptr_t)cached->m_FirstChild;
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Pair_629A10(thread, pair);
+		uint32_t element = (uint32_t)pair[0];
+
+		bool bailed = thread->HasCallStackRef();
+		while (!bailed && element != 0)
+		{
+			Node* const elemNode = (Node*)(uintptr_t)element;
+			uint32_t word = 0;
+			PollWord_869E80(elemNode, 0, (int*)&word);
+			rec[0] = word;
+			PollWord_869E80(elemNode, 1, (int*)&word);
+			rec[1] = word;
+			PollWord_869E80(elemNode, 2, (int*)&word);
+			rec[3] = word;
+
+			if (list216)
+			{
+				uint32_t op3 = rec[2];
+				list216->PerformOperation(3, &op3);
+			}
+
+			pair[1] = (int)(uintptr_t)elemNode->m_FirstChild;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Pair_629A10(thread, pair);
+			uint32_t inner = (uint32_t)pair[0];
+
+			while (!thread->HasCallStackRef() && inner != 0)
+			{
+				Node* const innerNode = (Node*)(uintptr_t)inner;
+				uint32_t prop = 0;
+				innerNode->GetScriptEntityPropertyValue(0xA9F, (uint8_t*)&prop);
+				int buf[2] = {(int)prop, (int)rec[2]};
+				if (list216)
+					list216->PerformOperation(9, buf);
+				pair[1] = (int)(uintptr_t)innerNode->m_NextSibling;
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Pair_629A10(thread, pair);
+				inner = (uint32_t)pair[0];
+			}
+
+			if (thread->HasCallStackRef())
+			{
+				bailed = true;
+				break;
+			}
+
+			node->_86B4B0(3);
+			int buf[2] = {(int)(uintptr_t)record, (int)params[0x10 / 4]};
+			if (list363)
+				list363->PerformOperation(9, buf);
+
+			pair[1] = (int)(uintptr_t)elemNode->m_NextSibling;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Pair_629A10(thread, pair);
+			element = (uint32_t)pair[0];
+		}
+
+		if (!bailed && element == 0)
+			out = 1;
+		if (args)
+			*(int*)args = out;
+		GenericResDelete(record);
+		return out;
 	}
 
-	//  Native 0x69C4F0 (objdump). Purpose: grid-clone sub-helper used
-	//  by Helper_69C820 — clones/deletes three temporaries on the data
-	//  manager (slot 216, 0x4C8A50) and walks to the element's
-	//  params+0x14 word. PARTIAL (same dump trim as Local_69C170).
+	//  Native 0x69C4F0 (objdump + REA). Purpose: grid-clone
+	//  sub-helper used by Helper_69C820. It clones the two list handles
+	//  stored on Common params+0x84 -> +0x8C -> +0x14 (journal 4 on the
+	//  +0x8C node) into fresh list-216 lists, resets a third list (op
+	//  3), then searches the record's grid list: for a one-row grid it
+	//  maps the first element's direction and compares the two cloned
+	//  lists at that index; for a larger grid it picks random indices
+	//  (Rand_integer), filters them through op 7/op 9 until a fresh
+	//  index appears, maps its direction and does the same comparison.
+	//  The chosen index (or -1) is written back to pair[0].
 	static int Local_69C4F0(ScriptThread* thread, void* args)
 	{
-		(void)thread; (void)args;
-		//  TODO: unported (partial) — grid-clone body, see comment.
-		return -1;
+		int* const pair = (int*)args;
+		if (!pair)
+			return -1;
+		Node* const savedCurrent = ScriptThread::CurrentScriptNode;
+		DataType* const list216 = (DataType*)GlobalScriptsArray[216];
+
+		uint32_t listA = 0;
+		uint32_t listB = 0;
+		uint32_t listC = 0;
+		int result = -1;
+		if (list216)
+		{
+			list216->ReturnNew(&listA);
+			list216->ReturnNew(&listB);
+			list216->ReturnNew(&listC);
+		}
+
+		Node* const nodeB = ParamNode(ParamNode(CommonScriptNode, 0x84), 0x8C);
+		if (nodeB)
+			nodeB->_86B4B0(4);
+		Node* const nodeC = ParamNode(nodeB, 0x14);
+		if (nodeC && nodeC->m_Parameters)
+		{
+			uint32_t tmp = nodeC->m_Parameters[0];
+			if (list216)
+			{
+				list216->Clone((const int*)&tmp, (int*)&tmp);
+				list216->Delete((char*)&listA);
+			}
+			listA = tmp;
+			tmp = nodeC->m_Parameters[1];
+			if (list216)
+			{
+				list216->Clone((const int*)&tmp, (int*)&tmp);
+				list216->Delete((char*)&listB);
+			}
+			listB = tmp;
+		}
+		if (list216)
+			list216->PerformOperation(3, &listC);
+
+		int* const record = (int*)(uintptr_t)pair[1];
+		const uint32_t gridList = record ? (uint32_t)record[2] : 0;
+		const int count = ListCount(gridList, list216);
+
+		if (count <= 1)
+		{
+			const int element = (int)ListElemWord(gridList, list216, 0);
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			int mapped = 0;
+			Local_69BCE0(&mapped, element);
+			if (!thread->HasCallStackRef())
+			{
+				if (mapped == 0 ||
+				    (int)ListElemWord(listA, list216, mapped) <
+				    (int)ListElemWord(listB, list216, mapped))
+					result = 0;
+			}
+		}
+		else
+		{
+			while (ListCount(listB, list216) < count)
+			{
+				int rnd = count;
+				if (tBuiltin)
+					tBuiltin->Rand_integer(&rnd);
+				int op7buf[2] = {rnd, (int)listB};
+				if (list216)
+					list216->PerformOperation(7, op7buf);
+				if (op7buf[0] == -1)
+				{
+					int op9buf[2] = {rnd, (int)listB};
+					if (list216)
+						list216->PerformOperation(9, op9buf);
+					const int element = (int)ListElemWord(gridList, list216, rnd);
+					ScriptThread::CurrentScriptNode = savedCurrent;
+					int mapped = 0;
+					Local_69BCE0(&mapped, element);
+					if (thread->HasCallStackRef())
+						break;
+					if (mapped == 0 ||
+					    (int)ListElemWord(listA, list216, mapped) <
+					    (int)ListElemWord(listB, list216, mapped))
+					{
+						result = rnd;
+						break;
+					}
+				}
+			}
+		}
+
+		if (!thread->HasCallStackRef())
+			pair[0] = result;
+
+		if (list216)
+		{
+			list216->Delete((char*)&listA);
+			list216->Delete((char*)&listB);
+			list216->Delete((char*)&listC);
+		}
+		return result;
 	}
 
 	static Scriptbaked* Create()

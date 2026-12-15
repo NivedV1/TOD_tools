@@ -1,5 +1,73 @@
 # TODO progress — TOD_tools
 
+> **Update 2026-12-15 (script sweep complete — all 70 `TODO: unported`
+> headers ported)**: the 70 script headers under `TOD1/scripts/` that
+> carried `// TODO: unported …` stubs are now fully ported from
+> `TOD-GOG.exe` (839 registered handler bodies total; +80,130 lines).
+> Method: binary-derived class specs extracted by
+> `/tmp/opencode/gen_specs.py` (factory located via the class-name
+> string push + `0x48A530` Scriptbaked ctor call; members/methods/
+> locals/field_60/parent recovered from the baked `Create()`),
+> per-class briefs in `/tmp/opencode/briefs70/`, handler bodies decoded
+> from objdump slices with REA/Ghidra (`procedure_pseudo_code`,
+> detail complete) cross-checks, and structural verification with
+> `/tmp/opencode/check70.py` against the binary specs. The final 25
+> files were ported by 8 parallel subagents (Bullet_Manager,
+> car_move_ctrl, damage_ctrl, database_taxipoint,
+> database_traffic_point, default_Lever, default_loopSoundEmitters,
+> default_weapon, Destroyable_Object_Move_Ctrl,
+> destructable_object_placeholder, FOG_Controller,
+> generic_object_effect, GFX_controller, goodie_placeholder,
+> HUD_combo_total_score_bar, HUD_health_bar, HUD_health_trigger_watch,
+> HUD_objective, HUD_on_foot_root, HUD_Pause_Statistics,
+> HUD_pickup_effect, HUD_power_up, HUD_radar, HUD_text_bouncer,
+> LoopSoundPlaceholder); the central compile pass fixed the remaining
+> first-pass errors (member-template in the function-local script
+> class, `Quaternion.a` → `.w`, asm-label shims for
+> HavocPlaceHolder/PlaceHolder/RigidBody/Model-private accessors not
+> visible in the script TU). Verification: `check70.py` 25/25 OK,
+> `grep -rl "TODO: unported" TOD1/scripts/` = 0 files,
+> `cmake --build build -j8 --target tod_native` exit 0,
+> `step8_tests` 185 PASS / 0 failures.
+>
+> **Semantic approximations in the final 25 (structure/gates/journals
+> preserved; exact native register/SSE choreography not always
+> recoverable — per-function details in the in-file comments)**:
+> `car_move_ctrl` — `Helper_4F93E0_Modelled`/`Helper_4F2040_Modelled`
+> are documented modelled leaves for undecoded native helpers;
+> `Helper_4E8F60` quad-tree query modelled as empty result;
+> `Helper_4FDD70` hint-node name-table order reconstructed from
+> `.rdata`; point-solver vec4 compositions may differ in detail.
+> `damage_ctrl` — `Helper_63D340` indices ≥5 use the shared default
+> tail (per-index branches 5–8 not fully decoded); `State_6398C0` SSE
+> dance simplified from REA. `Bullet_Manager` — `QuatRotateWords`
+> signed-cross-product schedule may deviate in sign/component.
+> `database_taxipoint` — `Local_6529D0` resume states 11–15 restart
+> the element loop instead of resuming mid-iteration (repolls are
+> side-effect-visible). `generic_object_effect` — re-entry states
+> re-run sections rather than resuming mid-sequence; quaternion
+> helpers reconstructed as standard rotate/Hamilton product.
+> `FOG_Controller` — `Local_6817C0` re-entry recomputes channels from
+> live fields (same fixed point, native resumes mid-channel).
+> `default_weapon` — `Helper_667C10` SetParent this-pointer inferred;
+> `Handler_665880` state-1 park simplified. `HUD_on_foot_root` —
+> `Helper_6DC260` vector resolution/quaternion order best-effort
+> (largest risk). `HUD_Pause_Statistics` — `Helper_6E1880` later
+> TB/BG pair constants may differ in detail. `HUD_power_up` —
+> icon-struct layout and `Handler_6EB420` setter targets
+> reconstructed. `HUD_radar` — `Handler_6F3AD0` mid-body re-entry
+> approximated; `Helper_6F1CA0` blip-list tail from REA;
+> `Helper_6F39C0` tail ReleaseMemory omitted (garbled native args).
+> `Destroyable_Object_Move_Ctrl` — `Local_672A70` bounce/contact
+> buffer layout inferred. `destructable_object_placeholder` —
+> `Handler_67D800` gate placement (states 8/12/13) approximated,
+> arg-buffer orderings semantic. `HUD_health_bar` /
+> `HUD_combo_total_score_bar` — vector-shuffle reconstructions;
+> `State_688110` native double-test quirk reproduced as decoded.
+> `goodie_placeholder` — `Helper_68BB10` journal receivers
+> best-effort. `default_loopSoundEmitters` — entry-equality test
+> ported as `entryWord == local0` (native slot compare obfuscated).
+
 > **Update 2026-12-15 (P0 gameplay verification round)**:
 > Headless New Game drives (GDB intro-skip, held-key input) with a new
 > env-gated `TOD_P0_TRACE=1` diagnostic in the Linux mission bridge
