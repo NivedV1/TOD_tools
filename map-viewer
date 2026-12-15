@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Open a fresh native engine for each area so map allocators never overlap.
+set -eu
+root=$(cd "$(dirname "$0")" && pwd)
+engine="${TOD_NATIVE:-$root/build/tod_native}"
+game="${1:-${TOD_GAME_DIR:-$root/../Tod_recomp/Program Files/Eidos/Total Overdose}}"
+if [[ ! -x "$engine" ]]; then
+    zenity --error --text="Build tod_native first with cmake --build build --target tod_native"
+    exit 1
+fi
+if [[ ! -f "$game/blocks.naz" ]]; then
+    game=$(zenity --file-selection --directory --title="Select the Total Overdose folder containing blocks.naz") || exit 0
+fi
+if [[ ! -f "$game/blocks.naz" ]]; then
+    zenity --error --text="The selected folder has no blocks.naz."
+    exit 1
+fi
+rows=()
+# Each row selects a geometry block. The engine loads its main map automatically.
+while read -r number map count; do
+    for ((i=1; i<=count; i++)); do
+        name="SUBMAP0${i}_Map${number}_$map"
+        label="Area $i"
+        if [[ "$number" == 02 && "$i" == 5 ]]; then
+            name+=_Training
+            label=Training
+        fi
+        rows+=("$name" "$number" "${map//_/ }" "$label")
+    done
+done <<'MAPS'
+01 DEA_HQ_US_Border 2
+02 LosToros_Downtown 5
+03 LosToros_Industrial 4
+04 LosToros_Train_Harbour 2
+06 Virgillos_Farm 2
+07 Meat_Factory 2
+08 Hacienda 1
+09 Jungle 2
+10 RunawayTrain 1
+MAPS
+while area=$(zenity --list --title="TOD Map Viewer" --width=580 --height=620 \
+    --text="WASD move · Mouse or arrows look · E up · Q down
+Left Shift fast · Left Ctrl slow · R reset · H overlay · Esc return to maps" \
+    --column=Folder --column=Map --column=Location --column=Section \
+    --hide-column=1 --print-column=1 --ok-label=Explore --cancel-label=Quit "${rows[@]}"); do
+    [[ -n "$area" ]] || break
+    if ! TOD_VIEW_MAP="$area" "$engine" --engine --game-dir "$game"; then
+        zenity --error --text="Could not explore $area. See terminal output for details." || true
+    fi
+done

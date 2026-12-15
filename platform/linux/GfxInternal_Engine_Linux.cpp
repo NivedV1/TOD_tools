@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <new>
@@ -147,29 +148,27 @@ namespace
     //  Purpose: bind staged textures for a mesh/vertex draw and
     //  clear their active flags afterwards (Dx9 ResetTextures called
     //  from RenderMeshBuffer/RenderVertexBuffer before drawing).
-    //  With nothing staged, stage-0 texturing is disabled so stale
-    //  bindings from earlier quads do not leak into the mesh draw.
+    // Fixed-function GL multiplies all enabled units. In particular, a
+    // cloth texture on unit 1 must not tint or mask the next terrain draw.
     void BindStagedTextures()
     {
-        bool anyBound = false;
-        for (unsigned int stage = 0; stage < 2; ++stage)
+        static const bool viewer = std::getenv("TOD_VIEW_MAP") != nullptr;
+        for (int stage = 1; stage >= 0; --stage)
         {
-            if (!s_stageActive[stage])
-                continue;
-            s_stageActive[stage] = false;
-            auto* ogl = static_cast<Texture_OGL*>(
-                TextureObjectFor(s_stageTextures[stage]));
-            if (!ogl)
-                continue;
             glActiveTexture(GL_TEXTURE0 + stage);
+            auto* ogl = s_stageActive[stage] ? static_cast<Texture_OGL*>(
+                TextureObjectFor(s_stageTextures[stage])) : nullptr;
+            s_stageActive[stage] = false;
+            if (!ogl)
+            {
+                glDisable(GL_TEXTURE_2D);
+                continue;
+            }
             glEnable(GL_TEXTURE_2D);
-            ogl->Bind(stage);
-            anyBound = true;
-        }
-        if (!anyBound)
-        {
-            glActiveTexture(GL_TEXTURE0);
-            glDisable(GL_TEXTURE_2D);
+            if (viewer)
+                ogl->BindWorld(stage);
+            else
+                ogl->Bind(stage);
         }
     }
 
@@ -488,6 +487,16 @@ void GfxInternal::ExecuteRenderBuffer(int first, int last, int)
                 labels.push_back(buffer);
             else
                 buffer->CmdCall();
+// STEPSTART
+            static int sample=0; if(i==2 && sample++<1800){
+                static unsigned prev[4]={}; unsigned pixel;
+                int x[]={100,310,455,510},y[]={465,176,283,127};
+                for(int k=0;k<4;++k){
+                glReadPixels(x[k],y[k],1,1,GL_RGBA,GL_UNSIGNED_BYTE,&pixel);
+                if(prev[k]!=pixel)fprintf(stderr,"SPIX %d %p %08x\n",k,buffer,pixel);
+                prev[k]=pixel;}
+            }
+// STEPEND
         }
         if (i == textPlane)
             while (!labels.empty())

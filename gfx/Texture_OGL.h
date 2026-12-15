@@ -14,6 +14,7 @@ public:
     // Upload a decoded video frame: reuses the texture when the size matches.
     bool UpdateRGBA(unsigned int width, unsigned int height, const void* rgba);
     void Bind(unsigned int stage = 0) const;
+    void BindWorld(unsigned int stage);
     void Destroy();
 
     unsigned int Width() const { return m_Width; }
@@ -21,6 +22,7 @@ public:
     GLuint Handle() const { return m_Texture; }
 
 private:
+    bool         m_WorldFiltered = false;
     GLuint       m_Texture;
     unsigned int m_Width;
     unsigned int m_Height;

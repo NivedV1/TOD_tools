@@ -2,7 +2,7 @@
 #include "Mesh.h"
 #include "MeshBuffer.h"
 
-SkinnedMeshBuffer::SkinnedMeshBuffer()
+SkinnedMeshBuffer::SkinnedMeshBuffer() : m_Flags{}
 {
     MESSAGE_CLASS_CREATED(SkinnedMeshBuffer);
 

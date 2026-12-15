@@ -598,6 +598,12 @@ void KapowEngineClass::Init(LPSTR, int, const char* configFileName, signed int i
 
     // Instantiate scene.
     bool SceneSet = false;
+#ifdef PLATFORM_LINUX
+    // The static viewer needs the map descriptors directly, without the intro scene.
+    if (std::getenv("TOD_VIEW_MAP"))
+        SceneSet = OpenScene("/data/overdose_the_game/overdose.scene");
+    else
+#endif
     if (m_ConfigurationVariables->IsVariableSet("scenefile"))
     {
         String scenefile;
@@ -1355,6 +1361,12 @@ void InitialiseGame(LPSTR cmdline)
     g_KapowEngine->Init(cmdline, NULL, nullptr, NULL);
     g_Platform->Process(KapowEngineClass::UpdateGame);
 
+#ifdef PLATFORM_LINUX
+    // Directly loaded blocks can double-free during normal gameplay teardown.
+    // Each read-only viewer process owns one scene, so let the OS reclaim it.
+    if (std::getenv("TOD_VIEW_MAP"))
+        std::_Exit(0);
+#endif
     delete g_KapowEngine;
 }
 

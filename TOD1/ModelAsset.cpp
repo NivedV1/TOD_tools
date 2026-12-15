@@ -535,10 +535,15 @@ namespace
 
                         skinnedMesh->m_EnvMapCoefficients = ReadFloatList(skinned + 0x28,
                             window.Contains(skinned + 0x2C, 4) ? ReadU32(skinned + 0x2C) : 0, window);
-                        //  Skinned Flags at +0x38 stay at the ctor defaults:
-                        //  the file word's bit semantics are undocumented
-                        //  and no port consumer reads them.
-
+                        // Compiled pivots group detail variants in the low bits
+                        // and depth-biased overlays in bits 8-9. Preserve these
+                        // fields without importing the record's allocator bits.
+                        const uint32_t flags = ReadU32(skinned + 0x38);
+                        skinnedMesh->m_Flags._0 = flags & 1;
+                        skinnedMesh->m_Flags._1 = (flags >> 1) & 1;
+                        skinnedMesh->m_Flags._5 = (flags >> 5) & 1;
+                        skinnedMesh->m_Flags._8 = (flags >> 8) & 1;
+                        skinnedMesh->m_Flags._9 = (flags >> 9) & 1;
                         mesh.m_SkinnedMeshesList.push_back(skinnedMesh);
                     }
                 }
