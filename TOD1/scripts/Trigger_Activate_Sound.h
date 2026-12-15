@@ -692,6 +692,13 @@ public:
 		                     uint32_t journalBefore, uint32_t journalAfter) -> bool
 		{
 			node->_86B4B0(journalBefore);
+			{
+				static const bool p0Log = std::getenv("TOD_P0_TRACE") != nullptr;
+				if (p0Log)
+					LogDump::LogA((char*)"P07EF140 node=%s srcOff=0x%x word=0x%x\n",
+					              node->GetName() ? node->GetName() : "(null)", srcOffset,
+					              params[srcOffset / sizeof(uint32_t)]);
+			}
 			int findArgs[1] = { (int)params[srcOffset / sizeof(uint32_t)] };
 			node->FindNode_Impl(findArgs);
 			node->_86B4B0(journalAfter);

@@ -678,9 +678,9 @@ public:
 					return;
 				node->_86B4B0(0x19);
 				{
-					int buf3[2] = {0, (int)params[0x70 / sizeof(uint32_t)]};
+					int* pp3[1] = {(int*)&params[0x70 / sizeof(uint32_t)]};
 					if (list65)
-						list65->PerformOperation(3, buf3);
+						list65->PerformOperation(3, pp3);
 				}
 				uint32_t link = 0;
 				{
@@ -702,7 +702,7 @@ public:
 					{
 						node->_86B4B0(0x19);
 						int buf9[2] = { (int)link,
-						                (int)params[0x70 / sizeof(uint32_t)] };
+						                (int)(uintptr_t)&params[0x70 / sizeof(uint32_t)] };
 						if (list65)
 							list65->PerformOperation(9, buf9);
 					}
@@ -730,9 +730,9 @@ public:
 					return;
 				node->_86B4B0(0x1D);
 				{
-					int buf3[2] = {0, (int)params[0x80 / sizeof(uint32_t)]};
+					int* pp3[1] = {(int*)&params[0x80 / sizeof(uint32_t)]};
 					if (list65)
-						list65->PerformOperation(3, buf3);
+						list65->PerformOperation(3, pp3);
 				}
 				uint32_t link = 0;
 				{
@@ -752,7 +752,7 @@ public:
 					{
 						node->_86B4B0(0x1D);
 						int buf9[2] = { (int)link,
-						                (int)params[0x80 / sizeof(uint32_t)] };
+						                (int)(uintptr_t)&params[0x80 / sizeof(uint32_t)] };
 						if (list65)
 							list65->PerformOperation(9, buf9);
 					}

@@ -61,12 +61,30 @@
 // the current node and params unchecked; null guards in this
 // file are port-side. All registered handlers/bodies in this
 // file are ported; no stubs remain.
+#include <cstdarg>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 
 class master_control_load_ctrl : public Scriptbaked
 {
 public:
+	// P0 diagnostic (TOD_P0_TRACE): gate values on the native
+	// blockload chain (Proc_74BE10 tail / State_746C40 staging).
+	// Log-only; no behavior change.
+	static void P0GateLog(const char* fmt, ...)
+	{
+		static const bool enabled = std::getenv("TOD_P0_TRACE") != nullptr;
+		if (!enabled)
+			return;
+		char buf[512];
+		va_list ap;
+		va_start(ap, fmt);
+		std::vsnprintf(buf, sizeof(buf), fmt, ap);
+		va_end(ap);
+		LogDump::LogA(buf);
+	}
+
 	static void Trace(const char* label)
 	{
 		static int logged = 0;
@@ -635,23 +653,31 @@ public:
 		// Common tail @74BF7A (state 0 fallthrough and gate-6 tail).
 		if (node)
 			node->_86B4B0(0);
+		P0GateLog("P074BE10 tail: state=%d p4C=%u listCount=%d node=%p name=%s listWord=%u\n",
+		          state, ParamWord(node, 0x4c), BlockListCount(ParamWord(node, 0xc)),
+		          (void*)node, node && node->GetName() ? node->GetName() : "(null)",
+		          ParamWord(node, 0xc));
 		if (ParamWord(node, 0x4c) != 0 || BlockListCount(ParamWord(node, 0xc)) <= 0)
 		{
 			sleepTail();
 			return;
 		}
 		bool clearList = ParamWord(ParamNode(CacheScriptNode, 0x254), 0x128) != 0;
+		P0GateLog("P074BE10 gate: cache254_128=%u clearList=%d\n",
+		          ParamWord(ParamNode(CacheScriptNode, 0x254), 0x128), clearList ? 1 : 0);
 		if (!clearList)
 		{
 			uint32_t outWord = 0;
 			if (Node* const pollNode = ParamNode(ParamNode(CommonScriptNode, 0x84), 0x58))
 				pollNode->GetScriptEntityPropertyValue(0xa7a, (uint8_t*)&outWord);
+			P0GateLog("P074BE10 gate: pollA7A=0x%x (0x1c clears)\n", outWord);
 			if (outWord == 0x1c)
 			{
 				clearList = true;
 			}
 			else
 			{
+				P0GateLog("P074BE10 gate: PUSH Proc_74A8F0\n");
 				t->SetCurrentStackState(1);
 				t->PushToCallStack(&Proc_74A8F0, 0, node, (void*)GlobalScriptsArray[360]);
 				return;
@@ -3645,13 +3671,22 @@ public:
 	static void State_74C2A0(ScriptThread* t, void*)
 	{
 		Trace("[master_control_load_ctrl] state 0x74C2A0\n");
+		// Native @0x74C2A6 saves CurrentScriptNode ([0xA3B75C]) into edi
+		// BEFORE the helper call and pushes that saved edi (@0x74C2C9)
+		// as the StoreMethodInformation node: Helper_747FA0 sets
+		// CurrentScriptNode = CommonScriptNode for its 62E140 call and
+		// does not restore it on bail/success exits, so re-reading the
+		// global here attached the Proc_74BE10 thread to the common
+		// node (its tail then read common params+0xC=0 forever and
+		// Proc_74A8F0 was never pushed -- the native-chain stall).
+		Node* const savedNode = ScriptThread::CurrentScriptNode;
 		uint32_t outWord = (uint32_t)(uintptr_t)t;
 		Helper_747FA0(t, &outWord);
 		if (t)
 		{
 			if (outWord != 0)
 				t->StoreMethodInformation(&Proc_746410, 0, &Proc_74BE10,
-				                          ScriptThread::CurrentScriptNode,
+				                          savedNode,
 				                          (Scriptbaked*)GlobalScriptsArray[360]);
 			t->DecreaseStateMessageCount();
 		}
@@ -3929,12 +3964,16 @@ public:
 			if (hasPropId(ParamWord(CacheScriptNode, 0x10c)))
 			{
 				const uint32_t propWord = getSetProp(0x8d5);
+				P0GateLog("P0746C40 B: prop8D5 word=%u asStr='%s'\n", propWord,
+				          propWord > 0x1000000 ? (const char*)(uintptr_t)propWord : "(small)");
 				if (propWord)
 					teleportName = (const char*)(uintptr_t)propWord;
 			}
 			if (hasPropId(ParamWord(CacheScriptNode, 0x110)))
 			{
 				const uint32_t nameWord = getSetProp(0x5b6);
+				P0GateLog("P0746C40 C: prop5B6 word=%u asStr='%s'\n", nameWord,
+				          nameWord > 0x1000000 ? (const char*)(uintptr_t)nameWord : "(small)");
 				uint32_t foundWord = 0;
 				if (Node* const scene = SceneNode(node))
 				{
@@ -3959,6 +3998,11 @@ public:
 			}
 		}
 
+		P0GateLog("P0746C40: block=%u blockId=%d teleportName='%s' hasA140=%d hasA10C=%d hasA110=%d\n",
+		          block, block ? BlockIdOf((Node*)(uintptr_t)block) : -1, teleportName.c_str(),
+		          hasPropId(ParamWord(CacheScriptNode, 0x140)) ? 1 : 0,
+		          hasPropId(ParamWord(CacheScriptNode, 0x10c)) ? 1 : 0,
+		          hasPropId(ParamWord(CacheScriptNode, 0x110)) ? 1 : 0);
 		if (!block)
 		{
 			uint32_t buf[2] = { ParamWord(CacheScriptNode, 0x314), 0x3e19999au };
@@ -3974,6 +4018,10 @@ public:
 		marker0();
 		const uint32_t entry[2] = { block, (uint32_t)(uintptr_t)teleportName.c_str() };
 		BlockLoadListPushClone(ParamWord(node, 0xc), entry);
+		P0GateLog("P0746C40: QUEUED block=%u teleportName='%s' listCountNow=%d node=%p name=%s listWord=%u\n",
+		          block, teleportName.c_str(), BlockListCount(ParamWord(node, 0xc)),
+		          (void*)node, node && node->GetName() ? node->GetName() : "(null)",
+		          ParamWord(node, 0xc));
 		t->ClearSleepingAndFrameWait();
 		t->DecreaseStateMessageCount();
 	}
