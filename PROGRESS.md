@@ -1,5 +1,28 @@
 # TODO progress — TOD_tools
 
+> **2026-12-16 — list op9/op11 layout audit (startup crashes)**
+>
+> Headless New Game on the merged tree crashed at startup four times in a
+> row, each inside `ListType::PerformOperation` during `init_cache::CacheWalk`.
+> The fork's commit `1394201` changed op9 to read the list-handle pointer at
+> `p[m_ListElementSize]`; most ported call sites still pass the legacy
+> `{element words..., &handleWord at [1]}` buffer, so the new index walked
+> past short buffers and dereferenced garbage (SIGSEGV at `ListType.cpp:571`).
+> Enumerated all 41 multi-word list types at runtime (`list(s_CtrlBone)` 10,
+> `list(vector)` 3, `list(quaternion)` 4, `list(hinge_element)` 16, …) and
+> statically cross-checked all op9 call sites: 33 use multi-word list types.
+> Restored the single `p[1]` convention in `ListType::PerformOperation` and
+> moved the fork's eight native-layout buffers (`barrel_respawn_manager`,
+> `character_physic_ctrl`, `damage_ctrl`, `vehicle_root`) back to `[1]`.
+> `database_animslot_crossblend` and `target_system_database` kept their
+> element-sized buffers but now place the handle at `[1]` so the Clone cannot
+> over-read. `car_move_ctrl::Helper_4FDD70` op11 was passing raw values where
+> the core expects pointers — now `{&index, &value, &handleWord}`. Build clean,
+> `step8_tests` 0 failures, headless engine reaches the main menu without a
+> crash. Remaining pre-existing approximation: some older op9 sites pass raw
+> list words instead of `&handleWord`; those paths were no-ops before the
+> sweep and were not changed here.
+>
 > **2026-12-16 — MM010 mission start**
 >
 > New Game selects MM010 by the folder's authored ID. Removed the

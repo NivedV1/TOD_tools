@@ -738,9 +738,9 @@ public:
 						if (elem)
 							elem->GetPos(pos);
 						int buf9[4] = { (int)*(const uint32_t*)&pos.x,
+						                (int)&params5C[0x20 / sizeof(uint32_t)],
 						                (int)*(const uint32_t*)&pos.y,
-						                (int)*(const uint32_t*)&pos.z,
-						                (int)&params5C[0x20 / sizeof(uint32_t)] };
+						                (int)*(const uint32_t*)&pos.z };
 						if (list380)
 							list380->PerformOperation(9, buf9);
 					}
@@ -751,10 +751,10 @@ public:
 						if (elem)
 							elem->GetOrient(*reinterpret_cast<Orientation*>(orient));
 						int buf9[5] = { (int)*(const uint32_t*)&orient[0],
+						                (int)&params5C[0x24 / sizeof(uint32_t)],
 						                (int)*(const uint32_t*)&orient[1],
 						                (int)*(const uint32_t*)&orient[2],
-						                (int)*(const uint32_t*)&orient[3],
-						                (int)&params5C[0x24 / sizeof(uint32_t)] };
+						                (int)*(const uint32_t*)&orient[3] };
 						if (list25)
 							list25->PerformOperation(9, buf9);
 					}

@@ -105,8 +105,13 @@ public:
 		for (unsigned int i = 0; i < size; ++i)
 			clone[i] = srcWords[i];
 		uint32_t word = listWord;
-		uint32_t* ppStorage[2] = {(uint32_t*)(uintptr_t)clone[0], (uint32_t*)&word};
-		listType->PerformOperation(9, ppStorage);
+		//  Port convention: {element words..., &handleWord at [1]}; case 9
+		//  reads the handle pointer at p[1]. Size the buffer to the element
+		//  so the Clone cannot over-read.
+		std::vector<uint32_t*> ppStorage((size_t)size > 2 ? (size_t)size : 2, nullptr);
+		ppStorage[0] = (uint32_t*)(uintptr_t)clone[0];
+		ppStorage[1] = &word;
+		listType->PerformOperation(9, ppStorage.data());
 		const int idx = ListCountOf(listType, listWord) - 1;
 		if (idx >= 0)
 		{

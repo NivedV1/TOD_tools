@@ -366,8 +366,8 @@ public:
 				Vector4f pos;
 				if (entNode)
 					entNode->GetPos(pos);
-				int buf[4] = {*(const int*)&pos.x, *(const int*)&pos.y,
-				              *(const int*)&pos.z, (int)&params[0x20 / sizeof(uint32_t)]};
+				int buf[4] = {*(const int*)&pos.x, (int)&params[0x20 / sizeof(uint32_t)],
+				              *(const int*)&pos.y, *(const int*)&pos.z};
 				if (type380)
 					type380->PerformOperation(9, buf);
 
@@ -378,9 +378,9 @@ public:
 				Orientation orient;
 				if (entNode)
 					entNode->GetOrient(orient);
-				int buf2[5] = {((const int*)&orient)[0], ((const int*)&orient)[1],
-				               ((const int*)&orient)[2], ((const int*)&orient)[3],
-				               (int)&params[0x24 / sizeof(uint32_t)]};
+				int buf2[5] = {((const int*)&orient)[0], (int)&params[0x24 / sizeof(uint32_t)],
+				               ((const int*)&orient)[1], ((const int*)&orient)[2],
+				               ((const int*)&orient)[3]};
 				if (type25)
 					type25->PerformOperation(9, buf2);
 			}

@@ -561,14 +561,12 @@ void ListType::PerformOperation(int operationId, void* params) const
     }
     case 9: //  push_back(x)
     {
-        //  Native layout: element words first, then a pointer to the
-        //  list-handle word at params[elemSize] (the multi-word
-        //  push sites store the handle there; elemSize==1 callers
-        //  are unaffected). Reading p[1] unconditionally treated
-        //  element word 1 as the handle pointer for multi-word
-        //  elements and silently dropped those pushes.
-        const unsigned int handleIndex = m_ListElementSize ? m_ListElementSize : 1;
-        ListStorage* list = *(ListStorage**)p[handleIndex];
+        //  Port convention: the list-handle word pointer is at p[1].
+        //  Multi-word call sites pass {element words..., &handleWord at [1]};
+        //  reading the handle at p[m_ListElementSize] would walk past their
+        //  short buffers and dereference garbage. Kept as p[1] so every
+        //  ported op9 site shares one working layout.
+        ListStorage* list = *(ListStorage**)p[1];
         if (!IsPlausibleListStorage(list))
             break;
         const size_t offset = list->size();

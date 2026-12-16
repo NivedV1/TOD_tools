@@ -1685,7 +1685,11 @@ public:
 				node->_86B4B0(0x4E);
 				int findArgs[2] = {0, (int)(uintptr_t)tailNames[i]};
 				node->FindNode_Impl(findArgs);
-				int buf11[3] = {0x1E + i, findArgs[0], (int)pw(0x190)};
+				//  op11 takes pointers at all three slots (index, value,
+				//  handle word); op9 above passes the handle value at p[1].
+				int idx = 0x1E + i;
+				int val = findArgs[0];
+				int buf11[3] = {&idx, &val, (int)&pw(0x190)};
 				list65->PerformOperation(11, buf11);
 				if (thread->HasCallStackRef())
 					return;

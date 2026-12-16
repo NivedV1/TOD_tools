@@ -8670,9 +8670,9 @@ public:
 				{
 					//  Native list380 op9 push {normal.x/y/z,
 					//  &params+0x1F4} (repo case 9 reads the handle
-					//  at p[elemSize==3]).
-					int buf380[4] = {(int)floatBits(normalX), (int)floatBits(normalY),
-					                 (int)floatBits(normalZ), (int)&paramW(0x1F4)};
+					//  word at p[1]).
+					int buf380[4] = {(int)floatBits(normalX), (int)&paramW(0x1F4),
+					                 (int)floatBits(normalY), (int)floatBits(normalZ)};
 					if (list380)
 						list380->PerformOperation(9, buf380);
 				}
@@ -8894,8 +8894,7 @@ LAB_594C11:
 				{
 					//  Native list380 op9 push of the transformed
 					//  normal {trBuf[0..2], &params+0x1F4}.
-					int buf380b[4] = {trBuf[0], trBuf[1], trBuf[2],
-					                  (int)&paramW(0x1F4)};
+					int buf380b[4] = {trBuf[0], (int)&paramW(0x1F4), trBuf[1], trBuf[2]};
 					if (list380)
 						list380->PerformOperation(9, buf380b);
 				}

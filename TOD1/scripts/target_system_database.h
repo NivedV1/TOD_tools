@@ -160,6 +160,9 @@ public:
 			//  element pushes do not over-read the stack array
 			//  (BlockLoadListPushClone precedent in load_ctrl).
 			const int elemSize = *(const int*)((const char*)type + 0x24);
+			//  Port convention: {element words..., &handleWord at [1]};
+			//  case 9 reads the handle pointer at p[1]. Keep the buffer
+			//  sized to the element so the Clone cannot over-read.
 			std::vector<int*> ppStorage(elemSize > 2 ? (size_t)elemSize : 2, nullptr);
 			ppStorage[0] = (int*)(intptr_t)value;
 			ppStorage[1] = &lw;

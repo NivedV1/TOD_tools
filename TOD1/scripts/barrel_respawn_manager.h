@@ -409,7 +409,7 @@ public:
 				{
 					//  Native op9 buffer: element words then a pointer
 					//  to the list-handle word at params[elemSize]
-					//  (repo ListType case 9 reads p[elemSize];
+					//  (repo ListType case 9 reads the handle word at p[1];
 					//  handle slots at byte offsets 0x04/0x08/0x0C).
 					node->_86B4B0(0);
 					int* buf65[2] = {(int*)(uintptr_t)child, (int*)&parameters[0x04 / sizeof(uint32_t)]};
@@ -423,9 +423,9 @@ public:
 						//  op9 push {pos.x, pos.y, pos.z, &handle}.
 						Vector4f pos;
 						child->GetWorldPos(pos);
-						int buf380[4] = {*(const int*)&pos.x, *(const int*)&pos.y,
-						                 *(const int*)&pos.z,
-						                 (int)&parameters[0x08 / sizeof(uint32_t)]};
+						int buf380[4] = {*(const int*)&pos.x,
+						                 (int)&parameters[0x08 / sizeof(uint32_t)],
+						                 *(const int*)&pos.y, *(const int*)&pos.z};
 						if (list380)
 							list380->PerformOperation(9, buf380);
 					}
@@ -443,9 +443,9 @@ public:
 						//  (quaternion) op9 push {quat[0..3], &handle}.
 						int orientBuf[4] = {0, 0, 0, 0};
 						child->GetWorldOrient(orientBuf);
-						int buf25[5] = {orientBuf[0], orientBuf[1], orientBuf[2],
-						                orientBuf[3],
-						                (int)&parameters[0x0C / sizeof(uint32_t)]};
+						int buf25[5] = {orientBuf[0],
+						                (int)&parameters[0x0C / sizeof(uint32_t)],
+						                orientBuf[1], orientBuf[2], orientBuf[3]};
 						if (list25)
 							list25->PerformOperation(9, buf25);
 					}
