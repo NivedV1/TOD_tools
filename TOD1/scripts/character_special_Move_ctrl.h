@@ -3660,8 +3660,10 @@ public:
 			//  Native SetWorldPos (@0x88E600) takes the
 			//  slots 17-19 vec3 buffer.
 			float buf[4] = { slotF(0x11), slotF(0x12), slotF(0x13), 0.0f };
-			if (node)
-				node->SetWorldPos(reinterpret_cast<int*>(buf));
+			// The native receiver at 0x5F8718 is the entity in params+0x20.
+			Node* const actor = ParamNode(node, 0x20);
+			if (actor && Node::IsLiveRegisteredNode(actor) && actor->m_Parent)
+				actor->SetWorldPos(reinterpret_cast<int*>(buf));
 		}
 		if (!gate(0xb))
 			return;

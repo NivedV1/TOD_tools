@@ -1167,7 +1167,8 @@ public:
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
 		const uint32_t* const argWords = args ? (const uint32_t*)args : nullptr;
-		if (argWords && argWords[0] != 0)
+		Node* const marker = argWords ? (Node*)(uintptr_t)argWords[0] : nullptr;
+		if (marker && IsRegisteredNode(marker))
 		{
 			if (node)
 				node->TriggerGlobalScript(0x322, nullptr);
@@ -1188,8 +1189,8 @@ public:
 				worldPos.y = 0.0f;
 				worldPos.z = 0.0f;
 				worldPos.a = 0.0f;
-				if (node)
-					node->GetWorldPos(worldPos);
+				// At 0x511331 the receiver is the supplied teleport marker.
+				marker->GetWorldPos(worldPos);
 				if (node)
 					node->_86B4B0(0x18);
 				uint32_t posWords[3];

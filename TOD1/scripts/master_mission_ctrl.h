@@ -2995,7 +2995,7 @@ public:
 	// TriggerGlobalScript(0x216, {Common+0x84 node, 6}) per
 	// element), then sends -10 to Cache+0x290, (state 17,
 	// params[0x7C]==0 path) -14/-15/-10 to the Cache+0x260
-	// nodes, clears the params[0x84] list (Global290
+	// nodes, clears the params[0x84] list (Global65
 	// PerformOperation(3)), optionally (params[0x38]==0x1C)
 	// finds "Conveyor" in the scene and triggers 0x35D on
 	// it, triggers 0x35E on this node, and pops (slot0
@@ -3062,7 +3062,7 @@ public:
 			base->FindNode_Impl(fa);
 			return (Node*)(uintptr_t)(uint32_t)fa[0];
 		};
-		uint32_t loopElem[17] = {};
+
 
 		switch (state)
 		{
@@ -3301,10 +3301,9 @@ public:
 			{
 				marker(0x1e);
 				slot(6) += 1;
-				if (slot(6) >= (uint32_t)MissionListCount(ParamWord(node, 0x84)))
+				if (slot(6) >= (uint32_t)MissionEntityListCount(ParamWord(node, 0x84)))
 					break;
-				MissionListIndexWords(ParamWord(node, 0x84), (int)slot(6), loopElem);
-				slot(2) = loopElem[0];
+				slot(2) = MissionEntityListIndexWord(ParamWord(node, 0x84), (int)slot(6));
 				if (slot(2) == 0)
 					continue;
 				{
@@ -3345,7 +3344,7 @@ public:
 		}
 	L78B285: // Marker + list clear + Conveyor chain.
 		marker(0x1e);
-		MissionListClear(ParamWord(node, 0x84));
+		MissionEntityListClear(ParamWord(node, 0x84));
 		if (ParamWord(node, 0x38) == 0x1c)
 		{
 			slot(7) = (uint32_t)(uintptr_t)findOn(SceneNode(node), "Conveyor");

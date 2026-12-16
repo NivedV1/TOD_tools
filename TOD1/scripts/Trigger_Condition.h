@@ -111,8 +111,7 @@ public:
 	//  (params+0x18 == 3): triggers 0x200 on the Cache264
 	//  params+0x2C object with {Cache264params2C, 0,
 	//  params+0x34}, then pop(12) gate. Shared trig tail:
-	//  triggers 0x219 on the node+0x40 object with {node+0x40
-	//  word, params+0x50, 0, params+0x40 word}, pop(13) gate,
+	//  triggers 0x219 on the parent with the actor and condition data, pop(13) gate,
 	//  polls 0x5BF (journal 0x12, store params+0x50) and 0x7FD
 	//  (journal 0x13, store params+0x54) on it, sets state 14
 	//  with a frame wait (Scene counters). States 14/15 gate
@@ -158,23 +157,15 @@ public:
 				? Scene::TotalFrames + 1
 				: Scene::NewFrameNumber + 1);
 		};
-		auto listCount = [&](uint32_t listObj) -> int32_t
-		{
-			if (!listObj)
-				return 0;
-			const int32_t elemSize = ListElemSize(list65);
-			if (elemSize == 0)
-				return 0;
-			return (int32_t)*(const uint32_t*)(uintptr_t)(listObj + 8) / elemSize;
-		};
+		auto listCount = [&](uint32_t listObj) { return EntityCount(listObj, list65); };
 		auto node40Prop5B8 = [&]() -> uint32_t
 		{
-			Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
-			uint32_t out = node40 ? *(const uint32_t*)((const char*)node + 0x40) : 0;
-			if (node40)
-				node40->GetScriptEntityPropertyValue(0x5B8, (uint8_t*)&out);
-			if (node40)
-				((Node*)(uintptr_t)out)->_86BB80(0x5B8, &out);
+			uint32_t out = 0;
+			if (Node* parent = node->m_Parent)
+			{
+				parent->GetScriptEntityPropertyValue(0x5B8, (uint8_t*)&out);
+				parent->_86BB80(0x5B8, &out);
+			}
 			return out;
 		};
 
@@ -283,17 +274,14 @@ public:
 	BODY_4BE6:
 		{
 			const uint32_t out5B8 = node40Prop5B8();
-			const int32_t count = out5B8
-				? (int32_t)*(const uint32_t*)(uintptr_t)(out5B8 + 8) / ListElemSize(list65)
-				: 0;
+			const int32_t count = listCount(out5B8);
 			if (slot0() > count - 1)
 			{
 				thread->GetCurrentStackElement()->m_Current = 4;
 				frameWait();
 				return;
 			}
-			node40Prop5B8();
-			Node* const obj = ElemAt(params[0x28 / sizeof(uint32_t)], slot0(), list65);
+			Node* const obj = ElemAt(out5B8, slot0(), list65);
 			uint32_t out5B7 = 0;
 			if (obj)
 				obj->GetScriptEntityPropertyValue(0x5B7, (uint8_t*)&out5B7);
@@ -367,17 +355,14 @@ public:
 	BODY_4E9E:
 		{
 			const uint32_t out5B8 = node40Prop5B8();
-			const int32_t count = out5B8
-				? (int32_t)*(const uint32_t*)(uintptr_t)(out5B8 + 8) / ListElemSize(list65)
-				: 0;
+			const int32_t count = listCount(out5B8);
 			if (slot0() > count - 1)
 			{
 				thread->GetCurrentStackElement()->m_Current = 8;
 				frameWait();
 				return;
 			}
-			node40Prop5B8();
-			Node* const obj = ElemAt(params[0x28 / sizeof(uint32_t)], slot0(), list65);
+			Node* const obj = ElemAt(out5B8, slot0(), list65);
 			uint32_t out5B7 = 0;
 			if (obj)
 				obj->GetScriptEntityPropertyValue(0x5B7, (uint8_t*)&out5B7);
@@ -468,9 +453,7 @@ public:
 	BLOCK_5169:
 		{
 			Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
-			int buf[4] = { (int)(uintptr_t)node40,
-			               (int)params[0x50 / sizeof(uint32_t)], 0,
-			               (int)params[0x40 / sizeof(uint32_t)] };
+			uint32_t buf[] = { params[0x50 / 4], params[0x40 / 4] };
 			Trig86A340(node40, 0x219, buf);
 		}
 		goto GATE13;
@@ -1000,13 +983,7 @@ public:
 			uint32_t* const params = node->m_Parameters;
 			DataType* const list65 = (DataType*)GlobalScriptsArray[65];
 			node->_86B4B0(0x10);
-			int32_t count = 0;
-			{
-				const uint32_t listObj = params[0x48 / sizeof(uint32_t)];
-				const int32_t elemSize = ListElemSize(list65);
-				if (listObj && elemSize != 0)
-					count = (int32_t)*(const uint32_t*)(uintptr_t)(listObj + 8) / elemSize;
-			}
+			const int count = EntityCount(params[0x48 / sizeof(uint32_t)], list65);
 			if (count > 0)
 			{
 				Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
@@ -1014,8 +991,9 @@ public:
 			}
 			if (params[0x18 / sizeof(uint32_t)] == 6)
 			{
-				int buf[2] = {0, (int)(uintptr_t)node};
-				SendScript869E60(ParamNode(CacheScriptNode, 0x25C), -9, buf);
+				// MissionCtrl registers the condition from argument zero.
+				Node* condition = node;
+				SendScript869E60(ParamNode(CacheScriptNode, 0x25C), -9, &condition);
 			}
 		}
 		thread->DecreaseStateMessageCount();
@@ -1470,31 +1448,20 @@ public:
 			node->AddScriptProperty(propertyIndex, (const uint32_t*)&value);
 	}
 
-	//  Purpose: indexed element of a params list chain (native
-	//  idiom shared by the Root helpers): base = *(*(listWord+4)+4),
-	//  element = *(base + (*(int32*)(listType+0x24) * index) * 4).
-	//  Null chain links return nullptr (port guard; native
-	//  dereferences directly).
+	// Resolve an action or condition from the port's entity list.
 	static Node* ElemAt(uint32_t listWord, int index, DataType* listType)
 	{
-		if (!listWord || !listType)
-			return nullptr;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return nullptr;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return nullptr;
-		const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-		return (Node*)(uintptr_t)(*(const uint32_t*)(uintptr_t)(
-			base + (uint32_t)(scale * index) * 4));
+		return listType ? (Node*)(uintptr_t)((ListType*)listType)->ReadElementWord(listWord, index) : nullptr;
 	}
 
-	//  Purpose: element-size word of a list type ([type+0x24],
-	//  signed); zero when the type is missing (port guard).
-	static int32_t ListElemSize(DataType* listType)
+	// Count pending entities using the runtime list layout.
+	static int EntityCount(uint32_t listWord, DataType* listType)
 	{
-		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 0;
+		int count = 0;
+		int* args[] = { &count, (int*)&listWord };
+		if (listType && listWord)
+			listType->PerformOperation(5, args);
+		return count;
 	}
 
 	//  Purpose: native @0x488290 pool strdup (master_control_load_ctrl

@@ -2093,12 +2093,18 @@ public:
 	// Purpose: native @0x4AB1D0 Cache-property publisher
 	// (called from Proc_770AC0 case 9/10 with CurrentScriptNode
 	// = Cache): AddScriptProperty (@869EA0) the Cache params
-	// words at +0x5CC..+0x6D0 onto the Cache node under
+	// words at +0x5CC..+0x6D0 onto SettingsSaveNode under
 	// property indices 0..0x42 in native order.
 	static void Helper_4AB1D0(ScriptThread*, int*)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
 		if (!node || !node->m_Parameters || !node->m_ScriptEntity || !node->m_ScriptEntity->Script)
+			return;
+		// Native 0x4AB1EF loads the receiver from Cache+0x398.
+		// Writing to Cache itself overwrites initialized property IDs.
+		Node* const settings = ParamNode(node, 0x398);
+		if (!settings || !Node::IsLiveRegisteredNode(settings) || !settings->m_ScriptEntity ||
+		    !settings->m_ScriptEntity->Script || !settings->m_Parameters)
 			return;
 		static const struct { uint32_t prop; unsigned off; } pairs[] = {
 			{ 0xd, 0x5ec }, { 0xe, 0x5f0 }, { 0xb, 0x5f4 }, { 0xc, 0x5f8 },
@@ -2126,7 +2132,7 @@ public:
 		for (const auto& p : pairs)
 		{
 			uint32_t v = ParamWord(node, p.off);
-			node->AddScriptProperty(p.prop, &v);
+			settings->AddScriptProperty(p.prop, &v);
 		}
 	}
 	// Purpose: AddScriptProperty on a node word with the

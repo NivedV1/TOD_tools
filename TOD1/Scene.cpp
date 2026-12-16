@@ -487,7 +487,7 @@ void Scene::Update()
                 //  Destroy/~Node keeps its live-set entry but its
                 //  vptr word becomes a free-list link whose Update
                 //  slot reads null (observed PC=0 dispatch after the
-                //  MM092 load). Validate the Update slot itself.
+                //  MM010 load). Validate the Update slot itself.
                 static const size_t updateSlot = [] {
                     auto pmf = &Node::Update;
                     uintptr_t raw = 0;
@@ -785,17 +785,6 @@ void Scene::Update()
                     };
                     if (!missions.empty() && !mainMaps.empty() && !subMaps.empty())
                     {
-                        // The missing cache initialization leaves all three property
-                        // selectors at 120. State_746C40 uses them to distinguish
-                        // block folders from mission controllers with destination names.
-                        auto* selectors = CacheScriptNode->m_Parameters;
-                        if (selectors[0x140 / 4] == 120 && selectors[0x10c / 4] == 120 &&
-                            selectors[0x110 / 4] == 120)
-                        {
-                            selectors[0x140 / 4] = GetProperty("block_id:integer", true);
-                            selectors[0x10c / 4] = 0x8d5; // Teleport_to_on_start
-                            selectors[0x110 / 4] = 0x5b6; // Teleport_to
-                        }
                         fill(0x460, mainMaps);
                         fill(0x464, subMaps);
                         fill(0x450, missions);
@@ -808,13 +797,14 @@ void Scene::Update()
                     missionListsReady = true;
                 }
                 // MissionCtrl waits here for a selection. Only the confirmed
-                // New Game action should select MM092, never list initialization.
+                // New Game action should select MM010, never list initialization.
+                static Node* openingFolder = nullptr;
                 if (NewGameRequested && missionListsReady && missionThread &&
                     missionThread->CallStackDepth() == 2 && missionThread->CurrentStackState() == 1)
                 {
                     // The fragment folder carries the Mission ID, while the
                     // dictionary entry at that index carries the load settings.
-                    Node* const folder = SceneInstance->FindNode("MM092_EscapeJungle");
+                    Node* const folder = SceneInstance->FindNode("MM010_ErnestoCruz");
                     int missionIndex15 = -1;
                     if (folder && folder->m_Parameters && folder->m_ScriptEntity &&
                         folder->m_ScriptEntity->Script == Scriptbaked::GetGlobalScriptByName("database_Mission_ID") &&
@@ -824,6 +814,7 @@ void Scene::Update()
                     {
                         LogDump::LogA((char*)"BRIDGE stage1.5: sending 0x208 select index=%d\n", missionIndex15);
                         uint32_t selectArgs[2] = { (uint32_t)missionIndex15, 0 };
+                        openingFolder = folder;
                         NewGameRequested = false;
                         missionNode->TriggerGlobalScript(0x208, selectArgs);
                     }
@@ -837,7 +828,7 @@ void Scene::Update()
                 // Proc_78D3F0 now stages the authored map, submap and
                 // mission folder via 0x273 without duplicate manual sends.
                 static bool missionBridgeStage2Done = false;
-                if (!missionBridgeStage2Done && missionThread &&
+                if (openingFolder && !missionBridgeStage2Done && missionThread &&
                     missionThread->CallStackDepth() == 2 && missionThread->CurrentStackState() == 23)
                 {
                     missionNode->TriggerGlobalScript(0x2ED, nullptr);
@@ -932,7 +923,10 @@ void Scene::Update()
                 // Stage 7 keeps the playable bridge's synchronous load and
                 // player placement until native startup is verified end to end.
                 static bool missionBridgeStage7Done = false;
-                if (!missionBridgeStage7Done && missionBridgeStage2Done &&
+                // MM010 may already be queued by MissionCtrl before New Game.
+                // In that case the controller skips the stage-2 waiter.
+                if (!missionBridgeStage7Done && openingFolder &&
+                    (missionBridgeStage2Done || m_LoadedBlocks[2] == openingFolder) &&
                     entityListType && CacheScriptNode->m_Parameters)
                 {
                     auto scanByName = [&](const uint32_t listWord, const char* const want) -> Node* {
@@ -953,7 +947,7 @@ void Scene::Update()
                         }
                         return nullptr;
                     };
-                    Node* const mmNode7 = SceneInstance->FindNode("MM092_EscapeJungle");
+                    Node* const mmNode7 = openingFolder;
                     Node* const mainMapNode7 = scanByName(CacheScriptNode->m_Parameters[0x460 / sizeof(uint32_t)], "MAINMAP_Map09_Jungle");
                     Node* const subMapNode7 = scanByName(CacheScriptNode->m_Parameters[0x464 / sizeof(uint32_t)], "SUBMAP01_Map09_Jungle");
                     if (mainMapNode7 && mmNode7)
@@ -1196,32 +1190,11 @@ void Scene::Update()
                                 }
                             }
 
-                            //  Direct teleport fallback: the staged
-                            //  s_blockload list is never populated in
-                            //  the port (State_746C40 aborts on the
-                            //  Map09 folder), so Loop5 above sees no
-                            //  entries. The mission folder carries
-                            //  its spawn point as a child named
-                            //  "<Folder>_Teleport" (observed:
-                            //  MM092_EscapeJungle_Teleport); place the
-                            //  player character there directly, as the
-                            //  native Loop5 sends would via the player
-                            //  controller. Camera follow scripts then
-                            //  track the player per frame.
+                            // MM010 also has room, gate and hangar markers.
+                            // Only the exact start marker belongs to the slide wire.
                             if (mmNode7 && common84NodeB)
                             {
-                                Node* teleportNodeB = nullptr;
-                                for (Node* child = mmNode7->m_FirstChild; child && !teleportNodeB; child = child->m_NextSibling)
-                                {
-                                    const char* nm = child->GetName();
-                                    if (nm && std::strstr(nm, "Teleport") && !std::strstr(nm, "after") && !std::strstr(nm, "Activate"))
-                                        teleportNodeB = child;
-                                }
-                                if (!teleportNodeB)
-                                {
-                                    const std::string wantName = std::string(mmNode7->GetName() ? mmNode7->GetName() : "") + "_Teleport";
-                                    teleportNodeB = FindNode(wantName.c_str());
-                                }
+                                Node* const teleportNodeB = FindNode("MM010_ErnestoCruz_Teleport");
                                 if (teleportNodeB)
                                 {
                                     Vector4f spawnPos;
@@ -1365,91 +1338,6 @@ void Scene::Update()
                             //  master_control_load_ctrl.h.
                         }
                         missionBridgeStage7Done = true;
-                    }
-                }
-                //  Stage 8: fire the mission START trigger folder. Stage 7
-                //  teleports the player into the spawn tent, bypassing the
-                //  native wire-fall intro, so the folder's
-                //  Condition_START_FalloffWire pending-logic condition can
-                //  never become true and the folder (objective, exit-gate
-                //  enable, military garage door open) never fires -- the
-                //  player is sealed in the tent (P0 drives 2026-12-15:
-                //  movement/jump/crouch fine, all four tent walls block).
-                //  Natively master_control_trigger_ctrl's processor
-                //  dispatches TriggerGlobalScript(0x219, {actorWord,
-                //  cond+0x3C}) to the parent folder when its condition
-                //  becomes true (all Trigger_Condition_* evaluators share
-                //  the node+0x40 = m_Parent 0x219 send; the folder's 0x219
-                //  state then fires its Activate_* children: objective,
-                //  exit-gate enable, garage door). The START condition is
-                //  Trigger_Condition_Vehicle (wire-fall sweep @7FAA40 on
-                //  its params+0x20 object), which never becomes true after
-                //  the stage-7 teleport, so send the 0x219 folder dispatch
-                //  directly once stage 7 completes (v10: 0x222 to folder,
-                //  no effect; v11: 0x222 to condition, no 0x222 method on
-                //  Trigger_Condition_Vehicle, no effect).
-                static bool missionBridgeStage8Done = false;
-                static Node* missionBridgeStage8Node = nullptr;
-                static int missionBridgeStage8Frames = 0;
-                if (missionBridgeStage8Node && ++missionBridgeStage8Frames == 30 && missionBridgeStage8Node->m_Parameters)
-                {
-                    Node* const n8 = missionBridgeStage8Node;
-                    bool disabled = false;
-                    n8->IsDisabled(&disabled);
-                    LogDump::LogA((char*)"BRIDGE stage8 post30: w14=%u w18=%u w24=%u w28=%u w38=%u disabled=%d thread=%p\n",
-                                  n8->m_Parameters[0x14 / sizeof(uint32_t)],
-                                  n8->m_Parameters[0x18 / sizeof(uint32_t)],
-                                  n8->m_Parameters[0x24 / sizeof(uint32_t)],
-                                  n8->m_Parameters[0x28 / sizeof(uint32_t)],
-                                  n8->m_Parameters[0x38 / sizeof(uint32_t)],
-                                  disabled ? 1 : 0,
-                                  (void*)(n8->m_ScriptData ? n8->m_ScriptData->m_ScriptThread : nullptr));
-                    missionBridgeStage8Node = nullptr;
-                    // No explicit door teardown: drives16-18 showed
-                    // disabling MilitaryGarageDoor_Closed/Garage_Collision
-                    // prevents the leaf opening at all (the collision
-                    // nodes carry the door proximity trigger), while
-                    // drive14 (no teardown) opened the leaf as the player
-                    // approached. The folder's own children handle it.
-                }
-                if (missionBridgeStage7Done && !missionBridgeStage8Done)
-                {
-                    missionBridgeStage8Done = true;
-                    if (Node* const startNode = SceneInstance ? SceneInstance->FindNode("Condition_START_FalloffWire_Trigger") : nullptr)
-                    {
-                        const uint32_t playerWord = CommonScriptNode && CommonScriptNode->m_Parameters
-                            ? CommonScriptNode->m_Parameters[0x84 / sizeof(uint32_t)] : 0;
-                        const char* typeName = startNode->m_ScriptEntity && startNode->m_ScriptEntity->TypeName.m_Str
-                            ? startNode->m_ScriptEntity->TypeName.m_Str : "(null)";
-                        const char* parentType = startNode->m_Parent && startNode->m_Parent->m_ScriptEntity
-                            && startNode->m_Parent->m_ScriptEntity->TypeName.m_Str
-                            ? startNode->m_Parent->m_ScriptEntity->TypeName.m_Str : "(null)";
-                        const uint32_t cond34 = startNode->m_Parameters ? startNode->m_Parameters[0x34 / sizeof(uint32_t)] : 0;
-                        const uint32_t cond3C = startNode->m_Parameters ? startNode->m_Parameters[0x3C / sizeof(uint32_t)] : 0;
-                        LogDump::LogA((char*)"BRIDGE stage8: firing START folder 0x219 actor=%u cond34=%u cond3C=%u condType=%s parentType=%s parent=%s\n",
-                                      playerWord, cond34, cond3C, typeName, parentType,
-                                      startNode->m_Parent && startNode->m_Parent->GetName()
-                                          ? startNode->m_Parent->GetName() : "(null)");
-                        uint32_t buf219[2] = { cond34 ? cond34 : playerWord, cond3C };
-                        if (startNode->m_Parent)
-                            startNode->m_Parent->TriggerGlobalScript(0x219, buf219);
-                        // Door-open teardown is DELAYED to the post30
-                        // snapshot below: disabling MilitaryGarageDoor_Closed
-                        // immediately after the dispatch races the folder's
-                        // own door-open processing on the script pump and
-                        // leaves the leaf shut (drive16). After the leaf
-                        // has rotated open (drive14), the closed-door
-                        // collision volumes still wedge the player at the
-                        // doorway (-519.7,-2279.2: every direction
-                        // Slide-blocked), so tear them down at +30 frames.
-                        // Deferred snapshot: the folder's 0x219 state may
-                        // run on a later pump, so re-log the condition
-                        // words after ~30 bridge frames.
-                        missionBridgeStage8Node = startNode;
-                    }
-                    else
-                    {
-                        LogDump::LogA((char*)"BRIDGE stage8: Condition_START_FalloffWire_Trigger not found\n");
                     }
                 }
                 //  Bridge watchdog (2026-12-13): one line every 300

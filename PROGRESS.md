@@ -1,5 +1,64 @@
 # TODO progress — TOD_tools
 
+> **2026-12-16 — MM010 mission start**
+>
+> New Game selects MM010 by the folder's authored ID. Removed the
+> manual MM092 post-fall dispatch. For comparison, an isolated build
+> also skipped the entire stage-7 load, teleport and camera block.
+> Earlier Linux startup stages remained enabled. GDB shortened only
+> the first three movies.
+>
+> The condition registered a null argument at 0x7F48F2. The controller
+> reads argument zero at 0x789B32 and walks a list of entities at
+> 0x78B092. Passing the condition and using the entity-list stride
+> restored 0x216 followed by the parent's 0x219.
+>
+> A watchpoint caught the settings publisher overwriting Sub_Type
+> (878) with 120. The receiver at 0x4AB1EF is SettingsSaveNode via
+> Cache+0x398. Correcting it restored one condition and 50 actions
+> on the START root without patching IDs in Scene.
+>
+> Player action 112 received 0x1FB with AllowActivate zero because
+> Helper_7EA930 was empty. Named scene lookup now resolves the target.
+> With stage 7 disabled, MoveCtrl received -30 with the real marker.
+> State_5112A0 reads its world position from the argument at 0x511331.
+> GDB measured (-515.724, -83.617, -2380.473) at the move request.
+> This confirms the destination, not character travel or cutscene playback.
+
+> **2026-12-15 — New Game starts on the wrong Jungle mission**
+>
+> The engine queued MM010_ErnestoCruz (Mission 0, PlaceInList 1)
+> before Scene::Update explicitly selected MM092_EscapeJungle
+> (Mission 24, PlaceInList 16). Both use map 7 and submap 10,
+> MAINMAP_Map09_Jungle and SUBMAP01_Map09_Jungle. The earlier
+> entries calling MM092 the first mission misidentified the opening.
+>
+> A separate MM010 comparison build loaded the same Jungle blocks.
+> GDB captured START_MM010_ERNESTOS_DEATH_Trigger with children
+> Condition_START_Mission_Start_Trigger, Activate_ENABLE_SlideWires
+> and Activate_TELEPORT_Player_to_SLIDEWIRE. A second live inspection
+> confirmed the enable target Ernesto_SlideWires and action 112 targeting
+> MM010_ErnestoCruz_Teleport. The separate player_teleport folder pairs
+> Condition_Playerenter with Activate_CUTSCENE_uk_mm010_025_mc. Its
+> child action 116 targets MM010_ErnestoCruz_Teleport_Room. This is
+> not evidence that 025_mc plays before the ride. Only the first three
+> startup movies were shortened in GDB. Neither run reached a fourth
+> PlayWithStopEventAllocated call. cutscene_ctrl and cutscene_load_ctrl
+> still lack their method handlers.
+>
+> The cache now resolves the exact database_mission_award script and
+> indexes MissionDict, main maps and submaps by authored ID. The loader
+> received real folder and teleport names. A watchpoint caught Loop5
+> incrementing the list handle after nested dispatch changed the local
+> offset. Proc_74A8F0 now uses its own frame base. Recheck cleanup with
+> stages 7/8 disabled. The regular MM092 run initially placed PlayerCharacter
+> at the tent, then P0TRACE reported (0,0,0). Investigate the position
+> reset before treating movement as verified.
+>
+> Next, trace MM010's mission-start condition and cutscene dispatch
+> through to player attachment. The MM092 bridge manually fires the
+> post-fall START event, so it cannot verify the opening rope ride.
+
 > **Update 2026-12-15 (P0 gameplay verification round)**:
 > Headless New Game drives (GDB intro-skip, held-key input) with a new
 > env-gated `TOD_P0_TRACE=1` diagnostic in the Linux mission bridge

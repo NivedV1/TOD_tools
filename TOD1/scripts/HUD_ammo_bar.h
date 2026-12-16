@@ -256,15 +256,14 @@ public:
 	//  Tail: DecreaseStateMessageCount.
 	static void State_695490(ScriptThread* thread, void*)
 	{
-		Node* const edi = (Node*)(uintptr_t)ScriptThread::CurrentScriptNode->m_Parameters[0x18 / sizeof(uint32_t)];
-
+		// Native [esi+0x18] is the current node's parameter block.
+		Node* const owner = ScriptThread::CurrentScriptNode;
 		uint32_t local = 0;
 		Local_692B90(thread, &local);
-
-		if (local == 0)
+		if (local == 0 && owner && owner->m_Parameters)
 		{
-			ScriptThread::CurrentScriptNode->_86B4B0(0);
-			edi->m_Parameters[0x0C / sizeof(uint32_t)] = 0;
+			owner->_86B4B0(0);
+			owner->m_Parameters[0x0C / sizeof(uint32_t)] = 0;
 		}
 
 		thread->DecreaseStateMessageCount();

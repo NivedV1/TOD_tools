@@ -95,26 +95,72 @@ public:
 	{
 	}
 
-	//  Purpose: resolve this node's player target and report
-	//  success in *out (script-local helper @0x7EA930, cdecl
-	//  (thread, &out); called by State_7EAAF0/State_7EAD00).
-	//  The native entry is a bare SecuROM VM thunk (jmp
-	//  *[0x12AF3BC]); its continuation at @0x7EA940 tail-calls
-	//  the VM thunk @0x7E9920 (thread, 0), probes the node
-	//  through VmPair_631E90 (stub above) under
-	//  CommonTriggerScriptNode, polls property
-	//  [0x12B0DD8] (a VM-global id word, zero in the unpacked
-	//  image) on this node's parent (@0x86A6A0), journals
-	//  _86B4B0(0xA) on a nonzero poll, and ends in a
-	//  scrambled VM call chunk. The *out word is written
-	//  only inside the VM thunks, so it is not statically
-	//  recoverable; derived no-op stub that leaves *out
-	//  untouched (Door Helper_7E2930 precedent; callers
-	//  zero-initialise *out, so the port takes the
-	//  unresolved paths of both states -- deviation
-	//  reported).
-	static void Helper_7EA930(ScriptThread*, int*)
+	// Resolve a player action during fragment initialization and retry
+	// unresolved names after all scene blocks have loaded. The GOG helper
+	// at 0x7EA930 delegates target selection to 0x631940.
+	static void Helper_7EA930(ScriptThread* thread, int* out)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		*out = 0;
+		if (!node || !node->m_Parameters)
+			return;
+		auto* p = node->m_Parameters;
+		node->_86B4B0(5);
+		p[0x18 / 4] = 0;
+		const uint32_t action = p[1];
+		switch (action)
+		{
+		case 0x72: case 0x73: case 0x3f: case 0x44:
+		case 0x43: case 0x45: case 0x68:
+			*out = 1;
+			return;
+		}
+
+		node->_86B4B0(15);
+		p[0x40 / 4] = 1;
+		node->_86B4B0(11);
+		p[0x30 / 4] = 0;
+		Node* const scene = (Node*)node->GetScene();
+		Node* target = nullptr;
+		switch (p[0x0c / 4])
+		{
+		case 0:
+			target = ParamNode(CommonScriptNode, 0x84);
+			break;
+		case 1: // The actor is supplied when the trigger fires.
+			break;
+		case 2:
+			target = node->m_Parent ? node->m_Parent->m_Parent : nullptr;
+			break;
+		case 3: case 5:
+		{
+			Node* const scope = p[3] == 3 ? scene : node;
+			const char* const name = (const char*)(uintptr_t)p[0x10 / 4];
+			if (!scope || !name || !*name)
+				return;
+			target = scope->FindNode(name);
+			if (!target && action != 1)
+				return;
+			break;
+		}
+		case 4:
+			target = node->m_Parent && node->m_Parent->m_Parent
+				? node->m_Parent->m_Parent->m_Parent : nullptr;
+			break;
+		default:
+			return;
+		}
+		p[0x30 / 4] = (uint32_t)(uintptr_t)target;
+		if (action == 0x3d)
+		{
+			const char* const name = (const char*)(uintptr_t)p[0x14 / 4];
+			Node* const secondary = scene && name && *name ? scene->FindNode(name) : nullptr;
+			node->_86B4B0(5);
+			p[0x18 / 4] = (uint32_t)(uintptr_t)secondary;
+			if (!secondary || thread->HasCallStackRef())
+				return;
+		}
+		*out = 1;
 	}
 
 	//  Purpose: park thread handler @0x7EAA60 (field_60; thread
@@ -176,7 +222,7 @@ public:
 
 	//  Purpose: paired state for method 0x13B (@0x7EAAF0,
 	//  objdump): resolves this node's player target through
-	//  Helper_7EA930 (VM stub above); a nonzero result ends
+	//  Helper_7EA930; a nonzero result ends
 	//  the state. Otherwise journals _86B4B0(0xB) clearing
 	//  params+0x30, then zeroes local slot 0 unless the Cache
 	//  params+0x254 node's params+0x90 word is zero AND this
@@ -302,8 +348,7 @@ public:
 
 	//  Purpose: paired state for method 0x1D7 (@0x7EAD00,
 	//  objdump): when params+0x40 is still zero, resolves
-	//  this node's player target through Helper_7EA930 (VM
-	//  stub above), journals _86B4B0(0xF) and stores the
+	//  this node's player target through Helper_7EA930, journals _86B4B0(0xF) and stores the
 	//  result into params+0x40; always ends with the
 	//  DecreaseStateMessageCount tail (@0x48CD50). Null
 	//  guards are port-side.
