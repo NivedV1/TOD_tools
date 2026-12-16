@@ -1343,6 +1343,7 @@ public:
 
 	//  Paired state handler for method 0x1E7 (@0x70EF20, objdump):
 	//  tail-jumps to DecreaseStateMessageCount (@48CD50) only.
+	//  Verified faithful: native @0x70ef20 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_70EF20(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();

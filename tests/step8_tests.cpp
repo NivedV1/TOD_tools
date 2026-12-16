@@ -1,4 +1,4 @@
-// Step 8 regression tests for TODO fixes in TOD1/.
+// Step 8 regression tests for engine fixes in TOD1/.
 // Each test covers a function whose decompiled body was corrected against REA evidence.
 #include "AnimLayer.h"
 #include "BestFitAllocator.h"

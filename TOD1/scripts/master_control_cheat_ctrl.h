@@ -39,7 +39,7 @@
 // StoreMethodInformation convention. ListType args are
 // pointers to words in this port (List*Word helpers below).
 //
-// TODO: nothing outstanding in this file (4/4 methods, 9/9
+// Nothing outstanding in this file (4/4 methods, 9/9
 // locals, both thread machines, all helpers).
 #include <cstddef>
 #include <cstring>

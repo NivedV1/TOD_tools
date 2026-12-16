@@ -745,7 +745,7 @@ public:
 		//	Handler_53FB00; 7 AddMethod (@0x48A690), 5 AddLocal
 		//	(@0x48A700: [0xA3CEE0]=tEntity, [0xA3CEC0]=tNUMBER,
 		//	[0xA3CEB8]=tINTEGER, null, tNUMBER) -- counts cross-
-		//	checked against the skeleton TODO (7 handlers, 5 locals).
+		//	checked against the skeleton census (7 handlers, 5 locals).
 		inst->SetField60(&Handler_53FB00);
 		inst->AddMethod(0x13a, &Handler_53FB00, &State_53FB80);
 		inst->AddMethod(0x13c, &Handler_53FB00, &State_53FC80);

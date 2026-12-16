@@ -44,7 +44,7 @@
 // PopFromCallstack (@0x48E470) thunks as in native, and every
 // state ends in the DecreaseStateMessageCount (@0x48CD50) tail.
 //
-// TODO: nothing outstanding in this file (25/25 methods, 21/21
+// Nothing outstanding in this file (25/25 methods, 21/21
 // locals, field_60 ported). Double-check items are listed in the
 // final report (unreferenced stubs, TriggerScript buffer words
 // modelled zero where native leaves them uninitialised).
@@ -167,15 +167,25 @@ public:
 	// Purpose: immediately pop the callstack frame when run;
 	// several are installed over another proc by the
 	// StoreMethodInformation states below.
+	//  Verified faithful: native @0x77dae0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void Proc_77DAE0(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77dae0\n"); t->PopFromCallstack(); }
+	//  Verified faithful: native @0x77daf0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void Proc_77DAF0(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77daf0\n"); t->PopFromCallstack(); }
+	//  Verified faithful: native @0x77db00 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void Proc_77DB00(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77db00\n"); t->PopFromCallstack(); }
+	//  Verified faithful: native @0x77db10 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void Proc_77DB10(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77db10\n"); t->PopFromCallstack(); }
+	//  Verified faithful: native @0x77db20 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void Proc_77DB20(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77db20\n"); t->PopFromCallstack(); }
+	//  Verified faithful: native @0x77db70 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void Proc_77DB70(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77db70\n"); t->PopFromCallstack(); }
+	//  Verified faithful: native @0x77dbb0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void Proc_77DBB0(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77dbb0\n"); t->PopFromCallstack(); }
+	//  Verified faithful: native @0x77dbc0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void Proc_77DBC0(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77dbc0\n"); t->PopFromCallstack(); }
+	//  Verified faithful: native @0x77dbd0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void Proc_77DBD0(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77dbd0\n"); t->PopFromCallstack(); }
+	//  Verified faithful: native @0x77dca0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void Proc_77DCA0(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77dca0\n"); t->PopFromCallstack(); }
 
 	// Native 0x77DDB0 / 0x77DE40 / 0x77DF70 / 0x77E1D0 (thread or

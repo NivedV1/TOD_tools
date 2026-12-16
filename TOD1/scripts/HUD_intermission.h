@@ -3359,6 +3359,8 @@ public:
 	}
 
 	// Purpose: state for method 0x4A6 (@6AE530): bare Decrease tail.
+	// Verified faithful: native @0x6AE530 is only the tail
+	// (mov arg,%ecx; jmp @0x48CD50).
 	static void State_4A6(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();

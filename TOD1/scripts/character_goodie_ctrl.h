@@ -923,7 +923,7 @@ public:
 		//	(@0x48A700: null, null, [0xA3CEB8]=tINTEGER,
 		//	[0xA3CEE0]=tEntity x2 (Handler_542760), tEntity x2 +
 		//	[0xA3CEC0]=tNUMBER (Handler_542880)) -- counts
-		//	cross-checked against the skeleton TODO (7 handlers,
+		//	cross-checked against the skeleton census (7 handlers,
 		//	8 locals).
 		inst->SetField60(&Handler_542310);
 		inst->AddMethod(0x11e, &Handler_542380, &State_542F50);

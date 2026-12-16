@@ -42,6 +42,7 @@ public:
 	//  Purpose: paired state for method 0x1E7 (@0x6508A0, objdump):
 	//  tail DecreaseStateMessageCount only (completes the road-folder
 	//  activation message).
+	//  Verified faithful: native @0x6508a0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_6508A0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();

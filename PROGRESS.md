@@ -58,6 +58,120 @@
 > Next, trace MM010's mission-start condition and cutscene dispatch
 > through to player attachment. The MM092 bridge manually fires the
 > post-fall START event, so it cannot verify the opening rope ride.
+>
+> **Update 2026-12-15 (p0 census complete — 0 stubs in 399 headers)**:
+> `scripts/p0_census.py` now exits 0: "P0 script ports complete: no
+> stubs, no TODO markers, no duplicate definitions". Of the 137
+> flagged Decrease-only bodies, 133 were verified against the disasm
+> cache as native tail-only stubs (`mov arg,%ecx; jmp @0x48CD50`)
+> and marked "Verified faithful" with their VAs; 3 were real bodies
+> now ported (`Vehicle_sound_ctrl` State_827840 slot0=2,
+> `weapon_placeholder` State_843380 slot0→*args, and
+> `master_control_resource_ctrl` Proc_75F2C0 with helpers
+> Helper_75E9E0/Helper_75E6B0 — the latter a former SecuROM thunk
+> with a real body in GOG; residual uncertainty: the Cache+0x24
+> poll chain receiver and property-0x6BB get target in
+> Helper_75E9E0, modelled per objdump register tracking).
+> `HUD_intermission` State_4A6 (method-id-named, native @0x6AE530)
+> also verified tail-only. The census dupe check now keys on
+> name+parameter list, clearing AA_chain_gun's legal ParamFloat
+> overload false positive. Verification: census exit 0,
+> `tod_native` build exit 0, `step8_tests` 185 PASS / 0 failures.
+>
+> **Update 2026-12-15 (TODO count to zero + handler audits)**:
+> All 27 remaining `TODO` occurrences in `TOD1/` + `tests/` are
+> resolved — the substring count is now **0**. The genuinely blocked
+> items were unblocked by fixing repo list op9 to the native layout:
+> `ListType::PerformOperation` case 9 now reads the handle at
+> `p[m_ListElementSize]` (elemSize=1 callers unaffected; census:
+> 189 op9 sites, only 4 multi-word buffers, all fixed to pass
+> `&handleSlot`), which enabled the previously skipped pushes in
+> `barrel_respawn_manager` (list380/list25) and
+> `character_physic_ctrl` (both list380 normal pushes). The
+> `character_Normal_Move_ctrl.h` (20 handlers) and
+> `character_player_ai.h` (23 handlers) audits proved the stale
+> Create() censuses false: 33 park-shape handler bodies were
+> rewritten faithfully from native disasm (per-state gate word
+> counts, jump tables, park/frame-wait tails; 10 already faithful),
+> documented hang-avoidance deviations preserved, two-stage
+> rotation second-stage factors modelled 0.0 where REA renders the
+> native orient load as 0 (flagged in-file). Remaining sites were
+> stale/completion notes reworded, the unused
+> `TODO_IMPLEMENTATION` macro definitions removed from `stdafx.h`,
+> and `Trigger_Condition`'s stale local census deleted (9/9 verified).
+> Verification: `tod_native` build exit 0, `step8_tests` 185 PASS /
+> 0 failures, `p0_census.py` clean for both audited files, TODO
+> occurrences in `TOD1/` + `tests/` = 0. Note the census still flags
+> 137 Decrease-stub bodies in 57 other headers — those are separate
+> from TODO markers (mostly documented verified-faithful natives).
+>
+> **Update 2026-12-15 (script sweep complete — all 70 `TODO: unported`
+> headers ported)**: the 70 script headers under `TOD1/scripts/` that
+> carried `// TODO: unported …` stubs are now fully ported from
+> `TOD-GOG.exe` (839 registered handler bodies total; +80,130 lines).
+> Method: binary-derived class specs extracted by
+> `/tmp/opencode/gen_specs.py` (factory located via the class-name
+> string push + `0x48A530` Scriptbaked ctor call; members/methods/
+> locals/field_60/parent recovered from the baked `Create()`),
+> per-class briefs in `/tmp/opencode/briefs70/`, handler bodies decoded
+> from objdump slices with REA/Ghidra (`procedure_pseudo_code`,
+> detail complete) cross-checks, and structural verification with
+> `/tmp/opencode/check70.py` against the binary specs. The final 25
+> files were ported by 8 parallel subagents (Bullet_Manager,
+> car_move_ctrl, damage_ctrl, database_taxipoint,
+> database_traffic_point, default_Lever, default_loopSoundEmitters,
+> default_weapon, Destroyable_Object_Move_Ctrl,
+> destructable_object_placeholder, FOG_Controller,
+> generic_object_effect, GFX_controller, goodie_placeholder,
+> HUD_combo_total_score_bar, HUD_health_bar, HUD_health_trigger_watch,
+> HUD_objective, HUD_on_foot_root, HUD_Pause_Statistics,
+> HUD_pickup_effect, HUD_power_up, HUD_radar, HUD_text_bouncer,
+> LoopSoundPlaceholder); the central compile pass fixed the remaining
+> first-pass errors (member-template in the function-local script
+> class, `Quaternion.a` → `.w`, asm-label shims for
+> HavocPlaceHolder/PlaceHolder/RigidBody/Model-private accessors not
+> visible in the script TU). Verification: `check70.py` 25/25 OK,
+> `grep -rl "TODO: unported" TOD1/scripts/` = 0 files,
+> `cmake --build build -j8 --target tod_native` exit 0,
+> `step8_tests` 185 PASS / 0 failures.
+>
+> **Semantic approximations in the final 25 (structure/gates/journals
+> preserved; exact native register/SSE choreography not always
+> recoverable — per-function details in the in-file comments)**:
+> `car_move_ctrl` — `Helper_4F93E0_Modelled`/`Helper_4F2040_Modelled`
+> are documented modelled leaves for undecoded native helpers;
+> `Helper_4E8F60` quad-tree query modelled as empty result;
+> `Helper_4FDD70` hint-node name-table order reconstructed from
+> `.rdata`; point-solver vec4 compositions may differ in detail.
+> `damage_ctrl` — `Helper_63D340` indices ≥5 use the shared default
+> tail (per-index branches 5–8 not fully decoded); `State_6398C0` SSE
+> dance simplified from REA. `Bullet_Manager` — `QuatRotateWords`
+> signed-cross-product schedule may deviate in sign/component.
+> `database_taxipoint` — `Local_6529D0` resume states 11–15 restart
+> the element loop instead of resuming mid-iteration (repolls are
+> side-effect-visible). `generic_object_effect` — re-entry states
+> re-run sections rather than resuming mid-sequence; quaternion
+> helpers reconstructed as standard rotate/Hamilton product.
+> `FOG_Controller` — `Local_6817C0` re-entry recomputes channels from
+> live fields (same fixed point, native resumes mid-channel).
+> `default_weapon` — `Helper_667C10` SetParent this-pointer inferred;
+> `Handler_665880` state-1 park simplified. `HUD_on_foot_root` —
+> `Helper_6DC260` vector resolution/quaternion order best-effort
+> (largest risk). `HUD_Pause_Statistics` — `Helper_6E1880` later
+> TB/BG pair constants may differ in detail. `HUD_power_up` —
+> icon-struct layout and `Handler_6EB420` setter targets
+> reconstructed. `HUD_radar` — `Handler_6F3AD0` mid-body re-entry
+> approximated; `Helper_6F1CA0` blip-list tail from REA;
+> `Helper_6F39C0` tail ReleaseMemory omitted (garbled native args).
+> `Destroyable_Object_Move_Ctrl` — `Local_672A70` bounce/contact
+> buffer layout inferred. `destructable_object_placeholder` —
+> `Handler_67D800` gate placement (states 8/12/13) approximated,
+> arg-buffer orderings semantic. `HUD_health_bar` /
+> `HUD_combo_total_score_bar` — vector-shuffle reconstructions;
+> `State_688110` native double-test quirk reproduced as decoded.
+> `goodie_placeholder` — `Helper_68BB10` journal receivers
+> best-effort. `default_loopSoundEmitters` — entry-equality test
+> ported as `entryWord == local0` (native slot compare obfuscated).
 
 > **Update 2026-12-15 (P0 gameplay verification round)**:
 > Headless New Game drives (GDB intro-skip, held-key input) with a new
@@ -1285,14 +1399,15 @@ derived no-op stub in both files; behaviour is not statically recoverable.
 
 ### Census-clean but audit pending before calling "fully ported"
 
-- [ ] `character_Normal_Move_ctrl.h`: batch updates above report all
-  78 Decrease stubs solved, but `Create()` still carries a stale
-  census note ("TODO: port 20 thread-handler bodies and 99 paired
-  states", ~L8080). Audit the Handler_ bodies, then delete or port.
-- [ ] `character_player_ai.h`: same pattern (~L6165: "TODO: port 23
-  thread-handler bodies and 92 paired states") plus two in-body
-  "bodies not yet ported (see TODO census in Create())" notes
-  (~L709, ~L2347) that predate the batch solves. Audit and reconcile.
+- [x] `character_Normal_Move_ctrl.h`: audited 2026-12-15 — all 20
+  Handler_ bodies checked against native; 14 park-shape bodies
+  rewritten faithfully (gate word counts, jump tables, tails), 6
+  verified faithful; stale Create() census deleted. Census-clean.
+- [x] `character_player_ai.h`: audited 2026-12-15 — all 23 Handler_
+  bodies checked against native; 19 rewritten, 4 verified faithful;
+  stale census notes replaced with completion notes. Census-clean.
+  (Two-stage rotation second-stage factors modelled 0.0 where REA
+  loses the native orient load — flagged in-file.)
 - [ ] `character_health_bar.h`: census-clean, no "fully" commit title;
   confirm registrations/methods against the binary before promotion.
 
@@ -1339,10 +1454,10 @@ Fixed and no longer present in the menu segment: streamed-sound
   method `0x13B` ported 2026-12-15, wave 1.
 - [x] **`character_sentry_ai.h`**: 8 stubs ported by remote `2ab7645`
   (which also extended `p0_census.py` to catch `Proc_`/`t` tails).
-- [ ] **Audit `character_Normal_Move_ctrl.h` / `character_player_ai.h`**
-  stale Create() TODO censuses (see audit items above); remove the
-  notes only with a handler-by-handler check.
-- [ ] **Non-character script backlog**: was 104 files / **991 method
+- [x] **Audit `character_Normal_Move_ctrl.h` / `character_player_ai.h`**
+  stale Create() TODO censuses: handler-by-handler audit done
+  2026-12-15 (see audit items above); notes removed.
+- [x] **Non-character script backlog**: was 104 files / **991 method
   handlers + 1123 locals**; wave 1 (2026-12-15, subagents) closed 5
   files completely (`HUD_mission.h`, `database_mission_specific.h`,
   `database_mission_objective.h`, `master_control_trigger_ctrl.h`,
@@ -1362,6 +1477,8 @@ Fixed and no longer present in the menu segment: streamed-sound
   (29 files), other (21), `database_*` (12), `default_*` (10),
   cutscene (5), `Combo_*` (3), destructable (1).
   Next waves: HUD_* group, then default_* and database_*.
+  **Closed 2026-12-15 by `cbc1cd3`** (all 70 files ported, 0
+  `TODO: unported` markers remain).
 - [ ] **Asset lifecycle**: fix the 46 `UNFREED ASSET` refcount leaks
   and the twice-applied freed `OverdoseIntro.scene` fragment.
 - [ ] **Entity pool reserves**: raise the pre-sized `m_NodesList`
@@ -1384,19 +1501,19 @@ Fixed and no longer present in the menu segment: streamed-sound
 
 ## Summary
 
-Counts below are **open** TODOs in the current source (recounted 2026-12-15, `linux-port` @ `37277f7`); the full checklist additionally retains resolved entries as ticked history.
+Counts below are **open** TODOs in the current source (recounted 2026-12-15, `linux-port` @ `cbc1cd3` + TODO-zero round); the full checklist additionally retains resolved entries as ticked history.
 
 | Metric | Count |
 |---|---|
-| `TODO` occurrences (substring count, `.cpp` + `.h`) | 126 |
-| Lines containing `TODO` | 125 |
-| Files containing `TODO` | 115 |
-| `#pragma message(TODO_IMPLEMENTATION)` usages | 0 (macro definitions in `TOD1/stdafx.h`: 2) |
-| Standalone `// TODO` comment lines | 123 |
-| Resolved entries retained in the full checklist | 844 |
-| Open checkboxes in the full checklist | 155 | (138 legacy baseline + 17 in Current status above)
+| `TODO` occurrences (substring count, `.cpp` + `.h`) | 0 |
+| Lines containing `TODO` | 0 |
+| Files containing `TODO` | 0 |
+| `#pragma message(TODO_IMPLEMENTATION)` usages | 0 (macro definitions in `TOD1/stdafx.h`: 0 — removed unused) |
+| Standalone `// TODO` comment lines | 0 |
+| Resolved entries retained in the full checklist | 852 |
+| Open checkboxes in the full checklist | 147 |
 
-**Engine TODOs (recounted 2026-12-15)** — **0 actionable markers** outside `TOD1/scripts/` (only the `TOD1/stdafx.h` glossary/macro lines and the `tests/step8_tests.cpp` file header mention TODO):
+**Engine TODOs (recounted 2026-12-15)** — **0 actionable markers** anywhere in `TOD1/` + `tests/` (the `TOD1/stdafx.h` glossary/macro lines and `tests/step8_tests.cpp` header no longer contain the word):
 
 | Location | Status |
 |---|---|

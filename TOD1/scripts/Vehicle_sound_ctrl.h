@@ -4692,10 +4692,16 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x150 (@0x827840,
-	//  objdump): two-instruction tail decrease only
-	//  (@0x48CD50) (native body is the decrease tail).
+	//  objdump): stores 2 into local slot 0
+	//  ([[thread+8]+4] + CurrentLocalIndex*4), then the
+	//  DecreaseStateMessageCount tail (@0x48CD50).
 	static void State_827840(ScriptThread* thread, void*)
 	{
+		if (thread && thread->GetCurrentStackElement())
+		{
+			const int slotOffset = thread->GetCurrentStackElement()->m_ParameterOffset;
+			thread->StackSlotAt(slotOffset + 0) = 2;
+		}
 		thread->DecreaseStateMessageCount();
 	}
 

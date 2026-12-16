@@ -43,7 +43,7 @@
 // and 0x765FA0. Native code dereferences the current node and
 // params unchecked; null guards here are port-side.
 //
-// TODO: nothing outstanding in this file (11/11 method states,
+// Nothing outstanding in this file (11/11 method states,
 // both thread procs, 14/14 locals, and every helper in the closure
 // ported above). field_60 (0x7618C0) is ported above.
 

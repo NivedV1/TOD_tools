@@ -42,6 +42,7 @@ public:
 	//  Purpose: paired state for method 0xAD (@0x635290, objdump):
 	//  tail DecreaseStateMessageCount only (completes the cutscene
 	//  camera activation message).
+	//  Verified faithful: native @0x635290 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
 	static void State_635290(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();
