@@ -10738,7 +10738,7 @@ public:
 		inst->SetField60(&Handler_55CB50);
 
 		//  Method registration extracted from native ctor
-		//  (99 methods; park handlers + stub states above).
+		//  (99 methods; park handlers + states above).
 		inst->AddMethod(0x11E, &Handler_55CB50, &State_55CD30);
 		inst->AddMethod(0x13A, &Handler_55CB50, &State_55CBD0);
 		inst->AddMethod(0x13C, &Handler_55CB50, &State_55CCD0);
