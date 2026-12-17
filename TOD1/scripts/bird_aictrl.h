@@ -3345,16 +3345,20 @@ public:
 		thread->PopFromCallstack();
 	}
 
-	//  Purpose: SecuROM thunk tail @0x499A2B (jmp *[0x12AE8D4]):
-	//  reached after the shared pop gates of states
+	//  Purpose: shared tail @0x499A2B (GOG has the real body where
+	//  the old dump had a SecuROM thunk jmp *[0x12AE8D4]): slot0
+	//  ([edi]) := 0, then jump to the epilogue @0x499EFC (state=40,
+	//  frame-wait). Reached after the shared pop gates of states
 	//  13/14/18/19/28/29/38/39 in Handler_4997C0 (and directly on
-	//  the no-ref paths of states 18/19/29/39). The body lives in
-	//  the SecuROM VM section and is not statically recoverable;
-	//  documented no-op stub (Lever_Root precedent) -- the port
-	//  simply returns from the handler, as the thunk tail-jump
-	//  would leave the handler frame.
-	static void VmTail_499A2B(ScriptThread*)
+	//  the no-ref paths of states 18/19/29/39); states 10/11 take
+	//  the slot0 := 1 variant @0x4999C9 straight to the epilogue.
+	static void VmTail_499A2B(ScriptThread* thread)
 	{
+		thread->CurrentLocalSlot(0) = 0;
+		thread->GetCurrentStackElement()->m_Current = 40;
+		thread->SetFrameWait(thread->IsSceneTimeSynced()
+			? Scene::TotalFrames + 1
+			: Scene::NewFrameNumber + 1);
 	}
 
 	//  Purpose: flight thread handler @0x4997C0 (thread handler
@@ -3390,25 +3394,25 @@ public:
 	//  gate8 (@499976), state=9, sleep tail. States 9/10 gate
 	//  pop(10) @4999A7: slot0 := 1, epilogue. State 11 decrements,
 	//  gate pop(12) @4999D8, state=13, sleep tail. States 13/14
-	//  gate pop(14) via the shared tail @499A12, then the SecuROM
-	//  thunk tail @499A2B (VmTail_499A2B stub). State 12 gates
+	//  gate pop(14) via the shared tail @499A12, then the shared
+	//  tail @499A2B (VmTail_499A2B: slot0 := 0, epilogue). State 12 gates
 	//  pop(12) into the same sleep tail. State 15 decrements,
 	//  gate pop(16): Trig(0x69D, &{0.25f ([0x9B6AE0])}), gate17,
 	//  state=18, sleep tail. States 18/19 shared gate pop(19) ->
-	//  thunk tail. States 21/22 gate pop(22) @499ACF:
+	//  @499A2B tail. States 21/22 gate pop(22) @499ACF:
 	//  Trig(0x6A1, &{0.0f}), gate23, Trig(0x6A3,
 	//  &{-((slot3-0.5)*3.0f)}), gate24 (@499B82), state=25,
 	//  SetSleepTime(slot2*3.0f, false); return.
 	//  States 25/26 gate pop(26) @499BD2: Trig(0x6A2), gate27,
 	//  append 10.0f, state=28 (0x1C), push tail.
 	//  State 28 decrements and states 28/29 share gate pop(29)
-	//  via @499A12 -> thunk tail. States 31/32 gate pop(32)
+	//  via @499A12 -> @499A2B tail. States 31/32 gate pop(32)
 	//  @499C6F: Trig(0x6A1, &{0.0f}), gate33, Trig(0x6A3,
 	//  &{-((slot3-0.5)*5.0f)}), gate34, state=35, sleep tail.
 	//  States 35/36 gate pop(36) @499D72: Trig(0x6A2), gate37
 	//  (@499DA3), append 10.0f, state=38 (0x26), push tail.
 	//  State 38 decrements; states 38/39 share gate pop(39) ->
-	//  thunk tail. States 40/41 gate pop(41) @499E28, then the
+	//  @499A2B tail. States 40/41 gate pop(41) @499E28, then the
 	//  rand head. Pop-exit decrements by 5 then pops.
 	static void Handler_4997C0(ScriptThread* thread)
 	{
@@ -4008,23 +4012,29 @@ public:
 		thread->PopFromCallstack();
 	}
 
-	//  Purpose: SecuROM thunk tails in Handler_49A1B0:
-	//  @0x49A48A (jmp *[0x12AE940], reached after the shared
-	//  pop gates @49A471 of states 13/14/43/44/53/54/63/64/
-	//  73/74/83/84 and on their no-ref paths; the after-push
-	//  wake gates jump here when thread+0x3C is clear) and
-	//  @0x49B14C (jmp *[0x12AE950] at the rand head, resumed at
-	//  @49B152 in the VM). Both bodies live in the SecuROM VM
-	//  section and are not statically recoverable; documented
-	//  no-op stubs (Lever_Root precedent). The rand-head stub
-	//  is followed by the native fall-through (Rand_integer
-	//  bound 1000) exactly as the VM resumes it.
-	static void VmTail_49A48A(ScriptThread*)
+	//  Purpose: shared tail @0x49A48A (GOG has the real body where
+	//  the old dump had a SecuROM thunk jmp *[0x12AE940]): slot1
+	//  ([edi+4]) := 0, then continue at the rand head @0x49B147.
+	//  Reached after the shared pop gates of states
+	//  13/14/43/44/53/54/63/64/73/74/83/84 in Handler_49A1B0 and
+	//  on their no-ref paths.
+	static void VmTail_49A48A(ScriptThread* thread)
 	{
+		thread->CurrentLocalSlot(1) = 0;
 	}
 
-	static void VmCall_49B14C(ScriptThread*, int*)
+	//  Purpose: rand-head prologue @0x49B14C (GOG has the real
+	//  body where the old dump had a SecuROM thunk
+	//  jmp *[0x12AE950]): stores the bound 1000 (ebx, set once at
+	//  handler entry @0x49A1E0) into the second arg word and calls
+	//  tBuiltin->Rand_integer(buf) (@0x484F80). The native code
+	//  then stores the roll to slot2 ([edi+8]) and proceeds with
+	//  the two Rand_number calls.
+	static void VmCall_49B14C(ScriptThread*, int* buf)
 	{
+		buf[1] = 1000;
+		if (tBuiltin)
+			tBuiltin->Rand_integer(buf);
 	}
 
 	//  Purpose: main flight timeline handler @0x49A1B0 (thread
@@ -4039,7 +4049,7 @@ public:
 	//  gate2; Trig(0x93) gate3; slot1 ([edi+4]) := 0;
 	//  Trig(0x677, &{params+0x14+5.0f}) on params+0x70; gate4
 	//  (shared @49A3C0: non-1 -> rand head @49B147).
-	//  Rand head: VmCall_49B14C stub, Rand_integer(bound 1000)
+	//  Rand head: VmCall_49B14C (bound 1000 + Rand_integer)
 	//  -> slot2 ([edi+8]), Rand_number -> slot3 ([edi+0xC]),
 	//  Rand_number -> slot4 ([edi+0x10], kept in xmm0 for the
 	//  dispatch sends). Dispatch on slot2 (signed chain):
@@ -4074,8 +4084,8 @@ public:
 	//    B2 (8/9): gate9 shared -> rand head;
 	//    B3 (10 dec/11): gate11, Trig(0x69D,&{0.4f ([0x9B74F0])}),
 	//      gate12, state=13, sleep tail;
-	//    B4 (13/14): gate14 shared @49A471 -> SecuROM tail
-	//      VmTail_49A48A (jmp *[0x12AE940]);
+	//    B4 (13/14): gate14 shared @49A471 -> shared tail
+	//      VmTail_49A48A (slot1 := 0) -> rand head;
 	//    B5 (17/18): gate18, Trig(0x6A0,&{0.0f}), gate19,
 	//      state=20, SetSleepTime(slot3*1.5f ([0x9B74F4]),false);
 	//    B6 (20/21): gate21 (@49A533), slot1:=1, rand head;
@@ -4096,31 +4106,31 @@ public:
 	//      sleep tail;
 	//    B11 (41/42): gate42, append 10.0f, state=43 (0x2B),
 	//      PushToCallStack Handler_497A10 arg1; return;
-	//    B12 (43 dec/44): shared gate pop(44) -> SecuROM tail;
+	//    B12 (43 dec/44): shared gate pop(44) -> slot1:=0 tail, rand head;
 	//    B13 (46/47): gate47, Trig(0x6A1,&{0.0f}), gate48,
 	//      Trig(0x6A3,&{-((slot4-0.5)*5.0f)}), gate49,
 	//      state=50, SetSleepTime(slot3*6.0f ([0x9B6B84]),false);
 	//    B14 (50/51): gate51, Trig(0x6A2), gate52, append 10.0f,
 	//      state=53 (0x35), push; return;
-	//    wake 53/54: shared gate pop(54) -> SecuROM tail;
+	//    wake 53/54: shared gate pop(54) -> slot1:=0 tail, rand head;
 	//    B15 (56/57): gate57, Trig(0x6A1,&{0.0f}), gate58,
 	//      Trig(0x6A3,&{-((slot4-0.5)*4.0f ([0x9B355C]))}),
 	//      gate59, state=60, SetSleepTime(slot3*3.0f,false);
 	//    B16 (60/61): gate61, Trig(0x6A2), gate62, append,
 	//      state=63, push; return;
-	//    wake 63/64: shared gate pop(64) -> SecuROM tail;
+	//    wake 63/64: shared gate pop(64) -> slot1:=0 tail, rand head;
 	//    B17 (66/67): gate67, Trig(0x6A1,&{0.0f}), gate68,
 	//      Trig(0x6A3,&{-((slot4-0.5)*7.0f)}), gate69, state=70,
 	//      sleep tail;
 	//    B18 (70/71): gate71, Trig(0x6A2), gate72, append,
 	//      state=73, push; return;
-	//    wake 73/74: shared gate pop(74) -> SecuROM tail;
+	//    wake 73/74: shared gate pop(74) -> slot1:=0 tail, rand head;
 	//    B19 (76/77): gate77, Trig(0x6A1,&{0.0f}), gate78,
 	//      Trig(0x6A3,&{-((slot4-0.5)*7.0f)}), gate79, state=80,
 	//      sleep tail;
 	//    B20 (80/81): gate81, Trig(0x6A2), gate82, append,
 	//      state=83 (0x53), push; return;
-	//    wake 83 (dec)/84: shared gate pop(84) -> SecuROM tail;
+	//    wake 83 (dec)/84: shared gate pop(84) -> slot1:=0 tail, rand head;
 	//    B21 (85/86): gate85 (@49B125; no-ref/-1 pop, 1 return,
 	//      else rand head); state 86 enters at gate pop(86)
 	//      (@49B5E7: no-ref/-1/0 -> pop-exit, 1 return).
@@ -4526,7 +4536,7 @@ public:
 				return;
 		}
 		VmTail_49A48A(thread);
-		return;
+		goto RAND_HEAD;
 
 	GATE18:
 		if (thread->HasCallStackRef())
@@ -4795,7 +4805,7 @@ public:
 				return;
 		}
 		VmTail_49A48A(thread);
-		return;
+		goto RAND_HEAD;
 
 	GATE47:
 		if (thread->HasCallStackRef())
@@ -4872,7 +4882,7 @@ public:
 				return;
 		}
 		VmTail_49A48A(thread);
-		return;
+		goto RAND_HEAD;
 
 	GATE57:
 		if (thread->HasCallStackRef())
@@ -4949,7 +4959,7 @@ public:
 				return;
 		}
 		VmTail_49A48A(thread);
-		return;
+		goto RAND_HEAD;
 
 	GATE67:
 		if (thread->HasCallStackRef())
@@ -5025,7 +5035,7 @@ public:
 				return;
 		}
 		VmTail_49A48A(thread);
-		return;
+		goto RAND_HEAD;
 
 	GATE77:
 		if (thread->HasCallStackRef())
@@ -5101,7 +5111,7 @@ public:
 				return;
 		}
 		VmTail_49A48A(thread);
-		return;
+		goto RAND_HEAD;
 
 	GATE85:
 		if (thread->HasCallStackRef())
@@ -5125,10 +5135,8 @@ public:
 
 	RAND_HEAD:
 		{
-			int riBuf[2] = {0, 1000};
+			int riBuf[2] = {0, 0};
 			VmCall_49B14C(thread, riBuf);
-			if (tBuiltin)
-				tBuiltin->Rand_integer(riBuf);
 			slotI(2) = riBuf[0];
 			float r = 0.0f;
 			if (tBuiltin)

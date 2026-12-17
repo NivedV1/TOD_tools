@@ -359,3 +359,12 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
   rewritten with `VmPair_631940`/`Helper_632060`; pair fixes at both call sites.
 - `Particle_on_Hit.h` - `Helper_794B20`, `Handler_795520` (10-state), `Handler_794BB0`
   (16-state) completed; `State_794AC0` pair fix and `Create()` local-type corrections.
+
+### 2026-12-17 - wave 16 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `camera_sound_ctrl.h` - `VmCall_4B9020`, `VmCall_4B90F0` completed; parks verified.
+- `bird_aictrl.h` - `VmTail_499A2B`, `VmTail_49A48A` (6 call sites rerouted), `VmCall_49B14C`
+  completed; park handlers verified.
+- `Trigger_Activate_Objective.h` - `VmPair_631940` ported; `Helper_7E8E80` verified.
+- `target_system_database.h` - `Helper_7B6790` completed; `Helper_7B6940` verified against
+  the full native body; park handlers confirmed.

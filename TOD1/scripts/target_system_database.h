@@ -198,12 +198,34 @@ public:
 		}
 	}
 
-	//  Purpose: documented no-op stub for the SecuROM VM-thunked
-	//  helper @0x7B6790 (its entry is `jmp *0x12AFE2C` in the
-	//  unpacked EXE, statically non-recoverable; Lever_Root.h
-	//  @13126A0 stub precedent). Called by State_7B6CE0.
-	static void VmCall_7B6790(ScriptThread*, int)
+	//  Purpose: script-local helper @0x7B6790 (cdecl
+	//  (thread, 0); called by State_7B6CE0). The GOG exe has the
+	//  real body here (the old RELOADED dump had a SecuROM thunk
+	//  `jmp *0x12AFE2C` at this VA): journals 0, then sweeps the
+	//  params+0x04 entity list (raw count/elems): per element
+	//  journals 0, polls property 6 on the element and
+	//  AddScriptProperty(0xB, 1) on the poll-6 node, journals 0
+	//  and recomputes the raw count each pass.
+	static void Helper_7B6790(ScriptThread*, int)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+
+		node->_86B4B0(0);
+		int count = RawListCount(params[0x04 / sizeof(uint32_t)], list65);
+		for (int i = 0; i < count; ++i)
+		{
+			Node* const elem = (Node*)(uintptr_t)RawListElemWord(
+				params[0x04 / sizeof(uint32_t)], i, list65);
+			uint32_t poll6 = 0;
+			PollWord_869E80(elem, 6, poll6);
+			AddProp_869EA0((Node*)(uintptr_t)poll6, 0xB, 1);
+			node->_86B4B0(0);
+			count = RawListCount(params[0x04 / sizeof(uint32_t)], list65);
+		}
 	}
 
 	//  Purpose: park thread handler @0x7B5DA0 (field_60; thread
@@ -1004,12 +1026,13 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x2C9 (@0x7B6CE0,
-	//  objdump): runs the VM-thunked helper VmCall_7B6790
-	//  stub. Ends with DecreaseStateMessageCount.
+	//  objdump): runs Helper_7B6790 (mark each list element's
+	//  property-6 node with property 0xB=1). Ends with
+	//  DecreaseStateMessageCount.
 	static void State_7B6CE0(ScriptThread* thread, void*)
 	{
 		if (thread)
-			VmCall_7B6790(thread, 0);
+			Helper_7B6790(thread, 0);
 		thread->DecreaseStateMessageCount();
 	}
 

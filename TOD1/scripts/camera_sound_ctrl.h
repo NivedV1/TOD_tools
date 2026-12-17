@@ -280,29 +280,90 @@ public:
 		target->SetFlags((int)((target->m_Flags.m_Flags & ~mask) & 0xFFF));
 	}
 
-	//  Purpose: SecuROM VM-thunk call @0x4B9020 (jmp
-	//  *[0x12AF408], body in the .securom section with no
-	//  plaintext continuation): called by Helper_4B9530/
-	//  Helper_4B96B0 with (thread, 0) when the @4B90F0 probe
-	//  returns >= 5. Not statically recoverable, so this is a
-	//  documented no-op stub (Lever_Root VmCall precedent).
-	static void VmCall_4B9020(ScriptThread*, int)
+	//  Purpose: emitter routing block @0x4B9020 (GOG has the real
+	//  body here; the old dump had the SecuROM thunk
+	//  jmp *[0x12AF408]): poll 0x1F2 on params+0x54 -- live:
+	//  TriggerGlobal 0x67 then TriggerScript (0x4A,0xE8) on it;
+	//  else when Cache params[0x5B4] is set and params+0xD4 is
+	//  clear: the same pair on params+0x58; else the same pair on
+	//  params+0x50. Every trigger is followed by a thread+0x3C
+	//  gate. The second argument is a by-value scratch word the
+	//  native polls into (callers pass 0).
+	static void VmCall_4B9020(ScriptThread* thread, int scratch)
 	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		uint32_t probe = (uint32_t)scratch;
+
+		PollWord_86A6A0(ParamNode(node, 0x54), 0x1F2, probe);
+		if (probe != 0)
+		{
+			if (Node* emitter = ParamNode(node, 0x54))
+				emitter->TriggerGlobalScript(0x67, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			if (Node* emitter = ParamNode(node, 0x54))
+				emitter->TriggerScript(0x4A, 0xE8, nullptr);
+			return;
+		}
+
+		if (CacheScriptNode->m_Parameters[0x5B4 / sizeof(uint32_t)] != 0)
+		{
+			if (parameters[0xD4 / sizeof(uint32_t)] != 0)
+				return;
+			if (Node* emitter = ParamNode(node, 0x58))
+				emitter->TriggerGlobalScript(0x67, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			if (Node* emitter = ParamNode(node, 0x58))
+				emitter->TriggerScript(0x4A, 0xE8, nullptr);
+			return;
+		}
+
+		if (Node* emitter = ParamNode(node, 0x50))
+			emitter->TriggerGlobalScript(0x67, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		if (Node* emitter = ParamNode(node, 0x50))
+			emitter->TriggerScript(0x4A, 0xE8, nullptr);
 	}
 
-	//  Purpose: SecuROM VM-thunk call @0x4B90F0 (jmp
-	//  *[0x12AF9B8]; plaintext fragments at @0x4B9100 poll
-	//  property via @0x869E80 then TriggerGlobalScript 0x50B on
-	//  the Cache params[0x544] node, interleaved with VM
-	//  push-ret sleds and undecodable garbage blocks): called
-	//  with (thread, &out) by Helper_4B9530/Helper_4B96B0/
-	//  State_4C4D20. Stub writes 0 to *out (callers' <5 test
-	//  then skips the @4B9020 call); documented no-op stub
-	//  (Lever_Root precedent), pending a runtime capture.
+	//  Purpose: emitter-liveness probe @0x4B90F0 (GOG real body;
+	//  old dump: SecuROM thunk jmp *[0x12AF9B8]): counts the live
+	//  0x1F2 polls on the current node's params
+	//  0x50/0x54/0x58/0x5C/0x60/0x64 (for 0x5C a dead poll still
+	//  counts when Cache params[0x5B0] is set) and stores the
+	//  count in *out. Helper_4B9530/Helper_4B96B0 treat >= 5 as
+	//  "all emitters live" and then run the @0x4B9020 block.
 	static void VmCall_4B90F0(ScriptThread*, int* out)
 	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		int count = 0;
+		uint32_t word = 0;
+
+		PollWord_86A6A0(ParamNode(node, 0x50), 0x1F2, word);
+		if (word != 0)
+			++count;
+		PollWord_86A6A0(ParamNode(node, 0x54), 0x1F2, word);
+		if (word != 0)
+			++count;
+		PollWord_86A6A0(ParamNode(node, 0x58), 0x1F2, word);
+		if (word != 0)
+			++count;
+		PollWord_86A6A0(ParamNode(node, 0x5C), 0x1F2, word);
+		if (word != 0)
+			++count;
+		else if (CacheScriptNode->m_Parameters[0x5B0 / sizeof(uint32_t)] != 0)
+			++count;
+		PollWord_86A6A0(ParamNode(node, 0x60), 0x1F2, word);
+		if (word != 0)
+			++count;
+		PollWord_86A6A0(ParamNode(node, 0x64), 0x1F2, word);
+		if (word != 0)
+			++count;
+
 		if (out)
-			*out = 0;
+			*out = count;
 	}
 
 	//  Purpose: script init helper @0x4B91D0 (cdecl (thread, 0);
@@ -384,7 +445,7 @@ public:
 	//  (emitter B: params+0x64/+0x38, send word 9), byte-identical
 	//  apart from those offsets/word: bail when params+0x124 or
 	//  the slot node word is zero; probe VmCall_4B90F0, and for
-	//  out >= 5 run VmCall_4B9020 (both stubs above) gated on
+	//  out >= 5 run VmCall_4B9020 (both helpers above) gated on
 	//  thread+0x3C; poll emitter property 0x1F2 -- nonzero:
 	//  TriggerGlobal 0x67 then SendScript -4 (buf {node, word,
 	//  0.1f}) to the Cache params[0x254] params[0x50] node and
