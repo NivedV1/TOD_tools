@@ -284,16 +284,35 @@ public:
 		reinterpret_cast<Camera*>(cameraNode)->m_Fov = value;
 	}
 
-	//  Purpose: SecuROM thunk callee @0x4ADDC0 (jmp *0x12B07CC;
-	//  dispatch target lives in the SecuROM VM section): invoked
-	//  by State_4B2470 (0x13A) with (thread, &outWord). Behavior
-	//  is not statically recoverable; derived no-op stub leaving
-	//  *out untouched (Lever_Root precedent), accepted pending a
-	//  runtime capture. The sole caller zero-initializes its
-	//  buffer port-side, so its StoreMethodInformation transition
-	//  to handler B does not fire here (documented deviation).
-	static void Helper_4ADDC0(ScriptThread*, int*)
+	//  Purpose: helper @0x4ADDC0 (real body in GOG; the old dump
+	//  only had the SecuROM thunk jmp *0x12B07CC): clears params+0x08
+	//  (_86B4B0(0)) and params+0x10 (_86B4B0(2)), resolves the
+	//  parent's child named "DummyCamCtrl" ([0x9BE4D0]) with
+	//  FindNode_Impl (@0x88EB60) into params+0x18 (_86B4B0(4)), then
+	//  sets *out = 1 unless the thread holds a saved callstack ref
+	//  ([thread+0x3C]). Invoked by State_4B2470 (method 0x13A); a
+	//  nonzero *out pairs Handler_4ADB50 -> Handler_4B22E0 via
+	//  StoreMethodInformation.
+	static void Helper_4ADDC0(ScriptThread* thread, int* out)
 	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+
+		node->_86B4B0(0);
+		parameters[0x08 / sizeof(uint32_t)] = 0;
+		node->_86B4B0(2);
+		parameters[0x10 / sizeof(uint32_t)] = 0;
+
+		int findArgs[2] = {0, (int)(uintptr_t)"DummyCamCtrl"};
+		if (node->m_Parent)
+			node->m_Parent->FindNode_Impl(findArgs);
+
+		node->_86B4B0(4);
+		parameters[0x18 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+
+		if (thread->HasCallStackRef())
+			return;
+		*out = 1;
 	}
 
 	//  Purpose: angle between the parent node's world position
@@ -682,7 +701,7 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x13A (@0x4B2470, objdump):
-	//  asks the SecuROM-thunk helper @0x4ADDC0 (thread, &out); when
+	//  asks helper @0x4ADDC0 (thread, &out); when
 	//  out is nonzero, StoreMethodInformation (@0x48CE10, phase 0)
 	//  pairs Handler_4ADB50 -> Handler_4B22E0 on this node with
 	//  GlobalScriptsArray[300] ([0xA3BC54]); always ends with

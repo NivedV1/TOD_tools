@@ -426,3 +426,13 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
   `character_weapon_ctrl.h` and `master_control_save_ctrl_PC.h` still carry the same stub.
 - `camera_move_ctrl.h` - 6 helpers completed (`Helper_4B74E0/4B7130/4B6F40/4B49C0/4B4590/
   4B4B20/4B4BA0`); `Helper_4B4C10` (442 insns) and `Helper_4B5300` (747 insns) left open.
+
+### 2026-12-17 - wave 22 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `camera_basic_ai.h` - `Helper_4ADDC0` completed (DummyCamCtrl resolve); park handler verified.
+- `bird_movectrl.h` - `Helper_4A1F80` (mode 1) completed; `Helper_4A0E50` (mode 0) and
+  `Helper_4A2AA0` (mode 2) left open (stack-slot aliasing not verifiable statically).
+- `Trigger_Condition_Vehicle.h` - `Thunk_631E90` ported; latent pair bug fixed in
+  `Handler_7FA140`.
+- `Trigger_Condition_Mission_More.h` - `Thunk_631E90` ported; `State_7F9500` off-by-one
+  fixed (loop started at element index -1). All thread handlers verified.

@@ -102,21 +102,230 @@ public:
 		parameters[(baseOffset + 8) / sizeof(uint32_t)] = v[2];
 	}
 
+	//  Purpose: copy the vec4 at node+0x70 (native @0x496C60, thiscall
+	//  (src, out4), ret 4). bird_aictrl's Helper_496C60 owns the same
+	//  body but that header is included after this one in
+	//  ScriptDatabase.cpp, so the read is repeated here.
+	static void CopyVec4At70(Node* src, float* out4)
+	{
+		if (!src)
+		{
+			out4[0] = out4[1] = out4[2] = out4[3] = 0.0f;
+			return;
+		}
+		const float* words = reinterpret_cast<const float*>((const char*)src + 0x70);
+		for (int i = 0; i < 4; ++i)
+			out4[i] = words[i];
+	}
+
+	//  Purpose: copy the vec4 at node+0x50 (native @0x91CC90, thiscall
+	//  (src, out4), ret 4; identical-code-folded with
+	//  CollisionProbe::GetResolvedPos and friends). Used as the
+	//  "resolved" position of a node.
+	static void CopyVec4At50(Node* src, float* out4)
+	{
+		if (!src)
+		{
+			out4[0] = out4[1] = out4[2] = out4[3] = 0.0f;
+			return;
+		}
+		const float* words = reinterpret_cast<const float*>((const char*)src + 0x50);
+		for (int i = 0; i < 4; ++i)
+			out4[i] = words[i];
+	}
+
 	//  Purpose: target-search helpers @0x4A0E50 (mode 0), @0x4A1F80
 	//  (mode 1) and @0x4A2AA0 (mode 2), called by the main handler
 	//  with CurrentScriptNode set to this node and an out word;
 	//  natively each computes a float result into *outWord. These
 	//  bodies live in the bird_aictrl address range
-	//  (0x4A0E50-0x4A3600, shared interleaved tails) and are not
-	//  ported with this script; documented no-op stubs
-	//  (Lever_Root VmCall precedent) pending that port. Callers
-	//  zero-initialize the out word, so a stubbed call yields 0.
+	//  (0x4A0E50-0x4A3600, shared interleaved tails). Callers
+	//  zero-initialize the out word.
+	//
+	//  4A0E50 and 4A2AA0 remain documented no-op stubs (Lever_Root
+	//  VmCall precedent): their bodies are long interleaved x87/SSE
+	//  steering blocks whose buffer words could not be verified
+	//  exactly against the native code from the available evidence.
 	static void Helper_4A0E50(ScriptThread*, int*)
 	{
 	}
 
-	static void Helper_4A1F80(ScriptThread*, int*)
+	//  Purpose: mode-1 target search @0x4A1F80 (REA/Ghidra
+	//  pseudocode cross-checked with objdump). Bird steering step:
+	//  - lazily TriggerScript(0x44,0xAE,null) on the params+0x34 node
+	//    once (params+0x4C latch), journal 0xC;
+	//  - target point = old snapshot (params+0x3C..0x44) +
+	//    world(params dir * 1.4) + params+0x10..0x18 * 1.4, minus
+	//    0.7 on Y ([0x9B3B98]); a second convert of dir*0.3 is called
+	//    but its result is discarded (native does the same);
+	//  - if that point equals the old snapshot, nudge Y by -0.1
+	//    ([0x9B38F4]);
+	//  - probe the params+0x34 node with TriggerScript(0x47,0xB1,
+	//    {x, -1, oldX, oldY, oldZ, x, y, z}); word 0 is the result;
+	//  - result 0 -> *outWord = 0. Otherwise journal 0xB, params+0x48
+	//    = 0.2f and read property 0x119 of the probe node:
+	//    - 0.4f <= value ([0x9B74F0]): compute dot(up vec
+	//      (@0x487F10 on tBuiltin), vec4@0x70 of the node). For
+	//      dot >= 0.5f ([0x9B37C8]) add the resolved vec4@0x50 plus
+	//      up*0.24 ([0x9BE220]) as property 4 and trigger 0x69B;
+	//      otherwise add resolved@0x50 as prop 4, vec4@0x70 as prop
+	//      5 and prop 0x119 as prop 6 and trigger 0x69A (all on the
+	//      params+0x38 node).
+	//    - value < 0.4f: when the node at params+0x34 field +0x80
+	//      does not carry property CommonScriptNode params+0xAC,
+	//      rotate the parent by pi ([0x9BE258] @0x88E5E0 ->
+	//      RotateLocalY), journal 0xB, params+0x48 = 0.2f, add
+	//      vec4@0x70 as prop 5 and prop 0x119 as prop 6, trigger
+	//      0x699.
+	//  Ends with *outWord = 0 (when the callstack gate is clear).
+	static void Helper_4A1F80(ScriptThread* thread, int* outWord)
 	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		auto paramF = [&](int byteOffset) -> float&
+		{
+			return *reinterpret_cast<float*>(&parameters[byteOffset / sizeof(uint32_t)]);
+		};
+		auto f2w = [](float f) -> int { return *(int*)&f; };
+		auto w2f = [](int w) -> float { return *(float*)&w; };
+
+		Node* target = (Node*)(uintptr_t)parameters[0x34 / sizeof(uint32_t)];
+		if (!IsRegisteredNode(target))
+			target = nullptr;
+		Node* flight = (Node*)(uintptr_t)parameters[0x38 / sizeof(uint32_t)];
+		if (!IsRegisteredNode(flight))
+			flight = nullptr;
+
+		if (parameters[0x4c / sizeof(uint32_t)] == 0)
+		{
+			if (target)
+				target->TriggerScript(0x44, 0xae, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+		}
+		node->_86B4B0(0xc);
+		parameters[0x4c / sizeof(uint32_t)] = 1;
+
+		const float oldX = paramF(0x3c);
+		const float oldY = paramF(0x40);
+		const float oldZ = paramF(0x44);
+
+		int conv[6] = {0, 0, 0,
+		               f2w(paramF(0x04) * 1.4f),
+		               f2w(paramF(0x08) * 1.4f),
+		               f2w(paramF(0x0c) * 1.4f)};
+		node->ConvertDirectionToWorldSpace(conv);
+
+		float targetX = paramF(0x10) * 1.4f + w2f(conv[0]) + oldX;
+		float targetY = paramF(0x14) * 1.4f + w2f(conv[1]) + oldY - 0.7f;
+		float targetZ = paramF(0x18) * 1.4f + w2f(conv[2]) + oldZ;
+
+		//  Second conversion: the native result is overwritten by the
+		//  old-position snapshot right after the call (dead in native too).
+		conv[3] = f2w(paramF(0x04) * 0.3f);
+		conv[4] = f2w(paramF(0x08) * 0.3f);
+		conv[5] = f2w(paramF(0x0c) * 0.3f);
+		node->ConvertDirectionToWorldSpace(conv);
+
+		if (targetX == oldX && targetY == oldY && targetZ == oldZ)
+		{
+			targetY = oldY - 0.1f;
+			targetX = oldX;
+			targetZ = oldZ;
+		}
+
+		int probe[8] = {f2w(targetX), -1, f2w(oldX), f2w(oldY), f2w(oldZ),
+		                f2w(targetX), f2w(targetY), f2w(targetZ)};
+		if (target)
+			target->TriggerScript(0x47, 0xb1, (const uint8_t*)probe);
+
+		if (probe[0] != 0)
+		{
+			node->_86B4B0(0xb);
+			paramF(0x48) = 0.2f;
+			float value = 0.0f;
+			if (target)
+				target->GetScriptEntityPropertyValue(0x119, (uint8_t*)&value);
+
+			if (0.4f <= value)
+			{
+				float at70[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+				CopyVec4At70(target, at70);
+				Vector4f up(0.0f, 0.0f, 0.0f, 0.0f);
+				if (tBuiltin)
+					tBuiltin->GetUpVector(up);
+				const float* u = (const float*)&up;
+				const float dot = u[0] * at70[0] + u[1] * at70[1] + u[2] * at70[2];
+
+				float resolved[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+				CopyVec4At50(target, resolved);
+				if (0.5f <= dot)
+				{
+					float sum[4] = {resolved[0] + u[0] * 0.24f,
+					                resolved[1] + u[1] * 0.24f,
+					                resolved[2] + u[2] * 0.24f,
+					                u[3]};
+					if (flight)
+						flight->AddScriptProperty(4, (const uint32_t*)sum);
+					if (flight)
+						flight->TriggerGlobalScript(0x69b, nullptr);
+				}
+				else
+				{
+					if (flight)
+						flight->AddScriptProperty(4, (const uint32_t*)resolved);
+					float at70b[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+					CopyVec4At70(target, at70b);
+					if (flight)
+						flight->AddScriptProperty(5, (const uint32_t*)at70b);
+					float value2 = 0.0f;
+					if (target)
+						target->GetScriptEntityPropertyValue(0x119, (uint8_t*)&value2);
+					if (flight)
+						flight->AddScriptProperty(6, (const uint32_t*)&value2);
+					if (flight)
+						flight->TriggerGlobalScript(0x69a, nullptr);
+				}
+				if (thread->HasCallStackRef())
+					return;
+			}
+			else
+			{
+				Node* sub = target ? *(Node**)((char*)target + 0x80) : nullptr;
+				int args[2] = {0, 0};
+				if (CommonScriptNode && CommonScriptNode->m_Parameters)
+					args[1] = (int)CommonScriptNode->m_Parameters[0xac / sizeof(uint32_t)];
+				if (sub)
+					sub->HasPropertyId(args);
+				if (args[0] == 0)
+				{
+					if (node->m_Parent)
+					{
+						float pi = 3.1415927f;
+						node->m_Parent->RotateY(&pi);
+					}
+					if (!thread->HasCallStackRef())
+					{
+						node->_86B4B0(0xb);
+						paramF(0x48) = 0.2f;
+						float at70[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+						CopyVec4At70(target, at70);
+						if (flight)
+							flight->AddScriptProperty(5, (const uint32_t*)at70);
+						float value2 = 0.0f;
+						if (target)
+							target->GetScriptEntityPropertyValue(0x119, (uint8_t*)&value2);
+						if (flight)
+							flight->AddScriptProperty(6, (const uint32_t*)&value2);
+						if (flight)
+							flight->TriggerGlobalScript(0x699, nullptr);
+						if (thread->HasCallStackRef())
+							return;
+					}
+				}
+			}
+		}
+		*outWord = 0;
 	}
 
 	static void Helper_4A2AA0(ScriptThread*, int*)

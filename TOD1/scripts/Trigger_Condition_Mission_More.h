@@ -257,6 +257,9 @@ public:
 		thread->CurrentLocalSlot(3) = -1;
 		for (;;)
 		{
+			//  Native increments slot3 at the loop top (0x7F956D),
+			//  so the first element examined is index 0.
+			++thread->CurrentLocalSlot(3);
 			const int32_t elemSize = ListElemSize(list216);
 			int32_t count24 = 0;
 			{
@@ -281,7 +284,6 @@ public:
 					++thread->CurrentLocalSlot(2);
 			}
 			node->_86B4B0(8);
-			++thread->CurrentLocalSlot(3);
 		}
 		if (thread->CurrentLocalSlot(2) == 1)
 		{
@@ -327,6 +329,17 @@ public:
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+	}
+
+	//  Purpose: poll one script-entity property word (@0x86A6A0):
+	//  Node::GetScriptEntityPropertyValue(node, id, &out); out zeroed
+	//  first (Trigger_Activate_Weapons PollWord_86A6A0 precedent).
+	static uint32_t PollWord_86A6A0(Node* node, const uint32_t propertyId)
+	{
+		uint32_t word = 0;
+		if (node)
+			node->GetScriptEntityPropertyValue((int)propertyId, (uint8_t*)&word);
+		return word;
 	}
 
 	//  Purpose: direct script send (@0x869E60 thunk): forwards to
@@ -399,16 +412,47 @@ public:
 		}
 	}
 
-	//  Purpose: SecuROM slot thunk @0x631E90 (jmp *[0x12AF5A0]):
-	//  pair resolve helper called by Handler_7FC340 after the
-	//  pop(4) gate under CommonTriggerScriptNode with pair
-	//  {thread-word, node} (native pair[0] aliases the thread
-	//  argument slot; the port passes pair {0, node}; the
-	//  Trigger_Activate_Camera precedent declares the second
-	//  parameter Node* for its own call shape); documented no-op
-	//  stub (Lever_Root precedent).
-	static void Thunk_631E90(ScriptThread*, uint32_t*)
+	//  Purpose: pair-activate helper @0x631E90 (cdecl (thread,
+	//  pair); pair[0] = node; called by Handler_7FC340 after the
+	//  pop(4) gate under CommonTriggerScriptNode; this class has no
+	//  caller of its own, kept for parity with the sibling headers).
+	//  GOG has the real body in place at the VA (the old dump only
+	//  had a SecuROM slot thunk): when the node's 0x5BA word is
+	//  nonzero it sends script -5 with that word to the
+	//  CacheScriptNode params+0x254 node's params+0x3C node (gating
+	//  on a callstack ref). Then, when the node has "APBonus"
+	//  (@0x9C04E0) and its 0x5BC word is positive, it fires
+	//  TriggerGlobalScript 0x127 with that word on the
+	//  CacheScriptNode params+0x268 node's params+0x20 node. pair
+	//  is not written. Null guards are port-side.
+	static void Thunk_631E90(ScriptThread* thread, uint32_t* pair)
 	{
+		if (!pair)
+			return;
+		Node* const node = (Node*)(uintptr_t)pair[0];
+		if (!node)
+			return;
+
+		if (PollWord_86A6A0(node, 0x5BA) != 0)
+		{
+			Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x3C);
+			uint32_t args[1] = {PollWord_86A6A0(node, 0x5BA)};
+			SendScript869E60(target, -5, args);
+			if (thread && thread->HasCallStackRef())
+				return;
+		}
+
+		int hasAPBonus[2] = {0, (int)(uintptr_t)"APBonus"};
+		node->HasProperty(hasAPBonus);
+		if (hasAPBonus[0] == 0)
+			return;
+
+		if ((int32_t)PollWord_86A6A0(node, 0x5BC) <= 0)
+			return;
+
+		Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x268), 0x20);
+		uint32_t value = PollWord_86A6A0(node, 0x5BC);
+		Trig86A340(target, 0x127, &value);
 	}
 
 	//  Purpose: mission-more list helper @0x7F9230 (cdecl

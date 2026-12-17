@@ -77,9 +77,9 @@ public:
 	//  of states 0x7FA9D0/0x7FAA40): 6-state machine on the
 	//  current stack element's m_Current (jump table
 	//  @0x7FA280). State 0 journals 0xF, sets params+0x40
-	//  = 1, runs the @0x631E90 thunk under
-	//  CommonTriggerScriptNode with pair {0, node} (port
-	//  passes pair {0, node}), then the state-1 gate.
+	//  = 1, runs the @0x631E90 pair helper under
+	//  CommonTriggerScriptNode with pair {node, 0} (native
+	//  pair[0] is the node; the second word is scratch).
 	//  State 1 gates pop(1) (PopFromStackAndSetCurrent
 	//  @0x48E8F0 when a saved callstack ref exists). The
 	//  shared block then, when params+0x18 == 3, triggers
@@ -121,7 +121,7 @@ public:
 			node->_86B4B0(0xF);
 			params[0x40 / sizeof(uint32_t)] = 1;
 			ScriptThread::CurrentScriptNode = CommonTriggerScriptNode;
-			uint32_t pair[2] = {0, (uint32_t)(uintptr_t)node};
+			uint32_t pair[2] = {(uint32_t)(uintptr_t)node, 0};
 			Thunk_631E90(thread, pair);
 			goto GATE1;
 		}
@@ -768,6 +768,26 @@ public:
 			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
 	}
 
+	//  Purpose: poll one node property word (@0x86A6A0):
+	//  node->GetScriptEntityPropertyValue(id, &out); out zeroed
+	//  first (Trigger_Activate_Prop PollWord_86A6A0 precedent).
+	static uint32_t PollWord_86A6A0(Node* node, int propertyId)
+	{
+		uint32_t word = 0;
+		if (node)
+			node->GetScriptEntityPropertyValue(propertyId, (uint8_t*)&word);
+		return word;
+	}
+
+	//  Purpose: direct script send (@0x869E60 thunk): forwards to
+	//  the target node's script _48A7E0(node, scriptId, args).
+	static void SendScript869E60(Node* node, int scriptId, void* args)
+	{
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
+		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
+	}
+
 	//  Purpose: TriggerGlobalScript (@0x86A340) on a node; the
 	//  Node-side invalid-target guard applies (see Node.cpp).
 	static void Trig86A340(Node* node, int scriptId, void* args)
@@ -857,16 +877,47 @@ public:
 			pair[0] = 1;
 	}
 
-	//  Purpose: SecuROM slot thunk @0x631E90 (jmp *[0x12AF5A0]):
-	//  pair resolve helper called by Handler_7FC340 after the
-	//  pop(4) gate under CommonTriggerScriptNode with pair
-	//  {thread-word, node} (native pair[0] aliases the thread
-	//  argument slot; the port passes pair {0, node}; the
-	//  Trigger_Activate_Camera precedent declares the second
-	//  parameter Node* for its own call shape); documented no-op
-	//  stub (Lever_Root precedent).
-	static void Thunk_631E90(ScriptThread*, uint32_t*)
+	//  Purpose: pair-activate helper @0x631E90 (cdecl
+	//  (thread, pair); pair[0] = node; called by Handler_7FA140
+	//  state 0 under CommonTriggerScriptNode). GOG has the real
+	//  body in place at the VA. When the node's 0x5BA word is
+	//  nonzero it sends script -5 with that word to the Cache
+	//  params+0x254 node's params+0x3C node (gating on a callstack
+	//  ref). Then, when the node has "APBonus" (@0x9C04E0) and its
+	//  0x5BC word is positive, it fires TriggerGlobalScript 0x127
+	//  with that word on the Cache params+0x268 node's params+0x20
+	//  node. pair is not written. Null guards are port-side.
+	//  (Trigger_Activate_Prop VmPair_631E90 precedent, re-verified
+	//  @0x631E90.)
+	static void Thunk_631E90(ScriptThread* thread, uint32_t* pair)
 	{
+		if (!pair)
+			return;
+		Node* const node = (Node*)(uintptr_t)pair[0];
+		if (!node)
+			return;
+
+		if (PollWord_86A6A0(node, 0x5BA) != 0)
+		{
+			Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x3C);
+			uint32_t args[1] = {PollWord_86A6A0(node, 0x5BA)};
+			SendScript869E60(target, -5, args);
+			if (thread && thread->HasCallStackRef())
+				return;
+		}
+
+		int hasArgs[2] = {0, (int)(uintptr_t)"APBonus"};
+		node->HasProperty(hasArgs);
+		if (hasArgs[0] == 0)
+			return;
+
+		if ((int)PollWord_86A6A0(node, 0x5BC) <= 0)
+			return;
+
+		Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x268), 0x20);
+		uint32_t value = PollWord_86A6A0(node, 0x5BC);
+		if (target)
+			target->TriggerGlobalScript(0x127, &value);
 	}
 
 	//  Purpose: vehicle mode helper @0x7FA300 (cdecl
