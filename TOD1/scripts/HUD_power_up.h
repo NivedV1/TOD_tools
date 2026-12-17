@@ -261,7 +261,10 @@ public:
 		DataType* const listType = (DataType*)GlobalScriptsArray[216];
 		if (!listType)
 			return;
-		int* pp[3] = { &idx, (int*)(uintptr_t)val, (int*)&listWord };
+		//  Native op11 takes {&index, &value, &handle}; passing the value
+		//  itself made the element copy dereference a small integer.
+		int value = (int)val;
+		int* pp[3] = { &idx, &value, (int*)&listWord };
 		listType->PerformOperation(11, pp);
 	}
 

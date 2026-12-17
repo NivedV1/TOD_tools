@@ -165,10 +165,16 @@ void ListType::Clone(const int* from, int* to)
     ListStorage* dst = new ListStorage();
     *(ListStorage**)to = dst;
 
-    if (!src || src < (const ListStorage*)0x1000000)
+    if (!src || !IsPlausibleListStorage(src))
         return;
 
-    dst->reserve(src->size());
+    //  Port guard: a plausible-looking but garbage header can report a
+    //  multi-gigabyte size, which made reserve() throw length_error and
+    //  terminated the process during the scene-init walk.
+    const size_t srcSize = src->size();
+    if (srcSize > 0x4000000)
+        return;
+    dst->reserve(srcSize);
     AppendClones(m_ListElementsType, m_ListElementSize * 4, src, dst);
 }
 
@@ -484,8 +490,16 @@ void ListType::PerformOperation(int operationId, void* params) const
         break;
     case 3: //  clear
     {
+        if (!p[0]) //  Port guard: a zero handle word must not dereference address 0.
+            break;
         ListStorage* list = *(ListStorage**)p[0];
         if (!IsPlausibleListStorage(list))
+            break;
+        //  Port guard: an all-zero header passes plausibility (it is the
+        //  shape of a real empty vector), but clear() would still write to
+        //  a garbage storage word handed in by script params. Nothing to
+        //  clear means nothing to write.
+        if (list->size() == 0)
             break;
         if (m_ComplexType && stride)
             for (size_t i = 0; i < list->size(); i += stride)
@@ -497,6 +511,8 @@ void ListType::PerformOperation(int operationId, void* params) const
     case 4: //  erase(integer)
     {
         const int index = *(int*)p[0];
+        if (!p[1]) //  Port guard: zero handle word.
+            break;
         ListStorage* list = *(ListStorage**)p[1];
         const int count = static_cast<int>(ElementCount(list, stride));
 
@@ -566,10 +582,15 @@ void ListType::PerformOperation(int operationId, void* params) const
         //  reading the handle at p[m_ListElementSize] would walk past their
         //  short buffers and dereference garbage. Kept as p[1] so every
         //  ported op9 site shares one working layout.
+        if (!p[1]) //  Port guard: zero handle word.
+            break;
         ListStorage* list = *(ListStorage**)p[1];
         if (!IsPlausibleListStorage(list))
             break;
         const size_t offset = list->size();
+        //  Port guard: refuse to grow a garbage-sized storage.
+        if (offset > 0x4000000)
+            break;
         list->resize(offset + stride);
 
         //  Native passes the params array pointer itself as the Clone
@@ -583,6 +604,8 @@ void ListType::PerformOperation(int operationId, void* params) const
     }
     case 10: //  [](integer)
     {
+        if (!p[2]) //  Port guard: zero handle word.
+            break;
         ListStorage* list = *(ListStorage**)p[2];
         const unsigned int index = *(unsigned int*)p[1];
 
@@ -598,6 +621,8 @@ void ListType::PerformOperation(int operationId, void* params) const
     }
     case 11: //  [](integer,x)
     {
+        if (!p[2]) //  Port guard: zero handle word.
+            break;
         ListStorage* list = *(ListStorage**)p[2];
         const unsigned int index = *(unsigned int*)p[0];
 
