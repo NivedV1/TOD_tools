@@ -195,7 +195,11 @@ namespace
 void StringType::PerformOperation(int operationId, void* params) const
 {
     int** const p = reinterpret_cast<int**>(params);
-    if (!p)
+    //  Port guard: every op writes its result through p[0], but some call
+    //  sites pass a zero/low out slot (observed: Combo_Ctrl's {0, str} frame
+    //  crashed the length op, then a not-equal frame). Native would fault on
+    //  those as well; skip them instead of taking the game down.
+    if (!p || (uintptr_t)p[0] < 0x1000000)
         return;
 
     const char* const operand1 = reinterpret_cast<const char*>(p[1]);
@@ -245,6 +249,10 @@ void StringType::PerformOperation(int operationId, void* params) const
         //  then params[eax*4]). In the port that field is the type-list index,
         //  not a fixed VM slot, so follow the established {out, str} call
         //  convention instead and treat missing strings as empty.
+        //  Port guard: some call sites pass a zero out slot (observed crash
+        //  in Combo_Ctrl's {0, str} frame); native would fault there too.
+        if (!p[0])
+            break;
         const char* const str = reinterpret_cast<const char*>(p[1]);
         *p[0] = str ? static_cast<int>(std::strlen(str)) : 0;
         break;
