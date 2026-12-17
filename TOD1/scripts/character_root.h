@@ -437,13 +437,19 @@ public:
 		thread->CurrentLocalSlot(22) = 0;
 		if (physic && paramFloat(physic, 0x294) == 0.0f)
 		{
-			node->GetPos(vec);
-			if (vec.y == 0.0f)
+			//  Native @0x5C4128/@0x5C419C/@0x5C4218: all three
+			//  calls use the params[0x7C] (GamePivot) node.
+			Node* const gamePivot = ParamNode(node, 0x7c);
+			if (gamePivot)
 			{
-				Vector4f vec2(0.0f, 0.0f, 0.0f, 0.0f);
-				node->GetPos(vec2);
-				vec = Vector4f(vec2.x, paramFloat(node, 0x10c) + 1.07f, vec2.z, 0.0f);
-				node->SetPos(vec);
+				gamePivot->GetPos(vec);
+				if (vec.y == 0.0f)
+				{
+					Vector4f vec2(0.0f, 0.0f, 0.0f, 0.0f);
+					gamePivot->GetPos(vec2);
+					vec = Vector4f(vec2.x, paramFloat(node, 0x10c) + 1.07f, vec2.z, 0.0f);
+					gamePivot->SetPos(vec);
+				}
 			}
 		}
 		if (node)
@@ -491,19 +497,20 @@ public:
 					Vector4f zeroVec(0.0f, 0.0f, 0.0f, 0.0f);
 					if (tBuiltin)
 						tBuiltin->GetZeroVector(zeroVec);
-					if (node)
-						node->_86B4B0(0xb);
+					//  Native @0x5C447B: marker 0x0B on params[0x48];
+					//  @0x5C44AB marker 0x0C on params[0x48];
+					//  @0x5C44CF marker 0 on params[0x68].
 					if (Node* const moveCtrl = ParamNode(node, 0x48))
 					{
+						moveCtrl->_86B4B0(0xb);
 						SetParamWord(moveCtrl, 0x44, *reinterpret_cast<const uint32_t*>(&zeroVec.x));
 						SetParamWord(moveCtrl, 0x48, *reinterpret_cast<const uint32_t*>(&zeroVec.y));
 						SetParamWord(moveCtrl, 0x4c, *reinterpret_cast<const uint32_t*>(&zeroVec.z));
-						if (node)
-							node->_86B4B0(0xc);
+						moveCtrl->_86B4B0(0xc);
 						SetParamWord(moveCtrl, 0x50, 0);
 					}
-					if (node)
-						node->_86B4B0(0);
+					if (physic)
+						physic->_86B4B0(0);
 					SetParamWord(physic, 0x24, 0);
 				}
 				if ((int32_t)ParamWord(node, 0x120) < thread->CurrentLocalSlot(21) &&
@@ -549,6 +556,9 @@ public:
 								return;
 							thread->CurrentLocalSlot(22) = 1;
 						}
+					//  State 13 resumes here (@0x5C47FF slot22=1
+					//  then @0x5C4806 the phys[0x28] test).
+				Physics28Check:
 						if (ParamWord(physic, 0x28) != 0)
 						{
 							SendScript(physic, -21, nullptr);
@@ -623,8 +633,13 @@ public:
 				if (node)
 					node->_86B4B0(0x26);
 				uint32_t poll28 = 0;
-				if (node->m_ScriptEntity)
-					node->GetScriptEntityPropertyValue(0x28, (uint8_t*)&poll28);
+				{
+					//  Native @0x5C49AC polls params[0x28] on
+					//  element 0 of the params[0xA8] list.
+					Node* const firstElem = (Node*)(uintptr_t)EntityListIndexWord(ParamWord(node, 0xa8), 0);
+					if (firstElem && IsRegisteredNode(firstElem) && firstElem->m_ScriptEntity)
+						firstElem->GetScriptEntityPropertyValue(0x28, (uint8_t*)&poll28);
+				}
 				float f28;
 				std::memcpy(&f28, &poll28, sizeof(f28));
 				float slot23 = paramFloat(node, 0x44) * Scene::TimePassed + f28;
@@ -646,16 +661,20 @@ public:
 						if (node)
 							node->_86B4B0(0x26);
 						bool hasFc = false;
+						//  Native @0x5C4A49/@0x5C4ABF: HasPropertyId
+						//  and setter 0x28 use the params[0xA8]
+						//  element at slot24, not this node.
+						Node* const elem = (Node*)(uintptr_t)EntityListIndexWord(ParamWord(node, 0xa8), thread->CurrentLocalSlot(24));
 						{
 							int ga[2] = { 0, (int)ParamWord(CacheScriptNode, 0xfc) };
-							if (node->m_ScriptEntity)
+							if (elem && elem->m_ScriptEntity)
 							{
 								//  Native HasProperty (0x86A0E0 by
 								//  name) is modelled via the repo
 								//  HasPropertyId form used by the
 								//  other script ports for the
 								//  Cache[0xFC] property word.
-								node->HasPropertyId(ga);
+								elem->HasPropertyId(ga);
 								hasFc = ga[0] != 0;
 							}
 						}
@@ -664,7 +683,7 @@ public:
 							if (node)
 								node->_86B4B0(0x26);
 							const float v = slotF(23);
-							node->CallPropertySetter(0x28, &v);
+							elem->CallPropertySetter(0x28, &v);
 						}
 						++thread->CurrentLocalSlot(24);
 						if (node)
@@ -752,7 +771,7 @@ public:
 		if (!gate(0xd))
 			return;
 		thread->CurrentLocalSlot(22) = 1;
-		goto VelocityHelperCall;
+		goto Physics28Check;
 	Gate14Entry:
 		if (!gate(0xe))
 			return;
@@ -1289,7 +1308,6 @@ public:
 			return ga[0] != 0;
 		};
 		uint32_t pollIndex = 0;
-		Node* elemNode = nullptr;
 		float scale = floatAt(0);
 		if (hasPropId(arg2Node, ParamWord(CacheScriptNode, 0xcc)))
 		{
@@ -1310,7 +1328,6 @@ public:
 					elemWord = out;
 				}
 			}
-			elemNode = (Node*)(uintptr_t)elemWord;
 			if (elemWord != 0)
 			{
 				if (CacheScriptNode)
@@ -1318,26 +1335,10 @@ public:
 				uint32_t discarded = 0;
 				PollEntityProp_869E80(arg2Node, 0, discarded);
 				uint32_t elemPoll = 0;
-				PollEntityProp_869E80(elemNode, 0, elemPoll);
+				PollEntityProp_869E80((Node*)(uintptr_t)elemWord, 0, elemPoll);
 				float elemFloat;
 				std::memcpy(&elemFloat, &elemPoll, sizeof(elemFloat));
 				scale = floatAt(0) * elemFloat;
-			}
-		}
-		else
-		{
-			//  Native poll-0x191 index slot holds the
-			//  HasPropertyId out word (0) on this path.
-			DataType* const listType = (DataType*)GlobalScriptsArray[65];
-			const uint32_t listWord = ParamWord(CacheScriptNode, 0x46c);
-			if (listType && listWord)
-			{
-				uint32_t word = listWord;
-				uint32_t out = 0;
-				int idx = 0;
-				int* pp[3] = { (int*)&out, &idx, (int*)&word };
-				listType->PerformOperation(10, pp);
-				elemNode = (Node*)(uintptr_t)out;
 			}
 		}
 		if (target)
@@ -1346,18 +1347,24 @@ public:
 		{
 			if (hasPropId(arg1Node, ParamWord(CacheScriptNode, 0xac)))
 			{
-				uint32_t discarded = 0;
+				//  Native @0x5C50D6: the second HasPropertyId
+				//  receiver is the 0x372 poll result on args[1],
+				//  and @0x5C513D polls 0x2A4 on the second 0x372
+				//  poll result.
+				uint32_t poll372 = 0;
 				if (arg1Node && IsRegisteredNode(arg1Node) && arg1Node->m_ScriptEntity)
-					arg1Node->GetScriptEntityPropertyValue(0x372, (uint8_t*)&discarded);
-				if (hasPropId(arg1Node, ParamWord(CacheScriptNode, 0x1c8)))
+					arg1Node->GetScriptEntityPropertyValue(0x372, (uint8_t*)&poll372);
+				if (hasPropId((Node*)(uintptr_t)poll372, ParamWord(CacheScriptNode, 0x1c8)))
 				{
 					uint32_t poll64A = 0;
 					pollTarget(0x64a, poll64A);
-					uint32_t discarded2 = 0;
+					uint32_t poll372b = 0;
 					if (arg1Node && IsRegisteredNode(arg1Node) && arg1Node->m_ScriptEntity)
-						arg1Node->GetScriptEntityPropertyValue(0x372, (uint8_t*)&discarded2);
+						arg1Node->GetScriptEntityPropertyValue(0x372, (uint8_t*)&poll372b);
 					uint32_t poll2A4 = 0;
-					pollTarget(0x2a4, poll2A4);
+					if (Node* const rcv2A4 = (Node*)(uintptr_t)poll372b)
+						if (IsRegisteredNode(rcv2A4) && rcv2A4->m_ScriptEntity)
+							rcv2A4->GetScriptEntityPropertyValue(0x2a4, (uint8_t*)&poll2A4);
 					float f64A, f2A4;
 					std::memcpy(&f64A, &poll64A, sizeof(f64A));
 					std::memcpy(&f2A4, &poll2A4, sizeof(f2A4));
@@ -1378,16 +1385,21 @@ public:
 			if (target)
 				target->CallPropertySetter(0x64d, &v3);
 		}
-		node->_86B4B0(0xf6);
+		//  Native @0x5C51CE: marker 0xF6 on the Cache node.
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0xf6);
 		float inv191 = 0.0f;
 		{
+			//  Native @0x5C51C8/@0x5C51EC: Cache params[0x458]
+			//  element 1 (element stride = list(entity)
+			//  m_ListElementSize), then poll 0x191 on it.
+			Node* const elem191 = (Node*)(uintptr_t)EntityListIndexWord(ParamWord(CacheScriptNode, 0x458), 1);
 			uint32_t poll191 = 0;
-			if (elemNode && IsRegisteredNode(elemNode) && elemNode->m_ScriptEntity)
-				elemNode->GetScriptEntityPropertyValue(0x191, (uint8_t*)&poll191);
+			if (elem191 && IsRegisteredNode(elem191) && elem191->m_ScriptEntity)
+				elem191->GetScriptEntityPropertyValue(0x191, (uint8_t*)&poll191);
 			float f191;
 			std::memcpy(&f191, &poll191, sizeof(f191));
 			inv191 = 1.0f / f191;
-			(void)pollIndex;
 		}
 		{
 			const float vx = floatAt(4) * inv191;
@@ -1413,7 +1425,9 @@ public:
 		if (!t->HasSavedCallStack() && ParamWord(node, 0x14) != 7)
 		{
 			uint32_t poll100 = 0;
-			pollTarget(100, poll100);
+			//  Native @0x5C537C polls prop 0x64 via 0x869E80
+			//  (GetEntityPropertyValue), not 0x86A6A0.
+			PollEntityProp_869E80(target, 100, poll100);
 			if (poll100 == 0 && target)
 				target->TriggerGlobalScript(0x609, nullptr);
 		}
@@ -1734,19 +1748,20 @@ public:
 			SetParamWord(node, 0x10c, 0);
 			if (ParamWord(node, 0x24) != 0)
 			{
-				Node* const cache470 = ParamNode(CacheScriptNode, 0x470);
-				if (cache470)
-					cache470->_86B4B0(0xfc);
-				uint32_t discarded = 0;
+				//  Native @0x5C83E7/@0x5C8437: both 0xFC markers
+				//  are on the Cache node (ecx = [0xA3B58C]).
+				if (CacheScriptNode)
+					CacheScriptNode->_86B4B0(0xfc);
+				uint32_t indexWord = 0;
 				if (Node* const p24 = ParamNode(node, 0x24))
 				{
 					if (p24->m_ScriptEntity)
-						p24->GetScriptEntityPropertyValue(0x2af, (uint8_t*)&discarded);
+						p24->GetScriptEntityPropertyValue(0x2af, (uint8_t*)&indexWord);
 				}
-				if (cache470 && EntityListIndexWord(ParamWord(CacheScriptNode, 0x470), 0) != 0)
+				if (EntityListIndexWord(ParamWord(CacheScriptNode, 0x470), (int)indexWord) != 0)
 				{
-					if (Node* const c470 = ParamNode(CacheScriptNode, 0x470))
-						c470->_86B4B0(0xfc);
+					if (CacheScriptNode)
+						CacheScriptNode->_86B4B0(0xfc);
 					uint32_t idxWord = 0;
 					if (Node* const p24 = ParamNode(node, 0x24))
 					{
@@ -2251,24 +2266,26 @@ public:
 			d0 = physFloat(0xd0) - physFloat(0xa4);
 			d1 = physFloat(0xd4) - physFloat(0xa8);
 			d2 = physFloat(0xd8) - physFloat(0xac);
-			if (node)
-				node->_86B4B0(0x1a);
+			//  Native markers 0x1A/0x1D/0x2A/0x29/0x33 all run
+			//  on the params[0x68] (physic) node.
+			if (physic)
+				physic->_86B4B0(0x1a);
 			setPhysFloat(0xa4, d0 + physFloat(0xa4));
 			setPhysFloat(0xa8, d1 + physFloat(0xa8));
 			setPhysFloat(0xac, d2 + physFloat(0xac));
-			if (node)
-				node->_86B4B0(0x1d);
+			if (physic)
+				physic->_86B4B0(0x1d);
 			setPhysFloat(0xd0, d0 + physFloat(0xd0));
 			setPhysFloat(0xd4, d1 + physFloat(0xd4));
 			setPhysFloat(0xd8, d2 + physFloat(0xd8));
-			if (node)
-				node->_86B4B0(0x2a);
+			if (physic)
+				physic->_86B4B0(0x2a);
 			SetParamWord(physic, 0x144, 0);
-			if (node)
-				node->_86B4B0(0x29);
+			if (physic)
+				physic->_86B4B0(0x29);
 			SetParamWord(physic, 0x140, 0);
-			if (node)
-				node->_86B4B0(0x33);
+			if (physic)
+				physic->_86B4B0(0x33);
 			SetParamWord(physic, 0x1ac, 0);
 		}
 		t->DecreaseStateMessageCount();
@@ -2776,6 +2793,7 @@ public:
 		float resultPos[3] = {};
 		Quat resultQuat{};
 		Quat tokQ{};
+		Quat prod1;
 		Node* const physic = ParamNode(node, 0x68);
 		Node* const moveCtrlNode = ParamNode(node, 0x48);
 		auto* const moveCtrl = static_cast<MotionLayer*>(moveCtrlNode);
@@ -2791,7 +2809,10 @@ public:
 		t->CurrentLocalSlot(3) = (int)poll4;
 		if (poll4 != 0)
 		{
-			const int lod = moveCtrlNode ? static_cast<int>(moveCtrlNode->GetLod()) : 0;
+			//  Native @0x5C542A: GetLod (@0x501080) runs on
+			//  the params[0x58] poll result, not MoveCtrl.
+			Node* const lodNode = (Node*)(uintptr_t)poll4;
+			const int lod = static_cast<int>(lodNode->GetLod());
 			const bool isPlayer = node == (Node*)(uintptr_t)ParamWord(CommonScriptNode, 0x84);
 			if (lod > 6 && !isPlayer)
 				t->CurrentLocalSlot(2) = 0;
@@ -2841,15 +2862,19 @@ public:
 			slotF(14) = tokQ.z;
 			slotF(15) = tokQ.w;
 		}
-		if (ParamWord(moveCtrlNode, 0x34) == 0)
+		//  Native @0x5C584F sets the world end orientation before
+		//  the params[0x34] branch test at @0x5C585A.
 		{
 			const Quat physVec4 = { paramFloat(physic, 0x164), paramFloat(physic, 0x168), paramFloat(physic, 0x16c), paramFloat(physic, 0x170) };
-			const Quat prod1 = quatMul(tokQ, physVec4);
+			prod1 = quatMul(tokQ, physVec4);
 			if (moveCtrl)
 			{
 				const Orientation prodOrient(prod1.w, prod1.x, prod1.y, prod1.z);
 				moveCtrl->SetWorldEndOrient(prodOrient);
 			}
+		}
+		if (ParamWord(moveCtrlNode, 0x34) == 0)
+		{
 			Vector4f endPosVec(0.0f, 0.0f, 0.0f, 0.0f);
 			if (moveCtrl)
 				moveCtrl->GetWorldEndPos(endPosVec);
@@ -2944,18 +2969,20 @@ public:
 		slotF(10) = resultQuat.w;
 		if (!bail())
 		{
-			if (node)
-				node->_86B4B0(0x1a);
+			//  Native markers 0x1A/0x1D/0x1E/0x23/0x61 all run on
+			//  the params[0x68] (physic) node (ecx = [esi+0x68]).
+			if (physic)
+				physic->_86B4B0(0x1a);
 			setParamFloat(physic, 0xa4, slotF(4));
 			setParamFloat(physic, 0xa8, slotF(5));
 			setParamFloat(physic, 0xac, slotF(6));
-			if (node)
-				node->_86B4B0(0x1d);
+			if (physic)
+				physic->_86B4B0(0x1d);
 			setParamFloat(physic, 0xd0, slotF(4));
 			setParamFloat(physic, 0xd4, slotF(5));
 			setParamFloat(physic, 0xd8, slotF(6));
-			if (node)
-				node->_86B4B0(0x1e);
+			if (physic)
+				physic->_86B4B0(0x1e);
 			setParamFloat(physic, 0xdc, slotF(7));
 			setParamFloat(physic, 0xe0, slotF(8));
 			setParamFloat(physic, 0xe4, slotF(9));
@@ -2967,8 +2994,8 @@ public:
 					(paramFloat(physic, 0xd4) - slotF(5)) * inv,
 					(paramFloat(physic, 0xd8) - slotF(6)) * inv,
 				};
-				if (node)
-					node->_86B4B0(0x23);
+				if (physic)
+					physic->_86B4B0(0x23);
 				setParamFloat(physic, 0x108, delta[0]);
 				setParamFloat(physic, 0x10c, delta[1]);
 				setParamFloat(physic, 0x110, delta[2]);
@@ -2976,8 +3003,8 @@ public:
 			{
 				Vector4f posVec(slotF(4), slotF(5), slotF(6), 0.0f);
 				node->SetPos(posVec);
-				if (node)
-					node->_86B4B0(0x61);
+				if (physic)
+					physic->_86B4B0(0x61);
 				setParamFloat(physic, 0x2a4, slotF(4));
 				setParamFloat(physic, 0x2a8, slotF(5));
 				setParamFloat(physic, 0x2ac, slotF(6));

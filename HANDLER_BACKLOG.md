@@ -471,3 +471,15 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
   completed; 5 large helpers left open (`Local_692B90/691A10/690020/695640`, `State_68D450`).
 - `database_mission_objective.h` - fully verified against native; no edits.
 - `database_enemy_speaks.h` - fully verified against native; no edits (backlog false positive).
+
+### 2026-12-17 - wave 27 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `Conveyor_root.h` - `Helper_6322E0` and `Local_634430` fully ported, `Helper_633430`
+  implemented (orientation branch transliterated, not hand-proven); 2 skeleton errors
+  corrected (branch polarity, RotationPoint name).
+- `CollisionWarning.h` - `Local_61DF00` states 2-10 fully ported; state 0 corrected from
+  `_86B4B0(3)` to `SetScriptPriority(3)`.
+- `character_weapon_ctrl.h` - `VmCall_501050` implemented; all 150 functions enumerated.
+  NOTE: `Handler_610900` chain-check call site passes the wrong thread vs native.
+- `character_root.h` - deep audit; receiver/marker corrections in `Handler_5C3DB0`,
+  `State_5C4F40`, `Helper_5C7E50`, `State_5C53B0`, `State_5C76F0`.
