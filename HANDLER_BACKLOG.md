@@ -403,3 +403,14 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
   remaining handlers verified.
 - `target_dummy_physic_ctrl.h` - `VmCall_7B4660` completed as the Body/Head/Torso
   resolver; handler/state/`Create` re-verified.
+
+### 2026-12-17 - wave 20 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `prop_ai_ctrl.h` - 5 handlers completed (`Helper_796D20/796950`, `Handler_7960F0`
+  4-state, `7961E0` 11-state, `796500` 5-state, `796F10` 6-state) + corrections in
+  `Handler_7968F0`, `State_7968A0/7967F0/796ED0/7964C0`; 5 large AI states left open.
+- `master_control_save_ctrl_XBOX.h` - no unported bodies; 2 fidelity bugs fixed
+  (`State_77E310` kind 6, `State_77E5D0` buffer), 10 comments corrected, 4 dead stubs documented.
+- `database_animslot.h` - handlers/`Create` verified; `VmCall_6306D0` left open
+  (needs anim-slot param engine types; shared with 2 sibling headers).
+- `master_control_load_ctrl.h` - audited: no stubs remain; backlog entry was a grep artifact.

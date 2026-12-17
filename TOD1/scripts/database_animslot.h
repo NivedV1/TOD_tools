@@ -1,11 +1,27 @@
 class database_animslot : public Scriptbaked
 {
 public:
-	//  Purpose: VM-thunk helper (@0x6306D0: jmp *[0x12B08A0] into the
-	//  SecuROM VM region): called by State_640800 with
-	//  (thread, &pair{node,...}) under CommonAnimSlotScriptNode.
-	//  Behavior is not statically recoverable; derived no-op stub,
-	//  accepted pending runtime capture (Lever_Root/@722810 precedent).
+	//  Purpose: shared animslot parameter-mirroring helper. Real body at
+	//  @0x6306D0 in TOD-GOG.exe (0x6306D0..0x631539; the old dump only
+	//  had a SecuROM VM thunk here). Called by State_640800 with
+	//  (thread, &pair{CurrentScriptNode,...}) under
+	//  CommonAnimSlotScriptNode. It journals the node's params slot
+	//  (@86B4B0), copies pair[0] into [[CurrentScriptNode+0x18]+4], then
+	//  loops over the script-data entry count at [[@A3B590+0x18]+0x268]
+	//  re-evaluating each entry's params via @630590 (the VM
+	//  expression/param reader, which can yield: the body re-checks
+	//  thread+0x3C after every read and bails to the epilogue @63152F)
+	//  and mirrors the results into an anim-slot parameter object
+	//  (+0x8C current entry, +0x8D name index, +0x90 int array,
+	//  +0xA0 name table, +0xB0/+0xB4 bitfields) through the bit
+	//  accessors @631560..@631740, the name setter @6317A0 and the
+	//  table setters @6318E0/@631910. The name table at
+	//  @9C0474..@9C04AC holds the weapon-slot names (Melee, Gun,
+	//  AutoLong, Dual, HandGrenade, Shield, Mariachi).
+	//  Needs engine types the port does not have (the anim-slot
+	//  parameter object and the VM param evaluator), so it stays the
+	//  documented no-op stub, consistent with the
+	//  database_animslot_crossblend / _actioninfo_for_motions copies.
 	static void VmCall_6306D0(ScriptThread*, int*)
 	{
 	}

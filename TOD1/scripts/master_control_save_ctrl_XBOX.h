@@ -167,25 +167,25 @@ public:
 	// Purpose: immediately pop the callstack frame when run;
 	// several are installed over another proc by the
 	// StoreMethodInformation states below.
-	//  Verified faithful: native @0x77dae0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
+	//  Verified faithful: native @0x77dae0 is only the PopFromCallstack tail (mov arg,%ecx; jmp @0x48E470).
 	static void Proc_77DAE0(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77dae0\n"); t->PopFromCallstack(); }
-	//  Verified faithful: native @0x77daf0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
+	//  Verified faithful: native @0x77daf0 is only the PopFromCallstack tail (mov arg,%ecx; jmp @0x48E470).
 	static void Proc_77DAF0(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77daf0\n"); t->PopFromCallstack(); }
-	//  Verified faithful: native @0x77db00 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
+	//  Verified faithful: native @0x77db00 is only the PopFromCallstack tail (mov arg,%ecx; jmp @0x48E470).
 	static void Proc_77DB00(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77db00\n"); t->PopFromCallstack(); }
-	//  Verified faithful: native @0x77db10 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
+	//  Verified faithful: native @0x77db10 is only the PopFromCallstack tail (mov arg,%ecx; jmp @0x48E470).
 	static void Proc_77DB10(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77db10\n"); t->PopFromCallstack(); }
-	//  Verified faithful: native @0x77db20 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
+	//  Verified faithful: native @0x77db20 is only the PopFromCallstack tail (mov arg,%ecx; jmp @0x48E470).
 	static void Proc_77DB20(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77db20\n"); t->PopFromCallstack(); }
-	//  Verified faithful: native @0x77db70 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
+	//  Verified faithful: native @0x77db70 is only the PopFromCallstack tail (mov arg,%ecx; jmp @0x48E470).
 	static void Proc_77DB70(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77db70\n"); t->PopFromCallstack(); }
-	//  Verified faithful: native @0x77dbb0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
+	//  Verified faithful: native @0x77dbb0 is only the PopFromCallstack tail (mov arg,%ecx; jmp @0x48E470).
 	static void Proc_77DBB0(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77dbb0\n"); t->PopFromCallstack(); }
-	//  Verified faithful: native @0x77dbc0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
+	//  Verified faithful: native @0x77dbc0 is only the PopFromCallstack tail (mov arg,%ecx; jmp @0x48E470).
 	static void Proc_77DBC0(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77dbc0\n"); t->PopFromCallstack(); }
-	//  Verified faithful: native @0x77dbd0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
+	//  Verified faithful: native @0x77dbd0 is only the PopFromCallstack tail (mov arg,%ecx; jmp @0x48E470).
 	static void Proc_77DBD0(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77dbd0\n"); t->PopFromCallstack(); }
-	//  Verified faithful: native @0x77dca0 is only the DecreaseStateMessageCount tail (mov arg,%ecx; jmp @0x48CD50).
+	//  Verified faithful: native @0x77dca0 is only the PopFromCallstack tail (mov arg,%ecx; jmp @0x48E470).
 	static void Proc_77DCA0(ScriptThread* t) { Trace("[master_control_save_ctrl_XBOX] thread 0x77dca0\n"); t->PopFromCallstack(); }
 
 	// Native 0x77DDB0 / 0x77DE40 / 0x77DF70 / 0x77E1D0 (thread or
@@ -690,9 +690,11 @@ public:
 
 	// Native 0x77E310 (method id 0x3B5, thread Proc_77DBD0).
 	// Purpose: dispatch on params+0x30 and *args over
-	// Proc_77DBD0: kinds 3/2/0x20/6 install Proc_77DB20 via
+	// Proc_77DBD0: kinds 3/2/0x20 install Proc_77DB20 via
 	// @0x48CDF0 (a2=-1) when *args==1 else Proc_77DB00 via
-	// @0x48CE10 (a2=0); kinds 0x17/0x1A/0x1B/9 install
+	// @0x48CE10 (a2=0); kind 6 always installs Proc_77DB20 via
+	// @0x48CDF0 (native branches straight to the CDF0 sequence,
+	// skipping the *args test); kinds 0x17/0x1A/0x1B/9 install
 	// Proc_77DBB0 via @0x48CDF0 when *args==1 else Proc_77DB00
 	// via @0x48CE10; kinds 0x12/0xC install Proc_77E200 via
 	// @0x48CDF0 when *args==1 else Proc_77DB00 via @0x48CE10;
@@ -715,12 +717,18 @@ public:
 				t->StoreMethodInformation(&Proc_77DBD0, 0, &Proc_77DB00, node,
 				                          (Scriptbaked*)GlobalScriptsArray[254]);
 		};
-		if (kind == 3 || kind == 2 || kind == 0x20 || kind == 6)
+		if (kind == 3 || kind == 2 || kind == 0x20)
 		{
 			if (argIsOne)
 				installCdf0(&Proc_77DB20);
 			else
 				installCe10_00();
+		}
+		else if (kind == 6)
+		{
+			// Native @0x77E3E2 jumps directly to the CDF0 push
+			// sequence @0x77E33D, bypassing the *args == 1 test.
+			installCdf0(&Proc_77DB20);
 		}
 		else if (kind == 0x17 || kind == 0x1a || kind == 0x1b || kind == 9)
 		{
@@ -801,11 +809,11 @@ public:
 	// Native 0x77E5D0 (method id 0x3B5, thread Proc_77E200).
 	// Purpose: journal 0x2, set params+0x10 = *args-1 and probe
 	// the params+0xC node with
-	// TriggerScript(0x4A,0x10C,{0,0,0,params+0x14,*args-1})
-	// (words 1-2 are uninitialised stack in native, modelled 0).
+	// TriggerScript(0x4A,0x10C,{0,params+0x14,*args-1})
+	// (word 0 is uninitialised stack in native, modelled 0).
 	// On a nonzero result word, install Proc_77DBC0 over
 	// Proc_77E200 via @0x48CDF0 (a2=-1). Otherwise probe again
-	// with TriggerScript(0x51,0x113,{0,0,0,params+0x14,*args-1})
+	// with TriggerScript(0x51,0x113,{0,params+0x14,*args-1})
 	// on the same node: when the result word is below
 	// params+0x18<<10 (signed), journal 0xA, set
 	// params+0x30=0xF and install Proc_77DBD0; when it is not
@@ -821,7 +829,10 @@ public:
 		if (node)
 			node->_86B4B0(2);
 		SetParamWord(node, 0x10, decArg);
-		uint32_t buf[5] = { 0, 0, 0, ParamWord(node, 0x14), decArg };
+		// Native writes params+0x14 to the buffer word +4 and
+		// *args-1 to word +8 (@0x77E5FB / @0x77E607), then
+		// re-stores params+0x14 for the second probe (@0x77E633).
+		uint32_t buf[3] = { 0, ParamWord(node, 0x14), decArg };
 		if (Node* const target = ParamNode(node, 0xc))
 			target->TriggerScript(0x4a, 0x10c, (const uint8_t*)buf);
 		if (buf[0] != 0)
@@ -833,7 +844,7 @@ public:
 		else
 		{
 			buf[0] = 0;
-			buf[3] = ParamWord(node, 0x14);
+			buf[1] = ParamWord(node, 0x14);
 			if (Node* const target = ParamNode(node, 0xc))
 				target->TriggerScript(0x51, 0x113, (const uint8_t*)buf);
 			const int32_t result = (int32_t)buf[0];
