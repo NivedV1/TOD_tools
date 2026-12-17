@@ -273,3 +273,17 @@ the real bodies at those VAs.
   direct string model; pair fixes in `Helper_7EFA20/7EFAF0`.
 - `Trigger_Activate_Radar.h` - `VmPair_631940/631E90/631F90` ported (631E90 added),
   `VmCall_7EDCA0` + `Sub_7EDBC0` completed, `Helper_7EDAC0` live, `Helper_7EDD20` pair fix.
+
+### 2026-12-17 - wave 9 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `Trigger_Activate_Particle.h` - all stubs ported (`VmCall_631F90`,
+  `VmCall_7EA150`, `Helper_7EA4A0`) + helpers (`Helper_7E9F70`, `VmPair_631E90/631940`,
+  `Helper_632060`).
+- `Trigger_Activate_Overall_Score.h` - all placeholders ported (`VmCall_631F90`,
+  `VmCall_7E98A0`, `VmCall_7E99A0`) + pair helpers and `Helper_7E9920`.
+- `Trigger_Activate_Load_Unload_Save.h` - all stubs ported (`VmPair_631F90`,
+  `VmCall_7E6AA0`, `Helper_7E6880`) + `Helper_7E6930` and pair/poll helpers.
+- `Trigger_Activate_Lever.h` - all stubs ported (`VmPair_631F90/631E90`,
+  `VmCall_7E60B0`) + `VmPair_631940`/`Helper_632060`; `Local_7E5F70` jump-table fix.
+  FLAGGED: the 0x631940 empty-name gate may be inverted in earlier precedent files
+  (binary: an empty name also needs 0x5B7 == 0xB); needs a cross-file reconciliation pass.

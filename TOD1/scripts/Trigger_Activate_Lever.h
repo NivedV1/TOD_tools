@@ -30,35 +30,392 @@ public:
 		return word;
 	}
 
-	//  Purpose: VM-thunk pair helper @0x631F90 (jmp *0x12B0240;
-	//  called by Local_7E6180 with (thread, &pair{node}) under
-	//  CommonTriggerScriptNode). Behavior is not statically
-	//  recoverable; derived no-op stub, accepted pending runtime
-	//  capture (database_animslot VmCall_6306D0 precedent). The
-	//  pair output is dead at the call site.
-	static void VmPair_631F90(ScriptThread*, uint32_t*)
+	//  Purpose: pair helper @0x631F90 (cdecl (thread, pair);
+	//  pair[0] = node; called by Local_7E6180 state 0 under
+	//  CommonTriggerScriptNode). GOG has the real body in place at
+	//  the VA (the old dump only had a SecuROM slot thunk): sets
+	//  0x5BE = 1 on the node (@0x86A6C0), then, when its 0x5B5 word
+	//  is 1, copies the parent's (node+0x40) 0x5BF word into 0x5B4.
+	//  pair is not written. Null guards are port-side (native
+	//  dereferences the parent unchecked; a missing parent leaves
+	//  the copied value 0). Trigger_Activate_Prop VmPair_631F90
+	//  precedent, re-verified @0x631F90.
+	static void VmPair_631F90(ScriptThread*, uint32_t* pair)
 	{
+		if (!pair)
+			return;
+		Node* node = (Node*)(uintptr_t)pair[0];
+		if (!node)
+			return;
+
+		uint32_t one = 1;
+		node->CallPropertySetter(0x5BE, &one);
+		if (PollWord_86A6A0(node, 0x5B5) != 1)
+			return;
+
+		uint32_t word = 0;
+		Node* parent = node->m_Parent;
+		if (parent)
+			word = PollWord_86A6A0(parent, 0x5BF);
+		node->CallPropertySetter(0x5B4, &word);
 	}
 
-	//  Purpose: VM-thunk pair helper @0x631E90 (jmp *0x12AF5A0;
-	//  called by Local_7E6180 with (thread, &pair{node}) under
-	//  CommonTriggerScriptNode). Derived no-op stub (same
-	//  disposition as VmPair_631F90); the pair output is dead at
-	//  the call site.
-	static void VmPair_631E90(ScriptThread*, uint32_t*)
+	//  Purpose: pair-activate helper @0x631E90 (cdecl (thread,
+	//  pair); pair[0] = node; called by Local_7E6180 states 3/4
+	//  under CommonTriggerScriptNode). GOG has the real body in
+	//  place at the VA. When the node's 0x5BA word is nonzero it
+	//  sends script -5 with that word (@0x869E60) to the Cache
+	//  params+0x254 node's params+0x3C node (gating on a callstack
+	//  ref). Then, when the node has "APBonus" (@0x9C04E0,
+	//  @0x86A0E0) and its 0x5BC word is positive, it fires
+	//  TriggerGlobalScript 0x127 with that word (@0x86A340) on the
+	//  Cache params+0x268 node's params+0x20 node. pair is not
+	//  written. Null guards are port-side. Trigger_Activate_Prop
+	//  VmPair_631E90 precedent, re-verified @0x631E90.
+	static void VmPair_631E90(ScriptThread* thread, uint32_t* pair)
 	{
+		if (!pair)
+			return;
+		Node* node = (Node*)(uintptr_t)pair[0];
+		if (!node)
+			return;
+
+		if (PollWord_86A6A0(node, 0x5BA) != 0)
+		{
+			Node* target = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x3C);
+			uint32_t args[1] = {PollWord_86A6A0(node, 0x5BA)};
+			SendScript(target, -5, args);
+			if (thread && thread->HasCallStackRef())
+				return;
+		}
+
+		int args[2] = {0, (int)"APBonus"};
+		node->HasProperty(args);
+		if (args[0] == 0)
+			return;
+
+		if ((int)PollWord_86A6A0(node, 0x5BC) <= 0)
+			return;
+
+		Node* target = ParamNode(ParamNode(CacheScriptNode, 0x268), 0x20);
+		uint32_t value = PollWord_86A6A0(node, 0x5BC);
+		if (target)
+			target->TriggerGlobalScript(0x127, &value);
 	}
 
-	//  Purpose: SecuROM VM-thunk call @0x7E60B0 (jmp
-	//  *[0x12AF5AC]; body in the .securom section): invoked by
-	//  State_7E6460 / State_7E65C0 with (thread, &out); callers
-	//  test/store out. Stub writes 0 to *out (documented no-op
-	//  stub, Combo VmCall_7DF450 precedent), so the 0x13B reset
-	//  proceeds and 0x1D7 stores 0 pending a runtime capture.
-	static void VmCall_7E60B0(ScriptThread*, int* out)
+	//  Purpose: poll one entity property word (@0x869E80 thunk):
+	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  first (Trigger_Activate_Prop PollWord_869E80 precedent).
+	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
-		if (out)
+		out = 0;
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+	}
+
+	//  Purpose: model the native tSTRING PerformOperation(1) used by
+	//  @0x631940: true when the string word is empty. Op 1
+	//  (@0x87A4A1) calls AreEqual(params[1], params[2]) through
+	//  vtable+0x38 and stores the bool result (1 = equal); the
+	//  empty-string constant is @0x9B3356. The repo StringType has
+	//  no PerformOperation override, so this is modelled directly
+	//  (Trigger_Activate_Prop StringIsEmpty_631940 precedent). A
+	//  null word counts as empty (port-side guard; native
+	//  dereferences it).
+	static bool StringIsEmpty_631940(const uint32_t word)
+	{
+		const char* text = (const char*)(uintptr_t)word;
+		return !text || text[0] == '\0';
+	}
+
+	//  Purpose: run one operation of GlobalScriptsArray[65]
+	//  (list(entity), @0xA3B8A8) through the DataType virtual so
+	//  the port's ListType implementation owns the params layout
+	//  (Trigger_Activate_Prop ListOp_Entity precedent).
+	static void ListOp_Entity(const int operationId, uint32_t* params)
+	{
+		if (GlobalScriptsArray[65])
+			((DataType*)GlobalScriptsArray[65])->PerformOperation(operationId, params);
+	}
+
+	//  Purpose: pair resolve @0x631940 (cdecl (thread, pair);
+	//  pair[1] = node; called by VmCall_7E60B0 below under
+	//  CommonTriggerScriptNode). GOG has the real body in place at
+	//  the VA, so this is a full port:
+	//   - sets 0x5B3 = 1 and 0x5B4 = 0 on the node;
+	//   - dispatches on property 0x5B5, re-polled before every
+	//     comparison as native: 0 stores CommonScriptNode's
+	//     params+0x84 into 0x5B4; 1 stores 0; 2 stores the
+	//     grandparent; 4 the great-grandparent; 3 and 5 run the
+	//     name resolve below; any other value falls into the tail;
+	//   - name resolve (3/5): polls 0x5B6, journals it back
+	//     (@0x86BB80) and compares it with the empty string (@0x9B3356,
+	//     op1 = AreEqual). An EMPTY name also needs 0x5B7 == 0xB,
+	//     otherwise pair[0] = 0 (native: `je find` on the op1 result,
+	//     i.e. find when the name is non-empty; the earlier Prop-family
+	//     ports have this test inverted, see @0x631A84). Then finds
+	//     that name below the base node (the parent for case 5, the
+	//     CurrentScriptNode's scene for case 3), stores the result
+	//     into 0x5B4 and gates on a saved callstack ref. 0x5B4
+	//     nonzero, or 0x5B7 in {0xB, 0xE}, continues to the tail;
+	//     otherwise pair[0] = 0;
+	//   - tail: when the node has "ActionList" (@0x9C04D4,
+	//     @0x86A0E0), clears the 0x5B8 list (ListType op 3), walks
+	//     the children that have the Cache params+0xD4 property
+	//     (@0x86A130) and pushes those whose property word is 0 or 2
+	//     into the 0x5B8 list (ListType op 9); then, when the parent
+	//     has "Reactivate" (@0x9C04C8), copies the parent's 0x5B9
+	//     word into the node's 0x5B9.
+	//  pair[0] is written as ebx or 0 and left untouched on the
+	//  callstack-ref returns. ebx is 1 on every reachable write
+	//  (@0x631CED restores it), the 0xB flag only distinguishing
+	//  the case-3/5 name gate. Null guards are port-side.
+	static void VmPair_631940(ScriptThread* thread, uint32_t* pair)
+	{
+		if (!pair)
+			return;
+		Node* node = (Node*)(uintptr_t)pair[1];
+		if (!node || !node->m_Parameters)
+			return;
+
+		uint32_t one = 1;
+		node->CallPropertySetter(0x5B3, &one);
+		uint32_t zero = 0;
+		node->CallPropertySetter(0x5B4, &zero);
+
+		uint32_t ebx = 1;
+		bool tail = false;
+
+		//  0x631AA2 / 0x631BAE: name resolve shared by cases 3/5.
+		//  Returns 0 = return without writing pair[0], 1 = pair[0]
+		//  = 0, 2 = continue at the tail with ebx = 1.
+		auto doPropCase = [&](const bool fromScene) -> int
+		{
+			uint32_t word = PollWord_86A6A0(node, 0x5B6);
+			node->_86BB80(0x5B6, &word);
+			ebx = 0xB;
+			if (StringIsEmpty_631940(word) &&
+			    PollWord_86A6A0(node, 0x5B7) != ebx)
+				return 1;
+
+			Node* base = nullptr;
+			if (fromScene)
+			{
+				Node* current = ScriptThread::CurrentScriptNode;
+				base = current ? (Node*)current->GetScene() : nullptr;
+			}
+			else
+			{
+				base = node->m_Parent;
+			}
+
+			int findArgs[2] = {0, (int)word};
+			if (base)
+				base->FindNode_Impl(findArgs);
+			const uint32_t found = (uint32_t)findArgs[0];
+			node->CallPropertySetter(0x5B4, &found);
+
+			if (thread && thread->HasCallStackRef())
+				return 0;
+			if (PollWord_86A6A0(node, 0x5B4) != 0)
+				return 2;
+			const uint32_t v7a = PollWord_86A6A0(node, 0x5B7);
+			const uint32_t v7b = PollWord_86A6A0(node, 0x5B7);
+			return (v7a == 0xB || v7b == 0xE) ? 2 : 1;
+		};
+
+		int code = -1;
+		if (PollWord_86A6A0(node, 0x5B5) == 0)
+		{
+			Node* common = CommonScriptNode;
+			uint32_t word = (common && common->m_Parameters)
+				? common->m_Parameters[0x84 / sizeof(uint32_t)] : 0;
+			node->CallPropertySetter(0x5B4, &word);
+			tail = true;
+		}
+		else if (PollWord_86A6A0(node, 0x5B5) == 1)
+		{
+			zero = 0;
+			node->CallPropertySetter(0x5B4, &zero);
+			tail = true;
+		}
+		else if (PollWord_86A6A0(node, 0x5B5) == 2)
+		{
+			Node* parent = node->m_Parent;
+			uint32_t word = (uint32_t)(uintptr_t)(parent ? parent->m_Parent : nullptr);
+			node->CallPropertySetter(0x5B4, &word);
+			tail = true;
+		}
+		else if (PollWord_86A6A0(node, 0x5B5) == 4)
+		{
+			Node* parent = node->m_Parent;
+			parent = parent ? parent->m_Parent : nullptr;
+			uint32_t word = (uint32_t)(uintptr_t)(parent ? parent->m_Parent : nullptr);
+			node->CallPropertySetter(0x5B4, &word);
+			tail = true;
+		}
+		else if (PollWord_86A6A0(node, 0x5B5) == 3)
+			code = doPropCase(true);
+		else if (PollWord_86A6A0(node, 0x5B5) == 5)
+			code = doPropCase(false);
+		else
+			tail = true;
+
+		if (code == 0)
+			return;
+		if (code == 1)
+		{
+			pair[0] = 0;
+			return;
+		}
+		if (code == 2)
+		{
+			ebx = 1;
+			tail = true;
+		}
+		if (!tail)
+			return;
+
+		//  0x631CF2: tail.
+		int args[2] = {0, (int)"ActionList"};
+		node->HasProperty(args);
+		if (args[0] != 0)
+		{
+			uint32_t list = PollWord_86A6A0(node, 0x5B8);
+			node->_86BB80(0x5B8, &list);
+			uint32_t clearParams[2] = {list, 0};
+			ListOp_Entity(3, clearParams);
+
+			for (Node* child = node->m_FirstChild; child; child = child->m_NextSibling)
+			{
+				Node* cache = CacheScriptNode;
+				const uint32_t cacheProp = (cache && cache->m_Parameters)
+					? cache->m_Parameters[0xD4 / sizeof(uint32_t)] : 0;
+				int propArgs[2] = {0, (int)cacheProp};
+				child->HasPropertyId(propArgs);
+				if (propArgs[0] == 0)
+					continue;
+
+				uint32_t value = 0;
+				PollWord_869E80(child, ebx, value);
+				if (value != 0)
+				{
+					PollWord_869E80(child, ebx, value);
+					if (value != 2)
+						continue;
+				}
+
+				uint32_t itemList = PollWord_86A6A0(node, 0x5B8);
+				node->_86BB80(0x5B8, &itemList);
+				uint32_t pushParams[2] = {(uint32_t)(uintptr_t)child, itemList};
+				ListOp_Entity(9, pushParams);
+			}
+
+			Node* parent = node->m_Parent;
+			int reactArgs[2] = {0, (int)"Reactivate"};
+			if (parent)
+				parent->HasProperty(reactArgs);
+			if (reactArgs[0] != 0)
+			{
+				const uint32_t value = PollWord_86A6A0(parent, 0x5B9);
+				node->CallPropertySetter(0x5B9, &value);
+			}
+		}
+
+		pair[0] = ebx;
+	}
+
+	//  Purpose: name-resolve pair helper @0x632060 (cdecl
+	//  (thread, pair); pair[1] = node): takes the node+0x44
+	//  first-child word of pair[1], pools its name (@0x488290) and
+	//  runs the native tSTRING sequence directly (the repo
+	//  StringType has no PerformOperation override,
+	//  Trigger_Activate_Mounted_Gun Helper_632060 precedent):
+	//  operations 8/7 compute the name length (gate > 10), operation
+	//  10 builds substr(name, 0, 11) and operation 1 compares it
+	//  with the "actionsound" literal (@0x9C04E8, op1 = AreEqual).
+	//  On a match it fires CallPropertySetter(0x5BA, {first-child
+	//  word, 0}) on pair[1] (@0x86A6C0). Always writes pair[0] = 1
+	//  at the common exit (@0x632154) and frees the pooled name
+	//  (@0x4778D0) there. Null guards are port-side (native
+	//  dereferences unchecked).
+	static void Helper_632060(ScriptThread*, uint32_t pair[2])
+	{
+		if (!pair)
+			return;
+		Node* node = (Node*)(uintptr_t)pair[1];
+		if (node)
+		{
+			Node* firstChild = node->m_FirstChild;   //  node+0x44
+			if (firstChild)
+			{
+				const char* name = firstChild->GetName();
+				if (name && std::strlen(name) > 10 &&
+				    std::strncmp(name, "actionsound", 11) == 0)
+				{
+					uint32_t setterPair[2] = {(uint32_t)(uintptr_t)firstChild, 0};
+					node->CallPropertySetter(0x5BA, setterPair);
+				}
+			}
+		}
+		pair[0] = 1;
+	}
+
+	//  Purpose: lever-target resolve @0x7E60B0 (cdecl (thread,
+	//  &out); called by State_7E6460 and State_7E65C0 with
+	//  CurrentScriptNode = this node; GOG has the real body in
+	//  place at the VA, the old dump only had a SecuROM slot thunk):
+	//  probes this node under CommonTriggerScriptNode through
+	//  VmPair_631940 (pair {0, node}); a zero pair[0] writes
+	//  *out = 0. Then Helper_632060 runs under
+	//  CommonTriggerScriptNode (pair {pair[0], node}) and a zero
+	//  pair[0] also writes *out = 0. Otherwise, when params+0x28 is
+	//  set, it finds "Default_Lever" (@0x9C98A0,
+	//  FindNode_Impl @0x88EB60) below that node, journals
+	//  _86B4B0(9) and stores the result back into params+0x28; a
+	//  saved callstack ref returns with *out untouched. Finally
+	//  *out = (params+0x28 != 0). CurrentScriptNode is left set to
+	//  CommonTriggerScriptNode (native does not restore it). Null
+	//  guards are port-side (native dereferences unchecked).
+	static void VmCall_7E60B0(ScriptThread* thread, int* out)
+	{
+		if (!thread || !out)
+			return;
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* params = node->m_Parameters;
+
+		uint32_t pair[2] = {0, (uint32_t)(uintptr_t)node};
+		ScriptThread::CurrentScriptNode = CommonTriggerScriptNode;
+		VmPair_631940(thread, pair);
+		if (pair[0] == 0)
+		{
 			*out = 0;
+			return;
+		}
+
+		pair[1] = (uint32_t)(uintptr_t)node;
+		ScriptThread::CurrentScriptNode = CommonTriggerScriptNode;
+		Helper_632060(thread, pair);
+		if (pair[0] == 0)
+		{
+			*out = 0;
+			return;
+		}
+
+		if (params[0x28 / sizeof(uint32_t)] != 0)
+		{
+			Node* base = (Node*)(uintptr_t)params[0x28 / sizeof(uint32_t)];
+			int findArgs[2] = {0, (int)"Default_Lever"};
+			base->FindNode_Impl(findArgs);
+			node->_86B4B0(9);
+			params[0x28 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		*out = params[0x28 / sizeof(uint32_t)] != 0 ? 1 : 0;
 	}
 
 	//  Purpose: park thread handler @0x7E6370 (field_60; thread
@@ -116,7 +473,7 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x13B (@0x7E6460, objdump):
-	//  probes through VmCall_7E60B0 (stubbed above); a nonzero
+	//  probes through VmCall_7E60B0 (above); a nonzero
 	//  probe ends the state. Otherwise journals _86B4B0(9) and
 	//  zeroes params+0x28, then zeroes local slot 0 unless the
 	//  Cache params+0x254 node's params+0x90 word is zero AND
@@ -216,7 +573,7 @@ public:
 
 	//  Purpose: paired state for method 0x1D7 (@0x7E65C0, objdump):
 	//  when params+0x30 is still zero, probes through
-	//  VmCall_7E60B0 (stubbed above), journals _86B4B0(0xB) and
+	//  VmCall_7E60B0 (above), journals _86B4B0(0xB) and
 	//  stores the probe word into params+0x30; thread+0x3C and
 	//  zero-result gates bail to the tail. Otherwise, when
 	//  params+0x2C is nonzero it journals _86B4B0(7) and zeroes
@@ -295,7 +652,9 @@ public:
 	//  into the pop exit; 0x11 fires 0x275 then gates pop(3)
 	//  (only a yield result 1 returns; no-ref and other results
 	//  take the sleep epilogue) -- other modes pop. States 1
-	//  (fire 0x275, gate pop(1)/pop), 2 (gate pop(2)/pop), 3
+	//  (gate pop(1)/pop; jump-table entry @0x7E608C lands at
+	//  0x7E602D, after the 0x275 fire, so it does not fire),
+	//  2 (gate pop(2)/pop), 3
 	//  (gate pop(3) into the sleep epilogue), 4/5 (gate pop(5),
 	//  fire 0x276, gate pop(6)/pop) and 6 (gate pop(6)/pop)
 	//  enter at the corresponding gates. The sleep epilogue
@@ -378,7 +737,8 @@ public:
 		}
 
 		case 1:
-			fire(0x275);
+			//  Jump-table entry @0x7E608C -> 0x7E602D: the gate after
+			//  the mode-0xF 0x275 fire, so state 1 does not fire.
 			gatePop(1);
 			return;
 
@@ -423,13 +783,13 @@ public:
 	//  transition target installed by State_7E65C0 and
 	//  State_7E63F0): state 0 journals _86B4B0(5) on this node,
 	//  zeroes params+0x18, runs the VM pair helper under
-	//  CommonTriggerScriptNode (VmPair_631F90 stub, pair output
+	//  CommonTriggerScriptNode (VmPair_631F90, pair output
 	//  dead) and gates pop(1); while params+0x20 (float) > 0 it
 	//  sends -6 {node, 0x13, params+0x20} (@0x869E60) to the
 	//  Cache254 params+0x50 node and gates pop(2), then parks at
 	//  state 3 with SetSleepTime(-1.0f, false) (@0x48F2E0). States
 	//  3/4 gate pop(4) into the VM pair helper @0x631E90
-	//  (VmPair_631E90 stub) under CommonTriggerScriptNode, gate
+	//  (VmPair_631E90) under CommonTriggerScriptNode, gate
 	//  pop(5), park at state 6 and PushToCallStack (@0x48E700)
 	//  Local_7E5F70 with this node and dummy
 	//  GlobalScriptsArray[115] (native [0xA3B970]). State 5
