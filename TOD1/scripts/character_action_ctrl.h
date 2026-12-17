@@ -281,13 +281,18 @@ public:
 	}
 
 
-	//  Purpose: VM-thunk wake call @0x501050
-	//  (SecuROM VM-protected entry @0x13126A0;
-	//  behavior not statically recoverable,
-	//  derived no-op stub per Lever_Root
-	//  precedent).
-	static void VmCall_501050(ScriptThread*)
+	//  Purpose: native @0x501050 suspend-mark (GOG body at the
+	//  former SecuROM thunk site; verified against TOD-GOG.exe):
+	//  ecx = script thread; calls IsThreadExists @0x48CC50; sets
+	//  bit 27 (0x8000000, MarkedForSuspend) in the thread flag
+	//  word at +0x34 when the thread exists, else bit 26
+	//  (0x4000000, Suspended). Precedent: HUD_combo_root.h.
+	static void VmCall_501050(ScriptThread* thread)
 	{
+		if (!thread)
+			return;
+		uint32_t* const flagWord = reinterpret_cast<uint32_t*>(reinterpret_cast<char*>(thread) + 0x34);
+		*flagWord |= ScriptThread::IsThreadExists(thread) ? 0x8000000u : 0x4000000u;
 	}
 
 	//  Purpose: handler native @0x5016A0 (jump table

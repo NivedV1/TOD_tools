@@ -1,11 +1,21 @@
 class database_animslot_actioninfo_for_motions : public Scriptbaked
 {
 public:
-	//  Purpose: VM-thunk helper (@0x6306D0: jmp *[0x12B08A0] into the
-	//  SecuROM VM region): called by State_640A40 with
-	//  (thread, &pair{node,...}) under CommonAnimSlotScriptNode.
-	//  Behavior is not statically recoverable; derived no-op stub,
-	//  accepted pending runtime capture (database_animslot precedent).
+	//  Purpose: shared animslot parameter mirror (@0x6306D0; real
+	//  body in TOD-GOG.exe, 0x6306D0..0x631539, not the old SecuROM
+	//  thunk): called by State_640A40 with (thread, &pair{node,...})
+	//  under CommonAnimSlotScriptNode. It journals CurrentScriptNode
+	//  (@86B4B0), stores pair[0] into CurrentScriptNode params+0x4,
+	//  re-runs the CommonScriptNode entry scripts on that node
+	//  (@86A2B0, ids 0x47/0x62), then mirrors the node's m_Flags into
+	//  its ActionAnimInfoList and ActionAnimList entries through the
+	//  @631560.. setters and the @630590 name resolver.
+	//  LEFT OPEN: a complete port needs MotionAnimSlot's
+	//  ActionAnimList accessors @631770/@6317A0/@631850/@631880/
+	//  @6318B0/@6318E0/@631910 (not declared; m_ActionAnimList is
+	//  protected) plus a ported @630590. Kept as the documented
+	//  no-op stub, consistent with database_animslot /
+	//  database_animslot_crossblend; pair unchanged.
 	static void VmCall_6306D0(ScriptThread*, int*)
 	{
 	}

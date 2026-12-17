@@ -123,19 +123,23 @@ public:
 		delete[] clone;
 	}
 
-	//  Purpose: VM-thunk helper (@0x6306D0, the shared
-	//  animslot VM dispatch over CommonAnimSlotScriptNode):
-	//  called by State_640C70 with (thread, &pair{node,
-	//  CurrentLocalOffset}) under CommonAnimSlotScriptNode.
-	//  The native body is a multi-thousand-instruction shared
-	//  VM interpreter (opcode sub-dispatch @631560.., string
-	//  streams @9C04xx) with no ported counterpart anywhere in
-	//  the tree; behaviour is not statically recoverable
-	//  in-session, so this remains the documented derived
-	//  no-op stub of the database_animslot /
-	//  database_animslot_actioninfo_for_motions VmCall_6306D0
-	//  precedent, pending runtime capture. The pair buffer is
-	//  left unchanged, as at those call sites.
+	//  Purpose: shared animslot parameter mirror (@0x6306D0; real
+	//  body in TOD-GOG.exe, 0x6306D0..0x631539). Called by
+	//  State_640C70 with (thread, &pair{node, CurrentLocalOffset})
+	//  under CommonAnimSlotScriptNode. It journals CurrentScriptNode
+	//  (@86B4B0), stores pair[0] into CurrentScriptNode params+0x4,
+	//  re-runs the CommonScriptNode entry scripts on that node
+	//  (@86A2B0, ids 0x47/0x62), then mirrors the node's m_Flags into
+	//  its ActionAnimInfoList entries (setters @631560..@631740) and
+	//  its ActionAnimList entries (name/entity setters @6317A0/
+	//  @631850/@631880/@6318B0/@6318E0/@631910) through the @630590
+	//  name resolver.
+	//  LEFT OPEN: a complete port needs MotionAnimSlot's
+	//  ActionAnimList accessors @631770/@6317A0/@631850/@631880/
+	//  @6318B0/@6318E0/@631910, which the port does not declare
+	//  (m_ActionAnimList is protected), plus a ported @630590.
+	//  Kept as the documented no-op stub, consistent with
+	//  database_animslot / _actioninfo_for_motions; pair unchanged.
 	static void VmCall_6306D0(ScriptThread*, uint32_t*)
 	{
 	}
@@ -333,11 +337,11 @@ public:
 	//  objdump): (1) VmCall_6306D0(thread, &pair{node,
 	//  CurrentLocalOffset}) under CommonAnimSlotScriptNode
 	//  (@A3B594, CurrentScriptNode left set, stub above);
-	//  saved-ref bail to Decrease. (2) params+0x14 float =
-	//  node+0x60 mechanism float; journal _86B4B0(3) on this
-	//  node (the CommonScriptNode params+0x9C word is spilled
-	//  across that journal natively and becomes the receiver
-	//  below). (3) slot0 (tEntity) = FindNode_Impl on the
+	//  saved-ref bail to Decrease. (2) journal _86B4B0(2), then
+	//  params+0x14 float = node+0x60 mechanism float; journal
+	//  _86B4B0(3) on this node (the CommonScriptNode params+0x9C
+	//  word is spilled across that journal natively and becomes
+	//  the receiver below). (3) slot0 (tEntity) = FindNode_Impl on the
 	//  CommonScriptNode params+0x9C node for the string word
 	//  at params+0x18 (saved-ref bail). (4) Folder chains from
 	//  slot0; per chain the final node word is journaled
@@ -396,6 +400,7 @@ public:
 		if (bail())
 			return;
 
+		node->_86B4B0(2);
 		parameters[0x14 / sizeof(uint32_t)] = *(const uint32_t*)&AnimSlotMechanismFloat(node);
 		node->_86B4B0(3);
 

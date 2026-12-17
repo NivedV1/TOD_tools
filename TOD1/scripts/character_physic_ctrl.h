@@ -6029,14 +6029,15 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x5AB (@0x57E760,
-	//  objdump): CollisionSphere::SetRadius(0.1f) (@571980)
+	//  objdump): CollisionSphere::SetRadius(0.15f) (@571980)
 	//  on the params+0x254 node, then on params+0x258; tail
-	//  DecreaseStateMessageCount.
+	//  DecreaseStateMessageCount. The native pushes
+	//  0x3E19999A twice (0.15f).
 	static void State_57E760(ScriptThread* thread, void*)
 	{
 		Node* node = ScriptThread::CurrentScriptNode;
-		SetRadius_571980(ParamNode(node, 0x254), 0.1f);
-		SetRadius_571980(ParamNode(node, 0x258), 0.1f);
+		SetRadius_571980(ParamNode(node, 0x254), 0.15f);
+		SetRadius_571980(ParamNode(node, 0x258), 0.15f);
 		thread->DecreaseStateMessageCount();
 	}
 

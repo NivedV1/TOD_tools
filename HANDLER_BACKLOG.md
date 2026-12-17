@@ -414,3 +414,15 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
 - `database_animslot.h` - handlers/`Create` verified; `VmCall_6306D0` left open
   (needs anim-slot param engine types; shared with 2 sibling headers).
 - `master_control_load_ctrl.h` - audited: no stubs remain; backlog entry was a grep artifact.
+
+### 2026-12-17 - wave 21 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `database_animslot_crossblend.h` + `database_animslot_actioninfo_for_motions.h` -
+  `State_640C70` journal fix, rest verified; `VmCall_6306D0` still open (needs
+  MotionAnimSlot ActionAnimList accessors + `@630590`), consistent across the family.
+- `character_physic_ctrl.h` - full audit; one constant fixed (`State_57E760` radius
+  0.1f -> 0.15f); no stubs remain; large bodies checked structurally only.
+- `character_action_ctrl.h` - `VmCall_501050` completed; no stubs remain. Note:
+  `character_weapon_ctrl.h` and `master_control_save_ctrl_PC.h` still carry the same stub.
+- `camera_move_ctrl.h` - 6 helpers completed (`Helper_4B74E0/4B7130/4B6F40/4B49C0/4B4590/
+  4B4B20/4B4BA0`); `Helper_4B4C10` (442 insns) and `Helper_4B5300` (747 insns) left open.

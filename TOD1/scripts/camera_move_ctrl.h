@@ -131,18 +131,492 @@ public:
 			*out = 1;
 	}
 
-	//  Purpose: per-frame camera-move update @0x4B74E0
-	//  (cdecl (thread, &float); called by State_4B83C0): native
-	//  drives the move camera from the float argument, calling
-	//  sub-helpers @4B4590/@4B49C0/@4B7130 (pos/orient writes),
-	//  @4B6F40 (world-pos/orient snapshot), @4B4B20/@4B4BA0/@4B5300
-	//  (camera math/state) and the @4B3FD0 thunk. DEVIATION: this
-	//  ~360-instruction update and its helper chain (several
-	//  thousand instructions total) are not ported in this pass;
-	//  documented no-op stub (Lever_Root VmCall precedent) so
-	//  State_4B83C0 still Decreases. Pending a full decode.
-	static void Helper_4B74E0(ScriptThread*, float*)
+	//  Purpose: float sine polynomial (@0x465AA0) and its cosine
+	//  partner @0x4659A0 (sin(x + pi/2)); same verified leaf copies as
+	//  master_control_realtime_input_ctrl. Used by Helper_4B4590.
+	static float Helper_465AA0(float x)
 	{
+		int sign = (x < 0.0f) ? -1 : 1;
+		const float ax = (x < 0.0f) ? -x : x;
+		if (ax > 210828720.0f)
+			return 0.0f;
+		const float scaled = ax * 0.31830987334251404f + 0.5f;
+		const int q = (scaled == scaled) ? (int)scaled : (-2147483647 - 1);
+		if (q & 1)
+			sign = -sign;
+		const float r = ax - (float)q * 3.1415927410125732f;
+		if (r > -0.0001726334885461256f && r < 0.0001726334885461256f)
+			return (float)sign * r;
+		const float r2 = r * r;
+		float p = r2 * 2.6019031338364584e-06f;
+		p = p - 0.00019807417993433774f;
+		p = p * r2;
+		p = p + 0.008333025500178337f;
+		p = p * r2;
+		p = p - 0.16666656732559204f;
+		p = p * r2;
+		p = p + 1.0f;
+		p = p * r;
+		return (float)sign * p;
+	}
+	static float Helper_4659A0(float x)
+	{
+		return Helper_465AA0(x + 1.5707963705062866f);
+	}
+
+	//  Purpose: world snapshot helper @0x4B6F40 (cdecl (thread, 0);
+	//  called by Helper_4B74E0): stores the parent's world position
+	//  into params+0x8C..0x94 (after _86B4B0(0x18)), then copies the
+	//  params+0x18 node's world position/orientation onto the parent
+	//  (SetWorldPos @88E600, SetWorldOrient @88E660 -> @87F240),
+	//  bailing after each step while thread+0x3C is set. Finally
+	//  normalizes the parent's orientation (all four components, x87
+	//  order w*w+z*z+y*y+x*x, sqrt then reciprocal) and stores it
+	//  back (SetOrient @88DB20).
+	static void Helper_4B6F40(ScriptThread* thread, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		Node* parent = node->m_Parent;
+
+		Vector4f worldPos;
+		if (parent)
+			parent->GetWorldPos(worldPos);
+		node->_86B4B0(0x18);
+		parameters[0x8C / sizeof(uint32_t)] = *(uint32_t*)&worldPos.x;
+		parameters[0x90 / sizeof(uint32_t)] = *(uint32_t*)&worldPos.y;
+		parameters[0x94 / sizeof(uint32_t)] = *(uint32_t*)&worldPos.z;
+		if (thread->HasCallStackRef())
+			return;
+
+		Node* source = ParamNode(node, 0x18);
+		if (source)
+		{
+			Vector4f pos;
+			source->GetWorldPos(pos);
+			int wpWords[4] = {0, 0, 0, 0};
+			for (int i = 0; i < 4; ++i)
+				wpWords[i] = *(int*)&reinterpret_cast<const float*>(&pos)[i];
+			if (parent)
+				parent->SetWorldPos(wpWords);
+		}
+		if (thread->HasCallStackRef())
+			return;
+
+		if (source && parent)
+		{
+			int woWords[4] = {0, 0, 0, 0};
+			source->GetWorldOrient(woWords);
+			parent->SetWorldOrient(*reinterpret_cast<Orientation*>(woWords));
+		}
+		if (thread->HasCallStackRef())
+			return;
+
+		if (parent)
+		{
+			Orientation orient;
+			parent->GetOrient(orient);
+			const float len = sqrtf(orient.w * orient.w + orient.z * orient.z +
+			                        orient.y * orient.y + orient.x * orient.x);
+			const float inv = 1.0f / len;
+			orient.w *= inv;
+			orient.x *= inv;
+			orient.y *= inv;
+			orient.z *= inv;
+			parent->SetOrient(orient);
+		}
+	}
+
+	//  Purpose: random shake vector @0x4B49C0 (cdecl (thread,
+	//  float* amplitude); called by Helper_4B7130): for each of the
+	//  three components stores (Rand_number()*2.0f - 1.0f) *
+	//  amplitude * 0.1f into params+0x30/+0x34/+0x38, journaling
+	//  _86B4B0(9) after each store (native also copies the 3-word
+	//  vector out and back around every journal - a no-op there).
+	static void Helper_4B49C0(ScriptThread*, float* amplitude)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		const float amp = amplitude ? *amplitude : 0.0f;
+
+		for (int i = 0; i < 3; ++i)
+		{
+			float r = 0.0f;
+			if (tBuiltin)
+				tBuiltin->Rand_number(&r);
+			*(float*)&parameters[(0x30 + i * 4) / sizeof(uint32_t)] =
+				(r * 2.0f - 1.0f) * amp * 0.1f;
+			node->_86B4B0(9);
+		}
+	}
+
+	//  Purpose: random drift offsets @0x4B4590 (cdecl (thread,
+	//  float* amplitude); called by Helper_4B7130 mode 1): dt =
+	//  Scene::TimePassed * params+0x50; advances the three phases
+	//  params+0x16/0x17/0x18 by (Rand_number()*0.2f + 0.9f/0.2f/0.7f)
+	//  * dt, journaling _86B4B0(0x11) after each; then writes
+	//  params+0x30 = cos(params+0x16), +0x34 = cos(2*params+0x17),
+	//  +0x38 = sin(params+0x18 + 3*pi/2), each * amplitude * 0.1f,
+	//  journaling (9) after each store.
+	static void Helper_4B4590(ScriptThread*, float* amplitude)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		auto pF = [&](int byteOffset) -> float&
+		{
+			return *reinterpret_cast<float*>(&parameters[byteOffset / sizeof(uint32_t)]);
+		};
+		const float amp = amplitude ? *amplitude : 0.0f;
+		const float dt = Scene::TimePassed * pF(0x50);
+
+		float r = 0.0f;
+		if (tBuiltin)
+			tBuiltin->Rand_number(&r);
+		pF(0x58) += (r * 0.2f + 0.9f) * dt;
+		node->_86B4B0(0x11);
+		if (tBuiltin)
+			tBuiltin->Rand_number(&r);
+		pF(0x5C) += (r * 0.2f + 0.2f) * dt;
+		node->_86B4B0(0x11);
+		if (tBuiltin)
+			tBuiltin->Rand_number(&r);
+		pF(0x60) += (r * 0.2f + 0.7f) * dt;
+		node->_86B4B0(0x11);
+
+		pF(0x30) = Helper_465AA0(pF(0x58) + 1.5707964f) * amp * 0.1f;
+		node->_86B4B0(9);
+		pF(0x34) = Helper_4659A0(pF(0x5C) * 2.0f) * amp * 0.1f;
+		node->_86B4B0(9);
+		pF(0x38) = Helper_465AA0(pF(0x60) + 4.712389f) * amp * 0.1f;
+		node->_86B4B0(9);
+	}
+
+	//  Purpose: camera-tween timer @0x4B4B20 (cdecl (thread, 0);
+	//  called by Helper_4B74E0): while params+0x9C > 0, journals
+	//  _86B4B0(0x1A) and subtracts Scene::TimePassed from it; when it
+	//  has run out, triggers script 0x44/0xAE (null args) on the
+	//  params+0x1C node, then (only when this node's +0x3C, its
+	//  m_Position, is null) journals _86B4B0(0x1A) and reloads
+	//  params+0x9C = 0.2f.
+	static void Helper_4B4B20(ScriptThread*, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		float& timer = *reinterpret_cast<float*>(&parameters[0x9C / sizeof(uint32_t)]);
+
+		if (timer > 0.0f)
+		{
+			node->_86B4B0(0x1A);
+			timer -= Scene::TimePassed;
+			return;
+		}
+
+		Node* target = ParamNode(node, 0x1C);
+		if (target)
+			target->TriggerScript(0x44, 0xAE, nullptr);
+		if (node->m_Position)
+			return;
+		node->_86B4B0(0x1A);
+		timer = 0.2f;
+	}
+
+	//  Purpose: camera state reset @0x4B4BA0 (cdecl (thread, 0);
+	//  called by Helper_4B74E0): _86B4B0(0x1C) then clears
+	//  params+0xA4, _86B4B0(0x1D) then clears params+0xA8,
+	//  _86B4B0(0x20) then sets params+0xB4 = 0.125f
+	//  ([0x9B3648]). Then commits the parent's +0xB8 word through
+	//  StoreProperty(0xC, &parent+0xB8, tNUMBER) and writes 0.125f
+	//  there. The parent is the camera node: +0xB8 is
+	//  Camera::m_NearClip (the same field SetNearClip @4B3FD0 writes).
+	static void Helper_4B4BA0(ScriptThread*, void*)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+
+		node->_86B4B0(0x1C);
+		parameters[0xA4 / sizeof(uint32_t)] = 0;
+		node->_86B4B0(0x1D);
+		parameters[0xA8 / sizeof(uint32_t)] = 0;
+		node->_86B4B0(0x20);
+		*(float*)&parameters[0xB4 / sizeof(uint32_t)] = 0.125f;
+
+		Camera* camera = (Camera*)(void*)node->m_Parent;
+		if (camera)
+		{
+			camera->StoreProperty(0xC, &camera->m_NearClip, tNUMBER);
+			camera->m_NearClip = 0.125f;
+		}
+	}
+
+	//  Purpose: camera-target resolver @0x4B4C10 (cdecl
+	//  (thread, int* out)): LEFT OPEN. The 442-instruction body
+	//  polls property 0x1D of params+0x10, normalizes and sets a node
+	//  orientation, snapshots parent/target world positions, triggers
+	//  script 0x47/0xB1 on params+0x1C, then walks parents checking
+	//  HasPropertyId (@86A130) and writes 0/1 to *out. A full decode
+	//  is still pending; this documented no-op always writes 0 so
+	//  Helper_4B74E0 keeps its exact control flow.
+	static void Helper_4B4C10(ScriptThread*, int* out)
+	{
+		if (out)
+			*out = 0;
+	}
+
+	//  Purpose: camera update core @0x4B5300 (cdecl (thread, 0)):
+	//  LEFT OPEN. The 747-instruction body polls the Cache/params
+	//  nodes, updates the camera transform and its collision/fov
+	//  paths (including SetNearClip @4B3FD0). Documented no-op until
+	//  it is decoded.
+	static void Helper_4B5300(ScriptThread*, void*)
+	{
+	}
+
+	//  Purpose: camera-position shaker @0x4B7130 (cdecl (thread,
+	//  float*)); called by Helper_4B74E0. When params+0x3C > 0 it
+	//  journals _86B4B0(0xA), subtracts *arg from params+0x3C and
+	//  runs Helper_4B49C0 with params+0x40 as amplitude. Otherwise:
+	//  params+0x44 == 0 zeroes the shake tail (_86B4B0(0xA),
+	//  params+0x3C = 0, _86B4B0(9), params+0x30..0x38 = 0) and
+	//  returns; params+0x48 selects Helper_4B49C0 (0) or
+	//  Helper_4B4590 (1) with params+0x4C as amplitude. In every
+	//  non-zeroed path it then adds params+0x30..0x38 to the parent's
+	//  position (GetPos @483620 / SetPos @88D6C0), bailing when
+	//  thread+0x3C is set.
+	static void Helper_4B7130(ScriptThread* thread, float* arg)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		auto pF = [&](int byteOffset) -> float&
+		{
+			return *reinterpret_cast<float*>(&parameters[byteOffset / sizeof(uint32_t)]);
+		};
+
+		if (pF(0x3C) > 0.0f)
+		{
+			node->_86B4B0(0xA);
+			pF(0x3C) -= arg ? *arg : 0.0f;
+			float amplitude = pF(0x40);
+			Helper_4B49C0(thread, &amplitude);
+			if (thread->HasCallStackRef())
+				return;
+		}
+		else
+		{
+			if (parameters[0x44 / sizeof(uint32_t)] == 0)
+			{
+				node->_86B4B0(0xA);
+				pF(0x3C) = 0.0f;
+				node->_86B4B0(9);
+				pF(0x30) = 0.0f;
+				pF(0x34) = 0.0f;
+				pF(0x38) = 0.0f;
+				return;
+			}
+
+			const int mode = (int)parameters[0x48 / sizeof(uint32_t)];
+			if (mode == 0 || mode == 1)
+			{
+				float amplitude = pF(0x4C);
+				if (mode == 0)
+					Helper_4B49C0(thread, &amplitude);
+				else
+					Helper_4B4590(thread, &amplitude);
+				if (thread->HasCallStackRef())
+					return;
+			}
+		}
+
+		Node* parent = node->m_Parent;
+		if (parent)
+		{
+			Vector4f pos;
+			parent->GetPos(pos);
+			pos.x += pF(0x30);
+			pos.y += pF(0x34);
+			pos.z += pF(0x38);
+			pos.a = 0.0f;
+			parent->SetPos(pos);
+		}
+	}
+
+	//  Purpose: per-frame camera-move update @0x4B74E0
+	//  (cdecl (thread, &float); called by State_4B83C0): drives the
+	//  move camera from the float argument. Returns immediately when
+	//  params+0x0C is 0, snapshots via Helper_4B6F40, then either
+	//  (params+0x28 set) runs the Helper_4B4B20/4B4C10/4B4BA0/
+	//  4B5300 state block with the params+0x22 countdown and the
+	//  position lerp into the params+0x10 target, or (params+0x28
+	//  clear) refreshes the parent's world position and, when the
+	//  scene is fixed-framerate and playing, calls Helper_4B7130
+	//  with the argument. Journals are _86B4B0 on the current node.
+	static void Helper_4B74E0(ScriptThread* thread, float* arg)
+	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		auto pF = [&](int byteOffset) -> float&
+		{
+			return *reinterpret_cast<float*>(&parameters[byteOffset / sizeof(uint32_t)]);
+		};
+
+		if (parameters[0x0C / sizeof(uint32_t)] == 0)
+			return;
+
+		Helper_4B6F40(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+
+		if (parameters[0xA0 / sizeof(uint32_t)] != 0)
+		{
+			int out = 0;
+			Helper_4B4B20(thread, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+
+			Helper_4B4C10(thread, &out);
+			if (out != 0)
+			{
+				node->_86B4B0(0x17);
+				pF(0x88) = 3.0f;
+				if (parameters[0xA4 / sizeof(uint32_t)] != 0)
+				{
+					Helper_4B4BA0(thread, nullptr);
+					if (thread->HasCallStackRef())
+						return;
+
+					Helper_4B4C10(thread, &out);
+					if (out != 0)
+					{
+						Helper_4B5300(thread, nullptr);
+						if (thread->HasCallStackRef())
+							return;
+					}
+				}
+				else
+				{
+					Helper_4B5300(thread, nullptr);
+					if (thread->HasCallStackRef())
+						return;
+				}
+				goto WORLD_REFRESH;
+			}
+
+			if (pF(0x88) > 0.0f)
+			{
+				node->_86B4B0(0x17);
+				pF(0x88) -= Scene::TimePassed;
+				if (pF(0x88) <= 0.0f)
+				{
+					node->_86B4B0(0x17);
+					pF(0x88) = 0.0f;
+					node->_86B4B0(0x20);
+					pF(0xB4) = 0.75f;
+					node->_86B4B0(0x1C);
+					parameters[0xA4 / sizeof(uint32_t)] = 1;
+					node->_86B4B0(0x15);
+
+					Vector4f zero;
+					if (tBuiltin)
+						tBuiltin->GetZeroVector(zero);
+					else
+						zero = Vector4f();
+					parameters[0x78 / sizeof(uint32_t)] = *(uint32_t*)&zero.x;
+					parameters[0x7C / sizeof(uint32_t)] = *(uint32_t*)&zero.y;
+					parameters[0x80 / sizeof(uint32_t)] = *(uint32_t*)&zero.z;
+
+					Helper_4B4C10(thread, &out);
+					if (out != 0)
+					{
+						node->_86B4B0(0x17);
+						pF(0x88) = 3.0f;
+						Helper_4B4BA0(thread, nullptr);
+						if (thread->HasCallStackRef())
+							return;
+					}
+					else
+					{
+						Camera* camera = (Camera*)(void*)node->m_Parent;
+						if (camera)
+							camera->SetNearClip(1.0f);
+					}
+				}
+			}
+
+			node->_86B4B0(0x27);
+			{
+				Vector4f zero;
+				if (tBuiltin)
+					tBuiltin->GetZeroVector(zero);
+				else
+					zero = Vector4f();
+				parameters[0xF0 / sizeof(uint32_t)] = *(uint32_t*)&zero.x;
+				parameters[0xF4 / sizeof(uint32_t)] = *(uint32_t*)&zero.y;
+				parameters[0xF8 / sizeof(uint32_t)] = *(uint32_t*)&zero.z;
+			}
+
+			float t = pF(0x98) * Scene::TimePassed;
+			if (t < 0.0f)
+				t = 0.0f;
+			else if (t > 1.0f)
+				t = 1.0f;
+
+			Node* target = ParamNode(node, 0x10);
+			int nodeA = 0;
+			int nodeB = 0;
+			if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
+			{
+				target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 0x1D, &nodeA);
+				target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 0x1D, &nodeB);
+			}
+
+			Node* A = (Node*)(uintptr_t)(uint32_t)nodeA;
+			Node* B = (Node*)(uintptr_t)(uint32_t)nodeB;
+			Vector4f targetPos;
+			if (B)
+				B->GetPos(targetPos);
+			Vector4f result;
+			result.x = targetPos.x * (1.0f - t) + pF(0x78) * t;
+			result.y = targetPos.y * (1.0f - t) + pF(0x7C) * t;
+			result.z = targetPos.z * (1.0f - t) + pF(0x80) * t;
+			result.a = 0.0f;
+			if (A)
+				A->SetPos(result);
+		}
+
+	WORLD_REFRESH:
+		{
+			Node* parent = node->m_Parent;
+			Node* target = ParamNode(node, 0x10);
+			int polled = 0;
+			if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
+				target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 0x1D, &polled);
+			Node* polledNode = (Node*)(uintptr_t)(uint32_t)polled;
+			if (polledNode)
+			{
+				Vector4f worldPos;
+				polledNode->GetWorldPos(worldPos);
+				if (parent)
+				{
+					int wpWords[4] = {0, 0, 0, 0};
+					for (int i = 0; i < 4; ++i)
+						wpWords[i] = *(int*)&reinterpret_cast<const float*>(&worldPos)[i];
+					parent->SetWorldPos(wpWords);
+				}
+			}
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		{
+			Scene* scene = (Scene*)(void*)node->GetScene();
+			if (!scene)
+				return;
+			if (scene->m_FixedFramerateVal <= 0.01f)
+				return;
+			if (scene->m_PlayMode != 0)
+				return;
+			float value = arg ? *arg : 0.0f;
+			Helper_4B7130(thread, &value);
+		}
 	}
 
 	//  Purpose: park thread handler @0x4B4000 (field_60; thread
