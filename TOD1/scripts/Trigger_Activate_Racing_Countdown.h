@@ -97,7 +97,7 @@ public:
 			uint32_t word = PollWord_86A6A0(node, 0x5B6);
 			node->_86BB80(0x5B6, &word);
 			ebx = 0xB;
-			if (!StringIsEmpty_631940(word) &&
+			if (StringIsEmpty_631940(word) &&
 			    PollWord_86A6A0(node, 0x5B7) != ebx)
 				return 1;
 

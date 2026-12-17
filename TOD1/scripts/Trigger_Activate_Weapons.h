@@ -344,7 +344,7 @@ public:
 	//     any other value falls into the tail;
 	//   - name resolve (3/5): polls 0x5B6, journals it back
 	//     (@0x86BB80) and compares it with the empty string
-	//     (@0x9B3356, tSTRING op1); a non-empty name also needs
+	//     (@0x9B3356, tSTRING op1); an empty name also needs
 	//     0x5B7 == 0xB. Then finds that name below the base node
 	//     (the parent for case 5, CurrentScriptNode's scene for
 	//     case 3), stores the result into 0x5B4 and gates on a
@@ -380,7 +380,7 @@ public:
 		{
 			uint32_t word = PollWord_86A6A0(node, 0x5B6);
 			node->_86BB80(0x5B6, &word);
-			if (!StringIsEmpty_631940(word) &&
+			if (StringIsEmpty_631940(word) &&
 			    PollWord_86A6A0(node, 0x5B7) != 0xB)
 				return 1;
 

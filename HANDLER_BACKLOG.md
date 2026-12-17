@@ -287,3 +287,13 @@ the real bodies at those VAs.
   `VmCall_7E60B0`) + `VmPair_631940`/`Helper_632060`; `Local_7E5F70` jump-table fix.
   FLAGGED: the 0x631940 empty-name gate may be inverted in earlier precedent files
   (binary: an empty name also needs 0x5B7 == 0xB); needs a cross-file reconciliation pass.
+
+### 2026-12-17 - 0x631940 name-gate reconciliation (1 subagent, verified: build clean, step8_tests 0 failures)
+
+Binary-derived semantics: op 1 is AreEqual (1 = equal), so the gate is
+`IsEmpty(word) && 0x5B7 != 0xB -> pair[0] = 0`. The earlier ports had it inverted
+(`!IsEmpty`). Fixed in 12 files: Trigger_Activate_{Prop,MiscEffect,Mounted_Gun,
+Overall_Score,Particle,Racing_Countdown,Sound,Text_Effect,Trig_Noaction_Reactivate,
+Vignette,Weapons,Load_Unload_Save}.h. Lever/Radar were already correct; Camera/
+Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
+`StringType::PerformOperation` exists.
