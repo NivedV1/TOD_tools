@@ -168,6 +168,28 @@ public:
 		return out;
 	}
 
+	//  Purpose: clear a list(entity) parameter word (Global[65] op3;
+	//  native 0x468 tail clears params+0xC8/+0xCC..+0xD8 this way).
+	static void ListClear(uint32_t listWord)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listType || !listWord)
+			return;
+		int* pp[1] = { (int*)&listWord };
+		listType->PerformOperation(3, pp);
+	}
+
+	//  Purpose: append one element word to a list(entity) parameter
+	//  (Global[65] op9; native pushes {node, listWord}).
+	static void ListPush(uint32_t listWord, uint32_t elemWord)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listType || !listWord)
+			return;
+		int* pp[2] = { (int*)&elemWord, (int*)&listWord };
+		listType->PerformOperation(9, pp);
+	}
+
 	//  Purpose: native @62E140 disable-flag helper (mirrors
 	//  HUD_intermission's copy): unless the current node's params+0x88
 	//  is set, set the target node's Disable bit, skipping the node's
@@ -302,12 +324,12 @@ public:
 		}
 		else if (settings)
 		{
-			//  Port fallback (documented deviation): the VM menu
-			//  setup that writes params+0x18 is unported, so the
-			//  native tail has no target and the wide, center-
-			//  anchored menu background stays visible over the
-			//  loaded mission. Look it up by name under the HUD
-			//  and disable it directly for this teardown.
+			//  Port fallback (documented deviation): when the menu
+			//  setup has not resolved params+0x18 (EffectBG missing
+			//  or state 0x468 not run), the native tail has no target
+			//  and the wide, center-anchored menu background stays
+			//  visible over the loaded mission. Look it up by name
+			//  under the HUD and disable it directly for this teardown.
 			Node* const hud = settings->GetParent();
 			Node* const background = hud ? hud->FindNode("menu_bg_ram") : nullptr;
 			if (background && Node::IsLiveRegisteredNode(background))
@@ -1088,6 +1110,19 @@ public:
 		}
 	}
 
+	//  Purpose: formatter for the 0x468 tail's element names (@0x485E20
+	//  with a tINTEGER argument, e.g. "BorderCorner_%i"): format one int
+	//  into a heap-owned string copy (HUD_Pause_Statistics
+	//  FormatInt_485E20 precedent).
+	static uint32_t FormatName_485E20(const char* fmt, int value)
+	{
+		char tmp[64] = {};
+		std::snprintf(tmp, sizeof(tmp), fmt, value);
+		char* const copy = new char[std::strlen(tmp) + 1];
+		std::strcpy(copy, tmp);
+		return (uint32_t)(uintptr_t)copy;
+	}
+
 	//  Purpose: settings state helper for method 0x473 (@6FC1B0 ->
 	//  @6FB860): disables +0x3C/+0x40/+0x44, spacing from poll
 	//  0xB1 (40 vs 70), positions the node at arg x (then
@@ -1547,13 +1582,21 @@ static void State_6FE880(ScriptThread* thread, void* args)
 //  PcVersionNum box receives the builtin version string. Bail
 //  checks follow the native nested-if cascade on the thread's
 //  call-stack ref (flattened to early returns, file idiom).
-//  The border/icon list-building tail after the GfxBorders find is
-//  NOT implemented here; see the flagged tail comment at the end.
-static void Helper_700B70(ScriptThread* thread)
+//  The tail builds the border/icon lists: two name walks over the
+//  GfxBorders children ("BorderCorner_%i" bound params+0xC0,
+//  "BorderLine_%i" bound params+0xC4) pushing found nodes into
+//  params+0xBC, a child walk collecting the "NG_border" children
+//  into params+0xC8, and a MissionIcons child walk splitting
+//  "misicon"/"submisicon"/"taxiicon"/"completeicon" into
+//  params+0xCC/+0xD0/+0xD4/+0xD8. The second argument is the
+//  native out flag (@702010 passes &local), set to 1 when the tail
+//  finishes.
+static void Helper_700B70(ScriptThread* thread, int* tailDone)
 {
 	Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
 	if (!settings || !settings->m_Parameters)
 		return;
+	uint32_t* const p = settings->m_Parameters;
 	Node* const hud = settings->GetParent();
 	Node* foundNode = nullptr;
 	Node* gfxFolder = nullptr;
@@ -1994,38 +2037,150 @@ static void Helper_700B70(ScriptThread* thread)
 	}
 
 	Node* const gfxBorders = hud ? hud->FindNode("GfxBorders") : nullptr;
-	(void)gfxBorders;
 	if (!thread || thread->HasCallStackRef())
 		return;
 
-	//  TAIL NOT IMPLEMENTED (flagged, see ambiguity block A7):
-	//  native continues with StringType::Clone @5145F0 of the string
-	//  at 0x9B3356 into a local string slot on tSTRING [0xA3CEB0],
-	//  FUN_004014B0(0), then if (gfxBorders) two cursor loops
-	//  (params+0x14C = 1; bounds params+0xC0, then params+0xC4;
-	//  name = FUN_00485E20(format 0x9C4220 / 0x9C4210, cursor);
-	//  FUN_004014B0(prevName); FindNode_Impl on gfxBorders ->
-	//  found; if (found) { journal 0x2A; list op 9 push {found,
-	//  params+0xBC} }; journal 0x4E; cursor++), journal 0x2D +
-	//  op 3 clear of params+0xC8, a child walk of the params+0xBC
-	//  list head (+0x44 / +0x34 links) pushing children into the
-	//  +0xC8 list under journal 0x2D (FUN_0048C3E0 + tSTRING op 1
-	//  with name 0x9C4204), journals 0x2E/0x2F/0x30/0x31 each with
-	//  an op 3 clear of params+0xCC/+0xD0/+0xD4/+0xD8, a find on
-	//  the parent HUD node for the string at 0x9C41F4, and a child
-	//  walk of that node pushing into +0xCC/+0xD0/+0xD4/+0xD8 under
-	//  journals 0x2E..0x31 with tSTRING op 1 names "misicon",
-	//  0x9C41D0, "taxiicon", "completeicon" (FUN_0048C3E0 between),
-	//  *param_2 = 1, and the LAB_00701FE9 epilogue
-	//  FUN_004778D0(local string). Ghidra pseudocode for this tail
-	//  is register-relative and garbled; do not paste guesses.
+	//  @701B5A: owned copy of the empty string (@5145F0 self-assign
+	//  Clone of the literal at @0x9B3356) held as the last formatted
+	//  element name; the following ReleaseMemory(0) (@4014B0) is a
+	//  no-op. Freed at the epilogue (@4778D0) or before each rename.
+	uint32_t prevName = HudPoolStrdup("");
+
+	//  Native reuses the loop register as the second walk's start
+	//  index: it is 0 in the prologue and set to 1 (@701C4F) after the
+	//  BorderCorner walk, so the BorderLine walk starts at 1 whenever
+	//  the first walk ran (and at 0 when params+0xC0 < 0 skipped it).
+	int nextCursor = 0;
+	if (gfxBorders)
+	{
+		settings->_86B4B0(0x4E);
+		p[0x14C / sizeof(uint32_t)] = 0;
+		if ((int)p[0xC0 / sizeof(uint32_t)] >= 0)
+		{
+			do
+			{
+				const int index = (int)p[0x14C / sizeof(uint32_t)];
+				const uint32_t formatted = FormatName_485E20("BorderCorner_%i", index);
+				HudReleaseString(prevName);
+				prevName = formatted;
+				Node* const found = gfxBorders->FindNode((const char*)(uintptr_t)prevName);
+				if (!thread || thread->HasCallStackRef())
+				{
+					HudReleaseString(prevName);
+					return;
+				}
+				if (found)
+				{
+					settings->_86B4B0(0x2A);
+					ListPush(p[0xBC / sizeof(uint32_t)], (uint32_t)(uintptr_t)found);
+				}
+				settings->_86B4B0(0x4E);
+				p[0x14C / sizeof(uint32_t)] += 1;
+			} while ((int)p[0x14C / sizeof(uint32_t)] <= (int)p[0xC0 / sizeof(uint32_t)]);
+			nextCursor = 1;
+		}
+
+		settings->_86B4B0(0x4E);
+		p[0x14C / sizeof(uint32_t)] = nextCursor;
+		if ((int)p[0xC4 / sizeof(uint32_t)] >= nextCursor)
+		{
+			do
+			{
+				const int index = (int)p[0x14C / sizeof(uint32_t)];
+				const uint32_t formatted = FormatName_485E20("BorderLine_%i", index);
+				HudReleaseString(prevName);
+				prevName = formatted;
+				Node* const found = gfxBorders->FindNode((const char*)(uintptr_t)prevName);
+				if (!thread || thread->HasCallStackRef())
+				{
+					HudReleaseString(prevName);
+					return;
+				}
+				if (found)
+				{
+					settings->_86B4B0(0x2A);
+					ListPush(p[0xBC / sizeof(uint32_t)], (uint32_t)(uintptr_t)found);
+				}
+				settings->_86B4B0(0x4E);
+				p[0x14C / sizeof(uint32_t)] += 1;
+			} while ((int)p[0x14C / sizeof(uint32_t)] <= (int)p[0xC4 / sizeof(uint32_t)]);
+		}
+
+		//  @701D0F: clear params+0xC8, then push every GfxBorders
+		//  child whose name is "NG_border".
+		settings->_86B4B0(0x2D);
+		ListClear(p[0xC8 / sizeof(uint32_t)]);
+		for (Node* child = gfxBorders->m_FirstChild; child; child = child->m_NextSibling)
+		{
+			const char* const name = child->GetName();
+			if (name && std::strcmp(name, "NG_border") == 0)
+			{
+				settings->_86B4B0(0x2D);
+				ListPush(p[0xC8 / sizeof(uint32_t)], (uint32_t)(uintptr_t)child);
+			}
+		}
+	}
+
+	//  @701DA1: clear the four icon lists, then split the MissionIcons
+	//  children by name into params+0xCC/+0xD0/+0xD4/+0xD8.
+	settings->_86B4B0(0x2E);
+	ListClear(p[0xCC / sizeof(uint32_t)]);
+	settings->_86B4B0(0x2F);
+	ListClear(p[0xD0 / sizeof(uint32_t)]);
+	settings->_86B4B0(0x30);
+	ListClear(p[0xD4 / sizeof(uint32_t)]);
+	settings->_86B4B0(0x31);
+	ListClear(p[0xD8 / sizeof(uint32_t)]);
+
+	//  Native reads the result's child head before checking the thread
+	//  ref (assumes MissionIcons exists); the port guards the null.
+	Node* const missionIcons = hud ? hud->FindNode("MissionIcons") : nullptr;
+	if (!thread || thread->HasCallStackRef())
+	{
+		HudReleaseString(prevName);
+		return;
+	}
+	for (Node* child = missionIcons ? missionIcons->m_FirstChild : nullptr;
+		child; child = child->m_NextSibling)
+	{
+		const char* const name = child->GetName();
+		if (!name)
+			continue;
+		if (std::strcmp(name, "misicon") == 0)
+		{
+			settings->_86B4B0(0x2E);
+			ListPush(p[0xCC / sizeof(uint32_t)], (uint32_t)(uintptr_t)child);
+		}
+		if (std::strcmp(name, "submisicon") == 0)
+		{
+			settings->_86B4B0(0x2F);
+			ListPush(p[0xD0 / sizeof(uint32_t)], (uint32_t)(uintptr_t)child);
+		}
+		if (std::strcmp(name, "taxiicon") == 0)
+		{
+			settings->_86B4B0(0x30);
+			ListPush(p[0xD4 / sizeof(uint32_t)], (uint32_t)(uintptr_t)child);
+		}
+		if (std::strcmp(name, "completeicon") == 0)
+		{
+			settings->_86B4B0(0x31);
+			ListPush(p[0xD8 / sizeof(uint32_t)], (uint32_t)(uintptr_t)child);
+		}
+	}
+
+	if (tailDone)
+		*tailDone = 1;
+	HudReleaseString(prevName);
 }
 
 //  Purpose: settings state for method 0x468 (@702010): runs the
 //  0x468 params-init helper (@700B70) and pops the state message.
+//  Native pushes the address of a stack flag as the helper's second
+//  argument (@702016) and discards it.
 static void State_702010(ScriptThread* thread, void*)
 {
-	Helper_700B70(thread);
+	int tailDone = 0;
+	Helper_700B70(thread, &tailDone);
 	if (thread)
 		thread->DecreaseStateMessageCount();
 }
@@ -2901,9 +3056,8 @@ static void State_705400(ScriptThread* thread, void*)
 		//  Native census (@7054A0, thread @6FB770 for all): ids
 		//  0x468-0x47B + 0x47F in ascending order (the ascending
 		//  walk in _48A7E0 depends on it). All census states are
-		//  ported except 0x468's border/icon list-building tail
-		//  after the GfxBorders find (documented stub in
-		//  Helper_700B70).
+		//  ported, including 0x468's border/icon list-building tail
+		//  (Helper_700B70).
 		inst->AddMethod(0x468, &Park, &State_702010);
 		inst->AddMethod(0x469, &Park, &State_6FE7A0);
 		inst->AddMethod(0x46a, &Park, &State_6FE7C0);

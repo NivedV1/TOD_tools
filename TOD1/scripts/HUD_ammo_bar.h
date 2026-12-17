@@ -19,11 +19,12 @@
 //      State_6919E0 (0x392), State_68D1C0 (0x48D), State_695CC0
 //      (0x4D4), State_695D40 (0x4D5), State_695DC0 (0x4D6),
 //      State_68D1E0 (0x4D7).
-//    NOTE-stubbed (too large / class-specific to decode this pass):
-//      Handler_68D220 @0x68D220, Handler_68EE90 @0x68EE90,
-//      Handler_6955B0 @0x6955B0, State_68D450 @0x68D450 and the
-//      unported local helpers Local_692B90 / Local_691A10 /
-//      Local_68C670 / Local_690020 / Local_695640.
+//    Handler_68D220 @0x68D220, Handler_68EE90 @0x68EE90 and
+//    Handler_6955B0 @0x6955B0 are ported below (REA pseudocode
+//    cross-checked with objdump).
+//    NOTE-stubbed (too large / depends on unported helpers):
+//      State_68D450 @0x68D450 and the local helpers
+//      Local_692B90 / Local_691A10 / Local_690020 / Local_695640.
 //    Native @0x695500 (byte-identical to State_695590) is referenced
 //    by no method or local in the ctor table and is not registered.
 //
@@ -69,6 +70,100 @@ public:
 			return false;
 
 		return true;
+	}
+
+	//  Purpose: native @0x62E140 flag helper (HUD_countdown copy):
+	//  bail when target equals the current node's params+0x84,
+	//  params+0x88 is set, or target is null; else SetFlags with
+	//  (flags & 0xFFE) | 1.
+	static void Helper_62E140(ScriptThread*, int* targetSlot)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		Node* const target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if ((uint32_t)(uintptr_t)target == node->m_Parameters[0x84 / sizeof(uint32_t)])
+			return;
+		if (node->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
+			return;
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFE) | 1));
+	}
+
+	//  Purpose: native @0x62E110 flag helper (HUD_countdown copy):
+	//  bail when Common params[0x88] is set or target is null; else
+	//  SetFlags(flags & 0xFFE) on the target.
+	static void Helper_62E110(ScriptThread*, int* targetSlot)
+	{
+		if (!CommonScriptNode || !CommonScriptNode->m_Parameters)
+			return;
+		if (CommonScriptNode->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
+			return;
+		Node* const target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if (!target)
+			return;
+		target->SetFlags((int)(target->m_Flags.m_Flags & 0xFFE));
+	}
+
+	//  Purpose: read a parameter word/float by byte offset.
+	static uint32_t& ParamWord(Node* node, const int byteOffset)
+	{
+		return node->m_Parameters[byteOffset / sizeof(uint32_t)];
+	}
+
+	static float& ParamFloat(Node* node, const int byteOffset)
+	{
+		return *(float*)&node->m_Parameters[byteOffset / sizeof(uint32_t)];
+	}
+
+	static Node* ParamNode(Node* node, const int byteOffset)
+	{
+		return node && node->m_Parameters
+			? (Node*)(uintptr_t)node->m_Parameters[byteOffset / sizeof(uint32_t)]
+			: nullptr;
+	}
+
+	//  Purpose: property setter/getter shims over the engine's
+	//  @0x86A6C0 / @0x86A6A0 thiscalls (Node methods).
+	static void SetPropFloat(Node* node, const uint16_t propertyId, const float value)
+	{
+		if (node)
+			node->CallPropertySetter(propertyId, &value);
+	}
+
+	static void GetPropWord(Node* node, const int propertyId, uint32_t& out)
+	{
+		out = 0;
+		if (node)
+			node->GetScriptEntityPropertyValue(propertyId, (uint8_t*)&out);
+	}
+
+	static void GetPropFloat(Node* node, const int propertyId, float& out)
+	{
+		out = 0.0f;
+		if (node)
+			node->GetScriptEntityPropertyValue(propertyId, (uint8_t*)&out);
+	}
+
+	//  Purpose: @0x869E80 property poll (HUD_countdown idiom): read
+	//  property `propertyIndex` of the node's script entity into out.
+	static void PollWord_869E80(Node* node, const uint32_t propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+	}
+
+	//  Purpose: one-frame wait tail (@0x48F...): wait on
+	//  Scene::TotalFrames + 1 when the thread is scene-time synced,
+	//  otherwise on Scene::NewFrameNumber + 1.
+	static void FrameWaitTail(ScriptThread* thread)
+	{
+		if (thread->IsSceneTimeSynced())
+			thread->SetFrameWait(Scene::TotalFrames + 1);
+		else
+			thread->SetFrameWait(Scene::NewFrameNumber + 1);
 	}
 
 	//  Native 0x68C480 (objdump). Purpose: field_60 default handler,
@@ -212,12 +307,33 @@ public:
 		(void)thread;
 	}
 
-	//  Purpose: native @0x68C670 local (NOTE: not fully decoded —
-	//  class-specific refresh walker invoked with a null second
-	//  argument by State_68D1C0 / State_695520).
+	//  Native 0x68C670 (objdump + REA). Purpose: refresh walker invoked
+	//  with a null second argument by State_68D1C0 / State_695520.
+	//  Clears the flag bit 0 of the six cached nodes at params
+	//  0x3C/0x40/0x44/0x48/0x50/0x54 through Helper_62E140 (with
+	//  CurrentScriptNode swapped to CommonScriptNode, not restored),
+	//  bailing after any step that leaves a saved callstack ref;
+	//  then sets property 0x28 to 0.0f on params 0x3C/0x40/0x44/
+	//  0x50/0x54 (0x48 is skipped by the native).
 	static void Local_68C670(ScriptThread* thread, void*)
 	{
-		(void)thread;
+		Node* const holder = ScriptThread::CurrentScriptNode;
+		if (!holder || !holder->m_Parameters)
+			return;
+
+		static const int flagOffsets[6] = { 0x3C, 0x40, 0x44, 0x48, 0x50, 0x54 };
+		for (int i = 0; i < 6; ++i)
+		{
+			int target = (int)(uintptr_t)ParamNode(holder, flagOffsets[i]);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, &target);
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		static const int setterOffsets[5] = { 0x3C, 0x40, 0x44, 0x50, 0x54 };
+		for (int i = 0; i < 5; ++i)
+			SetPropFloat(ParamNode(holder, setterOffsets[i]), 0x28, 0.0f);
 	}
 
 	//  Purpose: native @0x690020 local (NOTE: not fully decoded —
@@ -573,34 +689,305 @@ public:
 		FlagWalk(thread, &Helper_62E1B0);
 	}
 
-	//  Native 0x68D220 (objdump). Purpose: staged handler registered
-	//  for methods 0x392/0x4D4/0x4D5/0x4D6 — large jump-table driven
-	//  resize walker over the bar's widget chain (NOTE: not fully
-	//  decoded; 1511 lines touching @0x86A6C0 x18, @0x86B4B0 x11,
-	//  @0x8F3AA0 x9, @0x88D6C0 x9, @0x86A340 x9, @0x62E180 x8,
-	//  @0x86A6A0 x3, @0x48CD50 x3).
+	//  Native 0x68D220 (objdump + REA). Purpose: staged handler
+	//  registered for methods 0x392/0x396/0x4D4/0x4D5/0x4D6.
+	//  State 0 sizes the local frame (AdjustStackSize(0xC)), journals
+	//  0x24/0x23, resets the fill timers at params+0xCC/+0xC8 and
+	//  local stack +8/+4, polls property 4 of the Cache 0x264 widget
+	//  and fires script 0x48E on it. State 1 gates pop(1) then either
+	//  sleeps (when the Cache 0x254 chain's [0x38] node has a live
+	//  params+4) or fires 0x396 and falls into state 2. State 2 gates
+	//  pop(2), advances local +8 by real time, fires 0x392 when it
+	//  passes params+0xB0, then state 3 gates pop(3); all paths end
+	//  with state 4 and a one-frame wait. States 4/5 gate pop(5) and
+	//  re-enter the 0x396 path; 6/7 gate pop(7); the default drops
+	//  0xC stack words and releases the callstack.
 	static void Handler_68D220(ScriptThread* thread)
 	{
-		(void)thread;
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+
+		auto* const element = thread->GetCurrentStackElement();
+		Node* const node = element->m_NodePtr;
+		if (!node || !node->m_Parameters)
+			return;
+
+		const int state = (int)element->m_Current;
+		float* timer = nullptr;
+
+		switch (state)
+		{
+		case 0:
+			break;
+		case 1:
+			goto Case1;
+		case 2:
+			goto Case2;
+		case 3:
+			goto Case3;
+		case 4:
+		case 5:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(5);
+				if (result == -1)
+					goto Release;
+				if (result == 1)
+					return;
+			}
+			goto Trigger396;
+		case 6:
+		case 7:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(7);
+				if (result == -1)
+					goto Release;
+				if (result == 1)
+					return;
+			}
+			// fall through
+		default:
+			goto Release;
+		}
+
+		thread->AdjustStackSize(0xC);
+		node->_86B4B0(0x24);
+		ParamWord(node, 0xCC) = 1;
+		*(uint32_t*)&thread->CurrentLocalSlot(2) = 0;
+		*(uint32_t*)&thread->CurrentLocalSlot(1) = 0;
+		node->_86B4B0(0x23);
+		ParamWord(node, 0xC8) = 0;
+		{
+			Node* const widget = CacheScriptNode
+				? (Node*)(uintptr_t)ParamNode(CacheScriptNode, 0x264)
+				: nullptr;
+			Node* const target = widget ? (Node*)(uintptr_t)ParamNode(widget, 0x18) : nullptr;
+			Node* const propertyNode = target ? (Node*)(uintptr_t)ParamWord(target, 0x10) : nullptr;
+			uint32_t word = 0;
+			PollWord_869E80(propertyNode, 4, word);
+			if (propertyNode)
+				propertyNode->TriggerGlobalScript(0x48E, nullptr);
+		}
+
+	Case1:
+		if (thread->HasCallStackRef())
+		{
+			const int result = thread->PopFromStackAndSetCurrent(1);
+			if (result == -1)
+				goto Release;
+			if (result == 1)
+				return;
+		}
+		{
+			Node* const chain = CacheScriptNode
+				? (Node*)(uintptr_t)ParamNode(CacheScriptNode, 0x254) : nullptr;
+			Node* const inner = chain ? (Node*)(uintptr_t)ParamNode(chain, 0x18) : nullptr;
+			Node* const target = inner ? (Node*)(uintptr_t)ParamNode(inner, 0x38) : nullptr;
+			if (target && ParamWord(target, 4) != 0)
+			{
+				element->m_Current = 6;
+				thread->SetSleepTime(-1.0f, false);
+				return;
+			}
+		}
+
+	Trigger396:
+		node->TriggerGlobalScript(0x396, nullptr);
+
+	Case2:
+		if (thread->HasCallStackRef())
+		{
+			const int result = thread->PopFromStackAndSetCurrent(2);
+			if (result == -1)
+				goto Release;
+			if (result == 1)
+				return;
+		}
+		timer = (float*)&thread->CurrentLocalSlot(2);
+		*timer += Scene::RealTimePassed;
+		if (ParamFloat(node, 0xB0) <= *timer)
+		{
+			node->TriggerGlobalScript(0x392, nullptr);
+
+	Case3:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(3);
+				if (result == -1)
+					goto Release;
+				if (result == 1)
+					return;
+			}
+		}
+
+		element->m_Current = 4;
+		FrameWaitTail(thread);
+		return;
+
+	Release:
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->PopFromCallstack();
 	}
 
-	//  Native 0x68EE90 (objdump). Purpose: local handler registered by
-	//  the ctor twice (NOTE: not fully decoded; 965 lines calling
-	//  @0x86A6A0/0x86B4B0/0x86A6C0/0x62E140/0x483620/0x62E110/
-	//  0x869E80/0x88D6C0/0x8FD8F0/0x5422D0).
+	//  Native 0x68EE90 (objdump + REA). Purpose: local handler
+	//  registered by the ctor twice. State 0 sizes two local words
+	//  (AdjustStackSize(2)) and clears local 0; states 1/2 gate
+	//  pop(2); state 3 jumps to the flag-refresh tail; anything else
+	//  releases. When the local timer is below params+0xB8 it lerps
+	//  the cached widget alphas (params 0xA0/0xA4/0xA8) and fades
+	//  params 0x3C/0x40/0x44/0x48/0x50/0x54, advances the timer by
+	//  real time, sets state 1 and waits a frame; otherwise it runs
+	//  Local_68C670 and journals 0x22 (params+0xC4 = 1) before
+	//  dropping two stack words and releasing.
 	static void Handler_68EE90(ScriptThread* thread)
 	{
-		(void)thread;
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+
+		auto* const element = thread->GetCurrentStackElement();
+		Node* const node = element->m_NodePtr;
+		if (!node || !node->m_Parameters)
+			return;
+
+		uint32_t* const params = node->m_Parameters;
+		const int state = (int)element->m_Current;
+
+		switch (state)
+		{
+		case 0:
+			thread->AdjustStackSize(2);
+			*(float*)&thread->CurrentLocalSlot(0) = 0.0f;
+			break;
+		case 1:
+		case 2:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(2);
+				if (result == -1)
+					goto Release;
+				if (result == 1)
+					return;
+			}
+			break;
+		case 3:
+			goto State3;
+		default:
+			goto Release;
+		}
+
+		{
+			float& timer = *(float*)&thread->CurrentLocalSlot(0);
+			const float threshold = ParamFloat(node, 0xB8);
+			if (timer <= threshold && threshold != timer)
+			{
+				float ratio = timer / threshold;
+				*(float*)&thread->CurrentLocalSlot(1) = ratio;
+				if (ratio > 1.0f)
+					ratio = 1.0f;
+				*(float*)&thread->CurrentLocalSlot(1) = ratio;
+
+				SetPropFloat(ParamNode(node, 0x3C), 0x28,
+				             ParamFloat(node, 0xA0) - ParamFloat(node, 0xA0) * ratio);
+				SetPropFloat(ParamNode(node, 0x40), 0x28,
+				             ParamFloat(node, 0xA4) - ratio * ParamFloat(node, 0xA4));
+				SetPropFloat(ParamNode(node, 0x44), 0x28,
+				             ParamFloat(node, 0xA8) - ratio * ParamFloat(node, 0xA8));
+
+				float half = 0.0f;
+				GetPropFloat(ParamNode(node, 0x40), 0x28, half);
+				SetPropFloat(ParamNode(node, 0x48), 0x28, half * 0.5f);
+				SetPropFloat(ParamNode(node, 0x50), 0x28, 1.0f - ratio);
+				SetPropFloat(ParamNode(node, 0x54), 0x28, 1.0f - ratio);
+
+				timer += Scene::RealTimePassed;
+				element->m_Current = 1;
+				FrameWaitTail(thread);
+				return;
+			}
+		}
+
+		ScriptThread::CurrentScriptNode = node;
+		Local_68C670(thread, nullptr);
+
+	State3:
+		if (thread->HasCallStackRef())
+		{
+			const int result = thread->PopFromStackAndSetCurrent(3);
+			if (result == -1)
+				goto Release;
+			if (result == 1)
+				return;
+		}
+		node->_86B4B0(0x22);
+		ParamWord(node, 0xC4) = 1;
+
+	Release:
+		thread->DecrementStackSize();
+		thread->DecrementStackSize();
+		thread->PopFromCallstack();
 	}
 
-	//  Native 0x6955B0 (objdump). Purpose: staged handler registered
-	//  for method 0x4D6 (NOTE: not fully decoded; 503 lines calling
-	//  @0x86B4B0 x15, @0x86A340 x9, @0x68FC60 x6, @0x60FA50 x4,
-	//  @0x869E80, @0x692860, @0x692510, @0x48E8F0, @0x691A10,
-	//  @0x48F2E0).
+	//  Native 0x6955B0 (objdump + REA). Purpose: staged handler
+	//  registered for method 0x4D6. State 0 points CurrentScriptNode at
+	//  the element node, runs Local_691A10 (refresh walker) and falls
+	//  into state 1. State 1 gates pop(1), then marks state 2 and
+	//  sleeps one real-time frame (-1.0f). States 2/3 gate pop(3);
+	//  any other state releases the callstack.
 	static void Handler_6955B0(ScriptThread* thread)
 	{
-		(void)thread;
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+
+		auto* const element = thread->GetCurrentStackElement();
+		const int state = (int)element->m_Current;
+
+		switch (state)
+		{
+		case 0:
+			ScriptThread::CurrentScriptNode = element->m_NodePtr;
+			Local_691A10(thread, nullptr);
+			// fall through
+		case 1:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(1);
+				if (result == -1)
+					goto Release;
+				if (result == 1)
+					return;
+			}
+			element->m_Current = 2;
+			thread->SetSleepTime(-1.0f, false);
+			return;
+		case 2:
+		case 3:
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(3);
+				if (result == -1)
+					goto Release;
+				if (result == 1)
+					return;
+			}
+			// fall through
+		default:
+			goto Release;
+		}
+
+	Release:
+		thread->PopFromCallstack();
 	}
 
 	//  Native 0x68D450 (objdump). Purpose: state handler registered

@@ -462,3 +462,12 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
 - `master_control_delayed_message_ctrl.h` - fully verified against native; no edits.
 - `Introcutscene_ctrl.h` - `Handler_722970` case 0xD receiver fixed (GetScene + zero word);
   stale unported comments cleaned.
+
+### 2026-12-17 - wave 26 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `HUD_SettingsMenu.h` - `Helper_700B70` tail fully ported (border corner/line walks,
+  mission icon split, list clears); park registrations confirmed native.
+- `HUD_ammo_bar.h` - `Local_68C670`, `Handler_68D220`, `Handler_68EE90`, `Handler_6955B0`
+  completed; 5 large helpers left open (`Local_692B90/691A10/690020/695640`, `State_68D450`).
+- `database_mission_objective.h` - fully verified against native; no edits.
+- `database_enemy_speaks.h` - fully verified against native; no edits (backlog false positive).
