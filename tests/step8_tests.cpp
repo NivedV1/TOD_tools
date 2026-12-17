@@ -28,6 +28,7 @@
 #include "SoundSlot.h"
 #include "StreamedSoundBuffer.h"
 #include "ScriptDatabase.h"
+#include "StringType.h"
 #include "ScriptThread.h"
 #include "VectorType.h"
 #include "ZipArch.h"
@@ -67,6 +68,102 @@ namespace
         using DataType::ParseFloatNumberString;
         using DataType::ParseNumberString;
     };
+
+    //  StringType::PerformOperation (@87A380) + NotEqualTo (@879FD0).
+    //  Kept in its own function: extra locals in main shifted the stack
+    //  layout enough to break an unrelated alignment-sensitive SSE test.
+    void StringTypeOperationTests()
+    {
+        StringType strType(StringType::TYPE_STRING, "string", StringType::TYPE_STRING_SIZE);
+        const DataType* const str = &strType;
+
+        //  op 0: out = p[2] + p[1]
+        uint32_t outWord = 0;
+        int* concatFrame[3] = { (int*)&outWord, (int*)(uintptr_t)"World", (int*)(uintptr_t)"Hello " };
+        str->PerformOperation(0, concatFrame);
+        const bool concatOk = outWord && std::strcmp((const char*)(uintptr_t)outWord, "Hello World") == 0;
+        delete[] (char*)(uintptr_t)outWord;
+
+        //  op 1 / 2: equality (null and empty are equal) / inequality
+        const char* const eqA = "abc";
+        const char* const eqB = "abc";
+        const char* const neB = "abd";
+        const char* const empty = "";
+        uint32_t eqOut = 0, neOut = 0, nullEqOut = 0;
+        int* eqFrame[3] = { (int*)&eqOut, (int*)eqA, (int*)eqB };
+        int* neFrame[3] = { (int*)&neOut, (int*)eqA, (int*)neB };
+        int* nullEqFrame[3] = { (int*)&nullEqOut, (int*)nullptr, (int*)empty };
+        str->PerformOperation(1, eqFrame);
+        str->PerformOperation(2, neFrame);
+        str->PerformOperation(1, nullEqFrame);
+        const bool equalOk = eqOut == 1 && neOut == 1 && nullEqOut == 1;
+
+        //  op 3..6: ordered comparisons of p[2] against p[1]
+        const char* const lo = "apple";
+        const char* const hi = "banana";
+        uint32_t gt = 0, lt = 0, ge = 0, le = 0;
+        int* gtFrame[3] = { (int*)&gt, (int*)lo, (int*)hi };
+        int* ltFrame[3] = { (int*)&lt, (int*)hi, (int*)lo };
+        int* geFrame[3] = { (int*)&ge, (int*)hi, (int*)hi };
+        int* leFrame[3] = { (int*)&le, (int*)lo, (int*)lo };
+        str->PerformOperation(3, gtFrame);
+        str->PerformOperation(4, ltFrame);
+        str->PerformOperation(5, geFrame);
+        str->PerformOperation(6, leFrame);
+        const bool orderOk = gt == 1 && lt == 1 && ge == 1 && le == 1;
+
+        //  op 7: length of p[tINTEGER->GlobalId] (slot 2 when initialized;
+        //  the port falls back to slot 1 when the types are not set up)
+        char mixed[] = "MiXeD";
+        uint32_t lenOut = 0;
+        int* lenFrame[3] = { (int*)&lenOut, (int*)mixed };
+        str->PerformOperation(7, lenFrame);
+        const bool lenOk = lenOut == 5;
+
+        //  op 8 / 9: lowercase / uppercase in place
+        char lower[] = "MiXeD";
+        char upper[] = "MiXeD";
+        int* lowerFrame[1] = { (int*)lower };
+        int* upperFrame[1] = { (int*)upper };
+        str->PerformOperation(8, lowerFrame);
+        str->PerformOperation(9, upperFrame);
+        const bool caseOk = std::strcmp(lower, "mixed") == 0 && std::strcmp(upper, "MIXED") == 0;
+
+        //  op 0xA: substr(p[3], p[1], p[2])
+        const char* const source = "Hello World";
+        uint32_t subOut = 0;
+        int subStart = 6, subEnd = 11;
+        int* subFrame[4] = { (int*)&subOut, (int*)subStart, (int*)subEnd, (int*)source };
+        str->PerformOperation(0xA, subFrame);
+        const bool substrOk = subOut && std::strcmp((const char*)(uintptr_t)subOut, "World") == 0;
+        delete[] (char*)(uintptr_t)subOut;
+
+        //  op 0xA with an invalid range leaves the out slot untouched
+        uint32_t badSubOut = 0x1234;
+        int badEnd = 99;
+        int* badSubFrame[4] = { (int*)&badSubOut, (int*)subStart, (int*)badEnd, (int*)source };
+        str->PerformOperation(0xA, badSubFrame);
+        const bool badSubstrOk = badSubOut == 0x1234;
+
+        //  op 0xB: index of p[1] in p[2], -1 when absent
+        const char* const needle = "lo";
+        const char* const haystack = "Hello";
+        const char* const absent = "zz";
+        uint32_t idxOut = 0, missOut = 0;
+        int* idxFrame[3] = { (int*)&idxOut, (int*)needle, (int*)haystack };
+        int* missFrame[3] = { (int*)&missOut, (int*)absent, (int*)haystack };
+        str->PerformOperation(0xB, idxFrame);
+        str->PerformOperation(0xB, missFrame);
+        const bool indexOk = idxOut == 3 && (int)missOut == -1;
+
+        check(concatOk, "StringType::PerformOperation concat (@87A380)");
+        check(equalOk, "StringType::PerformOperation equal/not-equal (@87A380/@879FD0)");
+        check(orderOk, "StringType::PerformOperation ordered compares (@87A380)");
+        check(lenOk, "StringType::PerformOperation length (@87A380)");
+        check(caseOk, "StringType::PerformOperation lower/upper (@87A380)");
+        check(substrOk && badSubstrOk, "StringType::PerformOperation substr (@87A380)");
+        check(indexOk, "StringType::PerformOperation index-of (@87A380)");
+    }
 }
 
 int main()
@@ -1699,6 +1796,9 @@ int main()
         check(hit0ok && hit1ok && missOut == -1 && missPlane == -1 && missStream == -1 && cachedOk && missOk,
               "CollisionVolumeInfo::FindSurfaceIndex strip hit/miss + GetBoundingSphere cache (@8B11E0/@854130)");
     }
+
+    //  StringType::PerformOperation (@87A380) + NotEqualTo (@879FD0)
+    StringTypeOperationTests();
 
     std::printf("step8_tests: %d failure(s)\n", failures);
     return failures ? 1 : 0;
