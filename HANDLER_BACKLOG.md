@@ -483,3 +483,16 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
   NOTE: `Handler_610900` chain-check call site passes the wrong thread vs native.
 - `character_root.h` - deep audit; receiver/marker corrections in `Handler_5C3DB0`,
   `State_5C4F40`, `Helper_5C7E50`, `State_5C53B0`, `State_5C76F0`.
+
+### 2026-12-17 - wave 28 (2 subagents, verified: build clean, step8_tests 0 failures)
+
+- `character_player_ai.h` - `Helper_5AC390` fixed (tSTRING op-2 operands, missing
+  @0x8E3070 call now modelled via GFXEffect shims); 5 orient-factor approximations
+  documented as out of scope.
+- `character_Normal_Move_ctrl.h` - audited end to end: no stubs remain; no edits.
+
+### Census after wave 28
+
+Every script header that carried a stub marker has been worked at least once.
+Remaining work is the documented LEFT OPEN helpers and engine-level gaps listed
+above, not unvisited files.

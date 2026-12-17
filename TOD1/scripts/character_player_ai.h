@@ -558,6 +558,16 @@ public:
 	return asinf(x);
 	}
 
+	//  GFXEffect vignette texture getter/setter on the Cache29C node
+	//  (asm shims to the repo GFXEffect methods, mangled names from
+	//  GFXEffect.cpp.o; GFXEffect.h is not included in this TU;
+	//  master_control_realtime_input_ctrl precedent). Native passes the
+	//  Cache29C node pointer as GFXEffect this.
+	const char* GetVignetteTexture_8E2C30()
+		asm("_ZNK9GFXEffect18GetVignetteTextureEv");
+	void SetVignetteTexture_8E3070(const char* texturepath)
+		asm("_ZN9GFXEffect18SetVignetteTextureEPKc");
+
 	//  Purpose: script-local helper @0x5AC390 (native (thread, 0), called
 	//  from State_5B70B0 with CurrentScriptNode restored to this node):
 	//  stamina-style ratio driver. ratio = params[0x20] / params[0x1C] on
@@ -566,17 +576,17 @@ public:
 	//  back 0: when ratio >= 0.8 send -2 {5, 0.3f, 0.15f} to the Cache254
 	//  params[0x64] node (bail on saved callstack); poll prop 0x46 on the
 	//  Cache29C params[0xD4] node and journal it back (@0x86BB80); run the
-	//  tSTRING PerformOperation(2) != "" gate (modelled as in
-	//  Trigger_Activate_Reset_Character; native buffer operands are the
-	//  prop-0x46 word and the @0x88E2C30 result on the Cache29C node --
-	//  see uncertainty note) and, when it passes, re-poll prop 0x46, journal
-	//  it, then call the unidentified @0x88E3070 setter on the Cache29C node
-	//  (modelled skipped). Then send -10 {0.7f,0,0}, -9 {0.1f, prop+0.1,
-	//  prop*0.4+0.1, -1.0f}, -14 {2.0f} and -15 {prop*0.6f} to the Cache29C
-	//  node (each followed by a saved-callstack bail); when the Cache29C
-	//  params[0x18] float is below prop, send -21 {0.1f, prop+0.1, prop,
-	//  -1.0f} to it (bail on saved); finally journal marker 0x32 on the
-	//  Cache29C node and set its params[0xE0] = 1.
+	//  tSTRING PerformOperation(2) != "" gate with buffer operands
+	//  {result, prop-0x46 word, @0x8E2C30 vignette texture word}
+	//  (master_control_realtime_input_ctrl State_759DC0 precedent) and,
+	//  when it passes, re-poll prop 0x46, journal it, then call the
+	//  @0x8E3070 vignette-texture setter on the Cache29C node. Then send
+	//  -10 {0.7f,0,0}, -9 {0.1f, prop+0.1, prop*0.4+0.1, -1.0f},
+	//  -14 {2.0f} and -15 {prop*0.6f} to the Cache29C node (each followed
+	//  by a saved-callstack bail); when the Cache29C params[0x18] float is
+	//  below prop, send -21 {0.1f, prop+0.1, prop, -1.0f} to it (bail on
+	//  saved); finally journal marker 0x32 on the Cache29C node and set
+	//  its params[0xE0] = 1.
 	static void Helper_5AC390(ScriptThread* thread, int)
 	{
 	Node* const node = ScriptThread::CurrentScriptNode;
@@ -616,6 +626,8 @@ public:
 		if (thread->HasSavedCallStack())
 			return;
 	}
+	const char* const vignette = cache29c
+		? ((character_player_ai*)(void*)cache29c)->GetVignetteTexture_8E2C30() : nullptr;
 	Node* const targetD4 = ParamNode(cache29c, 0xd4);
 	uint32_t prop46 = 0;
 	if (targetD4)
@@ -624,10 +636,9 @@ public:
 		targetD4->_86BB80(0x46, &prop46);
 	{
 		//  Native: tSTRING PerformOperation(2, buf) != "" gate with
-		//  buf words {result, prop46 word, @0x88E2C30 result word}
-		//  (the latter is a Cache29C-node float getter with no repo
-		//  name; the gate operand order is UNVERIFIED).
-		int strBuf[3] = { 0, (int)(uintptr_t)"", (int)prop46 };
+		//  buf words {result, prop46 word, vignette texture word}
+		//  (master_control_realtime_input_ctrl State_759DC0 precedent).
+		int strBuf[3] = { 0, (int)prop46, (int)(uintptr_t)vignette };
 		if (tSTRING)
 			tSTRING->PerformOperation(2, strBuf);
 		if (strBuf[0] != 0)
@@ -637,8 +648,8 @@ public:
 				targetD4->GetScriptEntityPropertyValue(0x46, (uint8_t*)&prop46b);
 			if (targetD4)
 				targetD4->_86BB80(0x46, &prop46b);
-			//  Native then calls @0x88E3070(prop46b) on the Cache29C
-			//  node (no repo name for that method); modelled skipped.
+			if (cache29c)
+				((character_player_ai*)(void*)cache29c)->SetVignetteTexture_8E3070((const char*)(uintptr_t)prop46b);
 		}
 	}
 	float propF;
