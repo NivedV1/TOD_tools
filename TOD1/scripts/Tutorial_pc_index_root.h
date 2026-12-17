@@ -59,11 +59,11 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x13A (@0x801F20,
-	//  objdump): runs HelperStub801E10 (documented stub);
-	//  tail decrease (@0x48CD50).
+	//  objdump): runs Helper_801E10(thread, 0); tail decrease
+	//  (@0x48CD50).
 	static void State_801F20(ScriptThread* thread, void*)
 	{
-		HelperStub801E10(thread);
+		Helper_801E10(thread);
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -153,17 +153,80 @@ public:
 		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 0;
 	}
 
-	//  Purpose: documented no-op stubs for misc script-local
-	//  helpers not decoded in-session (called at state tails
-	//  with (thread)/(thread, &out) shapes; output buffers
-	//  stay zero-initialised at call sites).
+	//  Purpose: generic no-op placeholder kept from the scaffold.
+	//  It has no call site in this file, so no native helper can be
+	//  identified for it; left as-is (removing it would be an
+	//  unrelated change and implementing it would be guesswork).
 	static void HelperStubMisc(ScriptThread*, uint32_t*)
 	{
 	}
 
-	//  Purpose: documented no-op stub for script-local helper (native body not decoded in-session).
-	static void HelperStub801E10(ScriptThread*)
+	//  Purpose: script-local helper @0x801E10 (called by
+	//  State_801F20 with (thread, 0); the second native argument is
+	//  never read). Walks this node's children (m_FirstChild @+0x44,
+	//  m_NextSibling @+0x34) and, for each child that has the Cache
+	//  params+0x1D0 property id (HasPropertyId @0x86A130) and whose
+	//  property 0 (poll @0x869E80) is not -1, journals 1 (@0x86B4B0)
+	//  and pushes the polled property-0 word onto the integer list
+	//  (GlobalScriptsArray[216]) held at this node's params+0x08
+	//  (op 9). Then fires global script 0x230 (@0x86A340) on the
+	//  Cache params+0x264 node's params+0x48 node with
+	//  {CurrentScriptNode, propertyId} and, when the thread has no
+	//  saved callstack ref ([thread+0x3C] == 0), journals 1 and
+	//  clears that list (op 3).
+	static void Helper_801E10(ScriptThread* thread)
 	{
+		Node* const current = ScriptThread::CurrentScriptNode;
+		if (!current || !current->m_Parameters)
+			return;
+		uint32_t* const parameters = current->m_Parameters;
+		DataType* const list216 = (DataType*)GlobalScriptsArray[216];
+
+		for (Node* child = current->m_FirstChild; child != nullptr;
+		     child = child->m_NextSibling)
+		{
+			int ga[2] = {0, (int)ParamWord(CacheScriptNode, 0x1D0)};
+			child->HasPropertyId(ga);
+			if (!ga[0])
+				continue;
+
+			uint32_t value = 0;
+			PollWord_869E80(child, 0, value);
+			if ((int)value == -1)
+				continue;
+
+			current->_86B4B0(1);
+			PollWord_869E80(child, 0, value);
+			if (list216)
+			{
+				//  Native op9 buffer: the element word, then the list
+				//  handle word at params+0x08 (ListType case 9 reads
+				//  the handle word at p[1]).
+				int* pp[2] = {(int*)(uintptr_t)value,
+				              (int*)&parameters[2]};
+				list216->PerformOperation(9, pp);
+			}
+		}
+
+		//  Native writes the property word into the args array only
+		//  inside the child loop (so it is uninitialised when there is
+		//  no child); the port passes the same id deterministically.
+		uint32_t args[2] = {
+			(uint32_t)(uintptr_t)current,
+			ParamWord(CacheScriptNode, 0x1D0)
+		};
+		Trig86A340(ParamNode(ParamNode(CacheScriptNode, 0x264), 0x48),
+		           0x230, args);
+
+		if (thread && !thread->HasCallStackRef())
+		{
+			current->_86B4B0(1);
+			if (list216)
+			{
+				int* pp[1] = {(int*)&parameters[2]};
+				list216->PerformOperation(3, pp);
+			}
+		}
 	}
 
 	static Scriptbaked* Create()

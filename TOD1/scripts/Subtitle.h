@@ -44,12 +44,142 @@ public:
 		thread->SetSleepUntil(-1);
 	}
 
-	//  Purpose: SecuROM VM jump thunks @0x7AAE00 (jmp *0x12AF724)
-	//  and @0x7AAA30 (jmp *0x12B0828): static behavior is not
-	//  recoverable; derived no-op stubs, same disposition as the
-	//  @0x13126A0 stubs in Lever_Root.h.
-	static void VmStub_7AAE00(ScriptThread*, void*) {}
-	static void VmStub_7AAA30(ScriptThread*, void*, void*, void*) {}
+	//  Purpose: subtitle text-box refresh @0x7AAA30 / @0x7AAE00
+	//  (GOG has the real bodies; the two functions are byte-identical
+	//  apart from their addresses). For each of the three text-box
+	//  nodes reached through Cache params[0x264] -> params
+	//  [0x0C]/[0x10]/[0x20] it: polls property 1 (first box) or 0
+	//  (second/third) (@0x869E80), tests IsSuspended (@0x88E430);
+	//  when suspended, re-polls and clears the
+	//  Suspended/MarkedForSuspend bits (0x0C000000) of that node's
+	//  thread; re-polls and triggers global script 0x4B7
+	//  (@0x86A340, no args) on the result. The third box additionally
+	//  wakes its thread (@0x501050) while it is still suspended.
+	//  Every stage bails out when the thread's saved-callstack word
+	//  ([thread+0x3C]) is set. Null guards are port-side.
+	static Node* SubtitleChainNode(const int paramOffset)
+	{
+		if (!CacheScriptNode || !CacheScriptNode->m_Parameters)
+			return nullptr;
+		Node* const box = (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x264 / sizeof(uint32_t)];
+		if (!box || !box->m_Parameters)
+			return nullptr;
+		return (Node*)(uintptr_t)box->m_Parameters[paramOffset / sizeof(uint32_t)];
+	}
+	//  Thread flags byte holding native [thread+0x34] bits 24..31
+	//  (bit 2 = Suspended, bit 3 = MarkedForSuspend); same offsetof
+	//  device as master_control's OtherThreadFlagsByte because the
+	//  port object layout differs from the native offsets.
+	static unsigned char& ThreadFlagsByte(ScriptThread* thread)
+	{
+		struct FlagsProbe : ScriptThread
+		{
+			static size_t FlagsOffset()
+			{
+				return offsetof(FlagsProbe, m_ThreadFlags);
+			}
+		};
+		return *reinterpret_cast<unsigned char*>(
+			reinterpret_cast<char*>(thread) + FlagsProbe::FlagsOffset());
+	}
+	static void ClearNodeThreadSuspendFlags(Node* node)
+	{
+		ScriptThread* const thread = (node && node->m_ScriptData) ? node->m_ScriptData->m_ScriptThread : nullptr;
+		if (thread)
+			ThreadFlagsByte(thread) &= (unsigned char)~0x0C;
+	}
+	//  Purpose: native @0x501050 wake helper: set MarkedForSuspend
+	//  when the thread is still registered, else Suspended.
+	static void WakeThread_501050(ScriptThread* thread)
+	{
+		if (!thread)
+			return;
+		unsigned char& flags = ThreadFlagsByte(thread);
+		if (ScriptThread::IsThreadExists(thread))
+			flags |= (unsigned char)0x08;
+		else
+			flags |= (unsigned char)0x04;
+	}
+	static void Helper_7AAA30(ScriptThread* thread)
+	{
+		if (!thread)
+			return;
+		uint32_t poll = 0;
+		bool suspended = false;
+
+		Node* const boxA = SubtitleChainNode(0x0c);
+		PollWord_869E80(boxA, 1, poll);
+		if (Node* const polled = (Node*)(uintptr_t)poll)
+			polled->IsSuspended(&suspended);
+		if (thread->HasCallStackRef())
+			return;
+		if (suspended)
+		{
+			poll = 0;
+			PollWord_869E80(boxA, 1, poll);
+			ClearNodeThreadSuspendFlags((Node*)(uintptr_t)poll);
+		}
+		poll = 0;
+		PollWord_869E80(boxA, 1, poll);
+		if (Node* const polled = (Node*)(uintptr_t)poll)
+			polled->TriggerGlobalScript(0x4b7, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+
+		Node* const boxB = SubtitleChainNode(0x10);
+		poll = 0;
+		suspended = false;
+		PollWord_869E80(boxB, 0, poll);
+		if (Node* const polled = (Node*)(uintptr_t)poll)
+			polled->IsSuspended(&suspended);
+		if (thread->HasCallStackRef())
+			return;
+		if (suspended)
+		{
+			poll = 0;
+			PollWord_869E80(boxB, 0, poll);
+			ClearNodeThreadSuspendFlags((Node*)(uintptr_t)poll);
+		}
+		poll = 0;
+		PollWord_869E80(boxB, 0, poll);
+		if (Node* const polled = (Node*)(uintptr_t)poll)
+			polled->TriggerGlobalScript(0x4b7, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+
+		Node* const boxC = SubtitleChainNode(0x20);
+		poll = 0;
+		suspended = false;
+		PollWord_869E80(boxC, 0, poll);
+		if (Node* const polled = (Node*)(uintptr_t)poll)
+			polled->IsSuspended(&suspended);
+		if (thread->HasCallStackRef())
+			return;
+		if (!suspended)
+		{
+			poll = 0;
+			PollWord_869E80(boxC, 0, poll);
+			if (Node* const polled = (Node*)(uintptr_t)poll)
+				polled->TriggerGlobalScript(0x4b7, nullptr);
+			return;
+		}
+		poll = 0;
+		PollWord_869E80(boxC, 0, poll);
+		ClearNodeThreadSuspendFlags((Node*)(uintptr_t)poll);
+		poll = 0;
+		PollWord_869E80(boxC, 0, poll);
+		if (Node* const polled = (Node*)(uintptr_t)poll)
+			polled->TriggerGlobalScript(0x4b7, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		poll = 0;
+		PollWord_869E80(SubtitleChainNode(0x20), 0, poll);
+		Node* const last = (Node*)(uintptr_t)poll;
+		ScriptThread* const boxThread = (last && last->m_ScriptData) ? last->m_ScriptData->m_ScriptThread : nullptr;
+		if (boxThread)
+			WakeThread_501050(boxThread);
+	}
+	static void Helper_7AAE00(ScriptThread* thread) { Helper_7AAA30(thread); }
 
 	//  Purpose: subtitle initialization helper @0x7ABCE0 (objdump):
 	//  journals _86B4B0(5/1/6/0xB/0x7/0x8), clears params+0x18,
@@ -237,10 +367,10 @@ public:
 
 	//  Purpose: script-local subtitle text-box machine @0x7AB460
 	//  (null local; native jump table @0x7ABA10, states 0..13 with
-	//  state 0 calling the VM helper @0x7AAA30 and states gated by
-	//  pop(1)/pop(2)/pop(3)/pop(4)). Implements the decoded gate/
-	//  park skeleton; the long per-property text-box animation is a
-	//  documented simplification.
+	//  state 0 calling the shared refresh Helper_7AAA30 and states
+	//  gated by pop(1)/pop(2)/pop(3)/pop(4)/pop(9..13)). Implements
+	//  the decoded gate/park skeleton; the long per-property text-box
+	//  animation is a documented simplification.
 	static void Local_7AB460(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
@@ -256,7 +386,7 @@ public:
 		if (state == 0)
 		{
 			ScriptThread::CurrentScriptNode = node;
-			VmStub_7AAA30(thread, nullptr, nullptr, nullptr);
+			Helper_7AAA30(thread);
 		}
 		if (thread->HasCallStackRef())
 		{
@@ -279,54 +409,89 @@ public:
 	}
 
 	//  Purpose: script-local subtitle transition machine @0x7AB2C0
-	//  (null local; jump table @0x7AB43C, 7 states): state 0 calls
-	//  the VM helper @0x7AAE00, states 1..5 clear the disabled flag
-	//  on the text-box nodes resolved via FindNode_Impl with
-	//  "Subtitle_TB"/"Subtitle_TB_BG", journal _86B4B0(0xE) and
-	//  advance through gated pop(1..4) phases; state >6 pops.
-	//  Structural skeleton; engine-only flag writes are simplified.
+	//  (null local; jump table @0x7AB43C = states 0..6 ->
+	//  0x7AB2E2/0x7AB2F3/0x7AB333/0x7AB385/0x7AB3DD/0x7AB3FB x2).
+	//  State 0 runs shared refresh Helper_7AAE00 (@0x7AAE00); the
+	//  states then fall through in address order through gated phases
+	//  1..4, each phase re-enabling a text-box node with
+	//  SetFlags((flags & 0xFFE) | 1) (@0x500BE0) and journaling
+	//  _86B4B0(0xE). States 5/6 gate index 6. The final tail parks the
+	//  callstack at state 5 with SetSleepTime(-1.0f, false)
+	//  (@0x48F2E0). The params+0x3C -> m_ScriptEntity -> +4 node
+	//  chains are engine-internal and not modeled in the port; their
+	//  gates/journals are kept (documented simplification).
 	static void Local_7AB2C0(ScriptThread* thread)
 	{
 		if (!thread || !thread->GetCurrentStackElement())
 			return;
-		Node* node = thread->GetCurrentStackElement()->m_NodePtr;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
 		const unsigned int state = thread->GetCurrentStackElement()->m_Current;
 		if (state > 6)
 		{
 			thread->PopFromCallstack();
 			return;
 		}
-		if (state == 0)
+		auto gate = [&](const int index) -> bool
 		{
-			ScriptThread::CurrentScriptNode = node;
-			VmStub_7AAE00(thread, nullptr);
-		}
-		if (thread->HasCallStackRef())
-		{
-			const int popIndex = (state == 0) ? 1 : (state <= 4 ? (int)state : 4);
-			const int result = thread->PopFromStackAndSetCurrent(popIndex);
+			if (!thread->HasCallStackRef())
+				return true;
+			const int result = thread->PopFromStackAndSetCurrent(index);
 			if (result == -1)
 			{
 				thread->PopFromCallstack();
-				return;
+				return false;
 			}
-			if (result == 1)
-				return;
-		}
-		if (node && node->m_Parameters)
+			return result != 1;
+		};
+		auto enableNode = [](Node* target)
 		{
-			Node* tb = (Node*)(uintptr_t)node->m_Parameters[0x20 / sizeof(uint32_t)];
-			if (tb && tb->m_Parameters)
-			{
-				tb->m_Parameters[0x28 / sizeof(uint32_t)] =
-					(tb->m_Parameters[0x28 / sizeof(uint32_t)] & 0xffe) | 1;
-			}
-			node->_86B4B0(0xe);
+			if (target)
+				target->SetFlags((int)((target->m_Flags.m_Flags & 0xffe) | 1));
+		};
+		if (state == 0)
+		{
+			ScriptThread::CurrentScriptNode = node;
+			Helper_7AAE00(thread);
 		}
-		thread->GetCurrentStackElement()->m_Current = state + 1;
-		thread->SetSleepFlags(true, false);
-		thread->GetSceneTime();
-		thread->SetSleepUntil(-1);
+		if (state <= 1)
+		{
+			if (!gate(1))
+				return;
+			ScriptThread::CurrentScriptNode = node;
+			enableNode(params ? (Node*)(uintptr_t)params[0x20 / sizeof(uint32_t)] : nullptr);
+		}
+		if (state <= 2)
+		{
+			if (!gate(2))
+				return;
+			if (node)
+				node->_86B4B0(0xe);
+			ScriptThread::CurrentScriptNode = node;
+			//  native: SetFlags((flags & 0xFFE) | 1) on
+			//  [params+0x3C]->m_ScriptEntity->[+4]->[0].
+		}
+		if (state <= 3)
+		{
+			if (!gate(3))
+				return;
+			if (node)
+				node->_86B4B0(0xe);
+			ScriptThread::CurrentScriptNode = node;
+			//  native: same chain indexed by GlobalScriptsArray[65]+0x24.
+		}
+		if (state <= 4)
+		{
+			if (!gate(4))
+				return;
+		}
+		else
+		{
+			if (!gate(6))
+				return;
+		}
+		thread->GetCurrentStackElement()->m_Current = 5;
+		thread->SetSleepTime(-1.0f, false);
 	}
 
 	static Scriptbaked* Create()

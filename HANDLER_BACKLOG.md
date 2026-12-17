@@ -319,3 +319,14 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
 - `Trigger_Activate_Reset_Character.h` - all 3 thunks ported; pair fix in `Handler_7EE670`.
 - `Trigger_Activate_Faction.h` - `VmCall_7E4310`, `VmPair_631F90/631E90/631940`,
   `Helper_632060` ported; pair fix in `Local_7E4E90`.
+
+### 2026-12-17 - wave 12 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `Trigger_Activate_Door.h` - `VmPair_631F90/631E90` ported, `Helper_7E2930` full port,
+  supporting pair/poll helpers added; call-site pair fixes.
+- `Trigger_Activate_Combo.h` - `VmPair_631F90`, `VmCall_7DF450`, `VmCall_7DF520` ported
+  with `VmPair_631940/631E90` and `Helper_632060`; remaining handlers re-verified.
+- `Tutorial_pc_index_root.h` - `Helper_801E10` and `State_801F20` ported; park verified.
+- `Subtitle.h` - `Helper_7AAA30/7AAE00` real ports, `Local_7AB2C0` rewritten from the
+  jump table; `Local_7AB460`, `State_7ABA80/7ABBF0`, `Helper_7ABCE0` remain documented
+  simplifications.
