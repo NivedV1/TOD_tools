@@ -74,15 +74,22 @@ public:
 	//  index*elemSize words. Null guards are port-side.
 	static uint32_t ListElemWord(const uint32_t listHandle, DataType* type, const int index)
 	{
-		if (!listHandle || listHandle < 0x1000000)
+		if (listHandle < 0x1000000 || (listHandle & 3))
 			return 0;
 		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listHandle + 4);
-		if (!mid || mid < 0x1000000)
+		if (mid < 0x1000000 || (mid & 3))
 			return 0;
 		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base || base < 0x1000000)
+		if (base < 0x1000000 || (base & 3))
 			return 0;
-		return *(const uint32_t*)(uintptr_t)(base + 4 * index * ListElemScale(type));
+		//  Port guard: count bytes at [mid+8]; an out-of-range index or a
+		//  non-list word read garbage (observed: a vtable word as a node).
+		const int scale = ListElemScale(type);
+		const uint32_t countBytes = *(const uint32_t*)(uintptr_t)(mid + 8);
+		if (scale <= 0 || countBytes > 0x4000000 || index < 0 ||
+			(uint32_t)(index * scale) * 4 >= countBytes)
+			return 0;
+		return *(const uint32_t*)(uintptr_t)(base + 4 * index * scale);
 	}
 
 	//  Purpose: element word by byte offset (the dispatcher's second list
@@ -408,7 +415,7 @@ public:
 				Node* const emitter = (Node*)(uintptr_t)ListElemWord(
 					(uint32_t)(uintptr_t)list, (DataType*)GlobalScriptsArray[65],
 					(int)params[0x20 / sizeof(uint32_t)]);
-				if (emitter)
+				if (emitter && Node::IsLiveRegisteredNode(emitter))
 				{
 					SetEmitterFadeThreshold_8E6DB0(emitter, 0.02f);
 					SetEmitterRadius_8E6E50(emitter, 0.4f);
