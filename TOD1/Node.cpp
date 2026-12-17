@@ -1745,7 +1745,10 @@ void Node::ConvertDirectionFromWorldSpace(int* args) const
 
 void Node::ConvertDirectionToWorldSpace(int* args) const
 {
-    Vector4f offset((float)args[3], (float)args[4], (float)args[5], 0.f);
+    //  Callers pass float bit patterns in int words (script vector
+    //  marshaling; same convention as SetWorldPos below), so reinterpret
+    //  bits instead of numerically converting the integer values.
+    Vector4f offset(*(float*)&args[3], *(float*)&args[4], *(float*)&args[5], 0.f);
     Vector4f dir;
 
     GetLocalSpaceDirection(dir, offset);
