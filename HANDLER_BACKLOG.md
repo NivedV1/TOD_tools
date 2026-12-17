@@ -297,3 +297,14 @@ Overall_Score,Particle,Racing_Countdown,Sound,Text_Effect,Trig_Noaction_Reactiva
 Vignette,Weapons,Load_Unload_Save}.h. Lever/Radar were already correct; Camera/
 Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
 `StringType::PerformOperation` exists.
+
+### 2026-12-17 - wave 10 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `Trigger_Activate_Fog.h` - `VmPair_631F90`, `VmCall_7E5490`, `VmCall_7E5BA0` and
+  `Sub_7E5720` ported + dependencies; `Helper_7E5C70` pair fix.
+- `Trigger_Activate_Enable_Disable.h` - `VmPair_631940/631F90`, `VmCall_7E3C60` ported
+  with `Helper_7E3950/7E39B0` and the 62E flag helpers; `Helper_7E3F90` pair fix.
+- `Trigger_Activate_Dummy.h` - `VmPair_631F90`, `VmCall_7E3180`, `VmCall_7E3240`,
+  `Helper_7E32E0` ported; 6 states verified.
+- `Trigger_Activate_Color.h` - `VmPair_631F90`, `Helper_7DEC10`, `Helper_7DEEB0` and
+  `Helper_7DEC90` ported; caller fixes in `Helper_7DEF30`, `State_7DF090/7DF200/7DF1C0`.
