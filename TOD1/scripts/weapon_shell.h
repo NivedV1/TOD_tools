@@ -195,27 +195,110 @@ public:
 		thread->SetSleepUntil(-1);
 	}
 
-	//  Purpose: paired state for method 0xD7 (@845840,
-	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
-	static void State_845840(ScriptThread* thread, void*)
+	//  Purpose: paired state for method 0xD7 (@845840, objdump):
+	//  when the argument block's word1 equals Common params[0x84]
+	//  and its leading float is positive, HasPropertyId
+	//  (@0x86A130, Cache params[0xCC]) on args word2; when that hits,
+	//  poll property 0 on it (@0x869E80) and accept value 8 or 0xE.
+	//  On acceptance direct-send -7 to this node's params[0x18]
+	//  (@0x869E60); with no saved callstack ref, trigger 0x4DB on
+	//  this node with {1, zero vector} (@0x487F70/@0x86A340).
+	//  Tail Decrease (@0x48CD50). The native arg block is
+	//  {float, word, Node*}; null guards are port-side.
+	static void State_845840(ScriptThread* thread, void* args)
 	{
-		//  documented skeleton (see purpose)
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node && args)
+		{
+			const uint32_t* const argWords = (const uint32_t*)args;
+			if (argWords[1] == ParamWord(CommonScriptNode, 0x84) &&
+			    *(const float*)args > 0.0f)
+			{
+				Node* const target = (Node*)(uintptr_t)argWords[2];
+				int ga[2] = {0, (int)ParamWord(CacheScriptNode, 0xcc)};
+				if (target && (uintptr_t)target >= 0x1000000)
+					target->HasPropertyId(ga);
+				if (ga[0])
+				{
+					uint32_t poll = 0;
+					PollWord_869E80(target, 0, poll);
+					bool fire = (poll == 8);
+					if (!fire)
+					{
+						PollWord_869E80(target, 0, poll);
+						fire = (poll == 0xe);
+					}
+					if (fire)
+					{
+						SendScript869E60(ParamNode(node, 0x18), -7, nullptr);
+						if (!thread->HasCallStackRef())
+						{
+							Vector4f zeroVec;
+							if (tBuiltin)
+								tBuiltin->GetZeroVector(zeroVec);
+							uint32_t trigBuf[4] = {
+								1,
+								*(const uint32_t*)&zeroVec.x,
+								*(const uint32_t*)&zeroVec.y,
+								*(const uint32_t*)&zeroVec.z
+							};
+							node->TriggerGlobalScript(0x4db, trigBuf);
+						}
+					}
+				}
+			}
+		}
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: paired state for method 0xD7 (@845FD0,
-	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
-	static void State_845FD0(ScriptThread* thread, void*)
+	//  Purpose: paired state for method 0xD7 (@845FD0, objdump):
+	//  same argument gate as State_845840 (args word1 equals Common
+	//  params[0x84], leading float positive). On match direct-send -7
+	//  to this node's params[0x18] (@0x869E60); with no saved
+	//  callstack ref, trigger 0x4DB on this node with
+	//  {1, params[0x18] node params[0x4C], zero vector}
+	//  (@0x86A340; the zero vector is the [0x9B7084] constant).
+	//  Tail Decrease (@0x48CD50).
+	static void State_845FD0(ScriptThread* thread, void* args)
 	{
-		//  documented skeleton (see purpose)
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node && args)
+		{
+			const uint32_t* const argWords = (const uint32_t*)args;
+			if (argWords[1] == ParamWord(CommonScriptNode, 0x84) &&
+			    *(const float*)args > 0.0f)
+			{
+				SendScript869E60(ParamNode(node, 0x18), -7, nullptr);
+				if (!thread->HasCallStackRef())
+				{
+					uint32_t trigBuf[5] = {
+						1,
+						ParamWord(ParamNode(node, 0x18), 0x4c),
+						0, 0, 0
+					};
+					node->TriggerGlobalScript(0x4db, trigBuf);
+				}
+			}
+		}
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: paired state for method 0x13A (@8442C0,
-	//  objdump): documented skeleton state (helper+journal state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	//  Purpose: paired state for method 0x13A (@8442C0, objdump):
+	//  calls the 0x844020 init helper (Helper_844020) and, when its
+	//  *out flag comes back zero, journals 3 on this node and clears
+	//  params+0x14. Tail Decrease (@0x48CD50). The native *out local
+	//  is seeded from the entry ecx (undefined); the port starts at 0.
 	static void State_8442C0(ScriptThread* thread, void*)
 	{
-		//  documented skeleton (see purpose)
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		uint32_t out = 0;
+		Helper_844020(thread, &out);
+		if (out == 0 && node && params)
+		{
+			node->_86B4B0(3);
+			params[0x14 / sizeof(uint32_t)] = 0;
+		}
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -281,75 +364,430 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: paired state for method 0x1D7 (@845240,
-	//  objdump): documented skeleton state (poll/trig state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	//  Purpose: paired state for method 0x1D7 (@845240, objdump):
+	//  bail to the tail while thread local slot0 ([0xA3B760]
+	//  CurrentLocalOffset) is non-zero. Otherwise poll property 0xC
+	//  (@0x869E80) on the Cache params[0x264] node's params[0x10]
+	//  node, TriggerScript(0x4F, 0x102, {1.0f}) (@0x86A2B0) on the
+	//  polled node, and with no saved callstack ref poll again,
+	//  install CommonScriptNode as current and run the 0x62E140
+	//  flag helper on the polled word. Tail Decrease (@0x48CD50).
 	static void State_845240(ScriptThread* thread, void*)
 	{
-		//  documented skeleton (see purpose)
+		if (thread->CurrentLocalSlot(0) != 0)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x10);
+		uint32_t poll = 0;
+		PollWord_869E80(target, 0xc, poll);
+		Node* const polled = (Node*)(uintptr_t)poll;
+		if (polled)
+		{
+			//  Native writes only the leading float of the argument
+			//  block; the remaining words are stack garbage.
+			float vec[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+			polled->TriggerScript(0x4f, 0x102, (const uint8_t*)vec);
+		}
+
+		if (!thread->HasCallStackRef())
+		{
+			PollWord_869E80(target, 0xc, poll);
+			int slot = (int)poll;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, &slot);
+		}
+
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: paired state for method 0x4DB (@848AA0,
-	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	//  Purpose: paired state for method 0x4DB (@848AA0, objdump).
+	//  LEFT OPEN: the native body calls the unported 0x8460B0
+	//  (0x1FE bytes) and 0x846580 (0x990 bytes) helpers around its
+	//  property/flag work. Only the DecreaseStateMessageCount tail
+	//  (@0x48CD50) is modelled here.
 	static void State_848AA0(ScriptThread* thread, void*)
 	{
-		//  documented skeleton (see purpose)
+		//  left open (see purpose)
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: paired state for method 0x4DB (@848C40,
-	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	//  Purpose: paired state for method 0x4DB (@848C40, objdump).
+	//  LEFT OPEN: the native body calls the unported 0x8460B0
+	//  (0x1FE bytes) and 0x846580 (0x990 bytes) helpers around its
+	//  property/flag work. Only the DecreaseStateMessageCount tail
+	//  (@0x48CD50) is modelled here.
 	static void State_848C40(ScriptThread* thread, void*)
 	{
-		//  documented skeleton (see purpose)
+		//  left open (see purpose)
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: paired state for method 0x4E4 (@8486D0,
-	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	//  Purpose: paired state for method 0x4E4 (@8486D0, objdump).
+	//  LEFT OPEN: the native body journals 1, stores args[0] to
+	//  params+0x0C, calls the unported 0x847F20 helper (0x355 bytes)
+	//  and then the 0x62E110 flag helper under Common. Only the
+	//  DecreaseStateMessageCount tail (@0x48CD50) is modelled here.
 	static void State_8486D0(ScriptThread* thread, void*)
 	{
-		//  documented skeleton (see purpose)
+		//  left open (see purpose)
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: paired state for method 0x4E5 (@848730,
-	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
-	static void State_848730(ScriptThread* thread, void*)
+	//  Purpose: paired state for method 0x4E5 (@848730, objdump):
+	//  draws one Rand_number (@0x484FA0 on tBuiltin); above 0.5 it
+	//  draws three more and builds args.xyz + rand.xyz, otherwise
+	//  three more and args.xyz - rand.xyz. Journals marker 8 on this
+	//  node's params[0x18] node, stores the vector into its
+	//  params+0x28/+0x2C/+0x30, then installs
+	//  Handler_843EB0 -> Handler_844310 via the 0x48CDF0 phase(-1)
+	//  wrapper with GlobalScriptsArray[24] (@0xA3B804). Tail
+	//  Decrease (@0x48CD50).
+	static void State_848730(ScriptThread* thread, void* args)
 	{
-		//  documented skeleton (see purpose)
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		const float* const argF = (const float*)args;
+
+		float rnd = 0.0f;
+		if (tBuiltin)
+			tBuiltin->Rand_number(&rnd);
+
+		float vec[3] = {0.0f, 0.0f, 0.0f};
+		float r1 = 0.0f, r2 = 0.0f, r3 = 0.0f;
+		if (tBuiltin)
+		{
+			tBuiltin->Rand_number(&r1);
+			tBuiltin->Rand_number(&r2);
+			tBuiltin->Rand_number(&r3);
+		}
+		if (rnd > 0.5f)
+		{
+			vec[0] = (argF ? argF[0] : 0.0f) + r1;
+			vec[1] = (argF ? argF[1] : 0.0f) + r2;
+			vec[2] = (argF ? argF[2] : 0.0f) + r3;
+		}
+		else
+		{
+			vec[0] = (argF ? argF[0] : 0.0f) - r1;
+			vec[1] = (argF ? argF[1] : 0.0f) - r2;
+			vec[2] = (argF ? argF[2] : 0.0f) - r3;
+		}
+
+		Node* const n18 = ParamNode(node, 0x18);
+		if (n18)
+			n18->_86B4B0(8);
+		if (n18 && n18->m_Parameters)
+		{
+			n18->m_Parameters[0x28 / sizeof(uint32_t)] = *(const uint32_t*)&vec[0];
+			n18->m_Parameters[0x2c / sizeof(uint32_t)] = *(const uint32_t*)&vec[1];
+			n18->m_Parameters[0x30 / sizeof(uint32_t)] = *(const uint32_t*)&vec[2];
+		}
+
+		thread->StoreMethodInformation(&Handler_843EB0, -1, &Handler_844310,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[24]);
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: paired state for method 0x4E6 (@8489F0,
-	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
-	static void State_8489F0(ScriptThread* thread, void*)
+	//  Purpose: paired state for method 0x4E6 (@8489F0, objdump):
+	//  reads property 0x372 (@0x86A6A0) of this node's params[0x24]
+	//  node, polls property 4 (@0x869E80) on the result, journals 3
+	//  on params[0x18] and stores the poll into its params+0x14,
+	//  journals 8, copies args[0..2] into its params+0x28/+0x2C/
+	//  +0x30, then installs Handler_843EB0 -> Handler_845960 via
+	//  the 0x48CDF0 phase(-1) wrapper with GlobalScriptsArray[24].
+	//  Tail Decrease (@0x48CD50).
+	static void State_8489F0(ScriptThread* thread, void* args)
 	{
-		//  documented skeleton (see purpose)
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node && node->m_Parameters)
+		{
+			uint32_t prop = 0;
+			Node* const pollSource = (Node*)(uintptr_t)node->m_Parameters[0x24 / sizeof(uint32_t)];
+			if (pollSource)
+				pollSource->GetScriptEntityPropertyValue(0x372, (uint8_t*)&prop);
+
+			uint32_t poll = 0;
+			PollWord_869E80((Node*)(uintptr_t)prop, 4, poll);
+
+			Node* const n18 = ParamNode(node, 0x18);
+			if (n18)
+			{
+				n18->_86B4B0(3);
+				if (n18->m_Parameters)
+					n18->m_Parameters[0x14 / sizeof(uint32_t)] = poll;
+				n18->_86B4B0(8);
+				if (n18->m_Parameters && args)
+				{
+					const uint32_t* const argWords = (const uint32_t*)args;
+					n18->m_Parameters[0x28 / sizeof(uint32_t)] = argWords[0];
+					n18->m_Parameters[0x2c / sizeof(uint32_t)] = argWords[1];
+					n18->m_Parameters[0x30 / sizeof(uint32_t)] = argWords[2];
+				}
+			}
+		}
+
+		thread->StoreMethodInformation(&Handler_843EB0, -1, &Handler_845960,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[24]);
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: paired state for method 0x4E7 (@845300,
-	//  objdump): documented skeleton state (usertype/pos state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	//  Purpose: paired state for method 0x4E7 (@845300, objdump):
+	//  clears UserType bit 0x40, removes this node from the ignore list
+	//  of params[0x18]'s params[0x14] node (@0x88F450), then polls the
+	//  Cache params[0x264]/params[0x10] node property 0xC and
+	//  TriggerScript(0x4F, 0x102, {1.0f}) on the result. With no saved
+	//  callstack ref it polls again, runs the 0x62E140 flag helper under
+	//  Common, sets the node flag bit 2 (@0x500BE0), TriggerScript
+	//  (0x49, 0xFB, {params[0x58]}) on params[0x80], triggers 0x67 on
+	//  params[0x18]'s params[0x0C] node, journals 8, clears params[0x28]
+	//  and installs Handler_843EB0 -> Handler_844310 via the 0x48CDF0
+	//  phase(-1) wrapper with GlobalScriptsArray[24]. Tail Decrease.
 	static void State_845300(ScriptThread* thread, void*)
 	{
-		//  documented skeleton (see purpose)
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+
+		node->SetUserType(node->GetUserType() & ~0x40);
+
+		Node* const n18 = ParamNode(node, 0x18);
+		if (n18 && n18->m_Parameters && n18->m_Parameters[0x14 / sizeof(uint32_t)] != 0)
+		{
+			Node* const n14 = (Node*)(uintptr_t)n18->m_Parameters[0x14 / sizeof(uint32_t)];
+			int ignoreArg[1] = {(int)(uintptr_t)node};
+			if (n14)
+				n14->RemoveIgnoreNode(ignoreArg);
+		}
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x10);
+		uint32_t poll = 0;
+		PollWord_869E80(target, 0xc, poll);
+		if (Node* const polled = (Node*)(uintptr_t)poll)
+		{
+			float vec[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+			polled->TriggerScript(0x4f, 0x102, (const uint8_t*)vec);
+		}
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		PollWord_869E80(target, 0xc, poll);
+		{
+			int slot = (int)poll;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, &slot);
+		}
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		{
+			const uint32_t flags = node->m_Flags.m_Flags & 0xFFF;
+			if (((flags >> 2) & 1) == 0)
+				node->SetFlags((int)(flags + 4));
+		}
+
+		if (Node* const n80 = ParamNode(node, 0x80))
+		{
+			const uint32_t word58 = ParamWord(node, 0x58);
+			float vec[4] = {*(const float*)&word58, 0.0f, 0.0f, 0.0f};
+			n80->TriggerScript(0x49, 0xfb, (const uint8_t*)vec);
+			if (thread->HasCallStackRef())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+		}
+
+		if (Node* const nc = ParamNode(n18, 0x0c))
+			nc->TriggerGlobalScript(0x67, nullptr);
+
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		node->_86B4B0(8);
+		params[0x28 / sizeof(uint32_t)] = 0;
+		thread->StoreMethodInformation(&Handler_843EB0, -1, &Handler_844310,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[24]);
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: paired state for method 0x4E8 (@8454A0,
-	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	//  Purpose: paired state for method 0x4E8 (@8454A0, objdump):
+	//  clears thread local slot0 ([[thread+8]+4][CurrentLocalOffset])
+	//  then the Decrease tail (@0x48CD50).
 	static void State_8454A0(ScriptThread* thread, void*)
 	{
-		//  documented skeleton (see purpose)
+		thread->CurrentLocalSlot(0) = 0;
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: paired state for method 0x4E9 (@8454C0,
-	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	//  Purpose: paired state for method 0x4E9 (@8454C0, objdump):
+	//  sets UserType bit 0x40, sends -6 to the Cache params[0x26C]
+	//  node and -7 {.., 1} to Cache params[0x27C], then copies the
+	//  world position/orientation of the params[0x24] node's
+	//  property-0x17/5 chain (or of its property 0x69F node when that
+	//  poll is zero) onto this node (@0x88CA80/@0x88E600 and
+	//  @0x88CAE0/@0x88E660). After each stage a saved callstack ref
+	//  bails. Then clears flag 4 through the 0x62E1B0 helper under
+	//  Common, direct-sends -6 to params[0x18], triggers 0x4E2 on the
+	//  polled node when params[0x0C] is 5/6/7, journals 8 and clears
+	//  params[0x28]. Tail Decrease (@0x48CD50).
 	static void State_8454C0(ScriptThread* thread, void*)
 	{
-		//  documented skeleton (see purpose)
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+
+		node->SetUserType(node->GetUserType() | 0x40);
+
+		auto pollProp = [](Node* src, uint32_t prop) -> Node*
+		{
+			uint32_t value = 0;
+			PollWord_869E80(src, prop, value);
+			return (Node*)(uintptr_t)value;
+		};
+		auto getPropNode = [](Node* src, uint32_t prop) -> Node*
+		{
+			uint32_t value = 0;
+			if (src)
+				src->GetScriptEntityPropertyValue((int)prop, (uint8_t*)&value);
+			return (Node*)(uintptr_t)value;
+		};
+
+		{
+			//  Native spills the send target into a local; the arg block
+			//  starts at the following word ({CurrentScriptNode}).
+			uint32_t argBuf[2] = {(uint32_t)(uintptr_t)node, 0};
+			SendScript869E60(ParamNode(CacheScriptNode, 0x26c), -6, argBuf);
+		}
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		{
+			uint32_t argBuf[3] = {(uint32_t)(uintptr_t)node, 1, 0};
+			SendScript869E60(ParamNode(CacheScriptNode, 0x27c), -7, argBuf);
+		}
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		{
+			Node* const src = ParamNode(node, 0x24);
+			Node* const chain = pollProp(pollProp(src, 0x17), 5);
+			if (chain)
+			{
+				Vector4f pos;
+				chain->GetWorldPos(pos);
+				node->SetWorldPos((int*)&pos);
+				if (thread->HasCallStackRef())
+				{
+					thread->DecreaseStateMessageCount();
+					return;
+				}
+				int quat[4] = {0, 0, 0, 0};
+				Node* const chain2 = pollProp(pollProp(src, 0x17), 5);
+				if (chain2)
+					chain2->GetWorldOrient(quat);
+				node->SetWorldOrient(*reinterpret_cast<Orientation*>(quat));
+			}
+			else
+			{
+				Node* const propNode = getPropNode(src, 0x69f);
+				if (propNode)
+				{
+					Vector4f pos;
+					propNode->GetWorldPos(pos);
+					node->SetWorldPos((int*)&pos);
+				}
+				if (thread->HasCallStackRef())
+				{
+					thread->DecreaseStateMessageCount();
+					return;
+				}
+				int quat[4] = {0, 0, 0, 0};
+				Node* const propNode2 = getPropNode(src, 0x69f);
+				if (propNode2)
+					propNode2->GetWorldOrient(quat);
+				node->SetWorldOrient(*reinterpret_cast<Orientation*>(quat));
+			}
+		}
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		{
+			uint32_t pair[2] = {(uint32_t)(uintptr_t)node, 4};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E1B0(thread, pair);
+		}
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		SendScript869E60(ParamNode(node, 0x18), -6, nullptr);
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		{
+			const uint32_t mode = params[0x0c / sizeof(uint32_t)];
+			if (mode == 7 || mode == 6 || mode == 5)
+			{
+				Node* const polled = pollProp(ParamNode(node, 0x24), 0x17);
+				uint32_t trigBuf[4] = {0, 0, 0, 0};
+				if (polled)
+					polled->TriggerGlobalScript(0x4e2, trigBuf);
+				if (thread->HasCallStackRef())
+				{
+					thread->DecreaseStateMessageCount();
+					return;
+				}
+			}
+		}
+
+		node->_86B4B0(8);
+		params[0x28 / sizeof(uint32_t)] = 0;
+
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -401,6 +839,202 @@ public:
 	{
 		if (node)
 			node->TriggerGlobalScript(scriptId, args);
+	}
+
+	//  Purpose: float sine polynomial (@0x465AA0, callee-free leaf;
+	//  Destroyable_Object Helper_465AA0 copy).
+	static float Helper_465AA0(float x)
+	{
+		int sign = (x < 0.0f) ? -1 : 1;
+		const float ax = (x < 0.0f) ? -x : x;
+		if (ax > 210828720.0f)
+			return 0.0f;
+		const float scaled = ax * 0.31830987334251404f + 0.5f;
+		const int q = (scaled == scaled) ? (int)scaled : (-2147483647 - 1);
+		if (q & 1)
+			sign = -sign;
+		const float r = ax - (float)q * 3.1415927410125732f;
+		if (r > -0.0001726334885461256f && r < 0.0001726334885461256f)
+			return (float)sign * r;
+		const float r2 = r * r;
+		float p = r2 * 2.6019031338364584e-06f;
+		p = p - 0.00019807417993433774f;
+		p = p * r2;
+		p = p + 0.008333025500178337f;
+		p = p * r2;
+		p = p - 0.16666656732559204f;
+		p = p * r2;
+		p = p + 1.0f;
+		p = p * r;
+		return (float)sign * p;
+	}
+
+	//  Purpose: float cosine (@0x4659A0): sin(x + pi/2).
+	static float Helper_4659A0(float x)
+	{
+		return Helper_465AA0(x + 1.5707963705062866f);
+	}
+
+	//  Purpose: native @0x62BB80 angle helper: buf[0] =
+	//  buf[1] * 2*pi / 360 (degrees to radians; HUD_on_foot_root copy).
+	static void Helper_62BB80(ScriptThread*, float* buf)
+	{
+		if (!buf)
+			return;
+		buf[0] = buf[1] * 2.0f * 3.1415927410125732f * 0.0027777778450399637f;
+	}
+
+	//  Purpose: native @0x62E110 flag helper (per-file copy, AA_chain_gun
+	//  precedent): bail when CommonScriptNode has no params, Common
+	//  params+0x88 is set, or target null; else clear the low flag bit
+	//  (SetFlags(flags & 0xFFE)).
+	static void Helper_62E110(ScriptThread*, int* targetSlot)
+	{
+		if (!CommonScriptNode || !CommonScriptNode->m_Parameters)
+			return;
+		if (CommonScriptNode->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
+			return;
+		Node* const target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if (!target)
+			return;
+		target->SetFlags((int)(target->m_Flags.m_Flags & 0xFFE));
+	}
+
+	//  Purpose: native @0x62E140 flag helper (per-file copy): bail
+	//  when target equals CurrentScriptNode params+0x84, params+0x88
+	//  != 0, or target null; else SetFlags((flags & 0xFFE) | 1).
+	static void Helper_62E140(ScriptThread*, int* targetSlot)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		Node* const target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if ((uint32_t)(uintptr_t)target == node->m_Parameters[0x84 / sizeof(uint32_t)])
+			return;
+		if (node->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
+			return;
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFE) | 1));
+	}
+
+	//  Purpose: native @0x62E180 flag helper (per-file copy): when
+	//  pair[0] is a node, SetFlags((flags & 0xFFF) | pair[1]) via the
+	//  @0x500BE0 thunk.
+	static void Helper_62E180(ScriptThread*, uint32_t pair[2])
+	{
+		if (!pair)
+			return;
+		Node* const target = (Node*)(uintptr_t)pair[0];
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFF) | pair[1]));
+	}
+
+	//  Purpose: native @0x62E1B0 flag helper (per-file copy): when
+	//  pair[0] is a node, SetFlags((flags & ~pair[1]) & 0xFFF).
+	static void Helper_62E1B0(ScriptThread*, uint32_t pair[2])
+	{
+		if (!pair)
+			return;
+		Node* const target = (Node*)(uintptr_t)pair[0];
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & ~pair[1]) & 0xFFF));
+	}
+
+	//  Purpose: native @0x844020 init helper (cdecl (thread, out),
+	//  called only by State_8442C0): journals 5/7 and clears
+	//  params+0x1C/+0x24, then journals 9..0x12 storing the tuning
+	//  constants 3,4,6,3,5,2,5,7.5,3,3 into params+0x2C..+0x50.
+	//  Computes cos(50) and cos(10) (degrees via @0x62BB80, cosine
+	//  @0x4659A0) into params+0x68/+0x6C, resolves "MoveCtrl",
+	//  "TargetCtrl", "Smoke", "Muzzle" via FindNode_Impl (journals
+	//  4/6/0x13/0x14) into params+0x18/+0x20/+0x54/+0x58, sets node
+	//  flag bit 2 (@0x500BE0), then *out = 1. A saved callstack ref
+	//  after any step returns early with *out untouched.
+	static void Helper_844020(ScriptThread* thread, uint32_t* out)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+
+		auto journal = [&](int marker) { node->_86B4B0((uint32_t)marker); };
+		auto setConst = [&](int marker, int off, float value)
+		{
+			params[off / sizeof(uint32_t)] = *(const uint32_t*)&value;
+			journal(marker);
+		};
+
+		journal(5);
+		params[0x1c / sizeof(uint32_t)] = 0;
+		journal(7);
+		params[0x24 / sizeof(uint32_t)] = 0;
+		journal(9);
+		setConst(0xa, 0x2c, 3.0f);
+		setConst(0xb, 0x30, 4.0f);
+		setConst(0xc, 0x34, 6.0f);
+		setConst(0xd, 0x38, 3.0f);
+		setConst(0xe, 0x3c, 5.0f);
+		setConst(0xf, 0x40, 2.0f);
+		setConst(0x10, 0x44, 5.0f);
+		setConst(0x11, 0x48, 7.5f);
+		setConst(0x12, 0x4c, 3.0f);
+		{
+			const float three = 3.0f;
+			params[0x50 / sizeof(uint32_t)] = *(const uint32_t*)&three;
+		}
+
+		{
+			float buf[2] = {0.0f, 50.0f};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62BB80(thread, buf);
+			buf[0] = Helper_4659A0(buf[0]);
+			journal(0x18);
+			params[0x68 / sizeof(uint32_t)] = *(const uint32_t*)&buf[0];
+		}
+		if (thread->HasCallStackRef())
+			return;
+
+		{
+			float buf[2] = {0.0f, 10.0f};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62BB80(thread, buf);
+			buf[0] = Helper_4659A0(buf[0]);
+			journal(0x19);
+			params[0x6c / sizeof(uint32_t)] = *(const uint32_t*)&buf[0];
+		}
+		if (thread->HasCallStackRef())
+			return;
+
+		auto findNode = [&](const char* name, int marker, int off)
+		{
+			int found[2] = {0, (int)name};
+			node->FindNode_Impl(found);
+			journal(marker);
+			params[off / sizeof(uint32_t)] = (uint32_t)found[0];
+		};
+		findNode("MoveCtrl", 4, 0x18);
+		if (thread->HasCallStackRef())
+			return;
+		findNode("TargetCtrl", 6, 0x20);
+		if (thread->HasCallStackRef())
+			return;
+		findNode("Smoke", 0x13, 0x54);
+		if (thread->HasCallStackRef())
+			return;
+		findNode("Muzzle", 0x14, 0x58);
+		if (thread->HasCallStackRef())
+			return;
+
+		{
+			const uint32_t flags = node->m_Flags.m_Flags & 0xFFF;
+			if (((flags >> 2) & 1) == 0)
+				node->SetFlags((int)(flags + 4));
+		}
+		if (out)
+			*out = 1;
 	}
 
 	//  Purpose: AddScriptProperty (@0x869EA0) with null guards;

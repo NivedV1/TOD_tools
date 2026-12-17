@@ -391,3 +391,15 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
   `ConvertDirectionToWorldSpace` arg frame, matrix row and quaternion fallback fixes.
   FLAGGED: `Node::ConvertDirectionToWorldSpace` in `TOD1/Node.cpp` numerically converts
   args[3] instead of reinterpreting the float bit pattern (affects every caller).
+
+### 2026-12-17 - wave 19 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `weapon_shell.h` - 9 states completed (`State_845840/845FD0/8442C0` + `Helper_844020`,
+  `845240/845300/8454A0/8454C0/848730/8489F0`); 3 left open (need `@847F20`, `@8460B0`,
+  `@846580`).
+- `virgilio_sign.h` - `Handler_834310` state 0, `State_833410`, `State_8341A0` completed +
+  corrections (`State_833350/833490/834370`, `Handler_8334C0` normalization).
+- `Trigger_Condition_Counter.h` - `Thunk_631E90` ported; pair fix in `Handler_7F6FB0`;
+  remaining handlers verified.
+- `target_dummy_physic_ctrl.h` - `VmCall_7B4660` completed as the Body/Head/Torso
+  resolver; handler/state/`Create` re-verified.

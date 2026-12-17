@@ -1,13 +1,39 @@
 class target_dummy_physic_ctrl : public Scriptbaked
 {
 public:
-	//  Purpose: SecuROM VM thunk callee @0x7B4660 (jmp *0x12AFDC0
-	//  in the unpacked EXE; called by State_7B4700 with
-	//  (thread, 0)): behaviour is not statically recoverable, so
-	//  this is a documented no-op stub (Lever_Root VmCall_13126A0
-	//  precedent), accepted pending a runtime capture.
-	static void VmCall_7B4660(ScriptThread*, int)
+	//  Purpose: resolve the dummy's body-part nodes into the current
+	//  script node's property slots @0x7B4660 (real body in GOG, not
+	//  a thunk; called by State_7B4700 with (thread, 0), the second
+	//  argument is unused). node = CurrentScriptNode ([0xA3B75C]);
+	//  Body = node->m_Parent->FindNode("Body") (@88EB60
+	//  FindNode_Impl -> virtual FindNode @0x88EED0), then
+	//  node->_86B4B0(0) journals property 0 and params[0x04] is set
+	//  to Body->FindNode("Head"). When the thread has no saved
+	//  callstack ([thread+0x3C] == 0): re-find Body,
+	//  node->_86B4B0(1), params[0x08] = Body->FindNode("Torso").
+	//  [0x9C9124] = "Body", [0x9BF188] = "Head", [0x9C911C] =
+	//  "Torso".
+	static void VmCall_7B4660(ScriptThread* thread, int)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+
+		Node* body = node->m_Parent ? node->m_Parent->FindNode("Body") : nullptr;
+		node->_86B4B0(0);
+		params[0x04 / sizeof(uint32_t)] =
+			(uint32_t)(uintptr_t)(body ? body->FindNode("Head") : nullptr);
+
+		//  Native stores the torso node only when the thread has no
+		//  saved callstack; a null thread is treated as "no ref".
+		if (!thread || !thread->HasCallStackRef())
+		{
+			body = node->m_Parent ? node->m_Parent->FindNode("Body") : nullptr;
+			node->_86B4B0(1);
+			params[0x08 / sizeof(uint32_t)] =
+				(uint32_t)(uintptr_t)(body ? body->FindNode("Torso") : nullptr);
+		}
 	}
 
 	//  Purpose: no-Adjust park thread handler @0x7B45F0
@@ -54,9 +80,9 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x13A (@0x7B4700,
-	//  objdump): runs the VM-thunked helper VmCall_7B4660 stub
-	//  with (thread, 0), then the DecreaseStateMessageCount
-	//  tail. No transition is installed by this state.
+	//  objdump): runs the body-part resolver VmCall_7B4660 with
+	//  (thread, 0), then the DecreaseStateMessageCount tail
+	//  (@0x48CD50). No transition is installed by this state.
 	static void State_7B4700(ScriptThread* thread, void*)
 	{
 		VmCall_7B4660(thread, 0);

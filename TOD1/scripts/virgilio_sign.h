@@ -53,16 +53,27 @@ public:
 		thread->SetSleepUntil(-1);
 	}
 
-	//  Purpose: park-variant thread handler @834310
+	//  Purpose: thread handler @834310
 	//  (thread handler for method(s) 0xD7, objdump):
-	//  states 1/2 pop-wait via @0x48E8F0(2) when a saved
-	//  callstack ref exists (result 1 returns, -1 pops the callstack with no stack-size decrement, other results/no-ref fall into the park epilogue; default state takes the pop path). State 0 falls straight into the park epilogue (state=1, sleep flags, scene-time read, sleep-until -1).
+	//  State 0 sets the current state word to 1 and pushes
+	//  Handler_8334C0 onto the callstack (@0x48E700, arg number 0,
+	//  node = current stack element's node, dummy =
+	//  GlobalScriptsArray[130] @0xA3B9AC), then returns; the pushed
+	//  handler does the steering work. States 1/2 pop-wait via
+	//  @0x48E8F0(2) when a saved callstack ref exists (result 1
+	//  returns, any other result pops the callstack with no
+	//  stack-size decrement); other states and the no-ref case pop
+	//  the callstack.
 	static void Handler_834310(ScriptThread* thread)
 	{
 		switch (thread->GetCurrentStackElement()->m_Current)
 		{
 		case 0:
-			break;
+			thread->GetCurrentStackElement()->m_Current = 1;
+			thread->PushToCallStack(&Handler_8334C0, 0,
+			                        thread->GetCurrentStackElement()->m_NodePtr,
+			                        (void*)GlobalScriptsArray[130]);
+			return;
 
 		case 1:
 		case 2:
@@ -71,22 +82,14 @@ public:
 				const int result = thread->PopFromStackAndSetCurrent(2);
 				if (result == 1)
 					return;
-				if (result == -1)
-				{					thread->PopFromCallstack();
-					return;
-				}
 			}
 			break;
 
 		default:
-			thread->PopFromCallstack();
-			return;
+			break;
 		}
 
-		thread->GetCurrentStackElement()->m_Current = 1;
-		thread->SetSleepFlags(true, false);
-		thread->GetSceneTime();
-		thread->SetSleepUntil(-1);
+		thread->PopFromCallstack();
 	}
 
 
@@ -285,7 +288,7 @@ public:
 				q[2] * q[2] + q[3] * q[3];
 			if (len2 != 0.0f)
 			{
-				const float invLen = 1.0f / len2;
+				const float invLen = 1.0f / sqrtf(len2);
 				q[0] *= invLen;
 				q[1] *= invLen;
 				q[2] *= invLen;
@@ -323,48 +326,111 @@ public:
 
 
 	//  Purpose: paired state for method 0xD7 (@833350,
-	//  objdump): triggers global script 0x525 (@0x86A340, null args) on this node; tail decrease (@0x48CD50).
-	static void State_833350(ScriptThread* thread, void*)
+	//  objdump): copies the three argument words at args+0x10/
+	//  0x14/0x18 into a local buffer and triggers global script
+	//  0x525 (@0x86A340, pointer to that buffer) on
+	//  CurrentScriptNode; tail decrease (@0x48CD50).
+	static void State_833350(ScriptThread* thread, void* args)
 	{
-		Trig86A340(ScriptThread::CurrentScriptNode, 0x525, nullptr);
+		int callArgs[3] = { 0, 0, 0 };
+		const uint32_t* const data = (const uint32_t*)args;
+		if (data)
+		{
+			callArgs[0] = (int)data[0x10 / sizeof(uint32_t)];
+			callArgs[1] = (int)data[0x14 / sizeof(uint32_t)];
+			callArgs[2] = (int)data[0x18 / sizeof(uint32_t)];
+		}
+		Trig86A340(ScriptThread::CurrentScriptNode, 0x525,
+		           data ? (void*)callArgs : nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x13A (@833410,
-	//  objdump): documented skeleton state (find/journal state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	//  objdump): FindNode_Impl (@0x88EB60) "TargetCtrl"
+	//  (0x9BDE34) on CurrentScriptNode into local slot 0
+	//  (@0xA3B760); when the thread has no saved callstack ref,
+	//  FindNode_Impl "Dummy02" (0x9CA5A4), journal _86B4B0(2) and
+	//  store the found node into CurrentScriptNode params+0xC;
+	//  tail decrease (@0x48CD50).
 	static void State_833410(ScriptThread* thread, void*)
 	{
-		//  documented skeleton (see purpose)
+		Node* const node = ScriptThread::CurrentScriptNode;
+
+		int found[2] = { 0, (int)(uintptr_t)"TargetCtrl" };
+		if (node)
+			node->FindNode_Impl(found);
+		thread->CurrentLocalSlot(0) = found[0];
+
+		if (!thread->HasCallStackRef())
+		{
+			int dummy[2] = { 0, (int)(uintptr_t)"Dummy02" };
+			if (node)
+			{
+				node->FindNode_Impl(dummy);
+				node->_86B4B0(2);
+				if (node->m_Parameters)
+					node->m_Parameters[0xC / sizeof(uint32_t)] = (uint32_t)dummy[0];
+			}
+		}
+
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x13B (@833490,
-	//  objdump): triggers global script 0x11E (@0x86A340, null args) on this node; tail decrease (@0x48CD50).
+	//  objdump): triggers global script 0x11E (@0x86A340, null
+	//  args) on the node held in local slot 0 (@0xA3B760) when it
+	//  is non-null; tail decrease (@0x48CD50).
 	static void State_833490(ScriptThread* thread, void*)
 	{
-		Trig86A340(ScriptThread::CurrentScriptNode, 0x11E, nullptr);
+		Node* const node = (Node*)(uintptr_t)thread->CurrentLocalSlot(0);
+		if (node)
+			node->TriggerGlobalScript(0x11E, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x161 (@0x834370,
 	//  objdump): stores method information pairing
 	//  Handler_833390 -> Handler_834310 with
-	//  GlobalScriptsArray[285] via @0x48CE10
+	//  GlobalScriptsArray[130] (@0xA3B9AC) via @0x48CE10
 	//  (field_4 = 0); tail decrease (@0x48CD50).
 	static void State_834370(ScriptThread* thread, void*)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
 		thread->StoreMethodInformation(&Handler_833390, 0, &Handler_834310,
 		                               node,
-		                               (Scriptbaked*)GlobalScriptsArray[285]);
+		                               (Scriptbaked*)GlobalScriptsArray[130]);
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x525 (@8341A0,
-	//  objdump): documented skeleton state (convert/store state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
-	static void State_8341A0(ScriptThread* thread, void*)
+	//  objdump): ConvertDirectionToWorldSpace (@0x88C9C0) of
+	//  {1,0,0,0} (0x9B70A4..B0) on CurrentScriptNode params+0xC;
+	//  local slot 2 += dot(args vec3, converted) * 100.0f
+	//  (0x9B39C0), the native SSE accumulation order being
+	//  (b2*d2 + b1*d1) + b0*d0; tail decrease (@0x48CD50).
+	static void State_8341A0(ScriptThread* thread, void* args)
 	{
-		//  documented skeleton (see purpose)
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		Node* const nodeC = params
+			? (Node*)(uintptr_t)params[0xC / sizeof(uint32_t)]
+			: nullptr;
+
+		int dir[4] = { (int)0x3F800000u, 0, 0, 0 };
+		if (nodeC)
+			nodeC->ConvertDirectionToWorldSpace(dir);
+
+		const float* const vec = (const float*)args;
+		const float d0 = *reinterpret_cast<const float*>(&dir[0]);
+		const float d1 = *reinterpret_cast<const float*>(&dir[1]);
+		const float d2 = *reinterpret_cast<const float*>(&dir[2]);
+		const float b0 = vec ? vec[0] : 0.0f;
+		const float b1 = vec ? vec[1] : 0.0f;
+		const float b2 = vec ? vec[2] : 0.0f;
+
+		float& slot2 = *reinterpret_cast<float*>(&thread->CurrentLocalSlot(2));
+		slot2 += ((b2 * d2 + b1 * d1) + b0 * d0) * 100.0f;
+
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -454,10 +520,10 @@ public:
 		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 0;
 	}
 
-	//  Purpose: documented no-op stubs for misc script-local
-	//  helpers not decoded in-session (called at state tails
-	//  with (thread)/(thread, &out) shapes; output buffers
-	//  stay zero-initialised at call sites).
+	//  Purpose: leftover no-op helper. None of the decoded handlers
+	//  above call it and it has no documented native VA, so there is
+	//  no native body to port; kept only so existing references stay
+	//  valid.
 	static void HelperStubMisc(ScriptThread*, uint32_t*)
 	{
 	}
