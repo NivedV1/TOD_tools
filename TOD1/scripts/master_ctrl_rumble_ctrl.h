@@ -176,8 +176,10 @@ public:
 	// PopFromCallstack 0x48E470 tail jmp), 1 -> plain ret,
 	// else park. State >2: pop tail. Park @0x7871C7:
 	// state=1, clear SleepRealTime/set Sleeping, deadline -1
-	// (the native GetSceneTime 0x48CD00 call is on the dead
-	// bit-25-tested branch); MarkSleepingNoFrameWait models it.
+	// (bit 25 is cleared before its test, so the native
+	// GetSceneTime 0x48CD00 call always runs but its result is
+	// discarded); MarkSleepingNoFrameWait models the observable
+	// flag/deadline writes.
 	static void Proc_787180(ScriptThread* t)
 	{
 		Trace("[master_ctrl_rumble_ctrl] thread 0x787180\n");
@@ -228,7 +230,8 @@ public:
 	// params[0x0C][mapped] takes params[0x0C][i], and
 	// *out = mapped. Journals: node _86B4B0(1) before the
 	// scan and per element (plus one per rejected element),
-	// (3),(2) at the found channel, (1)x2 before the mapped
+	// (3),(2) at the found channel, (3) again before its
+	// params[0x10] zero, (1)x2 before the mapped
 	// params[0x08] store, (3) before the mapped params[0x10]
 	// zero, (2)x2 before the mapped params[0x0C] store.
 	// Counts are re-read from the params[0x08] list each step.
@@ -272,6 +275,7 @@ public:
 				*out = (uint32_t)index;
 			return;
 		}
+		node->_86B4B0(3);
 		NumberListAssignFloat(ParamWord(node, 0x10), index, 0.0f);
 		mapped = index;
 		switch (index)

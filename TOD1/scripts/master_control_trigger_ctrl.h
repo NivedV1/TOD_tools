@@ -539,9 +539,11 @@ public:
 					elemNode->GetScriptEntityPropertyValue(0x835, (uint8_t*)&poll835);
 				if (poll835 != (uint32_t)t->CurrentLocalSlot(2))
 				{
-					// Special case @0x78621B: prop 0x835 == 0x18,
-					// re-poll == 0x17, prop 0x833 == 0.
-					if (poll835 == 0x18)
+					// Special case @0x78621B: the logic condition
+					// (local2, still in eax from the compare at
+					// 0x7860FD) == 0x18, re-poll prop 0x835 ==
+					// 0x17, prop 0x833 == 0.
+					if ((uint32_t)t->CurrentLocalSlot(2) == 0x18)
 					{
 						uint32_t poll835b = 0;
 						if (elemNode)

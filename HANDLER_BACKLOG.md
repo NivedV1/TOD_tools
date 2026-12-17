@@ -444,3 +444,11 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
   (full jump-table state machine) completed.
 - `Pedestriansystem.h` - `Helper_795CD0` completed (nested child-of-child walk); rest verified.
 - `Neighborhood.h` - `Helper_7920B0` fully ported (config list rebuild + `ConfigListPush`).
+
+### 2026-12-17 - wave 24 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `master_delivery_control.h` - verified complete against native; no edits.
+- `master_ctrl_rumble_ctrl.h` - verified; missing `_86B4B0(3)` journal added in
+  `Helper_787450`, 2 comments corrected.
+- `master_ctrl_on_movable_object_ctrl.h` - verified complete; no edits.
+- `master_control_trigger_ctrl.h` - verified; `Proc_785EC0` local-2 vs 0x18 compare fixed.
