@@ -368,3 +368,14 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
 - `Trigger_Activate_Objective.h` - `VmPair_631940` ported; `Helper_7E8E80` verified.
 - `target_system_database.h` - `Helper_7B6790` completed; `Helper_7B6940` verified against
   the full native body; park handlers confirmed.
+
+### 2026-12-17 - wave 17 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `node_trigger_activator.h` - `VmCall_7929F0` and `Helper_792B30` fully ported;
+  `Handler_792FD0` deadline comparison corrected (was inverted).
+- `Lever_Root.h` - stale `VmCall_13126A0` replaced by the real `WakeThread_501050`
+  behavior; `State_728D80` call sites verified.
+- `damage_ctrl.h` - `Helper_62F5D0` fully ported (mission_specific precedent) and the
+  `State_63FFF0` 3-word caller buffer + list-op fix. Note: `vehicle_placeholder.h`
+  still has a no-op copy of `Helper_62F5D0` for a later pass.
+- `civilian_enemies_parent.h` - `VmCall_61DBF0` ported instruction-for-instruction.

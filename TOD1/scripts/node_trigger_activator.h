@@ -1,6 +1,47 @@
 class node_trigger_activator : public Scriptbaked
 {
 public:
+	//  Purpose: read the uint32_t at a node's parameters byteOffset
+	//  (0 when node/params are null; native dereferences directly).
+	static uint32_t ParamWord(Node* node, int byteOffset)
+	{
+		return (node && node->m_Parameters)
+			? node->m_Parameters[byteOffset / sizeof(uint32_t)] : 0;
+	}
+
+	//  Purpose: poll one entity property word (@0x869E80 thunk);
+	//  out zeroed first, routed through the node's baked script
+	//  (GetEntityPropertyValue @0x489E50).
+	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+	}
+
+	//  Purpose: test HasPropertyId (@0x86A130) for a property id
+	//  word on a node, returning args[0] (0 for a null node,
+	//  port-side guard).
+	static int HasPropId_86A130(Node* node, uint32_t propertyId)
+	{
+		int ga[2] = {0, (int)propertyId};
+		if (node)
+			node->HasPropertyId(ga);
+		return ga[0];
+	}
+
+	//  Purpose: native @0x62E180 pair-flag helper (per-file copy):
+	//  when pair[0] is a node, SetFlags((flags & 0xFFF) | pair[1]).
+	static void Helper_62E180(ScriptThread*, uint32_t pair[2])
+	{
+		if (!pair)
+			return;
+		Node* const target = (Node*)(uintptr_t)pair[0];
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFF) | pair[1]));
+	}
+
 	//  Purpose: clear the list(entity) word at a params offset
 	//  via GlobalScriptsArray[65] operation 3 (clear) with the
 	//  repo pointer-array convention (bd807ca); used by
@@ -19,16 +60,57 @@ public:
 		}
 	}
 
-	//  Purpose: documented no-op stub for the SecuROM VM thunk
-	//  @0x7929F0 (`jmp *0x12AF82C`, called by State_792AD0 with
-	//  (thread, &outWord)): the thunk body is statically
-	//  non-recoverable, so it leaves the out word zeroed and
-	//  State_792AD0 always takes its zero branch (Lever_Root
-	//  @13126A0 stub precedent).
-	static void VmCall_7929F0(ScriptThread*, int* out)
+	//  Purpose: params+0x2C VM helper @0x7929F0 (called by
+	//  State_792AD0 with (thread, &out)); GOG has the real body where
+	//  the old dump had the SecuROM thunk (`jmp *0x12AF82C`). node =
+	//  CurrentScriptNode, params = node->m_Parameters: journals 0xB,
+	//  stores the node in params+0x0C, and writes *out = 0 when
+	//  params+0x04 is set and the node has no parent, or when the
+	//  node lacks the Cache params+0x138 property id (HasPropertyId
+	//  @0x86A130). Otherwise it runs CallPropertySetter(0x47, Common
+	//  params+0xD8) (@0x86A6C0) on params+0x0C, switches
+	//  CurrentScriptNode to Common, applies the flag pair {node, 2}
+	//  (@0x62E180) and sets *out = 1 only when no callstack ref is
+	//  saved (the caller zero-initialises out).
+	static void VmCall_7929F0(ScriptThread* thread, int* out)
 	{
-		if (out)
-			*out = 0;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			if (out)
+				*out = 0;
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+
+		node->_86B4B0(0xb);
+		params[0x0c / sizeof(uint32_t)] = (uint32_t)(uintptr_t)node;
+
+		if (params[0x04 / sizeof(uint32_t)] != 0 && node->m_Parent == nullptr)
+		{
+			if (out)
+				*out = 0;
+			return;
+		}
+
+		if (HasPropId_86A130(node, ParamWord(CacheScriptNode, 0x138)) == 0)
+		{
+			if (out)
+				*out = 0;
+			return;
+		}
+
+		Node* const target = (Node*)(uintptr_t)params[0x0c / sizeof(uint32_t)];
+		uint32_t value = ParamWord(CommonScriptNode, 0xD8);
+		if (target)
+			target->CallPropertySetter(0x47, &value);
+
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		uint32_t pair[2] = {(uint32_t)(uintptr_t)target, 2};
+		Helper_62E180(thread, pair);
+
+		if (out && thread && !thread->HasCallStackRef())
+			*out = 1;
 	}
 
 	//  Purpose: no-Adjust park thread handler @0x7928B0
@@ -111,30 +193,204 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: trigger fire helper @0x792B30 (called by
-	//  Handler_792FD0's fire paths with the handler node as
-	//  current script node): journals 8 and clears the
-	//  params+0x24 entity list, then collects activated nodes
-	//  from the Common node's params+0xCC/+0xD8 mask words
-	//  (@88D080/@88CD10/@88CD30/@88CF00 loop with saved-ref
-	//  bailouts) and triggers them (TriggerGlobalScript
-	//  @86A340 x5 in the tail). The collection/trigger middle
-	//  is a documented structural skeleton here: the journal
-	//  and the list clear are preserved, the per-node walks are
-	//  not yet ported.
+	//  Purpose: trigger fire helper @0x792B30 (called cdecl as
+	//  (thread, 0) from Handler_792FD0's fire arms after setting
+	//  CurrentScriptNode to the handler node): journals 8 and clears
+	//  the params+0x24 entity list, then seeds the contact query from
+	//  the Common node's mask words (ResolveObject @0x88D080 with
+	//  params+0xCC | params+0xD8, SetContactFilter @0x88CD10 with
+	//  params+0xCC), bailing on a saved callstack ref after each.
+	//  Phase A appends every contact's real node (Contacts @0x88CD30,
+	//  GetRealNode @0x88CF00) to params+0x24 (op 9). Phase B walks
+	//  params+0x24 and, for each element not already in params+0x20
+	//  (op 6), appends it there (op 9) and triggers 0x204 (and 0x20B
+	//  when params+0x14 is set) on it, passing the current stack
+	//  element (or this node when params+0x04 is clear) as argument.
+	//  Phase C walks params+0x20: elements still in params+0x24
+	//  (op 7) trigger 0x21A on a nonzero property-7 poll when
+	//  params+0x28 is set and they carry the Cache params+0x120
+	//  property id; elements no longer there trigger 0x20A (0x21A
+	//  when params+0x04 is clear) and are erased (op 4). Every
+	//  trigger path bails on a saved callstack ref.
 	static void Helper_792B30(ScriptThread* thread)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
 		if (!node || !node->m_Parameters)
 			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+
+		auto saved = [&]() -> bool { return thread && thread->HasCallStackRef(); };
+		auto listCount = [&](uint32_t listWord) -> int {
+			int count = 0;
+			if (listType)
+			{
+				int* pp[2] = {&count, (int*)&listWord};
+				listType->PerformOperation(5, pp);
+			}
+			return count;
+		};
+		auto listElem = [&](uint32_t listWord, int index) -> uint32_t {
+			uint32_t element = 0;
+			if (listType)
+			{
+				int* pp[3] = {(int*)&element, &index, (int*)&listWord};
+				listType->PerformOperation(10, pp);
+			}
+			return element;
+		};
+		auto listCountOf = [&](uint32_t elemWord, uint32_t listWord) -> int {
+			int found = 0;
+			if (listType)
+			{
+				int* pp[3] = {&found, (int*)&elemWord, (int*)&listWord};
+				listType->PerformOperation(6, pp);
+			}
+			return found;
+		};
+		auto listIndex = [&](uint32_t elemWord, uint32_t listWord) -> int {
+			int index = -1;
+			if (listType)
+			{
+				int* pp[3] = {&index, (int*)&elemWord, (int*)&listWord};
+				listType->PerformOperation(7, pp);
+			}
+			return index;
+		};
+		auto listAppend = [&](uint32_t elemWord, uint32_t& listWord) {
+			if (listType)
+			{
+				int* pp[2] = {(int*)&elemWord, (int*)&listWord};
+				listType->PerformOperation(9, pp);
+			}
+		};
+		auto listErase = [&](int index, uint32_t& listWord) {
+			if (listType)
+			{
+				int* pp[2] = {&index, (int*)&listWord};
+				listType->PerformOperation(4, pp);
+			}
+		};
+		//  One-word trigger argument: the current stack element when
+		//  params+0x04 is set, otherwise this node.
+		auto triggerArgs = [&](uint32_t args[2]) {
+			args[0] = ParamWord(node, 0x04) != 0
+				? (uint32_t)(uintptr_t)(thread ? thread->GetCurrentStackElement() : nullptr)
+				: (uint32_t)(uintptr_t)node;
+			args[1] = 0;
+		};
+
 		node->_86B4B0(8);
 		ParamEntityListClear(node, 0x24);
-		(void)thread;
+
+		int resolveArgs[1] = {(int)(ParamWord(CommonScriptNode, 0xCC) |
+		                           ParamWord(CommonScriptNode, 0xD8))};
+		node->ResolveObject(resolveArgs);
+		if (saved())
+			return;
+
+		int filterArgs[1] = {(int)ParamWord(CommonScriptNode, 0xCC)};
+		node->SetContactFilter(filterArgs);
+		if (saved())
+			return;
+
+		//  Phase A: params+0x24 = real node of every contact.
+		int contactCount = 0;
+		node->Contacts(&contactCount);
+		for (int i = 0; i <= contactCount - 1; ++i)
+		{
+			node->_86B4B0(8);
+			int realArgs[2] = {0, i};
+			node->GetRealNode(realArgs);
+			listAppend((uint32_t)realArgs[0], params[0x24 / sizeof(uint32_t)]);
+			if (saved())
+				return;
+			node->Contacts(&contactCount);
+		}
+
+		if (saved())
+			return;
+
+		//  Phase B: move params+0x24 elements into params+0x20 and
+		//  trigger on each newly added one.
+		node->_86B4B0(8);
+		for (int i = 0; i < listCount(params[0x24 / sizeof(uint32_t)]); ++i)
+		{
+			const uint32_t element = listElem(params[0x24 / sizeof(uint32_t)], i);
+			node->_86B4B0(7);
+			if (listCountOf(element, params[0x20 / sizeof(uint32_t)]) == 0)
+			{
+				node->_86B4B0(7);
+				listAppend(element, params[0x20 / sizeof(uint32_t)]);
+
+				Node* const target = (Node*)(uintptr_t)element;
+				uint32_t args[2];
+				triggerArgs(args);
+				if (target)
+					target->TriggerGlobalScript(0x204, args);
+				if (saved())
+					return;
+				if (ParamWord(node, 0x14) != 0)
+				{
+					triggerArgs(args);
+					if (target)
+						target->TriggerGlobalScript(0x20b, args);
+					if (saved())
+						return;
+				}
+			}
+			node->_86B4B0(8);
+		}
+
+		//  Phase C: keep/erase walk over params+0x20 with the
+		//  property-7 poll trigger.
+		node->_86B4B0(7);
+		for (int i = 0; i < listCount(params[0x20 / sizeof(uint32_t)]);)
+		{
+			node->_86B4B0(7);
+			const uint32_t element = listElem(params[0x20 / sizeof(uint32_t)], i);
+			Node* const target = (Node*)(uintptr_t)element;
+			node->_86B4B0(8);
+
+			if (listIndex(element, params[0x24 / sizeof(uint32_t)]) > -1)
+			{
+				if (ParamWord(node, 0x28) != 0 &&
+				    HasPropId_86A130(target, ParamWord(CacheScriptNode, 0x120)) != 0)
+				{
+					uint32_t poll = 0;
+					PollWord_869E80(target, 7, poll);
+					if (poll != 0)
+					{
+						uint32_t args[2];
+						triggerArgs(args);
+						if (target)
+							target->TriggerGlobalScript(0x21a, args);
+						if (saved())
+							return;
+					}
+				}
+				++i;
+			}
+			else
+			{
+				uint32_t args[2];
+				triggerArgs(args);
+				if (target)
+					target->TriggerGlobalScript(ParamWord(node, 0x04) != 0 ? 0x20a : 0x21a,
+					                            args);
+				if (saved())
+					return;
+				node->_86B4B0(7);
+				listErase(i, params[0x20 / sizeof(uint32_t)]);
+			}
+
+			node->_86B4B0(7);
+		}
 	}
 
 	//  Purpose: paired state for method 0x13A (@0x792AD0,
 	//  objdump): journals 0xA, sets params+0x2C = 1, runs the
-	//  VM-thunked helper VmCall_7929F0 stub, and on a zero out
+	//  VmCall_7929F0 helper, and on a zero out
 	//  word journals 0xA again and clears params+0x2C. Ends
 	//  with DecreaseStateMessageCount.
 	static void State_792AD0(ScriptThread* thread, void*)
@@ -228,10 +484,10 @@ public:
 	//  7930E6, 79301B x2, 7930B2, 79312D, 79303E x2): state 0
 	//  adjusts 1 and arms slot0 = sceneTime - (int)(params+0x18
 	//  float x -1000) (or fires at once when params+0x18 <= 0);
-	//  once the scene time passes slot0 it fires Helper_792B30
-	//  and sleeps state 2 (gate 1, params+0x1C float) or, for
-	//  the non-positive arm, gate 5 state 6. Gates pop(3)/pop(4)/
-	//  pop(7) re-enter the arm/check/store loop; -1 pops the
+	//  while the scene time is still below slot0 it fires
+	//  Helper_792B30 and sleeps state 2 (gate 1, params+0x1C
+	//  float) or, for the non-positive arm, gate 5 state 6. Gates
+	//  pop(3)/pop(4)/pop(7) re-enter the arm/check/store loop; -1 pops the
 	//  frame (stack -1). The store step installs the
 	//  Handler_792FD0 -> Handler_7931E0 pair (field_4=-1,
 	//  GlobalScriptsArray[246]).
@@ -310,7 +566,12 @@ public:
 			thread->CurrentLocalSlot(0) = thread->GetSceneTime() - span;
 		}
 	CHECK:
-		if ((unsigned)thread->GetSceneTime() > (unsigned)thread->CurrentLocalSlot(0))
+		//  Native @793095: cmp [ebx],eax / ja -- fires while the armed
+		//  deadline (sceneTime + delay*1000, i.e. still in the future)
+		//  is above the current scene time, sleeping params+0x1C
+		//  between repeats, and only falls to the store once it has
+		//  passed.
+		if ((unsigned)thread->CurrentLocalSlot(0) > (unsigned)thread->GetSceneTime())
 			goto FIRE_A;
 	STORE:
 		thread->StoreMethodInformation(&Handler_792FD0, -1, &Handler_7931E0,

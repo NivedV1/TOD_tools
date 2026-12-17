@@ -20,14 +20,39 @@ public:
 		target->SetFlags((int)((target->m_Flags.m_Flags & 0xffe) | 1));
 	}
 
-	//  VM-thunk wake call @0x501050 -> @13126A0 (SecuROM VM-protected
-	//  entry; push-address dispatch at 0x13126A0 in the binary): invoked
-	//  on a child node's script thread (m_ScriptData->m_ScriptThread).
-	//  Behavior is not statically recoverable; derived no-op stub,
-	//  accepted pending a runtime capture (same disposition as the
-	//  @722810/@7227F0 stubs).
-	static void VmCall_13126A0(ScriptThread*)
+	//  Thread flags byte holding native [thread+0x34] bits 24..31
+	//  (bit 2 = Suspended, bit 3 = MarkedForSuspend); the port object
+	//  layout differs from the native offsets, hence the offsetof probe
+	//  (same device as master_control's OtherThreadFlagsByte).
+	static unsigned char& ThreadFlagsByte(ScriptThread* thread)
 	{
+		struct FlagsProbe : ScriptThread
+		{
+			static size_t FlagsOffset()
+			{
+				return offsetof(FlagsProbe, m_ThreadFlags);
+			}
+		};
+		return *reinterpret_cast<unsigned char*>(
+			reinterpret_cast<char*>(thread) + FlagsProbe::FlagsOffset());
+	}
+
+	//  Purpose: native @0x501050 suspend-mark helper (GOG has the real
+	//  body at this VA; the old dump's @13126A0 SecuROM dispatch does
+	//  not exist in GOG): ecx = script thread; calls IsThreadExists
+	//  @48CC50 and sets MarkedForSuspend (bit 27, 0x08000000) in the
+	//  flag word at +0x34 when the thread is still registered, else
+	//  Suspended (bit 26, 0x04000000). Invoked on a child node's script
+	//  thread (m_ScriptData->m_ScriptThread).
+	static void WakeThread_501050(ScriptThread* thread)
+	{
+		if (!thread)
+			return;
+		unsigned char& flags = ThreadFlagsByte(thread);
+		if (ScriptThread::IsThreadExists(thread))
+			flags |= (unsigned char)0x08;
+		else
+			flags |= (unsigned char)0x04;
 	}
 
 	//  Park thread handler @0x728D10 (field_60; thread handler for method
@@ -73,8 +98,8 @@ public:
 	//  child (@86A0E0); on hit, CallPropertySetter(0x5B3, &zero)
 	//  (@86A6C0; native zeroes the result word first), then
 	//  Helper_62E140(thread, &firstChild) under CommonScriptNode
-	//  (@A3B590, left set as native). If no callstack ref: VM-wake
-	//  (@501050 -> @13126A0, stubbed above) the first child's script
+	//  (@A3B590, left set as native). If no callstack ref: suspend-mark
+	//  (@501050, WakeThread_501050 above) the first child's script
 	//  thread, then the first grandchild's. Always ends with
 	//  DecreaseStateMessageCount @48CD50. (Null guards on the
 	//  script-data chain are port-side; native dereferences directly.)
@@ -99,11 +124,11 @@ public:
 				if (!thread->HasCallStackRef())
 				{
 					if (firstChild->m_ScriptData && firstChild->m_ScriptData->m_ScriptThread)
-						VmCall_13126A0(firstChild->m_ScriptData->m_ScriptThread);
+						WakeThread_501050(firstChild->m_ScriptData->m_ScriptThread);
 
 					Node* grandChild = firstChild->m_FirstChild;
 					if (grandChild && grandChild->m_ScriptData && grandChild->m_ScriptData->m_ScriptThread)
-						VmCall_13126A0(grandChild->m_ScriptData->m_ScriptThread);
+						WakeThread_501050(grandChild->m_ScriptData->m_ScriptThread);
 				}
 			}
 		}
