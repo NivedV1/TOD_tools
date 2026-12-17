@@ -125,9 +125,9 @@ public:
 	//  outer+4, slot1, GSA[65]); a mismatch increments
 	//  slot1. On a match against params+0x10 word:
 	//  journal 0, params+4 = slot0, journal 1,
-	//  params+8 = slot1, HelperStub800C80 (cdecl
+	//  params+8 = slot1, Helper_800C80 (cdecl
 	//  (thread, &buf{params+0x10 node's +0x44 word, 0}
-	//  under this node, documented stub), gate pop(3)
+	//  under this node), gate pop(3)
 	//  (state 3), then send -4 (@0x869E60) to the Cache
 	//  params+0x254 node's params+0x1C node with buf
 	//  {params+0x10 word, 0x19}, and gate pop(4)
@@ -230,7 +230,7 @@ public:
 			if (node10)
 				helperBuf[0] = *(const uint32_t*)((const char*)node10 + 0x44);
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub800C80(thread, helperBuf);
+			Helper_800C80(thread, helperBuf);
 		}
 
 	GATE3:
@@ -262,99 +262,323 @@ public:
 	}
 
 
+	//  Purpose: rebuild the tutorial-menu working struct @0x800DC0
+	//  (cdecl (thread, flagPtr); objdump): journals 0 then 1 on the
+	//  current node while setting its params+4/+8 to -1, allocates an
+	//  s_tutorialmenu struct (GlobalScriptsArray[92]), zeroes its first
+	//  word, and for every Common params+0x2B8 index clears its +4 list
+	//  and refills it with Common params+0x2BC nulls (list65 op 3/9),
+	//  journals 2, then pushes the struct into the current node's
+	//  params+3 list (list365 op 9). Finally sets *flagPtr = 1 and frees
+	//  the struct. Port deviation: the struct's +4 list is created with
+	//  list65 ReturnNew because the port's StructType::ReturnNew only
+	//  zeroes the buffer (native constructs each field), and it is kept
+	//  alive because the stored struct is a shallow clone.
+	static void Helper_800DC0(ScriptThread* thread, uint32_t* flagPtr)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!thread || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+		DataType* const list365 = (DataType*)GlobalScriptsArray[365];
+		DataType* const type92 = (DataType*)GlobalScriptsArray[92];
+
+		//  Repo convention for StructType::ReturnNew (see
+		//  database_traffic_point.h): the port type has no struct
+		//  override, so allocate Size zeroed words directly.
+		const unsigned int tutSize = (type92 && type92->Size) ? type92->Size : 2;
+		uint32_t* const tut = new uint32_t[tutSize]();
+		const uint32_t tutWord = (uint32_t)(uintptr_t)tut;
+
+		node->_86B4B0(0);
+		params[0x04 / sizeof(uint32_t)] = 0xFFFFFFFF;
+		node->_86B4B0(1);
+		params[0x08 / sizeof(uint32_t)] = 0xFFFFFFFF;
+
+		if (tut)
+		{
+			tut[0] = 0;
+			if (list65)
+				list65->ReturnNew(&tut[1]);
+			for (int i = 0; i <= (int)ParamWord(CommonScriptNode, 0x2B8) - 1; ++i)
+			{
+				if (list65)
+				{
+					uint32_t clearBuf[1] = { tut[1] };
+					list65->PerformOperation(3, clearBuf);
+					for (int j = 0; j <= (int)ParamWord(CommonScriptNode, 0x2BC) - 1; ++j)
+					{
+						uint32_t push65[2] = { 0, tut[1] };
+						list65->PerformOperation(9, push65);
+					}
+				}
+				node->_86B4B0(2);
+				if (list365)
+				{
+					uint32_t push365[2] = { tutWord, params[0xC / sizeof(uint32_t)] };
+					list365->PerformOperation(9, push365);
+				}
+			}
+		}
+		if (flagPtr)
+			*flagPtr = 1;
+		//  The struct stored into list365 is a shallow clone (port
+		//  StructType has no deep Clone), so its +4 list handle is the
+		//  one created above: keep it alive instead of leaving the
+		//  stored element dangling (native deep-clones and frees the
+		//  original).
+		delete[] tut;
+	}
+
 	//  Purpose: paired state for method 0x13A (@801950,
-	//  objdump): documented skeleton state (helper+store state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	//  objdump): runs Helper_800DC0; when it reports success stores
+	//  method information pairing Handler_800F10 -> Handler_801160 on
+	//  the current node with GlobalScriptsArray[335] via @0x48CE10
+	//  (field_4 = 0); tail decrease (@0x48CD50).
 	static void State_801950(ScriptThread* thread, void*)
 	{
-		//  documented skeleton (see purpose)
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t flag = 0;
+		Helper_800DC0(thread, &flag);
+		if (flag)
+			thread->StoreMethodInformation(&Handler_800F10, 0, &Handler_801160,
+			                               node,
+			                               (Scriptbaked*)GlobalScriptsArray[335]);
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x13C (@800F90,
-	//  objdump): documented skeleton state (journal/clear state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	//  objdump): for local0 in [0, Common params+0x2B8) and local1 in
+	//  [0, Common params+0x2BC), journals 2 on the current node twice,
+	//  filters the inner node pair for unload (@0x629490 under
+	//  CurrentScriptNode = Common) and stores the surviving node into
+	//  list365[local0]'s +4 list at local1 (list65 op 0xB). A set
+	//  saved-callstack ref ends the walk. Journals 2 again and, when
+	//  every inner element was non-null, clears list365[local0]'s first
+	//  word. Tail decrease (@0x48CD50).
 	static void State_800F90(ScriptThread* thread, void*)
 	{
-		//  documented skeleton (see purpose)
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!thread || !node || !node->m_Parameters)
+		{
+			if (thread)
+				thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+		DataType* const list365 = (DataType*)GlobalScriptsArray[365];
+
+		thread->CurrentLocalSlot(0) = 0;
+		for (; thread->CurrentLocalSlot(0) <=
+		       (int)ParamWord(CommonScriptNode, 0x2B8) - 1;
+		     thread->CurrentLocalSlot(0)++)
+		{
+			thread->CurrentLocalSlot(2) = 1;
+			for (thread->CurrentLocalSlot(1) = 0;
+			     thread->CurrentLocalSlot(1) <=
+			         (int)ParamWord(CommonScriptNode, 0x2BC) - 1;
+			     thread->CurrentLocalSlot(1)++)
+			{
+				node->_86B4B0(2);
+				node->_86B4B0(2);
+
+				Node* const outer = ElemAt(params[0xC / sizeof(uint32_t)],
+					thread->CurrentLocalSlot(0), list365);
+				const uint32_t outerList = outer
+					? *(uint32_t*)((char*)outer + 4) : 0;
+				uint32_t pair[2] = {
+					0,
+					(uint32_t)(uintptr_t)ElemAt(outerList,
+						thread->CurrentLocalSlot(1), list65)
+				};
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				ScriptThread::ClearNodePairIfTaggedForUnload(thread, pair);
+
+				if (list65)
+				{
+					uint32_t opBuf[3] = {
+						(uint32_t)thread->CurrentLocalSlot(1),
+						pair[0], outerList
+					};
+					list65->PerformOperation(0xB, opBuf);
+				}
+				if (thread->HasCallStackRef())
+					break;
+
+				node->_86B4B0(2);
+				if (ElemAt(outerList, thread->CurrentLocalSlot(1), list65))
+					thread->CurrentLocalSlot(2) = 0;
+			}
+			if (thread->HasCallStackRef())
+				break;
+			if (thread->CurrentLocalSlot(2))
+			{
+				node->_86B4B0(2);
+				Node* const outer = ElemAt(params[0xC / sizeof(uint32_t)],
+					thread->CurrentLocalSlot(0), list365);
+				if (outer)
+					*(uint32_t*)outer = 0;
+			}
+		}
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x1E8 (@8011E0,
-	//  objdump): polls/journals sequence (@0x869E80/@0x86B4B0) and journal 0xB (call-order reconstruction); tail decrease (@0x48CD50).
-	static void State_8011E0(ScriptThread* thread, void*)
+	//  objdump): args[0] is the actor node. Polls its properties 0 and
+	//  1; the property-1 value goes into list365[local1][0] where
+	//  local1 is the property-0 value. Then for every child of the
+	//  actor, polls its property 0 and performs list65 op 0xB
+	//  ([](integer,x)) with {polled index, child, list365[local1][1]}.
+	//  Journals 2 before each polled block. Tail decrease
+	//  (@0x48CD50).
+	static void State_8011E0(ScriptThread* thread, void* argsPtr)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
-		if (node)
+		uint32_t* const args = (uint32_t*)argsPtr;
+		Node* const actor = args ? (Node*)(uintptr_t)args[0] : nullptr;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+		DataType* const list365 = (DataType*)GlobalScriptsArray[365];
+		if (thread && node && node->m_Parameters && actor && list365)
 		{
-			uint32_t poll = 0;
-			PollWord_869E80(node, 0, poll);
-			node->_86B4B0(0);
-			PollWord_869E80(node, 1, poll);
-			PollWord_869E80(node, 2, poll);
-			node->_86B4B0(0);
-			node->_86B4B0(0xB);
+			uint32_t value = 0;
+			PollWord_869E80(actor, 0, value);
+			thread->CurrentLocalSlot(1) = (int)value;
+			node->_86B4B0(2);
+
+			PollWord_869E80(actor, 1, value);
+			Node* const element = ElemAt(
+				node->m_Parameters[0xC / sizeof(uint32_t)],
+				thread->CurrentLocalSlot(1), list365);
+			if (element)
+				*(uint32_t*)element = value;
+
+			Node* child = actor->m_FirstChild;
+			thread->CurrentLocalSlot(0) = (int)(uintptr_t)child;
+			while (child)
+			{
+				uint32_t prop = 0;
+				PollWord_869E80(child, 0, prop);
+				thread->CurrentLocalSlot(2) = (int)prop;
+				node->_86B4B0(2);
+
+				Node* const entry = ElemAt(
+					node->m_Parameters[0xC / sizeof(uint32_t)],
+					thread->CurrentLocalSlot(1), list365);
+				uint32_t opBuf[3] = {
+					prop,
+					(uint32_t)(uintptr_t)child,
+					entry ? *(uint32_t*)((char*)entry + 4) : 0
+				};
+				if (list65)
+					list65->PerformOperation(0xB, opBuf);
+
+				child = child->m_NextSibling;
+				thread->CurrentLocalSlot(0) = (int)(uintptr_t)child;
+			}
 		}
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x1F0 (@8012E0,
-	//  objdump): journals (@0x86B4B0), sets property 0x7C9 (CallPropertySetter @0x86A6C0) (call-order reconstruction); tail decrease (@0x48CD50).
-	static void State_8012E0(ScriptThread* thread, void*)
+	//  objdump): args = {outer index, inner index}. When both are
+	//  inside CommonScriptNode's params+0x2B8/+0x2BC counts, journals
+	//  2 on the current node, resolves list365[outer] then
+	//  list65[inner] off its +4 word, and sets property 0x7C9 = 1 on
+	//  the inner element (CallPropertySetter @0x86A6C0). Tail
+	//  decrease (@0x48CD50).
+	static void State_8012E0(ScriptThread* thread, void* argsPtr)
 	{
+		uint32_t* const args = (uint32_t*)argsPtr;
 		Node* const node = ScriptThread::CurrentScriptNode;
-		if (node)
+		if (thread && args && node && node->m_Parameters &&
+		    CommonScriptNode && CommonScriptNode->m_Parameters)
 		{
-			node->_86B4B0(0);
-			uint32_t zero = 0;
-			node->CallPropertySetter(0x7C9, &zero);
+			const int outerIndex = (int)args[0];
+			const int innerIndex = (int)args[1];
+			if (outerIndex < (int)CommonScriptNode->m_Parameters[0x2B8 / sizeof(uint32_t)] &&
+			    innerIndex < (int)CommonScriptNode->m_Parameters[0x2BC / sizeof(uint32_t)])
+			{
+				node->_86B4B0(2);
+				Node* const outer = ElemAt(
+					node->m_Parameters[0xC / sizeof(uint32_t)],
+					outerIndex, (DataType*)GlobalScriptsArray[365]);
+				Node* const inner = outer
+					? ElemAt(*(uint32_t*)((char*)outer + 4), innerIndex,
+					         (DataType*)GlobalScriptsArray[65])
+					: nullptr;
+				if (inner && inner->m_ScriptEntity)
+				{
+					uint32_t value = 1;
+					inner->CallPropertySetter(0x7C9, &value);
+				}
+			}
 		}
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x1F1 (@0x8019A0,
-	//  objdump): runs HelperStub801600 (documented stub);
+	//  objdump): runs Helper_801600(thread, 0);
 	//  tail decrease (@0x48CD50).
 	static void State_8019A0(ScriptThread* thread, void*)
 	{
-		HelperStub801600(thread);
+		Helper_801600(thread, 0);
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x1F2 (@801370,
-	//  objdump): AddScriptProperty (0x46) (@0x869EA0), journals 0x12 storing into params+0x50, direct-sends (@0x869E60) script -0xD (call-order reconstruction); tail decrease (@0x48CD50).
-	static void State_801370(ScriptThread* thread, void*)
+	//  objdump): args[0] is added as property 0x46 (@0x869EA0) on the
+	//  Cache params+0x264 node's params+0x30 node; journals 0x12 on the
+	//  params+0x264 node, stores the running thread into its
+	//  params+0x50, then sends script -0xD (@0x869E60) to the Cache
+	//  params+0x254 node. Tail decrease (@0x48CD50).
+	static void State_801370(ScriptThread* thread, void* argsPtr)
 	{
-		Node* const node = ScriptThread::CurrentScriptNode;
-		if (node && node->m_Parameters)
+		uint32_t* const args = (uint32_t*)argsPtr;
+		Node* const cacheNode = ParamNode(CacheScriptNode, 0x264);
+		Node* const target = ParamNode(cacheNode, 0x30);
+		if (target && args)
 		{
-			uint32_t zero = 0;
-			if (node->m_ScriptEntity && node->m_ScriptEntity->Script)
-				node->AddScriptProperty(0x46, &zero);
-			node->_86B4B0(0x12);
-			node->m_Parameters[0x50 / sizeof(uint32_t)] = zero;
-			SendScript869E60(node, -0xD, nullptr);
+			uint32_t value = args[0];
+			if (target->m_ScriptEntity && target->m_ScriptEntity->Script)
+				target->AddScriptProperty(0x46, &value);
 		}
+		if (cacheNode)
+		{
+			cacheNode->_86B4B0(0x12);
+			if (cacheNode->m_Parameters)
+				cacheNode->m_Parameters[0x50 / sizeof(uint32_t)] =
+					(uint32_t)(uintptr_t)thread;
+		}
+		SendScript869E60(ParamNode(CacheScriptNode, 0x254), -0xD, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x1F3 (@0x8019C0,
-	//  objdump): runs HelperStub801600 (documented stub),
-	//  journals (@0x86B4B0) storing into params+0x10,
-	//  stores method information pairing Handler_801160
-	//  -> Handler_8013F0 with GlobalScriptsArray[285]
-	//  via @0x48CE10 (field_4 = 0) (call-order
-	//  reconstruction); tail decrease (@0x48CD50).
-	static void State_8019C0(ScriptThread* thread, void*)
+	//  objdump): runs Helper_801600(thread, 0); when no saved-callstack
+	//  ref resulted, journals 3 (@0x86B4B0) and stores args[0] into the
+	//  current node's params+0x10, then stores method information
+	//  pairing Handler_801160 -> Handler_8013F0 on the current node
+	//  with GlobalScriptsArray[335] via @0x48CE10 (field_4 = 0).
+	//  Tail decrease (@0x48CD50).
+	static void State_8019C0(ScriptThread* thread, void* argsPtr)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
-		HelperStub801600(thread);
-		if (node && node->m_Parameters)
+		uint32_t* const args = (uint32_t*)argsPtr;
+		Helper_801600(thread, 0);
+		if (!thread->HasCallStackRef())
 		{
-			node->_86B4B0(0);
-			node->m_Parameters[0x10 / sizeof(uint32_t)] = 0;
+			if (node)
+			{
+				node->_86B4B0(3);
+				if (node->m_Parameters && args)
+					node->m_Parameters[0x10 / sizeof(uint32_t)] = args[0];
+			}
+			thread->StoreMethodInformation(&Handler_801160, 0, &Handler_8013F0,
+			                               node,
+			                               (Scriptbaked*)GlobalScriptsArray[335]);
 		}
-		thread->StoreMethodInformation(&Handler_801160, 0, &Handler_8013F0,
-		                               node,
-		                               (Scriptbaked*)GlobalScriptsArray[285]);
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -452,16 +676,415 @@ public:
 	{
 	}
 
-	//  Purpose: documented no-op stub for script-local helper (native body not decoded in-session).
-	//  Purpose: documented no-op stub for the tutorial
-	//  helper @0x800C80 (cdecl (thread, &buf); native
-	//  body not decoded in-session).
-	static void HelperStub800C80(ScriptThread*, uint32_t*)
+	//  Purpose: one-word property poll via @0x86A6A0
+	//  (GetScriptEntityPropertyValue on the node itself;
+	//  master_control_realtime_input_ctrl PollWord_86A6A0 precedent).
+	static void PollWord_86A6A0(Node* node, const int propertyId, uint32_t& out)
 	{
+		out = 0;
+		if (node && node->m_ScriptEntity)
+			node->GetScriptEntityPropertyValue(propertyId, (uint8_t*)&out);
 	}
 
-	static void HelperStub801600(ScriptThread*)
+	//  Purpose: recursive tutorial child walk @0x800860 (cdecl
+	//  (thread, buf), buf = {start node, iterate-siblings flag};
+	//  objdump): for each node, when it has the Cache params+0xCC
+	//  property and its properties 0 and 1 poll as 0xC and 4, send
+	//  script -5 to the Cache params+0x254 node's params+0x1C node
+	//  with {node, hasproperty result}; then, still inside that branch,
+	//  when it also has the Cache params+0x1B8 property, set property
+	//  0x7CF to 0. Recurses into {m_FirstChild, 1} then (only when the
+	//  incoming flag is set) walks the advanced m_NextSibling chain.
+	//  Pair advances run under CurrentScriptNode = CommonScriptNode.
+	//  A saved-callstack ref ends the walk.
+	static void Helper_800860(ScriptThread* thread, uint32_t* buf)
 	{
+		if (!thread || !buf)
+			return;
+		Node* const savedCurrent = ScriptThread::CurrentScriptNode;
+		Node* node = (Node*)(uintptr_t)buf[0];
+		const bool iterateSiblings = buf[1] != 0;
+
+		while (node)
+		{
+			if (CacheScriptNode && CacheScriptNode->m_Parameters)
+			{
+				uint32_t* const cacheParams = CacheScriptNode->m_Parameters;
+				int hasPropArgs[2] = { 0, (int)cacheParams[0xCC / sizeof(uint32_t)] };
+				node->HasPropertyId(hasPropArgs);
+				if (hasPropArgs[0])
+				{
+					uint32_t prop = 0;
+					PollWord_869E80(node, 0, prop);
+					if (prop == 0xC)
+					{
+						PollWord_869E80(node, 1, prop);
+						if (prop == 4)
+						{
+							uint32_t sendBuf[2] = {
+								(uint32_t)(uintptr_t)node, (uint32_t)hasPropArgs[0]
+							};
+							SendScript869E60(
+								ParamNode(ParamNode(CacheScriptNode, 0x254), 0x1C),
+								-5, sendBuf);
+							if (thread->HasCallStackRef())
+								return;
+						}
+						int hasProp2Args[2] = {
+							0, (int)cacheParams[0x1B8 / sizeof(uint32_t)]
+						};
+						node->HasPropertyId(hasProp2Args);
+						if (hasProp2Args[0] && node->m_ScriptEntity)
+						{
+							uint32_t zero = 0;
+							node->CallPropertySetter(0x7CF, &zero);
+						}
+					}
+				}
+			}
+
+			uint32_t childPair[2] = { 0, (uint32_t)(uintptr_t)node->m_FirstChild };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			AdvancePair_629A10(childPair);
+			uint32_t childBuf[2] = { childPair[0], 1 };
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			Helper_800860(thread, childBuf);
+			if (thread->HasCallStackRef())
+				return;
+
+			if (!iterateSiblings)
+				return;
+
+			uint32_t siblingPair[2] = { 0, (uint32_t)(uintptr_t)node->m_NextSibling };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			AdvancePair_629A10(siblingPair);
+			node = (Node*)(uintptr_t)siblingPair[0];
+			if (thread->HasCallStackRef())
+				return;
+		}
+	}
+
+	//  Purpose: recursive tutorial child walk @0x800A00 (cdecl
+	//  (thread, buf), buf[0] = start node; objdump): for each node,
+	//  when it has the Cache params+0x1B0 property and its property
+	//  0x5B7 polls as 0x5B, trigger global script 0x1EA on it and send
+	//  script -5 to the Cache params+0x254 node's params+0x50 node
+	//  with {node, 0x13}. Recurses into m_FirstChild then always walks
+	//  the advanced m_NextSibling chain. Pair advances run under
+	//  CurrentScriptNode = CommonScriptNode (restored around the
+	//  recursion). A saved-callstack ref ends the walk.
+	static void Helper_800A00(ScriptThread* thread, uint32_t* buf)
+	{
+		if (!thread || !buf)
+			return;
+		Node* const savedCurrent = ScriptThread::CurrentScriptNode;
+		Node* node = (Node*)(uintptr_t)buf[0];
+
+		while (node)
+		{
+			if (CacheScriptNode && CacheScriptNode->m_Parameters)
+			{
+				int hasPropArgs[2] = {
+					0, (int)CacheScriptNode->m_Parameters[0x1B0 / sizeof(uint32_t)]
+				};
+				node->HasPropertyId(hasPropArgs);
+				if (hasPropArgs[0])
+				{
+					uint32_t prop = 0;
+					PollWord_86A6A0(node, 0x5B7, prop);
+					if (prop == 0x5B)
+					{
+						node->TriggerGlobalScript(0x1EA, nullptr);
+						if (thread->HasCallStackRef())
+							return;
+						uint32_t sendBuf[2] = { (uint32_t)(uintptr_t)node, 0x13 };
+						SendScript869E60(
+							ParamNode(ParamNode(CacheScriptNode, 0x254), 0x50),
+							-5, sendBuf);
+						if (thread->HasCallStackRef())
+							return;
+					}
+				}
+			}
+
+			uint32_t childPair[2] = { 0, (uint32_t)(uintptr_t)node->m_FirstChild };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			AdvancePair_629A10(childPair);
+			uint32_t childBuf[2] = { childPair[0], 0 };
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			Helper_800A00(thread, childBuf);
+			if (thread->HasCallStackRef())
+				return;
+
+			uint32_t siblingPair[2] = { 0, (uint32_t)(uintptr_t)node->m_NextSibling };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			AdvancePair_629A10(siblingPair);
+			node = (Node*)(uintptr_t)siblingPair[0];
+			if (thread->HasCallStackRef())
+				return;
+		}
+	}
+
+	//  Purpose: recursive tutorial child walk @0x800B40 (cdecl
+	//  (thread, buf), buf[0] = start node; objdump): for each node,
+	//  when it has the Cache params+0x180 property trigger global
+	//  script 0x1EB on it, otherwise when it has the Cache
+	//  params+0x1B0 property set property 0x5BE to 0. Recurses into
+	//  m_FirstChild then always walks the advanced m_NextSibling
+	//  chain. Pair advances run under CurrentScriptNode =
+	//  CommonScriptNode (restored around the recursion). A
+	//  saved-callstack ref ends the walk.
+	static void Helper_800B40(ScriptThread* thread, uint32_t* buf)
+	{
+		if (!thread || !buf)
+			return;
+		Node* const savedCurrent = ScriptThread::CurrentScriptNode;
+		Node* node = (Node*)(uintptr_t)buf[0];
+
+		while (node)
+		{
+			if (CacheScriptNode && CacheScriptNode->m_Parameters)
+			{
+				uint32_t* const cacheParams = CacheScriptNode->m_Parameters;
+				int hasPropArgs[2] = { 0, (int)cacheParams[0x180 / sizeof(uint32_t)] };
+				node->HasPropertyId(hasPropArgs);
+				if (hasPropArgs[0])
+				{
+					node->TriggerGlobalScript(0x1EB, nullptr);
+					if (thread->HasCallStackRef())
+						return;
+				}
+				else
+				{
+					int hasProp2Args[2] = {
+						0, (int)cacheParams[0x1B0 / sizeof(uint32_t)]
+					};
+					node->HasPropertyId(hasProp2Args);
+					if (hasProp2Args[0] && node->m_ScriptEntity)
+					{
+						uint32_t zero = 0;
+						node->CallPropertySetter(0x5BE, &zero);
+					}
+				}
+			}
+
+			uint32_t childPair[2] = { 0, (uint32_t)(uintptr_t)node->m_FirstChild };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			AdvancePair_629A10(childPair);
+			uint32_t childBuf[2] = { childPair[0], 0 };
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			Helper_800B40(thread, childBuf);
+			if (thread->HasCallStackRef())
+				return;
+
+			uint32_t siblingPair[2] = { 0, (uint32_t)(uintptr_t)node->m_NextSibling };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			AdvancePair_629A10(siblingPair);
+			node = (Node*)(uintptr_t)siblingPair[0];
+			if (thread->HasCallStackRef())
+				return;
+		}
+	}
+
+	//  Purpose: advance a {result, node} pair over a child list
+	//  (@0x629A10, same convention as the repo's Pair_629A10 /
+	//  Helper_629A10 copies): result = node, or node->m_NextSibling
+	//  when the node's name equals "NodeCursor" (native tSTRING
+	//  PerformOperation(1) against the literal at 0x9C0204);
+	//  a null/invalid node yields 0.
+	static void AdvancePair_629A10(uint32_t pair[2])
+	{
+		if (!pair)
+			return;
+		Node* const input = (Node*)(uintptr_t)pair[1];
+		if (!input || (uintptr_t)input < 0x1000000 || ((uintptr_t)input & 3) != 0)
+		{
+			pair[0] = 0;
+			return;
+		}
+		const char* const name = input->GetName();
+		if (name && std::strcmp(name, "NodeCursor") == 0)
+			pair[0] = (uint32_t)(uintptr_t)input->m_NextSibling;
+		else
+			pair[0] = pair[1];
+	}
+
+	//  Purpose: recursive tutorial child walk @0x800C80 (cdecl
+	//  (thread, buf), buf = {start node, iterate-siblings flag};
+	//  objdump): for each node, when it has the Cache params+0xCC
+	//  property and its properties 0 and 1 poll as 0xC and 4, send
+	//  script -6 to the Cache params+0x254 node's params+0x1C node
+	//  with {node, hasproperty result}; recurse into the advanced
+	//  m_FirstChild pair with flag 1, then (only when the incoming
+	//  flag is set) continue with the advanced m_NextSibling. Both
+	//  pair advances run with CurrentScriptNode = CommonScriptNode
+	//  (restored around the recursion, as native). A saved-callstack
+	//  ref ends the walk.
+	static void Helper_800C80(ScriptThread* thread, uint32_t* buf)
+	{
+		if (!thread || !buf)
+			return;
+		Node* const savedCurrent = ScriptThread::CurrentScriptNode;
+		Node* node = (Node*)(uintptr_t)buf[0];
+		const bool iterateSiblings = buf[1] != 0;
+
+		while (node)
+		{
+			bool sent = false;
+			if (CacheScriptNode && CacheScriptNode->m_Parameters)
+			{
+				int hasPropArgs[2] = { 0, (int)CacheScriptNode->m_Parameters[0xCC / sizeof(uint32_t)] };
+				node->HasPropertyId(hasPropArgs);
+				if (hasPropArgs[0])
+				{
+					uint32_t prop = 0;
+					PollWord_869E80(node, 0, prop);
+					if (prop == 0xC)
+					{
+						PollWord_869E80(node, 1, prop);
+						if (prop == 4)
+						{
+							uint32_t sendBuf[2] = {
+								(uint32_t)(uintptr_t)node, (uint32_t)hasPropArgs[0]
+							};
+							SendScript869E60(
+								ParamNode(ParamNode(CacheScriptNode, 0x254), 0x1C),
+								-6, sendBuf);
+							sent = true;
+						}
+					}
+				}
+			}
+			if (sent && thread->HasCallStackRef())
+				return;
+
+			uint32_t childPair[2] = { 0, (uint32_t)(uintptr_t)node->m_FirstChild };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			AdvancePair_629A10(childPair);
+			uint32_t childBuf[2] = { childPair[0], 1 };
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			Helper_800C80(thread, childBuf);
+			if (thread->HasCallStackRef())
+				return;
+
+			if (!iterateSiblings)
+				return;
+
+			uint32_t siblingPair[2] = { 0, (uint32_t)(uintptr_t)node->m_NextSibling };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			AdvancePair_629A10(siblingPair);
+			node = (Node*)(uintptr_t)siblingPair[0];
+			if (thread->HasCallStackRef())
+				return;
+		}
+	}
+
+	//  Purpose: tutorial-menu setup helper @0x801600 (cdecl
+	//  (thread, unused); objdump): triggers 0x1ED on the Cache
+	//  params+0x264 node's params+0x2C node, journals 4 on the Cache
+	//  params+0x25C node and resets every entity of the list at that
+	//  node's params+0x1C element 0x118's +0x40 list (property 6 = 0,
+	//  setters 0x280 and 0xF6 = 0). Returns early (without the tail
+	//  decrease) when the current node's params+1/+2 are -1; otherwise
+	//  triggers 0x1EE on the params+0x264 node's params+0x48 and
+	//  params+0x24 nodes, journals 2 and runs the 0x800A00 then 0x800B40
+	//  walks on the list element selected by params+1/+2. Finally
+	//  journals 0, sets params+1 = -1, journals 1 and sets params+2 = -1.
+	//  A saved-callstack ref ends the helper early. Port note: the
+	//  native outer list access uses a byte offset without the *4 dword
+	//  scale; ElemAt (this file's convention) is used instead.
+	static void Helper_801600(ScriptThread* thread, int)
+	{
+		Node* const current = ScriptThread::CurrentScriptNode;
+		if (!thread || !current || !current->m_Parameters)
+			return;
+		uint32_t* const params = current->m_Parameters;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+		DataType* const list365 = (DataType*)GlobalScriptsArray[365];
+
+		if (Node* const triggerNode = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x2C))
+			triggerNode->TriggerGlobalScript(0x1ED, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+
+		Node* const menuNode = ParamNode(CacheScriptNode, 0x25C);
+		if (menuNode)
+		{
+			menuNode->_86B4B0(4);
+			DataType* const list290 = (DataType*)GlobalScriptsArray[290];
+			Node* const outerElem = ElemAt(ParamWord(menuNode, 0x1C), 0x118, list290);
+			const uint32_t entityList =
+				(outerElem && (uintptr_t)outerElem >= 0x1000000 &&
+				 ((uintptr_t)outerElem & 3) == 0)
+				? *(uint32_t*)((char*)outerElem + 0x40) : 0;
+			for (int i = 0; list65; ++i)
+			{
+				int count = 0;
+				uint32_t handle = entityList;
+				int* sizeParams[2] = { &count, (int*)&handle };
+				list65->PerformOperation(5, sizeParams);
+				if (i >= count)
+					break;
+				Node* const elem = (Node*)(uintptr_t)ElemAt(entityList, i, list65);
+				if (elem)
+				{
+					AddProp869EA0(elem, 6, 0);
+					if (elem->m_ScriptEntity)
+					{
+						uint32_t zero = 0;
+						elem->CallPropertySetter(0x280, &zero);
+						elem->CallPropertySetter(0xF6, &zero);
+					}
+				}
+				menuNode->_86B4B0(4);
+			}
+		}
+
+		if (params[0x04 / sizeof(uint32_t)] == 0xFFFFFFFF ||
+		    params[0x08 / sizeof(uint32_t)] == 0xFFFFFFFF)
+			return;
+
+		if (Node* const t48 = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x48))
+			t48->TriggerGlobalScript(0x1EE, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		if (Node* const t24 = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x24))
+			t24->TriggerGlobalScript(0x1EE, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+
+		//  list365[params+1] element's +4 list at params+2.
+		auto selectedInner = [&]() -> uint32_t
+		{
+			Node* const outer = ElemAt(params[0xC / sizeof(uint32_t)],
+				(int)params[0x04 / sizeof(uint32_t)], list365);
+			if (!outer)
+				return 0;
+			Node* const inner = ElemAt(*(uint32_t*)((char*)outer + 4),
+				(int)params[0x08 / sizeof(uint32_t)], list65);
+			return (uint32_t)(uintptr_t)inner;
+		};
+
+		current->_86B4B0(2);
+		{
+			uint32_t walkBuf[2] = { selectedInner(), 0 };
+			Helper_800A00(thread, walkBuf);
+		}
+		if (thread->HasCallStackRef())
+			return;
+
+		current->_86B4B0(2);
+		{
+			uint32_t walkBuf[2] = { selectedInner(), 0 };
+			Helper_800B40(thread, walkBuf);
+		}
+		if (thread->HasCallStackRef())
+			return;
+
+		current->_86B4B0(0);
+		params[0x04 / sizeof(uint32_t)] = 0xFFFFFFFF;
+		current->_86B4B0(1);
+		params[0x08 / sizeof(uint32_t)] = 0xFFFFFFFF;
 	}
 
 	static Scriptbaked* Create()

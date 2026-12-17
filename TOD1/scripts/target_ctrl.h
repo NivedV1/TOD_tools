@@ -26,6 +26,16 @@ public:
 			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
 	}
 
+	//  Purpose: native @0x869E60 thunk: node->m_ScriptEntity->
+	//  Script->_48A7E0(node, scriptId, args) -- direct script send,
+	//  no TriggerGlobalScript fallback. Null guards are port-side
+	//  (bird_root SendScript precedent).
+	static void SendScript(Node* node, int scriptId, void* args)
+	{
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
+	}
+
 	//  Purpose: clear the list(entity) word at a params offset
 	//  via GlobalScriptsArray[65] operation 3 (clear) with the
 	//  repo pointer-array convention (bd807ca); used by
@@ -72,23 +82,173 @@ public:
 		return *(const uint32_t*)(list->data() + (size_t)index * stride);
 	}
 
-	//  Purpose: documented no-op stubs for the SecuROM VM-thunked
-	//  target helpers (each entry is `jmp *0x12AFxxx/0x12B0xxx`
-	//  in the unpacked EXE, statically non-recoverable):
-	//  VmCallVoid covers the (thread, 0) helpers @0x7AD010
-	//  (State_7AD120), @0x7ACF90 (State_7ACFF0) and @0x7AF7A0
-	//  (State_7AF860); VmCallTmp covers the (thread, &tmpWord)
-	//  helpers @0x7AFC20, @0x7AFCB0, @0x7AFD50, @0x7AFDF0,
-	//  @0x7B1B80, @0x7B1C50, @0x7B1D10, @0x7B1DB0, @0x7B1E40 and
-	//  @0x7AE410, leaving *tmp unchanged. The real-bodied
-	//  helpers @0x7AD400 (0x2DB), @0x7AD9B0 (0x2DC), @0x7ADF60
-	//  (0x2DE) and @0x7B1F50 (0x2DD) are large native bodies
-	//  modelled by the same no-op stub pending a deeper pass
-	//  (Lever_Root @13126A0 stub precedent).
-	static void VmCallVoid(ScriptThread*)
+	//  Purpose: native @0x7ACE90 (called by @0x7AD010): resolves the
+	//  "Default_Target" child of the current node into params+0x18
+	//  (falling back to the node itself) and "Head_Sub_Target" into
+	//  params+0x1C (falling back to params+0x18), journalling 4/5,
+	//  then clears the params+0x20 entity list (Global65 op3) and
+	//  re-adds every child except params+0x18 (journal 6 + op9 per
+	//  element). Each resolve block bails when a saved callstack ref
+	//  is set (native checks [thread+0x3C]).
+	static void Sub_7ACE90(ScriptThread* thread)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+
+		auto findStore = [&](const char* name, int journal, int off) -> uint32_t
+		{
+			int findArgs[2] = {0, (int)(uintptr_t)name};
+			node->FindNode_Impl(findArgs);
+			node->_86B4B0((uint32_t)journal);
+			params[off / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+			return (uint32_t)findArgs[0];
+		};
+
+		if (findStore("Default_Target", 4, 0x18) == 0)
+		{
+			if (thread && thread->HasCallStackRef())
+				return;
+			node->_86B4B0(4);
+			params[0x18 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)node;
+		}
+		else if (thread && thread->HasCallStackRef())
+			return;
+
+		if (findStore("Head_Sub_Target", 5, 0x1c) == 0)
+		{
+			if (thread && thread->HasCallStackRef())
+				return;
+			node->_86B4B0(5);
+			params[0x1c / sizeof(uint32_t)] = params[0x18 / sizeof(uint32_t)];
+		}
+		else if (thread && thread->HasCallStackRef())
+			return;
+
+		node->_86B4B0(6);
+		ParamEntityListClear(node, 0x20);
+		for (Node* child = node->m_FirstChild; child; child = child->m_NextSibling)
+		{
+			if ((uint32_t)(uintptr_t)child == params[0x18 / sizeof(uint32_t)])
+				continue;
+			node->_86B4B0(6);
+			DataType* const listType = (DataType*)GlobalScriptsArray[65];
+			uint32_t childWord = (uint32_t)(uintptr_t)child;
+			uint32_t listWord = params[0x20 / sizeof(uint32_t)];
+			int* pp[2] = {(int*)&childWord, (int*)&listWord};
+			if (listType && listWord)
+				listType->PerformOperation(9, pp);
+		}
 	}
 
+	//  Purpose: native @0x7AD010 (helper for state 0x13A): journals
+	//  0x11, zeroes params+0x4C, runs Sub_7ACE90, then (bailing on a
+	//  saved callstack ref) resolves the target parent from
+	//  Cache params+0xD4 (node->m_Parent when it has that property,
+	//  else its parent), journals 0x15, stores it to params+0x5C and
+	//  ORs 0x40 into its user type; finally, when the parent has
+	//  Cache params+0xCC and its property 0 equals 1 and Cache
+	//  params+0xA8 equals 2, journals 1 and zeroes params+0xC.
+	static void Sub_7AD010(ScriptThread* thread)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+
+		node->_86B4B0(0x11);
+		params[0x4c / sizeof(uint32_t)] = 0;
+		Sub_7ACE90(thread);
+		if (thread && thread->HasCallStackRef())
+			return;
+
+		Node* const parent = node->m_Parent;
+		int has[2] = {0, 0};
+		has[1] = (int)ParamWord(CacheScriptNode, 0xd4);
+		if (parent)
+			parent->HasPropertyId(has);
+		Node* const found = has[0] ? parent : (parent ? parent->m_Parent : nullptr);
+		node->_86B4B0(0x15);
+		params[0x5c / sizeof(uint32_t)] = (uint32_t)(uintptr_t)found;
+		if (found)
+			found->SetUserType(found->GetUserType() | 0x40);
+
+		has[1] = (int)ParamWord(CacheScriptNode, 0xcc);
+		if (parent)
+			parent->HasPropertyId(has);
+		if (has[0])
+		{
+			uint32_t prop0 = 0;
+			PollWord_869E80(parent, 0, prop0);
+			if (prop0 == 1 && ParamWord(CacheScriptNode, 0xa8) == 2)
+			{
+				node->_86B4B0(1);
+				params[0xc / sizeof(uint32_t)] = 0;
+			}
+		}
+	}
+
+	//  Purpose: native @0x7ACF90 (helper for state 0x144): sends
+	//  scriptId -8 to the Cache params+0x26C node with {params+0x5C},
+	//  then -- when no saved callstack ref is set -- scriptId -5 to
+	//  the Cache params+0x27C node with {params+0x5C}.
+	static void Sub_7ACF90(ScriptThread* thread)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		uint32_t arg = params[0x5c / sizeof(uint32_t)];
+		SendScript((Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x26c), -8, &arg);
+		if (!thread || !thread->HasCallStackRef())
+		{
+			arg = params[0x5c / sizeof(uint32_t)];
+			SendScript((Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x27c), -5, &arg);
+		}
+	}
+
+	//  Purpose: native @0x7AF7A0 (helper for state 0x2D0): sets
+	//  property 5 = 0 on the params+0x18 node (@0x869EA0
+	//  AddScriptProperty), journals 6, then walks the params+0x20
+	//  entity list and does the same on each element with journal 6
+	//  per element (count re-read from the list every iteration).
+	static void Sub_7AF7A0(ScriptThread* thread)
+	{
+		(void)thread;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		uint32_t zero = 0;
+		Node* const first = (Node*)(uintptr_t)params[0x18 / sizeof(uint32_t)];
+		if (first)
+			first->AddScriptProperty(5, &zero);
+		node->_86B4B0(6);
+		for (int i = 0; i < EntityListCount(params[0x20 / sizeof(uint32_t)]); ++i)
+		{
+			Node* const elem =
+				(Node*)(uintptr_t)EntityListElemWord(params[0x20 / sizeof(uint32_t)], i);
+			zero = 0;
+			if (elem)
+				elem->AddScriptProperty(5, &zero);
+			node->_86B4B0(6);
+		}
+	}
+
+	//  Purpose: documented no-op stub for the SecuROM VM-thunked
+	//  (thread, &tmpWord) resolve helpers @0x7AFC20, @0x7AFCB0,
+	//  @0x7AFD50, @0x7AFDF0, @0x7B1B80, @0x7B1C50, @0x7B1D10,
+	//  @0x7B1DB0, @0x7B1E40 and @0x7AE410, leaving *tmp unchanged.
+	//  In the GOG image these have real bodies (they read property
+	//  0x2A8, send a negative scriptId through @0x869E60 and then run
+	//  a further targeting core, @0x7AE1E0 or @0x7AFE90); porting
+	//  them requires porting those cores (@0x7AE1E0/@0x7ACAC0,
+	//  @0x7AFE90) as well, so they stay stubs here pending that
+	//  deeper pass. The real-bodied helpers
+	//  @0x7AD400 (0x2DB), @0x7AD9B0 (0x2DC), @0x7ADF60 (0x2DE),
+	//  @0x7B1F50 (0x2DD) and @0x7AE410 are likewise large native
+	//  bodies (0x271-0x138E bytes each) modelled by the same stub.
 	static void VmCallTmp(ScriptThread*, uint32_t*)
 	{
 	}
@@ -225,14 +385,14 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x13A (@0x7AD120,
-	//  objdump): runs the VM-thunked helper VmCall_7AD010 stub,
-	//  then, when no saved callstack ref is set, installs the
+	//  objdump): runs the native helper Sub_7AD010, then, when no
+	//  saved callstack ref is set, installs the
 	//  Handler_7AC850 -> Handler_7ACA20 transition pair
 	//  (@0x48CE10, field_4=0) with dummy GlobalScriptsArray[90].
 	//  Ends with DecreaseStateMessageCount.
 	static void State_7AD120(ScriptThread* thread, void*)
 	{
-		VmCallVoid(thread);
+		Sub_7AD010(thread);
 		if (thread && !thread->HasCallStackRef())
 		{
 			thread->StoreMethodInformation(&Handler_7AC850, 0, &Handler_7ACA20,
@@ -243,11 +403,11 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x144 (@0x7ACFF0,
-	//  objdump): runs the VM-thunked helper VmCall_7ACF90 stub,
-	//  then the DecreaseStateMessageCount tail.
+	//  objdump): runs the native helper Sub_7ACF90, then the
+	//  DecreaseStateMessageCount tail.
 	static void State_7ACFF0(ScriptThread* thread, void*)
 	{
-		VmCallVoid(thread);
+		Sub_7ACF90(thread);
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -378,11 +538,11 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x2D0 (@0x7AF860,
-	//  objdump): runs the VM-thunked helper VmCall_7AF7A0 stub,
-	//  then the DecreaseStateMessageCount tail.
+	//  objdump): runs the native helper Sub_7AF7A0, then the
+	//  DecreaseStateMessageCount tail.
 	static void State_7AF860(ScriptThread* thread, void*)
 	{
-		VmCallVoid(thread);
+		Sub_7AF7A0(thread);
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -489,19 +649,49 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
+	//  Purpose: native @0x7AD360 (helper for state 0x2DA): writes
+	//  params+0x48 to *out when it is zero (no journal); otherwise
+	//  journals 0x14 and scans the params+0x58 entity list, returning
+	//  params+0x48 as soon as it finds that node in the list (journal
+	//  0x14 per element checked), else params+0x2C.
+	static void Sub_7AD360(ScriptThread* thread, uint32_t* out)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !out)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		if (!params[0x48 / sizeof(uint32_t)])
+		{
+			*out = params[0x2c / sizeof(uint32_t)];
+			return;
+		}
+		node->_86B4B0(0x14);
+		for (int i = 0; i < EntityListCount(params[0x58 / sizeof(uint32_t)]); ++i)
+		{
+			const uint32_t elem = EntityListElemWord(params[0x58 / sizeof(uint32_t)], i);
+			if (elem == params[0x48 / sizeof(uint32_t)])
+			{
+				*out = params[0x48 / sizeof(uint32_t)];
+				return;
+			}
+			node->_86B4B0(0x14);
+		}
+		*out = params[0x2c / sizeof(uint32_t)];
+	}
+
 	//  Purpose: shared body of the poll states 0x2DA
 	//  (@0x7AF880, helper @7AD360), 0x2DB (@0x7AF940, helper
 	//  @0x7AD400), 0x2DC (@0x7AFA00, helper @7AD9B0), 0x2DD
 	//  (@0x7B2C10, helper @7B1F50) and 0x2DE (@0x7AFAC0, helper
 	//  @7ADF60): journal 0x10, params+0x48 = args[0], run the
-	//  helper on a tmp word seeded with args[0] (VmCallTmp
-	//  stub; @7AD360 is a VM thunk, the other three are
-	//  real-bodied helpers modelled as stubs), journal 9,
-	//  params+0x2C = tmp; bail on a saved callstack ref or a
-	//  zero params+0x2C; poll property 6 on that node (bail on
-	//  zero), poll 6 and 4 again, journal 0xA, params+0x30 =
-	//  the property-4 result. Ends with DecreaseStateMessageCount.
-	static void PollResolveState(ScriptThread* thread, void* args)
+	//  helper on a tmp word seeded with args[0] (@7AD360 ported as
+	//  Sub_7AD360; the other four are large native bodies still
+	//  modelled by the VmCallTmp stub), journal 9, params+0x2C =
+	//  tmp; bail on a saved callstack ref or a zero params+0x2C;
+	//  poll property 6 on that node (bail on zero), poll 6 and 4
+	//  again, journal 0xA, params+0x30 = the property-4 result.
+	//  Ends with DecreaseStateMessageCount.
+	static void PollResolveState(ScriptThread* thread, void* args, void (*helper)(ScriptThread*, uint32_t*))
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
 		if (node && node->m_Parameters && thread)
@@ -510,7 +700,7 @@ public:
 			node->_86B4B0(0x10);
 			uint32_t tmp = args ? *(const uint32_t*)args : 0;
 			params[0x48 / sizeof(uint32_t)] = tmp;
-			VmCallTmp(thread, &tmp);
+			helper(thread, &tmp);
 			node->_86B4B0(9);
 			params[0x2c / sizeof(uint32_t)] = tmp;
 
@@ -531,11 +721,11 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
-	static void State_7AF880(ScriptThread* thread, void* args) { PollResolveState(thread, args); }
-	static void State_7AF940(ScriptThread* thread, void* args) { PollResolveState(thread, args); }
-	static void State_7AFA00(ScriptThread* thread, void* args) { PollResolveState(thread, args); }
-	static void State_7AFAC0(ScriptThread* thread, void* args) { PollResolveState(thread, args); }
-	static void State_7B2C10(ScriptThread* thread, void* args) { PollResolveState(thread, args); }
+	static void State_7AF880(ScriptThread* thread, void* args) { PollResolveState(thread, args, &Sub_7AD360); }
+	static void State_7AF940(ScriptThread* thread, void* args) { PollResolveState(thread, args, &VmCallTmp); }
+	static void State_7AFA00(ScriptThread* thread, void* args) { PollResolveState(thread, args, &VmCallTmp); }
+	static void State_7AFAC0(ScriptThread* thread, void* args) { PollResolveState(thread, args, &VmCallTmp); }
+	static void State_7B2C10(ScriptThread* thread, void* args) { PollResolveState(thread, args, &VmCallTmp); }
 
 	//  Purpose: paired state for method 0x2DF (@0x7AFB80,
 	//  objdump): polls properties 6 and 4 on the args[0] node,

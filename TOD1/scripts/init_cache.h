@@ -970,7 +970,7 @@ public:
 
 		//  Phase 7 (interleaved misc @71BDDA-71C0D9, disasm-verified):
 		//  Common param clear, MemoryCards lookup, default volume vars,
-		//  platform id, control_type list fill (stubbed below), TextSlot
+		//  platform id, control_type list fill (ported below), TextSlot
 		//  lookups and the +0xA8=2 marker.
 		CommonScriptNode->_86B4B0(0x0D);
 		CommonScriptNode->m_Parameters[0x8C / sizeof(uint32_t)] = 0;
@@ -998,8 +998,8 @@ public:
 		{ int ga[1] = {0}; cacheNode->GetPlatform(ga); cacheNode->_86B4B0(0x09); cacheParams[0xA4 / sizeof(uint32_t)] = (uint32_t)ga[0]; }
 		if (thread->HasCallStackRef()) return;
 
-		//  control_type config read (485770 + 4014B0) feeds only the
-		//  @70F3C0 string-keyed list fill; both remain documented stubs.
+		//  control_type config read (485770 + 4014B0) is still not
+		//  ported; the @70F3C0 key map and @711390 key list below are.
 		MegaProc70F3C0(thread);
 		if (thread->HasCallStackRef()) return;
 		MegaProc711390(thread);
@@ -1119,10 +1119,12 @@ public:
 	}
 
 	//  Chained list-fill procedures @71E280 (F4) -> @71CC80 (F3) ->
-	//  @71C230 (F2), called only from @720C80's tail. Documented stubs
-	//  until ported (mechanical notify-group tables; see investigation
-	//  artifacts /tmp/opencode/inv_ev_71c230.txt, inv_ev_71cc80.txt,
-	//  inv_ev_71e280.txt from the decomposition pass).
+	//  @71C230 (F2), called only from @720C80's tail. LEFT OPEN: in GOG
+	//  this is not a thunk but one ~10 KB body @71E280-@720C5D
+	//  (objdump) that builds GlobalScriptsArray[65] list(entity) values
+	//  (ReturnNew @4C8A50), reads Cache params+0x3D8 / Common
+	//  params+0x220 and calls @70F360/@70F150 plus @70F320/@713FA0,
+	//  neither of which is ported yet. Needs those helpers first.
 	static void MegaProc71E280(ScriptThread*, int)
 	{
 	}
@@ -1264,20 +1266,333 @@ public:
 		MegaProc71E280(thread, 0);
 	}
 
-	//  @70F3C0 string-keyed list fill (called from @719070 phase 7):
-	//  documented stub until ported (GlobalScriptsArray[150]-typed list).
+	//  @70F3C0 key-name -> key-code fill (called from @719070 phase 7,
+	//  objdump-verified): for each native .rdata row (129 of them, in
+	//  order) journal 0xCD on the Cache node, then run dict(integer)
+	//  GlobalScriptsArray[218] (@0xA3BB0C) PerformOperation(5) to insert
+	//  {name, code} into the Cache params+0x3B4 dictionary. Op5 is the
+	//  DictType "insert(string, x)" operation (DictType.cpp).
 	static void MegaProc70F3C0(ScriptThread*)
 	{
+		Node* const cacheNode = CacheScriptNode;
+		DataType* const type218 = (DataType*)GlobalScriptsArray[218];
+		if (!cacheNode || !type218) //  port guard
+			return;
+		uint32_t mapWord = cacheNode->m_Parameters[0x3B4 / sizeof(uint32_t)];
+		static const struct { const char* name; int code; } entries[] =
+		{
+			{"0", 12},
+			{"1", 13},
+			{"2", 14},
+			{"3", 15},
+			{"4", 16},
+			{"5", 17},
+			{"6", 18},
+			{"7", 19},
+			{"8", 20},
+			{"9", 21},
+			{"A", 22},
+			{"B", 25},
+			{"C", 27},
+			{"D", 31},
+			{"E", 34},
+			{"F", 37},
+			{"G", 53},
+			{"H", 54},
+			{"I", 56},
+			{"J", 58},
+			{"K", 59},
+			{"L", 62},
+			{"M", 68},
+			{"N", 69},
+			{"O", 90},
+			{"P", 91},
+			{"Q", 95},
+			{"R", 96},
+			{"S", 103},
+			{"T", 107},
+			{"U", 109},
+			{"V", 112},
+			{"W", 113},
+			{"X", 114},
+			{"Y", 115},
+			{"Z", 117},
+			{"F1", 38},
+			{"F2", 45},
+			{"F3", 46},
+			{"F4", 47},
+			{"F5", 48},
+			{"F6", 49},
+			{"F7", 50},
+			{"F8", 51},
+			{"F9", 52},
+			{"F10", 39},
+			{"F11", 40},
+			{"F12", 41},
+			{"F13", 42},
+			{"F14", 43},
+			{"F15", 44},
+			{"ESCAPE", 36},
+			{"INSERT", 57},
+			{"DELETE", 32},
+			{"HOME", 55},
+			{"END", 35},
+			{"PAGEUP", 93},
+			{"PAGEDOWN", 92},
+			{"'", 1},
+			{"BACKSPACE", 26},
+			{"\\", 8},
+			{"CAPSLOCK", 28},
+			{",", 3},
+			{"=", 11},
+			{"\xB4", 10},
+			{"[", 7},
+			{"-", 2},
+			{".", 4},
+			{"]", 9},
+			{"RETURN", 99},
+			{";", 6},
+			{"/", 5},
+			{"SPACE", 105},
+			{"TAB", 108},
+			{"DOWN", 33},
+			{"LEFT", 65},
+			{"RIGHT", 100},
+			{"UP", 111},
+			{"NUMLOCK", 71},
+			{"NUMPAD0", 79},
+			{"NUMPAD1", 80},
+			{"NUMPAD2", 81},
+			{"NUMPAD3", 82},
+			{"NUMPAD4", 83},
+			{"NUMPAD5", 84},
+			{"NUMPAD6", 85},
+			{"NUMPAD7", 86},
+			{"NUMPAD8", 87},
+			{"NUMPAD9", 88},
+			{"NUMPAD,", 74},
+			{"NUMPADENTER", 89},
+			{"NUMPAD=", 78},
+			{"NUMPAD*", 73},
+			{"NUMPAD+", 77},
+			{"NUMPAD.", 75},
+			{"NUMPAD/", 76},
+			{"NUMPAD-", 72},
+			{"LCONTROL", 64},
+			{"LALT", 63},
+			{"LSHIFT", 66},
+			{"RCONTROL", 98},
+			{"RALT", 97},
+			{"RSHIFT", 101},
+			{"SCROLLOCK", 104},
+			{"SYSRQ", 106},
+			{"PAUSE", 94},
+			{"LWIN", 67},
+			{"RWIN", 102},
+			{"AT", 23},
+			{"AX", 24},
+			{"COLON", 29},
+			{"CONVERT", 30},
+			{"KANA", 60},
+			{"KANJI", 61},
+			{"NOCONVERT", 70},
+			{"UNLABELED", 110},
+			{"YEN", 116},
+			{"MOUSE_BUTTON_0", 118},
+			{"MOUSE_BUTTON_1", 119},
+			{"MOUSE_BUTTON_2", 122},
+			{"MOUSE_BUTTON_3", 124},
+			{"MOUSE_BUTTON_4", 125},
+			{"MOUSE_BUTTON_5", 126},
+			{"MOUSE_BUTTON_6", 127},
+			{"MOUSE_BUTTON_7", 128},
+			{"MOUSE_BUTTON_WHEEL_UP", 123},
+			{"MOUSE_BUTTON_WHEEL_DOWN", 120},
+			{"OEM102", 129},
+			{"NOKEY", 121},
+		};
+		for (const auto& entry : entries)
+		{
+			cacheNode->_86B4B0(0xCD);
+			const char* name = entry.name;
+			int code = entry.code;
+			int* pp[3] = {(int*)&name, (int*)&code, (int*)&mapWord};
+			type218->PerformOperation(5, pp);
+		}
 	}
 
-	//  Unidentified helper called from @719070 phase 7 (@71BFBE):
-	//  documented stub until identified.
+	//  @711390 key-index list fill (called from @719070 phase 7,
+	//  objdump-verified): the Cache params+0x3B8 list (list(string),
+	//  GlobalScriptsArray[50] @0xA3B86C) is first extended with
+	//  CommonScriptNode params+0x2D0 empty strings (journal 0xCE and
+	//  list op9 push_back each), then a 128-row index -> key-name table
+	//  is written with list op11 (assign index). The rows are the native
+	//  table in order; this is the reverse of MegaProc70F3C0's map.
 	static void MegaProc711390(ScriptThread*)
 	{
+		Node* const cacheNode = CacheScriptNode;
+		DataType* const type50 = (DataType*)GlobalScriptsArray[50];
+		if (!cacheNode || !type50) //  port guard
+			return;
+		uint32_t listWord = cacheNode->m_Parameters[0x3B8 / sizeof(uint32_t)];
+		const int count = (int)CommonScriptNode->m_Parameters[0x2D0 / sizeof(uint32_t)];
+		for (int i = 0; i < count; ++i)
+		{
+			cacheNode->_86B4B0(0xCE);
+			const char* empty = "";
+			int* pp[2] = {(int*)&empty, (int*)&listWord};
+			type50->PerformOperation(9, pp);
+		}
+		static const struct { int index; const char* name; } entries[] =
+		{
+			{0, "0"},
+			{1, "1"},
+			{2, "2"},
+			{3, "3"},
+			{4, "4"},
+			{5, "5"},
+			{6, "6"},
+			{7, "7"},
+			{8, "8"},
+			{9, "9"},
+			{10, "A"},
+			{11, "B"},
+			{12, "C"},
+			{13, "D"},
+			{14, "E"},
+			{15, "F"},
+			{16, "G"},
+			{17, "H"},
+			{18, "I"},
+			{19, "J"},
+			{20, "K"},
+			{21, "L"},
+			{22, "M"},
+			{23, "N"},
+			{24, "O"},
+			{25, "P"},
+			{26, "Q"},
+			{27, "R"},
+			{28, "S"},
+			{29, "T"},
+			{30, "U"},
+			{31, "V"},
+			{32, "W"},
+			{33, "X"},
+			{34, "Y"},
+			{35, "Z"},
+			{36, "F1"},
+			{37, "F2"},
+			{38, "F3"},
+			{39, "F4"},
+			{40, "F5"},
+			{41, "F6"},
+			{42, "F7"},
+			{43, "F8"},
+			{44, "F9"},
+			{45, "F10"},
+			{46, "F11"},
+			{47, "F12"},
+			{48, "F13"},
+			{49, "F14"},
+			{50, "F15"},
+			{52, "INSERT"},
+			{53, "DELETE"},
+			{54, "HOME"},
+			{55, "END"},
+			{56, "PAGEUP"},
+			{57, "PAGEDOWN"},
+			{58, "'"},
+			{59, "BACKSPACE"},
+			{60, "\\"},
+			{61, "CAPSLOCK"},
+			{62, ","},
+			{63, "="},
+			{64, "\xB4"},
+			{65, "["},
+			{66, "-"},
+			{67, "."},
+			{68, "]"},
+			{69, "RETURN"},
+			{70, ";"},
+			{71, "/"},
+			{72, "SPACE"},
+			{73, "TAB"},
+			{74, "DOWN"},
+			{75, "LEFT"},
+			{76, "RIGHT"},
+			{77, "UP"},
+			{78, "NUMLOCK"},
+			{79, "NUMPAD0"},
+			{80, "NUMPAD1"},
+			{81, "NUMPAD2"},
+			{82, "NUMPAD3"},
+			{83, "NUMPAD4"},
+			{84, "NUMPAD5"},
+			{85, "NUMPAD6"},
+			{86, "NUMPAD7"},
+			{87, "NUMPAD8"},
+			{88, "NUMPAD9"},
+			{89, "NUMPAD,"},
+			{90, "NUMPADENTER"},
+			{91, "NUMPAD="},
+			{92, "NUMPAD*"},
+			{93, "NUMPAD+"},
+			{94, "NUMPAD."},
+			{95, "NUMPAD/"},
+			{96, "NUMPAD-"},
+			{97, "LCONTROL"},
+			{98, "LALT"},
+			{99, "LSHIFT"},
+			{100, "RCONTROL"},
+			{101, "RALT"},
+			{102, "RSHIFT"},
+			{103, "SCROLLOCK"},
+			{104, "SYSRQ"},
+			{105, "PAUSE"},
+			{106, "LWIN"},
+			{107, "RWIN"},
+			{108, "AT"},
+			{109, "AX"},
+			{110, "COLON"},
+			{111, "CONVERT"},
+			{112, "KANA"},
+			{113, "KANJI"},
+			{114, "NOCONVERT"},
+			{115, "UNLABELED"},
+			{116, "YEN"},
+			{117, "MOUSE_BUTTON_0"},
+			{118, "MOUSE_BUTTON_1"},
+			{122, "MOUSE_BUTTON_2"},
+			{123, "MOUSE_BUTTON_3"},
+			{124, "MOUSE_BUTTON_4"},
+			{125, "MOUSE_BUTTON_5"},
+			{126, "MOUSE_BUTTON_6"},
+			{127, "MOUSE_BUTTON_7"},
+			{119, "MOUSE_BUTTON_WHEEL_UP"},
+			{121, "MOUSE_BUTTON_WHEEL_DOWN"},
+			{128, "OEM102"},
+			{120, "NOKEY"},
+		};
+		for (const auto& entry : entries)
+		{
+			cacheNode->_86B4B0(0xCE);
+			int index = entry.index;
+			const char* name = entry.name;
+			int* pp[3] = {&index, (int*)&name, (int*)&listWord};
+			type50->PerformOperation(11, pp);
+		}
 	}
 
-	//  @717820 (SecuROM jmp-thunk, called at @719070 tail with (thread, 0)):
-	//  documented stub until the island body is recovered.
+	//  @717820 (called at @719070 tail with (thread, 0)). LEFT OPEN: in
+	//  GOG this is not a SecuROM thunk; the body spans @717820-@719066
+	//  (objdump). It walks the Cache params+0x3B0 control list, takes
+	//  each control's key string via Control::GetKeyStr (@9249C0),
+	//  linearly searches the Cache+0x3B8 list(string) through @715F70
+	//  (returns the element index or 0x78 = NOKEY) and stores ~129
+	//  results into Cache params+0x608.... Needs @715F70 ported (it is
+	//  not present in the port) plus a verified per-row mapping of the
+	//  129 stores before it can be completed faithfully.
 	static void MegaProc717820(ScriptThread*, int)
 	{
 	}
@@ -1860,10 +2175,14 @@ public:
 			if (r == -1) { popDefault3(); return; }
 			if (r == 1) return;
 
-			//  IsCutsceneMaker config read via VM thunk @417CF6;
-			//  documented stub returning 0 (branch taken below).
-			const int isCutsceneMaker = 0;
-			if (isCutsceneMaker != 1)
+			//  IsCutsceneMaker config read (@713A1F, objdump): the config
+			//  manager [0xA3B578] looked up through @0x485310
+			//  (tBuiltin->GetConfigTruth) with the .rdata string
+			//  @0x9C475C = "IsCutsceneMaker"; only a true (1) result takes
+			//  the Case16 shortcut.
+			int isCutsceneMaker[2] = {0, (int)"IsCutsceneMaker"};
+			tBuiltin->GetConfigTruth(isCutsceneMaker);
+			if (isCutsceneMaker[0] != 1)
 				goto LabA65;
 		}
 			goto Case16;

@@ -21,45 +21,81 @@ public:
 			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
 	}
 
-	//  Purpose: SecuROM VM-thunk pair helper @0x631F90 (jmp
-	//  *[0x12B0240]; called by Helper_7EC330 with (thread, &slot)
-	//  under CommonTriggerScriptNode, the slot preset to the
-	//  current node). Behavior is not statically recoverable;
-	//  documented no-op stub (Lever_Root VmCall precedent).
-	static void VmCall_631F90(ScriptThread*, int*)
+	//  Purpose: shared trigger pair helper @0x631F90 (in the old
+	//  RELOADED dump a SecuROM slot thunk, jmp *[0x12B0240];
+	//  TOD-GOG.exe has the real body in place at 0x631F90, so it is
+	//  ported here). cdecl (thread, int* slot), thread unused:
+	//  slot holds a node. Sets the node's property 0x5BE to 1
+	//  (@0x86A6C0), polls property 0x5B5 (@0x86A6A0) and, when the
+	//  polled word is 1, reads property 0x5BF of the node+0x40
+	//  (parent) object and stores it into the node's property 0x5B4.
+	//  Null guards are port-side (native dereferences unchecked).
+	static void VmCall_631F90(ScriptThread*, int* slot)
 	{
+		if (!slot)
+			return;
+		Node* const node = (Node*)(uintptr_t)(uint32_t)*slot;
+		if (!node || !node->m_ScriptEntity)
+			return;
+
+		int one = 1;
+		node->CallPropertySetter(0x5be, &one);
+
+		int poll5b5 = 0;
+		node->GetScriptEntityPropertyValue(0x5b5, (uint8_t*)&poll5b5);
+		if (poll5b5 != 1)
+			return;
+
+		Node* const parent = (Node*)(uintptr_t)
+			*(const uint32_t*)((const char*)node + 0x40);
+		uint32_t poll5bf = 0;
+		if (parent && parent->m_ScriptEntity)
+			parent->GetScriptEntityPropertyValue(0x5bf, (uint8_t*)&poll5bf);
+		node->CallPropertySetter(0x5b4, &poll5bf);
 	}
 
-	//  Purpose: SecuROM VM-thunk probe @0x7EBE70 (jmp
-	//  *[0x12AFDB0], slot -> 0x1319D90; body in the .securom
-	//  section, following bytes VM-scrambled): invoked by
-	//  State_7EBF90 / State_7EC130 with (thread, &out); the
-	//  0x13B state bails on a nonzero probe and the 0x1D7 state
-	//  stores the probe word. Behavior is not statically
-	//  recoverable; stub writes 0 to *out (documented no-op
-	//  stub, Trigger_Activate_Combo VmCall_7DF450 precedent), so
-	//  the 0x13B reset proceeds and 0x1D7 stores 0 pending a
-	//  runtime capture.
+	//  Purpose: pair-resolve probe @0x7EBE70 (in the old RELOADED
+	//  dump a SecuROM slot thunk, jmp *[0x12AFDB0], slot ->
+	//  0x1319D90): invoked by State_7EBF90 / State_7EC130 with
+	//  (thread, &out); the 0x13B state bails on a nonzero probe and
+	//  the 0x1D7 state stores the probe word. TOD-GOG.exe has the
+	//  real body: it swaps CurrentScriptNode to CommonTriggerScriptNode,
+	//  runs the 0x631940 pair helper on {pair0, current node}, and if
+	//  pair0 is nonzero runs 0x632060 and writes *out = (pair0 != 0),
+	//  else *out = 0 (same shape as Trigger_Activate_Vignette
+	//  Helper_7F2640). Not completed here: 0x631940 needs the Node
+	//  property reader @0x86BB80 (and the @0x869E80 poll) which the
+	//  port does not expose, and Vignette keeps the same helper as a
+	//  documented stub. Stub writes 0 to *out, so the 0x13B reset
+	//  proceeds and 0x1D7 stores 0 pending that engine support.
 	static void VmCall_7EBE70(ScriptThread*, int* out)
 	{
 		if (out)
 			*out = 0;
 	}
 
-	//  Purpose: SecuROM VM-thunk wake call @0x7EC260 (jmp
-	//  *[0x12AF658], slot -> 0x1319D70; body in the .securom
-	//  section): invoked by Helper_7EC330 (params+0x1C float not
-	//  positive) and State_7EC2E0 with (thread, 0) after
-	//  restoring this node as CurrentScriptNode. Behavior is
-	//  not statically recoverable; documented no-op stub
-	//  (Lever_Root VmCall precedent).
+	//  Purpose: wake helper @0x7EC260 (in the old RELOADED dump a
+	//  SecuROM slot thunk, jmp *[0x12AF658], slot -> 0x1319D70):
+	//  invoked by Helper_7EC330 (params+0x1C float not positive)
+	//  and State_7EC2E0 with (thread, 0) after restoring this node as
+	//  CurrentScriptNode. TOD-GOG.exe has the real body: it runs the
+	//  engine routine @0x7EC170(thread, 0) (script-method dispatch
+	//  over GlobalScriptsArray [A3B8A8] + scene-time bookkeeping),
+	//  bails on a saved callstack ref, runs the @0x631E90 pair helper,
+	//  then polls property 0x5B9 on the node+0x40 object: nonzero
+	//  journals 0xB (@0x86B4B0) and zeroes the +0x30 word of the
+	//  object at node+0x18. Not completed here: 0x7EC170 is an
+	//  engine-internal dispatcher (GlobalScriptsArray internals,
+	//  @0x90B340/@0x90B380) with no port-side equivalent, so the body
+	//  cannot be reproduced faithfully inside a script header.
+	//  Documented no-op stub (Lever_Root VmCall precedent).
 	static void VmCall_7EC260(ScriptThread*, int)
 	{
 	}
 
 	//  Purpose: player-model fire helper @0x7EC330 (cdecl
 	//  (thread, 0); called by State_7EC3D0): probes this node
-	//  through VmCall_631F90 (stub above, slot preset to this
+	//  through VmCall_631F90 (ported above, slot preset to this
 	//  node) under CommonTriggerScriptNode and bails on a saved
 	//  callstack ref. When this node's params+0x1C float is
 	//  positive, sends -6 with buffer {node, 0x13, params+0x1C

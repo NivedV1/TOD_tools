@@ -1,0 +1,275 @@
+# Handler backlog
+
+Snapshot: 2026-12-16, `linux-port` working tree of `NivedV1/TOD_tools`.
+
+This file tracks the remaining script-handler translation work (the VM bytecode
+is not executed; handlers are hand-ported to C++). It is generated from the
+markers in `TOD1/scripts/*.h`:
+
+- `stub` mentions: a proxy for handlers that are registered but still stubbed
+  or park-shaped. PROGRESS.md (2026-12-15) estimates **~703 handlers / ~699
+  locals across 79 files**, led by the `HUD_*` group (29 files) - treat the
+  table below as the same backlog seen from the source side.
+- `unported` mentions: explicit notes that a native body is missing.
+
+Counts are mentions, not distinct handlers (one handler can be mentioned
+several times), so use them for ranking, not for an exact total.
+Regenerate with:
+
+    cd TOD1/scripts
+    for f in *.h; do c=$(grep -c -i stub "$f"); [ "$c" -gt 0 ] && echo "$c $f"; done | sort -rn
+
+## Summary
+
+- Script headers: 399
+- Files with stub markers: 110
+- Stub mentions: 843
+- "unported" mentions: 33 across 13 files
+
+## Per-file ranking (stub mentions)
+
+| File | Stub mentions |
+|---|---:|
+| `weapon_effects_ctrl.h` | 86 |
+| `vehicle_ai.h` | 43 |
+| `vehicle_placeholder.h` | 41 |
+| `weapon_shell_move_ctrl.h` | 40 |
+| `Vehicle_sound_ctrl.h` | 32 |
+| `master_control_resource_ctrl.h` | 32 |
+| `master_control.h` | 29 |
+| `HUD_intermission.h` | 26 |
+| `SessionLog.h` | 19 |
+| `wear_placeholder.h` | 18 |
+| `vaporize_object_placeholder.h` | 18 |
+| `traffic_vehicle_placeholder.h` | 17 |
+| `tutorial_ctrl.h` | 13 |
+| `target_ctrl.h` | 11 |
+| `weapon_placeholder.h` | 10 |
+| `Trigger_Activate_Camera.h` | 10 |
+| `init_cache.h` | 10 |
+| `Trigger_Activate_Racing_Countdown.h` | 9 |
+| `Trigger_Activate_Prop.h` | 9 |
+| `Trigger_Activate_PlayerModel.h` | 9 |
+| `Trigger_Activate_Mounted_Gun.h` | 9 |
+| `Trigger_Activate_MiscEffect.h` | 9 |
+| `Trigger_Activate_Loco_Move.h` | 9 |
+| `IntroMain.h` | 9 |
+| `Trigger_Activate_Weapons.h` | 8 |
+| `Trigger_Activate_Vignette.h` | 8 |
+| `Trigger_Activate_Tutorial_Ctrl.h` | 8 |
+| `Trigger_Activate_Trig_Noaction_Reactivate.h` | 8 |
+| `Trigger_Activate_Text_Effect.h` | 8 |
+| `Trigger_Activate_Sound.h` | 8 |
+| `Trigger_Activate_Radar.h` | 8 |
+| `Trigger_Activate_Particle.h` | 8 |
+| `Trigger_Activate_Overall_Score.h` | 8 |
+| `Trigger_Activate_Load_Unload_Save.h` | 8 |
+| `Trigger_Activate_Lever.h` | 8 |
+| `Trigger_Activate_Fog.h` | 8 |
+| `Trigger_Activate_Enable_Disable.h` | 8 |
+| `Trigger_Activate_Dummy.h` | 8 |
+| `Trigger_Activate_Color.h` | 8 |
+| `trafficsystem_admin.h` | 8 |
+| `Trigger_Lock_To_Mounted_Weapon.h` | 7 |
+| `Trigger_Activate_Reset_Character.h` | 7 |
+| `Trigger_Activate_Faction.h` | 7 |
+| `Trigger_Activate_Door.h` | 7 |
+| `Trigger_Activate_Combo.h` | 7 |
+| `Tutorial_pc_index_root.h` | 6 |
+| `Subtitle.h` | 6 |
+| `master_control_object_fade_ctrl.h` | 6 |
+| `database_mission_specific.h` | 6 |
+| `Trigger_Condition.h` | 5 |
+| `Trigger_Condition_Base_Type.h` | 5 |
+| `Trigger_Activate_Cutscene.h` | 5 |
+| `Trigger_Activate_Countdown.h` | 5 |
+| `target_dummy_root.h` | 5 |
+| `prop_root.h` | 5 |
+| `master_mission_ctrl.h` | 5 |
+| `Trigger_Condition_Logical.h` | 4 |
+| `Trigger_Activate_Player.h` | 4 |
+| `Particle_on_Hit.h` | 4 |
+| `camera_sound_ctrl.h` | 4 |
+| `bird_aictrl.h` | 4 |
+| `Trigger_Activate_Objective.h` | 3 |
+| `target_system_database.h` | 3 |
+| `node_trigger_activator.h` | 3 |
+| `Lever_Root.h` | 3 |
+| `damage_ctrl.h` | 3 |
+| `civilian_enemies_parent.h` | 3 |
+| `character_sentry_draw.h` | 3 |
+| `character_sentry_ai.h` | 3 |
+| `camera_gfx_ctrl.h` | 3 |
+| `wind_mill.h` | 2 |
+| `weapon_shell.h` | 2 |
+| `virgilio_sign.h` | 2 |
+| `Trigger_Condition_Counter.h` | 2 |
+| `target_dummy_physic_ctrl.h` | 2 |
+| `prop_ai_ctrl.h` | 2 |
+| `master_control_save_ctrl_XBOX.h` | 2 |
+| `master_control_load_ctrl.h` | 2 |
+| `database_animslot.h` | 2 |
+| `database_animslot_crossblend.h` | 2 |
+| `database_animslot_actioninfo_for_motions.h` | 2 |
+| `character_physic_ctrl.h` | 2 |
+| `character_action_ctrl.h` | 2 |
+| `camera_move_ctrl.h` | 2 |
+| `camera_basic_ai.h` | 2 |
+| `bird_movectrl.h` | 2 |
+| `Trigger_Condition_Vehicle.h` | 1 |
+| `Trigger_Condition_Mission_More.h` | 1 |
+| `Trigger_Condition_Mission.h` | 1 |
+| `SpriteFader.h` | 1 |
+| `Pedestriansystem.h` | 1 |
+| `Neighborhood.h` | 1 |
+| `master_delivery_control.h` | 1 |
+| `master_ctrl_rumble_ctrl.h` | 1 |
+| `master_ctrl_on_movable_object_ctrl.h` | 1 |
+| `master_control_trigger_ctrl.h` | 1 |
+| `master_control_save_ctrl_PS2.h` | 1 |
+| `master_control_particle_damage_ctrl.h` | 1 |
+| `master_control_delayed_message_ctrl.h` | 1 |
+| `Introcutscene_ctrl.h` | 1 |
+| `HUD_SettingsMenu.h` | 1 |
+| `HUD_ammo_bar.h` | 1 |
+| `database_mission_objective.h` | 1 |
+| `database_enemy_speaks.h` | 1 |
+| `Conveyor_root.h` | 1 |
+| `CollisionWarning.h` | 1 |
+| `character_weapon_ctrl.h` | 1 |
+| `character_root.h` | 1 |
+| `character_player_ai.h` | 1 |
+| `character_Normal_Move_ctrl.h` | 1 |
+
+## Known blockers for the main menu
+
+From `MENU_DUMP_CHECKLIST.md` (open items):
+
+- [ ] Complete the realtime input controller and menu mode notification
+  (`master_control_realtime_input_ctrl`, 35 methods / 44 locals, unported).
+- [ ] Verify confirm at runtime through the intermission handler for New Game
+  (13), Load Game (15), Options (9), Credits (16), Quit Game (14).
+- [ ] Menu thread `@6CECE0` post-one-shot body (cases 1..0x5C).
+- [ ] Script-local sub-helpers (`@6B2130`, `@6B1260`, `@6C5FE0`, ...) are stubs.
+- [ ] Load page appearance and mission-load progression after `Trig(0x403)`.
+- [ ] Menu frame rendering: the transition happens without a crash but the
+  menu frame is black / menu text is not drawn (known pre-existing gap).
+
+From this session's investigation (2026-12-16):
+
+- The scene-init broadcast (`0x13A/0x13B/0x161` replayed for every node in
+  `Scene::Start`) does not complete: ported handlers contain loops gated on
+  `HasCallStackRef()` that the synchronous C++ dispatch never satisfies, so
+  they run to completion instead of yielding. The `HUD` node (and therefore
+  `HUD_root` / `HUD_intermission`, the menu) is never initialized.
+- Fixed so far: the `HUD_radar` loop is bounded, `Node::FindNode` binary-searches
+  the CRC-sorted name index, and `_48A7E0` models the native call-stack ref for
+  nested dispatches.
+
+## Progress log
+
+### 2026-12-16 - wave 1 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `SessionLog.h` - verified instruction-by-instruction against `TOD-GOG.exe`; nothing
+  left to port, no edits. Its stub mentions were native park/tail-call states.
+- `vaporize_object_placeholder.h` - 6 handlers/skeletons completed
+  (`Helper_802420/802530/802360/802250`, `State_8020E0/802780`), 3 states corrected,
+  dead `HelperStubMisc` removed.
+- `wear_placeholder.h` - 8 stubs completed (`Helper_84FD00/84FB10/850420/850550`,
+  `State_84FE90/850680`, `Handler_84FA40`), 8 more states corrected against native.
+  `HelperStubMisc` left open (no native VA, no call site).
+- `HUD_intermission.h` - 11 handlers completed (`Helper_485110/4850E0/484FE0/4AB940/
+  6B0F80/6B2130/6B1260/6B2530/6B4B80/6B9960/6B9FD0`, `Thread_6D3860`); 17+ large
+  helpers left open (documented in the agent report), threads `6D32E0/6D3A30/6D4270`
+  still parked. `StreamedSoundBuffers.h` was wired into `ScriptDatabase.cpp`
+  (script headers are included inside a function, so the include cannot live there).
+
+### 2026-12-16 - wave 2 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `traffic_vehicle_placeholder.h` - 4 stubs completed (`VmCall_62BF90`,
+  `VmCall_7C5350`, `VmCall_7C7A20`, `Helper_7C6480`) + one state probe-layout fix;
+  4 helpers left open (need `@62F5D0`, `@62E230`, `@7C6130`, `VmCall_7C69F0`).
+- `tutorial_ctrl.h` - 12 handlers/skeletons completed (`Helper_800C80/801600/800860/
+  800A00/800B40/800DC0`, `State_800F90/801950/8011E0/8012E0/801370/8019C0`),
+  `Handler_800F10/801160` verified park-shaped.
+- `target_ctrl.h` - 6 stubs completed (`SendScript`, `Sub_7ACE90/7AD010/7ACF90/
+  7AF7A0/7AD360`), `VmCallVoid` removed; targeting-core states left open.
+- `weapon_placeholder.h` - ~15 handlers completed/corrected (`Helper_842FB0/842E30/
+  843780/843870`, `Handler_842CA0` park->real, `State_843270/843910/843970/8439D0`,
+  `State_843210/843930/843380`, `Handler_842D20`, `SetWorldOrientWords`); 4 left open.
+
+### 2026-12-16 - wave 3 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `init_cache.h` - `MegaProc70F3C0` and `MegaProc711390` fully ported (exact 129-row
+  native tables), `isCutsceneMaker` read fixed to the real GOG lookup;
+  `MegaProc717820`/`MegaProc71E280` left open (need `@715F70`, `@70F320`, `@713FA0`).
+- `Trigger_Activate_Camera.h` - 5 stubs completed (`Thunk_631F90/631E90/631940`,
+  `Helper_7DC3C0`, `Helper_7DB910`) + call-site pair fixes; remaining states depend
+  on `StringType::PerformOperation` and the 46-state jump table.
+- `Trigger_Activate_Prop.h` - all 4 stubs completed (`VmPair_631940/631F90/631E90`,
+  `VmCall_7EC7B0`, new `Helper_62E110`) + pair-convention fixes.
+- `Trigger_Activate_PlayerModel.h` - `VmCall_631F90` completed, 9 handlers verified,
+  2 helpers left open (`@631940`/`@7EC170` not exposed by the port).
+
+### 2026-12-16 - wave 4 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `Trigger_Activate_Racing_Countdown.h` - all stubs completed (`VmCall_7ED1B0`,
+  `VmCall_7ED3C0`, `VmPair_631F90`) + helpers (`VmPair_631940`, `Helper_632060`,
+  `Helper_631E90`, `Helper_7ED270`) and a pair-convention fix.
+- `Trigger_Activate_Mounted_Gun.h` - `VmCall_7E8870`, `Helper_7E8740` (real body),
+  `Helper_632060`; VM pair helpers initially left open, sent back for reconciliation.
+- `Trigger_Activate_MiscEffect.h` - all stubs completed (`VmPair_631F90`,
+  `Probe_7E78D0`, `VmCall_7E7A70`) + supporting bodies; park handler re-verified.
+- `Trigger_Activate_Loco_Move.h` - all stubs completed (`VmPair_631F90`,
+  `Probe_7E70C0`, `VmCall_7E7540`) + supporting bodies mirrored from Camera.
+
+### 2026-12-16 - wave 5 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `Trigger_Activate_Mounted_Gun.h` (follow-up) - `VmPair_631940/631E90/631F90` ported and
+  verified; pair conventions fixed; Node layout confirmed (`+0x40` parent, `+0x44` first child).
+- `weapon_effects_ctrl.h` - all 11 native helper stubs implemented (`@834760/8347E0/834840/
+  834AE0/834680/834D50/834DF0/834EB0/834FB0/838DD0/840830`); `HelperStubMisc` left (no VA).
+- `vehicle_ai.h` - 8 stubs completed (`VmCall_62BF90`, `Helper_62E1B0/803570/808480/8091F0/
+  80C350/808DD0/51D250`); 8 large helpers left open.
+- `vehicle_placeholder.h` - 5 stubs completed (`Helper_62E140/815170/67B8A0/815C10`,
+  `State_816BE0`); 5 helpers left open (struct handle layout, SSE math, large cascades).
+
+### 2026-12-16 - wave 6 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `weapon_shell_move_ctrl.h` - `Helper_849940`, `Helper_849BA0`, `State_84F420` completed;
+  park handler re-verified; large x87/SSE helpers left open.
+- `Vehicle_sound_ctrl.h` - `Helper_62E110SC/626250/8297C0/829FC0/829DE0`,
+  `HelperStub82A2F0` ported + call-site corrections; particle-lifetime tails blocked on
+  `ParticleSystem.h` not being included in the script TU.
+- `master_control_resource_ctrl.h` - 13 states/helpers completed; `State_7603F0`/`0x75FF60`
+  left open (native list-clone stack layout unresolved).
+- `master_control.h` - 9 states completed (`State_72C100/72C250/72C630/72BEC0/72D5D0/
+  72D540/72D500/72D520/72D560`); `State_72EE10/72EE40` left open (documented blockers).
+
+### 2026-12-16 - wave 7 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `IntroMain.h` - audited: no stub handler bodies remain (15 methods / 21 locals implemented);
+  only stale stub-marker comments corrected; one sound-setup case left open (native string
+  internals + unverifiable audio side effects).
+- `Trigger_Activate_Weapons.h` - all three thunks fully ported (`VmPair_631940/631E90/631F90`),
+  `Helper_632060` corrected, pair conventions fixed at call sites.
+- `Trigger_Activate_Vignette.h` - same three VM pairs fully ported, `Helper_632060`
+  corrected, `Helper_7F26C0` buffer fix.
+- `Trigger_Activate_Tutorial_Ctrl.h` - same three VM pairs fully ported + helper additions
+  and pair-convention fixes.
+
+Note: several agents independently converged on the same finding - the old
+"SecuROM VM thunk, not recoverable" comments are stale for `TOD-GOG.exe`, which carries
+the real bodies at those VAs.
+
+### 2026-12-17 - wave 8 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `Trigger_Activate_Trig_Noaction_Reactivate.h` - all 3 VM pairs fully ported;
+  call-site pair conventions corrected.
+- `Trigger_Activate_Text_Effect.h` - all VM pairs fully ported; `Helper_632060` decoded
+  from the tSTRING vtable (lowercase/length/substr/equal); `State_7F0110` local-slot gate
+  corrected; timer offset fix in `Helper_7EFFB0`.
+- `Trigger_Activate_Sound.h` - all VM pairs fully ported; `Helper_632060` upgraded to the
+  direct string model; pair fixes in `Helper_7EFA20/7EFAF0`.
+- `Trigger_Activate_Radar.h` - `VmPair_631940/631E90/631F90` ported (631E90 added),
+  `VmCall_7EDCA0` + `Sub_7EDBC0` completed, `Helper_7EDAC0` live, `Helper_7EDD20` pair fix.

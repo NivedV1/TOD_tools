@@ -231,7 +231,7 @@ public:
 	//  send -0xB to params+0x20 node buf {params+0x108,
 	//  +0xE8, +0xEC, +0xF0, this node, slot1} (documented
 	//  reconstruction; gate pop(0x13), state 19);
-	//  HelperStub815C10 (documented stub) on the
+	//  Helper_815C10 on the
 	//  params+0x20 node's params+0x4C node's +0xB0 float,
 	//  result journaled 0x1F on that node and stored back
 	//  (gate pop(0x14), state 20). slot0 = 0; prop 0x28
@@ -779,8 +779,8 @@ public:
 		{
 			Node* const node54 = node20 ? ParamNode(node20, 0x4C) : nullptr;
 			float helperFloat = node54 ? floatOf(ParamWord(node54, 0xB0)) : 0.0f;
-			ScriptThread::CurrentScriptNode = CommonScriptNode;
-			HelperStub815C10(thread, &helperFloat);
+			ScriptThread::CurrentScriptNode = node;
+			Helper_815C10(thread, &helperFloat);
 			if (node54)
 				node54->_86B4B0(0x1F);
 			if (node54 && node54->m_Parameters)
@@ -1155,12 +1155,27 @@ public:
 		target->SetFlags((int)((target->m_Flags.m_Flags & ~mask) & 0xFFF));
 	}
 
-	//  Purpose: documented no-op stub for the helper
-	//  @0x62E140 (cdecl (thread, &buf) under
-	//  CommonScriptNode; full port in bird_root /
-	//  character_root precedents, not reproduced here).
-	static void HelperStub62E140(ScriptThread*, uint32_t*)
+	//  Purpose: native @0x62E140 flag helper (bird_root /
+	//  character_root precedent): target = *targetSlot. Bail when
+	//  target equals CurrentScriptNode's params+0x84 word, when its
+	//  params+0x88 word is nonzero, or when target is null;
+	//  otherwise target SetFlags((flags & 0xFFE) | 1) (sets the
+	//  Disable bit 0). Callers set CurrentScriptNode before the call.
+	static void Helper_62E140(ScriptThread*, int* targetSlot)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		Node* const target = targetSlot
+			? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if ((uint32_t)(uintptr_t)target ==
+		    node->m_Parameters[0x84 / sizeof(uint32_t)])
+			return;
+		if (node->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
+			return;
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFE) | 1));
 	}
 
 	//  Purpose: placeholder thread handler @0x81E120
@@ -1222,7 +1237,7 @@ public:
 	//  node} (gate pop(0xA)); send -2 to Cache
 	//  params+0x2AC node buf {this node} (gate
 	//  pop(0xB)); trig 0x184 null args (gate pop(0xC));
-	//  HelperStub62E140 under CommonScriptNode (gate
+	//  Helper_62E140 under CommonScriptNode (gate
 	//  pop(0xD)) into the state=0xE sleep. States 16/17
 	//  enter at gate pop(0x11) into state = 0x10 +
 	//  SetSleepTime(-1.0f, false). Pop exit: Delete
@@ -1524,7 +1539,7 @@ public:
 		{
 			uint32_t helperBuf[1] = { (uint32_t)(uintptr_t)node };
 			ScriptThread::CurrentScriptNode = CommonScriptNode;
-			HelperStub62E140(thread, helperBuf);
+			Helper_62E140(thread, (int*)helperBuf);
 		}
 
 	GATE13:
@@ -1631,7 +1646,7 @@ public:
 	//  SetUserType(GetUserType & ~0x200); Helper_62E110
 	//  pair {this node} under CommonScriptNode (gate
 	//  pop(0xB)); nonzero params+0x110 runs
-	//  HelperStub62E140 pair {word} (gate pop(0xC)).
+	//  Helper_62E140 pair {word} (gate pop(0xC)).
 	//  Timer set: journal 0x11, params+0x60 = 3,
 	//  SetTraverseDistance 200.0f, slot0 = 0, slot1 =
 	//  GetSceneTime (@0x48CD00) + 15000 (0x3A98). Gate
@@ -1656,7 +1671,7 @@ public:
 	//  journal 0x11, params+0x60 = 0; params+0xFC zero
 	//  goes to the countdown block; else journal 0x2C,
 	//  params+0xE0 float = 0, nonzero params+0x28 runs
-	//  HelperStub62E140 pair {word} (gate pop(0x15)),
+	//  Helper_62E140 pair {word} (gate pop(0x15)),
 	//  trig 0x2AB null args on params+0x28 node (gate
 	//  pop(0x16)); send -5 to Cache+0x254->+0x40 node buf
 	//  {this node} (gate pop(0x17)); SetWorldPos
@@ -1672,7 +1687,7 @@ public:
 	//  journal 0x2C, params+0xE0 = 0, SetWorldPos from
 	//  params+0x90 vec (gate pop(0x1D)); SetWorldOrient
 	//  (@0x88E660) from params+0x9C vec4 (gate pop(0x1E));
-	//  HelperStub62E140 pair {this node} (gate pop(0x1F));
+	//  Helper_62E140 pair {this node} (gate pop(0x1F));
 	//  StoreMethodInformation pairing Handler_821780 ->
 	//  Handler_81E8F0 (GSA[271]), gate pop(0x20) (state
 	//  32) into the pop exit. States 28-31 enter at their
@@ -1979,7 +1994,7 @@ public:
 		{
 			uint32_t helperBuf[1] = { params[0x110 / sizeof(uint32_t)] };
 			ScriptThread::CurrentScriptNode = CommonScriptNode;
-			HelperStub62E140(thread, helperBuf);
+			Helper_62E140(thread, (int*)helperBuf);
 		}
 
 	GATE12:
@@ -2097,7 +2112,7 @@ public:
 		{
 			uint32_t helperBuf[1] = { params[0x28 / sizeof(uint32_t)] };
 			ScriptThread::CurrentScriptNode = CommonScriptNode;
-			HelperStub62E140(thread, helperBuf);
+			Helper_62E140(thread, (int*)helperBuf);
 		}
 
 	GATE21:
@@ -2204,7 +2219,7 @@ public:
 		{
 			uint32_t helperBuf[1] = { (uint32_t)(uintptr_t)node };
 			ScriptThread::CurrentScriptNode = CommonScriptNode;
-			HelperStub62E140(thread, helperBuf);
+			Helper_62E140(thread, (int*)helperBuf);
 		}
 
 	GATE31:
@@ -2319,8 +2334,14 @@ public:
 
 
 	//  Purpose: documented no-op stub for the placeholder
-	//  helper @0x62A150 (cdecl (thread, &buf)); native
-	//  body not decoded in-session, buf stays as seeded.
+	//  helper @0x62A150 (cdecl (thread, &buf)), LEFT OPEN: the
+	//  native body (~0x3F4 bytes of SSE) reads the three floats at
+	//  buf+0x10/+0x14/+0x18, builds a rotation basis against
+	//  BuiltinType::UpVector ([0x9B70B4]) and BuiltinType::Orient
+	//  ([0x9B70D4]), runs matrix-to-quaternion @0x46BB10 and writes
+	//  the quaternion to buf+0x0..0xC. Transcribing the SSE by hand
+	//  would be unverifiable without a build, so buf stays as
+	//  seeded.
 	static void HelperStub62A150(ScriptThread*, uint32_t*)
 	{
 	}
@@ -3332,14 +3353,26 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x105 (@0x816BE0,
-	//  objdump): runs HelperStub67B8A0 (documented stub)
-	//  then HelperStub815170 (documented stub); tail
-	//  decrease (@0x48CD50).
-	static void State_816BE0(ScriptThread* thread, void*)
+	//  objdump): on CurrentScriptNode runs PlaceHolder::UseModelBound
+	//  (@0x67B8A0, arg 1) then PlaceHolder::CreateCollisionNode
+	//  (@0x815170, arg 1); then copies params+0xC0 into the local
+	//  slot at [CurrentLocalOffset+0x4C] and into the caller's out
+	//  word; tail decrease (@0x48CD50).
+	static void State_816BE0(ScriptThread* thread, void* out)
 	{
-		uint32_t out = 0;
-		HelperStub67B8A0(thread, &out);
-		HelperStub815170(thread);
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+		{
+			Helper_67B8A0(node, 1);
+			Helper_815170(node, 1);
+		}
+		uint32_t word = 0;
+		if (node && node->m_Parameters)
+			word = node->m_Parameters[0xC0 / sizeof(uint32_t)];
+		if (thread && thread->GetCurrentStackElement())
+			thread->CurrentLocalSlot(0x4C / sizeof(uint32_t)) = (int)word;
+		if (out)
+			*(uint32_t*)out = word;
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -3352,14 +3385,20 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x13B (@816890,
-	//  objdump): runs HelperStub816310 (documented stub) under this node, FindNode_Impl (@0x88EB60) on this node (journal 0x45, result stored with property-write pattern: params+0xC8 word = result, journals and setters 0xF3 on the params+0xE8 node, TriggerScript (0x3A, 0x3A) (@0x86A2B0), triggers global script 0x15C (@0x86A340) on params+0xFC node; tail decrease (@0x48CD50) (call-order reconstruction).
+	//  objdump): runs HelperStub816310 (@0x816310, LEFT OPEN) on
+	//  CurrentScriptNode, then FindNode_Impl (@0x88EB60) on this node
+	//  (journal 0x45, result stored with property-write pattern:
+	//  params+0xC8 word = result, journals and setters 0xF3 on the
+	//  params+0xE8 node, TriggerScript (0x3A, 0x3A) (@0x86A2B0),
+	//  triggers global script 0x15C (@0x86A340) on params+0xFC node;
+	//  tail decrease (@0x48CD50) (call-order reconstruction).
 	static void State_816890(ScriptThread* thread, void*)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
 		if (!node || !node->m_Parameters)
 			return;
-		uint32_t out = 0;
-		HelperStub816310(thread, &out);
+		Node* walkRoot = node;
+		HelperStub816310(thread, &walkRoot);
 		int findArgs[2] = {0, 0};
 		node->FindNode_Impl(findArgs);
 		node->_86B4B0(0x45);
@@ -3892,37 +3931,121 @@ public:
 		slot = 0;
 	}
 
-	//  Purpose: documented no-op stubs for the placeholder
-	//  script-local helpers @0x816310, @0x815170, @0x8151F0,
-	//  @0x67B8A0 (native bodies not decoded in-session;
-	//  called with (thread, &out)-shapes at the call sites,
-	//  output buffers stay zero-initialised there).
-	//  Purpose: documented no-op stubs for placeholder
-	//  helpers @0x815C10 (cdecl (thread, &floatOut);
-	//  float out-buffer stays as seeded) and @0x62F5D0
-	//  (cdecl (thread, &buf); buf word passed through);
-	//  native bodies not decoded in-session.
-	static void HelperStub815C10(ScriptThread*, float*)
+	//  Purpose: native @0x815C10 (cdecl (unused, float* out)):
+	//  maps CurrentScriptNode's params+0xDC word to a float constant
+	//  (0->0.1, 1->1.0, 2->0.5, 3->0.75, 4->0.9, 5->0.25, 6->1.1,
+	//  7->1.25, 8->1.5, 9->1.75, 10->2.0, 11->2.5, 12->3.0,
+	//  13->4.0, 14->6.0, 15->8.5, 16->11.0; anything else 0.0).
+	//  Handler_81EA20 gate 0x13 uses it to scale the placeholder's
+	//  params+0xB0 value. Missing node/params yields 0.0f (port
+	//  guard; native dereferences directly).
+	static void Helper_815C10(ScriptThread*, float* out)
+	{
+		if (!out)
+			return;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			*out = 0.0f;
+			return;
+		}
+		switch (node->m_Parameters[0xDC / sizeof(uint32_t)])
+		{
+		case 0:  *out = 0.1f;  break;
+		case 1:  *out = 1.0f;  break;
+		case 2:  *out = 0.5f;  break;
+		case 3:  *out = 0.75f; break;
+		case 4:  *out = 0.9f;  break;
+		case 5:  *out = 0.25f; break;
+		case 6:  *out = 1.1f;  break;
+		case 7:  *out = 1.25f; break;
+		case 8:  *out = 1.5f;  break;
+		case 9:  *out = 1.75f; break;
+		case 10: *out = 2.0f;  break;
+		case 11: *out = 2.5f;  break;
+		case 12: *out = 3.0f;  break;
+		case 13: *out = 4.0f;  break;
+		case 14: *out = 6.0f;  break;
+		case 15: *out = 8.5f;  break;
+		case 16: *out = 11.0f; break;
+		default: *out = 0.0f;  break;
+		}
+	}
+
+	//  Purpose: PlaceHolder::CreateCollisionNode(bool) @0x815170:
+	//  assigns bit 1 (CreateCollisionNode) of the PlaceHolder flag
+	//  word at +0x100 from the argument's low bit, then
+	//  TryInstantiate (@0x88C2D0). The flag word lies past the base
+	//  Node layout, so it is accessed at its raw offset (the
+	//  PlaceHolder union is documented at +0x100 in Placeholder.cpp).
+	static void Helper_815170(Node* self, int create)
+	{
+		if (!self)
+			return;
+		uint32_t& flags = *(uint32_t*)((char*)self + 0x100);
+		flags = (flags & ~2u) | ((uint32_t)(create & 1) << 1);
+		self->TryInstantiate();
+	}
+
+	//  Purpose: PlaceHolder::UseModelBound(bool) @0x67B8A0:
+	//  StoreProperty(14, oldModelBound, tTRUTH), assign bit 0 of the
+	//  flag word at +0x100 from the argument's low bit, then refresh
+	//  the quad tree when present (@0x8A2EE0). Raw flag word as above.
+	static void Helper_67B8A0(Node* self, int use)
+	{
+		if (!self)
+			return;
+		uint32_t& flags = *(uint32_t*)((char*)self + 0x100);
+		const bool oldValue = (flags & 1) != 0;
+		self->StoreProperty(14, &oldValue, tTRUTH);
+		flags = (flags & ~1u) | (uint32_t)(use & 1);
+		if (self->m_QuadTree)
+			self->m_QuadTree->Refresh();
+	}
+
+	//  Purpose: child-chain collector @0x816310 (cdecl
+	//  (thread, Node** walkRoot)), decompiled but LEFT OPEN: walks
+	//  the first-child/next-sibling chain of *walkRoot and, for
+	//  children passing HasPropertyId(Cache params+0xCC) with
+	//  poll-0 == 9 and poll-1 == 0, fills one s_aipassenger
+	//  (GSA[251]) with {child, ConvertFromWorldSpace(child world
+	//  pos) xyz}, runs the CharacterPlaceholder flag setter
+	//  @0x8151A0 on the child, copies CurrentScriptNode's world pos
+	//  onto it (SetWorldPos), runs Helper_62E140 under
+	//  CommonScriptNode, journals 0x30 and pushes {s_aipassenger,
+	//  params+0xF0} onto the GSA[372] list; poll-0 == 4 journals
+	//  0x38 and stores the child at params+0x110. Recurses into each
+	//  accepted child while no callstack ref is pending.
+	//  Why not ported: the port's StructType::ReturnNew returns
+	//  inline storage (native returns a handle), and
+	//  ListType::PerformOperation(9) looks up the list at p[1] while
+	//  cloning the element from p[0..], so the native
+	//  {element-words, &handle} push cannot be expressed faithfully
+	//  without changing engine types outside this file.
+	static void HelperStub816310(ScriptThread*, Node**)
 	{
 	}
 
+	//  Purpose: documented no-op stub for the shared helper
+	//  @0x62F5D0 (cdecl (thread, &buf) under CommonScriptNode):
+	//  the native body is ~0xB00 bytes of a poll-0x2AF branch
+	//  cascade building a Global[336] s_genericres truth list;
+	//  not transcribed here (would be unverifiable without a
+	//  build), so the caller's buf words stay as seeded.
 	static void HelperStub62F5D0(ScriptThread*, uint32_t*)
 	{
 	}
 
-	static void HelperStub816310(ScriptThread*, uint32_t*)
-	{
-	}
-
-	static void HelperStub815170(ScriptThread*)
-	{
-	}
-
+	//  Purpose: documented no-op stub for the helper @0x8151F0
+	//  (cdecl (thread, 0)), LEFT OPEN: resolves a contact object with
+	//  Common params+0xD4 (ResolveObject), iterates the contacts of
+	//  CurrentScriptNode (Contacts/GetContactNode), filters contact
+	//  nodes via HasPropertyId(Cache params+0x1B4 / +0xCC) and poll-5 /
+	//  poll-0/1 chains, and runs Helper_62E140 under
+	//  CommonScriptNode on each accepted contact node. The repeated
+	//  GetContactNode/poll chain and the decompiler's aliased locals
+	//  make a hand transcription unverifiable without a build.
 	static void HelperStub8151F0(ScriptThread*)
-	{
-	}
-
-	static void HelperStub67B8A0(ScriptThread*, uint32_t*)
 	{
 	}
 

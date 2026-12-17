@@ -1114,8 +1114,8 @@ public:
 	//  global script 0x11E (@0x86A340, null args). State 3
 	//  gates pop(3): journal (@0x86B4B0), poll property
 	//  0x31, journal 0x31 twice. State 4 gates pop(4):
-	//  poll property 0x34 and Helper_808DD0 (documented
-	//  stub). States 5-7 gate pop(5)/pop(6)/pop(7):
+	//  poll property 0x34 and Helper_808DD0 (probe-list
+	//  walk; its verdict word is not consumed here). States 5-7 gate pop(5)/pop(6)/pop(7):
 	//  global script 0x11E, rear/front point-velocity
 	//  vec blocks (GetRearPointVelocity-style getter
 	//  @0x4CF400, property 0x78 reads, SetRear/
@@ -1256,7 +1256,7 @@ public:
 		{
 			uint32_t poll34 = 0;
 			PollWord_869E80(node, 0x34, poll34);
-			HelperStub808DD0(thread);
+			Helper_808DD0(thread);
 		}
 
 	GATE5:
@@ -2780,7 +2780,7 @@ public:
 		{
 			uint32_t prop2AB = 0;
 			node->GetScriptEntityPropertyValue(0x2AB, (uint8_t*)&prop2AB);
-			HelperStub51D250(probeNode());
+			Helper_51D250(probeNode());
 			uint32_t poll = 0;
 			PollWord_869E80(node, 0, poll);
 			node->GetScriptEntityPropertyValue(0x2AB, (uint8_t*)&prop2AB);
@@ -4430,14 +4430,32 @@ public:
 		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 0;
 	}
 
-	//  Purpose: documented no-op stub for the SecuROM
-	//  VM-thunked helper @0x62BF90 (jmp *[0x12Axxxx] in the
-	//  unpacked EXE, statically non-recoverable;
+	//  Purpose: helper @0x62BF90 (cdecl (thread, buf);
 	//  traffic_vehicle_placeholder VmCall_62BF90 precedent):
-	//  called with (thread, &tmpWord), leaving *tmp
-	//  unchanged here.
-	static void VmCall_62BF90(ScriptThread*, uint32_t*)
+	//  buf[1] is the probe node, buf[0] the verdict. Writes 0
+	//  when buf[1] is null, else polls properties 0x2AF and
+	//  0x2D (@0x86A6A0) and writes 1 when the pair is
+	//  (0, 8) or (0x12, 6), otherwise 0. The thread argument
+	//  is unused.
+	//  The GOG build carries the real body at the VA (the old
+	//  SecuROM-thunk note applied to the RELOADED dump, whose
+	//  slot table redirected the call).
+	static void VmCall_62BF90(ScriptThread*, uint32_t* buf)
 	{
+		uint32_t result = 0;
+		Node* const node = buf ? (Node*)(uintptr_t)buf[1] : nullptr;
+		if (node && node->m_ScriptEntity)
+		{
+			uint32_t prop2AF = 0;
+			uint32_t prop2D = 0;
+			node->GetScriptEntityPropertyValue(0x2AF, (uint8_t*)&prop2AF);
+			node->GetScriptEntityPropertyValue(0x2D, (uint8_t*)&prop2D);
+			if ((prop2AF == 0 && prop2D == 8) ||
+			    (prop2AF == 0x12 && prop2D == 6))
+				result = 1;
+		}
+		if (buf)
+			buf[0] = result;
 	}
 
 	//  Purpose: documented no-op stub for the real-bodied
@@ -4448,8 +4466,11 @@ public:
 	//  0x12 on the buf[1] node (@0x869E80), converts a zero
 	//  vector via ConvertDirectionToWorldSpace (@0x88C9C0),
 	//  distance-tests via @0x62E230, and leaves the verdict
-	//  in buf[0]. Modelled as a stub pending a deeper pass;
-	//  callers here additionally gate on buf[0] as below.
+	//  in buf[0]. Callers here additionally gate on buf[0] as
+	//  below.
+	//  LEFT OPEN: @0x62E230 in turn calls @0x62BFF0 (a large
+	//  position/vector helper); neither is ported in the repo,
+	//  so the distance verdict cannot be reproduced yet.
 	static void Helper_62F090(ScriptThread*, uint32_t*)
 	{
 	}
@@ -4703,17 +4724,21 @@ public:
 
 
 	//  Purpose: documented no-op stubs for the
-	//  vehicle_ai script-local helpers @0x808480,
-	//  @0x8086B0, @0x808FC0, @0x8091F0 and @0x80C350
-	//  (native bodies not decoded in-session; called with
-	//  (thread, 0), (thread, &buf5), (thread, &out),
-	//  (thread, &buf{out,1}) and (thread, &out)
-	//  respectively; output buffers stay zero-initialised
-	//  at the call sites, target_ctrl VmCallTmp precedent).
-	static void Helper_808480(ScriptThread*, int)
-	{
-	}
-
+	//  vehicle_ai script-local helpers @0x8086B0 and
+	//  @0x808FC0 (called with (thread, &buf5) and
+	//  (thread, &out) respectively; output buffers stay
+	//  zero-initialised at the call sites, target_ctrl
+	//  VmCallTmp precedent).
+	//  LEFT OPEN @0x808FC0: the list372 walk over
+	//  CommonScriptNode params+0xF4 is decoded (same shape as
+	//  Helper_8091F0: flags bit 0 skip, poll 3, then three
+	//  0x696 checks of the 0xF5 chain reading 0x12/0x14/0x35),
+	//  but the native match path stores 2 into [esp+0x38]
+	//  (@0x80914E) while the caller-visible verdict is read
+	//  from [esp+0x24] (@0x8091CD) - a store the function never
+	//  reads back. Porting it would require knowing the intended
+	//  meaning of that dead slot.
+	//  LEFT OPEN @0x8086B0: native body not decoded in-session.
 	static void Helper_8086B0(ScriptThread*, uint32_t*)
 	{
 	}
@@ -4722,12 +4747,254 @@ public:
 	{
 	}
 
-	static void Helper_8091F0(ScriptThread*, uint32_t*)
+	//  Purpose: vehicle helper @0x808480 (cdecl
+	//  (thread, unused); called by Helper_8086B0): journals
+	//  0xDB on the current node, then reads the
+	//  CacheScriptNode params+0x3EC list element indexed by
+	//  the node+0x40 object's params+0x10 word (element type
+	//  GlobalScriptsArray[65]). With an element: reads its
+	//  properties 0x619/0x683/0x685/0x684 and, after journals
+	//  0x1F/0x21/0x23/0x22, stores them into the current
+	//  params +0xB0/+0xB8/+0xC0/+0xBC floats; then polls
+	//  property 6, journals 0x28 and stores
+	//  (int)(poll * 100.0f @0x9B39C0) into params+0xD4.
+	//  Without one: the same journals with the member defaults
+	//  700.0f @0x9CA128, 500.0f @0x9BFBD8, 250.0f @0x9CA124,
+	//  10.0f @0x9B3BA8 and params+0xD4 = 500. Tail: journals
+	//  0xD/0xE/0x25/0x2E and zeroes params
+	//  +0x54/+0x58/+0xC8/+0xEC, then journal 0x2F +
+	//  PerformOperation(3) (@0x8712F0) on the params+0xF0
+	//  list65 word and journal 0x30 + PerformOperation(3) on
+	//  the params+0xF4 list372 word.
+	static void Helper_808480(ScriptThread*, int)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		node->_86B4B0(0xDB);
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)(
+			(const char*)node + 0x40);
+		Node* const elem = ElemAt(ParamWord(CacheScriptNode, 0x3EC),
+		                         (int)ParamWord(node40, 0x10),
+		                         (DataType*)GlobalScriptsArray[65]);
+		if (elem)
+		{
+			uint32_t v = 0;
+			elem->GetScriptEntityPropertyValue(0x619, (uint8_t*)&v);
+			node->_86B4B0(0x1F);
+			*reinterpret_cast<float*>(&params[0xB0 / sizeof(uint32_t)]) =
+				*reinterpret_cast<const float*>(&v);
+			v = 0;
+			elem->GetScriptEntityPropertyValue(0x683, (uint8_t*)&v);
+			node->_86B4B0(0x21);
+			*reinterpret_cast<float*>(&params[0xB8 / sizeof(uint32_t)]) =
+				*reinterpret_cast<const float*>(&v);
+			v = 0;
+			elem->GetScriptEntityPropertyValue(0x685, (uint8_t*)&v);
+			node->_86B4B0(0x23);
+			*reinterpret_cast<float*>(&params[0xC0 / sizeof(uint32_t)]) =
+				*reinterpret_cast<const float*>(&v);
+			v = 0;
+			elem->GetScriptEntityPropertyValue(0x684, (uint8_t*)&v);
+			node->_86B4B0(0x22);
+			*reinterpret_cast<float*>(&params[0xBC / sizeof(uint32_t)]) =
+				*reinterpret_cast<const float*>(&v);
+			uint32_t poll6 = 0;
+			PollWord_869E80(elem, 6, poll6);
+			const float scaled =
+				*reinterpret_cast<const float*>(&poll6) * 100.0f;
+			node->_86B4B0(0x28);
+			params[0xD4 / sizeof(uint32_t)] = (uint32_t)(int32_t)scaled;
+		}
+		else
+		{
+			node->_86B4B0(0x1F);
+			*reinterpret_cast<float*>(&params[0xB0 / sizeof(uint32_t)]) = 700.0f;
+			node->_86B4B0(0x21);
+			*reinterpret_cast<float*>(&params[0xB8 / sizeof(uint32_t)]) = 500.0f;
+			node->_86B4B0(0x23);
+			*reinterpret_cast<float*>(&params[0xC0 / sizeof(uint32_t)]) = 250.0f;
+			node->_86B4B0(0x22);
+			*reinterpret_cast<float*>(&params[0xBC / sizeof(uint32_t)]) = 10.0f;
+			node->_86B4B0(0x28);
+			params[0xD4 / sizeof(uint32_t)] = 0x1F4;
+		}
+		node->_86B4B0(0xD);
+		params[0x54 / sizeof(uint32_t)] = 0;
+		node->_86B4B0(0xE);
+		params[0x58 / sizeof(uint32_t)] = 0;
+		node->_86B4B0(0x25);
+		params[0xC8 / sizeof(uint32_t)] = 0;
+		node->_86B4B0(0x2E);
+		params[0xEC / sizeof(uint32_t)] = 0;
+		node->_86B4B0(0x2F);
+		if (GlobalScriptsArray[65])
+		{
+			int* pp[1] = { (int*)&params[0xF0 / sizeof(uint32_t)] };
+			((DataType*)GlobalScriptsArray[65])->PerformOperation(3, pp);
+		}
+		node->_86B4B0(0x30);
+		if (GlobalScriptsArray[372])
+		{
+			int* pp[1] = { (int*)&params[0xF4 / sizeof(uint32_t)] };
+			((DataType*)GlobalScriptsArray[372])->PerformOperation(3, pp);
+		}
 	}
 
-	static void Helper_80C350(ScriptThread*, uint32_t*)
+	//  Purpose: vehicle helper @0x8091F0 (cdecl
+	//  (thread, out); called by Helper_80C350 and by the
+	//  0x809750/0x80C3D0/0x80F... states): walks the
+	//  CommonScriptNode params+0xF4 list (element type
+	//  GlobalScriptsArray[372]) using the GlobalScriptsArray
+	//  [251] genericres scratch buffer (ReturnNew/Delete
+	//  @0x87AE70/@0x87AE10, Clone @0x87AD80), journals
+	//  0x30 on the current node before each pass, and picks a
+	//  result node:
+	//  - element flag bit 0 set: skip.
+	//  - out[1] == 0: poll property 3; zero -> compare
+	//    properties 0x288 > 0x287 on the element (float);
+	//    nonzero -> n2 = poll(3), compare n2's 0x372 node's
+	//    0x619 against a second poll's 0x372 node's 0x618
+	//    (float), result = element on greater.
+	//  - out[1] != 0: poll 3; nonzero -> n2 = poll(3);
+	//    nF5 = n2's 0xF5; when nF5's 0x696 is 0x12, or n2's
+	//    is 0x14, or the element's is 0x35, result = poll(3).
+	//  Finally *out = result and the scratch buffer is freed.
+	//  Null-chain guards are port-side (native dereferences).
+	static void Helper_8091F0(ScriptThread*, uint32_t* out)
 	{
+		if (!out)
+			return;
+		int scratch = 0;
+		uint32_t result = 0;
+		Node* const current = ScriptThread::CurrentScriptNode;
+		DataType* const listType = (DataType*)GlobalScriptsArray[372];
+		const uint32_t listHandle = ParamWord(CommonScriptNode, 0xF4);
+		auto listCount = [&]() -> int
+		{
+			const int32_t elemSize = ListElemSize(listType);
+			if (!listHandle || elemSize == 0)
+				return 0;
+			return *(const int32_t*)(uintptr_t)(listHandle + 8) / elemSize;
+		};
+		GenericResReturnNew(scratch);
+		GenericResDelete(scratch);
+		GenericResReturnNew(scratch);
+		if (current)
+			current->_86B4B0(0x30);
+		for (int index = 0; index < listCount(); ++index)
+		{
+			GenericResDelete(scratch);
+			Node* const elem = ElemAt(listHandle, index, listType);
+			if (elem && (elem->m_Flags.m_Flags & 1u) == 0)
+			{
+				uint32_t poll3 = 0;
+				PollWord_869E80(elem, 3, poll3);
+				if (out[1] == 0)
+				{
+					if (poll3 == 0)
+					{
+						uint32_t v287 = 0;
+						uint32_t v288 = 0;
+						elem->GetScriptEntityPropertyValue(0x287, (uint8_t*)&v287);
+						elem->GetScriptEntityPropertyValue(0x288, (uint8_t*)&v288);
+						if (*reinterpret_cast<const float*>(&v288) >
+						    *reinterpret_cast<const float*>(&v287))
+							result = (uint32_t)(uintptr_t)elem;
+					}
+					else
+					{
+						uint32_t poll = 0;
+						PollWord_869E80(elem, 3, poll);
+						Node* const n2 = (Node*)(uintptr_t)poll;
+						uint32_t p372 = 0;
+						uint32_t v618 = 0;
+						if (n2)
+							n2->GetScriptEntityPropertyValue(0x372, (uint8_t*)&p372);
+						Node* const pn = (Node*)(uintptr_t)p372;
+						if (pn)
+							pn->GetScriptEntityPropertyValue(0x618, (uint8_t*)&v618);
+						poll = 0;
+						PollWord_869E80(elem, 3, poll);
+						Node* const n2b = (Node*)(uintptr_t)poll;
+						uint32_t p372b = 0;
+						uint32_t v619 = 0;
+						if (n2b)
+							n2b->GetScriptEntityPropertyValue(0x372, (uint8_t*)&p372b);
+						Node* const pnb = (Node*)(uintptr_t)p372b;
+						if (pnb)
+							pnb->GetScriptEntityPropertyValue(0x619, (uint8_t*)&v619);
+						if (*reinterpret_cast<const float*>(&v619) >
+						    *reinterpret_cast<const float*>(&v618))
+							result = (uint32_t)(uintptr_t)elem;
+					}
+				}
+				else if (poll3 != 0)
+				{
+					uint32_t poll = 0;
+					PollWord_869E80(elem, 3, poll);
+					Node* const n2 = (Node*)(uintptr_t)poll;
+					uint32_t f5 = 0;
+					if (n2)
+						n2->GetScriptEntityPropertyValue(0xF5, (uint8_t*)&f5);
+					Node* const nF5 = (Node*)(uintptr_t)f5;
+					uint32_t v696 = 0;
+					if (nF5)
+						nF5->GetScriptEntityPropertyValue(0x696, (uint8_t*)&v696);
+					bool hit = (v696 == 0x12);
+					if (!hit)
+					{
+						v696 = 0;
+						if (n2)
+							n2->GetScriptEntityPropertyValue(0x696, (uint8_t*)&v696);
+						hit = (v696 == 0x14);
+					}
+					if (!hit)
+					{
+						v696 = 0;
+						elem->GetScriptEntityPropertyValue(0x696, (uint8_t*)&v696);
+						hit = (v696 == 0x35);
+					}
+					if (hit)
+					{
+						poll = 0;
+						PollWord_869E80(elem, 3, poll);
+						result = poll;
+					}
+				}
+			}
+			if (current)
+				current->_86B4B0(0x30);
+		}
+		*out = result;
+		GenericResDelete(scratch);
+	}
+
+	//  Purpose: vehicle helper @0x80C350 (cdecl
+	//  (thread, out); called by State_80C3D0): when the
+	//  CommonScriptNode node+0x40 object's params+0xAC node
+	//  exists and its flags bit 2 is clear, sets use; then
+	//  Helper_8091F0(thread, &buf{0, 1}) and writes
+	//  (buf[0] != 0 || use) ? 1 : 0 to *out. Null-chain
+	//  guards are port-side (native dereferences).
+	static void Helper_80C350(ScriptThread* thread, uint32_t* out)
+	{
+		bool use = false;
+		if (CommonScriptNode && CommonScriptNode->m_Parameters)
+		{
+			Node* const c40 = (Node*)(uintptr_t)*(const uint32_t*)(
+				(const char*)CommonScriptNode + 0x40);
+			Node* const target = (c40 && c40->m_Parameters)
+				? (Node*)(uintptr_t)c40->m_Parameters[0xAC / sizeof(uint32_t)]
+				: nullptr;
+			if (target && (((target->m_Flags.m_Flags & 0xFFFu) >> 2) & 1u) == 0)
+				use = true;
+		}
+		uint32_t buf[2] = {0, 1};
+		Helper_8091F0(thread, buf);
+		if (out)
+			*out = (buf[0] != 0 || use) ? 1 : 0;
 	}
 
 	//  Purpose: pair-flag helper @0x62E180 (DoorRoot
@@ -4741,18 +5008,46 @@ public:
 		target->SetFlags((int)((target->m_Flags.m_Flags & 0xfff) | (uint32_t)pair[1]));
 	}
 
-	//  Purpose: documented no-op stub for the pair helper
-	//  @0x62E1B0 (cdecl (thread, pair); native body not
-	//  decoded in-session; sibling of Helper_62E180).
-	static void Helper_62E1B0(ScriptThread*, int*)
+	//  Purpose: pair-flag helper @0x62E1B0 (cdecl
+	//  (thread, pair); vehicle_placeholder Helper_62E1B0
+	//  precedent): when pair[0] is non-null, SetFlags(
+	//  (flags & ~pair[1]) & 0xFFF) on that node.
+	static void Helper_62E1B0(ScriptThread*, int* pair)
 	{
+		if (!pair)
+			return;
+		Node* const target = (Node*)(uintptr_t)(uint32_t)pair[0];
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & ~(uint32_t)pair[1]) & 0xFFFu));
 	}
 
-	//  Purpose: documented no-op stub for the vehicle_ai
-	//  helper @0x803570 (cdecl (thread, 0); native body
-	//  not decoded in-session).
+	//  Purpose: vehicle helper @0x803570 (cdecl (thread);
+	//  called by State_803B10): resets the params+0xFC node's
+	//  script properties 0x9F..0xA6 to zero (alternating
+	//  integer 0 and float 0.0 via AddScriptProperty
+	//  @0x869EA0) and then triggers global script 0x15B
+	//  (null args, @0x86A340) on it.
 	static void Helper_803570(ScriptThread*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		Node* const target =
+			(Node*)(uintptr_t)node->m_Parameters[0xFC / sizeof(uint32_t)];
+		if (!target || !target->m_ScriptEntity || !target->m_ScriptEntity->Script)
+			return;
+		uint32_t zero = 0;
+		float zeroF = 0.0f;
+		target->AddScriptProperty(0x9F, &zero);
+		target->AddScriptProperty(0xA0, (const uint32_t*)&zeroF);
+		target->AddScriptProperty(0xA1, &zero);
+		target->AddScriptProperty(0xA2, (const uint32_t*)&zeroF);
+		target->AddScriptProperty(0xA3, &zero);
+		target->AddScriptProperty(0xA4, (const uint32_t*)&zeroF);
+		target->AddScriptProperty(0xA5, &zero);
+		target->AddScriptProperty(0xA6, (const uint32_t*)&zeroF);
+		Trig86A340(target, 0x15B, nullptr);
 	}
 
 	//  Purpose: vehicle point-velocity vec4 store at a
@@ -4786,30 +5081,134 @@ public:
 	{
 	}
 
-	//  Purpose: documented no-op stub for the pair helper
-	//  @0x62E110 (vehicle_ai call shape; native body not
-	//  decoded in-session).
+	//  LEFT OPEN: no-op stub for the pair helper @0x62E110
+	//  (vehicle_ai call shape). The native body takes
+	//  (thread, int* targetSlot) and clears target's flag bit 0
+	//  (SetFlags(flags & 0xFFE)) unless CommonScriptNode
+	//  params+0x88 is set. The port call sites pass different
+	//  targets (@0x8048F4/@0x809E66: node+0x40 params+0x48
+	//  chain +0x18 -> +0x1D0; @0x805DF4: [thread+0x14];
+	//  @0x8089D4: inside Helper_8086B0) and the vehicle_ai
+	//  entries here do not model those target words yet, so
+	//  the helper stays a no-op.
 	static void Helper_62E110AI(ScriptThread*)
 	{
 	}
 
-	//  Purpose: documented no-op stub for the vehicle_ai
-	//  helper @0x808DD0 (native body not decoded in-session).
-	static void HelperStub808DD0(ScriptThread*)
+	//  Purpose: vehicle helper @0x808DD0 (cdecl
+	//  (thread, out); called by Handler_80C710 at @0x80C8F7 and
+	//  @0x80CCB3): walks the CommonScriptNode params+0xF4 list
+	//  (element type GlobalScriptsArray[372]) via the
+	//  GlobalScriptsArray[251] genericres scratch
+	//  (ReturnNew/Delete/Clone @0x87AE70/@0x87AE10/@0x87AD80),
+	//  journals 0x30 on the current node per pass. For each
+	//  element: poll property 3; skip on zero; skip when the
+	//  element's property 0x2B5 is nonzero. Otherwise n2 =
+	//  poll(3) and it is a hit when n2's 0xF5 node's 0x696 is
+	//  0x12, or a second poll's 0xF5 node's 0x696 is 0x35; on
+	//  hit the verdict is poll(3). Finally *out = verdict and the
+	//  scratch is freed. The port call site does not consume the
+	//  verdict yet (native stores it into a params word), so out
+	//  defaults to null.
+	static void Helper_808DD0(ScriptThread*, uint32_t* out = nullptr)
 	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[372];
+		const uint32_t listHandle = ParamWord(CommonScriptNode, 0xF4);
+		Node* const current = ScriptThread::CurrentScriptNode;
+		uint32_t verdict = 0;
+		int scratch = 0;
+		auto listCount = [&]() -> int
+		{
+			const int32_t elemSize = ListElemSize(listType);
+			if (!listHandle || elemSize == 0)
+				return 0;
+			return *(const int32_t*)(uintptr_t)(listHandle + 8) / elemSize;
+		};
+		GenericResReturnNew(scratch);
+		GenericResDelete(scratch);
+		GenericResReturnNew(scratch);
+		if (current)
+			current->_86B4B0(0x30);
+		for (int index = 0; index < listCount(); ++index)
+		{
+			GenericResDelete(scratch);
+			Node* const elem = ElemAt(listHandle, index, listType);
+			if (elem)
+			{
+				uint32_t poll3 = 0;
+				PollWord_869E80(elem, 3, poll3);
+				if (poll3 != 0)
+				{
+					uint32_t prop2B5 = 0;
+					elem->GetScriptEntityPropertyValue(0x2B5, (uint8_t*)&prop2B5);
+					if (prop2B5 == 0)
+					{
+						uint32_t poll = 0;
+						PollWord_869E80(elem, 3, poll);
+						Node* const n2 = (Node*)(uintptr_t)poll;
+						uint32_t f5 = 0;
+						if (n2)
+							n2->GetScriptEntityPropertyValue(0xF5, (uint8_t*)&f5);
+						Node* const nF5 = (Node*)(uintptr_t)f5;
+						uint32_t v696 = 0;
+						if (nF5)
+							nF5->GetScriptEntityPropertyValue(0x696, (uint8_t*)&v696);
+						bool hit = (v696 == 0x12);
+						if (!hit)
+						{
+							poll = 0;
+							PollWord_869E80(elem, 3, poll);
+							Node* const n2b = (Node*)(uintptr_t)poll;
+							uint32_t f5b = 0;
+							if (n2b)
+								n2b->GetScriptEntityPropertyValue(0xF5, (uint8_t*)&f5b);
+							Node* const nF5b = (Node*)(uintptr_t)f5b;
+							v696 = 0;
+							if (nF5b)
+								nF5b->GetScriptEntityPropertyValue(0x696, (uint8_t*)&v696);
+							hit = (v696 == 0x35);
+						}
+						if (hit)
+						{
+							poll = 0;
+							PollWord_869E80(elem, 3, poll);
+							verdict = poll;
+						}
+					}
+				}
+			}
+			if (current)
+				current->_86B4B0(0x30);
+		}
+		if (out)
+			*out = verdict;
+		GenericResDelete(scratch);
 	}
 
-	//  Purpose: documented no-op stub for the
-	//  SetUsingSecretFaction call @0x51D250 on the probe
-	//  node (CharacterPlaceholder method; native arg
-	//  reconstruction from the aliased buffer).
-	static void HelperStub51D250(Node*)
+	//  Purpose: native @0x51D250 SetUsingSecretFaction modelling
+	//  (character_placeholder / character_combat_ctrl copy):
+	//  StoreProperty(19, &current, tTRUTH), then set bit 23
+	//  (UsingSecretFaction) of word+0x94. The @0x805AD0 caller
+	//  passes true. CharacterPlaceHolder.h is not included in
+	//  ScriptDatabase.cpp, so the method is modelled on the raw
+	//  word like the other per-file copies.
+	static void Helper_51D250(Node* node)
 	{
+		if (!node)
+			return;
+		uint32_t& word = *reinterpret_cast<uint32_t*>((char*)node + 0x94);
+		bool current = ((word >> 23) & 1u) != 0;
+		node->StoreProperty(19, &current, tTRUTH);
+		word |= 0x800000u;
 	}
 
 	//  Purpose: documented no-op stub for the @0x62B3A0
 	//  distance helper (cdecl (thread, &buf); native
 	//  body not decoded in-session).
+	//  LEFT OPEN: 0x62B3A0-0x62BFF0 is ~0xC50 bytes of vec4
+	//  math (dot products against constants @0x9B3364/@0x9B33EC,
+	//  matrix/plane folds) feeding the caller's steering block;
+	//  not ported.
 	static void HelperStub62B3A0(ScriptThread*)
 	{
 	}

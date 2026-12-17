@@ -96,16 +96,77 @@ public:
 	}
 
 
-	//  Purpose: documented no-op stubs for shell-move
-	//  helpers @0x849BA0 (cdecl (thread, &floatOut)),
-	//  @0x849CE0 (cdecl (thread, &floatOut)) and
-	//  @0x84A9B0 (cdecl (thread, &buf)); native bodies
-	//  not decoded in-session, output buffers stay as
-	//  seeded at the call sites.
-	static void HelperStub849BA0(ScriptThread*, float*)
+	//  Purpose: shared vector helper @0x849940 (cdecl (thread,
+	//  &out3)): reads the world pos of CurrentScriptNode's
+	//  node+0x40 parent (GetWorldPos @0x88CA80), diffs it from
+	//  the script parameter words +0x28/+0x2C/+0x30 into
+	//  {dx,dy,dz}, returns early when the thread has a saved
+	//  callstack ref, and otherwise writes
+	//  out = {sqrt(dx*dx + dz*dz), dx, 0} (the native body drops
+	//  dy from the length and stores dx in out[1]). The
+	//  zero-initialised pos is port-side: native dereferences the
+	//  parent unconditionally.
+	static void Helper_849940(ScriptThread* thread, float* out)
 	{
+		Node* const cur = ScriptThread::CurrentScriptNode;
+		const uint32_t* const params = cur ? cur->m_Parameters : nullptr;
+		Node* const parent = cur ? cur->m_Parent : nullptr;   //  native node+0x40
+		Vector4f pos;
+		if (parent)
+			parent->GetWorldPos(pos);
+		auto paramF = [&](int byteOffset) -> float
+		{
+			return params
+				? *reinterpret_cast<const float*>(&params[byteOffset / sizeof(uint32_t)])
+				: 0.0f;
+		};
+		const float dx = paramF(0x28) - pos.x;
+		const float dy = paramF(0x2C) - pos.y;
+		const float dz = paramF(0x30) - pos.z;
+		if (thread && thread->HasCallStackRef())
+			return;
+		out[0] = sqrtf(dx * dx + dz * dz);
+		out[1] = dx;
+		out[2] = 0.0f;
+		(void)dy;
 	}
 
+	//  Purpose: shell-move steering scalar @0x849BA0 (cdecl
+	//  (thread, &out)): tmp = Helper_849940(thread), then early
+	//  return when a saved callstack ref exists (out untouched);
+	//  result = (params+0x40^2 + 1.0f) * params+0x34 /
+	//  (2 * (tmp[0] * params+0x40 - tmp[1])); out =
+	//  result < 0 ? params+0x20 : tmp[0] * sqrt(result). Native
+	//  squares via pow(x, 2.0f) (@0x465E90); x*x is used here
+	//  (exact except for NaN/inf edge cases). The "< 0" test also
+	//  takes the params+0x20 branch on NaN, matching the native
+	//  unsigned fcomip compare.
+	static void Helper_849BA0(ScriptThread* thread, float* out)
+	{
+		Node* const cur = ScriptThread::CurrentScriptNode;
+		const uint32_t* const params = cur ? cur->m_Parameters : nullptr;
+		auto paramF = [&](int byteOffset) -> float
+		{
+			return params
+				? *reinterpret_cast<const float*>(&params[byteOffset / sizeof(uint32_t)])
+				: 0.0f;
+		};
+		float tmp[3] = { 0.0f, 0.0f, 0.0f };
+		Helper_849940(thread, tmp);
+		if (thread && thread->HasCallStackRef())
+			return;
+		const float p16 = paramF(0x40);
+		const float result = ((p16 * p16) + 1.0f) * paramF(0x34)
+			/ (2.0f * (tmp[0] * p16 - tmp[1]));
+		*out = (result < 0.0f || result != result)
+			? paramF(0x20) : tmp[0] * sqrtf(result);
+	}
+
+	//  Purpose: documented no-op stub for shell-move helper
+	//  @0x849CE0 (cdecl (thread, &floatOut)); native body is a
+	//  dense interleaved x87/pow sequence (see Handler_84B800
+	//  comment) not decoded to instruction fidelity in-session,
+	//  output buffer stays as seeded at the call sites.
 	static void HelperStub849CE0(ScriptThread*, float*)
 	{
 	}
@@ -135,7 +196,7 @@ public:
 	//  ([0x9B3BA0]), HelperStub849CE0 out into
 	//  params+0x3C under journal 0xB, gate pop(3) (state
 	//  3), sin/cos into slots15/16, into steer2; else
-	//  HelperStub849BA0 out into params+0x38 under
+	//  Helper_849BA0 out into params+0x38 under
 	//  journal 0xA, gate pop(2) (state 2), slots15/16 =
 	//  params+0x44/+0x48 * params+0x38, into steer2.
 	//  2/3/5/6/7 -> prop 0x6BB equal path (poll 0x16
@@ -147,7 +208,7 @@ public:
 	//  poll 1 == 3 runs poll 0xB/prop 0x6BB/poll
 	//  0x17/poll 5/prop 0x6C0/poll 0x20 into the join;
 	//  poll 7/6/5 chain into the join); the unequal
-	//  prop-0x6BB path runs HelperStub849BA0, journal
+	//  prop-0x6BB path runs Helper_849BA0, journal
 	//  0xA, params+0x38 = out, gate pop(4) (state 4),
 	//  slots15/16 = params+0x44/+0x48 * params+0x38 into
 	//  the steer tail. Join block: slots0-2 broadcast
@@ -312,7 +373,7 @@ public:
 		{
 			float outF = 0.0f;
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub849BA0(thread, &outF);
+			Helper_849BA0(thread, &outF);
 			return outF;
 		};
 		auto helper849CE0Out = [&]() -> float
@@ -1684,11 +1745,105 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: paired state for method 0x4DD (@84F420,
-	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	//  Purpose: paired state for method 0x4DD (@0x84F420, objdump):
+	//  optional 0x3A/0x3A TriggerScript (@0x86A2B0) on params+0x14 with
+	//  a {node+0x40} buffer (only when that word is set; bails out when
+	//  it leaves a saved callstack ref); journal 0xF and params+0x4C = 0;
+	//  three polls (@0x869E80) of property 1 on node+0x40 (==0 selects the
+	//  Handler_84DE70 store, <1 or >7 exit); when node+0x40's property
+	//  0x6BB (@0x86A6A0) equals the Common params+0x84 word, follow
+	//  0x6BB -> poll 0x17 -> poll 5 -> property 0xA67 into
+	//  params+0x28..+0x30 under journal 8; a final poll 1 == 3 fires
+	//  TriggerGlobalScript (@0x86A340) 0xE6 on params+0xC with
+	//  {params+0x10, -1} and exits on a saved ref; then stores the
+	//  Handler_84B800 -> Handler_8492A0 pair (@0x48CDF0, field_4 = -1)
+	//  with GlobalScriptsArray[3]; tail DecreaseStateMessageCount
+	//  (@0x48CD50).
 	static void State_84F420(ScriptThread* thread, void*)
 	{
-		//  documented skeleton (see purpose)
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		Node* const parent = node ? node->m_Parent : nullptr;
+		uint32_t local = 0;
+
+		if (params && params[0x14 / sizeof(uint32_t)] != 0)
+		{
+			Node* const p14 = (Node*)(uintptr_t)params[0x14 / sizeof(uint32_t)];
+			uint32_t argBuf[1] = { (uint32_t)(uintptr_t)parent };
+			if (p14)
+				p14->TriggerScript(0x3A, 0x3A, (const uint8_t*)argBuf);
+			if (thread->HasCallStackRef())
+				goto EXIT;
+		}
+
+		if (node)
+			node->_86B4B0(0xF);
+		if (params)
+			params[0x4C / sizeof(uint32_t)] = 0;
+
+		PollWord_869E80(parent, 1, local);
+		if (local == 0)
+			goto STORE_84DE70;
+
+		PollWord_869E80(parent, 1, local);
+		if ((int)local < 1)
+			goto EXIT;
+		PollWord_869E80(parent, 1, local);
+		if ((int)local > 7)
+			goto EXIT;
+
+		{
+			uint32_t prop6BB = 0;
+			if (parent)
+				parent->GetScriptEntityPropertyValue(0x6BB, (uint8_t*)&prop6BB);
+			if (prop6BB == ParamWord(CommonScriptNode, 0x84))
+			{
+				uint32_t nodeA = 0;
+				if (parent)
+					parent->GetScriptEntityPropertyValue(0x6BB, (uint8_t*)&nodeA);
+				uint32_t poll17 = 0;
+				PollWord_869E80((Node*)(uintptr_t)nodeA, 0x17, poll17);
+				uint32_t poll5 = 0;
+				PollWord_869E80((Node*)(uintptr_t)poll17, 5, poll5);
+				uint32_t vec[3] = { 0, 0, 0 };
+				Node* const poll5Node = (Node*)(uintptr_t)poll5;
+				if (poll5Node)
+					poll5Node->GetScriptEntityPropertyValue(0xA67, (uint8_t*)vec);
+				if (node)
+					node->_86B4B0(8);
+				if (params)
+				{
+					params[0x28 / sizeof(uint32_t)] = vec[0];
+					params[0x2C / sizeof(uint32_t)] = vec[1];
+					params[0x30 / sizeof(uint32_t)] = vec[2];
+				}
+			}
+		}
+
+		PollWord_869E80(parent, 1, local);
+		if (local == 3)
+		{
+			uint32_t trigBuf[2] = {
+				params ? params[0x10 / sizeof(uint32_t)] : 0,
+				0xFFFFFFFFu
+			};
+			Node* const p3 = params
+				? (Node*)(uintptr_t)params[0x0C / sizeof(uint32_t)] : nullptr;
+			if (p3)
+				p3->TriggerGlobalScript(0xE6, trigBuf);
+			if (thread->HasCallStackRef())
+				goto EXIT;
+		}
+
+		thread->StoreMethodInformation(&Handler_84B800, -1, &Handler_8492A0,
+			node, (Scriptbaked*)GlobalScriptsArray[3]);
+		goto EXIT;
+
+	STORE_84DE70:
+		thread->StoreMethodInformation(&Handler_84DE70, -1, &Handler_8492A0,
+			node, (Scriptbaked*)GlobalScriptsArray[3]);
+
+	EXIT:
 		thread->DecreaseStateMessageCount();
 	}
 

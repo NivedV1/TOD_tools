@@ -26,17 +26,22 @@
 // handler Proc_75F2C0 with its helpers Helper_75E9E0/Helper_75E6B0
 // (Helper_75E6B0's real body sits at its former SecuROM-thunk VA in
 // TOD-GOG.exe), and the clean states State_75EDD0, State_75F650,
-// State_75F680 (priority) and State_75F750. Every other
-// handler/body is an env-gated
-// (TOD_SCRIPT_TRACE) stub preserving native registration order and
-// dispatch shape -- thread handlers pop their own frame, state
-// bodies run the native DecreaseStateMessageCount (0x48CD50) tail --
-// so a dispatched thread deterministically unwinds instead of
-// executing unported gameplay logic. Each stub comment carries its
-// native bounds and callee census. Stubbed native addresses are kept
-// in the function names for follow-up ports. Native code
+// State_75F680 (priority) and State_75F750. The remaining paired
+// states are ported too (State_760330 with Helper_760170,
+// State_75F700 with Helper_75E870, State_75EE30, State_75F5E0,
+// State_75F540, State_75F6B0, State_75F9F0, State_75F8C0,
+// State_760420 with Helper_75FA60, State_75F930 with Helper_75E540
+// (+Helper_62E110), State_7603B0 with Helper_75FC80, State_75F770 and
+// State_75F970). Only State_7603F0 (0x3CB, helper 0x75FF60) remains
+// an env-gated (TOD_SCRIPT_TRACE) stub running the native
+// DecreaseStateMessageCount (0x48CD50) tail: its helper's list
+// Clone call resolves source and destination to the same stack temp
+// in the GOG binary, so the intended element source cannot be
+// established without the s_genericres struct layout. Native code
 // dereferences the current node and params unchecked; null guards
-// here are port-side.
+// here are port-side. Native Node field +0x44 is m_FirstChild and
+// +0x34 is m_NextSibling in the port layout; the chain-walk states
+// below use those members.
 
 class master_control_resource_ctrl : public Scriptbaked
 {
@@ -289,6 +294,29 @@ public:
 			return 0;
 		const uint32_t elemPtr = *(const uint32_t*)(uintptr_t)(base + 4 * (uint32_t)scale * (uint32_t)innerIndex);
 		return RawWordAt(elemPtr, 0);
+	}
+
+	//  Purpose: element word of a generic list handle at index:
+	//  [[listWord+4]+4 + scale(type)*index*4] (native raw vector walk
+	//  shared by every list sweep here). 0 on a broken chain.
+	static uint32_t ListElemWord(const uint32_t listWord, DataType* type, const int index)
+	{
+		const int32_t scale = ListScale24(type);
+		const uint32_t mid = RawWordAt(listWord, 4);
+		const uint32_t base = RawWordAt(mid, 4);
+		if (base < 0x1000000 || !scale)
+			return 0;
+		return *(const uint32_t*)(uintptr_t)(base + 4 * (uint32_t)scale * (uint32_t)index);
+	}
+
+	//  Purpose: element count of a generic list handle:
+	//  (*(listWord+8)) / scale(type) (native idiv).
+	static int ListCount(const uint32_t listWord, DataType* type)
+	{
+		const int32_t scale = ListScale24(type);
+		if (!scale || listWord < 0x1000000)
+			return 0;
+		return (int)(RawWordAt(listWord, 8) / (uint32_t)scale);
 	}
 
 	//  Purpose: post-load registration pass for one resource
@@ -734,169 +762,843 @@ public:
 		}
 	}
 
+	//  Purpose: resource-list rebuild @0x760170 (called by
+	//  State_760330): node = CurrentScriptNode; allocates a
+	//  [336] list(s_genericres) temp. Journals 5/6 and clears the
+	//  [216] list(integer) handles at params+0x18/+0x1C (op 3).
+	//  Common params+0x154 times: journals 5/6 and pushes 0 onto
+	//  those same [216] lists (op 9). Journals 4 and clears the
+	//  [403] list at params+0x14 (op 3); clears the [336] temp
+	//  (op 3); Common params+0x154 times: journals 4 and pushes
+	//  {[336] temp, params+0x14} onto [403] (op 9). *out = 1, then
+	//  deletes the [336] temp.
+	static void Helper_760170(ScriptThread* t, uint32_t* out)
+	{
+		if (out)
+			*out = 0;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!t || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const type216 = (DataType*)GlobalScriptsArray[216];
+		DataType* const type336 = (DataType*)GlobalScriptsArray[336];
+		DataType* const type403 = (DataType*)GlobalScriptsArray[403];
+
+		uint32_t local336 = 0;
+		if (type336)
+			type336->ReturnNew(&local336);
+
+		node->_86B4B0(5);
+		if (type216)
+		{
+			uint32_t word = params[0x18 / sizeof(uint32_t)];
+			int* pp[1] = { (int*)&word };
+			type216->PerformOperation(3, pp);
+		}
+		node->_86B4B0(6);
+		if (type216)
+		{
+			uint32_t word = params[0x1C / sizeof(uint32_t)];
+			int* pp[1] = { (int*)&word };
+			type216->PerformOperation(3, pp);
+		}
+
+		for (int i = 0; i < (int)ParamWord(CommonScriptNode, 0x154); ++i)
+		{
+			node->_86B4B0(5);
+			if (type216)
+			{
+				uint32_t zero = 0;
+				uint32_t word = params[0x18 / sizeof(uint32_t)];
+				int* pp[2] = { (int*)&zero, (int*)&word };
+				type216->PerformOperation(9, pp);
+			}
+			node->_86B4B0(6);
+			if (type216)
+			{
+				uint32_t zero = 0;
+				uint32_t word = params[0x1C / sizeof(uint32_t)];
+				int* pp[2] = { (int*)&zero, (int*)&word };
+				type216->PerformOperation(9, pp);
+			}
+		}
+
+		node->_86B4B0(4);
+		if (type403)
+		{
+			uint32_t word = params[0x14 / sizeof(uint32_t)];
+			int* pp[1] = { (int*)&word };
+			type403->PerformOperation(3, pp);
+		}
+		if (type336)
+		{
+			int* pp[1] = { (int*)&local336 };
+			type336->PerformOperation(3, pp);
+		}
+		for (int i = 0; i < (int)ParamWord(CommonScriptNode, 0x154); ++i)
+		{
+			node->_86B4B0(4);
+			if (type403)
+			{
+				uint32_t buf[2] = { local336, params[0x14 / sizeof(uint32_t)] };
+				int* pp[2] = { (int*)&buf[0], (int*)&buf[1] };
+				type403->PerformOperation(9, pp);
+			}
+		}
+
+		if (out)
+			*out = 1;
+		if (type336)
+			type336->Delete((char*)&local336);
+	}
+
 	// Native 0x760330 (method id 0x13A, thread Proc_75ED50),
-	// 0x760330-0x7603A7 (tail jmp 0x48CD50), int3 pad to 0x7603B0:
-	// SKIPPED. Calls script-local helper 0x760170 (thread, &out)
-	// (0x760170-0x760326 ret, pad 0x760330; callees: 0x4C8A50 x1,
-	// _86B4B0 x6, vtable+0x44 PerformOperation x7, 0x8718D0 x1).
-	// out != 0 -> StoreMethodInformation via 0x48CE10 phase-0
-	// wrapper (Proc_75ED50, 0, Proc_75F2C0, CurrentScriptNode,
-	// [0xA3BDC0]); else slot 0 = 0, node _86B4B0(7), params[0x20] = 0.
-	// Stub runs the native DecreaseStateMessageCount tail.
+	// 0x760330-0x7603A7 (tail jmp 0x48CD50), int3 pad to 0x7603B0.
+	// Calls Helper_760170 (thread, &out). out != 0 ->
+	// StoreMethodInformation via the 0x48CE10 phase-0 wrapper
+	// (Proc_75ED50, 0, Proc_75F2C0, CurrentScriptNode,
+	// GlobalScriptsArray[391] @0xA3BDC0); else local slot 0 = 0,
+	// node _86B4B0(7), params+0x20 = 0. Then the Decrease tail.
 	static void State_760330(ScriptThread* t, void*)
 	{
-		Trace("[master_control_resource_ctrl] state 0x760330 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_resource_ctrl] state 0x760330\n");
+		if (!t)
+			return;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t out = 0;
+		Helper_760170(t, &out);
+		if (out != 0)
+		{
+			t->StoreMethodInformation(&Proc_75ED50, 0, &Proc_75F2C0, node, (Scriptbaked*)GlobalScriptsArray[391]);
+		}
+		else
+		{
+			t->CurrentLocalSlot(0) = 0;
+			if (node)
+				node->_86B4B0(7);
+			SetParamWord(node, 0x20, 0);
+		}
+		t->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: genericres list maintenance @0x75FC80 (called by
+	//  State_7603B0). It first tests whether args[0] has the Cache
+	//  params+0xF8 property id; if not it just frees its temp. Else it
+	//  scans the [336] inner list of the [403] element indexed by
+	//  args[0]'s property 0xB, cloning each element into a [255]
+	//  buffer and remembering whether args[0] itself appears. If it
+	//  appears it frees the temp and returns. Otherwise it clears
+	//  args[0]'s 0xC/0x282, disables args[0] under CommonScriptNode
+	//  (callstack bail), sends -7 to Cache params+0x26C (callstack
+	//  bail), pushes the temp onto the [336] list (op 9) and, when the
+	//  Common params+0x84 node has the Cache params+0xC8 property id,
+	//  sends -4 with {args[0]} to Cache params+0x27C.
+	//  Approximation: the native op9 source is a two-word stack buffer
+	//  {temp, outerElement} and the list handle is read from p[1]; the
+	//  repo op9 convention keeps the handle at p[1], so the element is
+	//  modelled through an intermediate word pair buf = {temp,
+	//  outerElement} passed as pp = {&buf[0], &buf[1]} (the source
+	//  words Clone sees are therefore buf's addresses, not its
+	//  contents, matching the repo's existing op9 approximation).
+	static void Helper_75FC80(ScriptThread* t, uint32_t* args)
+	{
+		if (!t || !args)
+			return;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const type255 = (DataType*)GlobalScriptsArray[255];
+		DataType* const type336 = (DataType*)GlobalScriptsArray[336];
+		DataType* const type403 = (DataType*)GlobalScriptsArray[403];
+		Node* const argNode = (Node*)(uintptr_t)args[0];
+
+		uint32_t res = 0;
+		if (type255)
+			type255->ReturnNew(&res);
+
+		int hasBuf[2] = { 0, (int)ParamWord(CacheScriptNode, 0xF8) };
+		if (argNode)
+			argNode->HasPropertyId(hasBuf);
+		if (hasBuf[0] == 0)
+		{
+			if (type255)
+				type255->Delete((char*)&res);
+			return;
+		}
+
+		if (type255)
+			type255->Delete((char*)&res);
+		uint32_t found = 0;
+		int inner = -1;
+		if (type255)
+			type255->ReturnNew(&res);
+
+		node->_86B4B0(4);
+		uint32_t outerIndex = 0;
+		PollWord_869E80(argNode, 0xB, outerIndex);
+		for (;;)
+		{
+			++inner;
+			const uint32_t outerElem = ListElemWord(params[0x14 / sizeof(uint32_t)], type403, (int)outerIndex);
+			if (inner >= List336Count(outerElem))
+				break;
+			if (type255)
+				type255->Delete((char*)&res);
+			const uint32_t elemWord = ListElemWord(outerElem, type336, inner);
+			if (type255 && elemWord)
+				type255->Clone((const int*)(uintptr_t)elemWord, (int*)&res);
+			const uint32_t firstWord = res ? *(const uint32_t*)(uintptr_t)res : 0;
+			if (firstWord == args[0])
+				found = 1;
+			node->_86B4B0(4);
+			PollWord_869E80(argNode, 0xB, outerIndex);
+		}
+
+		if (found != 0)
+		{
+			if (type255)
+				type255->Delete((char*)&res);
+			return;
+		}
+
+		uint32_t zero = 0;
+		if (argNode && argNode->m_ScriptEntity && argNode->m_ScriptEntity->Script)
+			argNode->AddScriptProperty(0xC, &zero);
+		zero = 0;
+		if (argNode)
+			argNode->CallPropertySetter(0x282, &zero);
+		if (res)
+			*(uint32_t*)(uintptr_t)res = args[0];
+
+		int pair[2] = { (int)args[0], (int)args[1] };
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E140(t, pair);
+		if (t->HasCallStackRef())
+		{
+			if (type255)
+				type255->Delete((char*)&res);
+			return;
+		}
+		SendScript869E60(ParamNode(CacheScriptNode, 0x26C), -7, nullptr);
+		if (t->HasCallStackRef())
+		{
+			if (type255)
+				type255->Delete((char*)&res);
+			return;
+		}
+
+		node->_86B4B0(4);
+		uint32_t index2 = 0;
+		PollWord_869E80(argNode, 0xB, index2);
+		const uint32_t outerElem2 = ListElemWord(params[0x14 / sizeof(uint32_t)], type403, (int)index2);
+		if (type336)
+		{
+			uint32_t buf[2] = { res, outerElem2 };
+			int* pp[2] = { (int*)&buf[0], (int*)&buf[1] };
+			type336->PerformOperation(9, pp);
+		}
+
+		int has2[2] = { 0, (int)ParamWord(CacheScriptNode, 0xC8) };
+		if (Node* const common84 = ParamNode(CommonScriptNode, 0x84))
+			common84->HasPropertyId(has2);
+		if (has2[0] != 0)
+		{
+			uint32_t arg0 = args[0];
+			SendScript869E60(ParamNode(CacheScriptNode, 0x27C), -4, &arg0);
+		}
+
+		if (type255)
+			type255->Delete((char*)&res);
 	}
 
 	// Native 0x7603B0 (method id 0x15D, thread Proc_75F2C0),
-	// 0x7603B0-0x7603DF (tail jmp 0x48CD50), int3 pad to 0x7603F0:
-	// SKIPPED. If CurrentScriptNode params[0x04] word != 0, straight
-	// to the tail; else calls script-local helper 0x75FC80
-	// (thread, {args[0], ..}) (0x75FC80-0x75FF59 ret, pad 0x75FF60;
-	// callees: StructType ReturnNew/Delete/Clone 0x87AE70/0x87AE10/
-	// 0x87AD80 on GlobalScriptsArray[255] s_genericres x6,
-	// HasPropertyId 0x86A130 x2, polls 0x869E80 x3, setter 0x86A6C0,
-	// _86B4B0 x3, sends 0x869E60 x2). Stub runs the native tail.
-	static void State_7603B0(ScriptThread* t, void*)
+	// 0x7603B0-0x7603DF (tail jmp 0x48CD50), int3 pad to 0x7603F0.
+	// If CurrentScriptNode params[0x04] word != 0, straight to the
+	// tail; else calls Helper_75FC80 (thread, {args[0], ..}).
+	static void State_7603B0(ScriptThread* t, void* args)
 	{
-		Trace("[master_control_resource_ctrl] state 0x7603B0 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_resource_ctrl] state 0x7603B0\n");
+		if (!t)
+			return;
+		if (ParamWord(ScriptThread::CurrentScriptNode, 0x4) == 0)
+		{
+			uint32_t slotWord = args ? *(const uint32_t*)args : 0;
+			Helper_75FC80(t, &slotWord);
+		}
+		t->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: resource-element gate @0x75E870 (called by
+	//  State_75F700; real body at its own VA in TOD-GOG.exe where
+	//  the old RELOADED dump had a SecuROM thunk). On the node word
+	//  in *slotPtr: poll 0xC; when it is non-zero re-poll property 5
+	//  and, while that node exists, read its 0x282, fire global script
+	//  0x184 on it, then (callstack bail) re-poll 5, fire 0x302 on it
+	//  (callstack bail), and finally hand the node to Helper_75E6B0
+	//  under the entry CurrentScriptNode. When 0xC is zero: bail if
+	//  its 0x282 is non-zero; otherwise disable it via Helper_62E140
+	//  under CommonScriptNode and send -7 to Cache params+0x26C
+	//  (callstack bails).
+	static void Helper_75E870(ScriptThread* t, uint32_t* slotPtr)
+	{
+		if (!slotPtr)
+			return;
+		Node* const entryNode = ScriptThread::CurrentScriptNode;
+		Node* const node = (Node*)(uintptr_t)*slotPtr;
+		if (!node)
+			return;
+
+		uint32_t pollC = 0;
+		PollWord_869E80(node, 0xC, pollC);
+		if (pollC != 0)
+		{
+			uint32_t poll5 = 0;
+			PollWord_869E80(node, 5, poll5);
+			if (poll5 != 0)
+			{
+				Node* const linked = (Node*)(uintptr_t)poll5;
+				uint32_t prop282 = 0;
+				GetProp_86A6A0(linked, 0x282, prop282);
+				PollWord_869E80(node, 5, poll5);
+				if (poll5 != 0)
+				{
+					Node* const target = (Node*)(uintptr_t)poll5;
+					target->TriggerGlobalScript(0x184, nullptr);
+					if (t && t->HasCallStackRef())
+						return;
+				}
+				PollWord_869E80(node, 5, poll5);
+				if (poll5 != 0)
+				{
+					Node* const target = (Node*)(uintptr_t)poll5;
+					target->TriggerGlobalScript(0x302, nullptr);
+					if (t && t->HasCallStackRef())
+						return;
+				}
+			}
+			uint32_t tmpWord = *slotPtr;
+			ScriptThread::CurrentScriptNode = entryNode;
+			Helper_75E6B0(t, &tmpWord);
+			return;
+		}
+
+		uint32_t prop282 = 0;
+		GetProp_86A6A0(node, 0x282, prop282);
+		if (prop282 != 0)
+			return;
+		int tmpWord = (int)*slotPtr;
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E140(t, &tmpWord);
+		if (t && t->HasCallStackRef())
+			return;
+		SendScript869E60(ParamNode(CacheScriptNode, 0x26C), -7, nullptr);
 	}
 
 	// Native 0x75F700 (method id 0x186, thread Proc_75F2C0),
-	// 0x75F700-0x75F73F (tail jmp 0x48CD50), int3 pad to 0x75F750:
-	// SKIPPED. Calls helper 0x75E870 (thread, {args[0], ..}) whose
-	// entry is jmp *[0x12AF728] -- a .securom VM thunk; then, when
-	// the thread has no saved callstack ([thread+0x3C] == 0), local
-	// slot 1 = 0; tail. Stub runs the native tail.
-	static void State_75F700(ScriptThread* t, void*)
+	// 0x75F700-0x75F73F (tail jmp 0x48CD50), int3 pad to 0x75F750.
+	// Calls Helper_75E870 (thread, {args[0], ..}); then, when the
+	// thread has no saved callstack ([thread+0x3C] == 0), local
+	// slot 1 = 0; tail.
+	static void State_75F700(ScriptThread* t, void* args)
 	{
-		Trace("[master_control_resource_ctrl] state 0x75F700 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_resource_ctrl] state 0x75F700\n");
+		if (!t)
+			return;
+		uint32_t slotWord = args ? *(const uint32_t*)args : 0;
+		Helper_75E870(t, &slotWord);
+		if (!t->HasCallStackRef())
+			t->CurrentLocalSlot(1) = 0;
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x75EE30 (method id 0x1D7, thread Proc_75ED50),
 	// 0x75EE30-0x75F2BB ret (DecreaseStateMessageCount call tail),
-	// int3 pad to 0x75F2C0: SKIPPED. Large (~316 insn) contact-scan
-	// state. Callees (all known repo idioms, body not ported here):
-	// _86B4B0 x11, Node::Contacts (0x88CD30) x3, GetContactNode
-	// (0x88CED0), ResolveObject (0x88D080), HasPropertyId (0x86A130),
-	// GetEntityPropertyValue (0x869E80) x6, Helper_62E140 (disable
-	// bit). Stub runs the native DecreaseStateMessageCount tail.
+	// int3 pad to 0x75F2C0. Contact-scan state over
+	// Cache params+0x510 list(entity): local 1 is the outer index
+	// (0 on entry), local 2 the contact index, local 3 the
+	// "had contacts" flag, local 4 the "matched" flag and local 5 the
+	// current contact node. Per element: journal 0x124 on Cache,
+	// ResolveObject(Common params+0xD4); then for every contact
+	// (Contacts/GetContactNode) compare the contact node with
+	// Common params+0x84, and when not equal test whether it has the
+	// Cache params+0xCC property id and (poll 0 == 1) whether it is
+	// the current Cache list element or has the same property 4 as the
+	// Common params+0x84 node; a hit sets local 4. After the contact
+	// loop: a matching element property 3 sets local 4; if contacts
+	// existed but nothing matched, disable the element via
+	// Helper_62E140 under CommonScriptNode (callstack bails). Then
+	// local 1++ and repeat while it is within the Cache list count.
 	static void State_75EE30(ScriptThread* t, void*)
 	{
-		Trace("[master_control_resource_ctrl] state 0x75EE30 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_resource_ctrl] state 0x75EE30\n");
+		if (!t)
+			return;
+		DataType* const type65 = (DataType*)GlobalScriptsArray[65];
+		auto cacheList = [&]() { return ParamWord(CacheScriptNode, 0x510); };
+
+		t->CurrentLocalSlot(1) = 0;
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0x124);
+		while (t->CurrentLocalSlot(1) <= ListCount(cacheList(), type65) - 1)
+		{
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(0x124);
+			uint32_t resolveMask = ParamWord(CommonScriptNode, 0xD4);
+			Node* const elem = (Node*)(uintptr_t)ListElemWord(cacheList(), type65, t->CurrentLocalSlot(1));
+			if (elem)
+				elem->ResolveObject((int*)&resolveMask);
+			if (t->HasCallStackRef())
+				break;
+
+			t->CurrentLocalSlot(3) = 0;
+			t->CurrentLocalSlot(4) = 0;
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(0x124);
+			int contactCount = 0;
+			if (elem)
+				elem->Contacts(&contactCount);
+			if (contactCount > 0)
+			{
+				t->CurrentLocalSlot(3) = 1;
+				t->CurrentLocalSlot(2) = 0;
+				if (CacheScriptNode)
+					CacheScriptNode->_86B4B0(0x124);
+				int contactCount2 = 0;
+				if (elem)
+					elem->Contacts(&contactCount2);
+				while (t->CurrentLocalSlot(2) <= contactCount2 - 1)
+				{
+					if (CacheScriptNode)
+						CacheScriptNode->_86B4B0(0x124);
+					int contactBuf[2] = { 0, t->CurrentLocalSlot(2) };
+					if (elem)
+						elem->GetContactNode(contactBuf);
+					t->CurrentLocalSlot(5) = contactBuf[0];
+					if (t->HasCallStackRef())
+						break;
+
+					const uint32_t common84 = ParamWord(CommonScriptNode, 0x84);
+					Node* const contactNode = (Node*)(uintptr_t)t->CurrentLocalSlot(5);
+					if ((uint32_t)t->CurrentLocalSlot(5) == common84)
+					{
+						t->CurrentLocalSlot(4) = 1;
+						break;
+					}
+
+					int hasBuf[2] = { 0, (int)ParamWord(CacheScriptNode, 0xCC) };
+					if (contactNode)
+						contactNode->HasPropertyId(hasBuf);
+					if (hasBuf[0] != 0)
+					{
+						uint32_t poll0 = 0;
+						PollWord_869E80(contactNode, 0, poll0);
+						if (poll0 == 1)
+						{
+							Node* const common84Node = ParamNode(CommonScriptNode, 0x84);
+							uint32_t commonProp4 = 0;
+							PollWord_869E80(common84Node, 4, commonProp4);
+							if ((uint32_t)t->CurrentLocalSlot(5) != commonProp4)
+							{
+								uint32_t poll5 = 0;
+								PollWord_869E80(contactNode, 5, poll5);
+								if (CacheScriptNode)
+									CacheScriptNode->_86B4B0(0x124);
+								Node* const cacheElem = (Node*)(uintptr_t)ListElemWord(cacheList(), type65, t->CurrentLocalSlot(1));
+								if (poll5 == (uint32_t)(uintptr_t)cacheElem)
+								{
+									t->CurrentLocalSlot(4) = 1;
+									break;
+								}
+							}
+							else
+							{
+								t->CurrentLocalSlot(4) = 1;
+								break;
+							}
+						}
+					}
+
+					t->CurrentLocalSlot(2)++;
+					if (CacheScriptNode)
+						CacheScriptNode->_86B4B0(0x124);
+					int recount = 0;
+					if (elem)
+						elem->Contacts(&recount);
+					if (t->CurrentLocalSlot(2) > recount - 1)
+						break;
+				}
+				if (t->HasCallStackRef())
+					break;
+			}
+
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(0x124);
+			Node* const elem2 = (Node*)(uintptr_t)ListElemWord(cacheList(), type65, t->CurrentLocalSlot(1));
+			uint32_t prop3 = 0;
+			PollWord_869E80(elem2, 3, prop3);
+			if (prop3 != 0)
+			{
+				if (CacheScriptNode)
+					CacheScriptNode->_86B4B0(0x124);
+				uint32_t prop3b = 0;
+				PollWord_869E80(elem2, 3, prop3b);
+				uint32_t commonProp4 = 0;
+				PollWord_869E80(ParamNode(CommonScriptNode, 0x84), 4, commonProp4);
+				if (prop3b == commonProp4)
+					t->CurrentLocalSlot(4) = 1;
+			}
+			if (t->CurrentLocalSlot(3) != 0 && t->CurrentLocalSlot(4) == 0)
+			{
+				if (CacheScriptNode)
+					CacheScriptNode->_86B4B0(0x124);
+				int slot = (int)(uintptr_t)elem2;
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(t, &slot);
+				if (t->HasCallStackRef())
+					break;
+			}
+
+			t->CurrentLocalSlot(1)++;
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(0x124);
+		}
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x75F5E0 (method id 0x279, thread Proc_75F2C0),
-	// 0x75F5E0-0x75F645 (tail jmp 0x48CD50), int3 pad to 0x75F650:
-	// SKIPPED. slot 0 = CurrentScriptNode raw [node+0x44] word;
+	// 0x75F5E0-0x75F645 (tail jmp 0x48CD50), int3 pad to 0x75F650.
+	// slot 0 = CurrentScriptNode->m_FirstChild (native [node+0x44]);
 	// zero -> args[0] = 0 tail; else poll property 5 (0x869E80
 	// GetEntityPropertyValue) == args[1] -> args[0] = slot node,
-	// else step slot = [slot node+0x34] raw and repeat. The
-	// +0x44/+0x34 native Node fields are not mapped in the port
-	// layout, so the chain walk is not reproduced. Stub runs the
-	// native tail.
-	static void State_75F5E0(ScriptThread* t, void*)
+	// else step slot = slot->m_NextSibling (native [slot+0x34]) and
+	// repeat.
+	static void State_75F5E0(ScriptThread* t, void* args)
 	{
-		Trace("[master_control_resource_ctrl] state 0x75F5E0 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_resource_ctrl] state 0x75F5E0\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!t || !node)
+			return;
+		uint32_t* const argWords = (uint32_t*)args;
+		Node* link = node->m_FirstChild;
+		t->CurrentLocalSlot(0) = (int)(uintptr_t)link;
+		while (link)
+		{
+			uint32_t poll = 0;
+			PollWord_869E80(link, 5, poll);
+			if (argWords && poll == argWords[1])
+			{
+				argWords[0] = (uint32_t)(uintptr_t)link;
+				break;
+			}
+			link = link->m_NextSibling;
+			t->CurrentLocalSlot(0) = (int)(uintptr_t)link;
+		}
+		if (!link && argWords)
+			argWords[0] = 0;
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x75F540 (method id 0x28E, thread Proc_75F2C0),
 	// 0x75F540-0x75F5D3 ret (DecreaseStateMessageCount call tail),
-	// int3 pad to 0x75F5E0: SKIPPED. CurrentScriptNode _86B4B0(1);
-	// its params[0x08] = args[0]; slot 0 = raw [node+0x44] word;
-	// while slot != 0: slot TriggerGlobalScript(0x28E, {args[0]}),
-	// bail to tail if the thread gained a saved callstack, else
-	// slot = [slot node+0x34] raw. Raw chain offsets unmapped (see
-	// State_75F5E0). Stub runs the native tail.
-	static void State_75F540(ScriptThread* t, void*)
+	// int3 pad to 0x75F5E0. CurrentScriptNode _86B4B0(1); its
+	// params[0x08] = args[0]; slot 0 = node->m_FirstChild (native
+	// [node+0x44]); while slot != 0: slot TriggerGlobalScript(0x28E,
+	// {args[0]} freshly re-read), bail to tail if the thread gained
+	// a saved callstack, else slot = slot->m_NextSibling (native
+	// [slot+0x34]).
+	static void State_75F540(ScriptThread* t, void* args)
 	{
-		Trace("[master_control_resource_ctrl] state 0x75F540 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_resource_ctrl] state 0x75F540\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!t || !node)
+			return;
+		const uint32_t* const argWords = (const uint32_t*)args;
+		node->_86B4B0(1);
+		SetParamWord(node, 0x8, argWords ? argWords[0] : 0);
+		Node* link = node->m_FirstChild;
+		t->CurrentLocalSlot(0) = (int)(uintptr_t)link;
+		while (link)
+		{
+			uint32_t buf[1] = { argWords ? argWords[0] : 0 };
+			link->TriggerGlobalScript(0x28e, buf);
+			if (t->HasCallStackRef())
+				break;
+			link = link->m_NextSibling;
+			t->CurrentLocalSlot(0) = (int)(uintptr_t)link;
+		}
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x75F6B0 (method id 0x2AC, thread Proc_75F2C0),
-	// 0x75F6B0-0x75F6EE (tail jmp 0x48CD50), int3 pad to 0x75F700:
-	// SKIPPED. slot 1 = 0; CurrentScriptNode preserved; calls
-	// helper 0x75E6B0 (thread, {args[0], ..}) whose entry is
-	// jmp *[0x12B0914] -- a .securom VM thunk; then tail. Stub runs
-	// the native tail.
-	static void State_75F6B0(ScriptThread* t, void*)
+	// 0x75F6B0-0x75F6EE (tail jmp 0x48CD50), int3 pad to 0x75F700.
+	// slot 1 = 0; CurrentScriptNode preserved; calls 0x75E6B0
+	// (thread, {args[0], ..}) -- the real body now at its own VA in
+	// TOD-GOG.exe, ported above as Helper_75E6B0; then tail.
+	static void State_75F6B0(ScriptThread* t, void* args)
 	{
-		Trace("[master_control_resource_ctrl] state 0x75F6B0 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_resource_ctrl] state 0x75F6B0\n");
+		if (!t)
+			return;
+		t->CurrentLocalSlot(1) = 0;
+		uint32_t slotWord = args ? *(const uint32_t*)args : 0;
+		Helper_75E6B0(t, &slotWord);
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x75F9F0 (method id 0x2BD, thread Proc_75F2C0),
-	// 0x75F9F0-0x75FA4E (tail jmp 0x48CD50), int3 pad to 0x75FA60:
-	// SKIPPED. slot 0 = raw [CurrentScriptNode+0x44] word; while
-	// slot != 0: slot TriggerGlobalScript(0x2BD, nullptr), bail on
-	// saved callstack, else slot = [slot node+0x34] raw. Raw chain
-	// offsets unmapped. Stub runs the native tail.
+	// 0x75F9F0-0x75FA4E (tail jmp 0x48CD50), int3 pad to 0x75FA60.
+	// slot 0 = CurrentScriptNode->m_FirstChild (native [node+0x44]);
+	// while slot != 0: slot TriggerGlobalScript(0x2BD, nullptr),
+	// bail on saved callstack, else slot = slot->m_NextSibling
+	// (native [slot+0x34]).
 	static void State_75F9F0(ScriptThread* t, void*)
 	{
-		Trace("[master_control_resource_ctrl] state 0x75F9F0 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_resource_ctrl] state 0x75F9F0\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!t || !node)
+			return;
+		Node* link = node->m_FirstChild;
+		t->CurrentLocalSlot(0) = (int)(uintptr_t)link;
+		while (link)
+		{
+			link->TriggerGlobalScript(0x2bd, nullptr);
+			if (t->HasCallStackRef())
+				break;
+			link = link->m_NextSibling;
+			t->CurrentLocalSlot(0) = (int)(uintptr_t)link;
+		}
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x75F8C0 (method id 0x2FF, thread Proc_75F2C0),
-	// 0x75F8C0-0x75F928 (tail jmp 0x48CD50), int3 pad to 0x75F930:
-	// SKIPPED. slot 0 = raw [CurrentScriptNode+0x44] word; while
-	// slot != 0: slot TriggerGlobalScript(0x2FF, {args[0]}), bail on
-	// saved callstack, else slot = [slot node+0x34] raw. Raw chain
-	// offsets unmapped. Stub runs the native tail.
-	static void State_75F8C0(ScriptThread* t, void*)
+	// 0x75F8C0-0x75F928 (tail jmp 0x48CD50), int3 pad to 0x75F930.
+	// slot 0 = CurrentScriptNode->m_FirstChild (native [node+0x44]);
+	// while slot != 0: slot TriggerGlobalScript(0x2FF, {args[0]}
+	// freshly re-read), bail on saved callstack, else slot =
+	// slot->m_NextSibling (native [slot+0x34]).
+	static void State_75F8C0(ScriptThread* t, void* args)
 	{
-		Trace("[master_control_resource_ctrl] state 0x75F8C0 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_resource_ctrl] state 0x75F8C0\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!t || !node)
+			return;
+		const uint32_t* const argWords = (const uint32_t*)args;
+		Node* link = node->m_FirstChild;
+		t->CurrentLocalSlot(0) = (int)(uintptr_t)link;
+		while (link)
+		{
+			uint32_t buf[1] = { argWords ? argWords[0] : 0 };
+			link->TriggerGlobalScript(0x2ff, buf);
+			if (t->HasCallStackRef())
+				break;
+			link = link->m_NextSibling;
+			t->CurrentLocalSlot(0) = (int)(uintptr_t)link;
+		}
+		t->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: inner-list picker @0x75FA60 (called by State_760420;
+	//  real body at its own VA in TOD-GOG.exe where the old dump had
+	//  a SecuROM thunk). Journals 2/3/4 on the entry node, zeroes its
+	//  params+0x0C and params+0x10, then scans the [336]
+	//  list(s_genericres) at outer index args[0] of node params+0x14.
+	//  For each inner element (journals 4 per round) it applies a
+	//  mode selected by args[0]: mode 0 accepts when property 0xC is 0
+	//  and 0x282 is 0; mode 1 accepts when params+0x40 and +0x20 are
+	//  both 0; mode 2 accepts when params+0x44 and +0x24 are both 0.
+	//  On the first accept: journals 4/3, stores the node in
+	//  params+0x10, journals 2 and sets params+0x0C = 1.
+	static void Helper_75FA60(ScriptThread* t, uint32_t* args)
+	{
+		if (!t || !args)
+			return;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const type403 = (DataType*)GlobalScriptsArray[403];
+		DataType* const type336 = (DataType*)GlobalScriptsArray[336];
+
+		node->_86B4B0(2);
+		params[0xC / 4] = 0;
+		node->_86B4B0(3);
+		params[0x10 / 4] = 0;
+		const int outerIndex = (int)args[0];
+		node->_86B4B0(4);
+
+		const uint32_t outerElem = List403ElemWord(params[0x14 / 4], outerIndex);
+		int innerCount = List336Count(outerElem) - 1;
+		if (innerCount < 0)
+			return;
+
+		for (int inner = 0; inner <= innerCount; ++inner)
+		{
+			node->_86B4B0(4);
+			const uint32_t elemWord = ListElemWord(outerElem, type336, inner);
+			const uint32_t nodeWord = RawWordAt(elemWord, 0);
+			Node* const elemNode = (Node*)(uintptr_t)nodeWord;
+			bool matched = false;
+			switch (args[0])
+			{
+			case 1:
+				matched = ParamWord(elemNode, 0x40) == 0 && ParamWord(elemNode, 0x20) == 0;
+				break;
+			case 2:
+				matched = ParamWord(elemNode, 0x44) == 0 && ParamWord(elemNode, 0x24) == 0;
+				break;
+			default:
+			{
+				uint32_t pollC = 0;
+				uint32_t prop282 = 0;
+				PollWord_869E80(elemNode, 0xC, pollC);
+				GetProp_86A6A0(elemNode, 0x282, prop282);
+				matched = pollC == 0 && prop282 == 0;
+				break;
+			}
+			}
+			if (!matched)
+				continue;
+			node->_86B4B0(4);
+			node->_86B4B0(3);
+			params[0x10 / 4] = nodeWord;
+			node->_86B4B0(2);
+			params[0xC / 4] = 1;
+			return;
+		}
 	}
 
 	// Native 0x760420 (method id 0x307, thread Proc_75F2C0),
 	// 0x760420-0x760440 (tail jmp 0x48CD50), int3 pad to ctor
-	// 0x760450: SKIPPED. Calls helper 0x75FA60 (thread, {args[0], ..})
-	// whose entry is jmp *[0x12B0100] -- a .securom VM thunk; then
-	// tail. Stub runs the native tail.
-	static void State_760420(ScriptThread* t, void*)
+	// 0x760450. Calls Helper_75FA60 (thread, {args[0], ..}) then
+	// tail.
+	static void State_760420(ScriptThread* t, void* args)
 	{
-		Trace("[master_control_resource_ctrl] state 0x760420 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_resource_ctrl] state 0x760420\n");
+		if (!t)
+			return;
+		uint32_t argWord = args ? *(const uint32_t*)args : 0;
+		Helper_75FA60(t, &argWord);
+		t->DecreaseStateMessageCount();
+	}
+
+	//  Purpose: flags-clear helper @0x62E110 (per-file copy;
+	//  vehicle_placeholder precedent): node = CurrentScriptNode;
+	//  bail when target params+0x88 is set, pair[0] is null; else
+	//  SetFlags(target->m_Flags & 0xFFE) (@0x500BE0).
+	static void Helper_62E110(ScriptThread*, int* pair)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		if (node->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
+			return;
+		Node* const target = pair ? (Node*)(uintptr_t)(uint32_t)*pair : nullptr;
+		if (!target)
+			return;
+		target->SetFlags((int)(target->m_Flags.m_Flags & 0xffe));
+	}
+
+	//  Purpose: pair gate @0x75E540 (called by State_75F930; real
+	//  body at its own VA in TOD-GOG.exe where the old dump had a
+	//  SecuROM thunk). Journals 2 and zeroes node params+0x0C; bails
+	//  unless args[0]/args[1] are set, args[0]'s 0x282 is 0 (twice),
+	//  args[1]'s 0xC is not 1, and args[0]'s 0x280 is 1. Then sets
+	//  args[1]'s 0xC = 1 and 5 = args[0], disables args[1] under
+	//  CommonScriptNode via Helper_62E110, sends -7 to Cache
+	//  params+0x26C (callstack bails), sets args[0]'s 0x280 = 2 and
+	//  property 3 = args[1], journals 2 and sets params+0x0C = 1.
+	static void Helper_75E540(ScriptThread* t, uint32_t* args)
+	{
+		if (!t || !args)
+			return;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		Node* const first = (Node*)(uintptr_t)args[0];
+		Node* const second = (Node*)(uintptr_t)args[1];
+		node->_86B4B0(2);
+		params[0xC / sizeof(uint32_t)] = 0;
+		if (!first || !second)
+			return;
+		uint32_t word = 0;
+		GetProp_86A6A0(first, 0x282, word);
+		if (word != 0)
+			return;
+		GetProp_86A6A0(first, 0x282, word);
+		if (word != 0)
+			return;
+		PollWord_869E80(second, 0xC, word);
+		if (word == 1)
+			return;
+		GetProp_86A6A0(first, 0x280, word);
+		if (word != 1)
+			return;
+
+		uint32_t one = 1;
+		if (second->m_ScriptEntity && second->m_ScriptEntity->Script)
+			second->AddScriptProperty(0xC, &one);
+		uint32_t firstWord = args[0];
+		if (second->m_ScriptEntity && second->m_ScriptEntity->Script)
+			second->AddScriptProperty(5, &firstWord);
+
+		int pair[1] = { (int)args[1] };
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E110(t, pair);
+		if (t->HasCallStackRef())
+			return;
+		SendScript869E60(ParamNode(CacheScriptNode, 0x26C), -7, nullptr);
+		if (t->HasCallStackRef())
+			return;
+
+		uint32_t two = 2;
+		first->CallPropertySetter(0x280, &two);
+		uint32_t secondWord = args[1];
+		if (first->m_ScriptEntity && first->m_ScriptEntity->Script)
+			first->AddScriptProperty(3, &secondWord);
+		node->_86B4B0(2);
+		params[0xC / sizeof(uint32_t)] = 1;
 	}
 
 	// Native 0x75F930 (method id 0x308, thread Proc_75F2C0),
 	// 0x75F930-0x75F962 ret (DecreaseStateMessageCount call tail),
-	// int3 pad to 0x75F970: SKIPPED. Calls helper 0x75E540
-	// (thread, {args[0], args[1]}) whose entry is jmp *[0x12B0238]
-	// -- a .securom VM thunk; then the tail call. Stub runs the
-	// native tail.
-	static void State_75F930(ScriptThread* t, void*)
+	// int3 pad to 0x75F970. Calls Helper_75E540 (thread, {args[0],
+	// args[1]}) then the tail call.
+	static void State_75F930(ScriptThread* t, void* args)
 	{
-		Trace("[master_control_resource_ctrl] state 0x75F930 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_resource_ctrl] state 0x75F930\n");
+		if (!t)
+			return;
+		uint32_t buf[2] = { 0, 0 };
+		if (args)
+		{
+			buf[0] = ((const uint32_t*)args)[0];
+			buf[1] = ((const uint32_t*)args)[1];
+		}
+		Helper_75E540(t, buf);
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x7603F0 (method id 0x3CB, thread Proc_75F2C0),
 	// 0x7603F0-0x760410 (tail jmp 0x48CD50), int3 pad to 0x760420:
-	// SKIPPED. Calls script-local helper 0x75FF60 (thread, {args[0],
+	// LEFT OPEN. Calls script-local helper 0x75FF60 (thread, {args[0],
 	// ..}) (0x75FF60-0x76016C ret, pad 0x760170; callees: 0x4C8A50,
 	// HasPropertyId 0x86A130, _86B4B0, polls 0x869E80 x5, ListType
 	// Clone 0x8717D0/0x8718D0, setter 0x86A6A0,
-	// TriggerGlobalScript 0x86A340, helper 0x62E110, send 0x869E60);
-	// then tail. Stub runs the native tail.
+	// TriggerGlobalScript 0x86A340, helper 0x62E110, send 0x869E60),
+	// then tail. Decoded so far: allocates a [336] temp, gates on
+	// args[0] having the Cache params+0xF8 property id, scans the
+	// [336] inner list of the [403] element at args[0]'s property 0xB
+	// with the same mode switch (args[0] 1/2/default) as
+	// Helper_75FA60, triggers 0x2AB for a 0xC==1 element whose poll 5
+	// is set, erases the matched index from the [336] temp (op 4),
+	// disables args[0] via Helper_62E110 and sends -7 to Cache
+	// params+0x26C. Not ported because the native Clone call at
+	// 0x75FFFE-0x76000A pushes the same stack temp twice (source and
+	// destination), so the intended element source is ambiguous
+	// without the s_genericres struct layout; a guessed port would
+	// corrupt the list. Stub runs the native tail.
 	static void State_7603F0(ScriptThread* t, void*)
 	{
 		Trace("[master_control_resource_ctrl] state 0x7603F0 stub\n");
@@ -906,33 +1608,86 @@ public:
 
 	// Native 0x75F770 (method id 0x3CD, thread Proc_75F2C0),
 	// 0x75F770-0x75F8B7 ret (DecreaseStateMessageCount call tail),
-	// int3 pad to 0x75F8C0: SKIPPED. s_genericres list sweep:
-	// slot 0 = 0, slot 1 = -1; struct Delete/ReturnNew on slot 3;
-	// _86B4B0(4); slot 1++ vs outer count from
-	// GlobalScriptsArray[403] list(list(s_genericres)) via raw
-	// [type+0x24] divides; inner element Clone (0x87AD80) from
-	// [336] list(s_genericres); property 0xC poll == 1 increments
-	// slot 0; params[0] = slot 0 word at the end. Needs the
-	// list-index/struct-clone modelling pass. Stub runs the tail.
-	static void State_75F770(ScriptThread* t, void*)
+	// int3 pad to 0x75F8C0. s_genericres list sweep: local slot 2
+	// (counter) = 0, slot 4 (inner index) = -1; struct Delete/
+	// ReturnNew on slot 3; _86B4B0(4); then slot 4++ and compare with
+	// the [336] element count of the [403] outer element at args[1].
+	// Per element: Delete/Clone (0x87AD80) into slot 3 from the
+	// [336] inner list; poll its first word's property 0xC and
+	// increment slot 2 when it is 1; _86B4B0(4). At the end
+	// args[0] = slot 2.
+	static void State_75F770(ScriptThread* t, void* args)
 	{
-		Trace("[master_control_resource_ctrl] state 0x75F770 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_resource_ctrl] state 0x75F770\n");
+		if (!t || !args)
+			return;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		uint32_t* const argWords = (uint32_t*)args;
+		DataType* const type255 = (DataType*)GlobalScriptsArray[255];
+		DataType* const type336 = (DataType*)GlobalScriptsArray[336];
+
+		uint32_t counter = 0;   //  native local slot 2
+		int index = -1;        //  native local slot 4
+		int& slot3 = t->CurrentLocalSlot(3);
+
+		GenericRes255Delete(slot3);
+		GenericRes255New(slot3);
+		node->_86B4B0(4);
+
+		for (;;)
+		{
+			++index;
+			const uint32_t outerElem = List403ElemWord(params[0x14 / sizeof(uint32_t)], (int)argWords[1]);
+			if (index >= List336Count(outerElem))
+				break;
+			GenericRes255Delete(slot3);
+			const uint32_t elemWord = ListElemWord(outerElem, type336, index);
+			if (type255 && elemWord)
+				type255->Clone((const int*)(uintptr_t)elemWord, (int*)&slot3);
+			const uint32_t nodeWord = slot3 ? *(const uint32_t*)(uintptr_t)slot3 : 0;
+			uint32_t poll = 0;
+			PollWord_869E80((Node*)(uintptr_t)nodeWord, 0xC, poll);
+			if (poll == 1)
+				++counter;
+			node->_86B4B0(4);
+		}
+		argWords[0] = counter;
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x75F970 (method id 0x3CE, thread Proc_75F2C0),
-	// 0x75F970-0x75F9E4 (tail jmp 0x48CD50), int3 pad to 0x75F9F0:
-	// SKIPPED. slot 0 = raw [CurrentScriptNode+0x44] word; while
-	// slot != 0: poll property 5 (0x869E80) == args[0] ->
+	// 0x75F970-0x75F9E4 (tail jmp 0x48CD50), int3 pad to 0x75F9F0.
+	// slot 0 = CurrentScriptNode->m_FirstChild (native [node+0x44]);
+	// while slot != 0: poll property 5 (0x869E80) == args[0] ->
 	// TriggerGlobalScript(0x3C8, nullptr) on the slot node, bail on
-	// saved callstack; slot = [slot node+0x34] raw. Raw chain
-	// offsets unmapped. Stub runs the native tail.
-	static void State_75F970(ScriptThread* t, void*)
+	// saved callstack; slot = slot->m_NextSibling (native
+	// [slot+0x34]).
+	static void State_75F970(ScriptThread* t, void* args)
 	{
-		Trace("[master_control_resource_ctrl] state 0x75F970 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_resource_ctrl] state 0x75F970\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!t || !node)
+			return;
+		const uint32_t* const argWords = (const uint32_t*)args;
+		Node* link = node->m_FirstChild;
+		t->CurrentLocalSlot(0) = (int)(uintptr_t)link;
+		while (link)
+		{
+			uint32_t poll = 0;
+			PollWord_869E80(link, 5, poll);
+			if (argWords && poll == argWords[0])
+			{
+				link->TriggerGlobalScript(0x3c8, nullptr);
+				if (t->HasCallStackRef())
+					break;
+			}
+			link = link->m_NextSibling;
+			t->CurrentLocalSlot(0) = (int)(uintptr_t)link;
+		}
+		t->DecreaseStateMessageCount();
 	}
 
 	static Scriptbaked* Create()
@@ -953,12 +1708,10 @@ public:
 		//	Registrations extracted from native ctor 0x760450
 		//	(field_60 0x75ED50 above; 18 methods and 13 locals below
 		//	in native order). Proc_75ED50 and Proc_75F2C0 are ported
-		//	above with their clean paired states (75EDD0/75F650/
-		//	75F680/75F750); its remaining paired states are stubs
-		//	(see their census comments) preserving registration
-		//	indices and dispatch shape. Index 13 (0x3CA/75F680) is
-		//	the -15 dispatch target from init_cache and is ported
-		//	above.
+		//	above together with their paired states; only 0x3CB
+		//	(State_7603F0, helper 0x75FF60) remains a stub (see its
+		//	comment). Index 13 (0x3CA/75F680) is the -15 dispatch
+		//	target from init_cache and is ported above.
 		inst->AddMethod(0x13a, &Proc_75ED50, &State_760330);
 		inst->AddMethod(0x13c, &Proc_75ED50, &State_75EDD0);
 		inst->AddMethod(0x15d, &Proc_75F2C0, &State_7603B0);

@@ -263,6 +263,30 @@ public:
 		return Node::IsLiveRegisteredNode(node) ? node : nullptr;
 	}
 
+	// Purpose: read one dword field of an inline menu record list.
+	// DEVIATION (documented): the native lists store pointers to
+	// records (record = *(base + elemSize*index*4)) and read fields
+	// off the record; the port's lists store the records inline
+	// (same model as the params+0x178 page list in Helper_6CA2D0),
+	// so the field is read at data + index*stride + byteOffset.
+	// Stride stays a caller argument because the native element size
+	// lives in the list type global (+0x24 dwords), unresolved here.
+	static uint32_t RecordWord(std::vector<char>* list, unsigned index, unsigned byteOffset, unsigned stride = 16)
+	{
+		if (!list || (index + 1) * stride > list->size())
+			return 0;
+		uint32_t word = 0;
+		std::memcpy(&word, list->data() + index * stride + byteOffset, sizeof(word));
+		return word;
+	}
+
+	// Purpose: read element `index` of a node-pointer list word
+	// (std::vector<void*> model used by the port for script lists).
+	static uint32_t ListNodeWord(std::vector<char>* list, unsigned index)
+	{
+		return RecordWord(list, index, 0, sizeof(Node*));
+	}
+
 	// Purpose: poll one entity property word (@0x869E80 thunk):
 	// Script->GetEntityPropertyValue(node, id, &out), out zeroed first.
 	static void PollWord869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
@@ -374,23 +398,16 @@ public:
 	// is a no-op leaving the thread state untouched, so callers'
 	// HasCallStackRef gates fall through; the surrounding journals,
 	// parameter stores and sends in the ported helpers are preserved.
-	static void Helper_6B2130(ScriptThread*, int*) {}
-	static void Helper_6B1260(ScriptThread*, int*) {}
 	static void Helper_6C5FE0(ScriptThread*, int*) {}
 	static void Helper_6C1BD0(ScriptThread*, int*) {}
 	static void Helper_6B02A0(ScriptThread*, int*) {}
 	static void Helper_6B1820(ScriptThread*, int*) {}
 	static void Helper_6B1320(ScriptThread*, int*) {}
 	static void Helper_6C9B20(ScriptThread*, int*) {}
-	static void Helper_6B9960(ScriptThread*, int*) {}
 	static void Helper_6C58F0(ScriptThread*, int*) {}
 	static void Helper_6B9DA0(ScriptThread*, int*) {}
-	static void Helper_6B2530(ScriptThread*, int*) {}
 	static void Helper_6B2610(ScriptThread*, int*) {}
-	static void Helper_6B4B80(ScriptThread*, int*) {}
 	static void Helper_6C43E0(ScriptThread*, int*) {}
-	static void Helper_6B9FD0(ScriptThread*, int*) {}
-	static void Helper_6B0F80(ScriptThread*, int*) {}
 	static void Helper_6C0C50(ScriptThread*, int*) {}
 	static void Helper_6C4530(ScriptThread*, int*) {}
 	static void Helper_6C14F0(ScriptThread*, int*) {}
@@ -400,6 +417,305 @@ public:
 	static void Helper_6AEBA0(ScriptThread*, int*) {}
 	static void Helper_6CC920(ScriptThread*, int*) {}
 
+	// Purpose: @6B2130: disables the entry nodes of the params+0x194
+	// record list (fields +4 and +0xC of every record) through the
+	// @62E140 flag helper under CommonScriptNode, then params+0x1AC/
+	// +0x1B0 and the six polled property nodes 0x19..0x1E of
+	// params+0x80. The native body is duplicated for the
+	// params+0x174==2 && params+0x14C!=0 case, but both copies run the
+	// same disable sequence in the same order, so one loop serves.
+	static void Helper_6B2130(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		auto* list = (std::vector<char>*)(uintptr_t)p[0x194 / 4];
+		const int32_t count = (int32_t)ParamWord(CommonScriptNode, 0x2AC);
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		if (count >= 1)
+		{
+			do
+			{
+				hud->_86B4B0(0x55);
+				DisableWord(thread, hud, RecordWord(list, p[0x43C / 4], 4));
+				if (thread->HasCallStackRef())
+					return;
+				hud->_86B4B0(0x55);
+				DisableWord(thread, hud, RecordWord(list, p[0x43C / 4], 0xC));
+				if (thread->HasCallStackRef())
+					return;
+				hud->_86B4B0(0xF5);
+				p[0x43C / 4] += 1;
+			} while ((int32_t)p[0x43C / 4] <= count - 1);
+		}
+		DisableWord(thread, hud, p[0x1AC / 4]);
+		if (thread->HasCallStackRef())
+			return;
+		DisableWord(thread, hud, p[0x1B0 / 4]);
+		if (thread->HasCallStackRef())
+			return;
+		for (uint32_t property = 0x19; property <= 0x1E; ++property)
+		{
+			uint32_t poll = 0;
+			PollWord869E80(ParamNode(hud, 0x80), property, poll);
+			DisableWord(thread, hud, poll);
+			if (thread->HasCallStackRef())
+				return;
+		}
+	}
+
+	// Purpose: @6B1260: disables the +4 node of every params+0x178
+	// page record, one per CommonScriptNode params+0x2A4 entry
+	// (journal 0x4E around each), under CommonScriptNode.
+	static void Helper_6B1260(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		auto* list = (std::vector<char>*)(uintptr_t)p[0x178 / 4];
+		const int32_t count = (int32_t)ParamWord(CommonScriptNode, 0x2A4);
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		if (count >= 1)
+		{
+			do
+			{
+				hud->_86B4B0(0x4E);
+				DisableWord(thread, hud, RecordWord(list, p[0x43C / 4], 4));
+				if (thread->HasCallStackRef())
+					return;
+				hud->_86B4B0(0xF5);
+				p[0x43C / 4] += 1;
+			} while ((int32_t)p[0x43C / 4] <= count - 1);
+		}
+	}
+
+	// Purpose: @6B2530: disables every node of the params+0xB0 script
+	// list (journal 0x1C around each), under CommonScriptNode.
+	// The loop bound is the list size; native divides the vector end
+	// (+8) by the element size instead.
+	static void Helper_6B2530(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		auto* list = (std::vector<char>*)(uintptr_t)p[0xB0 / 4];
+		const int32_t count = list ? (int32_t)(list->size() / sizeof(Node*)) : 0;
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		hud->_86B4B0(0x1C);
+		while ((int32_t)p[0x43C / 4] <= count - 1)
+		{
+			hud->_86B4B0(0x1C);
+			DisableWord(thread, hud, ListNodeWord(list, p[0x43C / 4]));
+			if (thread->HasCallStackRef())
+				return;
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] += 1;
+			hud->_86B4B0(0x1C);
+		}
+	}
+
+	// Purpose: @6B4B80: tears down the params+0x240 entry list: for
+	// every element journal 0x80, clear the HUD text slot
+	// (SetTextSlotIndex(0) @60FA50) and disable the element node under
+	// CommonScriptNode.
+	static void Helper_6B4B80(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		auto* list = (std::vector<char>*)(uintptr_t)p[0x240 / 4];
+		const int32_t count = list ? (int32_t)(list->size() / sizeof(Node*)) : 0;
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		hud->_86B4B0(0x80);
+		while ((int32_t)p[0x43C / 4] <= count - 1)
+		{
+			hud->_86B4B0(0x80);
+			if (EntityType::IsParentOf(tTextBox, hud))
+				static_cast<TextBox*>(hud)->SetTextSlotIndex(0);
+			hud->_86B4B0(0x80);
+			DisableWord(thread, hud, ListNodeWord(list, p[0x43C / 4]));
+			if (thread->HasCallStackRef())
+				return;
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] += 1;
+			hud->_86B4B0(0x80);
+		}
+	}
+
+	// Purpose: @6B0F80: clears the whole HUD menu latch/journal set
+	// (one journal per word), blanks the text of the params+0x194
+	// entry [3] text box, then AddProp 0x26 = 0 and Trig(0x474).
+	static void Helper_6B0F80(ScriptThread*, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		auto clear = [&](uint32_t journal, unsigned byteOffset, uint32_t value = 0) {
+			hud->_86B4B0(journal);
+			p[byteOffset / 4] = value;
+		};
+		clear(0x83, 0x24C);
+		clear(0x8B, 0x26C);
+		clear(0x88, 0x260);
+		clear(0x87, 0x25C);
+		clear(0x89, 0x264);
+		clear(0x8A, 0x268);
+		clear(0x85, 0x254);
+		clear(0x86, 0x258);
+		clear(0x96, 0x298);
+		clear(0x97, 0x29C);
+		clear(0x98, 0x2A0);
+		clear(0x99, 0x2A4);
+		clear(0x0B, 0x6C);
+		clear(0x93, 0x28C);
+		clear(0x90, 0x280);
+		clear(0x91, 0x284);
+		clear(0x92, 0x288);
+		clear(0xA0, 0x2C0);
+		clear(0xA1, 0x2C4);
+		clear(0xA2, 0x2C8);
+		clear(0x47, 0x15C);
+		clear(0x95, 0x294);
+		clear(0xA4, 0x2D0);
+		clear(0xAA, 0x2E8);
+		clear(0xEE, 0x420);
+		clear(0xEF, 0x424);
+		clear(0xF0, 0x428);
+		clear(0xF1, 0x42C);
+		clear(0x9A, 0x2A8);
+		clear(0x9D, 0x2B4);
+		clear(0x3B, 0x12C);
+		clear(0xF2, 0x430, 0xFFFFFFFF);
+		clear(0x23, 0xCC);
+		clear(0x53, 0x18C);
+		clear(0x84, 0x250);
+		hud->_86B4B0(0x55);
+		{
+			auto* list = (std::vector<char>*)(uintptr_t)p[0x194 / 4];
+			Node* const box = WordNode(RecordWord(list, 3, 0xC));
+			if (box && EntityType::IsParentOf(tTextBox, box))
+				static_cast<TextBox*>(box)->SetText("");
+		}
+		AddProp869EA0(hud, 0x26, 0);
+		Trig86A340(hud, 0x474, nullptr);
+	}
+
+	// Purpose: "%i"-style formatter (@0x485E20): snprintf into an
+	// owned new char[] copy, released with ReleaseFormatted_4778D0.
+	static uint32_t FormatIntName_485E20(const char* fmt, int value)
+	{
+		char tmp[64] = {};
+		std::snprintf(tmp, sizeof(tmp), fmt, value);
+		char* const copy = new char[std::strlen(tmp) + 1];
+		std::strcpy(copy, tmp);
+		return (uint32_t)(uintptr_t)copy;
+	}
+
+	// Purpose: release a FormatIntName_485E20 owned string (native
+	// @0x4778D0 ReleaseMemory call).
+	static void ReleaseFormatted_4778D0(uint32_t word)
+	{
+		if (word)
+			delete[] (char*)(uintptr_t)word;
+	}
+
+	// Purpose: @6B9960: walks definition slots 1..8. For each
+	// "Objective%i" child found under the HUD it sends (0x46,0xD1)
+	// with {0,""} then {1,""} and clears the HUD text slot; for each
+	// "tic%i" child found it disables that node under
+	// CommonScriptNode. Both formatted names are owned strings freed
+	// at the end of their step.
+	static void Helper_6B9960(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		uint32_t objectiveName = 0;
+		uint32_t ticName = 0;
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 1;
+		do
+		{
+			ReleaseFormatted_4778D0(objectiveName);
+			objectiveName = FormatIntName_485E20("Objective%i", (int)p[0x43C / 4]);
+			Node* const objective = hud->FindNode((const char*)(uintptr_t)objectiveName);
+			if (thread->HasCallStackRef())
+				break;
+			if (objective)
+			{
+				uint32_t buf[2] = { 0, (uint32_t)(uintptr_t)"" };
+				hud->TriggerScript(0x46, 0xD1, (const uint8_t*)buf);
+				if (thread->HasCallStackRef())
+					break;
+				uint32_t buf2[2] = { 1, (uint32_t)(uintptr_t)"" };
+				hud->TriggerScript(0x46, 0xD1, (const uint8_t*)buf2);
+				if (thread->HasCallStackRef())
+					break;
+				if (EntityType::IsParentOf(tTextBox, hud))
+					static_cast<TextBox*>(hud)->SetTextSlotIndex(0);
+			}
+			ReleaseFormatted_4778D0(ticName);
+			ticName = FormatIntName_485E20("tic%i", (int)p[0x43C / 4]);
+			Node* const tic = hud->FindNode((const char*)(uintptr_t)ticName);
+			if (thread->HasCallStackRef())
+				break;
+			if (tic)
+			{
+				uint32_t word = (uint32_t)(uintptr_t)tic;
+				DisableWord(thread, hud, word);
+				if (thread->HasCallStackRef())
+					break;
+			}
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] += 1;
+		} while ((int32_t)p[0x43C / 4] < 9);
+		ReleaseFormatted_4778D0(objectiveName);
+		ReleaseFormatted_4778D0(ticName);
+	}
+
+	// Purpose: @6B9FD0: one pass over the params+0xB4 script list:
+	// journal 0x1D, send 0x212, poll prop 0x19 and set it as the HUD
+	// text slot, then advance the params+0x43C cursor.
+	static void Helper_6B9FD0(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		auto* list = (std::vector<char>*)(uintptr_t)p[0xB4 / 4];
+		const int32_t count = list ? (int32_t)(list->size() / sizeof(Node*)) : 0;
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		hud->_86B4B0(0x1D);
+		while ((int32_t)p[0x43C / 4] <= count - 1)
+		{
+			hud->_86B4B0(0x1D);
+			uint32_t zero = 0;
+			Trig86A340(hud, 0x212, &zero);
+			if (thread->HasCallStackRef())
+				return;
+			hud->_86B4B0(0x12);
+			hud->_86B4B0(0x1D);
+			uint32_t slot = 0;
+			PollWord869E80(hud, 0x19, slot);
+			if (EntityType::IsParentOf(tTextBox, hud))
+				static_cast<TextBox*>(hud)->SetTextSlotIndex((int)slot);
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] += 1;
+			hud->_86B4B0(0x1D);
+		}
+	}
+
 	// Purpose: @6C8D00 page-word resolver stub (unported): writes 0
 	// to *out so callers' AddProp paths stay deterministic.
 	static void Helper_6C8D00(ScriptThread*, int* out) { if (out) *out = 0; }
@@ -407,15 +723,63 @@ public:
 	// Purpose: @6BA420 stub taking a buf pointer (unported no-op).
 	static void Helper_6BA420(ScriptThread*, int*) {}
 
-	// Purpose: @4AB940 stub (unported no-op; called under Cache as
-	// CurrentScriptNode with a parameters-word copy).
-	static void Helper_4AB940(ScriptThread*, int*) {}
+	// Purpose: @4AB940 screen-resolution setter (mode word *buf:
+	// 0=640x480, 1=800x600, 2=1024x768, 3=1280x1024, 4=1600x1200)
+	// through tBuiltin SetScreenResolution @0x4853F0; other modes do
+	// nothing. Called under Cache as CurrentScriptNode with a
+	// parameters-word copy (mirrors master_control_save_ctrl).
+	static void Helper_4AB940(ScriptThread*, int* buf)
+	{
+		const int mode = buf ? *buf : 0;
+		int pair[2] = { 0, 0 };
+		switch (mode)
+		{
+		case 0: pair[0] = 640; pair[1] = 480; break;
+		case 1: pair[0] = 800; pair[1] = 600; break;
+		case 2: pair[0] = 1024; pair[1] = 768; break;
+		case 3: pair[0] = 1280; pair[1] = 1024; break;
+		case 4: pair[0] = 1600; pair[1] = 1200; break;
+		default: return;
+		}
+		if (tBuiltin)
+			tBuiltin->SetScreenResolution(pair);
+	}
 
-	// Purpose: builtin @485110/@4850E0/@484FE0 stubs used by state
-	// @6D2B30 / helper @6CA2D0 (unported no-ops).
-	static void Helper_485110(int*) {}
-	static void Helper_4850E0(int) {}
-	static void Helper_484FE0(int*) {}
+	// Purpose: builtin @485110 (SoundSlot::StopGlobalStreamedSound
+	// @89CF50): the returned truth, its low byte, out through *out.
+	static void Helper_485110(int* out)
+	{
+		if (out)
+			tBuiltin->StopGlobalStreamedSound(out);
+	}
+
+	// Purpose: builtin @4850E0 (SoundSlot::DeallocateGlobalStreamedSound
+	// @89CEB0); takes no data.
+	static void Helper_4850E0(int)
+	{
+		tBuiltin->DeallocateGlobalStreamedSound(nullptr);
+	}
+
+	// Purpose: builtin @484FE0: log the selected sound mode and map
+	// it onto the sound renderer through RememberSoundRenderer
+	// (@43D210): 0 -> DirectSound, 1 -> DieselPower, 2 -> AutoSelect,
+	// anything else -> 0 (native passes 0, not SOUND_SYSTEM_UNDEFINED).
+	static void Helper_484FE0(int* selected)
+	{
+		if (!selected)
+			return;
+		const int mode = *selected;
+		LogDump::LogA((char*)"@@@@@@@@@ selected_sound: %d\n", mode);
+		SoundSystemType renderer = (SoundSystemType)0;
+		switch (mode)
+		{
+		case 0: renderer = SOUND_SYSTEM_DSOUND; break;
+		case 1: renderer = SOUND_SYSTEM_DIESELPOWER; break;
+		case 2: renderer = SOUND_SYSTEM_AUTOSELECT; break;
+		default: break;
+		}
+		StreamedSoundBuffers::RememberSoundRenderer(renderer);
+	}
 
 	// Purpose: one-shot helper @6C5CE0 (thread case-0 +0x2C8 slot):
 	// page-consume logic. params+0x28C selects the @6C58F0/@6B9DA0
@@ -2119,13 +2483,101 @@ public:
 		thread->SetSleepUntil(-1);
 	}
 
+	// Purpose: thread handler @6D3860 (installed by state 0x29A):
+	// page fade-in / frame-wait chain that re-stores @6CECE0.
+	// State 0 runs the fade when the Cache+0x314 node exists
+	// (prop 0x28 = 1.0f, send -4 {node, 0.3f} to Cache254+0x60),
+	// then state 1 sleeps 0.3s; 2/3 gate 3 then frame-wait at 4;
+	// 4/5 gate 5 then frame-wait at 6; 6/7 gate 7 then re-store
+	// @6CECE0 (@48CDF0); 8 gates once more and pops.
+	static void Thread_6D3860(ScriptThread* thread)
+	{
+		Node* const hud = thread->CurrentCallStackNode();
+		if (!hud)
+			return;
+		switch (thread->CurrentStackState())
+		{
+		case 0:
+			break;
+		case 1:
+			goto case_1;
+		case 2:
+		case 3:
+			if (thread->HasCallStackRef())
+			{
+				const GateResult g = Gate(thread, 3);
+				if (g == GateResult::Pop) { PopExit(thread); return; }
+				if (g == GateResult::Ret) return;
+			}
+			thread->SetCurrentStackState(4);
+			FrameWaitNext(thread);
+			return;
+		case 4:
+		case 5:
+			if (thread->HasCallStackRef())
+			{
+				const GateResult g = Gate(thread, 5);
+				if (g == GateResult::Pop) { PopExit(thread); return; }
+				if (g == GateResult::Ret) return;
+			}
+			thread->SetCurrentStackState(6);
+			FrameWaitNext(thread);
+			return;
+		case 6:
+		case 7:
+			if (thread->HasCallStackRef())
+			{
+				const GateResult g = Gate(thread, 7);
+				if (g == GateResult::Pop) { PopExit(thread); return; }
+				if (g == GateResult::Ret) return;
+			}
+			ScriptThread::CurrentScriptNode = hud;
+			thread->StoreMethodInformation(&Thread_6D3860, -1, &Thread_6CECE0, hud, Script263());
+			[[fallthrough]];
+		case 8:
+			if (thread->HasCallStackRef() && Gate(thread, 8) == GateResult::Ret)
+				return;
+			PopExit(thread);
+			return;
+		default:
+			PopExit(thread);
+			return;
+		}
+		{
+			Node* const c314 = ParamNode(CacheScriptNode, 0x314);
+			if (!c314)
+			{
+				thread->SetCurrentStackState(6);
+				FrameWaitNext(thread);
+				return;
+			}
+			float one = 1.0f;
+			c314->CallPropertySetter(0x28, &one);
+			uint32_t buf[2] = { (uint32_t)(uintptr_t)c314, 0x3E99999A };
+			Send869E60(Cache254Child(0x60), -4, buf);
+		}
+	case_1:
+		if (!thread->HasCallStackRef())
+		{
+			thread->SetCurrentStackState(2);
+			thread->SetSleepTime(0.3f, true); // 0x3E99999A
+			return;
+		}
+		{
+			const GateResult g = Gate(thread, 1);
+			if (g == GateResult::Pop) { PopExit(thread); return; }
+			if (g == GateResult::Ret) return;
+			thread->SetCurrentStackState(2);
+			thread->SetSleepTime(0.3f, true);
+		}
+	}
+
 	// DEVIATION (documented stub): thread handlers @6D32E0,
-	// @6D3860, @6D3A30 and @6D4270 are installed by states
-	// 0x4A1/0x29A/0x49D/0x49E but their bodies are not yet ported.
+	// @6D3A30 and @6D4270 are installed by states
+	// 0x4A1/0x49D/0x49E but their bodies are not yet ported.
 	// The park body preserves method dispatch (state handlers are
 	// selected by matching this thread pointer in the callstack).
 	static void Thread_6D32E0(ScriptThread* thread) { Park(thread); }
-	static void Thread_6D3860(ScriptThread* thread) { Park(thread); }
 	static void Thread_6D3A30(ScriptThread* thread) { Park(thread); }
 	static void Thread_6D4270(ScriptThread* thread) { Park(thread); }
 
@@ -3086,7 +3538,7 @@ public:
 	}
 
 	// Purpose: state for method 0x29A (@6D6AC0): re-stores
-	// Thread_6CECE0 (@48CDF0) -> Thread_6D3860 (stub park).
+	// Thread_6CECE0 (@48CDF0) -> Thread_6D3860 (page fade thread).
 	static void State_29A(ScriptThread* thread, void*)
 	{
 		StoreInstall(thread, -1, &Thread_6D3860, ScriptThread::CurrentScriptNode);

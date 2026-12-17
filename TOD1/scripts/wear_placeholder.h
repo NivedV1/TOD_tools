@@ -75,6 +75,50 @@ public:
 			target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFF) | pair[1]));
 	}
 
+	//  Purpose: native @0x62E1B0 pair-flag helper: when pair[0] is
+	//  non-null, SetFlags((flags & ~pair[1]) & 0xFFF).
+	static void Helper_62E1B0(uint32_t pair[2])
+	{
+		Node* const target = (Node*)(uintptr_t)pair[0];
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & ~pair[1]) & 0xFFF));
+	}
+
+	//  Purpose: native @0x62E110 flag helper: bail when
+	//  CurrentScriptNode params+0x88 is nonzero or the target word is
+	//  null; else SetFlags(flags & 0xFFE) (clears flag bit 0).
+	static void Helper_62E110(ScriptThread*, int* targetSlot)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		if (node->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
+			return;
+		Node* const target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if (!target)
+			return;
+		target->SetFlags((int)(target->m_Flags.m_Flags & 0xFFE));
+	}
+
+	//  Purpose: native @0x62E140 flag helper: bail when the target
+	//  word equals CurrentScriptNode params+0x84, params+0x88 is
+	//  nonzero, or the target is null; else SetFlags((flags & 0xFFE) | 1).
+	static void Helper_62E140(ScriptThread*, int* targetSlot)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		Node* const target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if ((uint32_t)(uintptr_t)target == node->m_Parameters[0x84 / sizeof(uint32_t)])
+			return;
+		if (node->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
+			return;
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFE) | 1));
+	}
+
 	//  Purpose: wear thread handler @0x8500E0
 	//  (thread handler for methods 0x184/0x24A/0x2AB/
 	//  0x302, objdump): 6-state list walk over thread
@@ -238,64 +282,99 @@ public:
 	}
 
 
-	//  Purpose: park-variant thread handler @84FA40
-	//  (thread handler for method(s) transition target, objdump):
-	//  states 1/2 pop-wait via @0x48E8F0(2) when a saved
-	//  callstack ref exists (result 1 returns, -1 pops the callstack with no stack-size decrement, other results/no-ref fall into the park epilogue; default state takes the pop path). State 0 falls straight into the park epilogue (state=1, sleep flags, scene-time read, sleep-until -1).
+	//  Purpose: transition-target thread handler @84FA40 (the
+	//  continuation stored by StoreMethodInformation, objdump):
+	//  state 0 pair-flags {this node, 4} via @0x62E1B0 under Common
+	//  and falls into state 1. States 0/1 gate pop(1) (@0x48E8F0)
+	//  when a saved callstack ref exists (1 returns, -1 pops, other
+	//  results fall through), journal 4, zero params+0x18, bail to
+	//  the pop when params+0x3C is nonzero, then run the @0x62E140
+	//  flag helper on this node under Common. State 2 (entered after
+	//  that body, or directly) gates pop(2) the same way; the tail
+	//  pops the callstack (@0x48E470).
 	static void Handler_84FA40(ScriptThread* thread)
 	{
-		switch (thread->GetCurrentStackElement()->m_Current)
+		if (!thread || !thread->GetCurrentStackElement())
+			return;
+		Node* const node = thread->GetCurrentStackElement()->m_NodePtr;
+		uint32_t* const params = node ? node->m_Parameters : nullptr;
+		const int state = (int)thread->GetCurrentStackElement()->m_Current;
+
+		if (state == 0)
 		{
-		case 0:
-			break;
-
-		case 1:
-		case 2:
-			if (thread->HasCallStackRef())
-			{
-				const int result = thread->PopFromStackAndSetCurrent(2);
-				if (result == 1)
-					return;
-				if (result == -1)
-				{					thread->PopFromCallstack();
-					return;
-				}
-			}
-			break;
-
-		default:
+			uint32_t pair[2] = {(uint32_t)(uintptr_t)node, 4};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E1B0(pair);
+		}
+		else if (state != 1 && state != 2)
+		{
 			thread->PopFromCallstack();
 			return;
 		}
 
-		thread->GetCurrentStackElement()->m_Current = 1;
-		thread->SetSleepFlags(true, false);
-		thread->GetSceneTime();
-		thread->SetSleepUntil(-1);
+		if (state != 2)
+		{
+			if (thread->HasCallStackRef())
+			{
+				const int result = thread->PopFromStackAndSetCurrent(1);
+				if (result == -1)
+				{
+					thread->PopFromCallstack();
+					return;
+				}
+				if (result == 1)
+					return;
+			}
+			if (node)
+				node->_86B4B0(4);
+			if (params)
+				params[0x18 / sizeof(uint32_t)] = 0;
+			if (params && params[0x3C / sizeof(uint32_t)] != 0)
+			{
+				thread->PopFromCallstack();
+				return;
+			}
+			int target = (int)(uintptr_t)node;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, &target);
+		}
+
+		if (thread->HasCallStackRef())
+		{
+			const int result = thread->PopFromStackAndSetCurrent(2);
+			if (result == -1)
+			{
+				thread->PopFromCallstack();
+				return;
+			}
+			if (result == 1)
+				return;
+		}
+		thread->PopFromCallstack();
 	}
 
 	//  Purpose: paired state for method 0x105 (@84FFE0,
-	//  objdump): journals 0x1A on this node; tail decrease (@0x48CD50).
-	static void State_84FFE0(ScriptThread* thread, void*)
+	//  objdump): copies the current local stack word
+	//  ([[thread+8]+4][CurrentLocalOffset]) into *args; tail
+	//  decrease (@0x48CD50).
+	static void State_84FFE0(ScriptThread* thread, void* args)
 	{
-		Node* const node = ScriptThread::CurrentScriptNode;
-		if (node)
-			node->_86B4B0(0x1A);
+		if (args)
+			*(uint32_t*)args = (uint32_t)thread->CurrentLocalSlot(0);
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x13A (@0x84FE50,
-	//  objdump): runs HelperStub84FD00 (documented stub);
-	//  a nonzero result stores method information pairing
+	//  objdump): runs Helper_84FD00; when no saved callstack ref
+	//  exists, stores method information pairing
 	//  Handler_84FDD0 -> Handler_84FA40 with
 	//  GlobalScriptsArray[285] via @0x48CE10
 	//  (field_4 = 0); tail decrease (@0x48CD50).
 	static void State_84FE50(ScriptThread* thread, void*)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
-		uint32_t out = 0;
-		HelperStub84FD00(thread, &out);
-		if (out != 0)
+		Helper_84FD00(thread);
+		if (!thread->HasCallStackRef())
 		{
 			thread->StoreMethodInformation(&Handler_84FDD0, 0, &Handler_84FA40,
 			                               node,
@@ -305,84 +384,201 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x13C (@84FE90,
-	//  objdump): documented skeleton state (tagged/clear/filter chain state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	//  objdump): cleanup state. When the params+0x14 node is tagged
+	//  for unload (@0x88D490): journal 3, zero params+0x14, @0x62E140
+	//  flag-helper on this node under Common; saved-ref gated. Then
+	//  @0x629490 pair-helper on params+0x38 under Common, journal
+	//  0xC, store back; @0x62F310 list filter on params+0x40,
+	//  journal 0xE, ListType::Delete (@0x8718D0) of the slot, store
+	//  back; the same filter/delete sequence for params+0x44 with
+	//  journal 0xF. Tail decrease (@0x48CD50).
 	static void State_84FE90(ScriptThread* thread, void*)
 	{
-		//  documented skeleton (see purpose)
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+
+		Node* const node14 = (Node*)(uintptr_t)params[0x14 / sizeof(uint32_t)];
+		if (node14 && node14->GetIsTaggedForUnload())
+		{
+			node->_86B4B0(3);
+			params[0x14 / sizeof(uint32_t)] = 0;
+			int target = (int)(uintptr_t)node;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, &target);
+			if (thread->HasCallStackRef())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+		}
+
+		{
+			uint32_t pair[2] = {0, params[0x38 / sizeof(uint32_t)]};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			ScriptThread::ClearNodePairIfTaggedForUnload(thread, pair);
+			node->_86B4B0(0xC);
+			params[0x38 / sizeof(uint32_t)] = pair[0];
+		}
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		{
+			uint32_t pair[2] = {0, params[0x40 / sizeof(uint32_t)]};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			ScriptThread::FilterListPairEraseTaggedForUnload(thread, pair);
+			node->_86B4B0(0xE);
+			if (list65)
+				list65->Delete((char*)&params[0x40 / sizeof(uint32_t)]); //  @8718D0
+			params[0x40 / sizeof(uint32_t)] = pair[0];
+		}
+		if (thread->HasCallStackRef())
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		{
+			uint32_t pair[2] = {0, params[0x44 / sizeof(uint32_t)]};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			ScriptThread::FilterListPairEraseTaggedForUnload(thread, pair);
+			node->_86B4B0(0xF);
+			if (list65)
+				list65->Delete((char*)&params[0x44 / sizeof(uint32_t)]); //  @8718D0
+			params[0x44 / sizeof(uint32_t)] = pair[0];
+		}
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x144 (@0x8505E0,
-	//  objdump): runs HelperStub850550 (documented stub);
-	//  tail decrease (@0x48CD50).
+	//  objdump): runs Helper_850550; tail decrease (@0x48CD50).
 	static void State_8505E0(ScriptThread* thread, void*)
 	{
-		HelperStub850550(thread);
+		Helper_850550(thread);
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x184 (@850360,
-	//  objdump): triggers global script 0x216 (@0x86A340, null args) on this node; tail decrease (@0x48CD50).
+	//  objdump): when params+0x38 is nonzero, triggers global script
+	//  0x216 (@0x86A340) on this node with args {node, 3}; tail
+	//  decrease (@0x48CD50).
 	static void State_850360(ScriptThread* thread, void*)
 	{
-		Trig86A340(ScriptThread::CurrentScriptNode, 0x216, nullptr);
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node && ParamWord(node, 0x38) != 0)
+		{
+			int args[2] = {(int)(uintptr_t)node, 3};
+			Trig86A340(node, 0x216, args);
+		}
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x249 (@850000,
-	//  objdump): journals 0xE twice (@0x86B4B0) on this node (call-order reconstruction); tail decrease (@0x48CD50).
-	static void State_850000(ScriptThread* thread, void*)
+	//  objdump): journal 0xE, then list65 index-of *args in the
+	//  params+0x40 list (PerformOperation(7)); when the index is -1,
+	//  journal 0xE again and push_back *args onto that list
+	//  (PerformOperation(9)); tail decrease (@0x48CD50).
+	static void State_850000(ScriptThread* thread, void* args)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
-		if (node)
+		if (!node || !node->m_Parameters || !args)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+
+		node->_86B4B0(0xE);
+		uint32_t value = *(uint32_t*)args;
+		uint32_t listWord = params[0x40 / sizeof(uint32_t)];
+		int index = 0;
+		{
+			int* pp[3] = {&index, (int*)&value, (int*)&listWord};
+			if (list65)
+				list65->PerformOperation(7, pp);
+		}
+		if (index == -1)
 		{
 			node->_86B4B0(0xE);
-			node->_86B4B0(0xE);
+			int* pp[2] = {(int*)(uintptr_t)value, (int*)&listWord};
+			if (list65)
+				list65->PerformOperation(9, pp);
 		}
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x24A (@8503A0,
-	//  objdump): journals 0xF twice (@0x86B4B0) on this node (call-order reconstruction); tail decrease (@0x48CD50).
-	static void State_8503A0(ScriptThread* thread, void*)
+	//  objdump): journal 0xF, then list65 index-of *args in the
+	//  params+0x44 list (PerformOperation(7)); when the index is -1,
+	//  journal 0xF again and push_back *args onto that list
+	//  (PerformOperation(9)); tail decrease (@0x48CD50).
+	static void State_8503A0(ScriptThread* thread, void* args)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
-		if (node)
+		if (!node || !node->m_Parameters || !args)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+
+		node->_86B4B0(0xF);
+		uint32_t value = *(uint32_t*)args;
+		uint32_t listWord = params[0x44 / sizeof(uint32_t)];
+		int index = 0;
+		{
+			int* pp[3] = {&index, (int*)&value, (int*)&listWord};
+			if (list65)
+				list65->PerformOperation(7, pp);
+		}
+		if (index == -1)
 		{
 			node->_86B4B0(0xF);
-			node->_86B4B0(0xF);
+			int* pp[2] = {(int*)(uintptr_t)value, (int*)&listWord};
+			if (list65)
+				list65->PerformOperation(9, pp);
 		}
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x2AB (@0x850640,
-	//  objdump): runs HelperStub850420 (documented stub);
-	//  stores method information pairing Handler_8500E0
+	//  objdump): runs Helper_850420; when no saved callstack ref
+	//  exists, stores method information pairing Handler_8500E0
 	//  -> Handler_84FA40 with GlobalScriptsArray[285]
 	//  via @0x48CDF0 (field_4 = -1); tail decrease
 	//  (@0x48CD50).
 	static void State_850640(ScriptThread* thread, void*)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
-		HelperStub850420(thread);
-		thread->StoreMethodInformation(&Handler_8500E0, -1, &Handler_84FA40,
-		                               node,
-		                               (Scriptbaked*)GlobalScriptsArray[285]);
+		Helper_850420(thread);
+		if (!thread->HasCallStackRef())
+		{
+			thread->StoreMethodInformation(&Handler_8500E0, -1, &Handler_84FA40,
+			                               node,
+			                               (Scriptbaked*)GlobalScriptsArray[285]);
+		}
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x300 (@0x850600,
-	//  objdump): runs HelperStub84FB10 (documented stub);
-	//  a nonzero result stores method information pairing
+	//  objdump): runs Helper_84FB10; when no saved callstack ref
+	//  exists, stores method information pairing
 	//  Handler_84FDD0 -> Handler_8500E0 with
 	//  GlobalScriptsArray[285] via @0x48CE10
 	//  (field_4 = 0); tail decrease (@0x48CD50).
 	static void State_850600(ScriptThread* thread, void*)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
-		uint32_t out = 0;
-		HelperStub84FB10(thread, &out);
-		if (out != 0)
+		Helper_84FB10(thread);
+		if (!thread->HasCallStackRef())
 		{
 			thread->StoreMethodInformation(&Handler_84FDD0, 0, &Handler_8500E0,
 			                               node,
@@ -392,23 +588,56 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x301 (@850080,
-	//  objdump): journals 0xE and 0xF (@0x86B4B0) on this node (call-order reconstruction); tail decrease (@0x48CD50).
+	//  objdump): journal 0xE and clear the params+0x40 list
+	//  (list65 PerformOperation(3)); journal 0xF and clear the
+	//  params+0x44 list; tail decrease (@0x48CD50).
 	static void State_850080(ScriptThread* thread, void*)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
-		if (node)
+		if (!node || !node->m_Parameters)
 		{
-			node->_86B4B0(0xE);
-			node->_86B4B0(0xF);
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+
+		node->_86B4B0(0xE);
+		{
+			int* pp[1] = {(int*)&params[0x40 / sizeof(uint32_t)]};
+			if (list65)
+				list65->PerformOperation(3, pp);
+		}
+		node->_86B4B0(0xF);
+		{
+			int* pp[1] = {(int*)&params[0x44 / sizeof(uint32_t)]};
+			if (list65)
+				list65->PerformOperation(3, pp);
 		}
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x302 (@850680,
-	//  objdump): documented skeleton state (helper+store state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	//  objdump): runs Helper_850420; when no saved callstack ref
+	//  exists, @0x62E140 flag-helper on this node under Common, then
+	//  (still no saved ref) stores method information pairing
+	//  Handler_8500E0 -> null via @0x48CDF0 (field_4 = 0); tail
+	//  decrease (@0x48CD50).
 	static void State_850680(ScriptThread* thread, void*)
 	{
-		//  documented skeleton (see purpose)
+		Node* const node = ScriptThread::CurrentScriptNode;
+		Helper_850420(thread);
+		if (!thread->HasCallStackRef())
+		{
+			int target = (int)(uintptr_t)node;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, &target);
+			if (!thread->HasCallStackRef())
+			{
+				thread->StoreMethodInformation(&Handler_8500E0, 0, nullptr,
+				                               node, nullptr);
+			}
+		}
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -498,32 +727,222 @@ public:
 		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 0;
 	}
 
-	//  Purpose: documented no-op stubs for misc script-local
-	//  helpers not decoded in-session (called at state tails
-	//  with (thread)/(thread, &out) shapes; output buffers
-	//  stay zero-initialised at call sites).
+	//  Purpose: leftover boilerplate stub shared by many script headers;
+	//  no VA is documented for it and it has no call site in this file,
+	//  so there is no native body to port. Left as-is.
 	static void HelperStubMisc(ScriptThread*, uint32_t*)
 	{
 	}
 
-	//  Purpose: documented no-op stub for script-local helper (native body not decoded in-session).
-	static void HelperStub84FD00(ScriptThread*, uint32_t*)
+	//  Purpose: method-0x300 setup helper @0x84FB10 (called by
+	//  State_850600): journals 4 and sets params+0x18 = 1 on this
+	//  node, clears user-type bit 0x2000, pulls the wear node from the
+	//  CacheScriptNode params chain (0x254 -> +0x40 -> +0x10) into
+	//  params+0x14, mirrors params+0x2C/+0x30 into its +0x50/+0x54
+	//  (journals 1/0x12/0x13), pushes property 1 and setters
+	//  0xA73/0x6BB onto its params+0x24 node, sends script -4, then
+	//  (saved-ref gated) clears its flag bit 0 via @0x62E110 under
+	//  Common, copies this node's world position onto it and forces
+	//  its LOD calculation.
+	static void Helper_84FB10(ScriptThread* thread)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+
+		node->_86B4B0(4);
+		params[0x18 / sizeof(uint32_t)] = 1;
+		node->SetUserType(node->GetUserType() & ~0x2000);
+
+		//  CacheScriptNode params chain: +0x254 node, its +0x40 list
+		//  word, then that word as a node's +0x10 word.
+		const uint32_t listWord = ParamWord(CacheScriptNode, 0x254);
+		const uint32_t elemWord = ParamWord((Node*)(uintptr_t)listWord, 0x40);
+		const uint32_t wearWord = ParamWord((Node*)(uintptr_t)elemWord, 0x10);
+
+		node->_86B4B0(3);
+		params[0x14 / sizeof(uint32_t)] = wearWord;
+		Node* const wear = (Node*)(uintptr_t)params[0x14 / sizeof(uint32_t)];
+		if (wear)
+		{
+			wear->_86B4B0(1);
+			if (wear->m_Parameters)
+				wear->m_Parameters[0xC / sizeof(uint32_t)] = 1;
+
+			const uint32_t word2C = params[0x2C / sizeof(uint32_t)];
+			wear->_86B4B0(0x12);
+			if (wear->m_Parameters)
+				wear->m_Parameters[0x50 / sizeof(uint32_t)] = word2C;
+
+			const uint32_t word30 = params[0x30 / sizeof(uint32_t)];
+			wear->_86B4B0(0x13);
+			if (wear->m_Parameters)
+				wear->m_Parameters[0x54 / sizeof(uint32_t)] = word30;
+		}
+
+		Node* const target = ParamNode(wear, 0x24);
+		if (target)
+		{
+			AddProp869EA0(target, 1, (int)params[0x2C / sizeof(uint32_t)]);
+			uint32_t setterValue = params[0x30 / sizeof(uint32_t)];
+			target->CallPropertySetter(0xA73, &setterValue);
+			uint32_t zero = 0;
+			target->CallPropertySetter(0x6BB, &zero);
+		}
+
+		SendScript869E60(wear, -4, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		{
+			int flagTarget = (int)(uintptr_t)wear;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110(thread, &flagTarget);
+		}
+		if (thread->HasCallStackRef())
+			return;
+		{
+			Vector4f pos;
+			node->GetWorldPos(pos);
+			int posWords[4] = {
+				(int)*(const uint32_t*)&pos.x,
+				(int)*(const uint32_t*)&pos.y,
+				(int)*(const uint32_t*)&pos.z, 0
+			};
+			if (wear)
+				wear->SetWorldPos(posWords);
+		}
+		if (!thread->HasCallStackRef() && wear)
+			wear->ForceLodCalculation();
 	}
 
-	//  Purpose: documented no-op stub for script-local helper (native body not decoded in-session).
-	static void HelperStub850550(ScriptThread*)
+	//  Purpose: method-0x13A helper @0x84FD00 (called by
+	//  State_84FE50): sets user-type bits 0x1000/0x2000 on this node,
+	//  pair-flags it {node, 2} via @0x62E180 under Common; when no
+	//  saved callstack ref exists, journals 0xC and zeroes
+	//  params+0x38, journals 3 and zeroes params+0x14, then journals
+	//  8 three times around params+0x28 = (params+0x20 ? 3 : 2).
+	static void Helper_84FD00(ScriptThread* thread)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+
+		node->SetUserType(node->GetUserType() | 0x1000);
+		node->SetUserType(node->GetUserType() | 0x2000);
+		uint32_t pair[2] = {(uint32_t)(uintptr_t)node, 2};
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E180(pair);
+		if (thread->HasCallStackRef())
+			return;
+
+		node->_86B4B0(0xC);
+		params[0x38 / sizeof(uint32_t)] = 0;
+		node->_86B4B0(3);
+		params[0x14 / sizeof(uint32_t)] = 0;
+
+		ScriptThread::CurrentScriptNode = node;
+		node->_86B4B0(8);
+		params[0x28 / sizeof(uint32_t)] = 2;
+		if (params[0x20 / sizeof(uint32_t)] != 0)
+		{
+			node->_86B4B0(8);
+			params[0x28 / sizeof(uint32_t)] = 3;
+		}
+		const uint32_t value = params[0x28 / sizeof(uint32_t)];
+		node->_86B4B0(8);
+		params[0x28 / sizeof(uint32_t)] = value;
 	}
 
-	//  Purpose: documented no-op stub for script-local helper (native body not decoded in-session).
-	static void HelperStub84FB10(ScriptThread*, uint32_t*)
+	//  Purpose: method-0x144 helper @0x850550 (called by
+	//  State_8505E0): when params+0x34 is 2 or 3, runs
+	//  Helper_850420, then (saved-ref gated) sends script -10 with
+	//  {params+0x14} to the CacheScriptNode 0x254/+0x40 node; always
+	//  sends script -12 with {this node} to that node.
+	static void Helper_850550(ScriptThread* thread)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		const int state = (int)params[0x34 / sizeof(uint32_t)];
+
+		if (state == 2 || state == 3)
+		{
+			Helper_850420(thread);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t firstArg = params[0x14 / sizeof(uint32_t)];
+			SendScript869E60(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x40),
+			                 -10, &firstArg);
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		uint32_t secondArg = (uint32_t)(uintptr_t)node;
+		SendScript869E60(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x40),
+		                 -12, &secondArg);
 	}
 
-	//  Purpose: documented no-op stub for script-local helper (native body not decoded in-session).
-	static void HelperStub850420(ScriptThread*)
+	//  Purpose: method-0x2AB/0x302 helper @0x850420 (called by
+	//  State_850640/State_850680/Helper_850550): journals 4 and sets
+	//  params+0x18 = 1; with no params+0x14 node, journals 0xB and
+	//  zeroes params+0x34; otherwise sets user-type bit 0x2000,
+	//  triggers global script 0x2E3 on its params+0x2C and +0x24
+	//  nodes (saved-ref gated), then journals 0xF, walks the
+	//  params+0x44 list (ElemAt / GSA65 element size) triggering
+	//  0x24D with {this node} on every element, and finally deletes
+	//  the list via ListType::PerformOperation(3).
+	static void Helper_850420(ScriptThread* thread)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+
+		node->_86B4B0(4);
+		params[0x18 / sizeof(uint32_t)] = 1;
+		Node* const wear = (Node*)(uintptr_t)params[0x14 / sizeof(uint32_t)];
+		if (!wear)
+		{
+			node->_86B4B0(0xB);
+			params[0x34 / sizeof(uint32_t)] = 0;
+			return;
+		}
+
+		node->SetUserType(node->GetUserType() | 0x2000);
+		Trig86A340(ParamNode(wear, 0x2C), 0x2E3, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		Trig86A340(ParamNode(wear, 0x24), 0x2E3, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+
+		node->_86B4B0(0xF);
+		for (int i = 0;; ++i)
+		{
+			const int32_t divisor = ListElemSize(list65);
+			const int32_t count = divisor != 0
+				? (int32_t)ParamWord((Node*)(uintptr_t)params[0x44 / sizeof(uint32_t)], 0x08) / divisor
+				: 0;
+			if (i >= count)
+				break;
+			int trigBuf[1] = {(int)(uintptr_t)node};
+			Trig86A340(ElemAt(params[0x44 / sizeof(uint32_t)], i, list65), 0x24D, trigBuf);
+			if (thread->HasCallStackRef())
+				return;
+			node->_86B4B0(0xF);
+		}
+
+		node->_86B4B0(0xF);
+		{
+			uint32_t listWord = params[0x44 / sizeof(uint32_t)];
+			int* pp[1] = {(int*)&listWord};
+			if (list65)
+				list65->PerformOperation(3, pp);
+		}
 	}
 
 	static Scriptbaked* Create()

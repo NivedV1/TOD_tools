@@ -494,7 +494,7 @@ public:
 	}
 
 	//  Paired state handler @0x726410 (objdump): transition to thread
-	//  handler @7239B0 with state handler @725980 (stub above), then
+	//  handler @7239B0 with state handler @725980 (defined below), then
 	//  DecreaseStateMessageCount. Same shape as State_723B50.
 	static void State_726410(ScriptThread* thread, void*)
 	{
@@ -514,7 +514,7 @@ public:
 	}
 
 //  Paired state handler @0x727260 (objdump): transition to thread
-	//  handler @723890 with state handler @725980 (stub above), then
+	//  handler @723890 with state handler @725980 (defined below), then
 	//  DecreaseStateMessageCount. Same shape as State_723B50.
 	static void State_727260(ScriptThread* thread, void*)
 	{
@@ -1064,9 +1064,8 @@ public:
 		//  [A3B8A8] global) with the repo PerformOperation params
 		//  convention (pointers to values). The language-list loop
 		//  (ported above, before FlagSelectionSprite) and the @722810
-		//  calls in its gated-off branches (ported as stub calls;
-		//  side effects outstanding - see VmCall722810) are complete
-		//  as call sites.
+		//  calls in its gated-off branches (VmCall722810 implements the
+		//  recovered disable body) are complete as call sites.
 		{
 
 			auto clearList = [&](const unsigned int listByteOffset)

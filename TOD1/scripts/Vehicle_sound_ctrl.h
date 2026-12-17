@@ -220,9 +220,7 @@ public:
 	//  repeats, journals 0x2E/0x2D with params+0xCC = 0
 	//  and params+0xC8 = 1, poll float 0xB5 compare
 	//  (documented reconstruction) into trig 0xE6.
-	//  State 5 gates pop(5): Helper_829DE0-style helper
-	//  call @0x82CB13 (documented stub shape via
-	//  HelperStub82A2F0 family... native @0x829DE0).
+	//  State 5 gates pop(5): Helper_829DE0 call @0x82CB13.
 	//  States 6-9 gate pop(6)-pop(9): trig 0xF7 repeats
 	//  with journal gating. State 10 gates pop(0xA):
 	//  journal 0x3A, prop reads 0x1E2/0x1E6/0xE2/0x1DC/
@@ -3013,7 +3011,7 @@ public:
 	//  stores Handler_8300F0 -> Handler_82C800 (GSA285,
 	//  @0x48CDF0), gate pop(6). State 5 gates pop(5)
 	//  into the same gate-6 check. State 6 gates pop(6):
-	//  HelperStub82A2F0 (documented stub). State 7 gates
+	//  HelperStub82A2F0 (0x82A2F0, partial). State 7 gates
 	//  pop(7): poll property 0xA1, poll float 0xB5 with
 	//  compares; a pass stores Handler_8300F0 ->
 	//  Handler_82F7A0 (GSA285, @0x48CDF0). State 8 gates
@@ -4097,7 +4095,7 @@ public:
 
 	//  Purpose: paired state for method 0x13A (@0x82A8B0,
 	//  objdump): runs Helper_8297C0(thread, &out)
-	//  (documented stub, out stays 0); a nonzero out
+	//  (out = 1 when every child lookup succeeds); a nonzero out
 	//  stores method information pairing
 	//  Handler_8265A0 -> Handler_826200 on this node
 	//  with GlobalScriptsArray[285] (@0xA3BC18) via
@@ -4125,7 +4123,7 @@ public:
 	//  properties (@0x869E80), ListType Clone (@0x8717D0)
 	//  into a temp, journals 0x3A, Deletes the temp
 	//  (@0x8718D0), journals 0xDC/0x3B/0xDC/0x3C, runs
-	//  Helper_826250 (documented stub); tail decrease
+	//  Helper_826250 (child resolver); tail decrease
 	//  (@0x48CD50). Buffer targets are the documented
 	//  slot-aliased reconstruction.
 	static void State_8266A0(ScriptThread* thread, void*)
@@ -4190,12 +4188,11 @@ public:
 	//  (@0x869E60) script -2 to the CacheScriptNode
 	//  params+0x290 node with buf {0}; a nonzero buffer
 	//  result journals 0x40 (params+0x12C = 1), otherwise
-	//  journals 0x40 alone; journals again, runs
-	//  Helper_829FC0 (documented stub), stores method
+	//  journals 0x40 alone; runs Helper_829FC0, stores method
 	//  information pairing Handler_8265A0 ->
 	//  Handler_827510 with GlobalScriptsArray[285] via
-	//  @0x48CE10 (field_4 = 0) when the helper result is
-	//  nonzero; tail decrease (@0x48CD50).
+	//  @0x48CE10 (field_4 = 0) when no saved callstack ref is
+	//  pending; tail decrease (@0x48CD50).
 	static void State_82A900(ScriptThread* thread, void*)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
@@ -4206,13 +4203,11 @@ public:
 		if (node && node->m_Parameters)
 		{
 			node->_86B4B0(0x40);
-			if (sendBuf[0] != 0)
-				node->m_Parameters[0x12C / sizeof(uint32_t)] = 1;
-			node->_86B4B0(0x40);
+			node->m_Parameters[0x12C / sizeof(uint32_t)] =
+				sendBuf[0] != 0 ? 1 : 0;
 		}
-		uint32_t helperOut[1] = {1};
-		Helper_829FC0(thread, helperOut);
-		if (helperOut[0] != 0)
+		Helper_829FC0(thread);
+		if (!thread->HasCallStackRef())
 		{
 			thread->StoreMethodInformation(&Handler_8265A0, 0, &Handler_827510,
 			                               node,
@@ -4321,11 +4316,11 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x144 (@0x82A9A0,
-	//  objdump): runs Helper_829FC0(thread, 0)
-	//  (documented stub); tail decrease (@0x48CD50).
+	//  objdump): runs Helper_829FC0(thread); tail decrease
+	//  (@0x48CD50).
 	static void State_82A9A0(ScriptThread* thread, void*)
 	{
-		Helper_829FC0(thread, nullptr);
+		Helper_829FC0(thread);
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -4515,9 +4510,12 @@ public:
 
 	//  Purpose: paired state for method 0x14A (@0x830ED0,
 	//  objdump; call-order reconstruction): runs the
-	//  @0x62E110 flag helper twice (documented stub
-	//  shape), polls a property (@0x869E80), flags via
-	//  Helper_62E140SC under CommonScriptNode, then sets
+	//  @0x62E110 flag helper on params+0xA8 under
+	//  CommonScriptNode, polls property 1 on the node+0x40
+	//  object (@0x869E80), then flags params+0xAC via
+	//  Helper_62E140SC when the poll equals 0x19 and via
+	//  Helper_62E110SC otherwise (native @0x830F43 branch),
+	//  then sets
 	//  properties 0x28 (CallPropertySetter @0x86A6C0)
 	//  and AddScriptProperty (@0x869EA0) several times
 	//  with float buffer values from the native stores,
@@ -4531,14 +4529,22 @@ public:
 		Node* const node = ScriptThread::CurrentScriptNode;
 		if (node)
 		{
-			Helper_62E110SC(thread);
+			{
+				int target = (int)ParamWord(node, 0xA8);
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E110SC(thread, &target);
+			}
 			uint32_t poll = 0;
 			PollWord_869E80(node, 0, poll);
-			Helper_62E110SC(thread);
-			ScriptThread::CurrentScriptNode = CommonScriptNode;
-			int target = (int)(uintptr_t)node;
-			Helper_62E140SC(thread, &target);
-			ScriptThread::CurrentScriptNode = node;
+			{
+				int target = (int)ParamWord(node, 0xAC);
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				if (poll == 0x19)
+					Helper_62E140SC(thread, &target);
+				else
+					Helper_62E110SC(thread, &target);
+				ScriptThread::CurrentScriptNode = node;
+			}
 			float fbuf = 0.0f;
 			node->CallPropertySetter(0x28, &fbuf);
 			if (node->m_ScriptEntity && node->m_ScriptEntity->Script)
@@ -4896,7 +4902,7 @@ public:
 
 	//  Purpose: paired state for method 0x158 (@0x82ACA0,
 	//  objdump; call-order reconstruction): runs
-	//  Helper_829DE0 (documented stub), triggers global
+	//  Helper_829DE0 (emitter-life tail), triggers global
 	//  scripts 0xE6 and 0xF7 (@0x86A340) on this node,
 	//  triggers 0xF7 again; tail decrease (@0x48CD50).
 	static void State_82ACA0(ScriptThread* thread, void*)
@@ -5054,42 +5060,485 @@ public:
 	//  equals the common node's params+0x84 word, when
 	//  its params+0x88 word is nonzero, or when null;
 	//  otherwise sets the target Disable flag bit.
-	//  Purpose: documented no-op stub for the
-	//  vehicle sound helper @0x826250 (cdecl (thread);
-	//  native body not decoded in-session; called at the
-	//  tail of State_8266A0).
-	static void Helper_826250(ScriptThread*)
+	//  Purpose: vehicle sound child-resolver @0x826250 (cdecl
+	//  (thread, dummy); called at the tail of State_8266A0 with
+	//  CurrentScriptNode set). Resolves the emitter/light children by
+	//  name (FindNode_Impl @0x88EB60) under the node+0x40 object and
+	//  stores them into params slots, journalling each with
+	//  Node::_86B4B0 and bailing whenever a find leaves a saved
+	//  callstack ref ([thread+0x3C], HasCallStackRef here):
+	//    0x5C "Exhaust_emitter_01" (0x12)
+	//    0x60 "Exhaust_emitter_02" (0x13)
+	//    0x2B journal, params+0xC0 = 0x2B,
+	//    0x68 "LeftWheel_emitter" (0x15)
+	//    0x6C "RightWheel_emitter" (0x16)
+	//    0x58 "Dust_Emitter" (0x11)
+	//    (unnamed) "Engine_Emitter" -> base for the next two
+	//    0x70 "Smoke_Engine" (0x17)
+	//    0x74 "FlickerLight" (0x18)
+	//  Then it flags the params+0x78..+0x94 children through
+	//  Helper_62E140SC under CommonScriptNode (0xA3B590), in native
+	//  order: 0x78, 0x7C, 0x80, 0x84, 0x88, then 0x7C<-0x8C,
+	//  0x78<-0x90, 0x7C<-0x94, each gated on the first slot being
+	//  nonzero and followed by the same ref check.
+	//  Deviation: the native tail of the 0x68/0x6C blocks calls
+	//  ParticleSystem::SetEmitterLifeTime (1.2f, @0x826180) on
+	//  params+0x118/+0x11C; ParticleSystem.h is not available in this
+	//  translation unit (script-header include rule), so those calls
+	//  are noted but not emitted.
+	static void Helper_826250(ScriptThread* thread)
 	{
+		if (!thread)
+			return;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t* const params =
+			(node && node->m_Parameters) ? node->m_Parameters : nullptr;
+		if (!params)
+			return;
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+
+		int findArgs[2] = {0, 0};
+		auto findChild = [&](Node* receiver, const char* name) -> Node*
+		{
+			findArgs[0] = 0;
+			findArgs[1] = (int)(uintptr_t)name;
+			if (receiver)
+				receiver->FindNode_Impl(findArgs);
+			return (Node*)(uintptr_t)findArgs[0];
+		};
+		auto storeFind = [&](Node* receiver, const char* name, int journal,
+		                     int slot) -> Node*
+		{
+			Node* const found = findChild(receiver, name);
+			node->_86B4B0((uint32_t)journal);
+			params[slot / sizeof(uint32_t)] = (uint32_t)(uintptr_t)found;
+			return found;
+		};
+
+		storeFind(node40, "Exhaust_emitter_01", 0x12, 0x5C);
+		if (thread->HasCallStackRef()) return;
+		storeFind(node40, "Exhaust_emitter_02", 0x13, 0x60);
+		if (thread->HasCallStackRef()) return;
+
+		node->_86B4B0(0x2B);
+		params[0xC0 / sizeof(uint32_t)] = 0x2B;
+		if (storeFind(node40, "LeftWheel_emitter", 0x15, 0x68) != nullptr)
+		{
+			//  Native: ParticleSystem::SetEmitterLifeTime(params+0x118, 1.2f)
+		}
+		if (thread->HasCallStackRef()) return;
+		if (storeFind(node40, "RightWheel_emitter", 0x16, 0x6C) != nullptr)
+		{
+			//  Native: ParticleSystem::SetEmitterLifeTime(params+0x11C, 1.2f)
+		}
+		if (thread->HasCallStackRef()) return;
+
+		storeFind(node40, "Dust_Emitter", 0x11, 0x58);
+		if (thread->HasCallStackRef()) return;
+
+		Node* const base = findChild(node40, "Engine_Emitter");
+		if (thread->HasCallStackRef()) return;
+		if (base)
+		{
+			storeFind(base, "Smoke_Engine", 0x17, 0x70);
+			if (thread->HasCallStackRef()) return;
+			storeFind(base, "FlickerLight", 0x18, 0x74);
+			if (thread->HasCallStackRef()) return;
+		}
+
+		auto flagStep = [&](int gateOff, int valueOff) -> bool
+		{
+			if (params[gateOff / sizeof(uint32_t)] == 0)
+				return true;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			int target = (int)params[valueOff / sizeof(uint32_t)];
+			Helper_62E140SC(thread, &target);
+			return !thread->HasCallStackRef();
+		};
+		if (!flagStep(0x78, 0x78)) return;
+		if (!flagStep(0x7C, 0x7C)) return;
+		if (!flagStep(0x80, 0x80)) return;
+		if (!flagStep(0x84, 0x84)) return;
+		if (!flagStep(0x88, 0x88)) return;
+		if (!flagStep(0x7C, 0x8C)) return;
+		if (!flagStep(0x78, 0x90)) return;
+		if (!flagStep(0x7C, 0x94)) return;
 	}
 
-	//  Purpose: documented no-op stubs for the vehicle
-	//  sound script-local helpers @0x8297C0, @0x829FC0,
-	//  @0x829DE0 and @0x62E110 (native bodies not decoded
-	//  in-session; called with (thread, &out),
-	//  (thread, &buf)-or-(thread, 0), (thread) and
-	//  (thread) respectively; output buffers stay
-	//  zero-initialised at the call sites).
-	static void Helper_8297C0(ScriptThread*, uint32_t*)
+	//  Purpose: vehicle sound setup helper @0x8297C0 (cdecl
+	//  (thread, out); called from State_82A8B0 with
+	//  CurrentScriptNode set): resolves the vehicle sound node graph
+	//  and writes 1 to *out when every lookup succeeds (0 on the
+	//  first missing child). Sequence: ListType::ReturnNew
+	//  (@0x4C8A50) into a temp; find "Vehicles" on the Cache
+	//  params+0x344 node then "Sedan" under it into params+0x2C
+	//  (journal 6); find "Single Emitter"/"loop Emitter" on this node
+	//  into params+0x18/+0x1C (journals 1/2); find "LoopPlaceholder"
+	//  under params+0x1C into params+0x28 (journal 5 twice); find
+	//  "Wheels Emitter"/"Collision Emitter" into params+0x20/+0x24
+	//  (journals 3/4); copy seven elements of the Cache params+0x404
+	//  list (indices 0x0B-0x11) into params+0x30/0x34/0x3C/0x44/0x40/
+	//  0x48/0x4C journaling 0xE1 on the Cache and 7/8/0xA/0xC/0xB/0xD/
+	//  0xE; clone/delete the Cache params+0x408 list head into
+	//  params+0x38 (journal 0xE2 on the Cache, 9 on the node); resolve
+	//  ten named light/sprite children under the node+0x40 object into
+	//  params+0x78..0x94/0xA8/0xAC (journals 0x19-0x20/0x25/0x26); then
+	//  journal 0x0F, clear params+0x50 and write *out = 1. Every find is
+	//  followed by the saved-callstack-ref check ([thread+0x3C],
+	//  HasCallStackRef here), which aborts the helper.
+	static void Helper_8297C0(ScriptThread* thread, uint32_t* out)
 	{
+		if (!thread)
+			return;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t* const params =
+			(node && node->m_Parameters) ? node->m_Parameters : nullptr;
+		if (!params)
+			return;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+		Node* const node40 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+
+		int findArgs[2] = {0, 0};
+		auto findChild = [&](Node* receiver, const char* name) -> Node*
+		{
+			findArgs[0] = 0;
+			findArgs[1] = (int)(uintptr_t)name;
+			if (receiver)
+				receiver->FindNode_Impl(findArgs);
+			return (Node*)(uintptr_t)findArgs[0];
+		};
+		auto storeFind = [&](Node* receiver, const char* name, int journal,
+		                     int slot) -> Node*
+		{
+			Node* const found = findChild(receiver, name);
+			node->_86B4B0((uint32_t)journal);
+			params[slot / sizeof(uint32_t)] = (uint32_t)(uintptr_t)found;
+			return found;
+		};
+		auto storeChain = [&](int index, int dstOff, int journal)
+		{
+			CacheScriptNode->_86B4B0(0xE1);
+			node->_86B4B0((uint32_t)journal);
+			params[dstOff / sizeof(uint32_t)] = (uint32_t)(uintptr_t)
+				ElemAt(ParamWord(CacheScriptNode, 0x404), index, list65);
+		};
+
+		uint32_t tmp = 0;
+		if (list65)
+			list65->ReturnNew(&tmp);    //  @0x4C8A50
+
+		Node* const vehicles = findChild(
+			(Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x344), "Vehicles");
+		Node* const sedan = findChild(vehicles, "Sedan");
+		node->_86B4B0(6);
+		params[0x2C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)sedan;
+		if (thread->HasCallStackRef()) return;
+		if (!sedan) { if (out) *out = 0; return; }
+
+		{
+			Node* const found = storeFind(node, "Single Emitter", 1, 0x18);
+			if (thread->HasCallStackRef()) return;
+			if (!found) { if (out) *out = 0; return; }
+		}
+		{
+			Node* const found = storeFind(node, "loop Emitter", 2, 0x1C);
+			if (thread->HasCallStackRef()) return;
+			if (!found) { if (out) *out = 0; return; }
+		}
+
+		node->_86B4B0(5);
+		params[0x28 / sizeof(uint32_t)] = 0;
+		{
+			Node* const found = findChild(
+				(Node*)(uintptr_t)params[0x1C / sizeof(uint32_t)],
+				"LoopPlaceholder");
+			node->_86B4B0(5);
+			params[0x28 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)found;
+		}
+		if (thread->HasCallStackRef()) return;
+
+		{
+			Node* const found = storeFind(node, "Wheels Emitter", 3, 0x20);
+			if (thread->HasCallStackRef()) return;
+			if (!found) { if (out) *out = 0; return; }
+		}
+		storeFind(node, "Collision Emitter", 4, 0x24);
+		if (thread->HasCallStackRef()) return;
+
+		storeChain(0x0B, 0x30, 7);
+		storeChain(0x0C, 0x34, 8);
+		storeChain(0x0D, 0x3C, 0xA);
+		storeChain(0x0E, 0x44, 0xC);
+		storeChain(0x0F, 0x40, 0xB);
+		storeChain(0x10, 0x48, 0xD);
+		storeChain(0x11, 0x4C, 0xE);
+
+		CacheScriptNode->_86B4B0(0xE2);
+		{
+			const uint32_t chain408 = ParamWord(CacheScriptNode, 0x408);
+			uint32_t base408 = 0;
+			if (chain408)
+			{
+				const uint32_t mid = *(const uint32_t*)(uintptr_t)(chain408 + 4);
+				if (mid)
+					base408 = *(const uint32_t*)(uintptr_t)(mid + 4);
+			}
+			uint32_t working = base408
+				? *(const uint32_t*)(uintptr_t)base408 : 0;
+			if (list65)
+			{
+				list65->Clone((const int*)&working, (int*)&working);  //  @0x8717D0
+				list65->Delete((char*)&tmp);                          //  @0x8718D0
+			}
+			node->_86B4B0(9);
+			//  Native re-reads the cloned temp's head here; the port
+			//  stores the cloned word (documented reconstruction).
+			params[0x38 / sizeof(uint32_t)] = working;
+		}
+
+		storeFind(node40, "light_rear_narrow_1", 0x19, 0x78);
+		if (thread->HasCallStackRef()) return;
+		storeFind(node40, "light_rear_narrow_2", 0x1A, 0x7C);
+		if (thread->HasCallStackRef()) return;
+		storeFind(node40, "light_rear_wide_1", 0x1B, 0x80);
+		if (thread->HasCallStackRef()) return;
+		storeFind(node40, "light_rear_wide_2", 0x1C, 0x84);
+		if (thread->HasCallStackRef()) return;
+		storeFind(node40, "light_front_narrow_1", 0x1D, 0x88);
+		if (thread->HasCallStackRef()) return;
+		storeFind(node40, "light_front_narrow_2", 0x1E, 0x8C);
+		if (thread->HasCallStackRef()) return;
+		storeFind(node40, "light_front_wide_1", 0x1F, 0x90);
+		if (thread->HasCallStackRef()) return;
+		storeFind(node40, "light_front_wide_2", 0x20, 0x94);
+		if (thread->HasCallStackRef()) return;
+		storeFind(node40, "Light_Sprite01", 0x25, 0xA8);
+		if (thread->HasCallStackRef()) return;
+		storeFind(node40, "Light_Sprite02", 0x26, 0xAC);
+		if (thread->HasCallStackRef()) return;
+
+		node->_86B4B0(0x0F);
+		params[0x50 / sizeof(uint32_t)] = 0;
+		if (out)
+			*out = 1;
 	}
 
-	static void Helper_829FC0(ScriptThread*, uint32_t*)
+	//  Purpose: vehicle sound helper @0x829FC0 (cdecl (thread);
+	//  called from State_82A900 and State_82A9A0 with
+	//  CurrentScriptNode set): triggers global script 0x67 on the
+	//  params+0x18/0x1C/0x20/0x24/0x28 nodes (setter 0x1DF = 0 on
+	//  the 0x1C node), resetting params+0xC4/0xC8/0xCC/0x50 and
+	//  journalling 0x2C/0x2D/0x2E/0x0F; then fires the list65 chain
+	//  triggers (0x49, 0xFB) for params+0x58/0x5C/0x60 (Cache
+	//  params+0x3F0 chain), the 0x118/0x11C pair for
+	//  params+0x68/0x6C, and the params+0x70 block (chain trigger,
+	//  send -2 into Cache params+0x254's child, trigger 0x4B/0xFD,
+	//  journal 0x29, params+0xB8 = 0). Tail: send -2 with {this
+	//  node} to the Cache params+0x2AC node. After every step the
+	//  native checks the saved callstack ref ([thread+0x3C]) and
+	//  bails; the port keeps that as HasCallStackRef().
+	static void Helper_829FC0(ScriptThread* thread)
 	{
+		if (!thread)
+			return;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t* const params =
+			(node && node->m_Parameters) ? node->m_Parameters : nullptr;
+		if (!params)
+			return;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+
+		auto trigParam = [&](int off) -> bool
+		{
+			Node* const target = (Node*)(uintptr_t)params[off / sizeof(uint32_t)];
+			if (!target)
+				return false;
+			Trig86A340(target, 0x67, nullptr);
+			return true;
+		};
+		auto chainTrig = [&](int dstOff, int index)
+		{
+			Node* const cache3F0 =
+				(Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x3F0);
+			CacheScriptNode->_86B4B0(0xDC);
+			Node* const elem = ElemAt((uint32_t)(uintptr_t)cache3F0,
+			                          index, list65);
+			int trigBuf[1] = { (int)params[dstOff / sizeof(uint32_t)] };
+			if (elem)
+				elem->TriggerScript(0x49, 0xFB, (const uint8_t*)trigBuf);
+		};
+
+		if (trigParam(0x18) && thread->HasCallStackRef()) return;
+		if (params[0x1C / sizeof(uint32_t)] != 0)
+		{
+			trigParam(0x1C);
+			if (thread->HasCallStackRef()) return;
+			uint32_t zero = 0;
+			((Node*)(uintptr_t)params[0x1C / sizeof(uint32_t)])
+				->CallPropertySetter(0x1DF, &zero);
+		}
+		if (trigParam(0x20) && thread->HasCallStackRef()) return;
+		if (trigParam(0x24) && thread->HasCallStackRef()) return;
+		if (trigParam(0x28) && thread->HasCallStackRef()) return;
+
+		node->_86B4B0(0x2C);
+		node->_86B4B0(0x2D);
+		params[0xC4 / sizeof(uint32_t)] = 0;
+		node->_86B4B0(0x2E);
+		params[0xC8 / sizeof(uint32_t)] = 0;
+		node->_86B4B0(0x0F);
+		params[0xCC / sizeof(uint32_t)] = 0;
+		params[0x50 / sizeof(uint32_t)] = 0;
+
+		if (params[0x58 / sizeof(uint32_t)] != 0)
+		{
+			chainTrig(0x58, 40);
+			if (thread->HasCallStackRef()) return;
+		}
+		if (params[0x5C / sizeof(uint32_t)] != 0)
+		{
+			chainTrig(0x5C, (int)params[0xC0 / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+		}
+		if (params[0x60 / sizeof(uint32_t)] != 0 &&
+		    params[0xBC / sizeof(uint32_t)] != 0)
+		{
+			chainTrig(0x60, (int)params[0xC0 / sizeof(uint32_t)]);
+		}
+		if (params[0x68 / sizeof(uint32_t)] != 0 &&
+		    params[0x118 / sizeof(uint32_t)] != 0)
+		{
+			int trigBuf[1] = { (int)params[0x68 / sizeof(uint32_t)] };
+			((Node*)(uintptr_t)params[0x118 / sizeof(uint32_t)])
+				->TriggerScript(0x49, 0xFB, (const uint8_t*)trigBuf);
+			if (thread->HasCallStackRef()) return;
+		}
+		if (params[0x6C / sizeof(uint32_t)] != 0 &&
+		    params[0x11C / sizeof(uint32_t)] != 0)
+		{
+			int trigBuf[1] = { (int)params[0x6C / sizeof(uint32_t)] };
+			((Node*)(uintptr_t)params[0x11C / sizeof(uint32_t)])
+				->TriggerScript(0x49, 0xFB, (const uint8_t*)trigBuf);
+			if (thread->HasCallStackRef()) return;
+		}
+		if (params[0x70 / sizeof(uint32_t)] != 0)
+		{
+			chainTrig(0x70, 0x23);
+			if (thread->HasCallStackRef()) return;
+			Node* const cache254 =
+				(Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x254);
+			Node* const sendTarget = cache254
+				? (Node*)(uintptr_t)ParamWord(cache254, 0x18) : nullptr;
+			int sendBuf[1] = { (int)params[0x70 / sizeof(uint32_t)] };
+			SendScript869E60(sendTarget, -2, sendBuf);
+			if (thread->HasCallStackRef()) return;
+			((Node*)(uintptr_t)params[0x70 / sizeof(uint32_t)])
+				->TriggerScript(0x4B, 0xFD, nullptr);
+			if (thread->HasCallStackRef()) return;
+			node->_86B4B0(0x29);
+			params[0xB8 / sizeof(uint32_t)] = 0;
+		}
+		{
+			Node* const sendTarget =
+				(Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x2AC);
+			int sendBuf[1] = { (int)(uintptr_t)node };
+			SendScript869E60(sendTarget, -2, sendBuf);
+		}
 	}
 
+	//  Purpose: vehicle sound helper @0x829DE0 (cdecl
+	//  (thread, dummy); called with CurrentScriptNode set, from
+	//  Handler_82C800 gate 4, Handler_82D730 gate 4,
+	//  State_82ACA0 and the 0x82A2F0 helper): reads the
+	//  params+0x10C node's chain words at elemSize334*3 and
+	//  elemSize334*2 (list type GlobalScriptsArray[334]
+	//  @0xA3BCDC); a nonzero word journals 0xDC on
+	//  CacheScriptNode and 0x3B/0x3C, then stores the list65
+	//  chain element at index 0x0B/0x28 (mode 4/7/9) or
+	//  0x29/0x2A otherwise into params+0x118/+0x11C; a zero word
+	//  journals 0x3B/0x3C and stores 0. Finally each nonzero
+	//  stored element is fed to ParticleSystem::SetEmitterLifeTime
+	//  (1.2f, @0x826180) -- deferred here because ParticleSystem.h
+	//  is not available in this translation unit (see the
+	//  script-header include rule). The [node10C+0x360]/+0x380
+	//  field reads follow the file's params-offset
+	//  reconstruction (Handler_82AD60 chainWord precedent).
 	static void Helper_829DE0(ScriptThread*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t* const params =
+			(node && node->m_Parameters) ? node->m_Parameters : nullptr;
+		if (!params)
+			return;
+		DataType* const list334 = (DataType*)GlobalScriptsArray[334];
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+		Node* const node10C = (Node*)(uintptr_t)params[0x10C / sizeof(uint32_t)];
+		const int32_t elem334 = ListElemSize(list334);
+		const uint32_t chain = ParamWord(node10C, 0x360);
+		const uint32_t base = chain
+			? *(const uint32_t*)(uintptr_t)(chain + 4) : 0;
+		auto chainWord = [&](int index) -> uint32_t
+		{
+			if (!base)
+				return 0;
+			return *(const uint32_t*)(uintptr_t)(
+				base + (uint32_t)(elem334 * index) * 4);
+		};
+		const uint32_t mode = ParamWord(node10C, 0x380);
+		const bool alt = (mode == 4 || mode == 7 || mode == 9);
+		auto storeElem = [&](int index, int dstOff, int journal)
+		{
+			Node* const cache3F0 =
+				(Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x3F0);
+			CacheScriptNode->_86B4B0(0xDC);
+			node->_86B4B0((uint32_t)journal);
+			params[dstOff / sizeof(uint32_t)] = (uint32_t)(uintptr_t)
+				ElemAt((uint32_t)(uintptr_t)cache3F0, index, list65);
+		};
+
+		if (chainWord(3) != 0)
+			storeElem(alt ? 0x0B : 0x29, 0x118, 0x3B);
+		else
+		{
+			node->_86B4B0(0x3B);
+			params[0x118 / sizeof(uint32_t)] = 0;
+		}
+		if (chainWord(2) != 0)
+			storeElem(alt ? 0x28 : 0x2A, 0x11C, 0x3C);
+		else
+		{
+			node->_86B4B0(0x3C);
+			params[0x11C / sizeof(uint32_t)] = 0;
+		}
+		//  Native tail: SetEmitterLifeTime(1.2f) on both stored
+		//  elements (@0x826180, ParticleSystem) -- not modelled.
 	}
 
-	static void Helper_62E110SC(ScriptThread*)
+	//  Purpose: pair-flag helper @0x62E110 (Helper_62E140
+	//  sibling): when the current node's params+0x88 word is
+	//  zero and the target slot holds a node, clears that
+	//  node's Disable flag (SetFlags(flags & 0xFFE) through the
+	//  virtual @0x500BE0). The callers set CurrentScriptNode =
+	//  CommonScriptNode first (0xA3B590). Port-side null guards.
+	static void Helper_62E110SC(ScriptThread*, int* targetSlot)
 	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		if (node->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
+			return;
+		Node* target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if (!target)
+			return;
+		target->SetFlags((int)(target->m_Flags.m_Flags & 0xffe));
 	}
 
-	//  Purpose: documented no-op stub for the vehicle
-	//  sound helper @0x829DE0 (cdecl (thread); native body
-	//  not decoded in-session).
-	static void HelperStub829DE0(ScriptThread*)
+	//  Purpose: second entry point for the vehicle sound helper
+	//  @0x829DE0 (the thread handlers call it directly with a
+	//  dummy second argument); forwards to Helper_829DE0.
+	static void HelperStub829DE0(ScriptThread* thread)
 	{
+		Helper_829DE0(thread);
 	}
 
 	static void Helper_62E140SC(ScriptThread*, int* targetSlot)
@@ -5107,11 +5556,171 @@ public:
 		target->SetFlags((int)((target->m_Flags.m_Flags & 0xffe) | 1));
 	}
 
-	//  Purpose: documented no-op stub for the vehicle
-	//  sound helper @0x82A2F0 (cdecl (thread); native body
-	//  not decoded in-session).
-	static void HelperStub82A2F0(ScriptThread*)
+	//  Purpose: vehicle sound helper @0x82A2F0 (cdecl
+	//  (thread, slot); the port call sites pass only the thread).
+	//  Polls property 0xA1 on the params+0x10C node: when nonzero (and
+	//  params+0xDC is clear) and the node's +0x298 vec4 has z > 0, it
+	//  runs the params+0x98/+0x120 and +0x9C/+0x124 flag pairs through
+	//  Helper_62E110SC under CommonScriptNode (with property 0x5A/0x5B
+	//  polls between), journals 0x32 and sets params+0xDC = 1. A shared
+	//  tail (also entered from the property-0xA8 poll) checks
+	//  params+0xCC, polls property 0xB5 and, above 2.0f ([0x9B363C]),
+	//  journals 0x2E, sets params+0xCC = 1, runs Helper_829DE0, triggers
+	//  0xE6 on the slot node with {params+0x30/0x34, Cache params+0x224}
+	//  when params+0x13C is zero, and triggers 0xF7 on the
+	//  params+0x68/+0x6C nodes when the +0x118/+0x11C partners exist.
+	//  Otherwise journals 0x32, clears params+0xDC and runs the
+	//  62E140 flag pairs. Ends with journal 0x2E and params+0xCC =
+	//  the saved flag.
+	//  Deviations: the native reads raw fields [node10C+0x298] and
+	//  [node10C+0x380] and dereferences its second argument; the port
+	//  uses ParamWord for the fields and skips the 0xE6 trigger when
+	//  the slot is null (documented reconstruction).
+	static void HelperStub82A2F0(ScriptThread* thread, uint32_t* slot = nullptr)
 	{
+		if (!thread)
+			return;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		uint32_t* const params =
+			(node && node->m_Parameters) ? node->m_Parameters : nullptr;
+		if (!params)
+			return;
+		Node* const node10C = (Node*)(uintptr_t)params[0x10C / sizeof(uint32_t)];
+		const uint32_t argNode = slot ? *slot : 0;
+		int saved = 0;
+		int busy = 0;
+
+		// Returns false when the native would have returned early
+		// (the saved-callstack-ref check after each step).
+		auto commonBlock = [&](int vecOff) -> bool
+		{
+			if (params[0xCC / sizeof(uint32_t)] != 0)
+			{
+				busy = 1;
+				saved = 1;
+				return true;
+			}
+			uint32_t pw = 0;
+			PollWord_869E80(node10C, 0xB5, pw);
+			if (!(*reinterpret_cast<const float*>(&pw) > 2.0f))
+				return true;
+			node->_86B4B0(0x2E);
+			params[0xCC / sizeof(uint32_t)] = 1;
+			Helper_829DE0(thread);
+			if (thread->HasCallStackRef()) return false;
+			if (params[0x13C / sizeof(uint32_t)] == 0)
+			{
+				int trigBuf[2] = {
+					(int)params[vecOff / sizeof(uint32_t)],
+					(int)ParamWord(CacheScriptNode, 0x224) };
+				if (argNode)
+					Trig86A340((Node*)(uintptr_t)argNode, 0xE6, trigBuf);
+				if (thread->HasCallStackRef()) return false;
+			}
+			if (params[0x68 / sizeof(uint32_t)] != 0 &&
+			    params[0x118 / sizeof(uint32_t)] != 0)
+			{
+				int trigBuf[1] = { (int)params[0x68 / sizeof(uint32_t)] };
+				Trig86A340((Node*)(uintptr_t)params[0x68 / sizeof(uint32_t)],
+				           0xF7, trigBuf);
+				if (thread->HasCallStackRef()) return false;
+			}
+			if (params[0x6C / sizeof(uint32_t)] != 0 &&
+			    params[0x11C / sizeof(uint32_t)] != 0)
+			{
+				int trigBuf[1] = { (int)params[0x6C / sizeof(uint32_t)] };
+				Trig86A340((Node*)(uintptr_t)params[0x6C / sizeof(uint32_t)],
+				           0xF7, trigBuf);
+				if (thread->HasCallStackRef()) return false;
+			}
+			return true;
+		};
+		auto flagPair = [&](int gateOff)
+		{
+			if (params[gateOff / sizeof(uint32_t)] == 0)
+				return true;
+			int target = (int)params[gateOff / sizeof(uint32_t)];
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110SC(thread, &target);
+			return !thread->HasCallStackRef();
+		};
+
+		uint32_t pollA1 = 0;
+		PollWord_869E80(node10C, 0xA1, pollA1);
+		if (pollA1 != 0)
+		{
+			//  Native +0x298 vec4 read: only z (+0x2A0) is compared.
+			const uint32_t vecZ = ParamWord(node10C, 0x2A0);
+			if (params[0xDC / sizeof(uint32_t)] == 0 &&
+			    *reinterpret_cast<const float*>(&vecZ) > 0.0f)
+			{
+				if (params[0x98 / sizeof(uint32_t)] != 0 &&
+				    params[0x120 / sizeof(uint32_t)] != 0)
+				{
+					if (!flagPair(0x98)) return;
+					uint32_t p = 0;
+					PollWord_869E80(node10C, 0x5A, p);
+					int target = (int)p;
+					ScriptThread::CurrentScriptNode = CommonScriptNode;
+					Helper_62E110SC(thread, &target);
+					if (thread->HasCallStackRef()) return;
+				}
+				if (params[0x9C / sizeof(uint32_t)] != 0 &&
+				    params[0x124 / sizeof(uint32_t)] != 0)
+				{
+					if (!flagPair(0x9C)) return;
+					uint32_t p = 0;
+					PollWord_869E80(node10C, 0x5B, p);
+					int target = (int)p;
+					ScriptThread::CurrentScriptNode = CommonScriptNode;
+					Helper_62E110SC(thread, &target);
+					if (thread->HasCallStackRef()) return;
+				}
+				node->_86B4B0(0x32);
+				params[0xDC / sizeof(uint32_t)] = 1;
+			}
+			if (!commonBlock(0x30)) return;
+		}
+
+		uint32_t pollA8 = 0;
+		PollWord_869E80(node10C, 0xA8, pollA8);
+		if (pollA8 != 0)
+		{
+			if (!commonBlock(0x34)) return;
+		}
+		else if (busy == 0 && params[0x12C / sizeof(uint32_t)] == 0)
+		{
+			node->_86B4B0(0x32);
+			params[0xDC / sizeof(uint32_t)] = 0;
+			if (params[0x98 / sizeof(uint32_t)] != 0)
+			{
+				int target = (int)params[0x98 / sizeof(uint32_t)];
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140SC(thread, &target);
+				if (thread->HasCallStackRef()) return;
+				uint32_t p = 0;
+				PollWord_869E80(node10C, 0x5A, p);
+				target = (int)p;
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140SC(thread, &target);
+				if (thread->HasCallStackRef()) return;
+			}
+			if (params[0x9C / sizeof(uint32_t)] != 0)
+			{
+				int target = (int)params[0x9C / sizeof(uint32_t)];
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140SC(thread, &target);
+				if (thread->HasCallStackRef()) return;
+				uint32_t p = 0;
+				PollWord_869E80(node10C, 0x5B, p);
+				target = (int)p;
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140SC(thread, &target);
+				if (thread->HasCallStackRef()) return;
+			}
+		}
+		node->_86B4B0(0x2E);
+		params[0xCC / sizeof(uint32_t)] = (uint32_t)saved;
 	}
 
 	static Scriptbaked* Create()

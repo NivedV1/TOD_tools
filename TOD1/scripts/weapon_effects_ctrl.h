@@ -186,7 +186,7 @@ public:
 	//  pop(1) (PopFromStackAndSetCurrent @0x48E8F0 when
 	//  a saved callstack ref exists; -1 pop-exits, 1
 	//  returns). Non-Common params+0x94 (not equal to
-	//  Common params+0x84 word) runs HelperStub834760
+	//  Common params+0x84 word) runs Helper_834760
 	//  (cdecl (thread, 0) under this node), gate pop(2),
 	//  poll property 0xF on params+0x94 with trig 0x4EA
 	//  on the result, gate pop(3), then
@@ -205,7 +205,7 @@ public:
 	//  poll value sets state = 0xD and frame-waits
 	//  (IsSceneTimeSynced ? TotalFrames+1 :
 	//  NewFrameNumber+1, [0xA3DCE4]/[0xA3DCE0] inline).
-	//  Otherwise HelperStub834760, gate pop(5), poll
+	//  Otherwise Helper_834760, gate pop(5), poll
 	//  property 0x1E on params+0x88 and TriggerScript
 	//  (0x49, 0xFB) (@0x86A2B0) on the result node with
 	//  this node, gate pop(6), GetWorldPos (@0x88CA80)
@@ -313,7 +313,7 @@ public:
 		    ParamWord(CommonScriptNode, 0x84))
 			goto COMMON;
 		ScriptThread::CurrentScriptNode = node;
-		HelperStub834760(thread);
+		Helper_834760(thread);
 
 	GATE2:
 		{
@@ -376,7 +376,7 @@ public:
 				goto FRAMEWAIT13;
 		}
 		ScriptThread::CurrentScriptNode = node;
-		HelperStub834760(thread);
+		Helper_834760(thread);
 
 	GATE5:
 		{
@@ -551,8 +551,8 @@ public:
 	//  by 1 (@0x48E6A0), reads property 0x6BB
 	//  (@0x86A6A0) on the params+0x84 node into
 	//  params+0x94 under journal 0x21, then
-	//  HelperStub8347E0 (cdecl (thread, &out) under this
-	//  node, documented stub). Zero out: nonzero
+	//  Helper_8347E0 (cdecl (thread, &out) under this
+	//  node, helper below). Zero out: nonzero
 	//  params+0x94 with a nonzero HasPropertyId
 	//  (@0x86A130, Cache params+0x108 word) result polls
 	//  property 0x17 (@0x869E80) on it, triggers 0x416
@@ -720,10 +720,10 @@ public:
 				node84->GetScriptEntityPropertyValue(0x6BB, (uint8_t*)&prop6BB);
 			node->_86B4B0(0x21);
 			params[0x94 / sizeof(uint32_t)] = prop6BB;
-			uint32_t helperOut = 0;
+			uint32_t helperOut[2] = { 0, (uint32_t)(uintptr_t)node84 };
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub8347E0(thread, &helperOut);
-			if (helperOut == 0)
+			Helper_8347E0(thread, helperOut);
+			if (helperOut[0] == 0)
 				goto ALT59;
 		}
 		node->_86B4B0(0x1E);
@@ -1130,7 +1130,7 @@ public:
 	//  (@A3DCC0); journal 7, params+0x2C += slot0
 	//  against params+0x24: over the limit journals 7
 	//  again, subtracting params+0x24, journal 0x1B,
-	//  params+0x7C = 1, HelperStub834840, gate pop(2);
+	//  params+0x7C = 1, Helper_834840, gate pop(2);
 	//  under the limit falls into the timers. Props:
 	//  property 0xAD5 on params+0x94 then property 0xBD1
 	//  on its result into slot1. Nonzero slot1: the
@@ -1142,8 +1142,8 @@ public:
 	//  TriggerScript (0x48, 0xD6) (@0x86A2B0) on the
 	//  Cache params+0x254 -> +0x2C -> +0x3C node with
 	//  the pos/diff/params buffer; gate pop(3) into the
-	//  tail. Zero slot1: HelperStub838DD0 (out preset
-	//  0, documented stub), gate pop(4), then the same
+	//  tail. Zero slot1: Helper_838DD0 (out preset
+	//  0, helper below), gate pop(4), then the same
 	//  diff/TriggerScript block over the params+0x9C /
 	//  params+0xA8 vec words, gate pop(5) into the
 	//  tail. Tail: zero params+0x94, zero HasPropertyId
@@ -1154,7 +1154,7 @@ public:
 	//  0xC/0xE/0x10 add slot0 to params+0x40/+0x48/+0x50
 	//  floats; params+0x40 > params+0x3C journals
 	//  0xC/0xE, zeroes params+0x48, runs
-	//  HelperStub834680, gate pop(7), setter 0x28
+	//  Helper_834680, gate pop(7), setter 0x28
 	//  (@0x86A6C0) = 1.0f ([0x9B33EC]) on params+0x34
 	//  node. params+0x48 > params+0x44 sets property
 	//  0x2D = (int)params+0x38; else params+0x78 =
@@ -1344,7 +1344,7 @@ public:
 		node->_86B4B0(0x1B);
 		params[0x7C / sizeof(uint32_t)] = 1;
 		ScriptThread::CurrentScriptNode = node;
-		HelperStub834840(thread);
+		Helper_834840(thread);
 
 	GATE2:
 		{
@@ -1383,7 +1383,7 @@ public:
 		{
 			uint32_t helperOut = 0;
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub838DD0(thread, &helperOut);
+			Helper_838DD0(thread, &helperOut);
 		}
 
 	GATE4:
@@ -1454,7 +1454,7 @@ public:
 			paramF(0x48) = 0.0f;
 			uint32_t helperOut = 0;
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub834680(thread, &helperOut);
+			Helper_834680(thread, &helperOut);
 			goto GATE7;
 		}
 		goto SET48;
@@ -1586,7 +1586,7 @@ public:
 	//  slot7 = (TimePassed*0.0f + RealTimePassed
 	//  @A3DCC0) * Cache params+0x5A0 float; otherwise
 	//  slot7 scales by property 0xE0 of the poll-0xF
-	//  result. HelperStub8347E0 (documented stub): zero
+	//  result. Helper_8347E0 (helper below): zero
 	//  sets property 0x2D = (int)params+0x38 on the
 	//  params+0x34 node, reads property 0x1F2 on the
 	//  params+0x18 node (zero triggers 0xE6 there with
@@ -1598,14 +1598,14 @@ public:
 	//  NewFrameNumber+1, [0xA3DCE4]/[0xA3DCE0] inline);
 	//  failures converge below. Nonzero: journal 7,
 	//  params+0x2C += slot7 against params+0x24 (second
-	//  journal 7 path via HelperStub840830 (documented
+	//  journal 7 path via Helper_840830 (documented
 	//  stub): nonzero out sets state = 3 and
 	//  frame-waits; zero or under-limit falls into the
 	//  timers). States 3/4 enter at gate pop(4): poll
 	//  0xF on params+0x94, setter 0x4A (@0x86A6C0) = 0
 	//  on the result. Timers: journals 0xC/0xE/0x10 add
 	//  slot7 to params+0x40/+0x48/+0x50 floats,
-	//  HelperStub834AE0, gate pop(5). Property 0x1159
+	//  Helper_834AE0, gate pop(5). Property 0x1159
 	//  read nonzero with params+0x50 > params+0x4C and
 	//  nonzero params+0x124: journal 0x10, subtract,
 	//  journal 0xDC on CacheScriptNode, TriggerScript
@@ -1617,8 +1617,8 @@ public:
 	//  stride-0x98 (buf {params+0x1C, 3}) repeats
 	//  through gates pop(7)/pop(8) into converge.
 	//  States 10/11 enter at gate pop(0xB): slot8 = 1,
-	//  HelperStub834EB0 (cdecl (thread, &out),
-	//  documented stub); nonzero out with a positive
+	//  Helper_834EB0 (cdecl (thread, &out),
+	//  helper below); nonzero out with a positive
 	//  property-0xA77 read (through poll 0x17 on
 	//  params+0x94 then poll 6, or 5 when params+0x128
 	//  is zero) on the poll-0x17 result node zeroes
@@ -1825,12 +1825,10 @@ public:
 			}
 		}
 		{
-			uint32_t helperOut = 0;
-			uint32_t outWord = params[0x84 / sizeof(uint32_t)];
+			uint32_t helperOut[2] = { 0, params[0x84 / sizeof(uint32_t)] };
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub8347E0(thread, &helperOut);
-			(void)outWord;
-			if (helperOut == 0)
+			Helper_8347E0(thread, helperOut);
+			if (helperOut[0] == 0)
 				goto ALT24;
 		}
 		node->_86B4B0(7);
@@ -1840,7 +1838,7 @@ public:
 		{
 			uint32_t helperOut2 = 0;
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub840830(thread, &helperOut2);
+			Helper_840830(thread, &helperOut2);
 			if (helperOut2 != 0)
 			{
 				thread->GetCurrentStackElement()->m_Current = 3;
@@ -1900,7 +1898,7 @@ public:
 		node->_86B4B0(0x10);
 		paramF(0x50) += slotF(slotOffset + 7);
 		ScriptThread::CurrentScriptNode = node;
-		HelperStub834AE0(thread);
+		Helper_834AE0(thread);
 
 	GATE5:
 		{
@@ -1962,7 +1960,7 @@ public:
 		{
 			uint32_t helperOut = 0;
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub834EB0(thread, &helperOut);
+			Helper_834EB0(thread, &helperOut);
 			if (helperOut != 0)
 			{
 				uint32_t poll17 = 0;
@@ -2118,8 +2116,8 @@ public:
 	//  0x2E and AddScriptProperty 0x15 (@0x869EA0) on
 	//  the Cache params+0x264 node's params+0x10 node
 	//  with ((params+0x108-params+0x10C)/params+0x110
-	//  + params+0x10C*0.5f) * 0.3f. HelperStub8347E0
-	//  (cdecl (thread, &out), documented stub): zero
+	//  + params+0x10C*0.5f) * 0.3f. Helper_8347E0
+	//  (cdecl (thread, &out), helper below): zero
 	//  runs the alternate tail (property 0x1F2 on the
 	//  params+0x18 node; zero triggers 0xE6 there with
 	//  property 0x115A from node+0x40, gate pop(0x14);
@@ -2132,18 +2130,18 @@ public:
 	//  (second journal 7, subtract, journal 0x17,
 	//  ++params+0x6C vs params+0x68 sets slot2 and
 	//  journals 0x17 again at the wrap), then
-	//  HelperStub834840, gate pop(2), HelperStub834D50,
+	//  Helper_834840, gate pop(2), Helper_834D50,
 	//  gate pop(3). Poll chain: HasPropertyId
 	//  (Cache+0x114) on node+0x40 zero goes to the
 	//  alternate position copy (poll 1 == 7 runs
-	//  HelperStub838DD0 with out=1 then gate pop(9);
+	//  Helper_838DD0 with out=1 then gate pop(9);
 	//  else GetWorldPos (@0x88CA80) into params+0x9C
 	//  under journal 0x23, gate pop(0xA), property
 	//  0xA67 copy into params+0xA8 under journal 0x24)
 	//  into the diff/TriggerScript block below with
 	//  gate pop(0xB). Nonzero: poll 1 == 7 and poll 0xF
 	//  then poll 7 == 1 on params+0x94 runs
-	//  HelperStub838DD0 (out=0) then gate pop(4);
+	//  Helper_838DD0 (out=0) then gate pop(4);
 	//  poll 7 != 1 copies position (gate pop(5),
 	//  property 0xA67 gate pop(6) fallthrough); poll 1
 	//  != 7 copies position through gate pop(6) the
@@ -2155,7 +2153,7 @@ public:
 	//  buffer (documented reconstruction; the alternate
 	//  entry omits the poll-0x17/0x1155 reads and
 	//  carries params+0x94/1 words instead), then gate
-	//  pop(7), HelperStub834760, gate pop(8). Tail:
+	//  pop(7), Helper_834760, gate pop(8). Tail:
 	//  zero params+0x94, zero HasPropertyId
 	//  (Cache+0x108) on it, poll-5 mismatch, zero
 	//  HasPropertyId (Cache+0xD4) on it, or a
@@ -2165,7 +2163,7 @@ public:
 	//  Timers: journals 0xC/0xE/0x10 add slot0 to
 	//  params+0x40/+0x48/+0x50 floats; params+0x40 >
 	//  params+0x3C journals 0xC/0xE, zeroes
-	//  params+0x48, runs HelperStub834680, gate
+	//  params+0x48, runs Helper_834680, gate
 	//  pop(0xE), setter 0x28 (@0x86A6C0) = 1.0f
 	//  ([0x9B33EC]) on params+0x34 node. params+0x48 >
 	//  params+0x44 sets property 0x2D = (int)
@@ -2444,10 +2442,10 @@ public:
 			AddProp869EA0(targetNode, 0x15, (int)bits(addValue));
 		}
 		{
-			uint32_t helperOut = 0;
+			uint32_t helperOut[2] = { 0, (uint32_t)(uintptr_t)node84 };
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub8347E0(thread, &helperOut);
-			if (helperOut == 0)
+			Helper_8347E0(thread, helperOut);
+			if (helperOut[0] == 0)
 				goto ALT1;
 		}
 		node->_86B4B0(7);
@@ -2472,7 +2470,7 @@ public:
 			}
 		}
 		ScriptThread::CurrentScriptNode = node;
-		HelperStub834840(thread);
+		Helper_834840(thread);
 
 	GATE2:
 		{
@@ -2481,7 +2479,7 @@ public:
 			if (r == 1) return;
 		}
 		ScriptThread::CurrentScriptNode = node;
-		HelperStub834D50(thread);
+		Helper_834D50(thread);
 
 	GATE3:
 		{
@@ -2504,7 +2502,7 @@ public:
 				goto POSCOPY1;
 			uint32_t helperOut = 0;
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub838DD0(thread, &helperOut);
+			Helper_838DD0(thread, &helperOut);
 		}
 
 	GATE4:
@@ -2606,7 +2604,7 @@ public:
 			if (r == 1) return;
 		}
 		ScriptThread::CurrentScriptNode = node;
-		HelperStub834760(thread);
+		Helper_834760(thread);
 
 	GATE8:
 		{
@@ -2624,7 +2622,7 @@ public:
 			{
 				uint32_t helperOut = 1;
 				ScriptThread::CurrentScriptNode = node;
-				HelperStub838DD0(thread, &helperOut);
+				Helper_838DD0(thread, &helperOut);
 				goto GATE9;
 			}
 			Vector4f pos;
@@ -2748,7 +2746,7 @@ public:
 			paramF(0x48) = 0.0f;
 			uint32_t helperOut = 0;
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub834680(thread, &helperOut);
+			Helper_834680(thread, &helperOut);
 		}
 
 	GATE14:
@@ -3187,10 +3185,10 @@ public:
 	//  Poll block: poll 0xF on params+0x94 then poll
 	//  0x14 on the result (zero sets state = 6 +
 	//  frame-wait); props 0xAD5/0xBD1 into slot19. Zero
-	//  slot19 runs HelperStub834760. Nonzero: poll 0 on
+	//  slot19 runs Helper_834760. Nonzero: poll 0 on
 	//  slot19 node (zero goes to the second poll-0
 	//  test); nonzero poll-0 == 0x13 continues, other
-	//  values run HelperStub834760. Second poll-0
+	//  values run Helper_834760. Second poll-0
 	//  nonzero goes to the poll-8 store into slot14,
 	//  then the send block. Zero: poll 0x13 on slot19
 	//  node, poll 1 on it, journal 1 on the poll-0x13
@@ -3245,12 +3243,12 @@ public:
 	//  pop(0x18); send -4 on Cache params+0x254 node's
 	//  params+0x1C node buf {0x14, Common params+0x84
 	//  word}, gate pop(0x19) (1 returns, else
-	//  HelperStub834760 path). Helper path:
-	//  HelperStub834760, gate pop(0x1A), poll 0xF/trig
+	//  Helper_834760 path). Helper path:
+	//  Helper_834760, gate pop(0x1A), poll 0xF/trig
 	//  0x4EA, gate pop(0x1B); slot13 nonzero sets
 	//  property 0x4A = 1 on the poll-0xF result and
 	//  frame-waits at state 0x1E; zero runs
-	//  HelperStub838DD0 (out preset 0), gate pop(0x1C),
+	//  Helper_838DD0 (out preset 0), gate pop(0x1C),
 	//  the params+0xA8-params+0x9C diff block with
 	//  poll 0x17/properties 0x1155/0x1D9 and
 	//  TriggerScript (0x48, 0xD6) on the Cache
@@ -3277,7 +3275,7 @@ public:
 	//  params+0x94 node on params+0x34 (when nonzero),
 	//  SetWorldPos slots3-5 to params+0x34 (gate
 	//  pop(0x21)), orient copy this->params+0x34 (gate
-	//  pop(0x22)); HelperStub834680 (gate pop(0x23)),
+	//  pop(0x22)); Helper_834680 (gate pop(0x23)),
 	//  setter 0x28 = 1.0f on params+0x34. params+0x48 >
 	//  params+0x44: setter 0x2D = (int)params+0x38,
 	//  SetParent/SetWorldPos/SetWorldOrient copies
@@ -4017,7 +4015,7 @@ public:
 
 	HELPER760_PATH:
 		ScriptThread::CurrentScriptNode = node;
-		HelperStub834760(thread);
+		Helper_834760(thread);
 
 	GATE26:
 		{
@@ -4042,7 +4040,7 @@ public:
 		{
 			uint32_t helperOut = 0;
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub838DD0(thread, &helperOut);
+			Helper_838DD0(thread, &helperOut);
 		}
 
 	GATE28:
@@ -4180,9 +4178,11 @@ public:
 
 	HELPER834680_BLOCK:
 		{
-			uint32_t helperOut = 0;
+			//  Native passes params+0x34 as the helper's in/out flag word
+			//  (non-null skips the random-angle loop in Helper_834680).
+			uint32_t helperFlag = params[0x34 / sizeof(uint32_t)];
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub834680(thread, &helperOut);
+			Helper_834680(thread, &helperFlag);
 		}
 
 	GATE35:
@@ -4448,7 +4448,7 @@ public:
 	//  (thread handler for method 0x4F5-family, objdump):
 	//  12-state mode dispatcher (jump table @0x8420D8)
 	//  over thread local slot0 mode word. State 0 adjusts
-	//  by 1 (@0x48E6A0) and runs HelperStub834FB0
+	//  by 1 (@0x48E6A0) and runs Helper_834FB0
 	//  (cdecl (thread, 0) under this node, documented
 	//  stub), then gate pop(1) (PopFromStackAndSetCurrent
 	//  @0x48E8F0 when a saved callstack ref exists; -1
@@ -4463,7 +4463,7 @@ public:
 	//  shared gate (pop(k): 1 returns, anything else
 	//  pop-exits dec1):
 	//  0 -> Handler_837110, gate pop(2);
-	//  1..3 -> HelperStub834DF0 (documented stub), gate
+	//  1..3 -> Helper_834DF0 (helper below), gate
 	//  pop(3), Handler_8412B0, gate pop(4);
 	//  4..5 -> Handler_83A9C0, gate pop(5);
 	//  6 -> Handler_83C880, gate pop(6);
@@ -4535,7 +4535,7 @@ public:
 	STATE0:
 		thread->AdjustStackSize(1);
 		ScriptThread::CurrentScriptNode = node;
-		HelperStub834FB0(thread);
+		Helper_834FB0(thread);
 
 	GATE1:
 		{
@@ -4566,7 +4566,7 @@ public:
 			if (mode >= 1 && mode <= 3)
 			{
 				ScriptThread::CurrentScriptNode = node;
-				HelperStub834DF0(thread);
+				Helper_834DF0(thread);
 				goto GATE3;
 			}
 			if (mode >= 4 && mode <= 5)
@@ -4728,8 +4728,8 @@ public:
 	//  {0x1156 word, -1}. State 2 gates pop(2): reads
 	//  property 0xA67 into a vec buffer, triggers global
 	//  script 0x4E6 on the params+0x88 node with that
-	//  buffer. State 3 gates pop(3): HelperStub834760
-	//  (documented stub) under this node. State 4 gates
+	//  buffer. State 3 gates pop(3): Helper_834760
+	//  (helper below) under this node. State 4 gates
 	//  pop(4): HasPropertyId (Cache params+0xD4) on the
 	//  params+0x94 node; zero goes to the sleep tail.
 	//  Poll property 1 == 7 and poll 0x17 on it (zero
@@ -4831,7 +4831,7 @@ public:
 			if (r == 1) return;
 		}
 		ScriptThread::CurrentScriptNode = node;
-		HelperStub834760(thread);
+		Helper_834760(thread);
 
 	GATE4:
 		{
@@ -4916,7 +4916,7 @@ public:
 	//  gates pop(3): reads property 0xA67 into a vec
 	//  buffer, triggers global script 0x4E6 on the
 	//  params+0x88 node with that buffer. State 4 gates
-	//  pop(4): HelperStub834760 (documented stub) under
+	//  pop(4): Helper_834760 (helper below) under
 	//  this node. State 5 gates pop(5):
 	//  HasPropertyId (Cache params+0xD4) on the
 	//  params+0x94 node; zero goes to the sleep tail.
@@ -5041,7 +5041,7 @@ public:
 			if (r == 1) return;
 		}
 		ScriptThread::CurrentScriptNode = node;
-		HelperStub834760(thread);
+		Helper_834760(thread);
 
 	GATE5:
 		{
@@ -5121,8 +5121,8 @@ public:
 	//  property 0xA77 on the params+0x84 node: a
 	//  nonpositive signed result or a zero params+0x94
 	//  word goes straight to the store tail. Otherwise
-	//  HelperStub834840 (cdecl (thread, 0) under this
-	//  node, documented stub) runs, then gate pop(1)
+	//  Helper_834840 (cdecl (thread, 0) under this
+	//  node, helper below) runs, then gate pop(1)
 	//  (PopFromStackAndSetCurrent @0x48E8F0 when a
 	//  saved callstack ref exists; -1 pop-exits dec2
 	//  @0x838625, 1 returns). Body: slot1 = 0;
@@ -5144,7 +5144,7 @@ public:
 	//  Next: decrement property 0xA77 by 1 (read +
 	//  setter @0x86A6C0), journal 0xC, params+0x40
 	//  float = params+0x3C + 1.0f ([0x9B33EC]),
-	//  HelperStub834AE0 (documented stub), gate
+	//  Helper_834AE0 (helper below), gate
 	//  pop(4). Then property 0x1156 read, trig 0xE6 on
 	//  params+0x14 with {word, -1}, gate pop(5). Three
 	//  repeats journal 0xDC on CacheScriptNode and
@@ -5164,7 +5164,7 @@ public:
 	//  ([0x9B3490]) sets state = 0xC and frame-waits;
 	//  otherwise journal 0xC, params+0x40 = 0, journal
 	//  0xE, params+0x48 = params+0x44 + 1.0f,
-	//  HelperStub834AE0, gate pop(0xE). Then journal
+	//  Helper_834AE0, gate pop(0xE). Then journal
 	//  0xE again, params+0x48 = 0; when params+0x94
 	//  equals Common params+0x84, poll 0x17 on it,
 	//  poll 1 on the result, trig 0x22D on that node,
@@ -5274,7 +5274,7 @@ public:
 			if ((int32_t)propA77 <= 0 || prop6BB == 0)
 				goto STORE_TAIL;
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub834840(thread);
+			Helper_834840(thread);
 		}
 
 	GATE1:
@@ -5368,7 +5368,7 @@ public:
 			node->_86B4B0(0xC);
 			paramF(0x40) = paramF(0x3C) + 1.0f;
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub834AE0(thread);
+			Helper_834AE0(thread);
 		}
 
 	GATE4:
@@ -5497,7 +5497,7 @@ public:
 		node->_86B4B0(0xE);
 		paramF(0x48) = paramF(0x44) + 1.0f;
 		ScriptThread::CurrentScriptNode = node;
-		HelperStub834AE0(thread);
+		Helper_834AE0(thread);
 
 	GATE14:
 		{
@@ -5588,8 +5588,8 @@ public:
 	//  then gate pop(1) (PopFromStackAndSetCurrent
 	//  @0x48E8F0 when a saved callstack ref exists; -1
 	//  pop-exits dec1 @0x838D2E, 1 returns). Next:
-	//  HelperStub834680 (cdecl (thread, &out) under this
-	//  node, documented stub), gate pop(2). Then
+	//  Helper_834680 (cdecl (thread, &out) under this
+	//  node, helper below), gate pop(2). Then
 	//  property 0x1156 read, trig 0xE6 on params+0x14
 	//  with {word, -1}, gate pop(3). Three repeats
 	//  journal 0xDC on CacheScriptNode and
@@ -5714,7 +5714,7 @@ public:
 		{
 			uint32_t helperOut = 0;
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub834680(thread, &helperOut);
+			Helper_834680(thread, &helperOut);
 		}
 
 	GATE2:
@@ -6339,79 +6339,998 @@ public:
 		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 0;
 	}
 
-	//  Purpose: documented no-op stubs for misc script-local
-	//  helpers not decoded in-session (called at state tails
-	//  with (thread)/(thread, &out) shapes; output buffers
-	//  stay zero-initialised at call sites).
+	//  Purpose: documented no-op stub for a misc script-local
+	//  helper with no identified native address (unreferenced in
+	//  this port; kept for call-shape completeness).
 	static void HelperStubMisc(ScriptThread*, uint32_t*)
 	{
 	}
 
-	//  Purpose: documented no-op stub for the weapon
-	//  effects helper @0x834760 (cdecl (thread, 0); native
-	//  body not decoded in-session).
-	//  Purpose: documented no-op stubs for the weapon
-	//  effects helpers @0x834840 (cdecl (thread, 0)) and
-	//  @0x834AE0 (cdecl (thread, 0)); native bodies not
-	//  decoded in-session.
-	static void HelperStub834840(ScriptThread*)
+	//  Purpose: float sine polynomial (@0x465AA0, callee-free leaf;
+	//  master_control_realtime_input_ctrl / bird_aictrl
+	//  Helper_465AA0 copy) and its cosine partner @0x4659A0
+	//  (sin(x + pi/2)); used by Helper_834680's random spin.
+	static float Helper_465AA0(float x)
 	{
+		int sign = (x < 0.0f) ? -1 : 1;
+		const float ax = (x < 0.0f) ? -x : x;
+		if (ax > 210828720.0f)
+			return 0.0f;
+		const float scaled = ax * 0.31830987334251404f + 0.5f;
+		const int q = (scaled == scaled) ? (int)scaled : (-2147483647 - 1);
+		if (q & 1)
+			sign = -sign;
+		const float r = ax - (float)q * 3.1415927410125732f;
+		if (r > -0.0001726334885461256f && r < 0.0001726334885461256f)
+			return (float)sign * r;
+		const float r2 = r * r;
+		float p = r2 * 2.6019031338364584e-06f;
+		p = p - 0.00019807417993433774f;
+		p = p * r2;
+		p = p + 0.008333025500178337f;
+		p = p * r2;
+		p = p - 0.16666656732559204f;
+		p = p * r2;
+		p = p + 1.0f;
+		p = p * r;
+		return (float)sign * p;
 	}
 
-	static void HelperStub834AE0(ScriptThread*)
+	static float Helper_4659A0(float x)
 	{
+		return Helper_465AA0(x + 1.5707963705062866f);
 	}
 
-	//  Purpose: documented no-op stub for the weapon
-	//  effects helper @0x834680 (cdecl (thread, &out);
-	//  native body not decoded in-session).
-	static void HelperStub834680(ScriptThread*, uint32_t*)
+	//  Purpose: weapon-effects helper @0x834760 (cdecl (thread)):
+	//  when the current node's parent has the property list word
+	//  Cache params+0x114 registered, decrements property 0xA77
+	//  on the current node's params+0x84 node by one.
+	static void Helper_834760(ScriptThread*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		int has[2] = { 0, (int)ParamWord(CacheScriptNode, 0x114) };
+		if (node->m_Parent)
+			node->m_Parent->HasPropertyId(has);
+		if (has[0] == 0)
+			return;
+		Node* const node84 = (Node*)(uintptr_t)params[0x84 / sizeof(uint32_t)];
+		if (!node84)
+			return;
+		uint32_t value = (uint32_t)has[1];
+		node84->GetScriptEntityPropertyValue(0xA77, (uint8_t*)&value);
+		value -= 1;
+		node84->CallPropertySetter(0xA77, &value);
 	}
 
-	//  Purpose: documented no-op stubs for the weapon
-	//  effects helpers @0x8347E0 (cdecl (thread, &out)),
-	//  @0x834D50 (cdecl (thread, 0)) and @0x838DD0
-	//  (cdecl (thread, &out)); native bodies not decoded
-	//  in-session.
-	static void HelperStub8347E0(ScriptThread*, uint32_t*)
+	//  Purpose: weapon-effects helper @0x8347E0 (cdecl
+	//  (thread, out[2])): out[1] is the input node (the native
+	//  callers store params+0x84 there); writes out[0] = 1 when
+	//  that node carries property 0xA77 with a positive value,
+	//  else 0.
+	static void Helper_8347E0(ScriptThread*, uint32_t* out)
 	{
+		Node* const node = (Node*)(uintptr_t)out[1];
+		int has[2] = { 0, (int)ParamWord(CacheScriptNode, 0x114) };
+		if (node)
+			node->HasPropertyId(has);
+		uint32_t result = 1;
+		if (has[0] != 0)
+		{
+			uint32_t value = (uint32_t)has[1];
+			if (node)
+				node->GetScriptEntityPropertyValue(0xA77, (uint8_t*)&value);
+			if ((int32_t)value <= 0)
+				result = 0;
+		}
+		out[0] = result;
 	}
 
-	static void HelperStub834D50(ScriptThread*)
+	//  Purpose: weapon-effects helper @0x834840 (cdecl (thread)):
+	//  radial effect maintenance for the params+0x34 node. Reads
+	//  property 0xA67 (position) on params+0x84 and this node's world
+	//  position, compares the squared distance against the squared
+	//  radius pairs of properties 0xF5D/0xC7C/0xA2C (the first pair
+	//  whose product encloses the distance selects property
+	//  0x1152/0x111F/0x1153) and stores the selection into params+0x74
+	//  under journal 0x19 (zero when none matches).
+	//  When the parent has the Cache+0x114 property registered it then
+	//  snaps params+0x34 to params+0x94 (parent), this node's world
+	//  position and world orientation; afterwards it runs
+	//  Helper_834680 and sets property 0x28 = 1.0f on params+0x34.
+	//  Finally the params+0x40/0x3C timer re-bases and, depending on
+	//  params+0x48 vs params+0x44, either clamps the fade
+	//  1 - 0x48/0x44 into params+0x78 (journal 0x1A, setter 0x28) or
+	//  re-parents/re-positions params+0x34 onto this node.
+	static void Helper_834840(ScriptThread* thread)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		auto paramF = [&](int byteOffset) -> float&
+		{
+			return *reinterpret_cast<float*>(&params[byteOffset / sizeof(uint32_t)]);
+		};
+		Node* const node34 = (Node*)(uintptr_t)params[0x34 / sizeof(uint32_t)];
+		Node* const node84 = (Node*)(uintptr_t)params[0x84 / sizeof(uint32_t)];
+		Node* const node94 = (Node*)(uintptr_t)params[0x94 / sizeof(uint32_t)];
+
+		Vector4f effectPos;
+		if (node84)
+			node84->GetScriptEntityPropertyValue(0xA67, (uint8_t*)&effectPos);
+		Vector4f worldPos;
+		node->GetWorldPos(worldPos);
+		const float dx = effectPos.x - worldPos.x;
+		const float dy = effectPos.y - worldPos.y;
+		const float dz = effectPos.z - worldPos.z;
+		const float dist2 = dx * dx + dy * dy + dz * dz;
+		if (thread->HasCallStackRef())
+			return;
+
+		float radiusA = 0.0f;
+		float radiusB = 0.0f;
+		uint32_t selectedProperty = 0;
+		bool haveSelected = false;
+		if (node84) node84->GetScriptEntityPropertyValue(0xF5D, (uint8_t*)&radiusA);
+		if (node84) node84->GetScriptEntityPropertyValue(0xF5D, (uint8_t*)&radiusB);
+		if (radiusA * radiusB >= dist2)
+		{
+			selectedProperty = 0x1152;
+			haveSelected = true;
+		}
+		else
+		{
+			if (node84) node84->GetScriptEntityPropertyValue(0xC7C, (uint8_t*)&radiusA);
+			if (node84) node84->GetScriptEntityPropertyValue(0xC7C, (uint8_t*)&radiusB);
+			if (radiusA * radiusB >= dist2)
+			{
+				selectedProperty = 0x111F;
+				haveSelected = true;
+			}
+			else
+			{
+				if (node84) node84->GetScriptEntityPropertyValue(0xA2C, (uint8_t*)&radiusA);
+				if (node84) node84->GetScriptEntityPropertyValue(0xA2C, (uint8_t*)&radiusB);
+				if (radiusA * radiusB >= dist2)
+				{
+					selectedProperty = 0x1153;
+					haveSelected = true;
+				}
+			}
+		}
+		if (haveSelected)
+		{
+			float value = 0.0f;
+			if (node84)
+				node84->GetScriptEntityPropertyValue(selectedProperty, (uint8_t*)&value);
+			node->_86B4B0(0x19);
+			paramF(0x74) = value;
+		}
+		else
+		{
+			node->_86B4B0(0x19);
+			paramF(0x74) = 0.0f;
+		}
+
+		int has[2] = { 0, (int)ParamWord(CacheScriptNode, 0x114) };
+		if (node->m_Parent)
+			node->m_Parent->HasPropertyId(has);
+		if (has[0] != 0)
+		{
+			if (node34)
+			{
+				Vector4f pos;
+				node34->GetWorldPos(pos);
+				if (thread->HasCallStackRef())
+					return;
+				if (node94)
+					node34->SetParent(node94);
+				node34->SetWorldPos((int*)&pos);
+				if (thread->HasCallStackRef())
+					return;
+				int orient[4] = { 0, 0, 0, 0 };
+				node->GetWorldOrient(orient);
+				node34->SetWorldOrient(*(Orientation*)orient);
+				if (thread->HasCallStackRef())
+					return;
+			}
+		}
+
+		uint32_t zero = 0;
+		ScriptThread::CurrentScriptNode = node;
+		Helper_834680(thread, &zero);
+		if (thread->HasCallStackRef())
+			return;
+		float one = 1.0f;
+		if (node34)
+			node34->CallPropertySetter(0x28, &one);
+
+		if (paramF(0x48) <= paramF(0x44))
+		{
+			node->_86B4B0(0x1A);
+			const float fade = 1.0f - paramF(0x48) / paramF(0x44);
+			paramF(0x78) = fade;
+			if (fade < 0.0f)
+			{
+				node->_86B4B0(0x1A);
+				paramF(0x78) = 0.0f;
+				float zeroFade = 0.0f;
+				if (node34)
+					node34->CallPropertySetter(0x28, &zeroFade);
+			}
+		}
+		else
+		{
+			const int value = (int)paramF(0x38);
+			if (node34)
+			{
+				node34->CallPropertySetter(0x2D, &value);
+				node34->SetParent(node);
+			}
+			Vector4f pos;
+			node->GetWorldPos(pos);
+			if (node34)
+				node34->SetWorldPos((int*)&pos);
+			if (thread->HasCallStackRef())
+				return;
+			int orient[4] = { 0, 0, 0, 0 };
+			node->GetWorldOrient(orient);
+			if (node34)
+				node34->SetWorldOrient(*(Orientation*)orient);
+		}
 	}
 
-	static void HelperStub838DD0(ScriptThread*, uint32_t*)
+	//  Purpose: weapon-effects helper @0x834AE0 (cdecl (thread)):
+	//  lifetime/attachment maintenance for params+0x34. With the
+	//  params+0x40 timer past params+0x3C it re-bases (journal
+	//  0xC/0xE, zeroes params+0x48) and, when the parent carries the
+	//  Cache+0x114 property, re-parents params+0x34 to params+0x94 and
+	//  copies this node's world position/orientation onto it; then runs
+	//  Helper_834680 and sets property 0x28 = 1.0f. While the
+	//  params+0x48/0x44 fade is active it stores clamp
+	//  1 - 0x48/0x44 into params+0x78 (journal 0x1A, setter 0x28);
+	//  otherwise it re-attaches params+0x34 to this node with
+	//  property 0x2D = (int)params+0x38 and this node's world
+	//  position/orientation.
+	static void Helper_834AE0(ScriptThread* thread)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		auto paramF = [&](int byteOffset) -> float&
+		{
+			return *reinterpret_cast<float*>(&params[byteOffset / sizeof(uint32_t)]);
+		};
+		Node* const node34 = (Node*)(uintptr_t)params[0x34 / sizeof(uint32_t)];
+
+		if (paramF(0x40) > paramF(0x3C))
+		{
+			node->_86B4B0(0xC);
+			paramF(0x40) -= paramF(0x3C);
+			node->_86B4B0(0xE);
+			paramF(0x48) = 0.0f;
+
+			int has[2] = { 0, (int)ParamWord(CacheScriptNode, 0x114) };
+			if (node->m_Parent)
+				node->m_Parent->HasPropertyId(has);
+			if (has[0] != 0 && node34)
+			{
+				Vector4f pos;
+				node34->GetWorldPos(pos);
+				if (thread->HasCallStackRef())
+					return;
+				Node* const node94 = (Node*)(uintptr_t)params[0x94 / sizeof(uint32_t)];
+				if (node94)
+					node34->SetParent(node94);
+				node34->SetWorldPos((int*)&pos);
+				if (thread->HasCallStackRef())
+					return;
+				int orient[4] = { 0, 0, 0, 0 };
+				node->GetWorldOrient(orient);
+				node34->SetWorldOrient(*(Orientation*)orient);
+				if (thread->HasCallStackRef())
+					return;
+			}
+			uint32_t zero = 0;
+			ScriptThread::CurrentScriptNode = node;
+			Helper_834680(thread, &zero);
+			if (thread->HasCallStackRef())
+				return;
+			float one = 1.0f;
+			if (node34)
+				node34->CallPropertySetter(0x28, &one);
+		}
+
+		if (paramF(0x48) <= paramF(0x44))
+		{
+			node->_86B4B0(0x1A);
+			const float fade = 1.0f - paramF(0x48) / paramF(0x44);
+			paramF(0x78) = fade;
+			if (fade < 0.0f)
+			{
+				node->_86B4B0(0x1A);
+				paramF(0x78) = 0.0f;
+				float zeroFade = 0.0f;
+				if (node34)
+					node34->CallPropertySetter(0x28, &zeroFade);
+			}
+		}
+		else if (node34)
+		{
+			const int value = (int)paramF(0x38);
+			node34->CallPropertySetter(0x2D, &value);
+			node34->SetParent(node);
+			Vector4f pos;
+			node->GetWorldPos(pos);
+			node34->SetWorldPos((int*)&pos);
+			if (thread->HasCallStackRef())
+				return;
+			int orient[4] = { 0, 0, 0, 0 };
+			node->GetWorldOrient(orient);
+			node34->SetWorldOrient(*(Orientation*)orient);
+		}
 	}
 
-	//  Purpose: documented no-op stubs for the weapon
-	//  effects helpers @0x834FB0 (cdecl (thread, 0)) and
-	//  @0x834DF0 (cdecl (thread, 0)); native bodies not
-	//  decoded in-session.
-	static void HelperStub834FB0(ScriptThread*)
+	//  Purpose: weapon-effects helper @0x834680 (cdecl
+	//  (thread, out)): when *out is zero, draws a random integer
+	//  (tBuiltin->Rand_number @0x484FA0) until it differs from
+	//  (int)params+0x38, then sets property 0x2D to it on
+	//  params+0x34 and gives that node a random Z spin
+	//  quaternion (angle = rand * -pi, z = sin, w = cos; native CRT
+	//  sin/cos leaves replaced by the Helper_465AA0/4659A0
+	//  polynomial copies).
+	static void Helper_834680(ScriptThread*, uint32_t* out)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		const float* const paramF = reinterpret_cast<const float*>(params);
+		Node* const node34 = (Node*)(uintptr_t)params[0x34 / sizeof(uint32_t)];
+
+		int value = (int)paramF[0x38 / sizeof(uint32_t)];
+		if (*out == 0)
+		{
+			while (value == (int)paramF[0x38 / sizeof(uint32_t)])
+			{
+				float random = 0.0f;
+				if (tBuiltin)
+					tBuiltin->Rand_number(&random);
+				value = (int)(random * paramF[0x38 / sizeof(uint32_t)]);
+			}
+		}
+		if (node34)
+			node34->CallPropertySetter(0x2D, &value);
+
+		Orientation base;
+		if (node34)
+			node34->GetOrient(base);
+
+		float random = 0.0f;
+		if (tBuiltin)
+			tBuiltin->Rand_number(&random);
+		const float angle = random * -3.1415927410125732f;
+		const float sinAngle = Helper_465AA0(angle);
+		const float cosAngle = Helper_4659A0(angle);
+		Orientation orient(cosAngle, 0.0f, 0.0f, sinAngle);
+		if (node34)
+			node34->SetOrient(orient);
 	}
 
-	static void HelperStub834DF0(ScriptThread*)
+	//  Purpose: weapon-effects helper @0x834D50 (cdecl (thread)):
+	//  journals 0x1B, clears params+0x7C, copies property 0x6BB of
+	//  params+0x84 into params+0x94 under journal 0x21 and, when that
+	//  node carries the Cache params+0xD4 property and equals the
+	//  Common params+0x84 word, journals 0x1B and sets params+0x7C=1.
+	static void Helper_834D50(ScriptThread*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		Node* const node84 = (Node*)(uintptr_t)params[0x84 / sizeof(uint32_t)];
+
+		node->_86B4B0(0x1B);
+		params[0x7C / sizeof(uint32_t)] = 0;
+		uint32_t prop = 0;
+		if (node84)
+			node84->GetScriptEntityPropertyValue(0x6BB, (uint8_t*)&prop);
+		node->_86B4B0(0x21);
+		params[0x94 / sizeof(uint32_t)] = prop;
+		if (prop == 0)
+			return;
+
+		int has[2] = { 0, (int)ParamWord(CacheScriptNode, 0xD4) };
+		Node* const cacheD4 = (Node*)(uintptr_t)has[1];
+		if (cacheD4)
+			cacheD4->HasPropertyId(has);
+		if (has[0] != 0 &&
+		    params[0x94 / sizeof(uint32_t)] == ParamWord(CommonScriptNode, 0x84))
+		{
+			node->_86B4B0(0x1B);
+			params[0x7C / sizeof(uint32_t)] = 1;
+		}
 	}
 
-	//  Purpose: documented no-op stubs for the weapon
-	//  effects helpers @0x834EB0 (cdecl (thread, &out))
-	//  and @0x840830 (cdecl (thread, &out)); native
-	//  bodies not decoded in-session.
-	static void HelperStub834EB0(ScriptThread*, uint32_t*)
+	//  Purpose: weapon-effects helper @0x834DF0 (cdecl (thread)):
+	//  journals 0x36, sets params+0x128=1, copies property 0x6BB of
+	//  params+0x84 into params+0x94 under journal 0x21. When that node
+	//  carries the Cache params+0xCC property, polls property 0x17 on
+	//  it and property 6 on the result: if that equals params+0x84 the
+	//  helper journals 0x36 and clears params+0x128.
+	static void Helper_834DF0(ScriptThread*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		Node* const node84 = (Node*)(uintptr_t)params[0x84 / sizeof(uint32_t)];
+
+		node->_86B4B0(0x36);
+		params[0x128 / sizeof(uint32_t)] = 1;
+		uint32_t prop = 0;
+		if (node84)
+			node84->GetScriptEntityPropertyValue(0x6BB, (uint8_t*)&prop);
+		node->_86B4B0(0x21);
+		params[0x94 / sizeof(uint32_t)] = prop;
+		if (prop == 0)
+			return;
+
+		int has[2] = { 0, (int)ParamWord(CacheScriptNode, 0xCC) };
+		Node* const cacheCC = (Node*)(uintptr_t)has[1];
+		if (cacheCC)
+			cacheCC->HasPropertyId(has);
+		if (has[0] == 0)
+			return;
+
+		uint32_t poll17 = 0;
+		PollWord_869E80((Node*)(uintptr_t)params[0x94 / sizeof(uint32_t)], 0x17, poll17);
+		uint32_t poll6 = 0;
+		PollWord_869E80((Node*)(uintptr_t)poll17, 6, poll6);
+		if (params[0x84 / sizeof(uint32_t)] == poll6)
+		{
+			node->_86B4B0(0x36);
+			params[0x128 / sizeof(uint32_t)] = 0;
+		}
 	}
 
-	static void HelperStub840830(ScriptThread*, uint32_t*)
+	//  Purpose: weapon-effects helper @0x834EB0 (cdecl
+	//  (thread, out)): copies property 0x6BB of params+0x84 into
+	//  params+0x94 under journal 0x21. Writes out=0 when absent.
+	//  Otherwise, when that node carries the Cache params+0xCC
+	//  property, compares it to the Common params+0x84 word and,
+	//  if params+0x128 is set, polls 0x17 -> 8 (equal) or
+	//  0x17 -> 6 (different) and writes out=1 when the second poll is
+	//  nonzero (out=1 directly when params+0x128 is clear).
+	static void Helper_834EB0(ScriptThread*, uint32_t* out)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+		{
+			*out = 0;
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+		Node* const node84 = (Node*)(uintptr_t)params[0x84 / sizeof(uint32_t)];
+
+		uint32_t prop = 0;
+		if (node84)
+			node84->GetScriptEntityPropertyValue(0x6BB, (uint8_t*)&prop);
+		node->_86B4B0(0x21);
+		params[0x94 / sizeof(uint32_t)] = prop;
+		if (prop == 0)
+		{
+			*out = 0;
+			return;
+		}
+
+		int has[2] = { 0, (int)ParamWord(CacheScriptNode, 0xCC) };
+		Node* const propNode = (Node*)(uintptr_t)prop;
+		if (propNode)
+			propNode->HasPropertyId(has);
+		uint32_t result = 0;
+		if (has[0] != 0)
+		{
+			const uint32_t common84 = ParamWord(CommonScriptNode, 0x84);
+			if (params[0x128 / sizeof(uint32_t)] == 0)
+			{
+				result = 1;
+			}
+			else if (params[0x94 / sizeof(uint32_t)] == common84)
+			{
+				uint32_t poll17 = 0;
+				PollWord_869E80((Node*)(uintptr_t)params[0x94 / sizeof(uint32_t)], 0x17, poll17);
+				uint32_t poll8 = 0;
+				PollWord_869E80((Node*)(uintptr_t)poll17, 8, poll8);
+				if (poll8 != 0)
+					result = 1;
+			}
+			else
+			{
+				uint32_t poll17 = 0;
+				PollWord_869E80((Node*)(uintptr_t)common84, 0x17, poll17);
+				uint32_t poll6 = 0;
+				PollWord_869E80((Node*)(uintptr_t)poll17, 6, poll6);
+				if (poll6 != 0)
+					result = 1;
+			}
+		}
+		*out = result;
 	}
 
-	static void HelperStub834760(ScriptThread*)
+	//  Purpose: weapon-effects helper @0x834FB0 (cdecl (thread)):
+	//  re-bases the six timer accumulators from their limits
+	//  (0x2C=0x24, 0x40=0x3C, 0x48=0, 0x50=0x4C, 0x60=0x5C,
+	//  0x6C=0x68), journaling 7/0xC/0xE/0x10/0x14/0x17 before each.
+	static void Helper_834FB0(ScriptThread*)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		node->_86B4B0(7);
+		params[0x2C / sizeof(uint32_t)] = params[0x24 / sizeof(uint32_t)];
+		node->_86B4B0(0xC);
+		params[0x40 / sizeof(uint32_t)] = params[0x3C / sizeof(uint32_t)];
+		node->_86B4B0(0xE);
+		params[0x48 / sizeof(uint32_t)] = 0;
+		node->_86B4B0(0x10);
+		params[0x50 / sizeof(uint32_t)] = params[0x4C / sizeof(uint32_t)];
+		node->_86B4B0(0x14);
+		params[0x60 / sizeof(uint32_t)] = params[0x5C / sizeof(uint32_t)];
+		node->_86B4B0(0x17);
+		params[0x6C / sizeof(uint32_t)] = params[0x68 / sizeof(uint32_t)];
+	}
+
+	//  Purpose: weapon-effects helper @0x838DD0 (cdecl
+	//  (thread, out)): builds the effect axis box for this node.
+	//  With *out zero it converts the local forward axis (0,0,1) of
+	//  this node to world space (@0x88C9C0), halves it, stores
+	//  pos -/+ half into params+0x9C/+0xA8 under journals 0x23/0x24
+	//  and triggers (0x47,0xB1) on the Common params+0x84 ->
+	//  params+0x18 -> params+0x68 -> params+0x18 -> params+0x1F0 node
+	//  with {dir.x, -1, min, max}. A nonzero first buffer word with
+	//  *out still zero returns here.
+	//  It then records the Cache params+0x260 node's world position in
+	//  params+0xB4 (journal 0x25), polls property 0xA on
+	//  Cache+0x264 -> +0x18 -> +0x10 and records that node's world
+	//  position in params+0xC0 (journal 0x26), normalises the
+	//  difference into params+0xCC (journal 0x27) and finally rebuilds
+	//  params+0x9C/+0xA8 from params+0xB4 plus the normalised axis
+	//  scaled by the distance from this node (journals 0x23/0x24).
+	//  Native buffer fields not directly stored by the decoded body are
+	//  a documented reconstruction.
+	static void Helper_838DD0(ScriptThread* thread, uint32_t* out)
+	{
+		Node* const current = ScriptThread::CurrentScriptNode;
+		if (!current || !current->m_Parameters)
+			return;
+		uint32_t* const params = current->m_Parameters;
+		auto paramF = [&](int byteOffset) -> float&
+		{
+			return *reinterpret_cast<float*>(&params[byteOffset / sizeof(uint32_t)]);
+		};
+		auto bits = [](float value) -> uint32_t
+		{
+			return *reinterpret_cast<uint32_t*>(&value);
+		};
+
+		if (out && *out == 0)
+		{
+			Node* target = ParamNode(CommonScriptNode, 0x84);
+			target = (Node*)(uintptr_t)ParamWord(target, 0x68);
+			target = (Node*)(uintptr_t)ParamWord(target, 0x1F0);
+
+			//  Native buffer holds the float bits {0,0,0, 0,0,1,0}; the
+			//  port's ConvertDirectionToWorldSpace casts int->float
+			//  numerically, so the all-zero/one input is passed as
+			//  integers to get the same 0.0f/1.0f offset.
+			int direction[8] = { 0, 0, 0, 0, 0, 1, 0, 0 };
+			current->ConvertDirectionToWorldSpace(direction);
+			const float dirX = *reinterpret_cast<float*>(&direction[0]);
+			const float dirY = *reinterpret_cast<float*>(&direction[1]);
+			const float dirZ = *reinterpret_cast<float*>(&direction[2]);
+			if (thread->HasCallStackRef())
+				return;
+			Vector4f pos;
+			current->GetWorldPos(pos);
+			if (thread->HasCallStackRef())
+				return;
+
+			current->_86B4B0(0x23);
+			paramF(0x9C) = pos.x - dirX * 0.5f;
+			paramF(0xA0) = pos.y - dirY * 0.5f;
+			paramF(0xA4) = pos.z - dirZ * 0.5f;
+			current->_86B4B0(0x24);
+			paramF(0xA8) = pos.x + dirX * 0.5f;
+			paramF(0xAC) = pos.y + dirY * 0.5f;
+			paramF(0xB0) = pos.z + dirZ * 0.5f;
+
+			uint32_t trigBuf[8] = {
+				(uint32_t)direction[0], 0xFFFFFFFFu,
+				params[0x9C / sizeof(uint32_t)],
+				params[0xA0 / sizeof(uint32_t)],
+				params[0xA4 / sizeof(uint32_t)],
+				params[0xA8 / sizeof(uint32_t)],
+				params[0xAC / sizeof(uint32_t)],
+				params[0xB0 / sizeof(uint32_t)]
+			};
+			if (target)
+				target->TriggerScript(0x47, 0xB1, (const uint8_t*)trigBuf);
+			if (thread->HasCallStackRef())
+				return;
+			if (trigBuf[0] != 0 && *out == 0)
+				return;
+		}
+
+		Node* const cache260 = ParamNode(CacheScriptNode, 0x260);
+		Vector4f posA;
+		if (cache260)
+			cache260->GetWorldPos(posA);
+		current->_86B4B0(0x25);
+		paramF(0xB4) = posA.x;
+		paramF(0xB8) = posA.y;
+		paramF(0xBC) = posA.z;
+		if (thread->HasCallStackRef())
+			return;
+
+		Node* const pollTarget = (Node*)(uintptr_t)ParamWord(
+			ParamNode(CacheScriptNode, 0x264), 0x10);
+		uint32_t pollA = 0;
+		PollWord_869E80(pollTarget, 0xA, pollA);
+		Vector4f posB;
+		if (Node* const pollNode = (Node*)(uintptr_t)pollA)
+			pollNode->GetWorldPos(posB);
+		current->_86B4B0(0x26);
+		paramF(0xC0) = posB.x;
+		paramF(0xC4) = posB.y;
+		paramF(0xC8) = posB.z;
+		if (thread->HasCallStackRef())
+			return;
+
+		float axisX = paramF(0xC0) - paramF(0xB4);
+		float axisY = paramF(0xC4) - paramF(0xB8);
+		float axisZ = paramF(0xC8) - paramF(0xBC);
+		const float lengthSq = axisX * axisX + axisY * axisY + axisZ * axisZ;
+		if (lengthSq != 0.0f)
+		{
+			const float inv = 1.0f / sqrtf(lengthSq);
+			axisX *= inv;
+			axisY *= inv;
+			axisZ *= inv;
+		}
+		current->_86B4B0(0x27);
+		paramF(0xCC) = axisX;
+		paramF(0xD0) = axisY;
+		paramF(0xD4) = axisZ;
+
+		current->_86B4B0(1);
+		Vector4f posC;
+		current->GetWorldPos(posC);
+		if (thread->HasCallStackRef())
+			return;
+		const float deltaX = paramF(0xB4) - posC.x;
+		const float deltaY = paramF(0xB8) - posC.y;
+		const float deltaZ = paramF(0xBC) - posC.z;
+		const float distance = sqrtf(deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ);
+
+		current->_86B4B0(0x23);
+		paramF(0x9C) = axisX * (distance + 0.25f) + paramF(0xB4);
+		paramF(0xA0) = axisY * (distance + 0.25f) + paramF(0xB8);
+		paramF(0xA4) = axisZ * (distance + 0.25f) + paramF(0xBC);
+		current->_86B4B0(0x24);
+		paramF(0xA8) = axisX * (distance + 1.25f) + paramF(0xB4);
+		paramF(0xAC) = axisY * (distance + 1.25f) + paramF(0xB8);
+		paramF(0xB0) = axisZ * (distance + 1.25f) + paramF(0xBC);
+		(void)bits;
+	}
+
+	//  Purpose: weapon-effects helper @0x840830 (cdecl
+	//  (thread, out)): per-frame effect update driving the params+0x34
+	//  effect node. It re-bases the 0x2C/0x24 timer and the
+	//  0x6C/0x68 counter, derives the effect time scale (Cache
+	//  params+0x5A0 when the params+0x94 node polls 1 == 7, otherwise
+	//  property 0xE0 of the poll-0xF node), then runs Helper_834840
+	//  and Helper_834D50. When params+0x94 and the parent's
+	//  Cache+0x114 property are present it either polls the effect
+	//  node (mode 7: optional script send -2 {7, 0.3f, 0.15f} on the
+	//  Cache+0x254 chain's +0x64 node, then poll 0xF/7; mode 1 runs
+	//  Helper_838DD0) or copies this node's position and the
+	//  params+0x84 node's 0xA67 property into params+0x9C/+0xA8.
+	//  The shared diff block triggers (0x48,0xD6) on params+0x98,
+	//  fires 0x4EA and sets property 0x4A=1 on the poll-0xF node,
+	//  triggers 0xE6 on params+0x14 with {property 0x1156, -1}, then
+	//  re-bases params+0x40 and (when the poll-0x17 chain resolves)
+	//  triggers 0x22D. Finally Helper_834EB0 latches params+0x124.
+	//  The 16-word (0x48,0xD6) buffer follows the reconstruction used
+	//  by the other handlers in this file (diffTrig); its field order is
+	//  documented, not byte-verified.
+	static void Helper_840830(ScriptThread* thread, uint32_t* out)
+	{
+		Node* const current = ScriptThread::CurrentScriptNode;
+		if (!current || !current->m_Parameters)
+		{
+			if (out) *out = 0;
+			return;
+		}
+		uint32_t* const params = current->m_Parameters;
+		auto paramF = [&](int byteOffset) -> float&
+		{
+			return *reinterpret_cast<float*>(&params[byteOffset / sizeof(uint32_t)]);
+		};
+		auto bits = [](float value) -> uint32_t
+		{
+			return *reinterpret_cast<uint32_t*>(&value);
+		};
+
+		Node* const node14 = (Node*)(uintptr_t)params[0x14 / sizeof(uint32_t)];
+		Node* const node84 = (Node*)(uintptr_t)params[0x84 / sizeof(uint32_t)];
+		//  params+0x94 is rewritten by Helper_834D50, so re-read it after
+		//  the helper calls (native re-loads [esi+0x94] at each use).
+		Node* node94 = (Node*)(uintptr_t)params[0x94 / sizeof(uint32_t)];
+		Node* const node98 = (Node*)(uintptr_t)params[0x98 / sizeof(uint32_t)];
+		uint32_t result = 0;
+
+		//  Timers: 0x2C -= 0x24, then the 0x6C counter wraps at 0x68.
+		current->_86B4B0(7);
+		paramF(0x2C) -= paramF(0x24);
+		current->_86B4B0(0x17);
+		{
+			const int counter = (int)params[0x6C / sizeof(uint32_t)] + 1;
+			params[0x6C / sizeof(uint32_t)] = (uint32_t)counter;
+			if (counter == (int)params[0x68 / sizeof(uint32_t)])
+			{
+				current->_86B4B0(0x17);
+				params[0x6C / sizeof(uint32_t)] = 0;
+			}
+		}
+
+		//  Effect time scale: 1.0f unless the effect node exposes a
+		//  scale through the Cache+0xD4 property.
+		float scale = 1.0f;
+		if (params[0x118 / sizeof(uint32_t)] != 0 && node94)
+		{
+			int has[2] = { 0, (int)ParamWord(CacheScriptNode, 0xD4) };
+			node94->HasPropertyId(has);
+			if (has[0] != 0)
+			{
+				uint32_t mode = 0;
+				PollWord_869E80(node94, 1, mode);
+				if ((int)mode == 7)
+				{
+					if (CacheScriptNode && CacheScriptNode->m_Parameters)
+						scale = *reinterpret_cast<float*>(
+							&CacheScriptNode->m_Parameters[0x5A0 / sizeof(uint32_t)]);
+				}
+				else
+				{
+					uint32_t pollF = 0;
+					PollWord_869E80(node94, 0xF, pollF);
+					uint32_t propE0 = 0;
+					if (Node* const pollNode = (Node*)(uintptr_t)pollF)
+						pollNode->GetScriptEntityPropertyValue(0xE0, (uint8_t*)&propE0);
+					scale = *reinterpret_cast<float*>(&propE0);
+				}
+			}
+		}
+
+		ScriptThread::CurrentScriptNode = current;
+		Helper_834840(thread);
+		if (thread->HasCallStackRef())
+			return;
+
+		ScriptThread::CurrentScriptNode = current;
+		Helper_834D50(thread);
+		if (thread->HasCallStackRef())
+			return;
+		node94 = (Node*)(uintptr_t)params[0x94 / sizeof(uint32_t)];
+
+		//  Cache chain value (used by the effect trigger buffer).
+		uint32_t chainValue = 0;
+		if (node94)
+		{
+			int has[2] = { 0, (int)ParamWord(CacheScriptNode, 0xD4) };
+			node94->HasPropertyId(has);
+			if (has[0] != 0 &&
+			    params[0x94 / sizeof(uint32_t)] == ParamWord(CommonScriptNode, 0x84))
+				chainValue = ParamWord(ParamNode(
+					ParamNode(CacheScriptNode, 0x254), 0x2C), 0x3C);
+		}
+
+		if (params[0x124 / sizeof(uint32_t)] != 0)
+		{
+			current->_86B4B0(0x35);
+			params[0x124 / sizeof(uint32_t)] = 0;
+			ScriptThread::CurrentScriptNode = current;
+			uint32_t helperOut = 0;
+			Helper_834EB0(thread, &helperOut);
+			if (helperOut != 0)
+			{
+				current->_86B4B0(0xC);
+				params[0x40 / sizeof(uint32_t)] = 0;
+			}
+			if (out) *out = result;
+			return;
+		}
+
+		Node* const parent = current->m_Parent;
+		int hasParent[2] = { 0, (int)ParamWord(CacheScriptNode, 0x114) };
+		if (parent)
+			parent->HasPropertyId(hasParent);
+
+		float minX = 0.0f, minY = 0.0f, minZ = 0.0f;
+		float maxX = 0.0f, maxY = 0.0f, maxZ = 0.0f;
+		float diffX = 0.0f, diffY = 0.0f, diffZ = 0.0f;
+
+		if (hasParent[0] == 0 || !node94)
+		{
+			//  Direct copy (@0x840ED0): this node's position is the box
+			//  origin, the params+0x84 node's 0xA67 property the
+			//  opposite corner; the delta is measured from a second
+			//  world-position read. The native does not write
+			//  params+0x9C/+0xA8 on this path.
+			Vector4f pos;
+			current->GetWorldPos(pos);
+			Vector4f prop;
+			if (node84)
+				node84->GetScriptEntityPropertyValue(0xA67, (uint8_t*)&prop);
+			Vector4f pos2;
+			current->GetWorldPos(pos2);
+			minX = pos.x; minY = pos.y; minZ = pos.z;
+			maxX = prop.x; maxY = prop.y; maxZ = prop.z;
+			diffX = prop.x - pos2.x;
+			diffY = prop.y - pos2.y;
+			diffZ = prop.z - pos2.z;
+		}
+		else
+		{
+			uint32_t poll1 = 0;
+			PollWord_869E80(node94, 1, poll1);
+			if ((int)poll1 == 7)
+			{
+				uint32_t parentPoll = 0;
+				PollWord_869E80(parent, 1, parentPoll);
+				bool send = ((int)parentPoll == 5);
+				if (!send)
+				{
+					PollWord_869E80(parent, 1, parentPoll);
+					send = ((int)parentPoll == 4);
+				}
+				if (send)
+				{
+					Node* const chain = (Node*)(uintptr_t)ParamWord(
+						ParamNode(CacheScriptNode, 0x254), 0x64);
+					uint32_t sendBuf[3] = { 7, bits(0.3f), bits(0.15f) };
+					SendScript869E60(chain, -2, sendBuf);
+					if (thread->HasCallStackRef())
+						return;
+				}
+			}
+			uint32_t pollF = 0;
+			PollWord_869E80(node94, 0xF, pollF);
+			uint32_t poll7 = 0;
+			PollWord_869E80((Node*)(uintptr_t)pollF, 7, poll7);
+			if ((int)poll7 == 1)
+			{
+				uint32_t helperOut = 0;
+				ScriptThread::CurrentScriptNode = current;
+				Helper_838DD0(thread, &helperOut);
+				if (thread->HasCallStackRef())
+					return;
+			}
+			else
+			{
+				Vector4f pos;
+				current->GetWorldPos(pos);
+				current->_86B4B0(0x23);
+				paramF(0x9C) = pos.x;
+				paramF(0xA0) = pos.y;
+				paramF(0xA4) = pos.z;
+				Vector4f prop;
+				if (parent)
+					parent->GetScriptEntityPropertyValue(0xA67, (uint8_t*)&prop);
+				current->_86B4B0(0x24);
+				paramF(0xA8) = prop.x;
+				paramF(0xAC) = prop.y;
+				paramF(0xB0) = prop.z;
+			}
+			minX = paramF(0x9C); minY = paramF(0xA0); minZ = paramF(0xA4);
+			maxX = paramF(0xA8); maxY = paramF(0xAC); maxZ = paramF(0xB0);
+			diffX = maxX - minX; diffY = maxY - minY; diffZ = maxZ - minZ;
+		}
+
+		//  Shared diff block + TriggerScript (0x48, 0xD6).
+		{
+			uint32_t poll17 = 0;
+			PollWord_869E80(node94, 0x17, poll17);
+			uint32_t prop1155 = 0;
+			if (Node* const pollNode = (Node*)(uintptr_t)poll17)
+				pollNode->GetScriptEntityPropertyValue(0x1155, (uint8_t*)&prop1155);
+			uint32_t prop1D9 = 0;
+			if (node84)
+				node84->GetScriptEntityPropertyValue(0x1D9, (uint8_t*)&prop1D9);
+			uint32_t trigBuf[16] = {
+				bits(minX), bits(minY), bits(minZ),
+				bits(diffX), bits(diffY), bits(diffZ),
+				params[0x94 / sizeof(uint32_t)],
+				prop1155,
+				params[0x70 / sizeof(uint32_t)],
+				params[0x108 / sizeof(uint32_t)],
+				params[0x64 / sizeof(uint32_t)],
+				prop1D9,
+				params[0x74 / sizeof(uint32_t)],
+				params[0x7C / sizeof(uint32_t)],
+				bits(scale),
+				chainValue
+			};
+			if (node98)
+				node98->TriggerScript(0x48, 0xD6, (const uint8_t*)trigBuf);
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		//  0x4EA on the poll-0xF node, then property 0x4A = 1.
+		{
+			uint32_t pollF = 0;
+			PollWord_869E80(node94, 0xF, pollF);
+			Trig86A340((Node*)(uintptr_t)pollF, 0x4EA, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			PollWord_869E80(node94, 0xF, pollF);
+			uint32_t one = 1;
+			if (Node* const pollNode = (Node*)(uintptr_t)pollF)
+				pollNode->CallPropertySetter(0x4A, &one);
+			result = 1;
+			ScriptThread::CurrentScriptNode = current;
+			Helper_834760(thread);
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		//  Property 0x1156 -> trigger 0xE6 on params+0x14.
+		{
+			uint32_t prop1156 = 0;
+			if (node84)
+				node84->GetScriptEntityPropertyValue(0x1156, (uint8_t*)&prop1156);
+			int trigBuf[2] = { (int)prop1156, -1 };
+			Trig86A340(node14, 0xE6, trigBuf);
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		current->_86B4B0(0xC);
+		params[0x40 / sizeof(uint32_t)] = params[0x3C / sizeof(uint32_t)];
+
+		if (node94)
+		{
+			int has[2] = { 0, (int)ParamWord(CacheScriptNode, 0xD4) };
+			node94->HasPropertyId(has);
+			if (has[0] != 0 &&
+			    params[0x94 / sizeof(uint32_t)] == ParamWord(CommonScriptNode, 0x84))
+			{
+				uint32_t poll17 = 0;
+				PollWord_869E80(node94, 0x17, poll17);
+				uint32_t poll1 = 0;
+				PollWord_869E80((Node*)(uintptr_t)poll17, 1, poll1);
+				Trig86A340((Node*)(uintptr_t)poll1, 0x22D, nullptr);
+				if (thread->HasCallStackRef())
+					return;
+			}
+		}
+
+		ScriptThread::CurrentScriptNode = current;
+		uint32_t helperOut = 0;
+		Helper_834EB0(thread, &helperOut);
+		if (helperOut != 0)
+		{
+			current->_86B4B0(0x35);
+			params[0x124 / sizeof(uint32_t)] = 1;
+		}
+		if (out) *out = result;
 	}
 
 	static Scriptbaked* Create()
