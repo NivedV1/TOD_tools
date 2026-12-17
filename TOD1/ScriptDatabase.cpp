@@ -27,6 +27,7 @@
 #include "StringType.h" // complete StringType for IntroMain AddLocal(tSTRING)
 #include "NumberType.h" // complete NumberType for IntroMain AddLocal(tNUMBER)
 #include "SoundSlot.h" // SoundSlot statics for IntroMain @725980 FadeCheck sound fade
+#include "StreamedSoundBuffers.h" // StreamedSoundBuffers::RememberSoundRenderer for HUD_intermission @484FE0
 #include "InputKeyboard.h" // g_InputKeyboard for IntroMain @725980 menu input poll
 #include "InputMouse.h" // g_InputMouse for IntroMain @725980 menu input poll
 #include "VectorType.h" // complete VectorType for character_sentry_ai AddLocal(tVECTOR)
@@ -2951,7 +2952,29 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
         scriptThread->m_StateMessageCount++;
 
         ScriptThread::Threads[ScriptThread::CurrentThread++] = scriptThread;
+        //  Native call-stack ref modelling: a script call issued from a running
+        //  handler creates a MethodStruct ref that the caller observes (its
+        //  gatedQ() loops bail on it) and the thread pump later consumes. The
+        //  port dispatches nested scripts synchronously, so create the ref for
+        //  the nested call and leave it set afterwards, marked as already run.
+        ScriptThread::MethodStruct* callMarker = nullptr;
+        if (ScriptThread::CurrentThread > 1 && !scriptThread->m_CallStackRef)
+        {
+            scriptThread->StoreMethodInformation(foundMethodPtr, 0, nullptr, node, this);
+            callMarker = scriptThread->m_CallStackRef;
+            //  Callee starts with a clean ref, as after EnqueueScriptMethod.
+            scriptThread->m_CallStackRef = nullptr;
+        }
         foundMethodPtr(scriptThread, args);
+        if (callMarker && !scriptThread->m_CallStackRef)
+        {
+            //  The nested call already executed: mark it consumed so the
+            //  caller's next gatedQ() check bails exactly like the native
+            //  cooperative yield, without a synthetic continuation frame.
+            //  The post-dispatch pump (RunRestAndReset) then consumes it.
+            callMarker->field_4 = 1;
+            scriptThread->m_CallStackRef = callMarker;
+        }
         --ScriptThread::CurrentThread;
 
         if (scriptThread->m_CallStackRef)

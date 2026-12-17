@@ -166,6 +166,7 @@ public:
     std::vector<AssetInfo>      m_DefragmentatorList;
 
     std::vector<FastFindInfo>   m_FastFindNodeVector;
+    bool                        m_FastFindNodeVectorSorted = true;
     std::vector<Entity*>        m_NodesList[6];
     std::vector<Asset*>         m_ResourcesInstancesList;
     std::vector<String>         m_LoadedAssetsNames;

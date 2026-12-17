@@ -295,11 +295,13 @@ void AssetManager::BuildFastFindNodeVector()
     FastFindInfo ffi;
     FillFastFindNodeVector(Scene::SceneInstance, &ffi);
     m_FastFindNodeVector.push_back(ffi);
+    m_FastFindNodeVectorSorted = false;
 }
 
 void AssetManager::DeleteFastFindNodeVector()
 {
     m_FastFindNodeVector.clear();
+    m_FastFindNodeVectorSorted = true;
 }
 
 void AssetManager::FillFastFindNodeVector(Node* baseNode, FastFindInfo* ffi)
@@ -364,6 +366,7 @@ void AssetManager::FillFastFindNodeVector(Node* baseNode, FastFindInfo* ffi)
         ffiTemp.m_NodeNameCRC = nameChecksum;
 
         m_FastFindNodeVector.push_back(ffiTemp);
+        m_FastFindNodeVectorSorted = false;
 
         ffi->m_Index++;
 
@@ -1453,6 +1456,7 @@ AssetManager::~AssetManager()
         m_NodesList[i].clear();
 
     m_FastFindNodeVector.clear();
+    m_FastFindNodeVectorSorted = true;
 }
 
 void AssetManager::AddLoadedAssetName(const char* assetName)

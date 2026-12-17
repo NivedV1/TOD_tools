@@ -956,8 +956,20 @@ public:
 			locationPool = pair[0];
 		}
 
+		int radarLoopCount = 0;
 		while (!gatedQ())
 		{
+			//  Port guard: gatedQ() tests the native VM call stack ref, which
+			//  the port never sets on this synchronous dispatch path, so the
+			//  loop could never exit (observed: scene-init walk spinning in
+			//  Radar_Blip_* FindNode forever). Hard cap as a backstop; the
+			//  native yield normally ends the loop via gatedQ().
+			if (++radarLoopCount > 4096)
+			{
+				LogDump::LogA("HUD_radar::Helper_6F1CA0 loop capped at 4096 (blipPool=%x locationPool=%x)\n",
+				              blipPool, locationPool);
+				break;
+			}
 			if (blipPool == 0)
 			{
 				if (Node* face = ParamNode(node, 0x28))

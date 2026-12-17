@@ -229,9 +229,29 @@ Node* Node::FindNode(const char* nodeName)
         nodeNameStr.ToLowerCase();
         const unsigned int nodeNameCrc = (unsigned int)Utils::CalcCRC32(nodeNameStr.m_Str, nodeNameStr.m_Length);
 
+        //  @88EED0 fast path binary-searches the CRC-sorted name index. The port
+        //  appends entries in tree order from several load sites, so sort once
+        //  whenever the vector changed; the previous linear scan was quadratic
+        //  and stalled the scene-init walk for minutes.
+        std::vector<AssetManager::FastFindInfo>& fastFindNodes = g_AssetManager->m_FastFindNodeVector;
+        if (!g_AssetManager->m_FastFindNodeVectorSorted)
+        {
+            std::sort(fastFindNodes.begin(), fastFindNodes.end(),
+                [](const AssetManager::FastFindInfo& lhs, const AssetManager::FastFindInfo& rhs)
+                { return lhs.m_NodeNameCRC < rhs.m_NodeNameCRC; });
+            g_AssetManager->m_FastFindNodeVectorSorted = true;
+        }
+        struct FastFindCrcLess
+        {
+            bool operator()(const AssetManager::FastFindInfo& entry, unsigned int crc) const { return entry.m_NodeNameCRC < crc; }
+            bool operator()(unsigned int crc, const AssetManager::FastFindInfo& entry) const { return crc < entry.m_NodeNameCRC; }
+        };
+        const std::pair<std::vector<AssetManager::FastFindInfo>::iterator, std::vector<AssetManager::FastFindInfo>::iterator>
+            crcRange = std::equal_range(fastFindNodes.begin(), fastFindNodes.end(), nodeNameCrc, FastFindCrcLess());
+
         Node* foundNode = nullptr;
-        for (std::vector<AssetManager::FastFindInfo>::const_iterator ffindNode = g_AssetManager->m_FastFindNodeVector.begin();
-            ffindNode != g_AssetManager->m_FastFindNodeVector.end(); ++ffindNode)
+        for (std::vector<AssetManager::FastFindInfo>::const_iterator ffindNode = crcRange.first;
+            ffindNode != crcRange.second; ++ffindNode)
         {
             if (ffindNode->m_NodeNameCRC != nodeNameCrc)
                 continue;

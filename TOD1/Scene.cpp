@@ -976,6 +976,7 @@ void Scene::Update()
                         AssetManager::FastFindInfo ffi = {};
                         g_AssetManager->FillFastFindNodeVector(this, &ffi);
                         g_AssetManager->m_FastFindNodeVector.push_back(ffi);
+                        g_AssetManager->m_FastFindNodeVectorSorted = false;
 
                         //  Loop5 emulation (native Proc_74A8F0
                         //  @74B261, objdump 2026-12-13): per staged
@@ -2704,6 +2705,7 @@ void Scene::Start()
         AssetManager::FastFindInfo ffi = {};
         g_AssetManager->FillFastFindNodeVector(this, &ffi);
         g_AssetManager->m_FastFindNodeVector.push_back(ffi);
+        g_AssetManager->m_FastFindNodeVectorSorted = false;
     }
 
     //  Refresh the common-node globals (Cache/Common/...ScriptNode)
