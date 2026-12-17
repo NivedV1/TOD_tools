@@ -308,3 +308,14 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
   `Helper_7E32E0` ported; 6 states verified.
 - `Trigger_Activate_Color.h` - `VmPair_631F90`, `Helper_7DEC10`, `Helper_7DEEB0` and
   `Helper_7DEC90` ported; caller fixes in `Helper_7DEF30`, `State_7DF090/7DF200/7DF1C0`.
+
+### 2026-12-17 - wave 11 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `trafficsystem_admin.h` - 12 helpers completed (7CA3B0/7CA460/7C9FC0/7CA1F0/7CA510/
+  7CF4C0/7CFFB0/7D0C10/7D0FE0/7D0440/7D3A00/7D3B70); 6 large helpers left open
+  (7C94B0, 7CA770, 7CC980, 7CF980, 7D1650, 7D3010).
+- `Trigger_Lock_To_Mounted_Weapon.h` - all 3 thunks ported; caller pair bug fixed in
+  `Handler_7FC340`; noted `Helper_632060` lacks the native lowercase step.
+- `Trigger_Activate_Reset_Character.h` - all 3 thunks ported; pair fix in `Handler_7EE670`.
+- `Trigger_Activate_Faction.h` - `VmCall_7E4310`, `VmPair_631F90/631E90/631940`,
+  `Helper_632060` ported; pair fix in `Local_7E4E90`.

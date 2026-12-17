@@ -593,187 +593,1746 @@ public:
 		thread->SetSleepTime(-1.0f, false);
 	}
 
-	//  Purpose: documented no-op stub for the SecuROM VM-thunked
-	//  helper @0x7CA3B0 (entry `jmp *0x12AE720` at its start;
-	//  plaintext continuation at @0x7CA3C9 reads the last
-	//  element of the buf[1] node's params+0x1C list, journals
-	//  0x21 and stores its property-0x626 node into params+0x90
-	//  under a float compare, writing a 3/temp code to buf[0]).
-	//  Behavior past the thunk is not statically recoverable as
-	//  a called contract here; derived no-op stub (Lever_Root.h
-	//  @13126A0 precedent). Called by Helper_7CA770/@7D0FE0.
-	static void Helper_7CA3B0(ScriptThread*, int*)
+	//  Purpose: section-queue helper @0x7CA3B0 (cdecl
+	//  (thread, buf); buf[1] is an s_traffic_section buffer,
+	//  buf[0] the result code; verified with REA + objdump):
+	//  with a non-empty section Queue (list(Entity) at +0x1C)
+	//  it takes the last queued entity, reads its property
+	//  0x626, journals 0x21 on this node and stores it into
+	//  params+0x90. Then, when
+	//  OneOverLength (+0x0C) * 5.0 + polledNode params+0x20
+	//  exceeds polledNode params+0x0C it writes 3, else 1;
+	//  an empty queue writes 0.
+	static void Helper_7CA3B0(ScriptThread*, int* buf)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!buf || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		uint32_t* const section = (uint32_t*)(uintptr_t)(uint32_t)buf[1];
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		const uint32_t queueWord = section ? section[0x1C / sizeof(uint32_t)] : 0;
+		const int count = RawListCount(queueWord, listType);
+		if (count < 1)
+		{
+			buf[0] = 0;
+			return;
+		}
+		Node* const elem = (Node*)(uintptr_t)RawListElemWord(
+			queueWord, count - 1, listType);
+		uint32_t prop626 = 0;
+		if (PlausibleNode(elem))
+			elem->GetScriptEntityPropertyValue(0x626, (uint8_t*)&prop626);
+		node->_86B4B0(0x21);
+		params[0x90 / sizeof(uint32_t)] = prop626;
+		Node* const propNode = (Node*)(uintptr_t)prop626;
+		const uint32_t word20 = ParamWord(propNode, 0x20);
+		const uint32_t word0C = ParamWord(propNode, 0x0C);
+		const float limit = *(float*)&word20 +
+			(section ? *(float*)&section[0x0C / sizeof(uint32_t)] : 0.0f) * 5.0f;
+		buf[0] = (limit > *(float*)&word0C) ? 3 : 1;
 	}
 
-	//  Purpose: documented no-op stub for the SecuROM VM-thunked
-	//  helper @0x7CF4C0 (entry `jmp *0x12AE930`; continuation
-	//  @0x7CF4C9 builds a Global[189] struct buffer, reads
-	//  property 0x626, journals 8 and polls/AddProps properties
-	//  5/8/3 with Helper_7C8120 float chases). Derived no-op
-	//  stub (Lever_Root.h precedent). Called by Helper_7D0FE0
-	//  and Handler_7D4600 case 9.
-	static void Helper_7CF4C0(ScriptThread*, int*)
+	//  Purpose: section chase helper @0x7CF4C0 (cdecl
+	//  (thread, buf); buf[0] is the entity to inspect; verified
+	//  with REA + objdump): reads property 0x626 (journal 8) into
+	//  params+0x2C. When that node's params[6] is 5 it walks the
+	//  property-8 chain (at most 0x10 hops, following property
+	//  0x626 nodes while poll 5 stays 5), then clones the addressed
+	//  s_traffic_section from params+9, relinks its Queue entities
+	//  with AddProp 8, and (when buf[0] is not in the queue)
+ 	//  clears params+9 and sets params[6] = 2. Finally it computes
+	//  params+0x34/0x38/0x3C from HasPropertyId(Cache+0x188) (or
+	//  poll 1) and runs the Helper_7C8120 float chase over
+	//  {out, params+0x2C->params+4, mode-dependent target,
+	//  params+0x10}, storing the result as property 3 on
+	//  buf[0]'s property-0x626 node.
+	static void Helper_7CF4C0(ScriptThread*, int* buf)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!buf || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const sectionType = (DataType*)GlobalScriptsArray[152];
+		DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
+		DataType* const sectionListType = (DataType*)GlobalScriptsArray[159];
+		auto listOp = [](DataType* type, int op, int* a, int* b, int* c) {
+			if (!type)
+				return;
+			int* pp[3] = {a, b, c};
+			type->PerformOperation(op, pp);
+		};
+		Node* const savedCurrent = node;
+
+		int section = 0;
+		if (sectionType)
+			sectionType->ReturnNew(&section);
+
+		uint32_t prop626 = GetPropWord_86A6A0(
+			(Node*)(uintptr_t)(uint32_t)buf[0], 0x626);
+		node->_86B4B0(8);
+		params[0x2C / sizeof(uint32_t)] = prop626;
+		const int mode = (int)ParamWord((Node*)(uintptr_t)prop626, 0x18);
+
+		float local20 = 0.0f;
+		uint32_t chainNode = 0;
+		bool cloneSection = false;
+		bool pollChainTail = false;
+		if (mode == 5)
+		{
+			pollChainTail = true;
+			chainNode = (uint32_t)buf[0];
+			int counter = 0;
+			uint32_t prop = GetPropWord_86A6A0((Node*)(uintptr_t)chainNode, 0x626);
+			uint32_t poll5 = 0;
+			PollWord_869E80((Node*)(uintptr_t)prop, 5, poll5);
+			for (;;)
+			{
+				if (poll5 != 5)
+					break;
+				const uint32_t prop8 = GetPropWord_86A6A0(
+					(Node*)(uintptr_t)chainNode, 0x626);
+				uint32_t poll8 = 0;
+				PollWord_869E80((Node*)(uintptr_t)prop8, 8, poll8);
+				chainNode = poll8;
+				if (poll8 == 0)
+				{
+					local20 = *(float*)&params[0x38 / sizeof(uint32_t)];
+					pollChainTail = false;
+					break;
+				}
+				counter += 1;
+				if (counter > 0xF)
+				{
+					cloneSection = true;
+					break;
+				}
+				prop = GetPropWord_86A6A0((Node*)(uintptr_t)chainNode, 0x626);
+				poll5 = 0;
+				PollWord_869E80((Node*)(uintptr_t)prop, 5, poll5);
+			}
+		}
+
+		if (pollChainTail)
+		{
+			if (cloneSection)
+			{
+				uint32_t sectionNode = ParamWord(
+					(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x28);
+				uint32_t listWord = ParamWord((Node*)(uintptr_t)sectionNode, 0x24);
+				if (PlausibleNode((Node*)(uintptr_t)sectionNode))
+					((Node*)(uintptr_t)sectionNode)->_86B4B0(8);
+				const int sectionIndex = (int)ParamWord(
+					(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 4);
+				uint32_t* const elem = RawListElemPtr(listWord, sectionIndex, sectionListType);
+				int sectionClone = elem ? (int)*elem : 0;
+				if (sectionType)
+				{
+					sectionType->Clone(&sectionClone, &sectionClone);
+					sectionType->Delete((char*)&section);
+				}
+				section = sectionClone;
+
+				int previousElem = 0;
+				const uint32_t queueWord = ParamWord((Node*)(uintptr_t)section, 0x1C);
+				for (int i = 0; i < RawListCount(queueWord, entityListType); ++i)
+				{
+					const uint32_t elemWord = RawListElemWord(queueWord, i, entityListType);
+					const uint32_t polled = GetPropWord_86A6A0(
+						(Node*)(uintptr_t)elemWord, 0x626);
+					Node* const polledNode = (Node*)(uintptr_t)polled;
+					if (PlausibleNode(polledNode))
+						polledNode->AddScriptProperty(8, (uint32_t*)&previousElem);
+					previousElem = (int)elemWord;
+				}
+
+				int queue = (int)ParamWord((Node*)(uintptr_t)section, 0x1C);
+				int sought = buf[0];
+				int indexOut = 0;
+				listOp(entityListType, 7, &indexOut, &sought, &queue);
+				if (indexOut == -1)
+				{
+					Node* const sectionNode2 = (Node*)(uintptr_t)
+						params[0x2C / sizeof(uint32_t)];
+					int zero = 0;
+					if (PlausibleNode(sectionNode2))
+					{
+						sectionNode2->_86B4B0(8);
+						if (sectionNode2->m_Parameters)
+							sectionNode2->m_Parameters[9] = zero;
+						sectionNode2->_86B4B0(5);
+						if (sectionNode2->m_Parameters)
+							sectionNode2->m_Parameters[6] = 2;
+					}
+				}
+			}
+
+			if (chainNode != 0)
+			{
+				const uint32_t polled3 = GetPropWord_86A6A0(
+					(Node*)(uintptr_t)chainNode, 0x626);
+				uint32_t poll3 = 0;
+				PollWord_869E80((Node*)(uintptr_t)polled3, 3, poll3);
+				local20 = *(float*)&poll3;
+			}
+		}
+
+		const uint32_t chain2C = ParamWord(
+			(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x2C);
+		const uint32_t chain40 = ParamWord((Node*)(uintptr_t)chain2C, 0x40);
+		const uint32_t cache188 = ParamWord(CacheScriptNode, 0x188);
+		int hasArgs[2] = {(int)(uintptr_t)savedCurrent, (int)cache188};
+		if (PlausibleNode((Node*)(uintptr_t)chain40))
+			((Node*)(uintptr_t)chain40)->HasPropertyId(hasArgs);
+
+		float chaseScale;
+		if (hasArgs[0] == 0)
+		{
+			node->_86B4B0(0xA);
+			params[0x34 / sizeof(uint32_t)] = 0x41800000; // 16.0f
+			node->_86B4B0(0xB);
+			params[0x38 / sizeof(uint32_t)] = 0x41000000; // 8.0f
+			node->_86B4B0(0xC);
+			chaseScale = 4.0f;
+		}
+		else
+		{
+			const uint32_t chain2Cb = ParamWord(
+				(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x2C);
+			const uint32_t chain40b = ParamWord((Node*)(uintptr_t)chain2Cb, 0x40);
+			uint32_t poll1 = 0;
+			PollWord_869E80((Node*)(uintptr_t)chain40b, 1, poll1);
+			node->_86B4B0(0xA);
+			*(float*)&params[0x34 / sizeof(uint32_t)] = *(float*)&poll1;
+			node->_86B4B0(0xB);
+			*(float*)&params[0x38 / sizeof(uint32_t)] =
+				*(float*)&params[0x34 / sizeof(uint32_t)] * 0.5f;
+			node->_86B4B0(0xC);
+			chaseScale = *(float*)&params[0x38 / sizeof(uint32_t)] * 0.5f;
+		}
+		*(float*)&params[0x3C / sizeof(uint32_t)] = chaseScale;
+
+		float target = 0.0f;
+		switch (mode)
+		{
+		case 0: target = *(float*)&params[0x38 / sizeof(uint32_t)]; break;
+		case 1: target = *(float*)&params[0x34 / sizeof(uint32_t)]; break;
+		case 3: target = *(float*)&params[0x3C / sizeof(uint32_t)]; break;
+		case 5: target = local20; break;
+		case 2: target = 0.0f; break;
+		case 4: target = 0.0f - *(float*)&params[0x3C / sizeof(uint32_t)]; break;
+		default: break;
+		}
+
+		(void)GetPropWord_86A6A0((Node*)(uintptr_t)(uint32_t)buf[0], 0x626);
+		float chaseBuf[4];
+		chaseBuf[0] = 0.0f;
+		const uint32_t chaseX = ParamWord(
+			(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x10);
+		chaseBuf[1] = *(float*)&chaseX;
+		chaseBuf[2] = target;
+		chaseBuf[3] = *(float*)&params[0x10 / sizeof(uint32_t)];
+		ScriptThread::CurrentScriptNode = savedCurrent;
+		Helper_7C8120(chaseBuf);
+
+		Node* const target626 = (Node*)(uintptr_t)GetPropWord_86A6A0(
+			(Node*)(uintptr_t)(uint32_t)buf[0], 0x626);
+		if (PlausibleNode(target626))
+		{
+			const uint32_t result = *(uint32_t*)&chaseBuf[0];
+			target626->AddScriptProperty(3, &result);
+		}
+
+		if (sectionType)
+			sectionType->Delete((char*)&section);
 	}
 
-	//  Purpose: documented no-op stub for the SecuROM VM-thunked
-	//  helper @0x7D0C10 (entry `jmp *0x12AEA38`; continuation
-	//  @0x7D0C19 builds a Global[189] struct buffer, reads
-	//  property 0x626 (journal 8), then property-8/5 vehicle
-	//  chains with AddProp 8). Derived no-op stub (Lever_Root.h
-	//  precedent). Called by State_7D2BA0/@7D2DD0 and helpers
-	//  @7D3010/@7D3A00/@7D3B70 and Handler_7D4600 case 7.
-	static void Helper_7D0C10(ScriptThread*, int*)
+	//  Purpose: section-queue update helper @0x7D0C10 (cdecl
+	//  (thread, buf); buf[0] is the entity; verified with
+	//  REA + objdump): reads property 0x626 of buf[0] (journal 8)
+	//  into params+0x2C and, when its params+0x28/0x2C chain
+	//  exists, clones the addressed s_traffic_section from
+	//  params+9 (journal 8). It then finds buf[0] in the section
+	//  Queue (Global65 op 7), erases that entry (op 4), relinks the
+	//  remaining queue elements with AddProp 8, and decrements the
+	//  params+0x40 node's property 2 (clamped at 0) when
+	//  HasPropertyId(Cache+0x18C) holds. Finally it stores
+	//  Helper_7CA3B0/7CA460 results into the section's Status/
+	//  EndStatus and replaces the list entry (Global159 op 0xB),
+	//  gated at each step by the saved callstack ref.
+	static void Helper_7D0C10(ScriptThread* thread, int* buf)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!thread || !buf || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const sectionType = (DataType*)GlobalScriptsArray[152];
+		DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
+		DataType* const sectionListType = (DataType*)GlobalScriptsArray[159];
+		Node* const savedCurrent = node;
+		auto listOp = [](DataType* type, int op, int* a, int* b) {
+			if (!type)
+				return;
+			int* pp[2] = {a, b};
+			type->PerformOperation(op, pp);
+		};
+
+		int section = 0;
+		if (sectionType)
+			sectionType->ReturnNew(&section);
+
+		if (buf[0] != 0)
+		{
+			uint32_t prop626 = GetPropWord_86A6A0(
+				(Node*)(uintptr_t)(uint32_t)buf[0], 0x626);
+			node->_86B4B0(8);
+			params[0x2C / sizeof(uint32_t)] = prop626;
+			uint32_t sectionNode = ParamWord((Node*)(uintptr_t)prop626, 0x28);
+			if (sectionNode != 0)
+			{
+				sectionNode = ParamWord(
+					(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x2C);
+				if (sectionNode != 0)
+				{
+					sectionNode = ParamWord(
+						(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x28);
+					uint32_t listWord = ParamWord((Node*)(uintptr_t)sectionNode, 0x24);
+					if (PlausibleNode((Node*)(uintptr_t)sectionNode))
+						((Node*)(uintptr_t)sectionNode)->_86B4B0(8);
+					if (RawListCount(listWord, sectionListType) != 0)
+					{
+						sectionNode = ParamWord(
+							(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x28);
+						listWord = ParamWord((Node*)(uintptr_t)sectionNode, 0x24);
+						if (PlausibleNode((Node*)(uintptr_t)sectionNode))
+							((Node*)(uintptr_t)sectionNode)->_86B4B0(8);
+
+						const int sectionIndex = (int)ParamWord(
+							(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 4);
+						uint32_t* const elem = RawListElemPtr(listWord, sectionIndex, sectionListType);
+						int sectionClone = elem ? (int)*elem : 0;
+						if (sectionType && sectionClone)
+						{
+							sectionType->Clone(&sectionClone, &sectionClone);
+							sectionType->Delete((char*)&section);
+							section = sectionClone;
+						}
+
+						int queueWord = (int)ParamWord((Node*)(uintptr_t)section, 0x1C);
+						int sought = buf[0];
+						int indexOut = 0;
+						{
+							int* pp[3] = {&indexOut, &sought, &queueWord};
+							if (entityListType)
+								entityListType->PerformOperation(7, pp);
+						}
+						if (indexOut > -1)
+						{
+							int eraseIndex = indexOut;
+							int eraseList = (int)ParamWord((Node*)(uintptr_t)section, 0x1C);
+							listOp(entityListType, 4, &eraseIndex, &eraseList);
+
+							int previousElem = 0;
+							const uint32_t relinkQueue = ParamWord((Node*)(uintptr_t)section, 0x1C);
+							for (int i = 0; i < RawListCount(relinkQueue, entityListType); ++i)
+							{
+								const uint32_t elemWord = RawListElemWord(relinkQueue, i, entityListType);
+								const uint32_t polled = GetPropWord_86A6A0(
+									(Node*)(uintptr_t)elemWord, 0x626);
+								Node* const polledNode = (Node*)(uintptr_t)polled;
+								if (PlausibleNode(polledNode))
+									polledNode->AddScriptProperty(8, (uint32_t*)&previousElem);
+								previousElem = (int)elemWord;
+							}
+
+							const uint32_t chainNode = ParamWord(
+								(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x2C);
+							const uint32_t target = ParamWord((Node*)(uintptr_t)chainNode, 0x40);
+							const uint32_t cache18C = ParamWord(CacheScriptNode, 0x18C);
+							int hasArgs[2] = {0, (int)cache18C};
+							if (PlausibleNode((Node*)(uintptr_t)target))
+								((Node*)(uintptr_t)target)->HasPropertyId(hasArgs);
+							if (hasArgs[0] != 0)
+							{
+								const uint32_t target2 = ParamWord(
+									(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x2C);
+								const uint32_t targetNode = ParamWord(
+									(Node*)(uintptr_t)target2, 0x40);
+								uint32_t poll2 = 0;
+								PollWord_869E80((Node*)(uintptr_t)targetNode, 2, poll2);
+								int newValue = (int)poll2 - 1;
+								AddProp_869EA0((Node*)(uintptr_t)targetNode, 2, (uint32_t)newValue);
+								const uint32_t target3 = ParamWord(
+									(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x2C);
+								const uint32_t targetNode2 = ParamWord(
+									(Node*)(uintptr_t)target3, 0x40);
+								uint32_t poll2b = 0;
+								PollWord_869E80((Node*)(uintptr_t)targetNode2, 2, poll2b);
+								if ((int)poll2b < 0)
+									AddProp_869EA0((Node*)(uintptr_t)targetNode2, 2, 0);
+							}
+						}
+
+						{
+							int sectionBuf[2] = {0, section};
+							ScriptThread::CurrentScriptNode = savedCurrent;
+							Helper_7CA3B0(thread, sectionBuf);
+							*(uint32_t*)(uintptr_t)(section + 0x10) = (uint32_t)sectionBuf[0];
+							if (!thread->HasCallStackRef())
+							{
+								int sectionBuf2[2] = {0, section};
+								ScriptThread::CurrentScriptNode = savedCurrent;
+								Helper_7CA460(thread, sectionBuf2);
+								*(uint32_t*)(uintptr_t)(section + 0x14) = (uint32_t)sectionBuf2[0];
+								if (!thread->HasCallStackRef())
+								{
+									const uint32_t tailList = ParamWord(
+										(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x24);
+									savedCurrent->_86B4B0(8);
+									int tailIndex = (int)ParamWord(
+										(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 4);
+									int tailSection = section;
+									int tailListWord = (int)tailList;
+									int* pp[3] = {&tailIndex, &tailSection, &tailListWord};
+									if (sectionListType)
+										sectionListType->PerformOperation(0xB, pp);
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		if (sectionType)
+			sectionType->Delete((char*)&section);
 	}
 
-	//  Purpose: documented no-op stub for the SecuROM VM-thunked
-	//  helper @0x7D1650 (entry `jmp *0x12AEA9C`; the plaintext
-	//  continuation runs to @0x7D2BA0 with property-0x626 reads,
-	//  journals 8, polls 8/9/0/2, TriggerGlobalScript 0x1DD on
-	//  the property-0xF5 node, Helper_7C82C0 calls and
-	//  Helper_7CA3B0/@7CA460 result-code reads). Derived no-op
-	//  stub (Lever_Root.h precedent). Called by helpers
-	//  @7D3010/@7D3B70 and Handler_7D4600 case 8.
+	//  LEFT OPEN: helper @0x7D1650 (real GOG body 0x7D1650-0x7D2B9C,
+	//  ~0x154D bytes, cdecl (thread, buf); called by helpers
+	//  @7D3010/@7D3B70 and Handler_7D4600 case 8). The body is a
+	//  long property-0x626/8/9/0/2 pipeline with TriggerGlobalScript
+	//  0x1DD, Helper_7C82C0 and Helper_7CA3B0/@7CA460 result reads.
+	//  Not ported yet: the interleaved branches and the many
+	//  CurrentScriptNode-relative journal/poll targets need a
+	//  per-instruction pass; the REA pseudocode alone was not
+	//  trusted for the call receivers. Kept as a no-op so the
+	//  registered methods still run.
 	static void Helper_7D1650(ScriptThread*, int*)
 	{
 	}
 
-	//  Purpose: DOCUMENTED STRUCTURAL SKELETON of script-local
-	//  helper @0x7C94B0 (~0xB10 bytes; cdecl (thread, buf),
+	//  LEFT OPEN: script-local helper @0x7C94B0 (real GOG body
+	//  0x7C94B0-0x7C9FBA, ~0xB0B bytes; cdecl (thread, buf),
 	//  called by Helper_7D3010). Decoded hook sequence
 	//  (objdump): journals 0x21/0x1D/0x1C/0x1D..., reads
 	//  property 0x626, journals 8, HasPropertyId (Cache prop),
 	//  polls properties 0/2/8, AddProp 9, and a Helper_62E140
-	//  disable under Common. The nested vehicle-list element
-	//  walk in the middle is not reproduced; this body is a
-	//  no-op skeleton (see the per-file report).
+	//  disable under Common. Not ported: the nested vehicle-list
+	//  element walk in the middle is a multi-branch fallthrough
+	//  region whose receivers need a per-instruction pass.
 	static void Helper_7C94B0(ScriptThread*, int*)
 	{
 	}
 
-	//  Purpose: DOCUMENTED STRUCTURAL SKELETON of helper
-	//  @0x7C9FC0 (~0x230 bytes; called by Helper_7CC980):
-	//  property-0x626 read, journals 0x20/0x21 and repeated
-	//  journal 8. No-op skeleton body.
-	static void Helper_7C9FC0(ScriptThread*, int*)
+	//  Purpose: section-status helper @0x7C9FC0 (cdecl
+	//  (thread, buf); buf[0] is the node to inspect; verified
+	//  with REA + objdump): reads property 0x626 of buf[0]
+	//  (journal 8) into params+0x2C, takes its params+0x28 node
+	//  (journal 0x20) into params+0x8C and the section index from
+	//  its params[1]. The addressed s_traffic_section element of
+	//  that node's params+9 list gets Status (+0x10) = 0; when its
+	//  Queue is non-empty Status becomes 1 and, after another
+	//  property-0x626 read (journal 0x21 into params+0x90), 3
+	//  when polledNode params+0xC < OneOverLength*5.0 +
+	//  polledNode params+0x20.
+	static void Helper_7C9FC0(ScriptThread*, int* buf)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!buf || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const sectionListType = (DataType*)GlobalScriptsArray[159];
+		Node* const input = (Node*)(uintptr_t)(uint32_t)buf[0];
+		uint32_t prop626 = 0;
+		if (PlausibleNode(input))
+			input->GetScriptEntityPropertyValue(0x626, (uint8_t*)&prop626);
+		node->_86B4B0(8);
+		params[0x2C / sizeof(uint32_t)] = prop626;
+		Node* const propNode = (Node*)(uintptr_t)prop626;
+		const int sectionIndex = (int)ParamWord(propNode, 4);
+		const uint32_t sectionNode = ParamWord(propNode, 0x28);
+		node->_86B4B0(0x20);
+		params[0x8C / sizeof(uint32_t)] = sectionNode;
+		uint32_t listWord = ParamWord((Node*)(uintptr_t)sectionNode, 0x24);
+		node->_86B4B0(8);
+		uint32_t* elem = RawListElemPtr(listWord, sectionIndex, sectionListType);
+		if (elem)
+			elem[0x10 / sizeof(uint32_t)] = 0;
+		listWord = ParamWord((Node*)(uintptr_t)params[0x8C / sizeof(uint32_t)], 0x24);
+		node->_86B4B0(8);
+		if (RawListCount(listWord, sectionListType) > 0)
+		{
+			elem = RawListElemPtr(listWord, sectionIndex, sectionListType);
+			if (elem)
+				elem[0x10 / sizeof(uint32_t)] = 1;
+			node->_86B4B0(8);
+			node->_86B4B0(8);
+			uint32_t queueNode = 0;
+			if (PlausibleNode(input))
+				input->GetScriptEntityPropertyValue(0x626, (uint8_t*)&queueNode);
+			node->_86B4B0(0x21);
+			params[0x90 / sizeof(uint32_t)] = queueNode;
+			Node* const polled = (Node*)(uintptr_t)queueNode;
+			const uint32_t word0C = ParamWord(polled, 0x0C);
+			const uint32_t word20 = ParamWord(polled, 0x20);
+			const float field0C = *(float*)&word0C;
+			const float field20 = *(float*)&word20;
+			elem = RawListElemPtr(listWord, sectionIndex, sectionListType);
+			node->_86B4B0(8);
+			if (elem && field0C < *(float*)&elem[0x0C / sizeof(uint32_t)] * 5.0f + field20)
+				elem[0x10 / sizeof(uint32_t)] = 3;
+		}
 	}
 
-	//  Purpose: DOCUMENTED STRUCTURAL SKELETON of helper
-	//  @0x7CA1F0 (~0x1C0 bytes; called by Helper_7CC980):
-	//  property-0x626 read, journals 0x20/0x21 and repeated
-	//  journal 8. No-op skeleton body.
-	static void Helper_7CA1F0(ScriptThread*, int*)
+	//  Purpose: section-end-status helper @0x7CA1F0 (cdecl
+	//  (thread, buf); buf[0] is the node to inspect; verified
+	//  with REA + objdump): same shape as Helper_7C9FC0 but for
+	//  EndStatus (+0x14): property-0x626 read (journal 8) into
+	//  params+0x2C, params+0x28 node (journal 0x20) into
+	//  params+0x8C, section index from its params[1]; the
+	//  addressed element's EndStatus is cleared, and when its
+	//  Queue is non-empty it becomes 1 and then 3 when
+	//  OneOverLength*5.0 + polledNode params+0x20 <
+	//  polledNode params+0xC (after the journal-0x21 read into
+	//  params+0x90).
+	static void Helper_7CA1F0(ScriptThread*, int* buf)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!buf || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const sectionListType = (DataType*)GlobalScriptsArray[159];
+		Node* const input = (Node*)(uintptr_t)(uint32_t)buf[0];
+		uint32_t prop626 = 0;
+		if (PlausibleNode(input))
+			input->GetScriptEntityPropertyValue(0x626, (uint8_t*)&prop626);
+		node->_86B4B0(8);
+		params[0x2C / sizeof(uint32_t)] = prop626;
+		Node* const propNode = (Node*)(uintptr_t)prop626;
+		const int sectionIndex = (int)ParamWord(propNode, 4);
+		const uint32_t sectionNode = ParamWord(propNode, 0x28);
+		node->_86B4B0(0x20);
+		params[0x8C / sizeof(uint32_t)] = sectionNode;
+		uint32_t listWord = ParamWord((Node*)(uintptr_t)sectionNode, 0x24);
+		node->_86B4B0(8);
+		uint32_t* elem = RawListElemPtr(listWord, sectionIndex, sectionListType);
+		if (elem)
+			elem[0x14 / sizeof(uint32_t)] = 0;
+		listWord = ParamWord((Node*)(uintptr_t)params[0x8C / sizeof(uint32_t)], 0x24);
+		node->_86B4B0(8);
+		if (RawListCount(listWord, sectionListType) > 0)
+		{
+			node->_86B4B0(8);
+			uint32_t queueNode = 0;
+			if (PlausibleNode(input))
+				input->GetScriptEntityPropertyValue(0x626, (uint8_t*)&queueNode);
+			node->_86B4B0(0x21);
+			params[0x90 / sizeof(uint32_t)] = queueNode;
+			Node* const polled = (Node*)(uintptr_t)queueNode;
+			const uint32_t word0C = ParamWord(polled, 0x0C);
+			const uint32_t word20 = ParamWord(polled, 0x20);
+			const float field0C = *(float*)&word0C;
+			const float field20 = *(float*)&word20;
+			elem = RawListElemPtr(listWord, sectionIndex, sectionListType);
+			node->_86B4B0(8);
+			if (elem && *(float*)&elem[0x0C / sizeof(uint32_t)] * 5.0f + field20 < field0C)
+				elem[0x14 / sizeof(uint32_t)] = 3;
+		}
 	}
 
-	//  Purpose: DOCUMENTED STRUCTURAL SKELETON of helper
-	//  @0x7CA460 (~0xB0 bytes; plain, called by Helper_7CA770/
-	//  @7CC980/@7D1650): reads the first element of the buf[1]
-	//  node's params+0x1C list, property 0x626 (journal 0x21)
-	//  into params+0x90, a float compare against buf[1]
-	//  params+0x0C * [0x9BBEC8] + node params+0x20, and writes
-	//  a 3/temp code to buf[0]. No-op skeleton body.
-	static void Helper_7CA460(ScriptThread*, int*)
+	//  Purpose: section-queue helper @0x7CA460 (cdecl
+	//  (thread, buf); buf[1] is an s_traffic_section buffer;
+	//  verified with REA + objdump): with an empty Queue
+	//  (list(Entity) at +0x1C) it writes 0 to buf[0]; otherwise
+	//  it takes the first queued entity, reads its property
+	//  0x626, journals 0x21 on this node and stores it into
+	//  params+0x90. buf[0] becomes 3 when polledNode params+0x0C
+	//  is greater than OneOverLength*5.0 + polledNode
+	//  params+0x20, else 0.
+	static void Helper_7CA460(ScriptThread*, int* buf)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!buf || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		uint32_t* const section = (uint32_t*)(uintptr_t)(uint32_t)buf[1];
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		const uint32_t queueWord = section ? section[0x1C / sizeof(uint32_t)] : 0;
+		buf[0] = 0;
+		if (RawListCount(queueWord, listType) < 1)
+			return;
+		Node* const elem = (Node*)(uintptr_t)RawListElemWord(queueWord, 0, listType);
+		uint32_t prop626 = 0;
+		if (PlausibleNode(elem))
+			elem->GetScriptEntityPropertyValue(0x626, (uint8_t*)&prop626);
+		node->_86B4B0(0x21);
+		params[0x90 / sizeof(uint32_t)] = prop626;
+		Node* const polled = (Node*)(uintptr_t)prop626;
+		const uint32_t word20 = ParamWord(polled, 0x20);
+		const uint32_t word0C = ParamWord(polled, 0x0C);
+		const float limit = (section ? *(float*)&section[0x0C / sizeof(uint32_t)] : 0.0f) * 5.0f +
+			*(float*)&word20;
+		buf[0] = (*(float*)&word0C > limit) ? 3 : 0;
 	}
 
-	//  Purpose: DOCUMENTED STRUCTURAL SKELETON of helper
-	//  @0x7CA510 (~0x260 bytes; called by State_7D0400 with
-	//  buf = {args[0], args[1]}): property-0x626 read (journal
-	//  0x21), journal 8, poll 8 then poll 0xB on the
-	//  property-0x626 node with AddProp 8. No-op skeleton body.
-	static void Helper_7CA510(ScriptThread*, int*)
+	//  Purpose: section-queue relink helper @0x7CA510 (cdecl
+	//  (thread, buf); buf = {node, replacement}; verified with
+	//  REA + objdump): reads property 0x626 of buf[0] (journal
+	//  0x21 into params+0x90), then -- when both it and its
+	//  params+0x28 are set -- addresses the s_traffic_section at
+	//  index params[1] of that node's params+9 list. The section
+	//  is cloned, its Queue is searched (Global65 op 7) for
+	//  buf[0] and, on a hit, the entry is replaced by buf[1]
+	//  (op 0xB). Every non-null queue element then gets
+	//  AddProp(8, previous element), relinking the chain, and the
+	//  cloned section replaces the original list entry (Global159
+	//  op 0xB) before being freed.
+	static void Helper_7CA510(ScriptThread*, int* buf)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!buf || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const sectionType = (DataType*)GlobalScriptsArray[152];
+		DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
+		DataType* const sectionListType = (DataType*)GlobalScriptsArray[159];
+		auto listOp = [](DataType* type, int op, int* a, int* b, int* c) {
+			if (!type)
+				return;
+			int* pp[3] = {a, b, c};
+			type->PerformOperation(op, pp);
+		};
+
+		int section = 0;
+		if (sectionType)
+			sectionType->ReturnNew(&section);
+
+		Node* const argNode = (Node*)(uintptr_t)(uint32_t)buf[0];
+		uint32_t prop626 = 0;
+		if (PlausibleNode(argNode))
+			argNode->GetScriptEntityPropertyValue(0x626, (uint8_t*)&prop626);
+		node->_86B4B0(0x21);
+		params[0x90 / sizeof(uint32_t)] = prop626;
+
+		if (buf[0] != 0)
+		{
+			Node* const propNode = (Node*)(uintptr_t)prop626;
+			int sectionNode = (int)ParamWord(propNode, 0x28);
+			if (sectionNode != 0)
+			{
+				sectionNode = (int)ParamWord((Node*)(uintptr_t)params[0x90 / sizeof(uint32_t)], 0x28);
+				uint32_t listWord = ParamWord((Node*)(uintptr_t)sectionNode, 0x24);
+				if (PlausibleNode((Node*)(uintptr_t)sectionNode))
+					((Node*)(uintptr_t)sectionNode)->_86B4B0(8);
+				if (RawListCount(listWord, sectionListType) != 0)
+				{
+					sectionNode = (int)ParamWord((Node*)(uintptr_t)params[0x90 / sizeof(uint32_t)], 0x28);
+					listWord = ParamWord((Node*)(uintptr_t)sectionNode, 0x24);
+					if (PlausibleNode((Node*)(uintptr_t)sectionNode))
+						((Node*)(uintptr_t)sectionNode)->_86B4B0(8);
+
+					const int sectionIndex = (int)ParamWord(
+						(Node*)(uintptr_t)params[0x90 / sizeof(uint32_t)], 4);
+					uint32_t* const elem = RawListElemPtr(listWord, sectionIndex, sectionListType);
+					int sectionClone = elem ? (int)*elem : 0;
+					if (sectionType)
+					{
+						sectionType->Clone(&sectionClone, &sectionClone);
+						sectionType->Delete((char*)&section);
+					}
+					section = sectionClone;
+
+					int queueWord = (int)ParamWord((Node*)(uintptr_t)section, 0x1C);
+					int opValue = (int)buf[0];
+					int indexOut = 0;
+					listOp(entityListType, 7, &indexOut, &opValue, &queueWord);
+					if (indexOut <= -1)
+					{
+						//  not found: result flag stays 0
+					}
+					else
+					{
+						opValue = buf[1];
+						queueWord = (int)ParamWord((Node*)(uintptr_t)section, 0x1C);
+						listOp(entityListType, 0xB, &indexOut, &opValue, &queueWord);
+					}
+
+					int previousElem = 0;
+					for (int counter = 0;
+					     counter < RawListCount((uint32_t)queueWord, entityListType);
+					     ++counter)
+					{
+						const int elemWord = (int)RawListElemWord(
+							(uint32_t)queueWord, counter, entityListType);
+						if (elemWord != 0)
+						{
+							Node* const queueNode = (Node*)(uintptr_t)(uint32_t)elemWord;
+							uint32_t polled626 = 0;
+							if (PlausibleNode(queueNode))
+								queueNode->GetScriptEntityPropertyValue(0x626, (uint8_t*)&polled626);
+							int value = previousElem;
+							Node* const polledNode = (Node*)(uintptr_t)polled626;
+							if (PlausibleNode(polledNode))
+								polledNode->AddScriptProperty(8, (uint32_t*)&value);
+							previousElem = elemWord;
+						}
+					}
+
+					sectionNode = (int)ParamWord(
+						(Node*)(uintptr_t)params[0x90 / sizeof(uint32_t)], 0x28);
+					listWord = ParamWord((Node*)(uintptr_t)sectionNode, 0x24);
+					if (PlausibleNode((Node*)(uintptr_t)sectionNode))
+						((Node*)(uintptr_t)sectionNode)->_86B4B0(8);
+					int entryIndex = (int)ParamWord(
+						(Node*)(uintptr_t)params[0x90 / sizeof(uint32_t)], 4);
+					int newSection = section;
+					int targetList = (int)listWord;
+					listOp(sectionListType, 0xB, &entryIndex, &newSection, &targetList);
+				}
+			}
+		}
+		if (sectionType)
+			sectionType->Delete((char*)&section);
 	}
 
-	//  Purpose: DOCUMENTED STRUCTURAL SKELETON of helper
-	//  @0x7CA770 (~0x2210 bytes; called by Helper_7D0FE0):
-	//  property-0x626 reads (journal 8), GetWorldPos/
-	//  GetWorldOrient pairs, poll 0xA, journals 0x25, and
-	//  Helper_7CA3B0/@7CA460 result-code reads. No-op skeleton.
+	//  LEFT OPEN: helper @0x7CA770 (real GOG body
+	//  0x7CA770-0x7CC974, ~0x2205 bytes; called by
+	//  Helper_7D0FE0): property-0x626 reads (journal 8),
+	//  GetWorldPos/GetWorldOrient pairs, poll 0xA, journals
+	//  0x25, and Helper_7CA3B0/@7CA460 result-code reads.
+	//  Not ported: the body is a long interleaved pipeline whose
+	//  call receivers need a per-instruction pass.
 	static void Helper_7CA770(ScriptThread*, int*)
 	{
 	}
 
-	//  Purpose: DOCUMENTED STRUCTURAL SKELETON of helper
-	//  @0x7CC980 (~0x2B40 bytes; called by Handler_7D4600
-	//  cases 10/21): property-0x626 reads (journal 8),
-	//  GetWorldPos/GetWorldOrient pairs, poll 0xA/0,
+	//  LEFT OPEN: helper @0x7CC980 (real GOG body
+	//  0x7CC980-0x7CF4BB, ~0x2B3C bytes; called by
+	//  Handler_7D4600 cases 10/21): property-0x626 reads (journal
+	//  8), GetWorldPos/GetWorldOrient pairs, poll 0xA/0,
 	//  property-0xF5 read with TriggerGlobalScript 0x1DD, and
-	//  Helper_7C9FC0/@7CA1F0 calls. No-op skeleton body.
+	//  Helper_7C9FC0/@7CA1F0 calls. Not ported: the largest helper
+	//  in the file; its interleaved branches need a per-instruction
+	//  receiver pass.
 	static void Helper_7CC980(ScriptThread*, int*)
 	{
 	}
 
-	//  Purpose: DOCUMENTED STRUCTURAL SKELETON of helper
-	//  @0x7CF980 (~0x630 bytes; called by Helper_7D0440/
+	//  LEFT OPEN: helper @0x7CF980 (real GOG body
+	//  0x7CF980-0x7CFFA8, ~0x629 bytes; called by Helper_7D0440/
 	//  @7D0FE0): property-0x626 read (journal 8) and polls
-	//  9/8/7/0xA/2 in sequence. No-op skeleton body.
+	//  9/8/7/0xA/2 in sequence, selecting candidate sections.
+	//  Not ported: the selection pipeline mixes several cloned
+	//  s_traffic_section buffers, and the call receivers need a
+	//  per-instruction pass before a faithful translation is safe.
 	static void Helper_7CF980(ScriptThread*, int*)
 	{
 	}
 
-	//  Purpose: DOCUMENTED STRUCTURAL SKELETON of helper
-	//  @0x7CFFB0 (~0x430 bytes; called by State_7D03E0 with
-	//  (thread, 0)): repeated poll 5, Helper_62E140 disables,
-	//  TriggerGlobalScript 0x2AB, SendScript -10 (@869E60),
-	//  AddProp 0xB. No-op skeleton body.
-	static void Helper_7CFFB0(ScriptThread*, int*)
+	//  Purpose: section-list rebuild helper @0x7CFFB0 (cdecl
+	//  (thread, unused); called by State_7D03E0; verified with
+	//  REA + objdump): walks this node's params+0x0C entity list,
+	//  classifying each element by poll 0/1/5 and either disabling
+	//  it under Common (Helper_62E140) or push_backing it onto a
+	//  temp Global65 list (with a nested property-5 chain). The
+	//  temp list is then walked again: each element triggers global
+	//  script 0x2AB, sends -10 to Cache+0x254->params+0x40 after a
+	//  poll 3, is disabled under Common, has AddProp(0xB, 0) applied
+	//  to its property-0x626 node and is push_backed onto
+	//  params+0x10. Finally params+0x0C is cleared and the saved
+	//  node is disabled under Common. Every saved-callstack-ref gate
+	//  bails to the cleanup that deletes the temp list.
+	static void Helper_7CFFB0(ScriptThread* thread, int*)
 	{
+		Node* const savedNode = ScriptThread::CurrentScriptNode;
+		if (!thread || !savedNode || !savedNode->m_Parameters)
+			return;
+		uint32_t* const params = savedNode->m_Parameters;
+		DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
+
+		int workList[4] = {0, 0, 0, 0};
+		if (entityListType)
+			entityListType->ReturnNew(&workList[0]);
+		savedNode->_86B4B0(0);
+		workList[2] = -1;
+		for (;;)
+		{
+			workList[2] += 1;
+			if (workList[2] >= RawListCount(params[0x0C / sizeof(uint32_t)], entityListType))
+				break;
+			const uint32_t elem = RawListElemWord(params[0x0C / sizeof(uint32_t)],
+			                                      workList[2], entityListType);
+			uint32_t poll0 = 0;
+			PollWord_869E80((Node*)(uintptr_t)elem, 0, poll0);
+			if (poll0 == 1)
+			{
+				uint32_t poll5 = 0;
+				PollWord_869E80((Node*)(uintptr_t)elem, 5, poll5);
+				if (poll5 == 0)
+				{
+					int target = (int)elem;
+					workList[1] = 0;
+					ScriptThread::CurrentScriptNode = CommonScriptNode;
+					Helper_62E140(thread, &target);
+					if (thread->HasCallStackRef())
+						goto CLEANUP;
+				}
+				else
+				{
+					uint32_t p5a = 0;
+					PollWord_869E80((Node*)(uintptr_t)elem, 5, p5a);
+					uint32_t p5b = 0;
+					PollWord_869E80((Node*)(uintptr_t)p5a, 5, p5b);
+					if (p5b != 0)
+					{
+						uint32_t p5c = 0;
+						PollWord_869E80((Node*)(uintptr_t)p5a, 5, p5c);
+						uint32_t p5d = 0;
+						PollWord_869E80((Node*)(uintptr_t)p5c, 5, p5d);
+						int pairValue = (int)p5d;
+						int pairList = workList[0];
+						int* pair[2] = {&pairValue, &pairList};
+						entityListType->PerformOperation(9, pair);
+					}
+					else
+					{
+						uint32_t polled = 0;
+						workList[1] = 0;
+						PollWord_869E80((Node*)(uintptr_t)elem, 5, polled);
+						int target = (int)polled;
+						ScriptThread::CurrentScriptNode = CommonScriptNode;
+						Helper_62E140(thread, &target);
+						if (thread->HasCallStackRef())
+							goto CLEANUP;
+					}
+				}
+			}
+			else
+			{
+				uint32_t poll1 = 0;
+				PollWord_869E80((Node*)(uintptr_t)elem, 1, poll1);
+				if (poll1 == 2)
+				{
+					uint32_t poll5 = 0;
+					PollWord_869E80((Node*)(uintptr_t)elem, 5, poll5);
+					if (poll5 == 0)
+					{
+						int target = (int)elem;
+						ScriptThread::CurrentScriptNode = CommonScriptNode;
+						Helper_62E140(thread, &target);
+						if (thread->HasCallStackRef())
+							goto CLEANUP;
+						workList[1] = 0;
+					}
+					else
+					{
+						uint32_t p5 = 0;
+						PollWord_869E80((Node*)(uintptr_t)elem, 5, p5);
+						int pairValue = (int)p5;
+						int pairList = workList[0];
+						int* pair[2] = {&pairValue, &pairList};
+						entityListType->PerformOperation(9, pair);
+					}
+				}
+				else
+				{
+					uint32_t poll1b = 0;
+					PollWord_869E80((Node*)(uintptr_t)elem, 1, poll1b);
+					if (poll1b != 8)
+					{
+						int target = (int)elem;
+						workList[1] = 0;
+						ScriptThread::CurrentScriptNode = CommonScriptNode;
+						Helper_62E140(thread, &target);
+						if (thread->HasCallStackRef())
+							goto CLEANUP;
+					}
+					else
+					{
+						int pairValue = (int)elem;
+						int pairList = workList[0];
+						int* pair[2] = {&pairValue, &pairList};
+						entityListType->PerformOperation(9, pair);
+					}
+				}
+			}
+			savedNode->_86B4B0(0);
+		}
+
+		workList[3] = 0;
+		while (workList[3] < RawListCount((uint32_t)workList[0], entityListType))
+		{
+			const uint32_t elem = RawListElemWord((uint32_t)workList[0],
+			                                      workList[3], entityListType);
+			Node* const elemNode = (Node*)(uintptr_t)elem;
+			if (PlausibleNode(elemNode))
+				elemNode->TriggerGlobalScript(0x2ab, nullptr);
+			if (thread->HasCallStackRef())
+				goto CLEANUP;
+
+			const uint32_t chainNode = ParamWord(CacheScriptNode, 0x254);
+			const uint32_t targetNode = ParamWord((Node*)(uintptr_t)chainNode, 0x40);
+			uint32_t poll3 = 0;
+			PollWord_869E80((Node*)(uintptr_t)targetNode, 3, poll3);
+			int sendBuf[2] = {(int)poll3, 0};
+			SendScript_869E60((Node*)(uintptr_t)targetNode, -10, sendBuf);
+			if (thread->HasCallStackRef())
+				goto CLEANUP;
+
+			int target = (int)elem;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, &target);
+			if (thread->HasCallStackRef())
+				goto CLEANUP;
+
+			const uint32_t prop626 = GetPropWord_86A6A0(elemNode, 0x626);
+			Node* const propNode = (Node*)(uintptr_t)prop626;
+			if (PlausibleNode(propNode))
+			{
+				int zero = 0;
+				propNode->AddScriptProperty(0xB, (uint32_t*)&zero);
+			}
+			savedNode->_86B4B0(1);
+			int pairValue = (int)elem;
+			int pairList = (int)ParamWord(savedNode, 0x10);
+			int* pair[2] = {&pairValue, &pairList};
+			entityListType->PerformOperation(9, pair);
+			workList[3] += 1;
+		}
+
+		savedNode->_86B4B0(0);
+		{
+			int listWord = (int)ParamWord(savedNode, 0x0C);
+			int* pp[1] = {&listWord};
+			entityListType->PerformOperation(3, pp);
+		}
+		{
+			int target = (int)(uintptr_t)savedNode;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, &target);
+		}
+
+	CLEANUP:
+		if (entityListType)
+			entityListType->Delete((char*)&workList[0]);
 	}
 
-	//  Purpose: DOCUMENTED STRUCTURAL SKELETON of helper
-	//  @0x7D0440 (~0x7D0 bytes; called by Helper_7D3B70):
-	//  property-0x626 reads, polls 8/0/2, HasPropertyId,
-	//  Helper_7CF980 call and journal 8 tail. No-op skeleton.
-	static void Helper_7D0440(ScriptThread*, int*)
+	//  Purpose: section candidate selector @0x7D0440 (cdecl
+	//  (thread, buf); buf[1] is the entity; verified with
+	//  REA + objdump): walks the section list of buf[1]'s
+	//  property-0x626 node and buckets each index into five
+	//  list(integer) locals by Status of the cloned section and
+	//  of its first queue element (plus the poll-0/poll-2
+	//  difference): 0/0, 0/1, 1, 3 and "not type 2". One bucket is
+	//  chosen (A..D priority) and a random element picked; when
+	//  that section is type 2 and the last bucket is non-empty,
+	//  Helper_7CF980 decides whether to re-pick from it. The chosen
+	//  index is written to buf[0] and, when valid, journal 8/2
+	//  update params+0x2C->params[3] with OneOverLength * the
+	//  initial distance product.
+	static void Helper_7D0440(ScriptThread* thread, int* buf)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!thread || !buf || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const sectionType = (DataType*)GlobalScriptsArray[152];
+		DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
+		DataType* const sectionListType = (DataType*)GlobalScriptsArray[159];
+		DataType* const intListType = (DataType*)GlobalScriptsArray[216];
+		Node* const savedCurrent = node;
+		int lists[5] = {0, 0, 0, 0, 0};
+		auto pushIndex = [&](int listIndex, int value) {
+			if (!intListType)
+				return;
+			int v = value;
+			int l = lists[listIndex];
+			int* pp[2] = {&v, &l};
+			intListType->PerformOperation(9, pp);
+			lists[listIndex] = l;
+		};
+		int sectionA = 0;
+		int sectionB = 0;
+		for (int i = 0; i < 5; ++i)
+			if (intListType)
+				intListType->ReturnNew(&lists[i]);
+		if (sectionType)
+		{
+			sectionType->ReturnNew(&sectionA);
+			sectionType->ReturnNew(&sectionB);
+		}
+
+		uint32_t prop626 = GetPropWord_86A6A0(
+			(Node*)(uintptr_t)(uint32_t)buf[1], 0x626);
+		node->_86B4B0(8);
+		params[0x2C / sizeof(uint32_t)] = prop626;
+		const uint32_t sectionNode = ParamWord((Node*)(uintptr_t)prop626, 0x28);
+		const uint32_t sectionList = ParamWord((Node*)(uintptr_t)sectionNode, 0x24);
+		if (PlausibleNode((Node*)(uintptr_t)sectionNode))
+			((Node*)(uintptr_t)sectionNode)->_86B4B0(8);
+		const uint32_t firstIndex = ParamWord(
+			(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 4);
+		uint32_t* const firstSection = RawListElemPtr(sectionList, (int)firstIndex,
+		                                              sectionListType);
+		const uint32_t propField = ParamWord(
+			(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 3);
+		const float initialDistance = firstSection
+			? *(float*)firstSection * *(float*)&propField : 0.0f;
+
+		int loopIndex = 0;
+		for (;;)
+		{
+			const uint32_t loopNode = ParamWord(
+				(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x2C);
+			const uint32_t loopList = ParamWord((Node*)(uintptr_t)loopNode, 0x24);
+			if (PlausibleNode((Node*)(uintptr_t)loopNode))
+				((Node*)(uintptr_t)loopNode)->_86B4B0(8);
+			if (loopIndex > RawListCount(loopList, sectionListType) - 1)
+				break;
+
+			uint32_t* const elem = RawListElemPtr(loopList, loopIndex, sectionListType);
+			int sectionClone = elem ? (int)*elem : 0;
+			if (sectionType && sectionClone)
+			{
+				sectionType->Clone(&sectionClone, &sectionClone);
+				sectionType->Delete((char*)&sectionA);
+				sectionA = sectionClone;
+			}
+			Node* const sectionATo = (Node*)(uintptr_t)ParamWord(
+				(Node*)(uintptr_t)sectionA, 8);
+			uint32_t poll1 = 0;
+			PollWord_869E80(sectionATo, 1, poll1);
+			if (poll1 != 3)
+			{
+				uint32_t poll8 = 0;
+				PollWord_869E80(sectionATo, 8, poll8);
+				if (sectionATo)
+					sectionATo->_86B4B0(8);
+				if (RawListCount(poll8, entityListType) > 0)
+				{
+					uint32_t poll8b = 0;
+					PollWord_869E80(sectionATo, 8, poll8b);
+					if (sectionATo)
+						sectionATo->_86B4B0(8);
+					const uint32_t firstWord = RawListElemWord(poll8b, 0, entityListType);
+					int firstClone = (int)firstWord;
+					if (sectionType && firstClone)
+					{
+						sectionType->Clone(&firstClone, &firstClone);
+						sectionType->Delete((char*)&sectionB);
+						sectionB = firstClone;
+					}
+					int diff = 1;
+					Node* const sectionBTo = (Node*)(uintptr_t)ParamWord(
+						(Node*)(uintptr_t)sectionB, 8);
+					Node* const targetNode = sectionBTo ? sectionBTo->m_Parent : nullptr;
+					const uint32_t cache188 = ParamWord(CacheScriptNode, 0x188);
+					int hasArgs[2] = {0, (int)cache188};
+					if (PlausibleNode(targetNode))
+						targetNode->HasPropertyId(hasArgs);
+					if (hasArgs[0] != 0)
+					{
+						uint32_t poll0 = 0, poll2 = 0;
+						PollWord_869E80(targetNode, 0, poll0);
+						PollWord_869E80(targetNode, 2, poll2);
+						diff = (int)poll0 - (int)poll2;
+					}
+					const uint32_t statusA = (uint32_t)ParamWord((Node*)(uintptr_t)sectionA, 0x10);
+					const uint32_t statusB = (uint32_t)ParamWord((Node*)(uintptr_t)sectionB, 0x10);
+					if (statusA == 0 && statusB == 0 && diff > 0)
+						pushIndex(0, loopIndex);
+					if (statusA == 0 && statusB == 1 && diff > 0)
+						pushIndex(1, loopIndex);
+					if (statusA == 1 && diff > 0)
+						pushIndex(2, loopIndex);
+					if (statusA == 3 && diff > 0)
+						pushIndex(3, loopIndex);
+					if (ParamWord((Node*)(uintptr_t)sectionA, 0x18) != 2)
+						pushIndex(4, loopIndex);
+				}
+			}
+			loopIndex += 1;
+		}
+
+		int chosen = -1;
+		{
+			const uint32_t listNode = ParamWord(
+				(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x2C);
+			const uint32_t listWord = ParamWord((Node*)(uintptr_t)listNode, 0x24);
+			if (RawListCount(listWord, sectionListType) >= 1)
+			{
+				int randBuf[2] = {0, 0};
+				randBuf[1] = RawListCount(listWord, sectionListType);
+				if (tBuiltin)
+					tBuiltin->Rand_integer(randBuf);
+				chosen = randBuf[0];
+				int selectedList = -1;
+				for (int i = 0; i < 4; ++i)
+				{
+					if (RawListCount((uint32_t)lists[i], intListType) > 0)
+					{
+						selectedList = i;
+						break;
+					}
+				}
+				if (selectedList >= 0)
+				{
+					randBuf[1] = RawListCount((uint32_t)lists[selectedList], intListType);
+					if (tBuiltin)
+						tBuiltin->Rand_integer(randBuf);
+					chosen = (int)RawListElemWord((uint32_t)lists[selectedList],
+					                              randBuf[0], intListType);
+				}
+				//  type-2 section: let Helper_7CF980 re-pick from list E
+				const uint32_t checkNode = ParamWord(
+					(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x2C);
+				const uint32_t checkList = ParamWord((Node*)(uintptr_t)checkNode, 0x24);
+				const uint32_t checked = RawListElemWord(checkList, chosen, sectionListType);
+				if (ParamWord((Node*)(uintptr_t)checked, 0x18) == 2 &&
+				    RawListCount((uint32_t)lists[4], intListType) > 0)
+				{
+					int selBuf[2] = {0, buf[1]};
+					ScriptThread::CurrentScriptNode = savedCurrent;
+					Helper_7CF980(thread, selBuf);
+					if (selBuf[0] == 0)
+					{
+						randBuf[1] = RawListCount((uint32_t)lists[4], intListType);
+						if (tBuiltin)
+							tBuiltin->Rand_integer(randBuf);
+						chosen = (int)RawListElemWord((uint32_t)lists[4],
+						                              randBuf[0], intListType);
+					}
+				}
+			}
+		}
+
+		if (chosen >= 0)
+		{
+			const uint32_t propNode = params[0x2C / sizeof(uint32_t)];
+			const uint32_t listNode = ParamWord((Node*)(uintptr_t)propNode, 0x2C);
+			if (PlausibleNode((Node*)(uintptr_t)listNode))
+				((Node*)(uintptr_t)listNode)->_86B4B0(8);
+			const uint32_t listWord = ParamWord((Node*)(uintptr_t)listNode, 0x24);
+			const uint32_t sectionElem = RawListElemWord(listWord, chosen, sectionListType);
+			const uint32_t oneOverLength = ParamWord((Node*)(uintptr_t)sectionElem, 0x0C);
+			const float value = *(float*)&oneOverLength * initialDistance;
+			if (PlausibleNode((Node*)(uintptr_t)propNode))
+				((Node*)(uintptr_t)propNode)->_86B4B0(2);
+			Node* const propNode2 = (Node*)(uintptr_t)propNode;
+			if (propNode2 && propNode2->m_Parameters)
+				*(float*)&propNode2->m_Parameters[3] = value;
+		}
+		buf[0] = chosen;
+
+		for (int i = 0; i < 5; ++i)
+			if (intListType)
+				intListType->Delete((char*)&lists[i]);
+		if (sectionType)
+		{
+			sectionType->Delete((char*)&sectionA);
+			sectionType->Delete((char*)&sectionB);
+		}
 	}
 
-	//  Purpose: DOCUMENTED STRUCTURAL SKELETON of helper
-	//  @0x7D0FE0 (~0x1BC0 bytes; called by helpers @7D3010/
-	//  @7D3A00/@7D3B70): property-0x626 reads, journals
-	//  8/0x1E/9/0xA, Helper_7CF4C0 and Helper_7CA770 calls,
-	//  VmCall_7D1650 result reads. No-op skeleton body.
-	static void Helper_7D0FE0(ScriptThread*, int*)
+	//  Purpose: section rebuild helper @0x7D0FE0 (cdecl
+	//  (thread, buf); buf[0] entity, buf[1] index, buf[2] flag;
+	//  verified with REA + objdump): reads property 0x626 of
+	//  buf[0] (journal 8) into params+0x2C and stores buf[1] into
+	//  its params[1]. It clones the addressed s_traffic_section,
+	//  records its +4/+8 words into params+0x84 and the section
+	//  node (journals 0x1E/9/0xA), runs Helper_7CF4C0 when the
+	//  +4 word's params[2] is 1 or buf[2] is set (and
+	//  Helper_7CA770), then rebuilds the Queue: elements whose
+	//  poll-2 values are below the current threshold are re-added,
+	//  the queue is replaced by the new Global65 list and relinked
+	//  with AddProp 8. Status/EndStatus come from
+	//  Helper_7CA3B0/7CA460, the section list entry is replaced
+	//  (Global159 op 0xB) and a property-2 counter is bumped when
+	//  HasPropertyId(Cache+0x18C) holds.
+	static void Helper_7D0FE0(ScriptThread* thread, int* buf)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!thread || !buf || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const sectionType = (DataType*)GlobalScriptsArray[152];
+		DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
+		DataType* const sectionListType = (DataType*)GlobalScriptsArray[159];
+		Node* const savedCurrent = node;
+
+		int section = 0;
+		int localList = 0;
+		if (sectionType)
+			sectionType->ReturnNew(&section);
+		if (entityListType)
+			entityListType->ReturnNew(&localList);
+		auto cleanup = [&]() {
+			if (sectionType)
+				sectionType->Delete((char*)&section);
+			if (entityListType)
+				entityListType->Delete((char*)&localList);
+		};
+
+		uint32_t prop626 = GetPropWord_86A6A0(
+			(Node*)(uintptr_t)(uint32_t)buf[0], 0x626);
+		node->_86B4B0(8);
+		params[0x2C / sizeof(uint32_t)] = prop626;
+		const uint32_t bufIndex = (uint32_t)buf[1];
+		if (PlausibleNode((Node*)(uintptr_t)prop626))
+			((Node*)(uintptr_t)prop626)->_86B4B0(0);
+		{
+			Node* const propNode = (Node*)(uintptr_t)prop626;
+			if (propNode && propNode->m_Parameters)
+				propNode->m_Parameters[1] = bufIndex;
+		}
+		const uint32_t sectionNode = ParamWord(
+			(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x2C);
+		const uint32_t listWord = ParamWord((Node*)(uintptr_t)sectionNode, 0x24);
+		if (PlausibleNode((Node*)(uintptr_t)sectionNode))
+			((Node*)(uintptr_t)sectionNode)->_86B4B0(8);
+		const int sectionIndex = (int)ParamWord(
+			(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 4);
+		uint32_t* const elem = RawListElemPtr(listWord, sectionIndex, sectionListType);
+		int sectionClone = elem ? (int)*elem : 0;
+		if (sectionType && sectionClone)
+		{
+			sectionType->Clone(&sectionClone, &sectionClone);
+			sectionType->Delete((char*)&section);
+			section = sectionClone;
+		}
+
+		node->_86B4B0(0x1E);
+		const uint32_t sectionWord4 = (uint32_t)ParamWord((Node*)(uintptr_t)section, 4);
+		params[0x84 / sizeof(uint32_t)] = sectionWord4;
+		if (PlausibleNode((Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)]))
+			((Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)])->_86B4B0(9);
+		{
+			Node* const propNode = (Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)];
+			if (propNode && propNode->m_Parameters)
+				propNode->m_Parameters[0x28 / sizeof(uint32_t)] = sectionWord4;
+		}
+		const uint32_t sectionWord8 = (uint32_t)ParamWord((Node*)(uintptr_t)section, 8);
+		if (PlausibleNode((Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)]))
+			((Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)])->_86B4B0(0xA);
+		{
+			Node* const propNode = (Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)];
+			if (propNode && propNode->m_Parameters)
+				propNode->m_Parameters[0x2C / sizeof(uint32_t)] = sectionWord8;
+		}
+
+		const uint32_t word84Node = (uint32_t)ParamWord((Node*)(uintptr_t)params[0x84 / sizeof(uint32_t)], 0);
+		const uint32_t mode = (uint32_t)ParamWord((Node*)(uintptr_t)word84Node, 8);
+		if (mode == 1)
+		{
+			const uint32_t zero = 0;
+			if (PlausibleNode((Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)]))
+				((Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)])->_86B4B0(2);
+			{
+				Node* const propNode = (Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)];
+				if (propNode && propNode->m_Parameters)
+					propNode->m_Parameters[3] = zero;
+			}
+			int callBuf[1] = {(int)buf[0]};
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			Helper_7CF4C0(thread, callBuf);
+			if (thread->HasCallStackRef())
+			{
+				cleanup();
+				return;
+			}
+		}
+		if (buf[2] != 0)
+		{
+			int callBuf[1] = {(int)buf[0]};
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			Helper_7CF4C0(thread, callBuf);
+			if (thread->HasCallStackRef())
+			{
+				cleanup();
+				return;
+			}
+			int local24 = buf[0];
+			int local28 = 0;
+			int helperBuf[2] = {local24, local28};
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			Helper_7CA770(thread, helperBuf);
+			if (thread->HasCallStackRef())
+			{
+				cleanup();
+				return;
+			}
+		}
+
+		{
+			const uint32_t oneOverLength = (uint32_t)ParamWord((Node*)(uintptr_t)section, 0x0C);
+			const uint32_t field = (uint32_t)ParamWord(
+				(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x1C);
+			const float value = *(float*)&field * *(float*)&oneOverLength * 1.1f;
+			if (PlausibleNode((Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)]))
+				((Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)])->_86B4B0(7);
+			{
+				Node* const propNode = (Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)];
+				if (propNode && propNode->m_Parameters)
+					*(float*)&propNode->m_Parameters[0x20 / sizeof(uint32_t)] = value;
+			}
+		}
+		{
+			const uint32_t zero = 0;
+			if (PlausibleNode((Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)]))
+				((Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)])->_86B4B0(8);
+			Node* const propNode = (Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)];
+			if (propNode && propNode->m_Parameters)
+				propNode->m_Parameters[0x24 / sizeof(uint32_t)] = zero;
+		}
+
+		const int queueCount = RawListCount(ParamWord((Node*)(uintptr_t)section, 0x1C),
+		                                    entityListType);
+		if (queueCount < 1)
+		{
+			int pairA = buf[0];
+			int pairB = (int)ParamWord((Node*)(uintptr_t)section, 0x1C);
+			int* pp[2] = {&pairA, &pairB};
+			if (entityListType)
+				entityListType->PerformOperation(9, pp);
+		}
+		else
+		{
+			float previousPoll = 2.0f;
+			for (int i = 0; i <= queueCount - 1; ++i)
+			{
+				const uint32_t propField = ParamWord(
+					(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 3);
+				const uint32_t elemWord = RawListElemWord(
+					ParamWord((Node*)(uintptr_t)section, 0x1C), i, entityListType);
+				uint32_t elemProp = GetPropWord_86A6A0((Node*)(uintptr_t)elemWord, 0x626);
+				uint32_t polled2 = 0;
+				PollWord_869E80((Node*)(uintptr_t)elemProp, 2, polled2);
+				if (*(float*)&propField < previousPoll &&
+				    *(float*)&polled2 < *(float*)&propField)
+				{
+					int pairA = buf[0];
+					int pairB = localList;
+					int* pp[2] = {&pairA, &pairB};
+					if (entityListType)
+						entityListType->PerformOperation(9, pp);
+				}
+				{
+					int pairA = (int)elemWord;
+					int pairB = localList;
+					int* pp[2] = {&pairA, &pairB};
+					if (entityListType)
+						entityListType->PerformOperation(9, pp);
+				}
+				elemProp = GetPropWord_86A6A0((Node*)(uintptr_t)elemWord, 0x626);
+				uint32_t polled2b = 0;
+				PollWord_869E80((Node*)(uintptr_t)elemProp, 2, polled2b);
+				previousPoll = *(float*)&polled2b;
+			}
+			if (queueCount == RawListCount((uint32_t)localList, entityListType))
+			{
+				int pairA = buf[0];
+				int pairB = localList;
+				int* pp[2] = {&pairA, &pairB};
+				if (entityListType)
+					entityListType->PerformOperation(9, pp);
+			}
+			if (entityListType)
+			{
+				entityListType->Delete((char*)(uintptr_t)(section + 0x1C));
+				*(uint32_t*)(uintptr_t)(section + 0x1C) = (uint32_t)localList;
+				entityListType->Clone((const int*)(uintptr_t)(section + 0x1C),
+				                      (int*)(uintptr_t)(section + 0x1C));
+			}
+			for (int i = 0; i <= RawListCount(ParamWord((Node*)(uintptr_t)section, 0x1C),
+			                                 entityListType) - 1; ++i)
+			{
+				if (i == 0)
+				{
+					const uint32_t first = RawListElemWord(
+						ParamWord((Node*)(uintptr_t)section, 0x1C), 0, entityListType);
+					const uint32_t polled = GetPropWord_86A6A0(
+						(Node*)(uintptr_t)first, 0x626);
+					int zero = 0;
+					AddProp_869EA0((Node*)(uintptr_t)polled, 8, (uint32_t)zero);
+				}
+				else
+				{
+					const uint32_t cur = RawListElemWord(
+						ParamWord((Node*)(uintptr_t)section, 0x1C), i, entityListType);
+					const uint32_t polled = GetPropWord_86A6A0(
+						(Node*)(uintptr_t)cur, 0x626);
+					const uint32_t prev = RawListElemWord(
+						ParamWord((Node*)(uintptr_t)section, 0x1C), i - 1, entityListType);
+					AddProp_869EA0((Node*)(uintptr_t)polled, 8, prev);
+				}
+			}
+		}
+
+		{
+			int sectionBuf[2] = {0, section};
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			Helper_7CA3B0(thread, sectionBuf);
+			*(uint32_t*)(uintptr_t)(section + 0x10) = (uint32_t)sectionBuf[0];
+			if (!thread->HasCallStackRef())
+			{
+				int sectionBuf2[2] = {0, section};
+				ScriptThread::CurrentScriptNode = savedCurrent;
+				Helper_7CA460(thread, sectionBuf2);
+				*(uint32_t*)(uintptr_t)(section + 0x14) = (uint32_t)sectionBuf2[0];
+				if (!thread->HasCallStackRef())
+				{
+					const uint32_t tailList = ParamWord(
+						(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x24);
+					Node* const tailNode = (Node*)(uintptr_t)ParamWord(
+						(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x28);
+					if (PlausibleNode(tailNode))
+						tailNode->_86B4B0(8);
+					int tailIndex = (int)ParamWord(
+						(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 4);
+					int tailSection = section;
+					int tailListWord = (int)tailList;
+					int* pp[3] = {&tailIndex, &tailSection, &tailListWord};
+					if (sectionListType)
+						sectionListType->PerformOperation(0xB, pp);
+
+					const uint32_t counterNode = ParamWord(
+						(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x2C);
+					const uint32_t target = ParamWord((Node*)(uintptr_t)counterNode, 0x40);
+					const uint32_t cache18C = ParamWord(CacheScriptNode, 0x18C);
+					int hasArgs[2] = {0, (int)cache18C};
+					if (PlausibleNode((Node*)(uintptr_t)target))
+						((Node*)(uintptr_t)target)->HasPropertyId(hasArgs);
+					if (hasArgs[0] != 0)
+					{
+						const uint32_t counterNode2 = ParamWord(
+							(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x2C);
+						const uint32_t target2 = ParamWord(
+							(Node*)(uintptr_t)counterNode2, 0x40);
+						uint32_t polled2 = 0;
+						PollWord_869E80((Node*)(uintptr_t)target2, 2, polled2);
+						AddProp_869EA0((Node*)(uintptr_t)target2, 2, polled2 + 1);
+					}
+				}
+			}
+		}
+
+		cleanup();
 	}
 
-	//  Purpose: DOCUMENTED STRUCTURAL SKELETON of helper
-	//  @0x7D3010 (~0x9F0 bytes; cdecl (thread, buf) with
+	//  LEFT OPEN: helper @0x7D3010 (real GOG body
+	//  0x7D3010-0x7D39F1, ~0x9E2 bytes; cdecl (thread, buf) with
 	//  buf[0] a 0/1 flag; called by State_7D4050 phase 4 with
 	//  {0} and by Handler_7D4600 with {1}): journals 1,
 	//  Helper_7C94B0 call, AddProp 9/3 on property-0x626 nodes,
 	//  SetPos, GetWorldPos pair, Helper_62E140/62E110 pair
 	//  calls, polls 8/1, TriggerGlobalScript 0x2A9/0x2AA and
-	//  VmCall_7D1650. No-op skeleton body.
+	//  VmCall_7D1650. Not ported: it depends on the unported
+	//  Helper_7C94B0/7D1650 and mixes vector-space math whose
+	//  receivers need a per-instruction pass.
 	static void Helper_7D3010(ScriptThread*, int*)
 	{
 	}
 
-	//  Purpose: DOCUMENTED STRUCTURAL SKELETON of helper
-	//  @0x7D3A00 (~0x170 bytes; no direct caller in the
-	//  unpacked text): property-0x626 read (journal 8 x2),
-	//  then VmCall_7D0C10 and Helper_7D0FE0 calls. Kept decoded
-	//  for completeness; no-op skeleton body.
-	static void Helper_7D3A00(ScriptThread*, int*)
+	//  Purpose: section-entry helper @0x7D3A00 (cdecl
+	//  (thread, buf); no direct caller in the unpacked text;
+	//  verified with REA + objdump): reads property 0x626 of
+	//  buf[1] (journal 8) into params+0x2C. When that node's
+	//  params[6] == 2 it takes the s_traffic_section at index
+	//  params[2] of its params+9 list, clones it into a local
+	//  buffer (journal 8) and, for Status 0/1, runs Helper_7D0C10
+	//  then Helper_7D0FE0 with the section node and params[2],
+	//  bailing on a set saved callstack ref. buf[0] receives 1
+	//  only when both calls ran to completion.
+	static void Helper_7D3A00(ScriptThread* thread, int* buf)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!thread || !buf || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const sectionType = (DataType*)GlobalScriptsArray[152];
+		DataType* const sectionListType = (DataType*)GlobalScriptsArray[159];
+		Node* const savedCurrent = node;
+
+		int section = 0;
+		if (sectionType)
+			sectionType->ReturnNew(&section);
+		int result = 1;
+		uint32_t prop626 = GetPropWord_86A6A0(
+			(Node*)(uintptr_t)(uint32_t)buf[1], 0x626);
+		node->_86B4B0(8);
+		params[0x2C / sizeof(uint32_t)] = prop626;
+		if ((int)ParamWord((Node*)(uintptr_t)prop626, 0x18) == 2)
+		{
+			result = 0;
+			const uint32_t sectionNode = ParamWord(
+				(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x2C);
+			if (PlausibleNode((Node*)(uintptr_t)sectionNode))
+				((Node*)(uintptr_t)sectionNode)->_86B4B0(8);
+			const uint32_t listWord = ParamWord((Node*)(uintptr_t)sectionNode, 0x24);
+			const int index = (int)ParamWord(
+				(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 8);
+			uint32_t* const elem = RawListElemPtr(listWord, index, sectionListType);
+			int sectionClone = elem ? (int)*elem : 0;
+			if (sectionType && sectionClone)
+			{
+				sectionType->Clone(&sectionClone, &sectionClone);
+				sectionType->Delete((char*)&section);
+				section = sectionClone;
+			}
+			const uint32_t status = (uint32_t)sectionClone
+				? *(uint32_t*)(uintptr_t)(sectionClone + 0x10) : 0;
+			if (status == 0 || status == 1)
+			{
+				int callBuf[1] = {(int)buf[1]};
+				ScriptThread::CurrentScriptNode = savedCurrent;
+				Helper_7D0C10(thread, callBuf);
+				if (!thread->HasCallStackRef())
+				{
+					int callBuf2[3];
+					callBuf2[0] = buf[1];
+					callBuf2[1] = (int)ParamWord(
+						(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 8);
+					callBuf2[2] = 0;
+					ScriptThread::CurrentScriptNode = savedCurrent;
+					Helper_7D0FE0(thread, callBuf2);
+					if (!thread->HasCallStackRef())
+						result = 1;
+				}
+			}
+		}
+		buf[0] = result;
+		if (sectionType)
+			sectionType->Delete((char*)&section);
 	}
 
-	//  Purpose: DOCUMENTED STRUCTURAL SKELETON of helper
-	//  @0x7D3B70 (~0x4E0 bytes; cdecl (thread, buf) with
-	//  buf[1] an input node and buf[0] written on return;
-	//  called by State_7D6A40 and Handler_7D4600 case 19):
-	//  property-0x626 reads, Helper_7D0440/VmCall_7D0C10/
-	//  Helper_7D0FE0 calls, AddProp 5/9, setter 0x658,
-	//  TriggerGlobalScript 0x1DD on property-0xF5 node, and
-	//  repeated poll 5 with Helper_62E140 disables. No-op
-	//  skeleton body (callers read buf[0], left untouched).
-	static void Helper_7D3B70(ScriptThread*, int*)
+	//  Purpose: section dispatch helper @0x7D3B70 (cdecl
+	//  (thread, buf); buf[1] is the entity and buf[0] is written;
+	//  called by State_7D6A40 and Handler_7D4600 case 19; verified
+	//  with REA + objdump): reads property 0x626 of buf[1]
+	//  (journal 8) into params+0x2C. When the section node's
+	//  params[2] is not 3 it runs Helper_7D0440; a negative index
+	//  resets the section properties (AddProp 5/9, journal 2,
+	//  param 3 = 0.99f, setter 0x658, poll 0 and global script
+	//  0x1DD on property 0xF5), a valid index runs
+	//  Helper_7D0C10/7D0FE0/7D1650; both set buf[0] = 1. Otherwise
+	//  Helper_7D0C10 runs, params+0xC is cleared (journal 0xB) and
+	//  buf[1]'s poll 0/1/5 classification decides between disabling
+	//  nodes under Common (Helper_62E140), push_backing buf[1] onto
+	//  params+0x10, or setting buf[0] = 0.
+	static void Helper_7D3B70(ScriptThread* thread, int* buf)
 	{
+		Node* const savedNode = ScriptThread::CurrentScriptNode;
+		if (!thread || !buf || !savedNode || !savedNode->m_Parameters)
+			return;
+		uint32_t* const params = savedNode->m_Parameters;
+		DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
+
+		uint32_t prop626 = GetPropWord_86A6A0(
+			(Node*)(uintptr_t)(uint32_t)buf[1], 0x626);
+		savedNode->_86B4B0(8);
+		params[0x2C / sizeof(uint32_t)] = prop626;
+		uint32_t sectionNode = ParamWord((Node*)(uintptr_t)prop626, 0x28);
+		ScriptThread::CurrentScriptNode = savedNode;
+
+		if (sectionNode != 0)
+		{
+			sectionNode = ParamWord(
+				(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x2C);
+			const uint32_t mode = (uint32_t)ParamWord((Node*)(uintptr_t)sectionNode, 8);
+			if (mode != 3)
+			{
+				int adminBuf[2] = {0, buf[1]};
+				Helper_7D0440(thread, adminBuf);
+				const int chosen = adminBuf[0];
+				if (thread->HasCallStackRef())
+					return;
+				if (chosen < 0)
+				{
+					const uint32_t argNode = (uint32_t)buf[1];
+					const uint32_t prop = GetPropWord_86A6A0(
+						(Node*)(uintptr_t)argNode, 0x626);
+					int value = 2;
+					AddProp_869EA0((Node*)(uintptr_t)prop, 5, (uint32_t)value);
+					const uint32_t target = ParamWord(
+						(Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)], 0x2C);
+					const uint32_t cached = ParamWord((Node*)(uintptr_t)target, 3);
+					(void)cached;
+					float ninetyNine = 0.99f;
+					{
+						Node* const propNode = (Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)];
+						if (propNode)
+							propNode->_86B4B0(2);
+					}
+					{
+						Node* const propNode = (Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)];
+						if (propNode && propNode->m_Parameters)
+							*(float*)&propNode->m_Parameters[3] = ninetyNine;
+					}
+					value = 0;
+					AddProp_869EA0((Node*)(uintptr_t)prop, 9, (uint32_t)value);
+					{
+						int callBuf[1] = {buf[1]};
+						ScriptThread::CurrentScriptNode = savedNode;
+						Helper_7D0C10(thread, callBuf);
+						if (thread->HasCallStackRef())
+							return;
+					}
+					{
+						const uint32_t prop2 = GetPropWord_86A6A0(
+							(Node*)(uintptr_t)(uint32_t)buf[1], 0x626);
+						int zero = 0;
+						AddProp_869EA0((Node*)(uintptr_t)prop2, 3, (uint32_t)zero);
+					}
+					{
+						const uint32_t prop3 = GetPropWord_86A6A0(
+							(Node*)(uintptr_t)(uint32_t)buf[1], 0x626);
+						int zero = 0;
+						if (PlausibleNode((Node*)(uintptr_t)prop3))
+							((Node*)(uintptr_t)prop3)->CallPropertySetter(
+								0x658, &zero);
+					}
+					uint32_t poll0 = 0;
+					PollWord_869E80((Node*)(uintptr_t)(uint32_t)buf[1], 0, poll0);
+					if (poll0 == 1)
+					{
+						const uint32_t propF5 = GetPropWord_86A6A0(
+							(Node*)(uintptr_t)(uint32_t)buf[1], 0xF5);
+						int triggerArgs[2] = {0, 0};
+						if (PlausibleNode((Node*)(uintptr_t)propF5))
+							((Node*)(uintptr_t)propF5)->TriggerGlobalScript(
+								0x1DD, triggerArgs);
+						if (!thread->HasCallStackRef())
+							buf[0] = 1;
+						return;
+					}
+				}
+				else
+				{
+					int callBuf[1] = {buf[1]};
+					ScriptThread::CurrentScriptNode = savedNode;
+					Helper_7D0C10(thread, callBuf);
+					if (thread->HasCallStackRef())
+						return;
+					int callBuf2[3] = {buf[1], chosen, 0};
+					ScriptThread::CurrentScriptNode = savedNode;
+					Helper_7D0FE0(thread, callBuf2);
+					if (thread->HasCallStackRef())
+						return;
+					int callBuf3[1] = {buf[1]};
+					ScriptThread::CurrentScriptNode = savedNode;
+					Helper_7D1650(thread, callBuf3);
+					if (thread->HasCallStackRef())
+						return;
+				}
+				buf[0] = 1;
+				return;
+			}
+		}
+
+		{
+			int callBuf[1] = {buf[1]};
+			Helper_7D0C10(thread, callBuf);
+			if (thread->HasCallStackRef())
+				return;
+		}
+		{
+			int zero = 0;
+			Node* const sectionProp = (Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)];
+			if (sectionProp)
+				sectionProp->_86B4B0(0xB);
+			if (sectionProp && sectionProp->m_Parameters)
+				sectionProp->m_Parameters[0xC] = (uint32_t)zero;
+		}
+		uint32_t poll0 = 0;
+		PollWord_869E80((Node*)(uintptr_t)(uint32_t)buf[1], 0, poll0);
+		if (poll0 == 1)
+		{
+			uint32_t polled5 = 0;
+			PollWord_869E80((Node*)(uintptr_t)(uint32_t)buf[1], 5, polled5);
+			if (polled5 != 0)
+			{
+				uint32_t polled5b = 0;
+				PollWord_869E80((Node*)(uintptr_t)(uint32_t)buf[1], 5, polled5b);
+				int target = (int)polled5b;
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(thread, &target);
+				if (thread->HasCallStackRef())
+					return;
+				uint32_t polled5c = 0;
+				PollWord_869E80((Node*)(uintptr_t)(uint32_t)buf[1], 5, polled5c);
+				uint32_t polled5d = 0;
+				PollWord_869E80((Node*)(uintptr_t)(uint32_t)buf[1], 5, polled5d);
+				if (polled5d != 0)
+				{
+					uint32_t polled5e = 0;
+					PollWord_869E80((Node*)(uintptr_t)(uint32_t)buf[1], 5, polled5e);
+					uint32_t polled5f = 0;
+					PollWord_869E80((Node*)(uintptr_t)(uint32_t)buf[1], 5, polled5f);
+					int target2 = (int)polled5f;
+					ScriptThread::CurrentScriptNode = CommonScriptNode;
+					Helper_62E140(thread, &target2);
+					if (thread->HasCallStackRef())
+						return;
+				}
+			}
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+		}
+		else
+		{
+			uint32_t poll1 = 0;
+			PollWord_869E80((Node*)(uintptr_t)(uint32_t)buf[1], 1, poll1);
+			if (poll1 == 2)
+			{
+				uint32_t polled5 = 0;
+				PollWord_869E80((Node*)(uintptr_t)(uint32_t)buf[1], 5, polled5);
+				int target = (int)polled5;
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(thread, &target);
+				if (thread->HasCallStackRef())
+					return;
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+			}
+			else
+			{
+				uint32_t poll1b = 0;
+				PollWord_869E80((Node*)(uintptr_t)(uint32_t)buf[1], 1, poll1b);
+				if (poll1b == 8)
+				{
+					int target = (int)buf[1];
+					ScriptThread::CurrentScriptNode = CommonScriptNode;
+					Helper_62E140(thread, &target);
+					if (!thread->HasCallStackRef())
+					{
+						savedNode->_86B4B0(1);
+						int pairA = (int)buf[1];
+						int pairB = (int)ParamWord(savedNode, 0x10);
+						int* pp[2] = {&pairA, &pairB};
+						if (entityListType)
+							entityListType->PerformOperation(9, pp);
+						buf[0] = 0;
+						return;
+					}
+					return;
+				}
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+			}
+		}
+		{
+			int target = (int)buf[1];
+			Helper_62E140(thread, &target);
+		}
+		if (!thread->HasCallStackRef())
+			buf[0] = 0;
 	}
 
 	//  Purpose: large jump-table thread handler @0x7D4600
