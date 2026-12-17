@@ -330,7 +330,9 @@ public:
 			Marker(node, 0);
 			uint32_t* words = RawListElemPtr(ParamWord(node, 0x4), 306, index);
 			age0 = words ? *reinterpret_cast<const float*>(&words[9]) : 0.0f;
-			if (words && age0 < 0.0f)
+			// Native comiss age,[0x9B3490]; jb: skip when below
+			// zero or unordered (NaN), hence !(age >= 0).
+			if (words && !(age0 >= 0.0f))
 			{
 				++index;
 				goto loopTail;
@@ -345,7 +347,9 @@ public:
 			Marker(node, 0);
 			words = RawListElemPtr(ParamWord(node, 0x4), 306, index);
 			age1 = words ? *reinterpret_cast<const float*>(&words[9]) : 0.0f;
-			if (words && 0.0f < age1)
+			// Native comiss 0,age; jb: skip when age is above
+			// zero or unordered (NaN), hence !(age <= 0).
+			if (words && !(age1 <= 0.0f))
 			{
 				++index;
 				goto loopTail;
@@ -432,7 +436,8 @@ public:
 	// and op4-erase the element (index not advanced). When
 	// word0 is set but word5's node is tagged: same erase.
 	// When word5 is clear, or word0 is clear and word9 float
-	// >= -1.0f ([0x9B3364], unordered counts as clear):
+	// == -1.0f ([0x9B3364], ordered exact equality: native
+	// ucomiss/lahf/test-0x44/jp, NaN counts as unequal):
 	// marker 0 and erase. Otherwise index++. Marker 0 per
 	// pass with the count recomputed. Exit (index >= count):
 	// StoreMethodInformation @0x48CE10 (a2=0; Proc_74ECC0 ->
@@ -489,7 +494,11 @@ public:
 						else
 						{
 							const float w9 = *reinterpret_cast<const float*>(&clone[9]);
-							if (!(w9 < -1.0f))
+							// Native ucomiss/lahf/test 0x44/jp: jp is taken
+							// for every ordered non-equal value and for NaN,
+							// so the erase fallthrough runs only when
+							// w9 == -1.0f (ordered exact equality).
+							if (w9 == -1.0f)
 							{
 								Marker(node, 0);
 								ListEraseAt306(ParamWord(node, 0x4), t->CurrentLocalSlot(0));

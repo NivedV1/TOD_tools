@@ -272,8 +272,16 @@ public:
 
 			node->_86B4B0(2);
 			parameters[0x0C / sizeof(uint32_t)] = 0;
-			node->GetScene();
-			node->TriggerScript(0x45, 0x4A, (const uint8_t*)localSlot());
+			//  Native @722DA4-722DB8: ecx = GetScene(), and the argument
+			//  word is ebp (= 0, xor'd at @722D7D), so this is
+			//  TriggerScript(0x45, 0x4A, {0}) on the SCENE, not on this
+			//  node and not the local slot. Same send as cutscene_ctrl
+			//  Stage26 (@636967 region).
+			if (Entity* const sceneEntity = node->GetScene())
+			{
+				uint32_t zero = 0;
+				((Node*)sceneEntity)->TriggerScript(0x45, 0x4A, (const uint8_t*)&zero);
+			}
 		}
 			[[fallthrough]];
 
@@ -490,15 +498,19 @@ public:
 		//  (id, thread, state)): 0xE4:722970->722E30, 0xE5:722970->722E40,
 		//  0x282:722900->722FF0, 0x3D9:722970->722F20, 0x454:722970->722E90,
 		//  0x455:722970->722EE0. Locals (observed; AddLocal @48A700):
-		//  722900:null, 722970:tTRUTH (DAT_A3CEC4, DataType.h:122). Handlers unported:
-		//  same protected-ScriptThread-field blocker as IntroMain.h @0x723BB0.
-		//  (Update: field_60 @722900, thread handler @722970 and all six
-		//  paired states are now ported above and registered below. The
-		//  "%s_Sound" formatter @485E20 remains a VM thunk - snprintf is
-		//  the documented derived replacement.)
+		//  722900:null, 722970:tTRUTH (DAT_A3CEC4, DataType.h:122). All
+		//  handlers above are ported and registered below. Remaining
+		//  approximations: the @722970 case-1 VM yield (the inline scene
+		//  VM script for TriggerScript(0x45,0x4A) is not executed; the
+		//  synchronous completion is emulated) and the "%s_Sound"
+		//  formatter @485E20 (a VM thunk; snprintf is the documented
+		//  derived replacement). Command sends use TriggerGlobalScript(id)
+		//  rather than the native TriggerScript(index,key); both dispatch
+		//  the same baked command and the id form is the runtime-validated
+		//  one that restored intro playback.
 		
-		//  AddLocal(@722900, nullptr) from @0x723040; the @722970 local
-		//  (tTRUTH) belongs to the unported thread handler.
+		//  AddLocal(@722900, nullptr) and AddLocal(@722970, tTRUTH) from
+		//  @0x723040 (@7231A1 / @7231AF; [0xA3CEC4] is the truth type).
 		inst->AddLocal(&Handler_722900, nullptr);
 		inst->AddLocal(&Handler_722970, tTRUTH);
 

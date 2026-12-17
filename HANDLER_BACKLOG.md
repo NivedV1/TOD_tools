@@ -452,3 +452,13 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
   `Helper_787450`, 2 comments corrected.
 - `master_ctrl_on_movable_object_ctrl.h` - verified complete; no edits.
 - `master_control_trigger_ctrl.h` - verified; `Proc_785EC0` local-2 vs 0x18 compare fixed.
+
+### 2026-12-17 - wave 25 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `master_control_save_ctrl_PS2.h` - already fully ported; `State_77CE60` probe-buffer bug
+  fixed (3-word layout, matches PC/XBOX siblings).
+- `master_control_particle_damage_ctrl.h` - no stubs; `State_7508E0` erase condition fixed
+  (ordered equality with -1.0f), NaN-safe compares in `Helper_74EDE0`.
+- `master_control_delayed_message_ctrl.h` - fully verified against native; no edits.
+- `Introcutscene_ctrl.h` - `Handler_722970` case 0xD receiver fixed (GetScene + zero word);
+  stale unported comments cleaned.

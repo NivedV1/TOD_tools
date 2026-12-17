@@ -1048,13 +1048,15 @@ public:
 	// Native 0x77CE60 (method id 0x3B5, thread Proc_77C9A0).
 	// Purpose: journal 3, set params+0x1C = *args-1, probe the
 	// params+0x8 node with TriggerScript(0x4A,0x10C,
-	// {params+0x20, *args-1}); a nonzero result word installs
-	// Proc_77C2B0 over Proc_77C9A0 (a2=-1). On zero, probe again
-	// with TriggerScript(0x51,0x113,{params+0x20}) and compare the
-	// result word against params+0x24<<10: below installs
-	// Proc_77C340; at/above installs Proc_77C340 when params+0x58
-	// is nonzero else Proc_77CB20 (all a2=-1 over Proc_77C9A0,
-	// Global[164]); Decrease tail.
+	// {0, params+0x20, *args-1}) (word 0 is uninitialised stack in
+	// native, modelled 0; the result is read back from word 0); a
+	// nonzero result word installs Proc_77C2B0 over Proc_77C9A0
+	// (a2=-1). On zero, probe again with
+	// TriggerScript(0x51,0x113,{0, params+0x20, *args-1}) and
+	// compare the result word against params+0x24<<10: below
+	// installs Proc_77C340; at/above installs Proc_77C340 when
+	// params+0x58 is nonzero else Proc_77CB20 (all a2=-1 over
+	// Proc_77C9A0, Global[164]); Decrease tail.
 	static void State_77CE60(ScriptThread* t, void* args)
 	{
 		Trace("[master_control_save_ctrl_PS2] state 0x77ce60\n");
@@ -1065,7 +1067,10 @@ public:
 			node->_86B4B0(3);
 			const uint32_t decremented = ArgWord(args) - 1;
 			SetParamWord(node, 0x1c, decremented);
-			uint32_t buf[2] = { ParamWord(node, 0x20), decremented };
+			// Native writes params+0x20 to buffer word +4 and
+			// *args-1 to word +8, then re-stores params+0x20 for
+			// the second probe; the result word is +0.
+			uint32_t buf[3] = { 0, ParamWord(node, 0x20), decremented };
 			if (Node* const target = ParamNode(node, 0x8))
 				target->TriggerScript(0x4a, 0x10c, (const uint8_t*)buf);
 			if (buf[0] != 0)
@@ -1074,7 +1079,8 @@ public:
 			}
 			else
 			{
-				buf[0] = ParamWord(node, 0x20);
+				buf[0] = 0;
+				buf[1] = ParamWord(node, 0x20);
 				if (Node* const target = ParamNode(node, 0x8))
 					target->TriggerScript(0x51, 0x113, (const uint8_t*)buf);
 				if ((int)buf[0] < (int)(ParamWord(node, 0x24) << 10))
