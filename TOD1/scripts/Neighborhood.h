@@ -105,6 +105,32 @@ public:
 		return buf ? buf[index] : 0;
 	}
 
+	//  Purpose: append one s_neighborhood_config to a params+0x68
+	//  list(52) word (native list op9 push of the temp struct at
+	//  @0x792168). ListType op9 shallow-copies from the params
+	//  array itself with the handle at p[1], so this pushes a
+	//  placeholder then op11-assigns the real struct
+	//  (master_control_decal_ctrl WaitingBloodListPushClone
+	//  precedent).
+	static void ConfigListPush(int& config, uint32_t& listWord)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[52];
+		if (!listType || !listWord)
+			return;
+		const int elemSize = ListElemSizeDwords(52);
+		std::vector<int*> ppStorage(elemSize > 2 ? (size_t)elemSize : 2, nullptr);
+		ppStorage[0] = (int*)(uintptr_t)ConfigField(config, 0);
+		ppStorage[1] = (int*)&listWord;
+		listType->PerformOperation(9, ppStorage.data());
+		const int lastIndex = ListCount(listWord, 52) - 1;
+		if (lastIndex >= 0)
+		{
+			int idx = lastIndex;
+			int* pp[3] = {&idx, (int*)(uintptr_t)(uint32_t)config, (int*)&listWord};
+			listType->PerformOperation(11, pp);
+		}
+	}
+
 	//  Purpose: thread handler @0x791AD0 (field_60; 11 locals:
 	//  tINTEGER x4, list(integer), s_neighborhood_config,
 	//  tINTEGER x4, tTRUTH): state 0 adjusts 11 and ReturnNews
@@ -380,63 +406,98 @@ public:
 	}
 
 	//  Purpose: neighborhood seeding helper @0x7920B0 (called by
-	//  the 0x13A state): native census is slot5 struct
-	//  ReturnNew/Delete pairings, journal 3 with slot5 field2 =
-	//  8, journal 4 with slot6 = 1, journal 0x18 with a clear of
-	//  the params+0x70 list, six journal-0x18 + operation-9 push
-	//  steps into that list, journal 0x1A with another clear,
-	//  journal 0x19, and a clone of a params+0x68 config into
-	//  slot5. The six pushed values and the clone source index
-	//  are part of the still-undecoded middle of this helper, so
-	//  this is a documented structural skeleton reproducing the
-	//  slot5 lifecycle and the two list clears; the push/clone
-	//  values remain to be ported.
+	//  the 0x13A state): journals the params+0x14/params+0x18
+	//  state fixes (params+0x14 6 -> 8; params+0x18 = 1 when
+	//  params+8 is within the common node's params+0x2F0), clears
+	//  the params+0x68 s_neighborhood_config list, appends one
+	//  config for each valid {group, field1, field2} triple at
+	//  params+0x20/0x2C/0x38/0x44/0x50/0x5C with list operation 9,
+	//  clears the params+0x70 integer list, then walks the config
+	//  list cloning each element into a temporary slot and summing
+	//  its third field into params+0x6C. Journals 0x18/0x19
+	//  bracket the steps exactly as in the native body.
 	static void Helper_7920B0(ScriptThread* thread)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
 		if (!node || !node->m_Parameters || !thread)
 			return;
-		int& slot5 = thread->CurrentLocalSlot(5);
-		int& slot6 = thread->CurrentLocalSlot(6);
+		uint32_t* const params = node->m_Parameters;
+		DataType* const configList = (DataType*)GlobalScriptsArray[52];
 		DataType* const intList = (DataType*)GlobalScriptsArray[216];
 
-		ConfigDelete(slot5);
-		ConfigNew(slot5);
-		uint32_t* buf = (uint32_t*)(uintptr_t)(uint32_t)slot5;
-		if (buf)
-			buf[2] = 8;
-		node->_86B4B0(3);
-		node->_86B4B0(4);
-		slot6 = 1;
+		int tempConfig = 0;
+		int index = 0;
+		ConfigNew(tempConfig);
+
+		if ((int)params[0x14 / sizeof(uint32_t)] == 6)
+		{
+			node->_86B4B0(3);
+			params[0x14 / sizeof(uint32_t)] = 8;
+		}
+		if (CommonScriptNode && CommonScriptNode->m_Parameters &&
+			(int)params[0x08 / sizeof(uint32_t)] <=
+				(int)CommonScriptNode->m_Parameters[0x2f0 / sizeof(uint32_t)])
+		{
+			node->_86B4B0(4);
+			params[0x18 / sizeof(uint32_t)] = 1;
+		}
 
 		node->_86B4B0(0x18);
-		if (intList)
+		if (configList)
 		{
-			uint32_t listWord = node->m_Parameters[0x70 / sizeof(uint32_t)];
-			if (listWord)
+			uint32_t configListWord = params[0x68 / sizeof(uint32_t)];
+			int* clearConfig[1] = {(int*)&configListWord};
+			configList->PerformOperation(3, clearConfig);
+		}
+
+		for (int base = 0x20; base <= 0x5c; base += 0xc)
+		{
+			const int group = (int)params[base / sizeof(uint32_t)];
+			const int minimum = (int)params[(base + 4) / sizeof(uint32_t)];
+			const int maximum = (int)params[(base + 8) / sizeof(uint32_t)];
+			if (group == 0 || minimum >= maximum || maximum <= 0)
+				continue;
+			uint32_t* const buf = (uint32_t*)(uintptr_t)(uint32_t)tempConfig;
+			if (buf)
 			{
-				int* pp[1] = {(int*)&listWord};
-				intList->PerformOperation(3, pp);
-				node->m_Parameters[0x70 / sizeof(uint32_t)] = listWord;
+				buf[0] = (uint32_t)group;
+				buf[1] = (uint32_t)minimum;
+				buf[2] = (uint32_t)maximum;
 			}
-			//  Six native journal-0x18 + op9 push steps are not
-			//  yet decoded; see the purpose comment above.
-			node->_86B4B0(0x1a);
-			listWord = node->m_Parameters[0x70 / sizeof(uint32_t)];
-			if (listWord)
+			node->_86B4B0(0x18);
 			{
-				int* pp[1] = {(int*)&listWord};
-				intList->PerformOperation(3, pp);
-				node->m_Parameters[0x70 / sizeof(uint32_t)] = listWord;
+				uint32_t configListWord = params[0x68 / sizeof(uint32_t)];
+				ConfigListPush(tempConfig, configListWord);
 			}
 		}
+
+		node->_86B4B0(0x1a);
+		if (intList)
+		{
+			uint32_t intListWord = params[0x70 / sizeof(uint32_t)];
+			int* clearInt[1] = {(int*)&intListWord};
+			intList->PerformOperation(3, clearInt);
+		}
+
 		node->_86B4B0(0x19);
-		ConfigDelete(slot5);
-		ConfigNew(slot5);
+		params[0x6c / sizeof(uint32_t)] = 0;
+		index = -1;
 		node->_86B4B0(0x18);
-		node->_86B4B0(0x19);
-		node->_86B4B0(0x18);
-		ConfigDelete(slot5);
+		++index;
+		while (index < ListCount(params[0x68 / sizeof(uint32_t)], 52))
+		{
+			//  Native deletes the temp struct and re-Clones each
+			//  element into it; the port's ConfigDelete frees the
+			//  slot, so the still-allocated temp is overwritten in
+			//  place instead (same three field values).
+			ConfigClone(tempConfig,
+				ListElemPtr(params[0x68 / sizeof(uint32_t)], index, 52));
+			node->_86B4B0(0x19);
+			params[0x6c / sizeof(uint32_t)] += ConfigField(tempConfig, 2);
+			node->_86B4B0(0x18);
+			++index;
+		}
+		ConfigDelete(tempConfig);
 	}
 
 	//  Purpose: paired state for method 0x13A (@0x792450,

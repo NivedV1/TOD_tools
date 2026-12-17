@@ -143,56 +143,98 @@ public:
 		thread->SetSleepUntil(-1);
 	}
 
+	//  Purpose: advance a {result, node} pair over a child list
+	//  (@0x629A10, tutorial_ctrl AdvancePair_629A10 precedent):
+	//  result = node, or node->m_NextSibling when the node's name
+	//  equals "NodeCursor"; a null node yields 0.
+	static void AdvancePair_629A10(uint32_t pair[2])
+	{
+		if (!pair)
+			return;
+		Node* const input = (Node*)(uintptr_t)pair[1];
+		if (!input)
+		{
+			pair[0] = 0;
+			return;
+		}
+		const char* const name = input->GetName();
+		if (name && std::strcmp(name, "NodeCursor") == 0)
+			pair[0] = (uint32_t)(uintptr_t)input->m_NextSibling;
+		else
+			pair[0] = pair[1];
+	}
+
 	//  Purpose: script-local walker @0x795CD0 (called by the 0x13B
 	//  state with a null second argument): builds a temporary
-	//  list(entity), walks the current node's first-child chain,
-	//  and for each entered node sets user-type bit 1 when clear
-	//  (GetUserType @48F390 / SetUserType @48F3A0), enables the aux
-	//  quad-tree (SetShouldUseAuxQuadTree @88C890), journals 0,
-	//  collects the node in the list and sends -8 with the node
-	//  name word to the Cache params+0x28C node; when the chain
-	//  ends it sends -9 there instead. Native advances through
-	//  holder structs via @0x629A10 under a temporary Common-node
-	//  thread swap; that step is modelled here as the plain
-	//  first-child/next-sibling walk (documented skeleton).
-	//  Null guards are port-side.
+	//  list(entity), then walks the hierarchy under
+	//  CurrentScriptNode: the outer chain starts at its
+	//  m_FirstChild and the inner chain at each outer node's
+	//  m_FirstChild. For each entered grandchild it sets user-type
+	//  bit 1 when clear (GetUserType @48F390 / SetUserType
+	//  @48F3A0), enables the aux quad-tree (SetShouldUseAuxQuadTree
+	//  @88C890), journals 0 on the root, pushes the node into the
+	//  root params+0x04 list (list op 9, {element, &handle}) and
+	//  sends -8 with the node name word to the Cache params+0x28C
+	//  node; when both chains are exhausted it sends -9 there
+	//  instead. Both advances go through @0x629A10 under a
+	//  CurrentScriptNode = CommonScriptNode swap; a set saved
+	//  callstack ref aborts without the -9. Null guards are
+	//  port-side.
 	static void Helper_795CD0(ScriptThread* thread, int)
 	{
 		Node* const cacheNode = Cache28CNode();
 		uint32_t listWord = 0;
 		EntityListReturnNew(listWord);
 
-		Node* const root = thread ? thread->CurrentCallStackNode() : nullptr;
-		Node* child = root ? root->m_FirstChild : nullptr;
-		if (!cacheNode || !root)
+		Node* const root = ScriptThread::CurrentScriptNode;
+		Node* parent = root ? root->m_FirstChild : nullptr;
+		if (!cacheNode || !parent)
 		{
 			SendScript(cacheNode, -9, nullptr);
 			EntityListDeleteWord(listWord);
 			return;
 		}
 
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		Node* child = parent->m_FirstChild;
 		bool aborted = false;
-		for (Node* node = child; node; node = node->GetNextSibling())
+		while (!aborted)
 		{
-			const int userType = node->GetUserType();
-			if ((userType & 2) == 0)
-				node->SetUserType(userType + 2);
-			node->SetShouldUseAuxQuadTree(true);
-			if (ScriptThread::CurrentScriptNode)
-				ScriptThread::CurrentScriptNode->_86B4B0(0);
-
-			const int value = (int)(uintptr_t)node;
-			if (listWord)
+			if (!child)
 			{
-				DataType* const listType = (DataType*)GlobalScriptsArray[65];
-				if (listType)
+				uint32_t pair[2] = {0, (uint32_t)(uintptr_t)parent->m_NextSibling};
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				AdvancePair_629A10(pair);
+				parent = (Node*)(uintptr_t)pair[0];
+				if (thread && thread->HasCallStackRef())
 				{
-					int* pp[2] = {(int*)(intptr_t)value, (int*)&listWord};
-					listType->PerformOperation(9, pp);
+					aborted = true;
+					break;
 				}
+				if (!parent)
+				{
+					SendScript(cacheNode, -9, nullptr);
+					break;
+				}
+				child = parent->m_FirstChild;
+				continue;
 			}
 
-			uint32_t nameWord = (uint32_t)(uintptr_t)node->GetName();
+			const int userType = child->GetUserType();
+			if ((userType & 2) == 0)
+				child->SetUserType(userType + 2);
+			child->SetShouldUseAuxQuadTree(true);
+			if (root)
+				root->_86B4B0(0);
+
+			if (listType && root && root->m_Parameters)
+			{
+				int* pp[2] = {(int*)(uintptr_t)child,
+				              (int*)&root->m_Parameters[0x04 / sizeof(uint32_t)]};
+				listType->PerformOperation(9, pp);
+			}
+
+			uint32_t nameWord = (uint32_t)(uintptr_t)child->GetName();
 			SendScript(cacheNode, -8, &nameWord);
 
 			if (thread && thread->HasCallStackRef())
@@ -200,9 +242,14 @@ public:
 				aborted = true;
 				break;
 			}
+
+			uint32_t pair[2] = {0, (uint32_t)(uintptr_t)child->m_NextSibling};
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			AdvancePair_629A10(pair);
+			child = (Node*)(uintptr_t)pair[0];
+			if (thread && thread->HasCallStackRef())
+				aborted = true;
 		}
-		if (!aborted)
-			SendScript(cacheNode, -9, nullptr);
 
 		EntityListDeleteWord(listWord);
 	}

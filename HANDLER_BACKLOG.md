@@ -436,3 +436,11 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
   `Handler_7FA140`.
 - `Trigger_Condition_Mission_More.h` - `Thunk_631E90` ported; `State_7F9500` off-by-one
   fixed (loop started at element index -1). All thread handlers verified.
+
+### 2026-12-17 - wave 23 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `Trigger_Condition_Mission.h` - verified complete against native; no edits.
+- `SpriteFader.h` - `Helper_7A9FE0` (real sprite-opacity/child logic) and `Local_7AA080`
+  (full jump-table state machine) completed.
+- `Pedestriansystem.h` - `Helper_795CD0` completed (nested child-of-child walk); rest verified.
+- `Neighborhood.h` - `Helper_7920B0` fully ported (config list rebuild + `ConfigListPush`).
