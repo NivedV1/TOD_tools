@@ -338,3 +338,13 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
   (3-word buffer, Global[334] delete); park handler re-verified.
 - `Trigger_Condition.h` - all three thunks ported; pair fix in `Handler_7F4A00`.
 - `Trigger_Condition_Base_Type.h` - all three thunks ported; pair fix in `Handler_7F6400`.
+
+### 2026-12-17 - wave 14 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `Trigger_Activate_Cutscene.h` - `VmPair_631940/631F90` ported, `Handler_7E1690` states 7-9
+  and 16-18 completed; `Local_7E2110` pair and 0x5BF->0x5B9 poll corrections.
+- `Trigger_Activate_Countdown.h` - `VmCall_7DFB20`, `VmCall_631E90` ported + pair fix;
+  `Helper_7DFBB0` left open (needs `StringType::PerformOperation`).
+- `target_dummy_root.h` - all 3 stubs ported (`VmCall_7B49F0/7B4A50/7B4BA0`).
+- `prop_root.h` - `Local_7A0E40` ported, `State_7A1070` updated, GSA[117] fix in
+  `State_7A14A0`; flagged a pre-existing `State_7A1190/7A11F0` restore deviation.

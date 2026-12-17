@@ -29,36 +29,277 @@ public:
 			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
 	}
 
-	//  Purpose: SecuROM VM thunk callee @0x7B49F0
-	//  (jmp *0x12B05BC in the unpacked EXE): (thread, buf)
-	//  helper invoked first by the 0xD7 state with
-	//  buf = {result, args[3], args[0]}; the caller bails to
-	//  DecreaseStateMessageCount when buf[0] stays zero.
-	//  Behaviour is not statically recoverable; documented
-	//  no-op stub (Lever_Root precedent), leaving *buf
-	//  unchanged, accepted pending a runtime capture.
-	static void VmCall_7B49F0(ScriptThread*, uint32_t*)
+	//  Purpose: poll one entity property word (@0x869E80 thunk):
+	//  Script->GetEntityPropertyValue(node, index, &out); out
+	//  zeroed first (Trigger_Activate_Color precedent).
+	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
+		out = 0;
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
 	}
 
-	//  Purpose: SecuROM VM thunk callee @0x7B4A50
-	//  (jmp *0x12AF5B0 in the unpacked EXE): (thread, buf)
-	//  helper invoked second by the 0xD7 state (after the
-	//  current node is restored) with
-	//  buf = {result, args[10], args[2]}; same no-op stub
-	//  disposition as VmCall_7B49F0.
-	static void VmCall_7B4A50(ScriptThread*, uint32_t*)
+	//  Purpose: pair-flag helper @0x62E180 (per-file copy, see
+	//  destructable_object_placeholder Helper_62E180): when
+	//  pair[0] is non-null, SetFlags((flags & 0xFFF) | pair[1]).
+	static void Helper_62E180(uint32_t pair[2])
 	{
+		if (!pair)
+			return;
+		Node* const target = (Node*)(uintptr_t)pair[0];
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFF) | pair[1]));
 	}
 
-	//  Purpose: SecuROM VM thunk callee @0x7B4BA0
-	//  (jmp *0x12AFC54 in the unpacked EXE): (thread, &tmp)
-	//  helper invoked by the 0x13A state; the caller stores
-	//  params+0x88 = 1 and installs a transition when tmp is
-	//  non-zero, else params+0x88 = 0. Same no-op stub
-	//  disposition as VmCall_7B49F0 (tmp seeded 0 by caller).
-	static void VmCall_7B4BA0(ScriptThread*, uint32_t*)
+	//  Purpose: advance a {result, node} pair over a child list
+	//  (@0x629A10, tutorial_ctrl AdvancePair_629A10 precedent):
+	//  result = node, or node->m_NextSibling when the node's name
+	//  equals "NodeCursor"; a null node yields 0.
+	static void AdvancePair_629A10(uint32_t pair[2])
 	{
+		if (!pair)
+			return;
+		Node* const input = (Node*)(uintptr_t)pair[1];
+		if (!input)
+		{
+			pair[0] = 0;
+			return;
+		}
+		const char* const name = input->GetName();
+		if (name && std::strcmp(name, "NodeCursor") == 0)
+			pair[0] = (uint32_t)(uintptr_t)input->m_NextSibling;
+		else
+			pair[0] = pair[1];
+	}
+
+	//  Purpose: state helper @0x7B49F0 (called first by the 0xD7
+	//  state with buf = {result, args[3], args[0]}; the thread
+	//  argument is unused): polls property 0x7EB of the node at
+	//  Current params+0x1C, journals 0xD on the current node, then
+	//  writes buf[0] = params+0x44 and params+0x3C = 0 when buf[1]
+	//  equals the polled word, else buf[0] = params+0x48 and
+	//  params+0x3C = 1. The caller bails to
+	//  DecreaseStateMessageCount when buf[0] stays zero. Null
+	//  guards are port-side.
+	static void VmCall_7B49F0(ScriptThread*, uint32_t* buf)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !buf)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		uint32_t polled = 0;
+		Node* const pollNode = (Node*)(uintptr_t)params[0x1c / sizeof(uint32_t)];
+		if (pollNode)
+			pollNode->GetScriptEntityPropertyValue(0x7eb, (uint8_t*)&polled);
+		node->_86B4B0(0xd);
+		if (buf[1] == polled)
+		{
+			params[0x3c / sizeof(uint32_t)] = 0;
+			buf[0] = params[0x44 / sizeof(uint32_t)];
+		}
+		else
+		{
+			params[0x3c / sizeof(uint32_t)] = 1;
+			buf[0] = params[0x48 / sizeof(uint32_t)];
+		}
+	}
+
+	//  Purpose: state helper @0x7B4A50 (called second by the 0xD7
+	//  state after the current node is restored, with
+	//  buf = {result, args[10], args[2]}; thread unused):
+	//  dispatches on buf[1] after checking whether buf[2] has the
+	//  Cache params+0xCC property (HasPropertyId). Each case polls
+	//  property 0 of buf[2] and selects a params word:
+	//    0: 0xE or 0x14 -> params+0x5C, else params+0x58
+	//       (no property -> params+0x58)
+	//    1: 8 -> params+0x58, else params+0x5C
+	//       (no property -> params+0x60)
+	//    2: 3 -> params+0x54, else params+0x50
+	//       (no property -> params+0x60)
+	//    default -> params+0x60
+	//  Null guards are port-side.
+	static void VmCall_7B4A50(ScriptThread*, uint32_t* buf)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !buf)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		Node* const target = (Node*)(uintptr_t)buf[2];
+		int hasArgs[2] = {0, (int)ParamWord(CacheScriptNode, 0xcc)};
+		if (target)
+			target->HasPropertyId(hasArgs);
+		const bool hasProperty = hasArgs[0] != 0;
+		uint32_t value = 0;
+		switch (buf[1])
+		{
+		case 0:
+			if (!hasProperty)
+			{
+				buf[0] = params[0x58 / sizeof(uint32_t)];
+				return;
+			}
+			PollWord_869E80(target, 0, value);
+			if (value == 0xe)
+			{
+				buf[0] = params[0x5c / sizeof(uint32_t)];
+				return;
+			}
+			PollWord_869E80(target, 0, value);
+			buf[0] = (value == 0x14)
+				? params[0x5c / sizeof(uint32_t)]
+				: params[0x58 / sizeof(uint32_t)];
+			return;
+
+		case 1:
+			if (!hasProperty)
+			{
+				buf[0] = params[0x60 / sizeof(uint32_t)];
+				return;
+			}
+			PollWord_869E80(target, 0, value);
+			buf[0] = (value == 8)
+				? params[0x58 / sizeof(uint32_t)]
+				: params[0x5c / sizeof(uint32_t)];
+			return;
+
+		case 2:
+			if (!hasProperty)
+			{
+				buf[0] = params[0x60 / sizeof(uint32_t)];
+				return;
+			}
+			PollWord_869E80(target, 0, value);
+			buf[0] = (value == 3)
+				? params[0x54 / sizeof(uint32_t)]
+				: params[0x50 / sizeof(uint32_t)];
+			return;
+
+		default:
+			buf[0] = params[0x60 / sizeof(uint32_t)];
+			return;
+		}
+	}
+
+	//  Purpose: state helper @0x7B4BA0 (called by the 0x13A state
+	//  with (thread, &tmp), tmp seeded 0): copies the current
+	//  node's world orientation into params+0x78..0x84, resolves
+	//  child nodes by name into params (TargetCtrl +0x20, AICtrl
+	//  +0x14, MoveCtrl +0x18, PhysicCtrl +0x1C, Body +0x30,
+	//  Head +0x28, Torso +0x2C and, when params+0x0C is clear,
+	//  SoundEmitter +0x24), each with its journal id; applies
+	//  pair-flag {node, 2} under CommonScriptNode and sets
+	//  user-type bit 0x40; then walks the "Combo Move" child's
+	//  sibling list under the parent, OR-ing property 0 into
+	//  params+0x38. On the list end sets params+0x34 = 1 and
+	//  *tmp = 1 (params+0x34 = 0 when "Combo Move" is missing;
+	//  *tmp is only written on the parent path). Every step bails
+	//  out while a saved callstack ref exists. Null guards are
+	//  port-side.
+	static void VmCall_7B4BA0(ScriptThread* thread, uint32_t* result)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!thread || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+
+		int orient[4] = {0, 0, 0, 0};
+		node->GetWorldOrient(orient);
+		node->_86B4B0(0x1c);
+		for (int i = 0; i < 4; ++i)
+			params[(0x78 + 4 * i) / sizeof(uint32_t)] = (uint32_t)orient[i];
+		if (thread->HasCallStackRef())
+			return;
+
+		static const struct
+		{
+			const char* name;
+			int offset;
+			uint32_t journal;
+		} lookups[] = {
+			{"TargetCtrl", 0x20, 6},
+			{"AICtrl", 0x14, 3},
+			{"MoveCtrl", 0x18, 4},
+			{"PhysicCtrl", 0x1c, 5},
+			{"Body", 0x30, 0xa},
+			{"Head", 0x28, 8},
+			{"Torso", 0x2c, 9},
+		};
+		for (unsigned i = 0; i < sizeof(lookups) / sizeof(lookups[0]); ++i)
+		{
+			int findArgs[2] = {0, (int)(uintptr_t)lookups[i].name};
+			node->FindNode_Impl(findArgs);
+			node->_86B4B0(lookups[i].journal);
+			params[lookups[i].offset / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		if (params[0x0c / sizeof(uint32_t)] == 0)
+		{
+			int findArgs[2] = {0, (int)(uintptr_t)"SoundEmitter"};
+			node->FindNode_Impl(findArgs);
+			node->_86B4B0(7);
+			params[0x24 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		uint32_t pair[2] = {(uint32_t)(uintptr_t)node, 2};
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E180(pair);
+		if (thread->HasCallStackRef())
+			return;
+
+		node->SetUserType(node->GetUserType() | 0x40);
+		node->_86B4B0(0xc);
+		params[0x38 / sizeof(uint32_t)] = 0;
+
+		Node* const parent = node->m_Parent;
+		if (!parent)
+		{
+			if (result)
+				*result = 1;
+			return;
+		}
+
+		int findArgs[2] = {0, (int)(uintptr_t)"Combo Move"};
+		parent->FindNode_Impl(findArgs);
+		if (thread->HasCallStackRef())
+			return;
+		Node* const combo = (Node*)(uintptr_t)findArgs[0];
+		if (!combo)
+		{
+			node->_86B4B0(0xb);
+			params[0x34 / sizeof(uint32_t)] = 0;
+			if (result)
+				*result = 1;
+			return;
+		}
+
+		pair[0] = (uint32_t)(uintptr_t)combo;
+		pair[1] = (uint32_t)(uintptr_t)combo->m_FirstChild;
+		AdvancePair_629A10(pair);
+		for (;;)
+		{
+			if (thread->HasCallStackRef())
+				return;
+			Node* const current = (Node*)(uintptr_t)pair[0];
+			if (!current)
+				break;
+			uint32_t property = 0;
+			PollWord_869E80(current, 0, property);
+			const uint32_t combined = params[0x38 / sizeof(uint32_t)] | property;
+			node->_86B4B0(0xc);
+			params[0x38 / sizeof(uint32_t)] = combined;
+			pair[0] = 0;
+			pair[1] = (uint32_t)(uintptr_t)current->m_NextSibling;
+			AdvancePair_629A10(pair);
+		}
+		node->_86B4B0(0xb);
+		params[0x34 / sizeof(uint32_t)] = 1;
+		if (result)
+			*result = 1;
 	}
 
 	//  Purpose: float sine polynomial (@0x465AA0, callee-free
@@ -345,7 +586,7 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x13A (@0x7B4EE0,
-	//  objdump): runs the VM-thunked helper VmCall_7B4BA0 stub
+	//  objdump): runs the VmCall_7B4BA0 helper
 	//  on a zero-seeded tmp word, journals 0x1D on the current
 	//  node, and either sets params+0x88 = 1 and installs the
 	//  Handler_7B47D0 -> Handler_7B4950 transition pair
@@ -401,8 +642,8 @@ public:
 	}
 
 	//  Purpose: paired state for method 0xD7 (@0x7B4F90,
-	//  objdump): runs the VM-thunked helpers VmCall_7B49F0 /
-	//  VmCall_7B4A50 stubs on a reused {result, in1, in2}
+	//  objdump): runs the VmCall_7B49F0 / VmCall_7B4A50
+	//  helpers on a reused {result, in1, in2}
 	//  buffer ({0,args[3],args[0]} then {args[10],args[2]},
 	//  current node restored before the second call), bailing
 	//  to DecreaseStateMessageCount whenever the result word

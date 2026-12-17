@@ -20,12 +20,67 @@ public:
 		target->SetFlags((int)((target->m_Flags.m_Flags & 0xffe) | 1));
 	}
 
-	//  Purpose: SecuROM VM jump thunk invoked by State_13A (@0x7A0E40,
-	//  jmp *0x12AFD2C, VM-protected). Behavior is not statically
-	//  recoverable; derived no-op stub, same disposition as the
-	//  @13126A0 stubs in Lever_Root.h.
-	static void VmStub_7A0E40(ScriptThread*, void*)
+	//  Purpose: script-local helper @0x7A0E40 (invoked by State_13A):
+	//  maps params+0x0C (0/1/2) onto params+0x34 (3/4/5) with journal
+	//  0xB, then resolves the "PropCtrl"/"MoveCtrl"/"AICtrl"/
+	//  "Fake_Collision"/"GroundMarker_Round" children via
+	//  FindNode_Impl (@88EB60, pair {0, name}), journalling
+	//  7/8/9/6/2 and storing each into params+0x24/0x28/0x2C/0x20/0x10,
+	//  stopping at the first saved callstack ref; finally, with no ref
+	//  and a GroundMarker_Round node, runs Helper_62E140 on it under
+	//  CommonScriptNode and writes 1 to the caller output word. Null
+	//  guards here are port-side.
+	static void Local_7A0E40(ScriptThread* thread, void* out)
 	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* params = node->m_Parameters;
+
+		switch (params[0x0c / sizeof(uint32_t)])
+		{
+		case 0:
+			node->_86B4B0(0xb);
+			params[0x34 / sizeof(uint32_t)] = 3;
+			break;
+		case 1:
+			node->_86B4B0(0xb);
+			params[0x34 / sizeof(uint32_t)] = 4;
+			break;
+		case 2:
+			node->_86B4B0(0xb);
+			params[0x34 / sizeof(uint32_t)] = 5;
+			break;
+		default:
+			break;
+		}
+
+		int found[2] = {0, 0};
+		auto resolve = [&](const char* name, uint32_t paramOffset, uint32_t journalId) -> bool
+		{
+			found[0] = 0;
+			found[1] = (int)(uintptr_t)name;
+			node->FindNode_Impl(found);
+			node->_86B4B0(journalId);
+			params[paramOffset / sizeof(uint32_t)] = (uint32_t)found[0];
+			return thread->HasCallStackRef();
+		};
+
+		if (!resolve("PropCtrl", 0x24, 7) &&
+		    !resolve("MoveCtrl", 0x28, 8) &&
+		    !resolve("AICtrl", 0x2c, 9) &&
+		    !resolve("Fake_Collision", 0x20, 6) &&
+		    !resolve("GroundMarker_Round", 0x10, 2))
+		{
+			if (found[0])
+			{
+				int slot = found[0];
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(thread, &slot);
+			}
+			if (!thread->HasCallStackRef() && out)
+				*(int*)out = 1;
+		}
 	}
 
 	//  Purpose: direct script send (@0x869E60 thunk) with null guards
@@ -143,12 +198,12 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x13A (@0x7A1070, objdump):
-	//  invokes the VM-protected local helper @7A0E40 (stubbed above)
-	//  with a thread scratch buffer, then DecreaseStateMessageCount.
+	//  runs the script-local helper @7A0E40 with a scratch output
+	//  word, then DecreaseStateMessageCount.
 	static void State_7A1070(ScriptThread* thread, void*)
 	{
-		int scratch[2] = {0, 0};
-		VmStub_7A0E40(thread, scratch);
+		int scratch = 0;
+		Local_7A0E40(thread, &scratch);
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -300,7 +355,8 @@ public:
 	//  Purpose: paired state for method 0x2E4 (@0x7A14A0, objdump):
 	//  journals _86B4B0(3), copies the first argument word into
 	//  params+0x14, and installs the Handler_7A0D20 -> Local_7A12B0
-	//  method-information pair on this node; ends with
+	//  method-information pair on this node (phase 0 via @48CE10,
+	//  script GlobalScriptsArray[117] @A3B978); ends with
 	//  DecreaseStateMessageCount.
 	static void State_7A14A0(ScriptThread* thread, void* args)
 	{
@@ -312,7 +368,8 @@ public:
 				node->m_Parameters[0x14 / sizeof(uint32_t)] = (uint32_t)*(const int*)args;
 		}
 		thread->StoreMethodInformation(&Handler_7A0D20, 0, &Local_7A12B0,
-		                               node, nullptr);
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[117]);
 		thread->DecreaseStateMessageCount();
 	}
 
