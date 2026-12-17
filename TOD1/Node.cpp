@@ -3575,26 +3575,6 @@ void Node::_88C310(CameraMatrix* cammat)
     std::vector<Frame> stack;
     stack.push_back({ this, m_FirstChild, 4096 });
     const int maxDepth = 64;
-    // TEMP probe (revert): per-walk render census + one-shot report of
-    // menu-ish nodes (rendered or skipped) with their flags.
-    unsigned long visitedThisWalk = 0, renderedThisWalk = 0;
-    auto reportMenuNode = [](const char* name, bool rendered, unsigned int flags, int invisible) {
-        static const char* reported[512];
-        static int reportedCount = 0;
-        if (!name)
-            return;
-        if (!std::strstr(name, "enu") && !std::strstr(name, "Black") &&
-            !std::strstr(name, "Start") && !std::strstr(name, "HUDBG") && !std::strstr(name, "bg_ram"))
-            return;
-        for (int i = 0; i < reportedCount; ++i)
-            if (reported[i] == name)
-                return;
-        if (reportedCount >= 512)
-            return;
-        reported[reportedCount++] = name;
-        std::fprintf(stderr, "[renderprobe] frame=%d node='%s' rendered=%d flags=0x%x invisible=%d\n",
-                     (int)Scene::TotalFrames, name, (int)rendered, flags, invisible);
-    };
     //  Body for the root is inlined below via the same code path as
     //  children: process node, then descend.
     auto processNode = [&](Node* n) {
@@ -3606,7 +3586,6 @@ void Node::_88C310(CameraMatrix* cammat)
         //  check additionally covers pool-fallback candidates.
         if (!IsLiveRegisteredNode(n))
             return;
-        ++visitedThisWalk;
         const uintptr_t vptr = *reinterpret_cast<const uintptr_t*>(n);
         if (vptr < 0x1000000 || (vptr & 3) != 0)
             return;
@@ -3669,8 +3648,6 @@ void Node::_88C310(CameraMatrix* cammat)
 #endif
         if ((n->m_Flags.m_Flags & 0x10001) == 0 && !n->m_Flags.Invisible)
         {
-            ++renderedThisWalk;
-            reportMenuNode(n->m_Name, true, n->m_Flags.m_Flags, n->m_Flags.Invisible);
             if (n->m_Id.HasPosition)
             {
                 n->Instantiate();
@@ -3694,8 +3671,6 @@ void Node::_88C310(CameraMatrix* cammat)
             }
             n->Render();
         }
-        else
-            reportMenuNode(n->m_Name, false, n->m_Flags.m_Flags, n->m_Flags.Invisible);
     };
     processNode(this);
     while (!stack.empty())
@@ -3733,16 +3708,6 @@ void Node::_88C310(CameraMatrix* cammat)
         processNode(child);
         if (IsLiveRegisteredNode(child))
             stack.push_back({ child, child->m_FirstChild, 4096 });
-    }
-    // TEMP probe (revert).
-    {
-        static unsigned long walks = 0, visitedTotal = 0, renderedTotal = 0;
-        ++walks;
-        visitedTotal += visitedThisWalk;
-        renderedTotal += renderedThisWalk;
-        if ((walks % 60) == 0)
-            std::fprintf(stderr, "[renderprobe] walk=%lu visited=%lu rendered=%lu (this walk v=%lu r=%lu)\n",
-                         walks, visitedTotal, renderedTotal, visitedThisWalk, renderedThisWalk);
     }
     return;
 }
