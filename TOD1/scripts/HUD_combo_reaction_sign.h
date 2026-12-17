@@ -706,8 +706,26 @@ public:
 		uint32_t element = (uint32_t)pair[0];
 
 		bool bailed = thread->HasCallStackRef();
+		//  Port guard: this walk runs for every node of the 0x13A scene-init
+		//  broadcast and does list ops per cursor element without ever
+		//  yielding (the native bail needs a VM call-stack ref the port does
+		//  not set here), so the broadcast never returned. Cap the work per
+		//  invocation; a capped run reports no completion.
+		int workCount = 0;
+		constexpr int kMaxWork = 4096;
+		auto workCapped = [&]() -> bool {
+			if (++workCount <= kMaxWork)
+				return false;
+			LogDump::LogA("HUD_combo_reaction_sign::Local_69C170 work capped at %d\n", kMaxWork);
+			return true;
+		};
 		while (!bailed && element != 0)
 		{
+			if (workCapped())
+			{
+				bailed = true;
+				break;
+			}
 			Node* const elemNode = (Node*)(uintptr_t)element;
 			uint32_t word = 0;
 			PollWord_869E80(elemNode, 0, (int*)&word);
@@ -730,6 +748,11 @@ public:
 
 			while (!thread->HasCallStackRef() && inner != 0)
 			{
+				if (workCapped())
+				{
+					bailed = true;
+					break;
+				}
 				Node* const innerNode = (Node*)(uintptr_t)inner;
 				uint32_t prop = 0;
 				innerNode->GetScriptEntityPropertyValue(0xA9F, (uint8_t*)&prop);
@@ -742,7 +765,7 @@ public:
 				inner = (uint32_t)pair[0];
 			}
 
-			if (thread->HasCallStackRef())
+			if (thread->HasCallStackRef() || bailed)
 			{
 				bailed = true;
 				break;
