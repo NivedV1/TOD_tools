@@ -348,3 +348,14 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
 - `target_dummy_root.h` - all 3 stubs ported (`VmCall_7B49F0/7B4A50/7B4BA0`).
 - `prop_root.h` - `Local_7A0E40` ported, `State_7A1070` updated, GSA[117] fix in
   `State_7A14A0`; flagged a pre-existing `State_7A1190/7A11F0` restore deviation.
+
+### 2026-12-17 - wave 15 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `master_mission_ctrl.h` - audited against the native ctor: no stubs remain; only
+  `VmCall_501050` (SecuROM dispatcher, discarded result) is an intentional no-op.
+- `Trigger_Condition_Logical.h` - `Thunk_631940/631E90` and `Helper_632060` completed;
+  pair fix in `Handler_7F82C0`.
+- `Trigger_Activate_Player.h` - `VmPair_631F90/631E90` completed; `Helper_7EA930`
+  rewritten with `VmPair_631940`/`Helper_632060`; pair fixes at both call sites.
+- `Particle_on_Hit.h` - `Helper_794B20`, `Handler_795520` (10-state), `Handler_794BB0`
+  (16-state) completed; `State_794AC0` pair fix and `Create()` local-type corrections.
