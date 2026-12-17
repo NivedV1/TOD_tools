@@ -249,18 +249,234 @@ public:
 			((Shadow*)node)->SetComplexity(MESHPRECIE);
 	}
 
-	//  Purpose: documented no-op stub for the shared helper
-	//  @0x62F5D0 (called by State_648860's second genericres
-	//  walk under CommonScriptNode with (thread, &buf) where
-	//  buf is {0, pollWord}); the native body (a large
-	//  poll-0x2AF branch cascade building a Global[336]
-	//  truth list) was not decoded in-session, following the
-	//  vehicle_placeholder HelperStub62F5D0 precedent. The buf
-	//  words are left unchanged, so the downstream
-	//  TriggerGlobalScript(0x1D9) argument word keeps its
-	//  seeded 0 here where native would have written it.
-	static void HelperStub_62F5D0(ScriptThread*, uint32_t*)
+	//  Purpose: shared helper @0x62F5D0 (cdecl (thread, buf),
+	//  called by State_648860's second genericres walk under
+	//  CommonScriptNode). Builds the Global[334] list(truth)
+	//  "truth list": sized to CurrentScriptNode params+0x1B0 + 1
+	//  (all true), then entries are cleared to false according to
+	//  the probe node buf[1]'s properties (0x2AF state cascade,
+	//  0x36D/0x2D sub-state, 0x287/0x288 range pair under
+	//  property 1 == 2), and 0xC..0xF also when buf[2] != 0.
+	//  Finally the list is cloned into buf[0] (the old buf[0] list
+	//  is deleted) and the working list is freed. Global[334] list
+	//  ops used: 3 clear, 9 push_back, 0xB assign(index, x).
+	//  buf[2] is the send result seeded by the caller.
+	static void Helper_62F5D0(ScriptThread*, uint32_t* buf)
 	{
+		if (!buf)
+			return;
+		DataType* const type334 = (DataType*)GlobalScriptsArray[334];
+		if (!type334)
+			return;
+
+		Node* const probe = (Node*)(uintptr_t)buf[1];
+		uint32_t list = 0;
+		uint32_t tmp = 0;
+
+		type334->ReturnNew(&list);   //  @4C8A50
+		tmp = list;
+		{
+			int* pp[1] = {(int*)&tmp};
+			type334->PerformOperation(3, pp);
+		}
+
+		const uint32_t* const params =
+			ScriptThread::CurrentScriptNode ? ScriptThread::CurrentScriptNode->m_Parameters : nullptr;
+		const int bound = params ? (int)params[0x1b0 / sizeof(uint32_t)] : -1;
+		for (int i = 0; i <= bound; ++i)
+			ListPushBackOf(type334, list, 1);
+
+		auto set = [&](const int index, const int value)
+		{
+			ListAssignOf(type334, list, index, (uint32_t)value);
+		};
+		auto poll2AF = [&]() -> uint32_t
+		{
+			uint32_t v = 0;
+			PollWord_86A6A0(probe, 0x2AF, v);
+			return v;
+		};
+		auto poll36D = [&]() -> uint32_t
+		{
+			uint32_t v = 0;
+			PollWord_86A6A0(probe, 0x36D, v);
+			return v;
+		};
+		auto poll2D = [&]() -> uint32_t
+		{
+			uint32_t v = 0;
+			PollWord_86A6A0(probe, 0x2D, v);
+			return v;
+		};
+
+		const uint32_t v2af = poll2AF();
+		if (v2af == 0)                  //  @0x6301A0
+		{
+			int v = 0;
+			if (poll2D() == 7)
+				v = 1;
+			else if (poll2D() == 8)
+				v = 2;
+			if (probe && probe->m_ScriptEntity)
+				probe->CallPropertySetter(0x36D, &v);   //  @86A6C0
+			if (poll36D() == 1)
+				set(0, 0);
+			else if (poll36D() == 2)
+				set(0xb, 0);
+			else
+			{
+				set(0xb, 0);
+				set(0, 0);
+			}
+		}
+		else if (v2af == 8)             //  @0x630130
+		{
+			if (poll36D() == 1)
+				set(0, 0);
+			else if (poll36D() == 2)
+				set(2, 0);
+			else
+			{
+				set(0, 0);
+				set(2, 0);
+			}
+		}
+		else if (v2af == 0xa)           //  @0x62FB92
+		{
+			const uint32_t v = poll2D();
+			if (v == 3 || v == 4)
+			{
+				set(0, 0); set(1, 0); set(2, 0);
+			}
+			else if (v == 5)
+			{
+				set(0xb, 0); set(0, 0); set(1, 0); set(2, 0);
+			}
+			else if (v == 6)
+			{
+				set(0xb, 0); set(0, 0);
+			}
+			else if (v == 7)
+			{
+				set(0xb, 0); set(0, 0); set(2, 0); set(3, 0); set(1, 0);
+				set(0xc, 0); set(0xd, 0); set(0xe, 0); set(0xf, 0); set(0, 0);
+			}
+			else if (poll36D() == 2)
+			{
+				set(0xb, 0); set(1, 0); set(2, 0);
+			}
+			else
+			{
+				set(0xb, 0); set(0, 0); set(1, 0); set(2, 0);
+			}
+		}
+		else if (v2af == 0xb)           //  @0x62FB17
+		{
+			if (poll36D() == 1)
+			{
+				set(0, 0); set(4, 0); set(5, 0); set(8, 0);
+			}
+		}
+		else if (v2af == 0xc)           //  @0x62FAF5
+		{
+			if (poll36D() == 1)
+				set(2, 0);
+		}
+		else if (v2af == 0xe)           //  @0x62FA3D
+		{
+			const uint32_t v = poll2D();
+			if (v == 5)
+			{
+				set(0xc, 0); set(0xd, 0); set(0xe, 0); set(0xf, 0); set(0, 0);
+			}
+			else if (v != 7)
+			{
+				set(0, 0);
+			}
+		}
+		else if (v2af == 0x12)          //  @0x62F9BC
+		{
+			const uint32_t v = poll2D();
+			if (v == 1)
+				set(0, 0);
+			else if (v == 6)
+				set(0xb, 0);
+			else
+			{
+				set(0xb, 0);
+				set(0, 0);
+			}
+		}
+		else if (v2af == 0x1a)          //  @0x62F941
+		{
+			if (poll36D() == 1)
+			{
+				set(0, 0); set(6, 0); set(0xd, 0);
+			}
+		}
+		else if (v2af == 0x1e)          //  @0x62F834
+		{
+			if (poll36D() == 1)
+			{
+				set(0, 0); set(3, 0); set(9, 0);
+			}
+			else if (poll36D() == 2)
+			{
+				set(2, 0); set(3, 0); set(0xa, 0); set(7, 0);
+			}
+			else
+			{
+				set(0, 0); set(9, 0);
+			}
+		}
+		else if (v2af == 9)            //  @0x62F796
+		{
+			if (poll36D() == 1)
+			{
+				set(0, 0); set(2, 0); set(0xa, 0); set(7, 0);
+			}
+			else if (poll36D() == 2)
+			{
+				set(2, 0); set(1, 0); set(0xa, 0); set(7, 0);
+			}
+			else
+			{
+				set(1, 0); set(2, 0);
+			}
+		}
+
+		//  @0x62FE2A: property-1 gate and 0x287/0x288 range pair.
+		uint32_t prop1 = 0;
+		PollWord_869E80(probe, 1, prop1);
+		if (prop1 == 2)
+		{
+			uint32_t wordA = 0;
+			uint32_t wordB = 0;
+			PollWord_86A6A0(probe, 0x287, wordA);
+			PollWord_86A6A0(probe, 0x288, wordB);
+			float rangeA = 0.0f;
+			float rangeB = 0.0f;
+			std::memcpy(&rangeA, &wordA, sizeof(rangeA));
+			std::memcpy(&rangeB, &wordB, sizeof(rangeB));
+			if (rangeA >= rangeB)     //  comiss / jb: skip when A < B
+			{
+				set(0x12, 0); set(0x13, 0); set(0x14, 0); set(0x15, 0);
+				set(9, 0); set(0xa, 0); set(0x16, 0); set(0x17, 0); set(0x18, 0);
+			}
+		}
+
+		//  @0x62FFCF: buf[2] (send result) gate.
+		if (buf[2] == 0)
+		{
+			set(0xe, 0); set(0xf, 0); set(0xc, 0); set(0xd, 0);
+		}
+
+		//  @0x630070: hand the truth list to the caller.
+		uint32_t clone = list;
+		type334->Clone((const int*)&clone, (int*)&clone);    //  @8717D0
+		type334->Delete((char*)buf);                        //  @8718D0
+		buf[0] = clone;
+		type334->Delete((char*)&list);
 	}
 
 	//  Purpose: recursive child-chain categorizer @0x649140
@@ -493,9 +709,9 @@ public:
 	//  genericres first word: poll 5 (nonzero gate), poll
 	//  0xF5 (discarded), poll 5 again, SendScript(-2, {word})
 	//  to the Cache params+0x290 node, run the @62F5D0 helper
-	//  stub under CommonScriptNode, TriggerGlobalScript(0x1D9,
-	//  {result}) on the first poll-5 word, Delete
-	//  (Global[336]) the result word, poll 0x21 on the
+	//  under CommonScriptNode, TriggerGlobalScript(0x1D9,
+	//  {buf[0]}) on the first poll-5 word, Delete
+	//  (Global[334]) the truth-list word, poll 0x21 on the
 	//  genericres first word -> SetComplexity(1) @543B00 on
 	//  that word (SetShadowComplexityMeshPrecise), poll
 	//  0x21 again -> TriggerScript(0x41,0x41)
@@ -509,7 +725,7 @@ public:
 		Node* const context = ScriptThread::CurrentScriptNode;
 		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
 		DataType* const list216 = (DataType*)GlobalScriptsArray[216];
-		DataType* const type336 = (DataType*)GlobalScriptsArray[336];
+		DataType* const type334 = (DataType*)GlobalScriptsArray[334];
 		auto slot = [&](int index) -> int& { return thread->CurrentLocalSlot(index); };
 		Node* const common84 = ParamNode(CommonScriptNode, 0x84);
 		Node* const node48 = ParamNode(common84, 0x48);
@@ -678,16 +894,20 @@ public:
 							PollWord_86A6A0((Node*)(uintptr_t)firstWord, 0xF5, pollF5);
 							uint32_t poll5second = 0;
 							PollWord_869E80((Node*)(uintptr_t)firstWord, 5, poll5second);
-							uint32_t sendWord = poll5second;
+							//  Native buffer is 3 words: {0, poll-5 word,
+							//  send result}; @62F5D0 reads buf[1] as the
+							//  probe node, buf[2] as the send-result gate
+							//  and writes the truth list into buf[0].
+							uint32_t sendWord = 0;
 							SendScript_869E60(ParamNode(CacheScriptNode, 0x290), -2, &sendWord);
-							uint32_t buf62[2] = {0, poll5second};
+							uint32_t buf62[3] = {0, poll5second, sendWord};
 							ScriptThread::CurrentScriptNode = CommonScriptNode;
-							HelperStub_62F5D0(thread, buf62);
+							Helper_62F5D0(thread, buf62);
 							uint32_t trigWord = buf62[0];
 							if (poll5first >= 0x1000000)
 								((Node*)(uintptr_t)poll5first)->TriggerGlobalScript(0x1D9, &trigWord);
-							if (type336)
-								type336->Delete((char*)&trigWord);
+							if (type334)
+								type334->Delete((char*)&trigWord);
 							if (thread && thread->HasCallStackRef())
 								return false;
 							uint32_t poll21 = 0;

@@ -23,18 +23,14 @@
 // the priority state. It calls the SecuROM-entry helper 0x74D790
 // and is ported below (FadeStateScan + Helper_74D790).
 //
-// Ported below: Proc_74D9C0 (field_60) and Proc_74DA80 (park
-// handlers with s_fadeentity struct-local init/cleanup) and
-// State_74E8D0 with its helper Helper_74D960. Every other body is
-// an env-gated (TOD_SCRIPT_TRACE) stub preserving native
-// registration order and dispatch shape -- state bodies run the
-// native DecreaseStateMessageCount (0x48CD50) tail -- so a
-// dispatched method deterministically unwinds instead of executing
-// unported gameplay logic. Each stub comment carries its native
-// bounds and callee census. Stubbed native addresses are kept in
-// the function names for follow-up ports. Native code dereferences
-// the current node and params unchecked; null guards here are
-// port-side.
+// All handler bodies are ported below: Proc_74D9C0 (field_60),
+// Proc_74DA80 (park handlers with s_fadeentity struct-local
+// init/cleanup), State_74E8D0/Helper_74D960, State_74E920,
+// State_74DB40/State_74DD80/State_74DFD0 (FadeStateScan with
+// Helper_74D590/Helper_74D790) and State_74EB30/Helper_74E220.
+// Each comment carries its native bounds and callee census. Native
+// code dereferences the current node and params unchecked; null
+// guards here are port-side.
 
 class master_control_object_fade_ctrl : public Scriptbaked
 {
@@ -596,18 +592,73 @@ public:
 
 	// Native 0x74E920 (method id 0x13C, thread Proc_74D9C0),
 	// 0x74E920-0x74EB2B ret (DecreaseStateMessageCount call tail),
-	// int3 pad to 0x74EB30: SKIPPED. Callees: _86B4B0 x8, StructType
-	// Clone (0x87AD80) x2 / Delete (0x87AE10) x2 on the slot-1
-	// s_fadeentity local, GetIsTaggedForUnload (0x88D490) x2,
-	// vtable+0x44 PerformOperation x2, StoreMethodInformation via
-	// 0x48CE10 (Proc_74D9C0, 0, Proc_74DA80, node, [0xA3BA08]) @
-	// 0x74EB18. Needs the struct-clone/tagged-pair pass. Stub runs
-	// the native DecreaseStateMessageCount tail.
+	// int3 pad to 0x74EB30: PORTED below. Callees: _86B4B0 x8
+	// (markers 1/2), StructType Clone (0x87AD80) x2 / Delete
+	// (0x87AE10) x2 on the slot-1 s_fadeentity local,
+	// GetIsTaggedForUnload (0x88D490) x2 on each element's entity
+	// word, vtable+0x44 PerformOperation (op 4, erase) x2,
+	// StoreMethodInformation via 0x48CE10 (Proc_74D9C0, 0,
+	// Proc_74DA80, node, [0xA3BA08]) @ 0x74EB18. Logic: for list
+	// params+0x08 (marker 1) then params+0x0C (marker 2), reset the
+	// slot-0 tINTEGER counter, clone each element into local slot 1
+	// and erase it (op 4) when its entity word is tagged for unload
+	// (zeroing the slot buffer's word 0 first, and NOT advancing the
+	// counter); untagged elements just advance the counter.
 	static void State_74E920(ScriptThread* t, void*)
 	{
-		Trace("[master_control_object_fade_ctrl] state 0x74E920 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_object_fade_ctrl] state 0x74E920\n");
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !t)
+		{
+			if (t)
+				t->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const parameters = node->m_Parameters;
+		DataType* const listType = (DataType*)GlobalScriptsArray[182];
+
+		auto scanTagged = [&](const int listOff, const uint32_t marker) {
+			const uint32_t listWord = parameters[listOff / sizeof(uint32_t)];
+			t->CurrentLocalSlot(0) = 0;
+			node->_86B4B0(marker);
+			while (t->CurrentLocalSlot(0) < FadeListCount(listWord))
+			{
+				node->_86B4B0(marker);
+				uint32_t elem[4] = {};
+				FadeListIndexWords(listWord, t->CurrentLocalSlot(0), elem);
+				FadeStructAssignClone(t->CurrentLocalSlot(1), elem);
+				Node* const entity = (Node*)(uintptr_t)elem[0];
+				if (entity && IsPlausibleNode((uint32_t)(uintptr_t)entity) &&
+				    entity->GetIsTaggedForUnload())
+				{
+					uint32_t* const slotBuf =
+						(uint32_t*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(1);
+					if (slotBuf)
+						slotBuf[0] = 0;
+					node->_86B4B0(marker);
+					if (listType && listWord)
+					{
+						int eraseIndex = t->CurrentLocalSlot(0);
+						uint32_t word = listWord;
+						int* pp[2] = { &eraseIndex, (int*)&word };
+						listType->PerformOperation(4, pp);
+					}
+				}
+				else
+				{
+					t->CurrentLocalSlot(0) += 1;
+				}
+				node->_86B4B0(marker);
+			}
+		};
+
+		scanTagged(0x08, 1);
+		scanTagged(0x0c, 2);
+
+		t->StoreMethodInformation(&Proc_74D9C0, 0, &Proc_74DA80,
+		                          ScriptThread::CurrentScriptNode,
+		                          (Scriptbaked*)GlobalScriptsArray[153]);
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x74DB40 (method id 0x281, thread Proc_74DA80),
@@ -981,11 +1032,10 @@ public:
 		inst->AddMember(0xb29, nullptr, 0);
 		//	Registrations extracted from native ctor 0x74EB50
 		//	(field_60 0x74D9C0 above; 6 methods and 3 locals below in
-		//	native order). Proc_74D9C0/Proc_74DA80 are ported above
-		//	with State_74E8D0; the remaining paired states are stubs
-		//	(see their census comments) preserving registration
-		//	indices and dispatch shape. Index 5 (0x3FD/74DFD0) is the
-		//	-7 dispatch target from init_cache.
+		//	native order). Proc_74D9C0/Proc_74DA80 are the thread
+		//	handlers paired with the six state bodies, all ported
+		//	above. Index 5 (0x3FD/74DFD0) is the -7 dispatch target
+		//	from init_cache.
 		inst->AddMethod(0x13a, &Proc_74D9C0, &State_74E8D0);
 		inst->AddMethod(0x13c, &Proc_74D9C0, &State_74E920);
 		inst->AddMethod(0x281, &Proc_74DA80, &State_74DB40);

@@ -330,3 +330,11 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
 - `Subtitle.h` - `Helper_7AAA30/7AAE00` real ports, `Local_7AB2C0` rewritten from the
   jump table; `Local_7AB460`, `State_7ABA80/7ABBF0`, `Helper_7ABCE0` remain documented
   simplifications.
+
+### 2026-12-17 - wave 13 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `master_control_object_fade_ctrl.h` - `State_74E920` fully ported; no stubs left.
+- `database_mission_specific.h` - `Helper_62F5D0` fully ported + `State_648860` caller fixes
+  (3-word buffer, Global[334] delete); park handler re-verified.
+- `Trigger_Condition.h` - all three thunks ported; pair fix in `Handler_7F4A00`.
+- `Trigger_Condition_Base_Type.h` - all three thunks ported; pair fix in `Handler_7F6400`.
