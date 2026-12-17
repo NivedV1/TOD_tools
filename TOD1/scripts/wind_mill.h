@@ -75,7 +75,7 @@ public:
 			out4[3] = 0.25f * s;
 			out4[0] = (m[9] - m[6]) / s;
 			out4[1] = (m[2] - m[8]) / s;
-			out4[2] = (m[7] - m[1]) / s;
+			out4[2] = (m[4] - m[1]) / s;
 		}
 		else if (m[0] > m[5] && m[0] > m[10])
 		{
@@ -96,7 +96,7 @@ public:
 		else
 		{
 			const float s = sqrtf(1.0f + m[10] - m[0] - m[5]) * 2.0f;
-			out4[3] = (m[7] - m[1]) / s;
+			out4[3] = (m[4] - m[1]) / s;
 			out4[0] = (m[2] + m[8]) / s;
 			out4[1] = (m[6] + m[9]) / s;
 			out4[2] = 0.25f * s;
@@ -170,7 +170,7 @@ public:
 	//  twice-native fld/fchs/fmul -0.5f [0x9B3B50]),
 	//  sin/cos via Helper_465AA0/Helper_4659A0 with the
 	//  1.1920929e-07f ([0x9CA7E0]) epsilon fallbacks
-	//  (zero / raw half-angle) scaling const
+	//  (both components fall back to zero) scaling const
 	//  {0,0,1,0}, SetOrient (@0x88DB20) on the
 	//  params+8 node. State = 4 + frame-wait
 	//  (IsSceneTimeSynced ? TotalFrames+1 :
@@ -245,9 +245,9 @@ public:
 			Vector4f inVec;
 			if (tBuiltin)
 				tBuiltin->GetInVector(inVec);
-			int dirBuf[4] = {
-				(int)bits(inVec.x), (int)bits(inVec.y),
-				(int)bits(inVec.z), 0
+			int dirBuf[6] = {
+				0, 0, 0,
+				(int)bits(inVec.x), (int)bits(inVec.y), (int)bits(inVec.z)
 			};
 			Node* const cache2A0 = ParamNode(CacheScriptNode, 0x2A0);
 			if (cache2A0)
@@ -265,7 +265,7 @@ public:
 		}
 		{
 			const float sx = slotF(2), sy = slotF(3), sz = slotF(4);
-			const float crossX = sz, crossY = 0.0f, crossZ = sx;
+			const float crossX = -sz, crossY = 0.0f, crossZ = sx;
 			const float matrix[16] = {
 				crossX, crossY, crossZ, 0.0f,
 				0.0f, 1.0f, 0.0f, 0.0f,
@@ -305,7 +305,7 @@ public:
 		{
 			Node* const cache2A0 = ParamNode(CacheScriptNode, 0x2A0);
 			const float gain = floatOf(ParamWord(cache2A0, 0x1A0));
-			int dirBuf[4] = { 0, 0, (int)bits(1.0f), 0 };
+			int dirBuf[6] = { 0, 0, 0, 0, 0, (int)bits(1.0f) };
 			if (node8)
 				node8->ConvertDirectionToWorldSpace(dirBuf);
 			const float convX = *reinterpret_cast<const float*>(&dirBuf[0]);
@@ -329,7 +329,7 @@ public:
 			const float scaleY = (sinV > 1.1920929e-07f ||
 				sinV < -1.1920929e-07f) ? sinV : 0.0f;
 			const float scaleW = (cosV > 1.1920929e-07f ||
-				cosV < -1.1920929e-07f) ? cosV : halfAngle;
+				cosV < -1.1920929e-07f) ? cosV : 0.0f;
 			float quat[4] = { 0.0f, 0.0f, scaleY, scaleW };
 			if (node8)
 				node8->SetOrient(*reinterpret_cast<Orientation*>(quat));
@@ -342,18 +342,46 @@ public:
 
 
 	//  Purpose: paired state for method 0x13A (@850A50,
-	//  objdump): documented skeleton state (long find/journal/float state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	//  objdump): resolves child "Top" (@0x9CA818) under the
+	//  current node (@0xA3B75C) with FindNode_Impl
+	//  (@0x88EB60), journals _86B4B0(0) (@0x86B4B0) and
+	//  stores it into params+0x04; when the thread has no
+	//  saved callstack ref ([thread+0x3C]) repeats for "fan"
+	//  (@0x9CA814) with journal 1 into params+0x08;
+	//  Decrease tail (@0x48CD50).
 	static void State_850A50(ScriptThread* thread, void*)
 	{
-		//  documented skeleton (see purpose)
+		Node* const node = ScriptThread::CurrentScriptNode;
+		int findArgs[2] = { 0, (int)(uintptr_t)"Top" };
+		if (node)
+		{
+			node->FindNode_Impl(findArgs);
+			node->_86B4B0(0);
+			if (node->m_Parameters)
+				node->m_Parameters[0x04 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+		}
+		if (!thread->HasCallStackRef() && node)
+		{
+			findArgs[0] = 0;
+			findArgs[1] = (int)(uintptr_t)"fan";
+			node->FindNode_Impl(findArgs);
+			node->_86B4B0(1);
+			if (node->m_Parameters)
+				node->m_Parameters[0x08 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
+		}
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x161 (@851290,
-	//  objdump): documented skeleton state (long state; native body not fully decoded in-session); tail decrease (@0x48CD50) modelled (Conveyor_root skeleton precedent).
+	//  objdump): installs the Handler_8509E0 -> Handler_850AC0
+	//  pair in phase 0 (@0x48CE10) against GlobalScriptsArray
+	//  [366] (@0xA3BD5C) on the current node (@0xA3B75C);
+	//  Decrease tail (@0x48CD50).
 	static void State_851290(ScriptThread* thread, void*)
 	{
-		//  documented skeleton (see purpose)
+		thread->StoreMethodInformation(&Handler_8509E0, 0, &Handler_850AC0,
+		                               ScriptThread::CurrentScriptNode,
+		                               (Scriptbaked*)GlobalScriptsArray[366]);
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -441,14 +469,6 @@ public:
 	static int32_t ListElemSize(DataType* listType)
 	{
 		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 0;
-	}
-
-	//  Purpose: documented no-op stubs for misc script-local
-	//  helpers not decoded in-session (called at state tails
-	//  with (thread)/(thread, &out) shapes; output buffers
-	//  stay zero-initialised at call sites).
-	static void HelperStubMisc(ScriptThread*, uint32_t*)
-	{
 	}
 
 	static Scriptbaked* Create()

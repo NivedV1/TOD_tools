@@ -89,12 +89,10 @@
 // on params[0x23C] params[0x1F0] node, Helper_62E140 Disable-bit
 // set with CurrentScriptNode=CommonScriptNode).
 // Native code dereferences the current node and params unchecked;
-// null guards in this file are port-side. Every other handler/body is an
-// env-gated (TOD_SCRIPT_TRACE) stub preserving registration indices and
-// dispatch shape -- bodies run the native DecreaseStateMessageCount
-// tail, handlers pop their own frame -- so a thread deterministically
-// unwinds instead of executing unported gameplay logic. The stubbed
-// native addresses are kept in the function names for follow-up ports.
+// null guards in this file are port-side. No stub bodies remain in this
+// file: Trace() is retained as optional TOD_SCRIPT_TRACE logging.
+// Park-shaped native handlers (e.g. field_60 Proc_5C90F0) stay park by
+// design, with the reason documented at each one.
 class character_sentry_ai : public Scriptbaked
 {
     static void Trace(const char* label)

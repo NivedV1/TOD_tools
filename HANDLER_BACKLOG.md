@@ -379,3 +379,15 @@ Loco_Move/Tutorial_Ctrl use the correct direction but remain inert until
   `State_63FFF0` 3-word caller buffer + list-op fix. Note: `vehicle_placeholder.h`
   still has a no-op copy of `Helper_62F5D0` for a later pass.
 - `civilian_enemies_parent.h` - `VmCall_61DBF0` ported instruction-for-instruction.
+
+### 2026-12-17 - wave 18 (4 subagents, verified: build clean, step8_tests 0 failures)
+
+- `character_sentry_draw.h` - verified complete against native; no edits.
+- `character_sentry_ai.h` - no stubs remain (195 functions parsed, census clean);
+  stale header comment corrected.
+- `camera_gfx_ctrl.h` - `VmCall_4B2CA0` -> `ResolveSunFlare_4B2CA0` real port + caller
+  update; park/unverified handlers re-checked against native.
+- `wind_mill.h` - `State_850A50` and `State_851290` completed; park handler verified;
+  `ConvertDirectionToWorldSpace` arg frame, matrix row and quaternion fallback fixes.
+  FLAGGED: `Node::ConvertDirectionToWorldSpace` in `TOD1/Node.cpp` numerically converts
+  args[3] instead of reinterpreting the float bit pattern (affects every caller).

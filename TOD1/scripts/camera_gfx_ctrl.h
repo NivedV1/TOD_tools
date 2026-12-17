@@ -1,17 +1,47 @@
 class camera_gfx_ctrl : public Scriptbaked
 {
 public:
-	//  Purpose: SecuROM VM-thunk call @0x4B2CA0 (jmp *[0x12AF504]):
-	//  invoked by State_4B3D70 with (thread, &out) as a script-start
-	//  probe whose result gates the dispatcher pairing. The thunk body
-	//  is not statically recoverable, so this is a documented no-op
-	//  stub that writes 0 to *out (the pairing then never fires and
-	//  the state just Decreases); same disposition as the
-	//  Lever_Root/@722810 stubs, pending a runtime capture.
-	static void VmCall_4B2CA0(ScriptThread*, int* out)
+	//  Purpose: sun-flare resolver @0x4B2CA0 (cdecl (thread, int* out);
+	//  invoked by State_4B3D70 as a script-start probe): finds "Sun"
+	//  (@0x9BE540) under the current node's scene (GetScene @88C570,
+	//  FindNode_Impl @88EB60), journals _86B4B0(0xA) and stores it into
+	//  params+0x34. When the thread's saved callstack ([thread+0x3C])
+	//  is clear and the Sun node exists, repeats the find for
+	//  "Sun_Flare" (@0x9BE534) under the Sun node with the same
+	//  journal/store. Finally writes 1 to *out on a finished path
+	//  (including the Sun-not-found case); *out is left untouched when
+	//  the saved callstack is set.
+	static void ResolveSunFlare_4B2CA0(ScriptThread* thread, int* out)
 	{
-		if (out)
-			*out = 0;
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+
+		auto findNode = [](Node* context, const char* name) -> Node*
+		{
+			if (!context)
+				return nullptr;
+			int args[2] = {0, (int)name};
+			context->FindNode_Impl(args);
+			return (Node*)(uintptr_t)(uint32_t)args[0];
+		};
+
+		Entity* scene = node->GetScene();
+		Node* sun = findNode(scene ? (Node*)scene : nullptr, "Sun");
+		node->_86B4B0(0xA);
+		parameters[0x34 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)sun;
+		if (thread->HasCallStackRef())
+			return;
+		if (!sun)
+		{
+			*out = 1;
+			return;
+		}
+		Node* flare = findNode(sun, "Sun_Flare");
+		node->_86B4B0(0xA);
+		parameters[0x34 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)flare;
+		if (thread->HasCallStackRef())
+			return;
+		*out = 1;
 	}
 
 	//  Purpose: park thread handler @0x4B29B0 (field_60; thread handler
@@ -248,20 +278,21 @@ public:
 	}
 
 	//  Purpose: paired state handler for method 0x13A (@0x4B3D70,
-	//  objdump): script-start probe -- calls the SecuROM thunk
-	//  @0x4B2CA0(thread, &out); when out != 0, pairs this node's park
-	//  handler @4B29B0 with the dispatcher local @4B2BC0 via
+	//  objdump): script-start probe -- calls ResolveSunFlare_4B2CA0
+	//  (thread, &out); when out != 0, pairs this node's park handler
+	//  @4B29B0 with the dispatcher local @4B2BC0 via
 	//  StoreMethodInformation (@48CE10: field_4=0) on the node with
 	//  this script (native pushes the script global [0xA3BAA8],
 	//  resolved here by name as in camera_system). Always ends with
-	//  DecreaseStateMessageCount. With the VmCall_4B2CA0 stub above
-	//  (out forced to 0) the pairing never fires.
+	//  DecreaseStateMessageCount. `out` is zero-initialized port-side;
+	//  the native caller reads an uninitialized slot when the resolver
+	//  bails on a set saved callstack.
 	static void State_4B3D70(ScriptThread* thread, void*)
 	{
 		Node* node = ScriptThread::CurrentScriptNode;
 
 		int out = 0;
-		VmCall_4B2CA0(thread, &out);
+		ResolveSunFlare_4B2CA0(thread, &out);
 		if (out != 0)
 		{
 			thread->StoreMethodInformation(&Handler_4B29B0, 0, &Handler_4B2BC0,
