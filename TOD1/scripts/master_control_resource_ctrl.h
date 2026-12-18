@@ -178,29 +178,31 @@ public:
 	//  child list (m_FirstChild/m_NextSibling), resetting
 	//  CurrentScriptNode to the entry node before each recursive
 	//  call and bailing when the thread gains a saved callstack;
-	//  finally clear bits 24/25 of the thread-flags word reached
+	//  finally clear suspension bits 26/27 of the thread flags reached
 	//  via node->m_ScriptData->m_ScriptThread on the original node.
+	// Resume live nodes in a cached resource subtree. Resource replacement can
+	// leave stale links; check membership before reading any node fields.
 	static void Helper_62F020(ScriptThread* thread, int* slot)
 	{
 		if (!thread || !slot)
 			return;
 		Node* const savedNode = ScriptThread::CurrentScriptNode;
 		Node* const node = (Node*)(uintptr_t)(uint32_t)*slot;
-		Node* child = node ? node->m_FirstChild : nullptr;
-		while (child)
+		if (!Node::IsLiveRegisteredNode(node))
+			return;
+		Node* child = node->m_FirstChild;
+		while (Node::IsLiveRegisteredNode(child))
 		{
+			Node* const next = child->m_NextSibling;
 			ScriptThread::CurrentScriptNode = savedNode;
 			int childSlot = (int)(uintptr_t)child;
 			Helper_62F020(thread, &childSlot);
 			if (thread->HasSavedCallStack())
 				return;
-			child = child->m_NextSibling;
+			child = next;
 		}
-		if (node && node->m_ScriptData && node->m_ScriptData->m_ScriptThread)
-		{
-			uint32_t* const flagWord = (uint32_t*)((char*)node->m_ScriptData->m_ScriptThread + 0x34);
-			*flagWord &= 0xf3ffffff;
-		}
+		if (Node::IsLiveRegisteredNode(node) && node->m_ScriptData && node->m_ScriptData->m_ScriptThread)
+			node->m_ScriptData->m_ScriptThread->ClearSuspension();
 	}
 
 	//  Purpose: allocate a zeroed s_genericres struct buffer
@@ -237,86 +239,47 @@ public:
 		return *(const uint32_t*)(uintptr_t)(address + (uint32_t)byteOffset);
 	}
 
-	//  Purpose: element scale (word count) of a list type at
-	//  +0x24, as native reads it for the [403]/[336] walks.
-	static int32_t ListScale24(DataType* type)
+	// Linux stores live lists in vector<char>. The Windows header offsets
+	// instead read the vector's finish and capacity pointers as list data
+	// and length. Use the same checked operations as the other list users.
+	static uint32_t ListElemWord(uint32_t handle, DataType* type, int index)
 	{
-		return type ? *(const int32_t*)((const char*)type + 0x24) : 0;
+		if (!type || type->TypeId != DataType::TYPE_LIST)
+			return 0;
+		return static_cast<ListType*>(type)->ReadElementWord(handle, index);
 	}
 
-	//  Purpose: outer element handle of the GlobalScriptsArray
-	//  [403] list(list(s_genericres)) word (node params+0x14) at
-	//  index: [[listWord+4]+4 + scale403*index*4]. 0 on a broken
-	//  chain (port-side guard).
-	static uint32_t List403ElemWord(const uint32_t listWord, const int index)
+	static int ListCount(uint32_t handle, DataType* type)
 	{
-		const int32_t scale = ListScale24((DataType*)GlobalScriptsArray[403]);
-		const uint32_t mid = RawWordAt(listWord, 4);
-		const uint32_t base = RawWordAt(mid, 4);
-		if (base < 0x1000000)
+		if (!type || type->TypeId != DataType::TYPE_LIST)
 			return 0;
-		return *(const uint32_t*)(uintptr_t)(base + 4 * (uint32_t)scale * (uint32_t)index);
+		int count = 0;
+		int word = static_cast<int>(handle);
+		int* args[] = { &count, &word };
+		type->PerformOperation(5, args); // size()
+		return count;
 	}
 
-	//  Purpose: element count of a [403] list word:
-	//  (*(listWord+8)) / scale403 (native idiv at 0x75F447).
-	static int List403Count(const uint32_t listWord)
+	static uint32_t List403ElemWord(uint32_t handle, int index)
 	{
-		const int32_t scale = ListScale24((DataType*)GlobalScriptsArray[403]);
-		if (!scale || listWord < 0x1000000)
-			return 0;
-		return (int)(RawWordAt(listWord, 8) / (uint32_t)scale);
+		return ListElemWord(handle, (DataType*)GlobalScriptsArray[403], index);
 	}
 
-	//  Purpose: element count of one inner [336]
-	//  list(s_genericres) handle: (*(elem+8)) / scale336
-	//  (native idiv at 0x75F487).
-	static int List336Count(const uint32_t elemWord)
+	static int List403Count(uint32_t handle)
 	{
-		const int32_t scale = ListScale24((DataType*)GlobalScriptsArray[336]);
-		if (!scale || elemWord < 0x1000000)
-			return 0;
-		return (int)(RawWordAt(elemWord, 8) / (uint32_t)scale);
+		return ListCount(handle, (DataType*)GlobalScriptsArray[403]);
 	}
 
-	//  Purpose: first word of the s_genericres element at
-	//  (outer index, inner index) of the [403] list word:
-	//  inner base = [[elem403+4]+4 + scale336*inner*4], then
-	//  [innerBase] (native at 0x75F373-0x75F38B). 0 on a broken
-	//  chain (port-side guard).
-	static uint32_t List336FirstWord(const uint32_t listWord, const int outerIndex, const int innerIndex)
+	static int List336Count(uint32_t handle)
 	{
-		const uint32_t elem403 = List403ElemWord(listWord, outerIndex);
-		const int32_t scale = ListScale24((DataType*)GlobalScriptsArray[336]);
-		const uint32_t mid = RawWordAt(elem403, 4);
-		const uint32_t base = RawWordAt(mid, 4);
-		if (base < 0x1000000)
-			return 0;
-		const uint32_t elemPtr = *(const uint32_t*)(uintptr_t)(base + 4 * (uint32_t)scale * (uint32_t)innerIndex);
-		return RawWordAt(elemPtr, 0);
+		return ListCount(handle, (DataType*)GlobalScriptsArray[336]);
 	}
 
-	//  Purpose: element word of a generic list handle at index:
-	//  [[listWord+4]+4 + scale(type)*index*4] (native raw vector walk
-	//  shared by every list sweep here). 0 on a broken chain.
-	static uint32_t ListElemWord(const uint32_t listWord, DataType* type, const int index)
+	// Inline s_genericres records begin with the resource node word.
+	static uint32_t List336FirstWord(uint32_t handle, int outer, int inner)
 	{
-		const int32_t scale = ListScale24(type);
-		const uint32_t mid = RawWordAt(listWord, 4);
-		const uint32_t base = RawWordAt(mid, 4);
-		if (base < 0x1000000 || !scale)
-			return 0;
-		return *(const uint32_t*)(uintptr_t)(base + 4 * (uint32_t)scale * (uint32_t)index);
-	}
-
-	//  Purpose: element count of a generic list handle:
-	//  (*(listWord+8)) / scale(type) (native idiv).
-	static int ListCount(const uint32_t listWord, DataType* type)
-	{
-		const int32_t scale = ListScale24(type);
-		if (!scale || listWord < 0x1000000)
-			return 0;
-		return (int)(RawWordAt(listWord, 8) / (uint32_t)scale);
+		const uint32_t list = List403ElemWord(handle, outer);
+		return ListElemWord(list, (DataType*)GlobalScriptsArray[336], inner);
 	}
 
 	//  Purpose: post-load registration pass for one resource
@@ -340,6 +303,9 @@ public:
 			return;
 		Node* const entryNode = ScriptThread::CurrentScriptNode;
 		Node* const node = (Node*)(uintptr_t)*slotPtr;
+		// Cache records may outlive their resource node; never dispatch to reused storage.
+		if (!Node::IsLiveRegisteredNode(node))
+			return;
 		if (!node)
 			return;
 
@@ -430,6 +396,9 @@ public:
 			return;
 		Node* const entryNode = ScriptThread::CurrentScriptNode;
 		Node* const node = (Node*)(uintptr_t)*slotPtr;
+		// Cache records may outlive their resource node; never dispatch to reused storage.
+		if (!Node::IsLiveRegisteredNode(node))
+			return;
 
 		uint32_t poll5 = 0;
 		uint32_t pollC = 0;
@@ -811,7 +780,7 @@ public:
 				uint32_t zero = 0;
 				uint32_t word = params[0x18 / sizeof(uint32_t)];
 				int* pp[2] = { (int*)&zero, (int*)&word };
-				type216->PerformOperation(9, pp);
+				static_cast<ListType*>(type216)->AppendElementWords(word, pp[0]);
 			}
 			node->_86B4B0(6);
 			if (type216)
@@ -819,7 +788,7 @@ public:
 				uint32_t zero = 0;
 				uint32_t word = params[0x1C / sizeof(uint32_t)];
 				int* pp[2] = { (int*)&zero, (int*)&word };
-				type216->PerformOperation(9, pp);
+				static_cast<ListType*>(type216)->AppendElementWords(word, pp[0]);
 			}
 		}
 
@@ -842,7 +811,7 @@ public:
 			{
 				uint32_t buf[2] = { local336, params[0x14 / sizeof(uint32_t)] };
 				int* pp[2] = { (int*)&buf[0], (int*)&buf[1] };
-				type403->PerformOperation(9, pp);
+				static_cast<ListType*>(type403)->AppendElementWords(buf[1], pp[0]);
 			}
 		}
 
@@ -913,9 +882,10 @@ public:
 		DataType* const type403 = (DataType*)GlobalScriptsArray[403];
 		Node* const argNode = (Node*)(uintptr_t)args[0];
 
-		uint32_t res = 0;
+		std::vector<uint32_t> record(type255 ? type255->Size : 1, 0);
+		uint32_t* res = record.data();
 		if (type255)
-			type255->ReturnNew(&res);
+			type255->ReturnNew(res);
 
 		int hasBuf[2] = { 0, (int)ParamWord(CacheScriptNode, 0xF8) };
 		if (argNode)
@@ -923,16 +893,16 @@ public:
 		if (hasBuf[0] == 0)
 		{
 			if (type255)
-				type255->Delete((char*)&res);
+				type255->Delete((char*)res);
 			return;
 		}
 
 		if (type255)
-			type255->Delete((char*)&res);
+			type255->Delete((char*)res);
 		uint32_t found = 0;
 		int inner = -1;
 		if (type255)
-			type255->ReturnNew(&res);
+			type255->ReturnNew(res);
 
 		node->_86B4B0(4);
 		uint32_t outerIndex = 0;
@@ -944,10 +914,10 @@ public:
 			if (inner >= List336Count(outerElem))
 				break;
 			if (type255)
-				type255->Delete((char*)&res);
-			const uint32_t elemWord = ListElemWord(outerElem, type336, inner);
+				type255->Delete((char*)res);
+			const void* elemWord = static_cast<ListType*>(type336)->ReadElementAddress(outerElem, inner);
 			if (type255 && elemWord)
-				type255->Clone((const int*)(uintptr_t)elemWord, (int*)&res);
+				type255->Clone((const int*)elemWord, (int*)res);
 			const uint32_t firstWord = res ? *(const uint32_t*)(uintptr_t)res : 0;
 			if (firstWord == args[0])
 				found = 1;
@@ -958,7 +928,7 @@ public:
 		if (found != 0)
 		{
 			if (type255)
-				type255->Delete((char*)&res);
+				type255->Delete((char*)res);
 			return;
 		}
 
@@ -977,14 +947,14 @@ public:
 		if (t->HasCallStackRef())
 		{
 			if (type255)
-				type255->Delete((char*)&res);
+				type255->Delete((char*)res);
 			return;
 		}
 		SendScript869E60(ParamNode(CacheScriptNode, 0x26C), -7, nullptr);
 		if (t->HasCallStackRef())
 		{
 			if (type255)
-				type255->Delete((char*)&res);
+				type255->Delete((char*)res);
 			return;
 		}
 
@@ -994,9 +964,7 @@ public:
 		const uint32_t outerElem2 = ListElemWord(params[0x14 / sizeof(uint32_t)], type403, (int)index2);
 		if (type336)
 		{
-			uint32_t buf[2] = { res, outerElem2 };
-			int* pp[2] = { (int*)&buf[0], (int*)&buf[1] };
-			type336->PerformOperation(9, pp);
+			static_cast<ListType*>(type336)->AppendElementWords(outerElem2, (const int*)res);
 		}
 
 		int has2[2] = { 0, (int)ParamWord(CacheScriptNode, 0xC8) };
@@ -1009,7 +977,7 @@ public:
 		}
 
 		if (type255)
-			type255->Delete((char*)&res);
+			type255->Delete((char*)res);
 	}
 
 	// Native 0x7603B0 (method id 0x15D, thread Proc_75F2C0),
@@ -1046,6 +1014,9 @@ public:
 			return;
 		Node* const entryNode = ScriptThread::CurrentScriptNode;
 		Node* const node = (Node*)(uintptr_t)*slotPtr;
+		// Cache records may outlive their resource node; never dispatch to reused storage.
+		if (!Node::IsLiveRegisteredNode(node))
+			return;
 		if (!node)
 			return;
 
@@ -1643,11 +1614,7 @@ public:
 			const uint32_t outerElem = List403ElemWord(params[0x14 / sizeof(uint32_t)], (int)argWords[1]);
 			if (index >= List336Count(outerElem))
 				break;
-			GenericRes255Delete(slot3);
-			const uint32_t elemWord = ListElemWord(outerElem, type336, index);
-			if (type255 && elemWord)
-				type255->Clone((const int*)(uintptr_t)elemWord, (int*)&slot3);
-			const uint32_t nodeWord = slot3 ? *(const uint32_t*)(uintptr_t)slot3 : 0;
+			const uint32_t nodeWord = ListElemWord(outerElem, type336, index);
 			uint32_t poll = 0;
 			PollWord_869E80((Node*)(uintptr_t)nodeWord, 0xC, poll);
 			if (poll == 1)

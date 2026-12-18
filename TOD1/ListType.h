@@ -12,6 +12,8 @@ public:
     ListType(DataType* elementsType); // @870630
     virtual        ~ListType();
 
+    void            AppendElementWords(uint32_t handle, const int* words);
+    const void*     ReadElementAddress(uint32_t handle, int index) const;
     uint32_t        ReadElementWord(uint32_t handle, int index) const;
     virtual int     GetSize(int*, int*) const; // @870CD0
     virtual void*   ReturnNew(void*) const; // @4C8A50

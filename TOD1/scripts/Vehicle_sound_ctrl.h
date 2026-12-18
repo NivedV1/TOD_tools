@@ -5528,7 +5528,8 @@ public:
 		if (node->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
 			return;
 		Node* target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
-		if (!target)
+		// Scene startup can leave optional sound targets unresolved.
+		if (!Node::IsLiveRegisteredNode(target))
 			return;
 		target->SetFlags((int)(target->m_Flags.m_Flags & 0xffe));
 	}
@@ -5551,7 +5552,8 @@ public:
 			return;
 		if (node->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
 			return;
-		if (!target)
+		// Scene startup can leave optional sound targets unresolved.
+		if (!Node::IsLiveRegisteredNode(target))
 			return;
 		target->SetFlags((int)((target->m_Flags.m_Flags & 0xffe) | 1));
 	}

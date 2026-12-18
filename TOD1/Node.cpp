@@ -1816,7 +1816,9 @@ void Node::CallPropertySetter(const unsigned short propertyId, const void* data)
 
 void Node::_86B560(const uint32_t propertyIndex, const uint32_t* param) const
 {
-    if (!m_ScriptEntity || m_Flags._29 || m_Flags.Volatile)
+    // Built-in nodes without baked parameter storage have no script
+    // property journal bits to record during scene initialization.
+    if (!m_ScriptEntity || !m_Parameters || m_Flags._29 || m_Flags.Volatile)
         return;
 
     uint32_t* parameterValue = &m_Parameters[propertyIndex / 16];

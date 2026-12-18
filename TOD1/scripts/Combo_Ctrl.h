@@ -1981,36 +1981,30 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: state handler of method 0x13B (@0x61FC90,
-	//  objdump): run the collector Local_61F2C0; when the
-	//  thread has no saved callstack ref, walk the
-	//  Common+0x84 node's params+0x48 node's params+0x28 word,
-	//  journal 6 on it, journal 0x35 on the current node, and
-	//  store the type-65 element word at byte offset
-	//  elemSize65*8 of that word's list buffer (@0xA3B8A8) into
-	//  params+0xF4. Tail DecreaseStateMessageCount.
+	// Initialize the combo controller's cached entity during scene startup.
+	// GOG 0x61FC90 journals the Common+0x84 -> params+0x48 node,
+	// then reads entity-list element 2 from that node's params+0x28.
+	// The final field is a list handle, not a third node in the chain.
 	static void State_61FC90(ScriptThread* thread, void* args)
 	{
 		(void)args;
 		Node* const node = ScriptThread::CurrentScriptNode;
 		Local_61F2C0(thread, 0);
-
-		if (!thread->HasCallStackRef() && node && node->m_Parameters)
+		if (!thread->HasCallStackRef() && Node::IsLiveRegisteredNode(node) && node->m_Parameters)
 		{
-			Node* const chainNode =
-				ParamNode(ParamNode(ParamNode(CommonScriptNode, 0x84), 0x48), 0x28);
-			const uint32_t chainWord = ParamWord(chainNode, 0x28);
-			//  Native journals on the word at params+0x28 of the
-			//  +0x48 node; chainNode above already walked it.
-			if (chainNode)
-				chainNode->_86B4B0(6);
+			Node* const owner = ParamNode(ParamNode(CommonScriptNode, 0x84), 0x48);
+			uint32_t entityWord = 0;
+			if (Node::IsLiveRegisteredNode(owner) && owner->m_Parameters)
+			{
+				const uint32_t list = ParamWord(owner, 0x28);
+				owner->_86B4B0(6);
+				DataType* const type = Type65();
+				if (type && type->TypeId == DataType::TYPE_LIST)
+					entityWord = static_cast<ListType*>(type)->ReadElementWord(list, 2);
+			}
 			node->_86B4B0(0x35);
-			const uint32_t elemWord = RawFieldWord(
-				chainWord ? chainWord : (uint32_t)(uintptr_t)chainNode,
-				ListElemSize(Type65()) * 8);
-			node->m_Parameters[0xF4 / sizeof(uint32_t)] = elemWord;
+			node->m_Parameters[0xF4 / sizeof(uint32_t)] = entityWord;
 		}
-
 		thread->DecreaseStateMessageCount();
 	}
 

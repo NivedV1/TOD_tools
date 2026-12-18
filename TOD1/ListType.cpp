@@ -92,6 +92,30 @@ ListType::~ListType()
     MESSAGE_CLASS_DESTROYED(ListType);
 }
 
+// Append a complete inline resource record, preserving its field values.
+void ListType::AppendElementWords(uint32_t handle, const int* words)
+{
+    auto* list = reinterpret_cast<ListStorage*>(static_cast<uintptr_t>(handle));
+    if (!words || !IsPlausibleListStorage(list))
+        return;
+    const size_t offset = list->size();
+    const unsigned int stride = m_ListElementSize * sizeof(uint32_t);
+    if (offset > 0x4000000)
+        return;
+    list->resize(offset + stride);
+    m_ListElementsType->Clone(words, (int*)(list->data() + offset));
+}
+
+// Locate an inline VM record for resource-controller copies.
+const void* ListType::ReadElementAddress(uint32_t handle, int index) const
+{
+    const auto* list = reinterpret_cast<const ListStorage*>(static_cast<uintptr_t>(handle));
+    const unsigned int stride = m_ListElementSize * sizeof(uint32_t);
+    if (index < 0 || static_cast<unsigned int>(index) >= ElementCount(list, stride))
+        return nullptr;
+    return list->data() + index * stride;
+}
+
 // Read the first VM word of a live list element without cloning or
 // remapping an entity pointer as a serialized node ID.
 uint32_t ListType::ReadElementWord(uint32_t handle, int index) const

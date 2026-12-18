@@ -75,24 +75,14 @@ public:
 		return Helper_465AA0(x + 1.5707963705062866f);
 	}
 
-	//  Purpose: bone-list chain read (native
-	//  [[listWord+4]+4 + scale179*index*4] with scale from the
-	//  GlobalScriptsArray[179] type at +0x24): returns the element
-	//  struct pointer, or nullptr on a null chain (port guard).
+	// Locate the inline bone record used by animation initialization and
+	// updates. The returned storage remains valid until the list is resized.
 	static uint32_t* BoneListElemPtr(const uint32_t listWord, const int index)
 	{
-		DataType* const listType = (DataType*)GlobalScriptsArray[179];
-		if (!listWord || !listType)
+		DataType* const type = (DataType*)GlobalScriptsArray[179];
+		if (!type || type->TypeId != DataType::TYPE_LIST)
 			return nullptr;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return nullptr;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return nullptr;
-		const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-		const uint32_t elem = *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
-		return elem ? (uint32_t*)(uintptr_t)elem : nullptr;
+		return (uint32_t*)static_cast<ListType*>(type)->ReadElementAddress(listWord, index);
 	}
 
 	//  Purpose: first word of a bone-list element (the node word
@@ -103,17 +93,16 @@ public:
 		return elem ? elem[0] : 0;
 	}
 
-	//  Purpose: bone element count of the params[0x0C] list:
-	//  *(listWord + 8) / scale179 (signed division as native).
+	// Count live inline bone records in the controller params+0x0C list.
 	static int BoneListCount(const uint32_t listWord)
 	{
-		DataType* const listType = (DataType*)GlobalScriptsArray[179];
-		if (!listWord || !listType)
+		DataType* const type = (DataType*)GlobalScriptsArray[179];
+		if (!type || type->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-		if (scale == 0)
-			return 0;
-		const int count = *(const int*)(uintptr_t)(listWord + 8) / scale;
+		int count = 0;
+		uint32_t handle = listWord;
+		int* args[] = { &count, (int*)&handle };
+		type->PerformOperation(5, args);
 		return count;
 	}
 
@@ -157,7 +146,9 @@ public:
 		{
 			int idxCopy = found;
 			uint32_t word = ParamWord(node, 0x10);
-			int* pp[2] = { &idxCopy, (int*)&word };
+			// index(x): output, search value, list handle.
+			int searchValue = idxCopy;
+			int* pp[3] = { &idxCopy, &searchValue, (int*)&word };
 			if (type216)
 				type216->PerformOperation(7, pp);
 			found = idxCopy;
@@ -168,7 +159,9 @@ public:
 			node->_86B4B0(2);
 			int idxCopy = *idxSlot;
 			uint32_t word = ParamWord(node, 0x10);
-			int* pp[2] = { &idxCopy, (int*)&word };
+			// index(x): output, search value, list handle.
+			int searchValue = idxCopy;
+			int* pp[3] = { &idxCopy, &searchValue, (int*)&word };
 			if (type216)
 				type216->PerformOperation(7, pp);
 			int found2 = idxCopy;
@@ -265,9 +258,8 @@ public:
 				if (listType)
 				{
 					uint32_t word = ParamWord(node, 0xc);
-					uint32_t zero = 0;
-					int* pp9[2] = { (int*)&zero, (int*)&word };
-					listType->PerformOperation(9, pp9);
+					int* pp9[2] = { (int*)elemWords, (int*)&word };
+					static_cast<ListType*>(listType)->AppendElementWords(word, (const int*)elemWords);
 				}
 			}
 		}
@@ -1963,7 +1955,9 @@ public:
 		{
 			int idxCopy = found;
 			uint32_t word = ParamWord(node, 0x10);
-			int* pp[2] = { &idxCopy, (int*)&word };
+			// index(x): output, search value, list handle.
+			int searchValue = idxCopy;
+			int* pp[3] = { &idxCopy, &searchValue, (int*)&word };
 			if (type216)
 				type216->PerformOperation(7, pp);
 			found = idxCopy;
@@ -1976,7 +1970,7 @@ public:
 				int idxCopy = idx;
 				uint32_t word = ParamWord(node, 0x10);
 				int* pp[2] = { &idxCopy, (int*)&word };
-				type216->PerformOperation(9, pp);
+				static_cast<ListType*>(type216)->AppendElementWords(word, pp[0]);
 			}
 			node->_86B4B0(1);
 			uint32_t* const elem = BoneListElemPtr(ParamWord(node, 0xc), idx);

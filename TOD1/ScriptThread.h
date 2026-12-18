@@ -188,6 +188,13 @@ public:
     //  Purpose: native thread-flag word tests used by
     //  Node::_88E1E0's script tail (@88E1E0 reads
     //  [thread+0x34] bits 27/29 directly).
+    // Resume a cached resource subtree without changing its sleep deadlines.
+    // Used when the resource controller reactivates a suspended layer.
+    void                        ClearSuspension()
+    {
+        m_ThreadFlags.Suspended = 0;
+        m_ThreadFlags.MarkedForSuspend = 0;
+    }
     bool                        IsMarkedForSuspend() const { return m_ThreadFlags.MarkedForSuspend; }
     bool                        HasScriptNodeFlag() const { return m_ThreadFlags.HasScriptNode; }
     void                        ClearHasScriptNodeFlag() { m_ThreadFlags.HasScriptNode = 0; }
