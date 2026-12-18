@@ -161,6 +161,12 @@ cutscene action's transition (`Handler_7E13E0 -> Local_7E2110`, stored by
 `PlayWithStopEventAllocated`. Direct movie playback was removed; the
 remaining blocker is the script-thread lifetime of scheduled continuations.
 
+A scoped experiment that deferred only the cutscene action's continuation
+(keeping its thread attached instead of draining it synchronously) made the
+action stay `Activated=0` and still produced no movie call. So the synchronous
+drain is not the missing link, and simply persisting the thread does not start
+the movie; the cutscene controller's movie setup itself is still unresolved.
+
 ## Remaining work
 
 - Fill Cache+0x420 via `MegaProc71E280` and the character instantiation path,

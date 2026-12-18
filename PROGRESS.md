@@ -1,5 +1,12 @@
 # TODO progress — TOD_tools
 
+> **2026-12-19 (continuation deferral experiment)**:
+> Deferring only the cutscene action's scheduled continuation (env-gated,
+> thread kept attached) made the action stay `Activated=0` and still produced
+> no fourth movie call. The synchronous drain is therefore not the cause; the
+> cutscene controller's movie setup remains unresolved. The experiment was
+> reverted.
+>
 > **2026-12-18 (player_teleport chain)**:
 > With the player at the authored trigger, `Condition_Playerenter` still has
 > no thread and `IsMet=0`. Setting the result property `0x833` through its
