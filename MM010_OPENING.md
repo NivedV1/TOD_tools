@@ -75,7 +75,9 @@ Debugger frame shortening applies only to those first three startup movies.
 - `Node::_88D230` walked a sibling chain containing a freed node during the
   wire movement (`SetWorldPos`). It now stops at a node that is not in the
   live registry, consistent with the port's other stale-link guards.
-  With that guard the mission runs at least 180 frames.
+  With that guard the mission runs at least 180 frames, but a later run still
+  crashed on a registered-but-stale child, so the underlying node lifetime
+  bug is only mitigated, not fixed.
 
 ## HUD (item 2): sprites render-submitted, layout off-screen
 
@@ -90,13 +92,15 @@ the menu page is closed.
 The health-bar sprites are enabled with valid texture and size
 (`HealthBar_fill_sprite` 90×16, brackets 8×32 and 32×32, opacity 255), and a
 temporary trace confirmed they reach `Sprite::Render2D` and submit their
-quads. Their world-space layout, however, is outside the viewport: on the
-800×600 screen the health bar center is `(-43, 610)`, spanning
-`x=-88..2, y=602..618`; the right bracket spans `y=594..626`. The same
-offsets appear across HUD elements around an origin near the bottom-left
-corner. This is a HUD layout/coordinate problem, not a missing draw call or
-a disabled subtree. The layout data (or the anchor that should offset it)
-is still unaccounted for. The temporary trace was removed.
+quads. Cache's HUD anchors are the native values
+(`0x80=640`, `0x84=480`, `0x88=320`, `0x94=15`, `0x98=12`, `0x9C=800`), i.e. a
+640×480 virtual HUD, and the virtual-HUD conversion is active. For the main
+health bar those anchors compute an on-screen bottom-right layout
+(`x≈595`, `y≈416` before conversion), yet no HUD element appears in the
+frame; some duplicate bar instances do land outside the viewport
+(e.g. center `(-43,610)`). So the remaining fault is not the layout formula
+alone: presentation/compositing of the HUD quads (or which bar instance owns
+the visible slots) is still unresolved. The temporary trace was removed.
 
 ## Player model (item 3)
 
