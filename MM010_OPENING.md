@@ -167,6 +167,17 @@ action stay `Activated=0` and still produced no movie call. So the synchronous
 drain is not the missing link, and simply persisting the thread does not start
 the movie.
 
+The player's native animation pass was never running: the character-list
+walk LOD-culls the player (stale quad bounds), so `ForceAnimationUpdate_Impl`
+was never called. A direct update on the `PlayerCharacter+0x50` character
+now runs it every frame, and `AnimLayer::AdvancePlayPosition` advances the
+active clip by real time (the port had no time advance at all). The bound
+`wire_glide` clip now samples (`playpos` cycles 0.82 → 0.47 → 0.83 …).
+However, `MotionLayer`'s game-pivot delta for this hang clip is zero
+(`WorldStartPos == WorldEndPos == player position`), i.e. it is an in-place
+hang pose; the wire travel must come from wire physics/velocity, which the
+port does not implement.
+
 The cutscene's real movie node is `uk_mm010_025_mc_player`, a
 `cutscene_ctrl(MoviePlayer)` (the `_movie` node is only a Folder). At the end
 of the run the cutscene action's thread has two parked frames

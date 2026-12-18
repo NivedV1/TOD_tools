@@ -204,6 +204,10 @@ public:
     void                        SetCrossTarget2(AnimSlot* target);  //  @9037F0
     const float               GetPlayPos1() const;    //  @900FB0
     void                        SetPlayPos1(const float playpos); //  @9017A0
+    //  Port: advance the active cross target by elapsed time (the native
+    //  VM update does this; the port had no equivalent, leaving bound
+    //  clips frozen at play position 0).
+    void                        AdvancePlayPosition(const float dt);
     const float               GetPlayPos2() const;    //  @68B210
     void                        SetPlayPos2(const float playpos); //  @9018F0
     const float               GetCrossBlendFactor() const;    //  @5A1D40

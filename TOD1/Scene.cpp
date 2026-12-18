@@ -37,6 +37,8 @@
 #include "SoundSlot.h"
 #include "Model.h"
 #include "Character.h"
+#include "MotionLayer.h"
+#include "AnimSlot.h"
 #include "SoundEmitter.h"
 #include "Bullet.h"
 #include "ParticleSystem.h"
@@ -1510,6 +1512,27 @@ void Scene::Update()
                     owner->SetPos(Vector4f(pos.x + (next.x - feet.x), pos.y + (next.y - feet.y),
                                            pos.z + (next.z - feet.z), 0.f));
                 }
+                }
+            }
+
+            //  Drive the player character's native animation pass directly.
+            //  The character-list walk LOD-culls it (stale quad bounds), so
+            //  no AnimLayer ever advanced. The animation child is the
+            //  Character stored at PlayerCharacter+0x50.
+            if (Node* const animationNode = playerNode->m_Parameters
+                    ? (Node*)(uintptr_t)playerNode->m_Parameters[0x50 / sizeof(uint32_t)] : nullptr)
+            {
+                if (animationNode->m_ScriptEntity && tCharacter &&
+                    EntityType::IsParentOf(tCharacter, animationNode))
+                {
+                    static bool loggedPlayerAnim = false;
+                    if (!loggedPlayerAnim)
+                    {
+                        loggedPlayerAnim = true;
+                        LogDump::LogA((char*)"BRIDGE player animation update %p\n", (void*)animationNode);
+                    }
+                    int forceArgs[1] = {0};
+                    static_cast<Character*>(animationNode)->ForceAnimationUpdate(forceArgs);
                 }
             }
 

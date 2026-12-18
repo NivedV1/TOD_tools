@@ -1,5 +1,14 @@
 # TODO progress — TOD_tools
 
+> **2026-12-19 (native animation pass)**:
+> The player's `Animator` was LOD-culled from the character-list walk, so
+> `ForceAnimationUpdate_Impl` never ran. A direct update on the
+> `PlayerCharacter+0x50` character now runs it, and
+> `AnimLayer::AdvancePlayPosition` (new) advances the active clip by real
+> time. The bound `wire_glide` clip now samples (`playpos` cycles). The
+> MotionLayer game-pivot delta is zero for this in-place hang clip, so wire
+> travel still needs the physics/velocity path.
+>
 > **2026-12-19 (cutscene movie node)**:
 > `uk_mm010_025_mc_player` is the actual `cutscene_ctrl(MoviePlayer)`; the
 > `_movie` node is a Folder. The cutscene action thread parks at

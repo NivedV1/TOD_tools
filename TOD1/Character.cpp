@@ -1472,6 +1472,9 @@ void Character::ForceAnimationUpdate_Impl(const int lod)
                 continue;
 
             AnimLayer* const animLayer = (AnimLayer*)child;
+            //  The native VM advances each playing layer's play position
+            //  before sampling; without this every bound clip stayed frozen.
+            animLayer->AdvancePlayPosition(Scene::RealTimePassed);
             if (animLayer->GetWeight() > 0.f)
                 animLayer->AppendToAnimBuffer(lodIndices.data(), (int)lodIndices.size(), &buffer);
         }

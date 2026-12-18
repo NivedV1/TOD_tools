@@ -428,6 +428,37 @@ const float AnimLayer::GetPlayPos2() const
     return CrossTargets[1].PlayPos;
 }
 
+void AnimLayer::AdvancePlayPosition(const float dt)
+{
+    if (!Flags.Playing || dt <= 0.f)
+        return;
+
+    const bool first = TargetAnimationNodeIndex == 1;
+    AnimSlot* const slot = first ? TargetAnimNode_1 : TargetAnimNode_2;
+    if (!slot)
+        return;
+
+    TargetData& target = CrossTargets[first ? 0 : 1];
+    AnimationAsset* const asset = slot->TargetAnimation.GetAsset<AnimationAsset>();
+    if (!asset || asset->FramesTotal <= 1)
+        return;
+
+    //  PlayPos is normalized to one clip length (SetPlayPos1 wraps it the
+    //  same way). Assume the authored 30 Hz sample rate when converting
+    //  elapsed seconds to normalized position.
+    float pos = target.PlayPos + dt * slot->Speed * 30.f / (float)asset->FramesTotal;
+    if (target.LoopMode == 0)
+    {
+        while (pos >= 1.f)
+            pos -= 1.f;
+        while (pos < 0.f)
+            pos += 1.f;
+    }
+    else if (pos > 1.f)
+        pos = 1.f;
+    target.PlayPos = pos;
+}
+
 void AnimLayer::SetPlayPos2(const float playpos)
 {
     const float currentPlayPos = CrossTargets[1].PlayPos;
