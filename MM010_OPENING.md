@@ -141,6 +141,20 @@ just the teleport marker. At the first `Handler_5F8880` entry the
 it is 0; `Handler_5F7660` clears it in its Case12 tail. So no wire animation
 is ever bound to the motion layer, and nothing advances the player.
 
+The wire path is now known: the start marker is
+`(-515.7,-83.6,-2380.5)`, `MM010_ErnestoCruz_Teleport_Room` is
+`(-516.1,-140.0,-2216.3)`, and the `player_teleport` trigger lies between
+them at `(-516.0,-104.5,-2289.9)`. A working slide would therefore enter the
+cutscene trigger naturally.
+
+The player animation dictionary (`PlayerAnims`, 731 nodes) does contain the
+wire clips: `wire`, `wire_glide`, `wire_lift`, `wire_lift_into`,
+`wire_lift_outof`, `slide`, and `slide_stop`. The motion layer's
+`TargetAnimNode_1`/`TargetAnimNode_2` are both null and its cross target is
+null, so the clips exist but no animation slot is bound to the layer. That
+binding is engine-side and depends on the still-incomplete cache fills in
+`MegaProc71E280`.
+
 The `player_teleport` cutscene condition therefore stays false. Scene's
 Linux bridge still places the player and drives fallback movement/camera,
 while Character submits fallback locomotion poses.
