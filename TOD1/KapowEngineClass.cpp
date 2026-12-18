@@ -576,9 +576,10 @@ void KapowEngineClass::Init(LPSTR, int, const char* configFileName, signed int i
     g_LoadScreenInfo = new LoadScreenInfo("");
     g_Progress = new Progress();
 
-    if (m_ConfigurationVariables->IsVariableSet("show_hud") &&
-        m_ConfigurationVariables->GetParamValueBool("show_hud"))
-        Script::ShowHud = true;
+    // The HUD is on by default (Script::ShowHud is initialized true); the
+    // config file can still turn it off.
+    if (m_ConfigurationVariables->IsVariableSet("show_hud"))
+        Script::ShowHud = m_ConfigurationVariables->GetParamValueBool("show_hud");
 
     if (m_ConfigurationVariables->IsVariableSet("check_original_asset") &&
         !m_ConfigurationVariables->GetParamValueBool("check_original_asset"))

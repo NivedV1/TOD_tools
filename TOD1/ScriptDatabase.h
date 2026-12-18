@@ -245,36 +245,40 @@ extern bool FindScript(const char* const scriptname, String& zipname);   //  @48
 
 namespace Script
 {
-    static bool FileCheck = false; // @A35DE0
-    static bool ForceFeedback = false; // @A35E70
-    static bool SavePlatformPS2 = true; // @A090C8
-    static unsigned int Ps2MaxTextureSize = 1024; // @A10FF0
-    static const char* const CountryCodes[] = {
+    //  Inline (one shared instance per variable): plain 'static' at
+    //  namespace scope in a header gives every translation unit its own
+    //  copy, so values set by the engine (e.g. ShowHud) were never seen
+    //  by the renderers that read them.
+    inline bool FileCheck = false; // @A35DE0
+    inline bool ForceFeedback = false; // @A35E70
+    inline bool SavePlatformPS2 = true; // @A090C8
+    inline unsigned int Ps2MaxTextureSize = 1024; // @A10FF0
+    inline const char* const CountryCodes[] = {
         "uk", "fr", "it", "de", "es", "dk"
     }; // @A089BC
-    static bool _A1B98D = true; // @A1B98D
-    static bool CheckOriginalAsset = true; // @A11540
-    static bool WarningShow = true; // @A082FE
-    static bool FrameConsoleMarker = true; // @A1B98C
-    static float MinFadeDist = 15.f; // @A11C8C
-    static bool LodAndFade = true; // @A11C88
-    static bool FixDanglingRefs = true; // @A1207D
-    static float LodFactor = 1.0f; // @A12090
-    static unsigned int LanguageStringsOffset = 0; // @A35E28
-    static bool RelaxBuildVersionCheck; // @A5D5B0
-    static bool CutsceneDisableAware; // @A3D892
-    static bool CutsceneForceCompleteLodUpdates; // @A5D5A8
-    static bool ShowHud; // @A3E0C8
-    static bool CheckDataSanity; // @A5D5A9
-    static bool CheckDivisionByZero; // @A5D5AA
-    static bool Ps2PlayCtrl; // @A5D5B8
-    static bool CheckDanglingRefs; // @A3DC4C
-    static bool SimulateReleaseBuild; // @A3B584
-    static float _A11C90 = 1.f; // @A11C90
+    inline bool _A1B98D = true; // @A1B98D
+    inline bool CheckOriginalAsset = true; // @A11540
+    inline bool WarningShow = true; // @A082FE
+    inline bool FrameConsoleMarker = true; // @A1B98C
+    inline float MinFadeDist = 15.f; // @A11C8C
+    inline bool LodAndFade = true; // @A11C88
+    inline bool FixDanglingRefs = true; // @A1207D
+    inline float LodFactor = 1.0f; // @A12090
+    inline unsigned int LanguageStringsOffset = 0; // @A35E28
+    inline bool RelaxBuildVersionCheck; // @A5D5B0
+    inline bool CutsceneDisableAware; // @A3D892
+    inline bool CutsceneForceCompleteLodUpdates; // @A5D5A8
+    inline bool ShowHud = true; // @A3E0C8
+    inline bool CheckDataSanity; // @A5D5A9
+    inline bool CheckDivisionByZero; // @A5D5AA
+    inline bool Ps2PlayCtrl; // @A5D5B8
+    inline bool CheckDanglingRefs; // @A3DC4C
+    inline bool SimulateReleaseBuild; // @A3B584
+    inline float _A11C90 = 1.f; // @A11C90
 
-    static bool LoadBlocks;
-    static bool Fullscreen;
-    static unsigned int IconResourceId;
+    inline bool LoadBlocks;
+    inline bool Fullscreen;
+    inline unsigned int IconResourceId;
 
     extern String Filesystem;
     extern String ControlType;

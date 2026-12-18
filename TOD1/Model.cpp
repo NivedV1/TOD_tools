@@ -1,4 +1,5 @@
 #include "Model.h"
+#include <cstdlib>
 #include "Texture.h"
 #ifdef PLATFORM_LINUX
 #include "FollowCamera.h"
@@ -318,6 +319,26 @@ void Model::Render()
 
 // STEPSTART
     if(Scene::TotalFrames==1)fprintf(stderr,"FBID %p %s %s %s\n",fb,GetName(),m_Parent->GetName(),GetModelRes());
+    // Env-gated draw census (TOD_MODEL_TRACE=<max entries>): one line per
+    // model reaching the draw, with the culling inputs and world position,
+    // so mission and map-viewer runs can be compared directly.
+    if (const char* traceLimit = std::getenv("TOD_MODEL_TRACE"))
+    {
+        static int traced = 0;
+        if (traced < std::atoi(traceLimit))
+        {
+            ++traced;
+            Vector4f worldPos;
+            GetWorldPos(worldPos);
+            fprintf(stderr, "MTRACE %s parent=%s res=%s lod=%d fade=%d meshes=%u pos=(%.1f,%.1f,%.1f)\n",
+                    GetName() ? GetName() : "(null)",
+                    m_Parent && m_Parent->GetName() ? m_Parent->GetName() : "(null)",
+                    GetModelRes() ? GetModelRes() : "(null)",
+                    (int)m_QuadTree->m_Lod, (int)m_QuadTree->m_LodFade,
+                    modelAsset ? (unsigned)modelAsset->m_PivotsList.size() : 0u,
+                    worldPos.x, worldPos.y, worldPos.z);
+        }
+    }
 // STEPEND
     fb->Reset();
 
