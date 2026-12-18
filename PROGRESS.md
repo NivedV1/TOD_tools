@@ -1,5 +1,15 @@
 # TODO progress — TOD_tools
 
+> **2026-12-18 (wire motion path)**:
+> `Handler_5F8880`/`Handler_5F7660` now run in the mission. `Handler_5F7660`'s
+> `SetWorldPos` no longer crashes: the port applies the world-to-local
+> conversion and marks only the actor's own quad-tree instead of walking a
+> child chain that still contains a stale node. The player still does not
+> travel the wire (position constant at the teleport marker; special
+> controller `+0x40/+0x44/+0x50/+0x54` zero and `MoveCtrl+0x94` empty), so the
+> authored slide and the `player_teleport` cutscene remain open.
+>
+
 > **2026-12-18 (character model list)**:
 > Ported the `Cache+0x420` block of `init_cache::MegaProc71E280`
 > (GOG `0x7206FA..0x7208AF`): resize to `Common+0x2D4` entries, then assign

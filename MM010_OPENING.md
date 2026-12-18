@@ -118,12 +118,19 @@ unported.
 
 ## Cutscene / player placement (item 4)
 
-The wire movement now enters `SpecialMoveCtrl`, but the player still stands at
-the teleport marker rather than travelling along the wire, and the
-`player_teleport` cutscene condition stays false. Scene's Linux bridge still
-manually places the player and drives fallback movement/camera, while
-Character submits fallback locomotion poses. Standing at the wire marker is
-not evidence of authored wire travel.
+The wire movement now enters `SpecialMoveCtrl`: `Handler_5F8880` and
+`Handler_5F7660` both run (2 entries each in the captured frames). The
+subtree-refresh crash inside `Handler_5F7660`'s `SetWorldPos` was removed by
+applying the world-to-local conversion and marking only the actor's own
+quad-tree; child world matrices are recomputed from local transforms each
+frame. The player still stays at the teleport marker
+(`-515.7,-84.8,-2380.5` at frames 20-100), so the wire motion inputs are not
+driving travel yet. The special controller's `+0x40/+0x44/+0x50/+0x54` words
+are all zero, and the wire direction comes from the `MoveCtrl+0x94`
+collision/marker node, which is empty in the snapshot. The
+`player_teleport` cutscene condition therefore stays false. Scene's Linux
+bridge still places the player and drives fallback movement/camera, while
+Character submits fallback locomotion poses.
 
 ## Remaining work
 

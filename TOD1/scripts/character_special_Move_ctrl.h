@@ -3662,8 +3662,21 @@ public:
 			float buf[4] = { slotF(0x11), slotF(0x12), slotF(0x13), 0.0f };
 			// The native receiver at 0x5F8718 is the entity in params+0x20.
 			Node* const actor = ParamNode(node, 0x20);
-			if (actor && Node::IsLiveRegisteredNode(actor) && actor->m_Parent)
-				actor->SetWorldPos(reinterpret_cast<int*>(buf));
+			if (actor && Node::IsLiveRegisteredNode(actor) && actor->m_Parent && actor->m_Position)
+			{
+				//  Port deviation: SetWorldPos -> SetPos recursively marks
+				//  every descendant's quad-tree flags, and the player's
+				//  child chain still contains a stale node that crashes that
+				//  walk. Apply the same world-to-local conversion and mark
+				//  only the actor's own quad-tree; child world matrices are
+				//  recomputed from local transforms each frame anyway.
+				Vector4f local;
+				actor->m_Parent->ConvertFromWorldSpace(
+					local, Vector4f(buf[0], buf[1], buf[2], 0.0f));
+				actor->m_Position->m_Position = local;
+				if (actor->m_QuadTree)
+					actor->m_QuadTree->m_Owner->_484CC0(0);
+			}
 		}
 		if (!gate(0xb))
 			return;
