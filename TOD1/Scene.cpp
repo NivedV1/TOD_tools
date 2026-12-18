@@ -1536,6 +1536,27 @@ void Scene::Update()
                 }
             }
 
+            //  Companion wake for Local_7E2110 gate 4: the cutscene action
+            //  parks at state 3 waiting for a call-stack ref that the
+            //  companion node never sends in the port. Supply it when parked.
+            if (std::getenv("TOD_WAKE_CUTSCENE"))
+            {
+                static int wakeTick = 0, wakes = 0;
+                if (wakes < 10 && (wakeTick++ % 20) == 0)
+                {
+                    Node* const cutscene = FindNode("Activate_CUTSCENE_uk_mm010_025_mc");
+                    ScriptThread* const cutThread = (cutscene && cutscene->m_ScriptData)
+                        ? cutscene->m_ScriptData->m_ScriptThread : nullptr;
+                    if (cutThread && cutThread->CallStackDepth() >= 2 &&
+                        cutThread->CurrentStackState() == 3)
+                    {
+                        ++wakes;
+                        LogDump::LogA((char*)"BRIDGE cutscene wake %d thread=%p\n", wakes, (void*)cutThread);
+                        cutThread->WakeWithRef();
+                    }
+                }
+            }
+
             // P0 gameplay diagnostic (TOD_P0_TRACE=1, log-only): once per
             // mission entry, dump world positions of named nodes relevant
             // to enemy/vehicle/trigger verification; then trace the

@@ -1,5 +1,12 @@
 # TODO progress — TOD_tools
 
+> **2026-12-19 (cutscene driver reached)**:
+> Waking the parked cutscene action thread lets `Handler_7E1690` run (2
+> entries, states 0/4). It exits at Gate5 because `Cache+0x254+0xA8` is 0,
+> the movie/stream allocation handshake. No fourth movie call. Next: port the
+> Cache254 movie-allocation companion. The wake is env-gated
+> (`TOD_WAKE_CUTSCENE`) and diagnostic only.
+>
 > **2026-12-19 (native animation pass)**:
 > The player's `Animator` was LOD-culled from the character-list walk, so
 > `ForceAnimationUpdate_Impl` never ran. A direct update on the
