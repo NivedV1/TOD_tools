@@ -146,14 +146,20 @@ is inside the hangar: nearby nodes include `Hangar_Door` (7.9 units),
 and interior triggers.
 
 The cutscene phase still does not play. `Condition_Playerenter` has no
-script thread (unlike the START condition's parked `Handler_7F4770`), its
-`IsMet` stays 0 even with the player at the trigger position, the cutscene
-action stays `Activated=0` (`AllowActivate=1`), the `player_teleport` root
-stays `Triggered=0`, and only the three startup movies reach
-`PlayWithStopEventAllocated`. Sending the condition's park handler (`0x13B`)
-does not recreate a thread, so its evaluation method (`0x218`) has nothing
-to run on. Direct movie playback was removed; the remaining work is the
-trigger-condition thread/collision evaluation.
+script thread (unlike the START condition's parked `Handler_7F4770`), and its
+`IsMet` stays 0 even with the player at the trigger position. Sending its park
+handler (`0x13B`) does not recreate a thread, so its evaluation method
+(`0x218`) has nothing to run on.
+
+Setting the result property the root reads (`0x833`) through the condition's
+own setter and dispatching the root's authored `0x219` event does work:
+`Condition IsMet=1`, the cutscene action `Activated=1`, and `player_teleport`
+`Triggered=1 / ConditionsMet=1`. The movie still does not start because the
+cutscene action's transition (`Handler_7E13E0 -> Local_7E2110`, stored by
+`State_7E22B0`) is lost with the port's temporary script thread, and its
+`ActionList` is empty at that point. Only the three startup movies reach
+`PlayWithStopEventAllocated`. Direct movie playback was removed; the
+remaining blocker is the script-thread lifetime of scheduled continuations.
 
 ## Remaining work
 

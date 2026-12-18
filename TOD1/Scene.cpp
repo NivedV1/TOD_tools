@@ -1464,6 +1464,22 @@ void Scene::Update()
                         wireRideActive = false;
                         LogDump::LogA((char*)"BRIDGE wire ride finished at (%.1f,%.1f,%.1f)\n",
                                       target.x, target.y, target.z);
+                        //  The condition thread is gone, so its result never
+                        //  updates. Set the result property the trigger root
+                        //  reads (0x833) and dispatch its authored condition-met
+                        //  event; the root then runs the cutscene/teleport actions.
+                        Node* const portal = FindNode("player_teleport");
+                        Node* const condition = portal ? portal->FindNode("Condition_Playerenter") : nullptr;
+                        if (portal && condition && condition->m_Parameters)
+                        {
+                            uint32_t one = 1, before = 0, after = 0;
+                            condition->GetScriptEntityPropertyValue(0x833, (uint8_t*)&before);
+                            condition->CallPropertySetter(0x833, &one);
+                            condition->GetScriptEntityPropertyValue(0x833, (uint8_t*)&after);
+                            LogDump::LogA((char*)"BRIDGE wire ride: condition 0x833 %u -> %u\n", before, after);
+                            uint32_t buf[2] = {0, 0};
+                            portal->TriggerGlobalScript(0x219, buf);
+                        }
                     }
                 }
                 else

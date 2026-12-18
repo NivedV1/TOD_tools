@@ -1,5 +1,15 @@
 # TODO progress — TOD_tools
 
+> **2026-12-18 (player_teleport chain)**:
+> With the player at the authored trigger, `Condition_Playerenter` still has
+> no thread and `IsMet=0`. Setting the result property `0x833` through its
+> setter and firing the root's `0x219` event does run the authored chain:
+> `IsMet=1`, cutscene action `Activated=1`, root `Triggered=1`. The movie
+> still does not play: `State_7E22B0`'s continuation
+> (`Handler_7E13E0 -> Local_7E2110`) is lost with the port's temporary script
+> thread, and the action's `ActionList` is empty. Remaining blocker:
+> script-thread lifetime for scheduled continuations.
+>
 > **2026-12-18 (slide-wire ride)**:
 > The `wire_glide` MotionAnimSlot now binds to the player motion layer
 > (`playing=1`, `weight=1`), but the port never advances AnimLayer play
