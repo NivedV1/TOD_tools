@@ -1,5 +1,23 @@
 # TODO progress — TOD_tools
 
+> **2026-12-18 (later) — MM010 opening: map identity verified, rope state reached**
+>
+> Fresh title → New Game → MM010 run, stopped at frame 60 and at 180:
+> `Maps` has 3,357 nodes / 999 models; Map09 is ID 7 and SUBMAP01 ID 10,
+> matching MM010's award record and the three loaded-block slots. The earlier
+> Map01/empty census predates the dispatch/list fixes. The slide-wire
+> teleport now consumes only its own synthetic call-stack ref
+> (`ScriptThread::ConsumeSyntheticCallRef`), reaching
+> `teleporting_slidewire=1` and `CachedActiveCtrl=SpecialMoveCtrl` without
+> debugger patches. Fixed along the way: movement-controller list arguments,
+> weapon-init list reads, a null camera-state argument, and a stale sibling
+> in `Node::_88D230` (mission now runs 180+ frames). HUD roots are enabled and
+> their sprites reach `Sprite::Render2D` with valid textures, but the layout
+> lands off-screen (health bar at x≈-43, y≈610 on 800×600), so HUD layout data
+> remains open. Cache+0x420 is still empty (`MegaProc71E280` unported), so the
+> Ernesto model cannot be selected yet. Details: `MM010_OPENING.md`.
+>
+
 > **2026-12-18 — New Game execution-context corruption**
 >
 > Reproduced New Game from the actual title/menu under GDB, shortening

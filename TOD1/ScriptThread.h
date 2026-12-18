@@ -51,6 +51,10 @@ class ScriptThread : public IScriptThread
         void                    (*field_8)(ScriptThread*);
         Node                   *field_C;
         Scriptbaked            *field_10;
+        //  Port shim marker: true when _48A7E0 synthesized this ref for a
+        //  nested send that scheduled no continuation frame. A linear script
+        //  state can consume it instead of yielding forever.
+        bool                    m_Synthetic;
     };
 
     struct NodeScriptDataInfo
@@ -128,6 +132,20 @@ public:
     int                         CurrentStackState() const { return m_CurrentStackElement ? (int)m_CurrentStackElement->m_Current : -1; }
     void                        SetCurrentStackState(int state) { if (m_CurrentStackElement) m_CurrentStackElement->m_Current = (unsigned int)state; }
     bool                        HasSavedCallStack() const { return m_CallStackRef != nullptr; }
+    //  Port shim: consume a ref that _48A7E0 synthesized for a completed
+    //  nested send (no continuation frame). Returns false for a real ref.
+    bool                        ConsumeSyntheticCallRef()
+    {
+        if (!m_CallStackRef || !m_CallStackRef->m_Synthetic)
+            return false;
+        MethodStruct* const ref = m_CallStackRef;
+        m_CallStackRef = nullptr;
+        if (CallStackIndex == 4)
+            delete ref;
+        else
+            CallStack[CallStackIndex++] = ref;
+        return true;
+    }
     int                         CallStackDepth() const { return (int)m_CallStack.size(); }
     Node*                       CurrentCallStackNode() const { return m_CurrentStackElement ? m_CurrentStackElement->m_NodePtr : nullptr; }
     // Park tail used by script thread handlers: state=1 (by caller), clear

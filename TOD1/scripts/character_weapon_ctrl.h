@@ -2710,9 +2710,8 @@ public:
 				node->_86B4B0(6);
 			if (node)
 				node->_86B4B0(0x16);
-			const uint32_t base = StructWord(StructWord(list28, 4), 4);
-			const int es65 = ListElemSizeByType(65);
-			const uint32_t elem8 = base ? *(const uint32_t*)(uintptr_t)(base + (size_t)es65 * 8 * 4) : 0;
+			const auto* listType = static_cast<const ListType*>(GlobalScriptsArray[65]);
+			const uint32_t elem8 = listType ? listType->ReadElementWord(list28, 8) : 0;
 			SetParamWord(node, 0x64, elem8);
 		}
 		if (ParamWord(node, 0xc) == 0)

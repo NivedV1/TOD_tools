@@ -2990,6 +2990,7 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
             //  cooperative yield, without a synthetic continuation frame.
             //  The post-dispatch pump (RunRestAndReset) then consumes it.
             callMarker->field_4 = 1;
+            callMarker->m_Synthetic = true;
             scriptThread->m_CallStackRef = callMarker;
         }
         --ScriptThread::CurrentThread;

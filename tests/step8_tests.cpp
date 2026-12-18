@@ -106,6 +106,52 @@ namespace
         contextCaller = nullptr;
     }
 
+    Scriptbaked* synchronousDispatchScript = nullptr;
+
+    // A completed nested send leaves the port's synthetic ref. A linear state
+    // can consume exactly that ref; a ref the method scheduled is kept.
+    void SynchronousDispatchCaller(ScriptThread* thread, void* out)
+    {
+        synchronousDispatchScript->_48A7E0(ScriptThread::CurrentScriptNode, 0x667, nullptr);
+        *static_cast<int*>(out) = thread->ConsumeSyntheticCallRef() &&
+            !thread->HasSavedCallStack();
+    }
+
+    void SynchronousDispatchTests()
+    {
+        auto base = +[](ScriptThread*) {};
+        auto nested = +[](ScriptThread*, void*) {};
+        auto deferred = +[](ScriptThread* thread, void*) {
+            thread->StoreMethodInformation(nullptr, -1, nullptr,
+                ScriptThread::CurrentScriptNode, nullptr);
+        };
+        auto* script = new Scriptbaked("step8_synchronous_dispatch", "Node", false, false);
+        script->SetField60(base);
+        script->AddMethod(0x666, base, &SynchronousDispatchCaller);
+        script->AddMethod(0x667, base, nested);
+        script->AddMethod(0x668, base, deferred);
+        script->CalculateSize();
+        alignas(Node) unsigned char storage[sizeof(Node)] = {};
+        Node* const node = reinterpret_cast<Node*>(storage);
+        ScriptThread thread(node);
+        thread.PushToCallStack(base, 0, node, nullptr);
+        EntityScriptData data = {};
+        data.m_ScriptThread = &thread;
+        node->m_ScriptData = &data;
+        synchronousDispatchScript = script;
+        const int savedDepth = ScriptThread::CurrentThread;
+        ScriptThread::Threads[ScriptThread::CurrentThread++] = &thread;
+        int completed = 0;
+        script->_48A7E0(node, 0x666, &completed);
+        check(completed,
+              "A linear state can consume the synthetic ref of a completed nested send");
+        script->_48A7E0(node, 0x668, nullptr);
+        check(thread.HasSavedCallStack() && !thread.ConsumeSyntheticCallRef(),
+              "A script-scheduled continuation is not consumed as synthetic");
+        ScriptThread::CurrentThread = savedDepth;
+        synchronousDispatchScript = nullptr;
+    }
+
     // ParseFloatNumberString is protected in DataType; expose it for testing.
     struct DataTypeProbe : DataType
     {
@@ -1844,6 +1890,8 @@ int main()
     }
 
     //  StringType::PerformOperation (@87A380) + NotEqualTo (@879FD0)
+    SynchronousDispatchTests();
+
     StringTypeOperationTests();
 
     std::printf("step8_tests: %d failure(s)\n", failures);

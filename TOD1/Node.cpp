@@ -2601,6 +2601,12 @@ void Node::_88D230(const int a1)
 
     for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
     {
+        //  Port guard: scene teardown/reload can leave a freed node in a
+        //  sibling chain (observed under the slide-wire movement). Reading
+        //  its fields or recursing would be a use-after-free; stop the walk.
+        if (!IsLiveRegisteredNode(child))
+            break;
+
         if (a1)
         {
             child->m_Id.HasQuadTree = true;

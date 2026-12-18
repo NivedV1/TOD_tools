@@ -1280,6 +1280,15 @@ public:
 		Node* node = ScriptThread::CurrentScriptNode;
 		uint32_t* parameters = node->m_Parameters;
 		const int* data = (const int*)args;
+		//  Port guard: character_special_Move_ctrl sends -12 with a null
+		//  argument (native @0x5F8DAC), so the native body can only run when
+		//  the target thread resolves a different method; never dereference
+		//  a null argument here.
+		if (!data)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
 
 		const uint32_t common84 = (CommonScriptNode && CommonScriptNode->m_Parameters)
 			? CommonScriptNode->m_Parameters[0x84 / sizeof(uint32_t)]

@@ -157,6 +157,7 @@ void ScriptThread::StoreMethodInformation(void(*a1)(ScriptThread*), int a2, void
     m_CallStackRef->field_C = a4;
     m_CallStackRef->field_10 = a5;
     m_CallStackRef->field_4 = a2;
+    m_CallStackRef->m_Synthetic = false;
 }
 
 void ScriptThread::Reset()

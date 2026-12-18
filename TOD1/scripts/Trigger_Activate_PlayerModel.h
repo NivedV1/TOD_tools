@@ -54,43 +54,71 @@ public:
 		node->CallPropertySetter(0x5b4, &poll5bf);
 	}
 
-	//  Purpose: pair-resolve probe @0x7EBE70 (in the old RELOADED
-	//  dump a SecuROM slot thunk, jmp *[0x12AFDB0], slot ->
-	//  0x1319D90): invoked by State_7EBF90 / State_7EC130 with
-	//  (thread, &out); the 0x13B state bails on a nonzero probe and
-	//  the 0x1D7 state stores the probe word. TOD-GOG.exe has the
-	//  real body: it swaps CurrentScriptNode to CommonTriggerScriptNode,
-	//  runs the 0x631940 pair helper on {pair0, current node}, and if
-	//  pair0 is nonzero runs 0x632060 and writes *out = (pair0 != 0),
-	//  else *out = 0 (same shape as Trigger_Activate_Vignette
-	//  Helper_7F2640). Not completed here: 0x631940 needs the Node
-	//  property reader @0x86BB80 (and the @0x869E80 poll) which the
-	//  port does not expose, and Vignette keeps the same helper as a
-	//  documented stub. Stub writes 0 to *out, so the 0x13B reset
-	//  proceeds and 0x1D7 stores 0 pending that engine support.
-	static void VmCall_7EBE70(ScriptThread*, int* out)
+	// Resolve the player-model action and its optional action sound during
+	// scene initialization (@7EBE70 in TOD-GOG.exe). The shared trigger
+	// helpers write the target and return whether the action can activate.
+	static void VmCall_7EBE70(ScriptThread* thread, int* out)
 	{
-		if (out)
-			*out = 0;
+		if (!out)
+			return;
+		*out = 0;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node)
+			return;
+		uint32_t pair[2] = {0, (uint32_t)(uintptr_t)node};
+		ScriptThread::CurrentScriptNode = CommonTriggerScriptNode;
+		Trigger_Activate_Prop::VmPair_631940(thread, pair);
+		if (!pair[0])
+			return;
+		pair[1] = (uint32_t)(uintptr_t)node;
+		ScriptThread::CurrentScriptNode = CommonTriggerScriptNode;
+		Trigger_Activate_Prop::Helper_632060(thread, pair);
+		*out = pair[0] != 0;
 	}
 
-	//  Purpose: wake helper @0x7EC260 (in the old RELOADED dump a
-	//  SecuROM slot thunk, jmp *[0x12AF658], slot -> 0x1319D70):
-	//  invoked by Helper_7EC330 (params+0x1C float not positive)
-	//  and State_7EC2E0 with (thread, 0) after restoring this node as
-	//  CurrentScriptNode. TOD-GOG.exe has the real body: it runs the
-	//  engine routine @0x7EC170(thread, 0) (script-method dispatch
-	//  over GlobalScriptsArray [A3B8A8] + scene-time bookkeeping),
-	//  bails on a saved callstack ref, runs the @0x631E90 pair helper,
-	//  then polls property 0x5B9 on the node+0x40 object: nonzero
-	//  journals 0xB (@0x86B4B0) and zeroes the +0x30 word of the
-	//  object at node+0x18. Not completed here: 0x7EC170 is an
-	//  engine-internal dispatcher (GlobalScriptsArray internals,
-	//  @0x90B340/@0x90B380) with no port-side equivalent, so the body
-	//  cannot be reproduced faithfully inside a script header.
-	//  Documented no-op stub (Lever_Root VmCall precedent).
-	static void VmCall_7EC260(ScriptThread*, int)
+	// Apply the cached character model and texture set to the player's
+	// animation child (@7EC170), then finish the trigger's sound/AP/reactivate
+	// bookkeeping (@7EC260). Runs immediately or after the action delay.
+	static void VmCall_7EC260(ScriptThread* thread, int)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !thread)
+			return;
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0xE8);
+		const uint32_t listWord = CacheScriptNode && CacheScriptNode->m_Parameters
+			? CacheScriptNode->m_Parameters[0x420 / 4] : 0;
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		Node* const model = listType && listType->TypeId == DataType::TYPE_LIST
+			? (Node*)(uintptr_t)static_cast<ListType*>(listType)->ReadElementWord(
+				listWord, (int)node->m_Parameters[0x10 / 4]) : nullptr;
+		Node* const player = ParamNode(CommonScriptNode, 0x84);
+		Node* const animation = ParamNode(player, 0x50);
+		if (Node::IsLiveRegisteredNode(model) && Node::IsLiveRegisteredNode(animation) &&
+			EntityType::IsParentOf(tCharacter, animation))
+		{
+			int modelArg = (int)(uintptr_t)model;
+			Character* const character = static_cast<Character*>(animation);
+			character->SetModelResFromModel(&modelArg);
+			if (thread->HasCallStackRef())
+				return;
+			const int textureSet = (int)node->m_Parameters[0x14 / 4];
+			if (textureSet >= 0 && (size_t)textureSet < character->GetTextureSetSize())
+				character->SetActiveTextureSet(textureSet);
+		}
+		uint32_t pair[2] = {(uint32_t)(uintptr_t)node, 0};
+		ScriptThread::CurrentScriptNode = CommonTriggerScriptNode;
+		Trigger_Activate_Prop::VmPair_631E90(thread, pair);
+		if (thread->HasCallStackRef())
+			return;
+		uint32_t reactivate = 0;
+		if (node->m_Parent)
+			node->m_Parent->GetScriptEntityPropertyValue(0x5B9, (uint8_t*)&reactivate);
+		if (reactivate)
+		{
+			node->_86B4B0(0xB);
+			node->m_Parameters[0x30 / 4] = 0;
+		}
 	}
 
 	//  Purpose: player-model fire helper @0x7EC330 (cdecl
@@ -102,7 +130,7 @@ public:
 	//  float} (@0x869E60) to the Cache params+0x254 node's
 	//  params+0x50 node and leaves CurrentScriptNode set to
 	//  CommonTrigger (native); otherwise restores this node
-	//  and runs the VmCall_7EC260 wake stub. Plain ret on every
+	//  and runs the VmCall_7EC260 wake helper. Plain ret on every
 	//  path (no DecreaseStateMessageCount here; the caller owns
 	//  the tail). Null guards are port-side.
 	static void Helper_7EC330(ScriptThread* thread, int)
@@ -191,7 +219,7 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x13B (@0x7EBF90,
-	//  objdump): probes through VmCall_7EBE70 (stubbed above);
+	//  objdump): probes through VmCall_7EBE70 (resolved above);
 	//  a nonzero probe ends the state. Otherwise journals
 	//  _86B4B0(8) clearing params+0x24, then zeroes local slot
 	//  0 unless the Cache params+0x254 node's params+0x90 word
@@ -299,7 +327,7 @@ public:
 
 	//  Purpose: paired state for method 0x1D7 (@0x7EC130,
 	//  objdump): when params+0x34 is zero, probes through
-	//  VmCall_7EBE70 (stubbed above), journals _86B4B0(0xC) and
+	//  VmCall_7EBE70 (resolved above), journals _86B4B0(0xC) and
 	//  stores the probe word into params+0x34. Ends with a
 	//  tail DecreaseStateMessageCount. Null guards are
 	//  port-side.
@@ -326,7 +354,7 @@ public:
 	//  objdump): polls IsDisabled (@0x88C8D0) on this node;
 	//  when args[0] == 0x13 and not disabled, restores this
 	//  node as CurrentScriptNode and runs VmCall_7EC260
-	//  (stubbed above). Ends with DecreaseStateMessageCount.
+	//  (resolved above). Ends with DecreaseStateMessageCount.
 	//  Null guards are port-side (native dereferences
 	//  unchecked).
 	static void State_7EC2E0(ScriptThread* thread, void* args)

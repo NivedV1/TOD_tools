@@ -289,7 +289,8 @@ public:
 		{
 			if (node)
 				node->_86B4B0(6);
-			uint32_t opBuf[2] = { 0, ParamWord(node, 0x28) };
+			uint32_t handle = ParamWord(node, 0x28);
+			uint32_t opBuf[2] = { 0, (uint32_t)(uintptr_t)&handle };
 			if (listType)
 				listType->PerformOperation(9, (int*)opBuf);
 		}
@@ -317,9 +318,12 @@ public:
 				{
 					if (node)
 						node->_86B4B0(6);
-					uint32_t opBuf[2] = { (uint32_t)pollIndex, ParamWord(node, 0x28) };
+					int index = pollIndex;
+					uint32_t value = (uint32_t)(uintptr_t)cursor;
+					uint32_t handle = ParamWord(node, 0x28);
+					int* opBuf[] = { &index, (int*)&value, (int*)&handle };
 					if (listType)
-						listType->PerformOperation(0xb, (int*)opBuf);
+						listType->PerformOperation(11, opBuf);
 				}
 			}
 			uint32_t nextPair[2] = { 0, 0 };
@@ -1172,6 +1176,12 @@ public:
 		{
 			if (node)
 				node->TriggerGlobalScript(0x322, nullptr);
+			//  Port shim: the dispatcher leaves a synthetic ref after a nested
+			//  send that scheduled no continuation. This state is linear (no
+			//  gate to resume at), so consume that ref; otherwise the teleport
+			//  returns before recording the marker or entering the slide-wire
+			//  movement state (verified under GDB).
+			thread->ConsumeSyntheticCallRef();
 			if (!thread->HasSavedCallStack())
 			{
 				if (node)
