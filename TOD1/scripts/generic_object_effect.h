@@ -1175,17 +1175,43 @@ public:
 			}
 		}
 
-		for (;;)
+		//  Native jump table @686368: states 3/4 (@68628E) gate on 4 and
+		//  then park in state 5 with a frame wait; states 5/6 (@6862D5)
+		//  gate on 6 and fall into the shared LOD tail. Without this
+		//  dispatch every re-entry re-ran the effect loop below and spun
+		//  until the invocation cap parked the thread.
+		if (state == 3 || state == 4)
+		{
+			if (gated(4))
+				return;
+			thread->GetCurrentStackElement()->m_Current = 5;
+			FrameWaitTail(thread);
+			return;
+		}
+		if (state == 5 || state == 6)
+		{
+			if (gated(6))
+				return;
+		}
+		else for (;;)
 		{
 			if (gated(2))
 				return;
 			if (local(0) == 0)
 				break;
 			Node* const target = (Node*)(uintptr_t)(uint32_t)local(0);
+			//  Registry check (pointer comparisons only): the chain can hold
+			//  stale node words.
+			if (!Node::IsLiveRegisteredNode(target))
+			{
+				local(0) = 0;
+				continue;
+			}
 			target->CallPropertySetter(0x28, &params[0x34 / sizeof(uint32_t)]);
-			int pair[2] = {0, 0};
-			if (target->m_Parameters)
-				pair[1] = (int)target->m_Parameters[0x34 / sizeof(uint32_t)];
+			//  Native @686263-@68627E reads the successor from the node's
+			//  sibling link ([target+0x34]); reading the target's parameter
+			//  block there returned a self-reference and looped forever.
+			int pair[2] = { 0, (int)(uintptr_t)target->m_NextSibling };
 			ScriptThread::CurrentScriptNode = CommonScriptNode;
 			Pair_629A10(thread, pair);
 			local(0) = pair[0];

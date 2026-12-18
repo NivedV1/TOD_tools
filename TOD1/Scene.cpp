@@ -1286,8 +1286,11 @@ void Scene::Update()
                                         LogDump::LogA((char*)"0x1D7 probe %s: node=%p stale\n", tag, (void*)n);
                                         return;
                                     }
-                                    const char* typeName = (n->m_ScriptEntity && n->m_ScriptEntity->TypeName.m_Str)
-                                        ? n->m_ScriptEntity->TypeName.m_Str : "(null)";
+                                    //  The script-entity link (and even a registered
+                                    //  type's own name string) can be stale memory
+                                    //  during this stage, so the probe does not read
+                                    //  it; IsLiveType is reported as a flag instead.
+                                    const bool typeLive = n->m_ScriptEntity && EntityType::IsLiveType(n->m_ScriptEntity);
                                     ScriptThread* th = n->m_ScriptData ? n->m_ScriptData->m_ScriptThread : nullptr;
                                     //  Bounded copies: a stale node's name buffer can
                                     //  run past mapped memory in %s (observed crash
@@ -1306,9 +1309,8 @@ void Scene::Update()
                                         }
                                     };
                                     copyBounded(nameBuf, n->GetName());
-                                    copyBounded(typeBuf, typeName);
-                                    LogDump::LogA((char*)"0x1D7 probe %s: node=%p name=%s type=%s live=%d scriptData=%p thread=%p callstack=%d\n",
-                                                  tag, (void*)n, nameBuf[0] ? nameBuf : "(null)", typeBuf[0] ? typeBuf : "(null)",
+                                    LogDump::LogA((char*)"0x1D7 probe %s: node=%p name=%s typelive=%d live=%d scriptData=%p thread=%p callstack=%d\n",
+                                                  tag, (void*)n, nameBuf[0] ? nameBuf : "(null)", typeLive ? 1 : 0,
                                                   1, (void*)n->m_ScriptData, (void*)th,
                                                   th ? th->CallStackDepth() : -1);
                                 };

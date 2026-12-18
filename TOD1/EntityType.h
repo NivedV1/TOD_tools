@@ -116,6 +116,10 @@ public:
     }
 
     static Entity*      IsParentOf(EntityType* ett, Entity* ent);   //  @48C3B0
+    //  Port guard: true when the pointer is a live entry of the type
+    //  registry (pointer comparisons only, no dereference). Stale type
+    //  links can point at freed memory reused for other data.
+    static bool         IsLiveType(const EntityType* type);
 };
 
 ASSERT_CLASS_SIZE(EntityType, 120);

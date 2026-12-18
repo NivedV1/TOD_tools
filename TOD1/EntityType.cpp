@@ -2,6 +2,7 @@
 #include "AssetManager.h"
 #include "Node.h"
 #include "Scene.h"
+#include "LogDump.h"
 
 #ifdef PLATFORM_LINUX
 #include <cstring>
@@ -406,6 +407,21 @@ const uint32_t EntityType::_86CAC0(const uint16_t propertyIndex) const
     return localPropertiesTotal + Script->GetPropertyValueByIndex(propertyIndex);
 }
 
+//  Port guard: a node's script-entity link (or one of its Parent links)
+//  can point at freed memory that was reused for other data (observed:
+//  a texture-path String during the first mission load). Registry
+//  membership is checked by pointer comparison only, before any field
+//  is read from the candidate.
+bool EntityType::IsLiveType(const EntityType* type)
+{
+    if (!type || (uintptr_t)type < 0x1000000 || ((uintptr_t)type & 3) != 0)
+        return false;
+    for (DataType* registered : TypesList)
+        if (static_cast<EntityType*>(registered) == type)
+            return true;
+    return false;
+}
+
 Entity* EntityType::IsParentOf(EntityType* ett, Entity* ent)
 {
     if (!ent)
@@ -421,8 +437,17 @@ Entity* EntityType::IsParentOf(EntityType* ett, Entity* ent)
     //  hierarchies are shallow; bound the walk.
     for (int walkGuard = 0; ett != entscript && walkGuard < 64; ++walkGuard)
     {
-        if (!entscript || (uintptr_t)entscript < 0x1000000)
+        if (!IsLiveType(entscript))
+        {
+            static bool logged = false;
+            if (!logged)
+            {
+                logged = true;
+                LogDump::LogA("IsParentOf: unregistered type link %p on node %p (skipped)\n",
+                              (void*)entscript, (void*)ent);
+            }
             return nullptr;
+        }
         entscript = entscript->Parent;
         if (!entscript)
             return nullptr;

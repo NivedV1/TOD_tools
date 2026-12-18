@@ -47,34 +47,32 @@ public:
 		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 1;
 	}
 
-	//  Purpose: count of a list(entity) word, as native computes
-	//  it inline: *(listWord+8) / elemSize65.
+	//  Purpose: count of a list(entity) word. Native reads the list header
+	//  inline (*(listWord+8) / elemSize65), but the port stores lists in a
+	//  std::vector<char> whose +8 word is the capacity pointer, so that read
+	//  produced a huge count and the caller looped forever. Use the checked
+	//  list operation instead.
 	static int32_t EntityListCount65(const uint32_t listWord)
 	{
-		if (!listWord)
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listWord || !listType || listType->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const int32_t scale = List65ElemSize();
-		if (scale == 0)
-			return 0;
-		return *(const int32_t*)((const char*)(uintptr_t)listWord + 8) / scale;
+		int count = 0;
+		uint32_t handle = listWord;
+		int* args[] = { &count, (int*)&handle };
+		listType->PerformOperation(5, args);
+		return count;
 	}
 
-	//  Purpose: element word of a list(entity) at index, as
-	//  native reads it inline: buffer = *(*(listWord+4)+4),
-	//  element = *(buffer + (scale*index)*4). Null chain links
-	//  return 0 (port guard; native dereferences directly).
+	//  Purpose: element word of a list(entity) at index, through the checked
+	//  list accessor (see EntityListCount65 for why the raw header walk is
+	//  not valid in the port).
 	static uint32_t EntityListElem65(const uint32_t listWord, const int32_t index)
 	{
-		if (!listWord)
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listType || listType->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return 0;
-		const int32_t scale = List65ElemSize();
-		return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+		return static_cast<ListType*>(listType)->ReadElementWord(listWord, index);
 	}
 
 	//  Purpose: run a list(entity) PerformOperation (vtable+0x44)
@@ -127,7 +125,9 @@ public:
 			return;
 		if (node->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
 			return;
-		if (!target)
+		//  Registry check (pointer comparisons only): the slot can hold a
+		//  stale or non-node word and SetFlags dereferences the target.
+		if (!Node::IsLiveRegisteredNode(target))
 			return;
 		target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFE) | 1));
 	}
@@ -443,7 +443,12 @@ public:
 			node->_86B4B0(0);
 			const int32_t index = (int32_t)parameters[0x14 / sizeof(uint32_t)];
 			const uint32_t elem = EntityListElem65(parameters[0x04 / sizeof(uint32_t)], index);
-			if (Node* elemNode = (Node*)(uintptr_t)elem)
+			//  Registry check (pointer comparisons only): the list can hold
+			//  stale or non-node words, and SetParent dereferences the target.
+			//  Skip the node itself: reparenting a node to itself is a no-op
+			//  natively and drove the render-order propagation into a cycle.
+			Node* const elemNode = (Node*)(uintptr_t)elem;
+			if (elemNode != node && Node::IsLiveRegisteredNode(elemNode))
 				elemNode->SetParent(node);
 			{
 				int slot = (int)elem;

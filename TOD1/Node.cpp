@@ -837,15 +837,17 @@ void Node::SetChildrenPositionToSame()
     else
     {
         Node* parentsfirstchild = m_Parent->m_FirstChild;
-        Node* parentssibling = parentsfirstchild->m_NextSibling;
+        Node* parentssibling = parentsfirstchild ? parentsfirstchild->m_NextSibling : nullptr;
 
         if (parentssibling)
         {
+            //  Port guard: a cyclic sibling list would spin here forever.
+            int siblingGuard = 0;
             while (parentssibling != this)
             {
                 parentsfirstchild = parentssibling;
                 parentssibling = parentssibling->m_NextSibling;
-                if (!parentssibling)
+                if (!parentssibling || ++siblingGuard > 100000)
                     return;
             }
 
@@ -3066,10 +3068,17 @@ namespace
     //  the flag on. The flag is then written to m_Flags bit29 (+0x28) of this
     //  node and re-derived per child over m_FirstChild (+0x44) / m_NextSibling
     //  (+0x34), each child inheriting the (possibly upgraded) value.
-    void PropagateRenderOrderFlag88D280(Node* node, bool flag)
+    void PropagateRenderOrderFlag88D280(Node* node, bool flag, int depth = 0)
     {
+        //  Port guard: a cyclic child list would recurse forever.
+        if (!node || depth > 4096)
+            return;
         for (EntityType* type = node->m_ScriptEntity; type; type = type->Parent)
         {
+            //  Port guard: stale type links point at freed memory reused for
+            //  other data; validate by pointer comparison before reading Parent.
+            if (!EntityType::IsLiveType(type))
+                break;
             if (type == tRealtimeFolder)
             {
                 flag = true;
@@ -3080,7 +3089,7 @@ namespace
         node->m_Flags._29 = flag ? 1 : 0;
 
         for (Node* child = node->m_FirstChild; child; child = child->m_NextSibling)
-            PropagateRenderOrderFlag88D280(child, flag);
+            PropagateRenderOrderFlag88D280(child, flag, depth + 1);
     }
 }
 
@@ -3089,6 +3098,10 @@ void Node::SetParent(const Node* parent)
     //  @88E9A0: re-parents the node, breaks parent cycles, keeps the collision
     //  and aux quad-tree bookkeeping in sync and marks the subtree dirty.
     if (m_Parent == parent)
+        return;
+    //  Port guard: the cycle-break walk below only detaches ancestors that are
+    //  children of this node; a node cannot be its own parent.
+    if (parent == this)
         return;
 
     StoreProperty(1, &m_Parent, tEntity);
