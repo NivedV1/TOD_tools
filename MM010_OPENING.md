@@ -126,11 +126,12 @@ quad-tree; child world matrices are recomputed from local transforms each
 frame. The player still stays at the teleport marker
 (`-515.7,-84.8,-2380.5` at frames 20-100), so the wire motion inputs are not
 driving travel yet. The special controller's `+0x40/+0x44/+0x50/+0x54` words
-are all zero, and the wire direction comes from the `MoveCtrl+0x94`
-collision/marker node, which is empty in the snapshot. The
-`player_teleport` cutscene condition therefore stays false. Scene's Linux
-bridge still places the player and drives fallback movement/camera, while
-Character submits fallback locomotion poses.
+are all zero. A hardware watchpoint shows `State_5112A0` storing the
+teleport marker at `MoveCtrl+0x94` and no later writer overwriting it (the
+zero seen in an earlier snapshot came from a different character's
+`MoveCtrl`). The `player_teleport` cutscene condition therefore stays false.
+Scene's Linux bridge still places the player and drives fallback
+movement/camera, while Character submits fallback locomotion poses.
 
 ## Remaining work
 
