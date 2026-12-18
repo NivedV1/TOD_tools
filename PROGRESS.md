@@ -8,6 +8,12 @@
 > travel the wire (position constant at the teleport marker; special
 > controller `+0x40/+0x44/+0x50/+0x54` zero and `MoveCtrl+0x94` empty), so the
 > authored slide and the `player_teleport` cutscene remain open.
+> Follow-up: skipping the bridge movement block does not change the player's
+> position, so the bridge is not the blocker. The player's `MotionLayer` is
+> idle (`playing=0`, weight 0, play position 0) and its animation cross
+> target is null; `MoveCtrl+0xF8` is 1 at the first `Handler_5F8880` entry and
+> is cleared by `Handler_5F7660`'s Case12 tail. The wire animation is never
+> bound, which is the next thing to fix.
 >
 
 > **2026-12-18 (character model list)**:

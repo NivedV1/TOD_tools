@@ -129,9 +129,21 @@ driving travel yet. The special controller's `+0x40/+0x44/+0x50/+0x54` words
 are all zero. A hardware watchpoint shows `State_5112A0` storing the
 teleport marker at `MoveCtrl+0x94` and no later writer overwriting it (the
 zero seen in an earlier snapshot came from a different character's
-`MoveCtrl`). The `player_teleport` cutscene condition therefore stays false.
-Scene's Linux bridge still places the player and drives fallback
-movement/camera, while Character submits fallback locomotion poses.
+`MoveCtrl`).
+
+Skipping the bridge's movement block under GDB does not change the player's
+position, so the bridge is not holding the player back. The decisive state
+is the player's `MotionLayer` (`MoveCtrl`, PlayerCharacter+0x48): it reports
+`playing=0`, `weight=0`, `playpos=0`, `crossblend=0`, and its
+`CrossTargets[0].TargetAsset` is **null** at frame 20. Its `WorldEndPos` is
+just the teleport marker. At the first `Handler_5F8880` entry the
+`teleporting_slidewire` gate (`MoveCtrl+0xF8`) is 1, and by the second entry
+it is 0; `Handler_5F7660` clears it in its Case12 tail. So no wire animation
+is ever bound to the motion layer, and nothing advances the player.
+
+The `player_teleport` cutscene condition therefore stays false. Scene's
+Linux bridge still places the player and drives fallback movement/camera,
+while Character submits fallback locomotion poses.
 
 ## Remaining work
 
