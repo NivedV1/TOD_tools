@@ -1569,6 +1569,20 @@ void Scene::Update()
                         LogDump::LogA((char*)"BRIDGE cutscene wake %d thread=%p\n", wakes, (void*)cutThread);
                         cutThread->WakeWithRef();
                     }
+                    //  The movie pipeline (Handler_635FA0) parks at stage
+                    //  9/10 until params+0x34/+0x38 are published by its
+                    //  companion. Supply them once parked.
+                    Node* const movieCtrl = FindNode("uk_mm010_025_mc_player");
+                    ScriptThread* const movieThread = (movieCtrl && movieCtrl->m_ScriptData)
+                        ? movieCtrl->m_ScriptData->m_ScriptThread : nullptr;
+                    if (movieCtrl && movieCtrl->m_Parameters && movieThread &&
+                        movieThread->CurrentStackState() == 0xa)
+                    {
+                        movieCtrl->m_Parameters[0x34 / sizeof(uint32_t)] = 1;
+                        movieCtrl->m_Parameters[0x38 / sizeof(uint32_t)] = 1;
+                        LogDump::LogA((char*)"BRIDGE movie pipeline wake thread=%p\n", (void*)movieThread);
+                        movieThread->WakeWithRef();
+                    }
                 }
             }
 

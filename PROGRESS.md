@@ -1,5 +1,13 @@
 # TODO progress — TOD_tools
 
+> **2026-12-19 (fourth movie call)**:
+> `Handler_635FA0` (the `uk_mm010_025_mc_player` pipeline) runs states 0→5 then
+> parks at stage 9/10 waiting for `params+0x34/+0x38`. Publishing both and
+> waking the thread starts the cutscene movie: the fourth `MOVIECALL` is
+> observed, and the pipeline continues to state 16. The player remains at the
+> hangar room marker. The bridge still supplies placement and the pipeline
+> handshake; authored rope travel is still open.
+>
 > **2026-12-19 (cutscene driver advances)**:
 > Publishing `Cache+0x254+0xA8` after the bridge placement lets
 > `Handler_7E1690` advance through states 0/4/10/12/14/19 (130 entries) instead

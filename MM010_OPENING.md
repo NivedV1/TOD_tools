@@ -184,9 +184,15 @@ placement-complete handshake) was 0. Publishing that completion after the
 bridge placement lets the driver advance through states
 0 → 4 → 10 → 12 → 14 → 19 (130 handler entries), but it then parks at
 `Tail19` waiting for `params+0x60`, the movie-completion flag. Nothing sets
-that flag because the movie is never started. Breaking this cycle needs the
-step that starts the cutscene movie (or the intended order of movie start and
-completion).
+that flag because the movie is never started.
+
+The `uk_mm010_025_mc_player` pipeline (`Handler_635FA0`) runs states 0 → 5
+and then parks at stage 9/10 until `params+0x34/+0x38` are published by its
+native companion. Publishing those two words and waking the pipeline starts
+the cutscene: **the fourth `MOVIECALL` occurs**. The player is at the room
+marker (inside the hangar) throughout, and the pipeline continues to state
+16. The bridge still supplies the placement and the pipeline handshake; the
+authored rope travel itself remains unresolved.
 
 The cutscene's real movie node is `uk_mm010_025_mc_player`, a
 `cutscene_ctrl(MoviePlayer)` (the `_movie` node is only a Folder). At the end
