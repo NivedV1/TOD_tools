@@ -118,46 +118,42 @@ unported.
 
 ## Cutscene / player placement (item 4)
 
-The wire movement now enters `SpecialMoveCtrl`: `Handler_5F8880` and
-`Handler_5F7660` both run (2 entries each in the captured frames). The
-subtree-refresh crash inside `Handler_5F7660`'s `SetWorldPos` was removed by
+The wire path is known: start `(-515.7,-83.6,-2380.5)`,
+`MM010_ErnestoCruz_Teleport_Room` `(-516.1,-140.0,-2216.3)`, and the
+`player_teleport` trigger between them at `(-516.0,-104.5,-2289.9)`.
+
+`Handler_5F8880` and `Handler_5F7660` run (2 entries each). The
+subtree-refresh crash in `Handler_5F7660`'s `SetWorldPos` was removed by
 applying the world-to-local conversion and marking only the actor's own
-quad-tree; child world matrices are recomputed from local transforms each
-frame. The player still stays at the teleport marker
-(`-515.7,-84.8,-2380.5` at frames 20-100), so the wire motion inputs are not
-driving travel yet. The special controller's `+0x40/+0x44/+0x50/+0x54` words
-are all zero. A hardware watchpoint shows `State_5112A0` storing the
-teleport marker at `MoveCtrl+0x94` and no later writer overwriting it (the
-zero seen in an earlier snapshot came from a different character's
-`MoveCtrl`).
+quad-tree. A hardware watchpoint shows `State_5112A0` storing the teleport
+marker at `MoveCtrl+0x94` with no later overwrite (an earlier zero came from
+a different character's `MoveCtrl`).
 
-Skipping the bridge's movement block under GDB does not change the player's
-position, so the bridge is not holding the player back. The decisive state
-is the player's `MotionLayer` (`MoveCtrl`, PlayerCharacter+0x48): it reports
-`playing=0`, `weight=0`, `playpos=0`, `crossblend=0`, and its
-`CrossTargets[0].TargetAsset` is **null** at frame 20. Its `WorldEndPos` is
-just the teleport marker. At the first `Handler_5F8880` entry the
-`teleporting_slidewire` gate (`MoveCtrl+0xF8`) is 1, and by the second entry
-it is 0; `Handler_5F7660` clears it in its Case12 tail. So no wire animation
-is ever bound to the motion layer, and nothing advances the player.
+`PlayerAnims` (731 nodes) contains `wire`, `wire_glide`, `wire_lift`,
+`wire_lift_into`, `wire_lift_outof`, `slide` and `slide_stop`. The
+`wire_glide` `MotionAnimSlot` is now bound to the player's motion layer by
+`character_special_Move_ctrl::BindWireGlideFallback`; live state shows
+`playing=1` and `weight=1`. The port never advances `AnimLayer` play
+positions (`playpos` stays 0), so the layer cannot carry the player by
+itself.
 
-The wire path is now known: the start marker is
-`(-515.7,-83.6,-2380.5)`, `MM010_ErnestoCruz_Teleport_Room` is
-`(-516.1,-140.0,-2216.3)`, and the `player_teleport` trigger lies between
-them at `(-516.0,-104.5,-2289.9)`. A working slide would therefore enter the
-cutscene trigger naturally.
+Until that is recovered, the Linux bridge rides the player along the
+authored markers from the wire start to `Teleport_Room`
+(`BRIDGE wire ride: ... from=(-515.7,-83.6,-2380.5) to=(-516.1,-140.0,-2216.3)`).
+The player is at the room marker on every sampled frame 30-150. That marker
+is inside the hangar: nearby nodes include `Hangar_Door` (7.9 units),
+`MM010_ErnestoCruz_Teleport_Hangar` (8.6), room dust emitters, an air vent
+and interior triggers.
 
-The player animation dictionary (`PlayerAnims`, 731 nodes) does contain the
-wire clips: `wire`, `wire_glide`, `wire_lift`, `wire_lift_into`,
-`wire_lift_outof`, `slide`, and `slide_stop`. The motion layer's
-`TargetAnimNode_1`/`TargetAnimNode_2` are both null and its cross target is
-null, so the clips exist but no animation slot is bound to the layer. That
-binding is engine-side and depends on the still-incomplete cache fills in
-`MegaProc71E280`.
-
-The `player_teleport` cutscene condition therefore stays false. Scene's
-Linux bridge still places the player and drives fallback movement/camera,
-while Character submits fallback locomotion poses.
+The cutscene phase still does not play. `Condition_Playerenter` has no
+script thread (unlike the START condition's parked `Handler_7F4770`), its
+`IsMet` stays 0 even with the player at the trigger position, the cutscene
+action stays `Activated=0` (`AllowActivate=1`), the `player_teleport` root
+stays `Triggered=0`, and only the three startup movies reach
+`PlayWithStopEventAllocated`. Sending the condition's park handler (`0x13B`)
+does not recreate a thread, so its evaluation method (`0x218`) has nothing
+to run on. Direct movie playback was removed; the remaining work is the
+trigger-condition thread/collision evaluation.
 
 ## Remaining work
 

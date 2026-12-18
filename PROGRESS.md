@@ -1,5 +1,19 @@
 # TODO progress — TOD_tools
 
+> **2026-12-18 (slide-wire ride)**:
+> The `wire_glide` MotionAnimSlot now binds to the player motion layer
+> (`playing=1`, `weight=1`), but the port never advances AnimLayer play
+> positions. The Linux bridge therefore rides the player from the wire start
+> `(-515.7,-83.6,-2380.5)` to `MM010_ErnestoCruz_Teleport_Room`
+> `(-516.1,-140.0,-2216.3)`; the player is at the room marker on frames
+> 30-150. That marker is inside the hangar (`Hangar_Door` 7.9 units,
+> `Teleport_Hangar` 8.6, room emitters, air vent, interior triggers).
+> The cutscene still does not play: `Condition_Playerenter` has no script
+> thread, `IsMet` stays 0, the cutscene action stays `Activated=0`, and no
+> fourth movie call occurs. Sending `0x13B`/`0x218` does not recreate the
+> thread. Direct movie playback was removed.
+>
+
 > **2026-12-18 (wire motion path)**:
 > `Handler_5F8880`/`Handler_5F7660` now run in the mission. `Handler_5F7660`'s
 > `SetWorldPos` no longer crashes: the port applies the world-to-local
