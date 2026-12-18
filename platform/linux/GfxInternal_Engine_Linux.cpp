@@ -960,7 +960,13 @@ namespace
                 g_GfxInternal_OGL->SetBlendMode(cursor.UInt());
                 break;
             case RenderList::CMD_SETOPACITY:
-                cursor.Skip(1);
+                // Dx9: SetEnvironmentMapOpacity (@44DF90). Alpha multiplier
+                // for text and quads; script opacity animations (e.g. the
+                // title screen's pulsing "press enter") drive it.
+                if (g_GfxInternal_OGL)
+                    g_GfxInternal_OGL->SetEnvironmentMapOpacity(cursor.Float());
+                else
+                    cursor.Skip(1);
                 break;
             case RenderList::CMD_SETVIEWPORT:
                 {
@@ -1084,9 +1090,20 @@ void FrameBuffer::CmdCall()
 {
     m_Flags.m_FlagBits._5 = 0;
 
+    //  Native buffers bracket their command list with pushed/popped render
+    //  state (PropagateRenderListPushCmd/PopCmd fill buffers 1 and 2), so a
+    //  SETOPACITY inside one buffer does not leak into buffers executed
+    //  afterwards. The port does not propagate those lists; scope the
+    //  environment-map opacity here to keep the same effect (otherwise the
+    //  title screen's pulsing "press enter" opacity dims the menu artwork).
+    const float savedOpacity = g_GfxInternal_OGL ? g_GfxInternal_OGL->GetEnvironmentMapOpacity() : 1.0f;
+
     ExecuteRenderCommand(m_RenderBuffer[1]);
     ExecuteRenderCommand(m_RenderBuffer[0]);
     ExecuteRenderCommand(m_RenderBuffer[2]);
+
+    if (g_GfxInternal_OGL)
+        g_GfxInternal_OGL->SetEnvironmentMapOpacity(savedOpacity);
 }
 
 void FrameBuffer::ExecuteRenderCommand(RenderList& buf) const

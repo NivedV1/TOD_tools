@@ -786,7 +786,10 @@ void GfxInternal_OGL::RenderTexturedQuad2D(void* textureObject,
     else
         glDisable(GL_TEXTURE_2D);
 
-    glColor4f(color.r, color.g, color.b, color.a);
+    // Dx9 multiplies vertex alpha by the environment-map opacity
+    // (SetEnvironmentMapOpacity); that is the channel the script
+    // opacity animation drives.
+    glColor4f(color.r, color.g, color.b, color.a * m_EnvironmentMapOpacity);
     glBegin(GL_QUADS);
     glTexCoord2f(textl.x, textl.y); glVertex2f(tl.x, tl.y);
     glTexCoord2f(texbl.x, texbl.y); glVertex2f(bl.x, bl.y);
@@ -826,14 +829,14 @@ void GfxInternal_OGL::RenderTexturedQuad2D4(void* textureObject,
         glDisable(GL_TEXTURE_2D);
 
     glBegin(GL_QUADS);
-    glColor4f(colorTl.r, colorTl.g, colorTl.b, colorTl.a);
+    glColor4f(colorTl.r, colorTl.g, colorTl.b, colorTl.a * m_EnvironmentMapOpacity);
     glTexCoord2f(textl.x, textl.y); glVertex2f(tl.x, tl.y);
-    glColor4f(colorBl.r, colorBl.g, colorBl.b, colorBl.a);
+    glColor4f(colorBl.r, colorBl.g, colorBl.b, colorBl.a * m_EnvironmentMapOpacity);
     glTexCoord2f(texbl.x, texbl.y); glVertex2f(bl.x, bl.y);
     // GL_QUADS requires perimeter order, while the command stores TL/BL/TR/BR.
-    glColor4f(colorBr.r, colorBr.g, colorBr.b, colorBr.a);
+    glColor4f(colorBr.r, colorBr.g, colorBr.b, colorBr.a * m_EnvironmentMapOpacity);
     glTexCoord2f(texbr.x, texbr.y); glVertex2f(br.x, br.y);
-    glColor4f(colorTr.r, colorTr.g, colorTr.b, colorTr.a);
+    glColor4f(colorTr.r, colorTr.g, colorTr.b, colorTr.a * m_EnvironmentMapOpacity);
     glTexCoord2f(textr.x, textr.y); glVertex2f(tr.x, tr.y);
     glEnd();
 
@@ -1060,13 +1063,15 @@ void GfxInternal_OGL::RenderText(const Vector2f& topLeft, const Vector2f& bottom
 {
     // GfxInternal_Dx9::RenderText @44F050: one quad, corners TL/BL/BR/TR
     // from (topLeft, bottomRight) with a -0.5 pixel offset, UV rectangle
-    // texTopLeft..texBottomRight. usingColor selects white (with the
-    // environment-map opacity as alpha in Dx9; OGL has no such state, so
-    // alpha is the active text colour's alpha).
+    // texTopLeft..texBottomRight. usingColor selects white with the
+    // environment-map opacity as alpha (the script opacity animation
+    // channel); otherwise the active text colour is used as-is.
     if (!m_DrawingText || !m_Context)
         return;
 
-    const ColorRGB color = usingColor ? ColorRGB(1.f, 1.f, 1.f, m_ActiveTextColor.a) : m_ActiveTextColor;
+    const ColorRGB color = usingColor ? ColorRGB(1.f, 1.f, 1.f, m_EnvironmentMapOpacity)
+                                        : ColorRGB(m_ActiveTextColor.r, m_ActiveTextColor.g, m_ActiveTextColor.b,
+                                                   m_ActiveTextColor.a * m_EnvironmentMapOpacity);
     RenderTexturedQuad2D(m_TextTextureObject,
                          Vector2f(topLeft.x - 0.5f, topLeft.y - 0.5f),
                          Vector2f(topLeft.x - 0.5f, bottomRight.y - 0.5f),
@@ -1090,7 +1095,9 @@ void GfxInternal_OGL::RenderText2(const Vector2f& pos0, const Vector2f& pos1,
     if (!m_DrawingText || !m_Context)
         return;
 
-    const ColorRGB color = usingColor ? ColorRGB(1.f, 1.f, 1.f, m_ActiveTextColor.a) : m_ActiveTextColor;
+    const ColorRGB color = usingColor ? ColorRGB(1.f, 1.f, 1.f, m_EnvironmentMapOpacity)
+                                        : ColorRGB(m_ActiveTextColor.r, m_ActiveTextColor.g, m_ActiveTextColor.b,
+                                                   m_ActiveTextColor.a * m_EnvironmentMapOpacity);
     RenderTexturedQuad2D(m_TextTextureObject,
                          Vector2f(pos0.x - 0.5f, pos0.y - 0.5f),
                          Vector2f(pos1.x - 0.5f, pos1.y - 0.5f),

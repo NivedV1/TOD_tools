@@ -2201,9 +2201,14 @@ public:
 			if (rE == -1) { popDefault(); return; }
 			if (rE == 1) return;
 
+			//  Native @725FC7/@725FE3 sets property 0x28 (opacity) to 1.0 on
+			//  local slot 0 (StartScreenTB) and slot 1 (StartScreenTB_BG),
+			//  the "press enter" text and its backing.
 			float one = 1.0f;
-			node->CallPropertySetter(0x28, &one);
-			node->CallPropertySetter(0x28, &one);
+			Node* const pressText = (Node*)(uintptr_t)slotGet(0);
+			Node* const pressTextBg = (Node*)(uintptr_t)slotGet(1);
+			if (pressText) pressText->CallPropertySetter(0x28, &one);
+			if (pressTextBg) pressTextBg->CallPropertySetter(0x28, &one);
 
 			uint32_t startScreen = parameters[0x6C / sizeof(uint32_t)];
 			// Display the title artwork upright at its authored screen position.
@@ -2276,56 +2281,61 @@ public:
 		return;
 
 	FadeLogic:
-		if (parameters[0xA4 / sizeof(uint32_t)] == 1)
 		{
-			float value = 0.0f;
-			node->CallPropertySetter(0x28, &value);
-			if (value > 0.94f)
+			//  Native @7260CC..@72628A: pulse property 0x28 (opacity) on local
+			//  slot 0 (StartScreenTB, the "press enter" text) and slot 1
+			//  (StartScreenTB_BG), 0.06 per frame between 0.2 and 1.0. Reads
+			//  go through the property getter (@86A6A0), writes through the
+			//  setter (@86A6C0); params+0xA4 selects the direction.
+			Node* const pressText = (Node*)(uintptr_t)slotGet(0);
+			Node* const pressTextBg = (Node*)(uintptr_t)slotGet(1);
+			auto getOpacity = [](Node* target) -> float {
+				float value = 0.0f;
+				if (target)
+					target->GetScriptEntityPropertyValue(0x28, (uint8_t*)&value);
+				return value;
+			};
+			auto setOpacity = [](Node* target, const float value) {
+				if (target)
+					target->CallPropertySetter(0x28, &value);
+			};
+			if (parameters[0xA4 / sizeof(uint32_t)] == 1)
 			{
-				value = 1.0f;
-				node->CallPropertySetter(0x28, &value);
+				float value = getOpacity(pressText);
+				if (value > 0.94f)
+				{
+					setOpacity(pressText, 1.0f);
+					setOpacity(pressTextBg, 1.0f);
+				}
+				else
+				{
+					setOpacity(pressText, getOpacity(pressText) + 0.06f);
+					setOpacity(pressTextBg, getOpacity(pressTextBg) + 0.06f);
+				}
+				if (getOpacity(pressText) == 1.0f)
+				{
+					node->_86B4B0(0x26);
+					parameters[0xA4 / sizeof(uint32_t)] = 0;
+				}
 			}
 			else
 			{
-				float current = 0.0f;
-				node->CallPropertySetter(0x28, &current);
-				value = current + 0.06f;
-				node->CallPropertySetter(0x28, &value);
-				node->CallPropertySetter(0x28, &current);
-				value = current + 0.06f;
-			}
-			node->CallPropertySetter(0x28, &value);
-			node->CallPropertySetter(0x28, &value);
-			if (value == 1.0f)
-			{
-				node->_86B4B0(0x26);
-				parameters[0xA4 / sizeof(uint32_t)] = 0;
-			}
-		}
-		else
-		{
-			float value = 0.0f;
-			node->CallPropertySetter(0x28, &value);
-			if (value < 0.26f)
-			{
-				value = 0.2f;
-				node->CallPropertySetter(0x28, &value);
-			}
-			else
-			{
-				float current = 0.0f;
-				node->CallPropertySetter(0x28, &current);
-				value = current - 0.06f;
-				node->CallPropertySetter(0x28, &value);
-				node->CallPropertySetter(0x28, &current);
-				value = current - 0.06f;
-			}
-			node->CallPropertySetter(0x28, &value);
-			node->CallPropertySetter(0x28, &value);
-			if (value <= 0.21f)
-			{
-				node->_86B4B0(0x26);
-				parameters[0xA4 / sizeof(uint32_t)] = 1;
+				float value = getOpacity(pressText);
+				if (value < 0.26f)
+				{
+					setOpacity(pressText, 0.2f);
+					setOpacity(pressTextBg, 0.2f);
+				}
+				else
+				{
+					setOpacity(pressText, getOpacity(pressText) - 0.06f);
+					setOpacity(pressTextBg, getOpacity(pressTextBg) - 0.06f);
+				}
+				if (getOpacity(pressText) <= 0.21f)
+				{
+					node->_86B4B0(0x26);
+					parameters[0xA4 / sizeof(uint32_t)] = 1;
+				}
 			}
 		}
 		goto FadeTick;

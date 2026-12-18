@@ -28,6 +28,10 @@ public:
     void SwapBuffers();
     void SetViewport(int x, int y, int width, int height);
     bool SetScreenResolution(unsigned int width, unsigned int height);
+    // Dx9 SetEnvironmentMapOpacity (@44DF90): global alpha multiplier applied
+    // by text and textured-quad draws; driven by CMD_SETOPACITY.
+    void SetEnvironmentMapOpacity(const float opacity) { m_EnvironmentMapOpacity = opacity; }
+    float GetEnvironmentMapOpacity() const { return m_EnvironmentMapOpacity; }
 
     // Engine-facing viewport resolution, mirroring GfxInternal_Dx9's field.
     ScreenResolution m_ViewportResolution;

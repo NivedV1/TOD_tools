@@ -379,6 +379,12 @@ namespace
                 { screenRight, screenBottom }
             };
 
+            //  Native @41BE23: the text is drawn in white with the
+            //  environment-map opacity as alpha when the font asks for it
+            //  (field_38 bit 3) and the glyph has its colour-ignore word set;
+            //  that is the channel the script opacity animation drives.
+            const bool usingColor = (font->field_38 & 8) && glyph->field_1C != 0;
+
             if (font->field_38 & 1)
             {
                 const float rotationSin = font->field_28;
@@ -394,12 +400,12 @@ namespace
 
                 fb->SubmitRenderText2Command(screenCorners[0], screenCorners[1], screenCorners[2], screenCorners[3],
                     { textureLeft, textureTop }, { textureLeft, textureBottom },
-                    { textureRight, textureTop }, { textureRight, textureBottom }, false);
+                    { textureRight, textureTop }, { textureRight, textureBottom }, usingColor);
             }
             else
             {
                 fb->SubmitRenderTextCommand(screenCorners[0], screenCorners[3],
-                    { textureLeft, textureTop }, { textureRight, textureBottom }, false);
+                    { textureLeft, textureTop }, { textureRight, textureBottom }, usingColor);
             }
 
             penX += glyphWidth + font->HorizontalSpacing;
