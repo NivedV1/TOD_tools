@@ -1,5 +1,13 @@
 # TODO progress — TOD_tools
 
+> **2026-12-19 (cutscene movie node)**:
+> `uk_mm010_025_mc_player` is the actual `cutscene_ctrl(MoviePlayer)`; the
+> `_movie` node is a Folder. The cutscene action thread parks at
+> `Local_7E2110` states 2/3, with state 3 sleeping forever. Deferring the
+> continuation and periodically waking the thread both failed to produce a
+> fourth movie call. The gap is inside the cutscene controller's state
+> machine, not the thread pump. Experiments reverted.
+>
 > **2026-12-19 (continuation deferral experiment)**:
 > Deferring only the cutscene action's scheduled continuation (env-gated,
 > thread kept attached) made the action stay `Activated=0` and still produced

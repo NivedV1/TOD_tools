@@ -165,7 +165,15 @@ A scoped experiment that deferred only the cutscene action's continuation
 (keeping its thread attached instead of draining it synchronously) made the
 action stay `Activated=0` and still produced no movie call. So the synchronous
 drain is not the missing link, and simply persisting the thread does not start
-the movie; the cutscene controller's movie setup itself is still unresolved.
+the movie.
+
+The cutscene's real movie node is `uk_mm010_025_mc_player`, a
+`cutscene_ctrl(MoviePlayer)` (the `_movie` node is only a Folder). At the end
+of the run the cutscene action's thread has two parked frames
+(`Local_7E2110` states 2 and 3); state 3 sets `SleepTime(-1)` and waits for a
+companion wake. Periodically waking that thread from the bridge did not
+produce a movie call either. The remaining gap is inside the cutscene
+controller's own state machine, not thread scheduling.
 
 ## Remaining work
 
