@@ -48,6 +48,7 @@
 #include "Navigator.h" // complete Navigator for character_navigator/powerup_ctrl ports
 #include "Model.h" // complete Model for character_deathpose_placeholder SetModelRes cast
 #include "MotionLayer.h" // complete MotionLayer for character_root State_5C53B0 track calls (@543B40 et al.)
+#include "AnimSlot.h" // complete AnimSlot/tAnimSlot for the slide-wire hang animation fallback
 #include "CollisionProbe.h" // complete CollisionProbe for character_physic_ctrl probe setters (@571A00/@571A20)
 #include "Shadow.h"
 #include "SoundEmitter.h" // complete Shadow for database_mission_specific SetComplexity (@543B00) // complete CollisionProbe for character_physic_ctrl probe setters (@571A00/@571A20)

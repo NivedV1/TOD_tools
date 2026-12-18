@@ -271,6 +271,16 @@ static void BroadcastInitMethod(Node* node, const int scriptId);
 #ifdef PLATFORM_LINUX
 static FollowCamera missionCamera;
 
+//  Temporary slide-wire ride: the native wire animation binds but the port
+//  never advances AnimLayer play positions, so the motion layer cannot carry
+//  the player. Drive the player along the authored start -> room markers
+//  until the animation system does. Gated on the MM010 slide-wire teleport.
+static bool wireRideActive = false;
+static float wireRideT = 0.f;
+static Vector4f wireRideFrom;
+static Vector4f wireRideTo;
+static Node* wireRideOwner = nullptr;
+
 // Aim the fallback camera along the spawn heading or a mouse-adjusted
 // direction. NodeMatrix transposes stored rotations, so use the view basis.
 static void AimFollowCamera(Camera* camera, float yaw, float pitch)
@@ -1252,6 +1262,27 @@ void Scene::Update()
                                         m_GameCamera->SetNearClip(.10f);
                                         AimFollowCamera(m_GameCamera, yaw, .20f);
                                     }
+
+                                    //  Start the temporary wire ride along the authored
+                                    //  markers. The native motion layer binds wire_glide
+                                    //  but the port does not advance its play position.
+                                    wireRideOwner = charOwned ? common84NodeB : (rootOwned ? playerRoot : nullptr);
+                                    wireRideActive = wireRideOwner != nullptr;
+                                    wireRideT = 0.f;
+                                    wireRideFrom = spawnPos;
+                                    wireRideTo = spawnPos;
+                                    //  Ride to the room marker the authored cutscene
+                                    //  action targets. The player-entry condition
+                                    //  has no live script thread in the port, so
+                                    //  its own event never fires; the ride still
+                                    //  carries the player along the wire path.
+                                    if (Node* const roomNode = FindNode("MM010_ErnestoCruz_Teleport_Room"))
+                                        roomNode->GetWorldPos(wireRideTo);
+                                    else if (Node* const portalNode = FindNode("player_teleport"))
+                                        portalNode->GetWorldPos(wireRideTo);
+                                    LogDump::LogA((char*)"BRIDGE wire ride: owner=%p from=(%.1f,%.1f,%.1f) to=(%.1f,%.1f,%.1f)\n",
+                                                  (void*)wireRideOwner, wireRideFrom.x, wireRideFrom.y, wireRideFrom.z,
+                                                  wireRideTo.x, wireRideTo.y, wireRideTo.z);
                                 }
                             }
 
@@ -1406,6 +1437,37 @@ void Scene::Update()
             if (charOwned || rootOwned)
             {
                 Node* owner = charOwned ? playerNode : playerRoot;
+                if (wireRideActive && wireRideOwner)
+                {
+                    //  Temporary authored-marker ride (see the statics above).
+                    //  Write the position directly: SetPos' subtree refresh can
+                    //  hit a stale child in the player chain.
+                    wireRideT = std::min(1.f, wireRideT + dt / 2.5f);
+                    const Vector4f target{
+                        wireRideFrom.x + (wireRideTo.x - wireRideFrom.x) * wireRideT,
+                        wireRideFrom.y + (wireRideTo.y - wireRideFrom.y) * wireRideT,
+                        wireRideFrom.z + (wireRideTo.z - wireRideFrom.z) * wireRideT, 0.f};
+                    if (wireRideOwner->m_Position)
+                        wireRideOwner->m_Position->m_Position = target;
+                    //  Keep the player's collision entry in sync: the trigger
+                    //  condition queries the quad tree, and the direct write
+                    //  above bypasses SetPos' marking. Mark only this node and
+                    //  refresh its tree (the recursive walk can hit a stale
+                    //  child).
+                    if (playerNode->m_QuadTree)
+                    {
+                        playerNode->_484CC0(0);
+                        playerNode->m_QuadTree->_8A3320();
+                    }
+                    if (wireRideT >= 1.f)
+                    {
+                        wireRideActive = false;
+                        LogDump::LogA((char*)"BRIDGE wire ride finished at (%.1f,%.1f,%.1f)\n",
+                                      target.x, target.y, target.z);
+                    }
+                }
+                else
+                {
                 float dx = 0, dz = 0;
                 if (fwdIn || strafeIn)
                 {
@@ -1431,6 +1493,7 @@ void Scene::Update()
                     owner->GetWorldPos(pos);
                     owner->SetPos(Vector4f(pos.x + (next.x - feet.x), pos.y + (next.y - feet.y),
                                            pos.z + (next.z - feet.z), 0.f));
+                }
                 }
             }
 

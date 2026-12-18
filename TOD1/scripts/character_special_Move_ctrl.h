@@ -27,6 +27,69 @@ public:
 		if (node && node->m_Parameters)
 			node->m_Parameters[byteOffset / 4] = value;
 	}
+	//  Port fallback for the wire hang/glide state: the native state starts a
+	//  hang animation through positional script sends, but the port's motion
+	//  layer ends up with no bound animation slot. Find the authored slot by
+	//  name in the character's animation dictionary.
+	static AnimSlot* FindAnimSlotByName(Node* root, const char* const wanted)
+	{
+		if (!root || !wanted || !tAnimSlot)
+			return nullptr;
+		Node* stack[512];
+		int depth[512];
+		int top = 0;
+		stack[top] = root;
+		depth[top++] = 0;
+		int visited = 0;
+		while (top > 0 && visited++ < 4000)
+		{
+			Node* const n = stack[--top];
+			const int d = depth[top];
+			if (!n || d > 8)
+				continue;
+			const char* const nm = n->GetName();
+			if (nm && std::strcmp(nm, wanted) == 0 &&
+			    n->m_ScriptEntity && EntityType::IsParentOf(tAnimSlot, n))
+				return static_cast<AnimSlot*>(n);
+			for (Node* c = n->m_FirstChild; c && top < 512; c = c->m_NextSibling)
+			{
+				stack[top] = c;
+				depth[top++] = d + 1;
+			}
+		}
+		return nullptr;
+	}
+
+	//  Bind "wire_glide" to the motion layer when the native wire state left
+	//  it without a target. The slot's animation asset is already loaded from
+	//  the player animation dictionary.
+	static void BindWireGlideFallback(Node* motionLayer)
+	{
+		if (!motionLayer || !motionLayer->m_ScriptEntity)
+			return;
+		AnimLayer* const layer = static_cast<AnimLayer*>(motionLayer);
+		if (layer->GetTargetAnimNode())
+			return;
+		//  AnimationDict/CommonAnimDict/BaseAnimDict are parameters of the
+		//  motion layer itself (0x10/0x18/0x1C), not of its parent.
+		Node* const animDict = ParamNode(motionLayer, 0x1c);
+		AnimSlot* const slot = FindAnimSlotByName(animDict, "wire_glide");
+		if (!slot)
+		{
+			if (std::getenv("TOD_WIRE_TRACE"))
+				LogDump::LogA("WIREBIND layer=%p dict=%p slot=null\n", (void*)layer, (void*)animDict);
+			return;
+		}
+		if (std::getenv("TOD_WIRE_TRACE"))
+			LogDump::LogA("WIREBIND layer=%p slot=%p name=%s\n", (void*)layer, (void*)slot,
+			              slot->GetName() ? slot->GetName() : "(null)");
+		layer->SetCrossTarget1(slot);
+		layer->SetCrossBlendSpeed(0.0f);
+		layer->SetTargetCrossBlendFactor(1.0f);
+		layer->SetWeight(1.0f);
+		layer->SetIsPlaying(true);
+	}
+
 	static float ParamFloat(Node* node, int byteOffset)
 	{
 		const uint32_t bits = ParamWord(node, byteOffset);
@@ -3600,6 +3663,10 @@ public:
 				float oneF = 1.0f;
 				if (parent)
 					parent->_86A250(0x4b, &oneF);
+				//  Port fallback: the positional send above does not bind the
+				//  hang animation on the port's controller. Bind the authored
+				//  wire_glide slot so the motion layer can advance the ride.
+				BindWireGlideFallback(parent);
 			}
 			if (!gate(5))
 				return;
