@@ -178,12 +178,15 @@ However, `MotionLayer`'s game-pivot delta for this hang clip is zero
 hang pose; the wire travel must come from wire physics/velocity, which the
 port does not implement.
 
-Waking the parked action thread does let `Handler_7E1690` run (two
-entries, states 0 and 4), but it then exits at Gate5 because the companion
-`Cache+0x254` parameter `+0xA8` is 0. That flag is the movie/stream
-allocation handshake: until the companion allocates the movie, the cutscene
-driver deliberately pops. This is the circular dependency to break next
-(port the Cache254 movie-allocation companion).
+Waking the parked action thread lets `Handler_7E1690` run. It initially
+exited at Gate5 because `Cache+0x254` parameter `+0xA8` (the physics
+placement-complete handshake) was 0. Publishing that completion after the
+bridge placement lets the driver advance through states
+0 → 4 → 10 → 12 → 14 → 19 (130 handler entries), but it then parks at
+`Tail19` waiting for `params+0x60`, the movie-completion flag. Nothing sets
+that flag because the movie is never started. Breaking this cycle needs the
+step that starts the cutscene movie (or the intended order of movie start and
+completion).
 
 The cutscene's real movie node is `uk_mm010_025_mc_player`, a
 `cutscene_ctrl(MoviePlayer)` (the `_movie` node is only a Folder). At the end

@@ -1481,6 +1481,21 @@ void Scene::Update()
                             LogDump::LogA((char*)"BRIDGE wire ride: condition 0x833 %u -> %u\n", before, after);
                             uint32_t buf[2] = {0, 0};
                             portal->TriggerGlobalScript(0x219, buf);
+                            //  The cutscene driver requires Cache+0x254+0xA8, the
+                            //  physics placement-complete handshake. The bridge
+                            //  placed the player directly, so publish the same
+                            //  completion the physic state would.
+                            if (CacheScriptNode && CacheScriptNode->m_Parameters)
+                            {
+                                Node* const cache254 = (Node*)(uintptr_t)
+                                    CacheScriptNode->m_Parameters[0x254 / sizeof(uint32_t)];
+                                if (Node::IsLiveRegisteredNode(cache254) && cache254->m_Parameters)
+                                {
+                                    cache254->_86B4B0(0x25);
+                                    cache254->m_Parameters[0xA8 / sizeof(uint32_t)] = 1;
+                                    LogDump::LogA((char*)"BRIDGE wire ride: set Cache254+0xA8 placement complete\n");
+                                }
+                            }
                         }
                     }
                 }

@@ -1,5 +1,13 @@
 # TODO progress — TOD_tools
 
+> **2026-12-19 (cutscene driver advances)**:
+> Publishing `Cache+0x254+0xA8` after the bridge placement lets
+> `Handler_7E1690` advance through states 0/4/10/12/14/19 (130 entries) instead
+> of popping at Gate5. It parks at Tail19 waiting for `params+0x60`, the
+> movie-completion flag, which nothing sets because the movie never starts.
+> Still no fourth `MOVIECALL`. Next: find where the cutscene movie should be
+> started relative to that completion flag.
+>
 > **2026-12-19 (cutscene driver reached)**:
 > Waking the parked cutscene action thread lets `Handler_7E1690` run (2
 > entries, states 0/4). It exits at Gate5 because `Cache+0x254+0xA8` is 0,
