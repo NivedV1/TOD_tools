@@ -1,4 +1,5 @@
 #include "ScriptThread.h"
+#include "ScriptExecutionContext.h"
 #include "Node.h"
 #include "Scene.h"
 
@@ -198,6 +199,7 @@ void ScriptThread::Reset()
 
 void ScriptThread::RunActiveThreadFunction()
 {
+    const ScriptExecutionContext callerContext;
     if (m_ThreadFlags.Suspended)
         return;
 
@@ -216,6 +218,7 @@ void ScriptThread::RunActiveThreadFunction()
         {
             CurrentLocalOffset = m_CurrentStackElement->m_LocalOffset;
             CurrentParameterOffset = m_CurrentStackElement->m_ParameterOffset;
+            CurrentScriptNode = m_CurrentStackElement->m_NodePtr;
         }
         m_CurrentStackElement->m_FuncPtr(this);
     };

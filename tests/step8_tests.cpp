@@ -61,6 +61,51 @@ namespace
         return std::fabs(a - b) <= eps;
     }
 
+    ScriptThread* nestedContextThread = nullptr;
+    Node* contextCaller = nullptr;
+    bool nestedContextRestored = false;
+
+    // Exercise a synchronous nested thread pump while the caller still owns
+    // live stack locals, as the mission loader does during block-load sends.
+    void NestedContextCaller(ScriptThread* thread)
+    {
+        thread->CurrentLocalSlot(1) = 0x12345678;
+        nestedContextThread->RunActiveThreadFunction();
+        nestedContextRestored = ScriptThread::CurrentLocalOffset == 8 &&
+            ScriptThread::CurrentParameterOffset == 8 &&
+            ScriptThread::CurrentScriptNode == contextCaller &&
+            thread->CurrentLocalSlot(1) == 0x12345678;
+        thread->PopFromCallstack();
+    }
+
+    void NestedContextCallee(ScriptThread* thread)
+    {
+        thread->CurrentLocalSlot(1) = 0x76543210;
+        thread->PopFromCallstack();
+    }
+
+    void ScriptContextTests()
+    {
+        // Script-less nodes make StoreScriptData a no-op; no scene or assets
+        // are needed to test the dispatcher and its flat local stacks.
+        alignas(Node) unsigned char callerStorage[sizeof(Node)] = {};
+        alignas(Node) unsigned char calleeStorage[sizeof(Node)] = {};
+        contextCaller = reinterpret_cast<Node*>(callerStorage);
+        ScriptThread caller(contextCaller);
+        ScriptThread callee(reinterpret_cast<Node*>(calleeStorage));
+        caller.AdjustStackSize(8);
+        caller.PushToCallStack(&NestedContextCaller, 0, contextCaller, nullptr);
+        callee.AdjustStackSize(1);
+        callee.PushToCallStack(&NestedContextCallee, 0,
+            reinterpret_cast<Node*>(calleeStorage), nullptr);
+        nestedContextThread = &callee;
+        caller.RunActiveThreadFunction();
+        check(nestedContextRestored,
+              "Nested script execution restores caller node and local-stack offsets");
+        nestedContextThread = nullptr;
+        contextCaller = nullptr;
+    }
+
     // ParseFloatNumberString is protected in DataType; expose it for testing.
     struct DataTypeProbe : DataType
     {
@@ -168,6 +213,7 @@ namespace
 
 int main()
 {
+    ScriptContextTests();
     {
         StreamedSoundBuffer inactive(nullptr, 0, 0, 0, 0, 0);
         check(!inactive.IsCreated() && inactive.Play(0, false, 0) == -1,

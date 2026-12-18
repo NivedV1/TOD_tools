@@ -72,23 +72,12 @@ public:
 			((DataType*)GlobalScriptsArray[65])->PerformOperation(operationId, params);
 	}
 
-	//  Purpose: element word of a list handle at scaled index imm
-	//  (native: type word at +0x24 times imm, then two [+4]
-	//  indirections; destructable_object_placeholder
-	//  ListElemFromWord precedent). Port-side guards reject
-	//  unregistered handles.
+	// Read a particle resource from the cache's vector-backed entity list.
 	static uint32_t ListElemFromWord(const uint32_t listWord, DataType* type, const uint32_t imm)
 	{
-		if (!type || listWord < 0x1000000)
+		if (!type || type->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const uint32_t index = ((const uint32_t*)type)[0x24 / sizeof(uint32_t)] * imm;
-		const uint32_t* const p1 = (const uint32_t*)(uintptr_t)*(const uint32_t*)(uintptr_t)(listWord + 4);
-		if ((uintptr_t)p1 < 0x1000000)
-			return 0;
-		const uint32_t* const p2 = (const uint32_t*)(uintptr_t)p1[0x4 / sizeof(uint32_t)];
-		if ((uintptr_t)p2 < 0x1000000)
-			return 0;
-		return p2[index];
+		return static_cast<ListType*>(type)->ReadElementWord(listWord, (int)imm);
 	}
 
 	//  Purpose: particle pair helper @0x631F90 (cdecl (thread,
@@ -262,7 +251,7 @@ public:
 		{
 			uint32_t list = PollWord_86A6A0(node, 0x5B8);
 			node->_86BB80(0x5B8, &list);
-			uint32_t clearParams[2] = {list, 0};
+			uint32_t clearParams[1] = {(uint32_t)(uintptr_t)&list};
 			ListOp_Entity(3, clearParams);
 
 			for (Node* child = node->m_FirstChild; child; child = child->m_NextSibling)
@@ -286,7 +275,7 @@ public:
 
 				uint32_t itemList = PollWord_86A6A0(node, 0x5B8);
 				node->_86BB80(0x5B8, &itemList);
-				uint32_t pushParams[2] = {(uint32_t)(uintptr_t)child, itemList};
+				uint32_t pushParams[2] = {(uint32_t)(uintptr_t)child, (uint32_t)(uintptr_t)&itemList};
 				ListOp_Entity(9, pushParams);
 			}
 

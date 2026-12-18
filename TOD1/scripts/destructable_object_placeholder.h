@@ -163,7 +163,7 @@ public:
 		out = 0;
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->_48A7E0(node, propertyId, (int*)&out);
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyId, (int*)&out);
 	}
 
 	//  Purpose: read one script-entity property word via
@@ -201,20 +201,13 @@ public:
 		return *(float*)&thread->CurrentLocalSlot(byteOffset / sizeof(uint32_t));
 	}
 
-	//  Purpose: element word of a list handle at scaled index imm
-	//  (Warning: type word at +0x24 times imm, two [+4] indirections).
+	// Read the cached placeholder entry through the port's list storage.
+	// The native header indirections do not describe its vector-backed lists.
 	static uint32_t ListElemFromWord(const uint32_t listWord, DataType* type, const uint32_t imm)
 	{
-		if (!type || listWord < 0x1000000)
+		if (!type || type->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const uint32_t index = ((const uint32_t*)type)[0x24 / sizeof(uint32_t)] * imm;
-		const uint32_t* const p1 = (const uint32_t*)(uintptr_t)*(const uint32_t*)(uintptr_t)(listWord + 4);
-		if ((uintptr_t)p1 < 0x1000000)
-			return 0;
-		const uint32_t* const p2 = (const uint32_t*)(uintptr_t)p1[0x4 / sizeof(uint32_t)];
-		if ((uintptr_t)p2 < 0x1000000)
-			return 0;
-		return p2[index];
+		return static_cast<ListType*>(type)->ReadElementWord(listWord, (int)imm);
 	}
 
 	//  Purpose: Cache params+0x3F0 list element at scaled index imm,

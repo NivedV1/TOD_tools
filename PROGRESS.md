@@ -1,5 +1,46 @@
 # TODO progress — TOD_tools
 
+> **2026-12-18 — New Game execution-context corruption**
+>
+> Reproduced New Game from the actual title/menu under GDB, shortening
+> only the three intro movies. A hardware watchpoint on `tFolder` caught
+> `master_control_load_ctrl::BlockLoadDelete` freeing the type metadata:
+> `Proc_748840` allocated its block-load local at stack offset 8, but a
+> nested script send left `CurrentLocalOffset` at 1. The resumed caller
+> interpreted a folder pointer in another frame as its temporary struct,
+> then deleted the folder's `m_ScriptEntity` as a string.
+> Script dispatch and the thread pump now preserve the caller's node and
+> local/parameter offsets across nested execution; the pump publishes each
+> active frame's node. The nested-thread regression and all 193 checks pass.
+>
+> The next load reached destructible initialization, exposing Windows list
+> header reads in `destructable_object_placeholder::ListElemFromWord`.
+> Replacing them with `ListType::ReadElementWord`, and correcting its
+> property poll to read a property rather than send a method, produced
+> 999 model nodes under `Maps` (3,345 nodes total). The slots held
+> `MAINMAP_Map09_Jungle`, `SUBMAP01_Map09_Jungle`, and `MM010_ErnestoCruz`;
+> the draw census reached ChainLinkGate, GunTower, and Tent_Both_Open at
+> LOD 0. Thus the earlier empty Map01 branch census is not evidence that
+> the current mission is loading geometry under the wrong identity.
+> MM010's award record polls map 7 and submap 10, matching the loaded
+> folders' own ID properties exactly. The following particle-trigger crash
+> used a bogus `0xffffffff` resource from another native-layout list read;
+> fixing its accessor and list operation arguments passed that point.
+> A screenshot now shows the jungle, tents, and player. Next, the opening
+> weapon reset polled a null Cache+0x270 controller target (+0xC); merely
+> guarding that poll exposed repeated reset replay at index 0 (the weapon
+> count was a valid 20). The reset now returns while its target is absent.
+> The final title → New Game → MM010 run advanced through 60 consecutive
+> mission frames without a crash, with 999 models still under `Maps`.
+> The rebuilt binary was copied to `~/tod-menu/tod_native` for `play`.
+> All 193 regression checks pass. The character is still the bridge's
+> default player above the tents: the authored Ernesto opening, wire ride,
+> HUD, and full mission progression are not validated by this check.
+> Logs: `build/stable-mission-run.log`, `build/context-run.log`,
+> `build/placeholder-run.log`, `build/particle-run.log`,
+> `build/weapon-iterate.log`, and `build/context-tests.log` (generated,
+> not tracked). Screenshot: `build/first-mission-rendered.png`.
+
 > **2026-12-16 — list op9/op11 layout audit (startup crashes)**
 >
 > Headless New Game on the merged tree crashed at startup four times in a

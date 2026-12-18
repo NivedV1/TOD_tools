@@ -952,12 +952,16 @@ public:
 				flag = 1;
 			if (word0C == 0 && flag == 0)
 				return;
+			// A reset has no weapon target to operate on until the player
+			// controller publishes it. Sending reset notifications now also
+			// re-enters weapon setup before that initialization has finished.
+			if (word0C == 0)
+				return;
 			uint32_t pollA = 0, pollB = 0;
 			PollWord_869E80(obj28, 0x17, pollA);
 			PollWord_869E80(obj28, 5, pollB);
 			uint32_t out6C0 = 0;
-			if (w270)
-				((Node*)(uintptr_t)word0C)->GetScriptEntityPropertyValue(0x6C0, (uint8_t*)&out6C0);
+			((Node*)(uintptr_t)word0C)->GetScriptEntityPropertyValue(0x6C0, (uint8_t*)&out6C0);
 			Trig86A340((Node*)(uintptr_t)out6C0, 0x188, nullptr);
 			if (!thread || thread->HasCallStackRef())
 				return;

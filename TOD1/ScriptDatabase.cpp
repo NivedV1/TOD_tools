@@ -2,6 +2,7 @@
 #include <cstring>
 #include <functional>
 #include "ScriptDatabase.h"
+#include "ScriptExecutionContext.h"
 #include "Platform.h"
 #include "GfxInternal.h"
 #include "MemoryCards.h"
@@ -2683,6 +2684,7 @@ void Scriptbaked::CalculateSize()
 
 bool Scriptbaked::_48A1B0(Node* a2, const int32_t scriptId, uint8_t* args)
 {
+    const ScriptExecutionContext callerContext;
     //  Port guard: a serialized id can occupy a Script slot (observed
     //  this=0x80009 from the 0x1D7 broadcast target's m_ScriptEntity);
     //  never dereference a non-heap Scriptbaked*.
@@ -2856,6 +2858,7 @@ bool Scriptbaked::GetMappedPropertyValue(const uint32_t* const nodeParameters, c
 
 bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
 {
+    const ScriptExecutionContext callerContext;
     //  Recovered from @48A7E0: resolves the baked method for 'scriptId' and
     //  dispatches every call stack entry of the node's script thread whose
     //  handler matches one of the method's thread handlers.
