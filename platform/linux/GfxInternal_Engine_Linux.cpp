@@ -391,9 +391,14 @@ void GfxInternal::DumpScreenShot(Surface*) const
     // Screenshot readback is not implemented by the Linux backend yet.
 }
 
+// Purpose: report the display-mode resolution used to scale
+// screen-relative HUD sprites/text. Native returns the stable
+// m_DisplayModeResolution; the mutable GL viewport changes per render
+// layer and would scale HUD elements recorded at different times by
+// different factors after a resolution change.
 ScreenResolution& GfxInternal::GetScreenResolution(ScreenResolution& resolution) const
 {
-    resolution = HasRenderer() ? g_GfxInternal_OGL->m_ViewportResolution : EmptyResolution;
+    resolution = HasRenderer() ? g_GfxInternal_OGL->m_DisplayModeResolution : EmptyResolution;
     return resolution;
 }
 

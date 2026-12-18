@@ -134,6 +134,7 @@ public:
     //  decode + play via Audio_Linux voices at Play()/Stop().
     bool      PlayOneShotLinux(StreamedSoundBuffer* soundBuffer, bool looped);
     void      StopOneShotLinux(StreamedSoundBuffer* soundBuffer);
+    void      UpdateOneShotVolumeLinux(StreamedSoundBuffer* soundBuffer, float volume);
 #endif
 
     static void     RememberSoundRenderer(SoundSystemType soundRendererId); // @43D210

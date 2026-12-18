@@ -1,3 +1,4 @@
+#include "../platform/linux/Platform_Linux.h"
 // SDL2 implementation of the DirectInput keyboard wrapper.
 #include "InputKeyboard.h"
 #include <SDL2/SDL.h>
@@ -111,7 +112,7 @@ void Input::Keyboard::Process()
         const bool down = keys[scancode] != 0;
         const bool wasDown = (m_ButtonStates_1[mapping.directInput] & 0x80) != 0;
         unsigned char edges = 0;
-        if (down && !wasDown)
+        if ((down && !wasDown) || Platform_Linux::KeyWentDown(mapping.sdl))
             edges |= 1;
         if (!down && wasDown)
             edges |= 2;

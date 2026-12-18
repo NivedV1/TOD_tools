@@ -21,6 +21,8 @@ public:
 		if (!node || !slot || !EntityType::IsParentOf(tTextBox, node))
 			return;
 		auto* text = static_cast<TextBox*>(node);
+		text->SetTextresMode(1);
+		text->SetUseSlotIndex(false);
 		int arg = (int)(uintptr_t)slot;
 		text->SetTextSlot(&arg);
 		text->SetTextSlotIndex(index);
@@ -103,6 +105,23 @@ public:
 						enter->SetPos(pos);
 					}
 					Show(gfx->FindNode("scroll_pc_spr"), true);
+					// The start page uses the authored narrow orange panel. Its
+					// border is a separate group from the shared page graphics.
+					Node* panel = gfx->FindNode("EffectBG");
+					if (panel && EntityType::IsParentOf(tSprite, panel))
+					{
+						auto* sprite = static_cast<Sprite*>(panel);
+						Vector4f size;
+						sprite->GetSpriteSize(size);
+						size.x = 264.f; // GOG narrow-panel tail @6FD989..6FDA08.
+						sprite->SetSpriteSize(size);
+						Show(panel, true);
+					}
+					Node* borders = hud->FindNode("GfxBorders");
+					if (borders)
+						for (Node* part = borders->m_FirstChild; part; part = part->m_NextSibling)
+							if (part->GetName() && !std::strcmp(part->GetName(), "NG_border"))
+								Show(part, true);
 				}
 				// @700E51 caches the StartMap folder. @705354 resolves the
 				// artwork inside that fragment so later HUD calls can hide it.
@@ -432,8 +451,8 @@ public:
 	//  (@6FD8B0, helper for settings state 0x46B): journals
 	//  0x4E/0x2D around a params+0x14C cursor walk (bound
 	//  count-1) running @62E110 per element, then moves the
-	//  settings params+0x18 node to x=264 (@5422D0 get-pos /
-	//  @8F3AA0 set-pos, preserving y/z).
+	//  settings params+0x18 sprite width to 264 (@5422D0 get-size /
+	//  @8F3AA0 set-size, preserving height).
 	static void Helper_6FD8B0(ScriptThread* thread)
 	{
 		Node* const common = CommonScriptNode;
@@ -468,11 +487,13 @@ public:
 
 		Node* const bgNode = settings && settings->m_Parameters
 			? ParamNode(settings, 0x18) : nullptr;
-		if (bgNode)
+		if (bgNode && EntityType::IsParentOf(tSprite, bgNode))
 		{
-			Vector4f pos;
-			bgNode->GetPos(pos);
-			bgNode->SetPos(Vector4f(264.0f, pos.y, pos.z, 0.0f));
+			Vector4f size;
+			auto* sprite = static_cast<Sprite*>(bgNode);
+			sprite->GetSpriteSize(size);
+			size.x = 264.f;
+			sprite->SetSpriteSize(size);
 		}
 		else if (settings)
 		{

@@ -14,6 +14,7 @@ public:
     ~Platform_Linux();
 
     bool CreateWindow();
+    static void SetEscapeQuits(bool enabled) { s_EscapeQuits = enabled; }
     bool ProcessEvents();          // false when the user requested quit
     void SetTitle(const char* title);
     void SwapBuffers();
@@ -27,6 +28,7 @@ public:
     SDL_GLContext GLContext() const { return m_GLContext; }
 
 private:
+    static inline bool s_EscapeQuits = true;
     static inline bool s_Pressed[SDL_NUM_SCANCODES]{};
     SDL_Window*   m_Window;
     SDL_GLContext m_GLContext;

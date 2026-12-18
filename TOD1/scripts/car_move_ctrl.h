@@ -68,31 +68,25 @@ public:
 		return type ? *(const int*)((const char*)type + 0x24) : 0;
 	}
 
-	//  Purpose: element word of a list handle: [[list+4]+4] plus
-	//  index*elemSize words (Goodie_Default ListElemWord copy).
+	// Read a live inline list element during vehicle setup and movement.
+	// The port's vector header is not the Windows VM list wrapper.
 	static uint32_t ListElemWord(const uint32_t listHandle, DataType* type, const int index)
 	{
-		if (!listHandle || listHandle < 0x1000000)
+		if (!type || type->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listHandle + 4);
-		if (!mid || mid < 0x1000000)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base || base < 0x1000000)
-			return 0;
-		return *(const uint32_t*)(uintptr_t)(base + 4 * index * ListElemScale(type));
+		return static_cast<ListType*>(type)->ReadElementWord(listHandle, index);
 	}
 
-	//  Purpose: element count of a list handle: [list+8] / elemSize
-	//  (native script idiom *(list+8) / *(type+0x24)).
+	// Count live elements for the vehicle controller's bounded list walks.
 	static int ListCountOf(const uint32_t listHandle, DataType* type)
 	{
-		if (!listHandle || listHandle < 0x1000000)
+		if (!type || type->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const int scale = ListElemScale(type);
-		if (!scale)
-			return 0;
-		return (int)*(const uint32_t*)(uintptr_t)(listHandle + 8) / scale;
+		int count = 0;
+		uint32_t handle = listHandle;
+		int* args[] = { &count, (int*)&handle };
+		type->PerformOperation(5, args);
+		return count;
 	}
 
 	//  Purpose: native @0x62E110 flag helper (HUD_countdown copy):

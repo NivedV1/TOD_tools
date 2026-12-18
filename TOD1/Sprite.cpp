@@ -59,6 +59,20 @@ Sprite::Sprite() : Node(NODE_MASK_POSITION | NODE_MASK_QUADTREE)
     SpritesList->push_back(this);
 }
 
+// Purpose: invalidate this sprite's cached recorded quad (and, via
+// inheritance, its TextBox glyph commands). Called through
+// AssetManager::DestroySceneNodesFrameBuffers on display-mode changes
+// and scene transitions: the next Render re-records the quad with the
+// current display resolution instead of replaying commands baked at
+// the previous resolution. The FrameBuffer object itself is kept
+// (Render resets and refills it) so render-layer links stay valid;
+// the native base implementation is empty because the Dx9 device
+// reset invalidated cached buffers globally.
+void Sprite::DestroyFrameBuffers()
+{
+    m_Id._3 |= 1;
+}
+
 Sprite::~Sprite()
 {
     MESSAGE_CLASS_DESTROYED(Sprite);
@@ -169,10 +183,16 @@ void Sprite::Render2D()
     center.x += halfW;
     center.y += halfH;
 
+    // Authored 2D sprite angles rotate around the rectangle's center;
+    // border strips use +/-90 degrees and corner sprites use 180 degrees.
+    const float radians = m_Angle * (3.14159265358979323846f / 180.f);
+    const float cosine = std::cos(radians), sine = std::sin(radians);
     auto corner = [&](const float dx, const float dy) -> Vector3f {
-        return Vector3f(center.x + right4.x * dx + up4.x * dy,
-                        center.y + right4.y * dx + up4.y * dy,
-                        center.z + right4.z * dx + up4.z * dy);
+        const float x = dx * cosine - dy * sine;
+        const float y = dx * sine + dy * cosine;
+        return Vector3f(center.x + right4.x * x + up4.x * y,
+                        center.y + right4.y * x + up4.y * y,
+                        center.z + right4.z * x + up4.z * y);
     };
     Vector3f corners3[4] = { corner(-halfW, -halfH), corner(-halfW, halfH),
                              corner(halfW, -halfH), corner(halfW, halfH) };

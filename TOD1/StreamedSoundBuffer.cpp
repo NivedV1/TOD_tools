@@ -281,6 +281,10 @@ void StreamedSoundBuffer::SetVolume(const uint32_t streamIndex, const float volu
         Volume = 0.0000099999997;
     else
         Volume = clamp<float>(volume, 0.0000099999997, 1.f);
+#ifdef PLATFORM_LINUX
+    if (g_StreamedSoundBuffers)
+        g_StreamedSoundBuffers->UpdateOneShotVolumeLinux(this, Volume);
+#endif
 }
 
 float StreamedSoundBuffer::GetVolume(const uint32_t streamIndex) const

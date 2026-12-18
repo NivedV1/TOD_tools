@@ -581,9 +581,21 @@ void BuiltinType::StartCleanupDashboard(int* arg)
 #endif
 }
 
+// Purpose: script-facing screen resize (builtin setscreenresolution,
+// used by Options > Video): resize the renderer, then propagate the new
+// backbuffer size to every render layer. ExecuteRenderBuffer re-applies
+// each layer's viewport size every frame, so without this the layers
+// would restore the startup 800x600 viewport inside the resized window.
 void BuiltinType::SetScreenResolution(int* arg)
 {
     TOD_GFX->SetScreenResolution(*arg, arg[1]);
+    if (g_GfxInternal && g_GfxInternal->m_RenderLayers)
+    {
+        const ScreenResolution size(static_cast<unsigned int>(*arg),
+                                      static_cast<unsigned int>(arg[1]));
+        for (unsigned int i = 0; i < g_GfxInternal->m_RenderBufferTotal; ++i)
+            g_GfxInternal->m_RenderLayers[i].ViewportResolution_2 = size;
+    }
     g_AssetManager->DestroySceneNodesFrameBuffers(0);
 }
 

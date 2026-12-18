@@ -4,6 +4,15 @@ public:
 	// Retain the base handler for setup calls while the page thread runs.
 	static void Park(ScriptThread* thread)
 	{
+		// Dispatch queued menu states before parking the base handler.
+		if (thread->HasCallStackRef())
+		{
+			const int gate = thread->PopFromStackAndSetCurrent(1);
+			if (gate < 0)
+				thread->PopFromCallstack();
+			if (gate != 0)
+				return;
+		}
 		thread->SetCurrentStackState(1);
 		thread->SetSleepTime(-1.f, false);
 	}
@@ -16,6 +25,9 @@ public:
 		params[0x80/4] = (uint32_t)(uintptr_t)hud->FindNode("SettingsMenu");
 		params[0x7C/4] = (uint32_t)(uintptr_t)hud->FindNode("MenuActive");
 		params[0x70/4] = (uint32_t)(uintptr_t)hud->FindNode("SelectionSpr");
+#ifdef PLATFORM_LINUX
+		StartupLoadSettings(hud);
+#endif
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -66,7 +78,7 @@ public:
 		pos.y = label.y;
 		selection->SetPos(pos);
 		HUD_SettingsMenu::Show(selection, true);
-		// The selection strip needs dark lettering on the focused row.
+		// The white selection strip uses warm focus text; other rows are black.
 		auto* list = (std::vector<char>*)(uintptr_t)hud->m_Parameters[0x240/4];
 		if (!list)
 			return;
@@ -76,7 +88,7 @@ public:
 			std::memcpy(&item, list->data() + i, sizeof(item));
 			if (Node::IsLiveRegisteredNode(item) && EntityType::IsParentOf(tTextBox, item))
 				static_cast<TextBox*>(item)->SetTextColor(item == row
-					? ColorRGB(0.f, 0.f, 0.f, 1.f) : ColorRGB(1.f, 1.f, 1.f, 1.f));
+					? ColorRGB(0.7f, 0.2f, 0.f, 1.f) : ColorRGB(0.f, 0.f, 0.f, 1.f));
 		}
 	}
 
@@ -120,6 +132,10 @@ public:
 		}
 		thread->DecreaseStateMessageCount();
 	}
+
+#ifdef PLATFORM_LINUX
+#include "HUD_startup_pages.inc"
+#endif
 
 	// The up/down branches of command_navigate_menu (@6CE3C0) wrap
 	// ZapMenuFocus at both ends and refresh the selection on a change.
@@ -186,12 +202,27 @@ public:
 		if (focus >= entries->size() / sizeof(Entry))
 			return;
 
+#ifdef PLATFORM_LINUX
+		Entry entry;
+		std::memcpy(&entry, entries->data() + focus * sizeof(Entry), sizeof(entry));
+		if (StartupOpen(hud, entry.action)) return;
+#endif
 		params[0x2C0/4] = 1; // @6CA2D0 one-shot (@6CECE0 case 0)
 	}
 
 	// Run the startup branch of the menu thread (@6CECE0, call site @6CF37D).
 	static void Update(ScriptThread* thread)
 	{
+		// Calls paired with the base handler must unwind this page frame
+		// so Park can consume the request instead of spinning forever.
+		if (thread->HasCallStackRef())
+		{
+			const int gate = thread->PopFromStackAndSetCurrent(1);
+			if (gate < 0)
+				thread->PopFromCallstack();
+			if (gate != 0)
+				return;
+		}
 		Node* hud = thread->CurrentCallStackNode();
 		auto* params = hud->m_Parameters;
 		Node* settings = (Node*)(uintptr_t)params[0x80/4];
@@ -224,16 +255,33 @@ public:
 				Helper_6C5CE0(thread);
 			}
 
-			// PC arrow press edges until RealTimeInputCtrl populates the
-			// ControlDict bindings. Keep navigation on the script command.
-			const auto* keys = g_InputKeyboard->m_ButtonStates;
-			if ((keys[0xC8] | keys[0xD0]) & 1)
+			// Nested sends can resume this handler again before Platform clears
+			// keyboard edges. Consume input once per rendered frame.
+			static Node* inputHud = nullptr;
+			static unsigned inputFrame = ~0u;
+			if (inputHud != hud || inputFrame != (unsigned)Scene::TotalFrames)
 			{
-				int direction = (keys[0xD0] & 1) ? 1 : 0;
-				hud->TriggerGlobalScript(0x3C2, &direction);
+				inputHud = hud;
+				inputFrame = (unsigned)Scene::TotalFrames;
+				// PC arrow press edges until RealTimeInputCtrl populates the
+				// ControlDict bindings. Keep navigation on the script command.
+				const auto* keys = g_InputKeyboard->m_ButtonStates;
+#ifdef PLATFORM_LINUX
+				if (StartupInput(hud, keys))
+				{
+					thread->SetCurrentStackState(1);
+					thread->SetFrameWait((thread->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
+					return;
+				}
+#endif
+				if ((keys[0xC8] | keys[0xD0]) & 1)
+				{
+					int direction = (keys[0xD0] & 1) ? 1 : 0;
+					hud->TriggerGlobalScript(0x3C2, &direction);
+				}
+				if (keys[0x1C] & 1) // DIK_RETURN confirm edge
+					Confirm(hud);
 			}
-			if (keys[0x1C] & 1) // DIK_RETURN confirm edge
-				Confirm(hud);
 		}
 		thread->SetCurrentStackState(1);
 		thread->SetFrameWait((thread->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);

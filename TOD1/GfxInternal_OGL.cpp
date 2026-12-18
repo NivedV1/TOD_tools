@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Texture_OGL.h"
+#include "VirtualHud.h"
 
 GfxInternal_OGL* g_GfxInternal_OGL = nullptr;
 
@@ -318,7 +319,7 @@ void GfxInternal_OGL::SetPlatformWindow(SDL_Window* window, SDL_GLContext contex
 GfxInternal_OGL::GfxInternal_OGL(const ScreenResolution& resolution,
                                  unsigned int, unsigned int,
                                  unsigned int FSAA, unsigned int)
-    : m_ViewportResolution(resolution), m_Windowed(true),
+    : m_ViewportResolution(resolution), m_DisplayModeResolution(resolution), m_Windowed(true),
       m_Window(nullptr), m_Context(nullptr), m_OwnsWindow(false), m_OwnsContext(false),
       m_ClearR(0.0f), m_ClearG(0.0f), m_ClearB(0.0f), m_ClearA(1.0f),
       m_WorldMatrix(DirectX::XMMatrixIdentity()),
@@ -443,14 +444,25 @@ void GfxInternal_OGL::SetViewport(int x, int y, int width, int height)
     }
 }
 
+// Purpose: apply a script-requested screen resize (Options > Video):
+// resize the SDL window and GL viewport, and retarget VirtualHud to the
+// new screen size. Screen-relative sprites/text scale by res/800 in
+// their render paths and VirtualHud conversion is then identity, as at
+// startup; leaving VirtualHud at the old size double-scales those
+// elements and leaves the frame anchored to the old 800x600 viewport.
+// Mirrors the VirtualHud update at the tail of Dx9 SetScreenResolution.
 bool GfxInternal_OGL::SetScreenResolution(unsigned int width, unsigned int height)
 {
     if (!m_Window || !width || !height)
         return false;
     SDL_SetWindowSize(m_Window, static_cast<int>(width), static_cast<int>(height));
+    m_DisplayModeResolution.x = width;
+    m_DisplayModeResolution.y = height;
     m_ViewportResolution.x = width;
     m_ViewportResolution.y = height;
     SetViewport(0, 0, static_cast<int>(width), static_cast<int>(height));
+    VirtualHud::VirtualHudInstance.InitializeFromScreen(
+        static_cast<float>(width), static_cast<float>(height));
     return true;
 }
 
@@ -818,10 +830,11 @@ void GfxInternal_OGL::RenderTexturedQuad2D4(void* textureObject,
     glTexCoord2f(textl.x, textl.y); glVertex2f(tl.x, tl.y);
     glColor4f(colorBl.r, colorBl.g, colorBl.b, colorBl.a);
     glTexCoord2f(texbl.x, texbl.y); glVertex2f(bl.x, bl.y);
-    glColor4f(colorTr.r, colorTr.g, colorTr.b, colorTr.a);
-    glTexCoord2f(textr.x, textr.y); glVertex2f(tr.x, tr.y);
+    // GL_QUADS requires perimeter order, while the command stores TL/BL/TR/BR.
     glColor4f(colorBr.r, colorBr.g, colorBr.b, colorBr.a);
     glTexCoord2f(texbr.x, texbr.y); glVertex2f(br.x, br.y);
+    glColor4f(colorTr.r, colorTr.g, colorTr.b, colorTr.a);
+    glTexCoord2f(textr.x, textr.y); glVertex2f(tr.x, tr.y);
     glEnd();
 
     glDisable(GL_TEXTURE_2D);

@@ -7,9 +7,11 @@
 #include "StreamedWAV.h"
 #include "LogDump.h"
 #include "Scene.h"
+#include "SoundSlot.h"
 #include "Timer.h"
 #include "Audio_Linux.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <map>
@@ -54,10 +56,10 @@ namespace
 StreamedSoundBuffers* g_StreamedSoundBuffers = nullptr;
 
 std::vector<SoundBufferStatus> StreamedSoundBuffers::vSoundBuffers;
-float StreamedSoundBuffers::DefaultFxVolume;
-float StreamedSoundBuffers::DefaultAmbienceVolume;
-float StreamedSoundBuffers::DefaultMusicVolume;
-float StreamedSoundBuffers::DefaultSpeaksVolume;
+float StreamedSoundBuffers::DefaultFxVolume = 1.f;
+float StreamedSoundBuffers::DefaultAmbienceVolume = 1.f;
+float StreamedSoundBuffers::DefaultMusicVolume = 1.f;
+float StreamedSoundBuffers::DefaultSpeaksVolume = 1.f;
 SoundSystemType StreamedSoundBuffers::SoundRendererId;
 HANDLE StreamedSoundBuffers::SemaphoreObject;
 StreamedSoundBuffer* StreamedSoundBuffers::StaticStreamedSound = nullptr;
@@ -76,6 +78,8 @@ void StreamedSoundBuffers::SetDefaultAmbienceVolume(float vol)
 void StreamedSoundBuffers::SetDefaultMusicVolume(float vol)
 {
     DefaultMusicVolume = vol;
+    if (SoundSlot::GlobalStreamedSound)
+        SoundSlot::GlobalStreamedSound->SetVolume(0, vol);
 }
 
 void StreamedSoundBuffers::SetDefaultSpeaksVolume(float vol)
@@ -348,13 +352,7 @@ bool StreamedSoundBuffers::PlayOneShotLinux(StreamedSoundBuffer* soundBuffer, bo
         cached = cache.emplace(soundBuffer, std::move(stereo)).first;
     }
 
-    float volume = soundBuffer->field_20;
-    if (!(volume > 0.0f))
-        volume = 1.0f;
-    else if (volume > 100.0f)
-        volume = volume / 10000.0f;
-    if (volume > 1.0f)
-        volume = 1.0f;
+    const float volume = std::clamp(soundBuffer->Volume, 0.f, 1.f);
 
     const int id = linuxAudio().AddVoice(cached->second.data(), cached->second.size() * sizeof(int16_t), volume, 0.0f, looped);
     if (id < 0)
@@ -362,6 +360,14 @@ bool StreamedSoundBuffers::PlayOneShotLinux(StreamedSoundBuffer* soundBuffer, bo
     linuxAudio().StartVoice(id);
     voices[soundBuffer] = id;
     return true;
+}
+
+// Apply an edited volume to an already playing SDL voice, including menu music.
+void StreamedSoundBuffers::UpdateOneShotVolumeLinux(StreamedSoundBuffer* soundBuffer, float volume)
+{
+    const auto it = linuxVoices().find(soundBuffer);
+    if (it != linuxVoices().end())
+        linuxAudio().SetVoiceVolume(it->second, std::clamp(volume, 0.f, 1.f));
 }
 
 //  Purpose: stop a Linux one-shot voice started by

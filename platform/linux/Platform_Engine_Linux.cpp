@@ -31,6 +31,8 @@ void Platform::QuitGame()
 
 bool Platform::ProcessMessages()
 {
+    if (m_QuitRequested)
+        return false;
     if (!g_LinuxWindow)
         return !m_QuitRequested;
 
@@ -140,6 +142,8 @@ void Platform::CreateWindowInstance(UINT16)
 
 void Platform::Process(GameLoopCallback callback)
 {
+    // Escape belongs to the engine menu; window-close still exits.
+    Platform_Linux::SetEscapeQuits(false);
     while (ProcessMessages())
     {
         //  Mirror native Platform::Process (TOD1/Platform.cpp): poll

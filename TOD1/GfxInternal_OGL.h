@@ -31,6 +31,10 @@ public:
 
     // Engine-facing viewport resolution, mirroring GfxInternal_Dx9's field.
     ScreenResolution m_ViewportResolution;
+    // Stable display-mode resolution, mirroring Dx9 m_DisplayModeResolution:
+    // returned by GetScreenResolution for screen-relative HUD scaling, so
+    // it must not change with transient per-layer GL viewports.
+    ScreenResolution m_DisplayModeResolution;
     bool             m_Windowed;
     void SetClearColor(float r, float g, float b, float a);
 

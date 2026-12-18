@@ -2,6 +2,15 @@
 #include <cstring>
 #include <functional>
 #include "ScriptDatabase.h"
+#include "Platform.h"
+#include "GfxInternal.h"
+#include "MemoryCards.h"
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#ifdef PLATFORM_LINUX
+#include <SDL2/SDL.h>
+#endif
 #include <string>
 #include <unordered_set>
 #include <cstdio>
@@ -22,6 +31,7 @@
 #include "Sprite.h" // Sprite::SetSpriteSize for IntroMain MenuBuilder_723E70
 #include "LoadScreenNode.h"
 #include "TextBox.h" // TextBox::SetText for IntroMain MenuBuilder_723E70
+#include "TextSlot.h" // tTextSlot and TextSlot::GetNumberOfTextIndicies for the startup menu pages
 #include "Control.h" // Control::GetKeyStr/SetKeyStr for HUD_SettingsMenu 0x477/0x478
 #include "IntegerType.h" // complete IntegerType for IntroMain AddLocal(tINTEGER)
 #include "StringType.h" // complete StringType for IntroMain AddLocal(tSTRING)
@@ -2852,6 +2862,10 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
     //  Port guard: see _48A1B0. A serialized id in the Script slot
     //  (observed this=0x80009) must not be dereferenced as a Scriptbaked*.
     if (!this || (uintptr_t)this < 0x1000000 || ((uintptr_t)this & 3) != 0)
+        return false;
+    // Scene replacement can leave a stale script word on an unloading node.
+    // Registered scripts are process-lived; reject other addresses before reading method vectors.
+    if (std::find(ScriptsList.begin(), ScriptsList.end(), this) == ScriptsList.end())
         return false;
     if (scriptId == -1)
         return false;

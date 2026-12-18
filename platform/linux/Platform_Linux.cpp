@@ -81,7 +81,7 @@ bool Platform_Linux::ProcessEvents()
     {
         if (event.type == SDL_QUIT)
             m_QuitRequested = true;
-        else if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE)
+        else if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE && s_EscapeQuits)
             m_QuitRequested = true;
         else if (event.type == SDL_KEYDOWN && !event.key.repeat &&
                  static_cast<unsigned>(event.key.keysym.scancode) < SDL_NUM_SCANCODES)

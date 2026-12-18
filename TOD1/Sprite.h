@@ -118,6 +118,7 @@ protected:
 public:
     Sprite(); // @8F6AA0
     virtual ~Sprite();  //  @8F6C30
+    void                DestroyFrameBuffers() override; //  @8CB190 (Sprite override)
 
     void* operator new (size_t size)
     {
