@@ -721,12 +721,21 @@ public:
 		if (node && node->m_Parameters && thread)
 		{
 			Node* subNode = ParamNode(node, 0x24);
+			//  The native sub-node has real fields at +0xC8/+0xE8. When the
+			//  fragment resolves it to a bare Node (port fallback when the
+			//  entity type is not registered: an 80-byte allocation), those
+			//  raw stores run far past the object, so skip them and keep
+			//  only the property call.
+			const bool subNodeHasNativeLayout = subNode && subNode->m_ScriptEntity &&
+				subNode->m_ScriptEntity->TypeName.m_Str &&
+				std::strcmp(subNode->m_ScriptEntity->TypeName.m_Str, "Node") != 0;
 			if (subNode)
 			{
-				*(uint32_t*)((char*)subNode + 0xC8) = 1;
+				if (subNodeHasNativeLayout)
+					*(uint32_t*)((char*)subNode + 0xC8) = 1;
 				float setterValue = 15.0f;
 				subNode->CallPropertySetter(0xF3, &setterValue);
-				if (CommonScriptNode && CommonScriptNode->m_Parameters)
+				if (subNodeHasNativeLayout && CommonScriptNode && CommonScriptNode->m_Parameters)
 					*(uint32_t*)((char*)subNode + 0xE8) =
 						CommonScriptNode->m_Parameters[0xD4 / sizeof(uint32_t)];
 

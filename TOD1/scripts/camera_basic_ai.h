@@ -401,10 +401,11 @@ public:
 		};
 		auto hasProperty = [&](Node* target, uint32_t propertyId) -> uint32_t
 		{
-			int out = (int)propertyId;
+			//  HasPropertyId(int* args) takes {out, propertyId}: two words.
+			int args[2] = { 0, (int)propertyId };
 			if (target)
-				target->HasPropertyId(&out);
-			return (uint32_t)out;
+				target->HasPropertyId(args);
+			return (uint32_t)args[0];
 		};
 		auto commonOrient = [&]() -> float*
 		{
@@ -1815,9 +1816,11 @@ public:
 			if (paramW(0x80) != 0)
 			{
 				Node* node80 = ParamNode(node, 0x80);
-				int hasOut = (int)ParamWord(CacheScriptNode, 0xCC);
+				//  HasPropertyId(int* args) takes {out, propertyId}: two words.
+				int hasArgs[2] = { 0, (int)ParamWord(CacheScriptNode, 0xCC) };
 				if (node80)
-					node80->HasPropertyId(&hasOut);
+					node80->HasPropertyId(hasArgs);
+				const int hasOut = hasArgs[0];
 				if (hasOut != 0)
 				{
 					uint32_t prop0 = 0;

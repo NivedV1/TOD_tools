@@ -120,9 +120,18 @@ public:
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
 	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
 	//  first. Used throughout Helper_75E9E0/Helper_75E6B0.
+	//  Port guard: resource-list elements can hold stale/freed node words
+	//  (Helper_75E9E0 takes the first word of a [336] element). Membership is
+	//  checked without dereferencing the candidate.
+	static Node* LiveNode(Node* node)
+	{
+		return (node && Node::IsLiveRegisteredNode(node)) ? node : nullptr;
+	}
+
 	static void PollWord_869E80(Node* node, const uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
+		node = LiveNode(node);
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
 	}
@@ -132,6 +141,7 @@ public:
 	static void GetProp_86A6A0(Node* node, const int propertyId, uint32_t& out)
 	{
 		out = 0;
+		node = LiveNode(node);
 		if (node)
 			node->GetScriptEntityPropertyValue(propertyId, (uint8_t*)&out);
 	}
@@ -149,6 +159,7 @@ public:
 	//  the target node's script _48A7E0(node, scriptId, args).
 	static void SendScript869E60(Node* node, int scriptId, void* args)
 	{
+		node = LiveNode(node);
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
 			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
 	}

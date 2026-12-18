@@ -1440,7 +1440,12 @@ public:
 		{
 			cacheNode->_86B4B0(0xCE);
 			const char* empty = "";
-			int* pp[2] = {(int*)&empty, (int*)&listWord};
+			//  List op9 reads p[0] as the element's first value word (a
+			//  string element is the char* itself, cloned by StringType)
+			//  and p[1] as the address of the handle word. Passing the
+			//  address of the local pointer made Clone strlen() the
+			//  4-byte stack slot (ASan stack-buffer-overflow).
+			int* pp[2] = {(int*)empty, (int*)&listWord};
 			type50->PerformOperation(9, pp);
 		}
 		static const struct { int index; const char* name; } entries[] =

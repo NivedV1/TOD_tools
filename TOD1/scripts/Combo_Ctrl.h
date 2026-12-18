@@ -373,9 +373,14 @@ public:
 		for (int i = 0; i < 9; ++i)
 		{
 			node->_86B4B0(0x1C);
-			uint32_t buf11[3] = { seeds[i][0], seeds[i][1],
-			                      (uint32_t)(uintptr_t)list90 };
-			PerfOp216(11, buf11);
+			//  ListType op11 takes {&index, &value, &handle} pointers
+			//  (cf. HUD_power_up::List216Assign); passing bare values made
+			//  it dereference the small seed integers as addresses.
+			int seedIndex = (int)seeds[i][0];
+			int seedValue = (int)seeds[i][1];
+			int* buf11[3] = { &seedIndex, &seedValue,
+			                  (int*)(uintptr_t)list90 };
+			PerfOp216(11, (uint32_t*)buf11);
 		}
 	}
 

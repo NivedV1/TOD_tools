@@ -20,11 +20,16 @@ public:
 	}
 	static uint32_t ParamWord(Node* node, int byteOffset)
 	{
-		return (node && node->m_Parameters) ? node->m_Parameters[byteOffset / 4] : 0;
+		//  Registry check (pointer comparisons only): stale script-held node
+		//  pointers are freed memory whose m_Parameters can alias other
+		//  allocations (observed heap-use-after-free under ASan).
+		if (!Node::IsLiveRegisteredNode(node) || !node->m_Parameters)
+			return 0;
+		return node->m_Parameters[byteOffset / 4];
 	}
 	static void SetParamWord(Node* node, int byteOffset, const uint32_t value)
 	{
-		if (node && node->m_Parameters)
+		if (Node::IsLiveRegisteredNode(node) && node->m_Parameters)
 			node->m_Parameters[byteOffset / 4] = value;
 	}
 	static uint32_t ArgWord(void* args) { return args ? *reinterpret_cast<const uint32_t*>(args) : 0; }

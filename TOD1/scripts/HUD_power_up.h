@@ -626,8 +626,12 @@ public:
 			//  The 0x48/0x4C words are filled from the +0x34
 			//  chain by the native loop; read them back raw.
 			Node* const box48 = (Node*)(uintptr_t)*(const uint32_t*)((const char*)icon + 0x48);
-			if (box48)
-				((TextBox*)box48)->SetTextScale(textScale66);
+			//  The +0x48 node is a TextBox only when the fragment built one; a
+			//  plain Sprite allocation is smaller, so unchecked TextBox calls
+			//  write past its end.
+			TextBox* const text48 = box48 ? dynamic_cast<TextBox*>(box48) : nullptr;
+			if (text48)
+				text48->SetTextScale(textScale66);
 			Vector4f size48;
 			((Sprite*)child)->GetSpriteSize(size48);
 			if (box48)
@@ -643,22 +647,28 @@ public:
 				const ColorRGB commonColor(ParamFloat(CommonScriptNode, 0x1C8),
 				                           ParamFloat(CommonScriptNode, 0x1CC),
 				                           ParamFloat(CommonScriptNode, 0x1D0), 0.0f);
-				((TextBox*)box48)->SetTextColor(commonColor);
+				if (text48)
+					text48->SetTextColor(commonColor);
 			}
 			icon[0x13] = rawNode34((Node*)(uintptr_t)icon[0x12]);
 			Node* const box4C = (Node*)(uintptr_t)*(const uint32_t*)((const char*)icon + 0x4C);
 			if (box48 && box4C)
 			{
 				Vector4f scale48;
-				((TextBox*)box48)->GetTextScale(scale48);
-				((TextBox*)box4C)->SetTextScale((const float*)&scale48);
+				TextBox* const text4C = dynamic_cast<TextBox*>(box4C);
+				if (text48 && text4C)
+				{
+					text48->GetTextScale(scale48);
+					text4C->SetTextScale((const float*)&scale48);
+				}
 				Vector4f size4C;
 				((Sprite*)box48)->GetSpriteSize(size4C);
 				((Sprite*)box4C)->SetSpriteSize(Vector4f(size4C.x, size4C.y, size4C.z, 0.0f));
 				Vector4f pos4C;
 				box48->GetPos(pos4C);
 				box4C->SetPos(Vector4f(pos4C.x + 1.0f, pos4C.y + 1.0f, pos4C.z, 0.0f));
-				((TextBox*)box4C)->SetTextColor(ColorRGB(0.0f, 0.0f, 0.0f, 0.0f));
+				if (text4C)
+					text4C->SetTextColor(ColorRGB(0.0f, 0.0f, 0.0f, 0.0f));
 			}
 
 			{

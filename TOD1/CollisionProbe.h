@@ -112,6 +112,13 @@ protected:
     Node                   *m_HintNode;
     int                     m_HintCollisionVolume;
     char                    m_OptimisticMode;
+    //  Native tail fields (+0x118/+0x11C/+0x120) the character physics
+    //  controller caches its last probe query into (character_physic_ctrl
+    //  Helper_580FD0 writes them through these offsets). They were missing
+    //  from the port, so those writes went past the 280-byte allocation.
+    int                     m_QueryCacheWordA;  //  +0x118
+    int                     m_QueryCacheWordB;  //  +0x11C
+    char                    m_QueryCacheFlag;   //  +0x120
 
 public:
     CollisionProbe(int, float); // @8BA600

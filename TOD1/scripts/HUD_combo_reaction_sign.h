@@ -65,7 +65,9 @@ public:
 	//  (character_placeholder ParamNode copy).
 	static Node* ParamNode(Node* node, int byteOffset)
 	{
-		if (!node || !node->m_Parameters)
+		//  Registry check (pointer comparisons only): stale script-held node
+		//  pointers are freed memory whose fields can alias other objects.
+		if (!Node::IsLiveRegisteredNode(node) || !node->m_Parameters)
 			return nullptr;
 		Node* const result = (Node*)(uintptr_t)node->m_Parameters[byteOffset / 4];
 		if (!result || (uintptr_t)result < 0x1000000 || ((uintptr_t)result & 3) != 0)
@@ -77,7 +79,7 @@ public:
 	//  byteOffset (character_placeholder ParamWord copy).
 	static uint32_t ParamWord(Node* node, int byteOffset)
 	{
-		if (!node || !node->m_Parameters)
+		if (!Node::IsLiveRegisteredNode(node) || !node->m_Parameters)
 			return 0;
 		return node->m_Parameters[byteOffset / 4];
 	}
@@ -282,7 +284,12 @@ public:
 	static void State_69C420(ScriptThread* thread, void* args)
 	{
 		(void)args;
-		uint32_t* const params = *(uint32_t**)((char*)thread + 0x18);
+		//  Native @69C42D reads the global CurrentScriptNode's parameters
+		//  ([0xA3B75C]+0x18), not a field of the thread object. The port's
+		//  ScriptThread layout differs from native, so the raw thread
+		//  offset read a vector field as a pointer and wrote through it.
+		Node* const hudNode = ScriptThread::CurrentScriptNode;
+		uint32_t* const params = (hudNode && hudNode->m_Parameters) ? hudNode->m_Parameters : nullptr;
 
 		if (params && params[0x4 / 4])
 		{

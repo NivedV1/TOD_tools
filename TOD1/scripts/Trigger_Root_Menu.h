@@ -351,21 +351,19 @@ public:
 		const uint32_t elem = ListIndexWord(list50, list3b8, (int)parameters[0x64 / sizeof(uint32_t)]);
 		CacheScriptNode->_86B4B0(0xce);
 		const uint32_t list3b4 = cacheParams[0x3b4 / sizeof(uint32_t)];
-		int foundIndex = -1;
+		//  Native 0x7ff5a0-0x7ff5e5: the [218] type is dict(integer), and the
+		//  element from [50] (list(string)) is the KEY. Op 7 is
+		//  [](string) - a dict lookup, not a list index: {&out, &key, &map}.
+		//  The old code ran op 5 (insert) on it as a "size" call and crashed.
+		uint32_t dictValue = 0;
 		if (list218 && list3b4)
 		{
-			const int count218 = ListCount(list218, list3b4);
-			for (int i = 0; i < count218; ++i)
-			{
-				if (ListIndexWord(list218, list3b4, i) == elem)
-				{
-					foundIndex = i;
-					break;
-				}
-			}
+			uint32_t key = elem;
+			int* pp[3] = { (int*)&dictValue, (int*)&key, (int*)&list3b4 };
+			list218->PerformOperation(7, pp);
 		}
 		node->_86B4B0(0x19);
-		parameters[0x6c / sizeof(uint32_t)] = (uint32_t)foundIndex;
+		parameters[0x6c / sizeof(uint32_t)] = dictValue;
 	}
 
 	//  Purpose: cursor clamp @0x7FE7E0 (called by thread

@@ -41,41 +41,33 @@ public:
 	}
 
 	//  Purpose: Navigator::SetMoveCtrl (@0x55A4C0 helper, ECX = the
-	//  Navigator node): StoreProperty(10, &m_MoveCtrl, tEntity), then
-	//  m_MoveCtrl (node+0x78) = value word. Field addressed by offset
-	//  because Navigator.h is not included in the script TU
-	//  (character_face_ctrl offset precedent).
+	//  Navigator node): journal property 10 then store the move controller.
+	//  The native offsets (+0x78/+0xD4/+0xD8) do not match the port's
+	//  Navigator layout, so go through the real members instead of writing
+	//  past the end of the allocation.
 	static void Helper_55A4C0(Node* node, const uint32_t value)
 	{
-		if (!node)
-			return;
-		uint32_t* const field = reinterpret_cast<uint32_t*>((char*)node + 0x78);
-		node->StoreProperty(10, field, tEntity);
-		*field = value;
+		if (auto* const nav = dynamic_cast<Navigator*>(node))
+		{
+			int args[1] = { (int)value };
+			nav->SetMoveCtrl(args);
+		}
 	}
 
 	//  Purpose: Navigator::SetMoveCtrlCommand (@0x55A4E0 helper):
-	//  StoreProperty(13, &m_MoveCtrlCommand, tINTEGER), then the
-	//  command word at node+0xD8 = value.
+	//  StoreProperty(13, &m_MoveCtrlCommand, tINTEGER), then the command.
 	static void Helper_55A4E0(Node* node, const uint32_t value)
 	{
-		if (!node)
-			return;
-		uint32_t* const field = reinterpret_cast<uint32_t*>((char*)node + 0xd8);
-		node->StoreProperty(13, field, tINTEGER);
-		*field = value;
+		if (auto* const nav = dynamic_cast<Navigator*>(node))
+			nav->SetMoveCtrlCommand((int)value);
 	}
 
 	//  Purpose: Navigator::SetPathFinishedEvent (@0x55A500 helper):
-	//  StoreProperty(21, &m_PathFinishedEvent, tINTEGER), then the
-	//  event word at node+0xD4 = value.
+	//  StoreProperty(21, &m_PathFinishedEvent, tINTEGER), then the event.
 	static void Helper_55A500(Node* node, const uint32_t value)
 	{
-		if (!node)
-			return;
-		uint32_t* const field = reinterpret_cast<uint32_t*>((char*)node + 0xd4);
-		node->StoreProperty(21, field, tINTEGER);
-		*field = value;
+		if (auto* const nav = dynamic_cast<Navigator*>(node))
+			nav->SetPathFinishedEvent((int)value);
 	}
 
 	//  Purpose: Navigator::SetIsActive (@91D250) on this Navigator

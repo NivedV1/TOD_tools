@@ -380,8 +380,16 @@ public:
 				if (holder)
 					holder->_86B4B0(0xDC);
 
-				Node* const fieldNode = (Node*)(uintptr_t)RawFieldWord(
-					ParamWord(CacheScriptNode, 0x3F0), elemSize * fieldMults[f]);
+				//  Linux stores the list in a vector<char>; the Windows header
+				//  offsets in RawFieldWord read its end/capacity pointers as list
+				//  data, producing bogus element words (0x11 crashed FindNode_Impl).
+				//  Use the list operation instead: element index is the byte
+				//  offset divided by the 4-byte word, independent of elemSize.
+				const uint32_t fieldWord = listType65
+					? static_cast<ListType*>(listType65)->ReadElementWord(
+						ParamWord(CacheScriptNode, 0x3F0), fieldMults[f] / 4)
+					: 0;
+				Node* const fieldNode = (Node*)(uintptr_t)fieldWord;
 				int findArgs[2] = {0, (int)(uintptr_t)digitNames[n]};
 				if (fieldNode)
 					fieldNode->FindNode_Impl(findArgs);
