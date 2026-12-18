@@ -1,5 +1,15 @@
 # TODO progress — TOD_tools
 
+> **2026-12-18 (character model list)**:
+> Ported the `Cache+0x420` block of `init_cache::MegaProc71E280`
+> (GOG `0x7206FA..0x7208AF`): resize to `Common+0x2D4` entries, then assign
+> `civil`/`ram`/`default_character` from the `Characters` dictionary. With the
+> list storage present, `database_mission_specific::State_648860` and the
+> character registration at `@0x648870` fill the id-indexed slots. Verified
+> live: 32 entries, element 10 is a `database_model_resource(Model)`, and the
+> player animation child uses `/data/characters/ernesto/ernesto.model`.
+>
+
 > **2026-12-18 (later) — MM010 opening: map identity verified, rope state reached**
 >
 > Fresh title → New Game → MM010 run, stopped at frame 60 and at 180:

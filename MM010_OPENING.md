@@ -104,14 +104,17 @@ the visible slots) is still unresolved. The temporary trace was removed.
 
 ## Player model (item 3)
 
-Cache+0x420 (the character model list) is resized and partly filled inside
-`init_cache::MegaProc71E280`, which remains empty. The GOG body is
-`0x71E280..0x720C5D`; its character-cache section at `0x7206FA..0x7208AF`
-sizes Cache+0x420 from Common+0x2D4 and assigns the `civil`, `ram` and
-`default_character` entries. Character instantiation (@0x6488F4) writes the
-remaining indices by character ID. Until those paths run, the model action
-activates but cannot select Ernesto: the captured mission reports
-`MODELRESOURCECOUNT 0`.
+Cache+0x420 (the character model list) is now populated. The ported block
+(`init_cache::MegaProc71E280`, from GOG `0x7206FA..0x7208AF`) resizes the list
+to Common+0x2D4 entries and assigns the `civil`, `ram` and
+`default_character` entries from the `Characters` dictionary. With storage
+present, the existing mission-specific registration (@0x648870, whose
+`State_648860` clears entries by character id) fills the remaining slots:
+the captured mission reports **32 entries**, and element 10 resolves to a
+`database_model_resource(Model)`. The player animation child's model is
+`/data/characters/ernesto/ernesto.model`, so the `Change_to_ERNESTO` action
+completes. The rest of the `0x71E280..0x720C5D` chained fills remains
+unported.
 
 ## Cutscene / player placement (item 4)
 

@@ -1119,14 +1119,68 @@ public:
 	}
 
 	//  Chained list-fill procedures @71E280 (F4) -> @71CC80 (F3) ->
-	//  @71C230 (F2), called only from @720C80's tail. LEFT OPEN: in GOG
-	//  this is not a thunk but one ~10 KB body @71E280-@720C5D
-	//  (objdump) that builds GlobalScriptsArray[65] list(entity) values
-	//  (ReturnNew @4C8A50), reads Cache params+0x3D8 / Common
-	//  params+0x220 and calls @70F360/@70F150 plus @70F320/@713FA0,
-	//  neither of which is ported yet. Needs those helpers first.
-	static void MegaProc71E280(ScriptThread*, int)
+	//  @71C230 (F2), called only from @720C80's tail. In GOG this is one
+	//  ~10 KB body @71E280-@720C5D (objdump) that builds
+	//  GlobalScriptsArray[65] list(entity) values (ReturnNew @4C8A50),
+	//  reads Cache params+0x3D8 / Common params+0x220 and calls
+	//  @70F360/@70F150 plus @70F320/@713FA0.
+	//
+	//  Ported so far: the character-model list block
+	//  (@0x7206FA..@0x7208AF):
+	//   - resize Cache+0x420 to Common+0x2D4 entries (list of character
+	//     models indexed by model id);
+	//   - when Cache+0x368 resolves a "Characters" dictionary, assign
+	//     entries 0x17 "civil", 0x14 "ram" and 0x19
+	//     "default_character" from it.
+	//  Character instantiation (@0x6488F4) writes the remaining ids later.
+	//  The rest of the chained fills remains unported.
+	static void MegaProc71E280(ScriptThread* thread, int)
 	{
+		Node* const cacheNode = CacheScriptNode;
+		if (!thread || !cacheNode || !cacheNode->m_Parameters ||
+		    !CommonScriptNode || !CommonScriptNode->m_Parameters)
+			return;
+		uint32_t* const cacheParams = cacheNode->m_Parameters;
+		uint32_t* const commonParams = CommonScriptNode->m_Parameters;
+
+		auto findOn = [&](Node* base, const char* name) -> Node*
+		{
+			if (!base)
+				return nullptr;
+			int fa[2] = {0, (int)(uintptr_t)name};
+			base->FindNode_Impl(fa);
+			return (Node*)(uintptr_t)fa[0];
+		};
+
+		cacheNode->_86B4B0(0xE8);
+		ListResize70F360((void*)(uintptr_t)cacheParams[0x420 / sizeof(uint32_t)],
+		                 (int)commonParams[0x2D4 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef())
+			return;
+
+		Node* const characters = findOn(
+			(Node*)(uintptr_t)cacheParams[0x368 / sizeof(uint32_t)], "Characters");
+		if (!characters)
+			return;
+
+		auto assignCharacterModel = [&](const int index, const char* const name) -> bool
+		{
+			cacheNode->_86B4B0(0xE8);
+			int idx = index;
+			Node* value = findOn(characters, name);
+			void* listVal = (void*)(uintptr_t)cacheParams[0x420 / sizeof(uint32_t)];
+			int* pp[3] = {&idx, (int*)&value, (int*)&listVal};
+			DataType* const listType = ListEntityTypeForCache();
+			if (listType)
+				listType->PerformOperation(11, pp);
+			return !thread->HasCallStackRef();
+		};
+		if (!assignCharacterModel(0x17, "civil"))
+			return;
+		if (!assignCharacterModel(0x14, "ram"))
+			return;
+		if (!assignCharacterModel(0x19, "default_character"))
+			return;
 	}
 
 	//  Param-copy proc @0x720C80 (disasm-verified copy table): per entry,
