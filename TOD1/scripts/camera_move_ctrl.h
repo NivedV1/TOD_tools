@@ -26,6 +26,37 @@ public:
 			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
 	}
 
+	//  Purpose: poll one entity property word (@0x869E80 thunk):
+	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  first (Trigger_Activate_Color PollWord_869E80 precedent).
+	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+	}
+
+	//  Purpose: poll one entity property into three words (@0x869E80
+	//  thunk, Script->GetEntityPropertyValue(node, id, out)); out
+	//  zeroed first (native passes a reused stack slot).
+	static void PollVec3_869E80(Node* node, uint32_t propertyIndex, uint32_t out[3])
+	{
+		out[0] = out[1] = out[2] = 0;
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)out);
+	}
+
+	//  Purpose: test HasPropertyId (@0x86A130) for a property id
+	//  word on a node, returning args[0] (0 for a null node,
+	//  port-side guard; Trig_disabler precedent).
+	static int HasPropId_86A130(Node* node, uint32_t propertyId)
+	{
+		int ga[2] = {0, (int)propertyId};
+		if (node)
+			node->HasPropertyId(ga);
+		return ga[0];
+	}
+
 	//  Purpose: camera_move_ctrl initialization @0x4B43D0
 	//  (cdecl (thread, out); called by State_4B84A0): finds the
 	//  "CamProbe" (@0x9BE598) node on this node's parent
@@ -349,26 +380,571 @@ public:
 	}
 
 	//  Purpose: camera-target resolver @0x4B4C10 (cdecl
-	//  (thread, int* out)): LEFT OPEN. The 442-instruction body
-	//  polls property 0x1D of params+0x10, normalizes and sets a node
-	//  orientation, snapshots parent/target world positions, triggers
-	//  script 0x47/0xB1 on params+0x1C, then walks parents checking
-	//  HasPropertyId (@86A130) and writes 0/1 to *out. A full decode
-	//  is still pending; this documented no-op always writes 0 so
-	//  Helper_4B74E0 keeps its exact control flow.
-	static void Helper_4B4C10(ScriptThread*, int* out)
+	//  (thread, int* out)): polls property 0x1D of the params+0x10
+	//  node twice; normalizes the orientation of the last polled node
+	//  and writes it to the previous one (GetOrient @483680 /
+	//  SetOrient @88DB20). Snapshots the parent's and the target's
+	//  world positions (GetWorldPos @88CA80). Then journals
+	//  _86B4B0(0x21), stores targetWorld + 0.5 * the parent's world up
+	//  direction (ConvertDirectionToWorldSpace @88C9C0 of (0,1,0)) into
+	//  params+0xB8..0xC0, journals 0x26, and when params+0x84 is set
+	//  compares two Cache params+0x260-chain words, flagging
+	//  params+0xEC when the parent barely moved (< 0.03f). Journals
+	//  0x25 and stores the parent world position into params+0xE0..0xE8.
+	//  Copies params+0xB4 to the params+0x1C node's +0xF0 field, then
+	//  TriggerScript(0x47, 0xB1, buf) (@86A2B0) on that node with
+	//  buf = {up.x, -1, params+0xB8..0xC0, parentWorld}. When buf[0]
+	//  is non-zero it walks the params+0x1C node's +0x84 node and its
+	//  parents checking HasPropertyId (@86A130) with the Cache
+	//  params+0xCC word; a matching node whose polled word 0 (or word
+	//  1 when params+0x100) is 0xD/1 or 0x13 clears the result.
+	//  Finally journals _86B4B0(0x16), stores the 0/1 result into
+	//  params+0x84 and *out.
+	static void Helper_4B4C10(ScriptThread* thread, int* out)
 	{
-		if (out)
-			*out = 0;
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		auto pF = [&](int byteOffset) -> float&
+		{
+			return *reinterpret_cast<float*>(&parameters[byteOffset / sizeof(uint32_t)]);
+		};
+		auto probeFieldF = [](Node* probe, int byteOffset) -> float
+		{
+			if (!probe || !probe->m_Parameters)
+				return 0.0f;
+			return *reinterpret_cast<float*>(&probe->m_Parameters[byteOffset / sizeof(uint32_t)]);
+		};
+		//  Native writes the result through both params+0x84 and *out.
+		auto finish = [&](int value)
+		{
+			node->_86B4B0(0x16);
+			parameters[0x84 / sizeof(uint32_t)] = (uint32_t)value;
+			if (out)
+				*out = value;
+		};
+
+		Node* target = ParamNode(node, 0x10);
+
+		uint32_t polled = 0;
+		PollWord_869E80(target, 0x1D, polled);
+		if (polled == 0)
+		{
+			finish(0);
+			return;
+		}
+
+		PollWord_869E80(target, 0x1D, polled);
+		Node* orientReceiver = (Node*)(uintptr_t)polled;
+		uint32_t polledSecond = 0;
+		PollWord_869E80(target, 0x1D, polledSecond);
+		Node* orientSource = (Node*)(uintptr_t)polledSecond;
+
+		if (orientSource)
+		{
+			Orientation orient;
+			orientSource->GetOrient(orient);
+			const float len = sqrtf(orient.w * orient.w + orient.x * orient.x +
+			                        orient.y * orient.y + orient.z * orient.z);
+			const float inv = 1.0f / len;
+			orient.w *= inv;
+			orient.x *= inv;
+			orient.y *= inv;
+			orient.z *= inv;
+			if (orientReceiver)
+				orientReceiver->SetOrient(orient);
+		}
+
+		Node* parent = node->m_Parent;
+		Vector4f parentWorld;
+		if (parent)
+			parent->GetWorldPos(parentWorld);
+		if (thread->HasCallStackRef())
+			return;
+
+		Vector4f targetWorld;
+		if (target)
+			target->GetWorldPos(targetWorld);
+
+		//  args[0..2] are the output direction, args[3..5] the input
+		//  (0,1,0): the parent's world-space up direction.
+		int upArgs[6] = {0, 0, 0, 0, 0x3f800000, 0};
+		if (target && target->m_Parent)
+			target->m_Parent->ConvertDirectionToWorldSpace(upArgs);
+		const float worldUpX = *reinterpret_cast<float*>(&upArgs[0]);
+		const float worldUpY = *reinterpret_cast<float*>(&upArgs[1]);
+		const float worldUpZ = *reinterpret_cast<float*>(&upArgs[2]);
+
+		node->_86B4B0(0x21);
+		pF(0xB8) = worldUpX * 0.5f + targetWorld.x;
+		pF(0xBC) = worldUpY * 0.5f + targetWorld.y;
+		pF(0xC0) = worldUpZ * 0.5f + targetWorld.z;
+		if (thread->HasCallStackRef())
+			return;
+
+		node->_86B4B0(0x26);
+		parameters[0xEC / sizeof(uint32_t)] = 0;
+		if (parameters[0x84 / sizeof(uint32_t)] != 0)
+		{
+			Node* cache260 = ParamNode(CacheScriptNode, 0x260);
+			Node* cache14 = ParamNode(cache260, 0x14);
+			const uint32_t a = (cache14 && cache14->m_Parameters) ? cache14->m_Parameters[0xC / sizeof(uint32_t)] : 0;
+			const uint32_t b = (cache14 && cache14->m_Parameters) ? cache14->m_Parameters[0x18 / sizeof(uint32_t)] : 0;
+			if (a != b)
+			{
+				const float dx = parentWorld.x - pF(0xE0);
+				const float dy = parentWorld.y - pF(0xE4);
+				const float dz = parentWorld.z - pF(0xE8);
+				if (sqrtf(dy * dy + dz * dz + dx * dx) < 0.03f)
+				{
+					node->_86B4B0(0x26);
+					parameters[0xEC / sizeof(uint32_t)] = 1;
+				}
+			}
+		}
+
+		node->_86B4B0(0x25);
+		pF(0xE0) = parentWorld.x;
+		pF(0xE4) = parentWorld.y;
+		pF(0xE8) = parentWorld.z;
+
+		Node* probe = ParamNode(node, 0x1C);
+		if (probe && probe->m_Parameters)
+			probe->m_Parameters[0xF0 / sizeof(uint32_t)] = parameters[0xB4 / sizeof(uint32_t)];
+		if (thread->HasCallStackRef())
+			return;
+
+		int trigBuf[8];
+		trigBuf[0] = upArgs[0];
+		trigBuf[1] = -1;
+		trigBuf[2] = (int)parameters[0xB8 / sizeof(uint32_t)];
+		trigBuf[3] = (int)parameters[0xBC / sizeof(uint32_t)];
+		trigBuf[4] = (int)parameters[0xC0 / sizeof(uint32_t)];
+		trigBuf[5] = *(int*)&parentWorld.x;
+		trigBuf[6] = *(int*)&parentWorld.y;
+		trigBuf[7] = *(int*)&parentWorld.z;
+		if (probe)
+			probe->TriggerScript(0x47, 0xB1, (const uint8_t*)trigBuf);
+
+		int result = 0;
+		if (*reinterpret_cast<float*>(&trigBuf[0]) != 0.0f)
+		{
+			Node* probe2 = ParamNode(node, 0x1C);
+			const float nx = probeFieldF(probe2, 0x50);
+			const float ny = probeFieldF(probe2, 0x54);
+			const float nz = probeFieldF(probe2, 0x58);
+			node->_86B4B0(0x24);
+			pF(0xD4) = nx;
+			pF(0xD8) = ny;
+			pF(0xDC) = nz;
+
+			result = 1;
+			Node* walk = (probe2 && probe2->m_Parameters)
+				? ParamNode(probe2, 0x84) : nullptr;
+			const uint32_t cacheProp = (CacheScriptNode && CacheScriptNode->m_Parameters)
+				? CacheScriptNode->m_Parameters[0xCC / sizeof(uint32_t)] : 0;
+			if (HasPropId_86A130(walk, cacheProp) == 0)
+			{
+				walk = walk ? walk->m_Parent : nullptr;
+				if (!walk)
+				{
+					finish(result);
+					return;
+				}
+				if (HasPropId_86A130(walk, cacheProp) == 0)
+					walk = walk->m_Parent;
+			}
+			if (walk && HasPropId_86A130(walk, cacheProp) != 0)
+			{
+				uint32_t value = 0;
+				PollWord_869E80(walk, 0, value);
+				bool match;
+				if (parameters[0x100 / sizeof(uint32_t)] != 0 && value == 0xD)
+				{
+					PollWord_869E80(walk, 1, value);
+					match = (value == 1);
+				}
+				else
+				{
+					PollWord_869E80(walk, 0, value);
+					match = (value == 0x13);
+				}
+				if (match)
+					result = 0;
+			}
+		}
+
+		finish(result);
 	}
 
 	//  Purpose: camera update core @0x4B5300 (cdecl (thread, 0)):
-	//  LEFT OPEN. The 747-instruction body polls the Cache/params
-	//  nodes, updates the camera transform and its collision/fov
-	//  paths (including SetNearClip @4B3FD0). Documented no-op until
-	//  it is decoded.
-	static void Helper_4B5300(ScriptThread*, void*)
+	//  the per-frame move-camera transform. Reads the Cache/Common
+	//  params+0x84 probe chain, sets up the params+0xD4..0xDC camera
+	//  position from the params+0x1C probe (converted through the
+	//  params+0x18 node), clamps its height against the params+0x10
+	//  target's collision property 8, and rebuilds the camera basis
+	//  from the probe's forward vector blended by RealTimePassed.
+	//  Then projects the position onto a sphere, triggers script
+	//  0x47/0xB1 on the probe, smooths params+0xF0..0xF8 toward it,
+	//  converts back through params+0x18, manages the near clip
+	//  (SetNearClip @4B3FD0) and the params+0xB0 hit timer, raises
+	//  params+0xA8 on a >1.8f hit, and finally blends the camera
+	//  position toward the params+0x10 target's position and writes
+	//  the resulting height into params+0xAC. Journals are
+	//  _86B4B0 on the current node; every thread+0x3C gate returns
+	//  immediately (port guards for null nodes are port-side).
+	static void Helper_4B5300(ScriptThread* thread, void*)
 	{
+		Node* node = ScriptThread::CurrentScriptNode;
+		uint32_t* parameters = node->m_Parameters;
+		auto pF = [&](int byteOffset) -> float&
+		{
+			return *reinterpret_cast<float*>(&parameters[byteOffset / sizeof(uint32_t)]);
+		};
+		auto pW = [&](int byteOffset) -> uint32_t&
+		{
+			return parameters[byteOffset / sizeof(uint32_t)];
+		};
+		auto probeF = [](Node* probe, int byteOffset) -> float
+		{
+			if (!probe || !probe->m_Parameters)
+				return 0.0f;
+			return *reinterpret_cast<float*>(&probe->m_Parameters[byteOffset / sizeof(uint32_t)]);
+		};
+		auto clamp01 = [](float value) -> float
+		{
+			if (value < 0.0f)
+				return 0.0f;
+			if (value > 1.0f)
+				return 1.0f;
+			return value;
+		};
+
+		//  Probe-state gate: local_58 = (chain word 0x144 != 0 &&
+		//  polled word 4 == 0).
+		Node* common84 = ParamNode(CommonScriptNode, 0x84);
+		Node* chain68 = ParamNode(common84, 0x68);
+		const uint32_t chain144 = (chain68 && chain68->m_Parameters)
+			? chain68->m_Parameters[0x144 / sizeof(uint32_t)] : 0;
+		uint32_t polled4 = 0;
+		PollWord_869E80(ParamNode(common84, 0x58), 4, polled4);
+		const bool flag58 = (chain144 != 0 && polled4 == 0);
+
+		if (pF(0xB0) > 0.0f)
+		{
+			node->_86B4B0(0x1F);
+			pF(0xB0) -= Scene::RealTimePassed;
+		}
+
+		//  Camera source position: probe's +0x50 vector, stored raw
+		//  into params+0xD4..0xDC, then converted from world space
+		//  through the params+0x18 node.
+		Node* probe = ParamNode(node, 0x1C);
+		const float srcX = probeF(probe, 0x50);
+		const float srcY = probeF(probe, 0x54);
+		const float srcZ = probeF(probe, 0x58);
+		node->_86B4B0(0x24);
+		pF(0xD4) = srcX;
+		pF(0xD8) = srcY;
+		pF(0xDC) = srcZ;
+
+		Node* source18 = ParamNode(node, 0x18);
+		Vector4f camLocal;
+		if (source18)
+			source18->ConvertFromWorldSpace(camLocal, Vector4f(srcX, srcY, srcZ, 0.0f));
+		else
+			camLocal = Vector4f();
+		if (thread->HasCallStackRef())
+			return;
+
+		//  Collision clamp of the local height against target property 8.
+		float clampedZ = camLocal.z;
+		if (pW(0xA8) != 0)
+		{
+			uint32_t polled8[3] = {0, 0, 0};
+			PollVec3_869E80(ParamNode(node, 0x10), 8, polled8);
+			float zLimit = (0.0f - *reinterpret_cast<float*>(&polled8[2])) + 0.2f;
+			if (camLocal.z >= 1.8f)
+			{
+				if (camLocal.z <= zLimit)
+					zLimit = camLocal.z;
+			}
+			else
+			{
+				zLimit = 1.8f;
+			}
+			clampedZ = zLimit;
+		}
+
+		Vector4f camWorld;
+		if (source18)
+			source18->ConvertToWorldSpace(camWorld, Vector4f(camLocal.x, camLocal.y, clampedZ, 0.0f));
+		else
+			camWorld = Vector4f();
+		node->_86B4B0(0x24);
+		pF(0xD4) = camWorld.x;
+		pF(0xD8) = camWorld.y;
+		pF(0xDC) = camWorld.z;
+		if (thread->HasCallStackRef())
+			return;
+
+		//  Rebuild the camera basis from the probe's forward vector
+		//  (+0x70..0x78), blended in by RealTimePassed * 2.
+		probe = ParamNode(node, 0x1C);
+		const float fwdX = probeF(probe, 0x70);
+		const float fwdY = probeF(probe, 0x74);
+		const float fwdZ = probeF(probe, 0x78);
+		const float rightX = fwdY * 0.0f - fwdZ * 1.0f;
+		const float rightY = fwdZ * 0.0f - fwdX * 0.0f;
+		const float rightZ = fwdX * 1.0f - fwdY * 0.0f;
+		const float binX = fwdZ * rightY - fwdY * rightZ;
+		const float binZ = fwdY * rightX - rightY * fwdX;
+		const float binY = rightZ * fwdX - fwdZ * rightX;
+		const float basisW = clamp01(Scene::RealTimePassed * 2.0f);
+		node->_86B4B0(0x23);
+		const float basisInv = 1.0f - basisW;
+		pF(0xC8) = binX * basisW + pF(0xC8) * basisInv;
+		pF(0xCC) = binY * basisW + pF(0xCC) * basisInv;
+		pF(0xD0) = binZ * basisW + pF(0xD0) * basisInv;
+
+		//  Sphere projection of the camera position around params+0xB8.
+		const float baseX = pF(0xB8);
+		const float baseY = pF(0xBC);
+		const float baseZ = pF(0xC0);
+		const float span = pF(0xBC) - pF(0xD8);
+		const float ax = pF(0xC8) * span;
+		const float az = span * pF(0xD0);
+		const float ay = span * pF(0xCC);
+		const float projX = ax + pF(0xD4);
+		const float projY = ay + pF(0xD8);
+		const float projZ = az + pF(0xDC);
+		const float dx = projX - baseX;
+		const float dy = projY - baseY;
+		const float dz = projZ - baseZ;
+		const float dist = sqrtf(dy * dy + dz * dz + dx * dx);
+		float projT = clamp01((dist - 0.39f) * 0.4149378f);
+		projT = 1.0f - projT;
+		node->_86B4B0(0x24);
+		{
+			const float nx = pF(0xC8);
+			const float ny = pF(0xCC);
+			const float nz = pF(0xD0);
+			const float ex = pF(0xD4);
+			const float ey = pF(0xD8);
+			const float ez = pF(0xDC);
+			const float bx = nx * span + 0.0f;
+			const float by = span * ny + 0.6f;
+			const float bz = span * nz + 0.0f;
+			pF(0xD4) = bx * projT + ex;
+			pF(0xD8) = by * projT + ey;
+			pF(0xDC) = bz * projT + ez;
+		}
+
+		//  Script 0x47/0xB1 on the probe with the current camera state;
+		//  a non-zero first buffer word copies the probe's +0x50
+		//  vector back into the camera position.
+		{
+			Node* probe2 = ParamNode(node, 0x1C);
+			int trigBuf[8];
+			trigBuf[0] = (int)pW(0xD4);
+			trigBuf[1] = -1;
+			trigBuf[2] = (int)pW(0xB8);
+			trigBuf[3] = (int)pW(0xBC);
+			trigBuf[4] = (int)pW(0xC0);
+			trigBuf[5] = (int)pW(0xD4);
+			trigBuf[6] = (int)pW(0xD8);
+			trigBuf[7] = (int)pW(0xDC);
+			if (probe2)
+				probe2->TriggerScript(0x47, 0xB1, (const uint8_t*)trigBuf);
+			if (*reinterpret_cast<float*>(&trigBuf[0]) != 0.0f)
+			{
+				Node* probe3 = ParamNode(node, 0x1C);
+				const float nx = probeF(probe3, 0x50);
+				const float ny = probeF(probe3, 0x54);
+				const float nz = probeF(probe3, 0x58);
+				node->_86B4B0(0x24);
+				pF(0xD4) = nx;
+				pF(0xD8) = ny;
+				pF(0xDC) = nz;
+			}
+		}
+
+		//  World position of the params+0x10 target.
+		uint32_t pollTarget = 0;
+		PollWord_869E80(ParamNode(node, 0x10), 0x1D, pollTarget);
+		Vector4f targetWorld;
+		Node* targetNode = (Node*)(uintptr_t)pollTarget;
+		if (targetNode)
+			targetNode->GetWorldPos(targetWorld);
+		else
+			targetWorld = Vector4f();
+		if (thread->HasCallStackRef())
+			return;
+
+		//  Smooth params+0xF0..0xF8 toward params+0xD4..0xDC, or snap
+		//  when the distance is at least 0.2f (or params+0xEC is clear).
+		bool snapF0 = true;
+		if (!flag58 && pW(0xEC) != 0)
+		{
+			const float ddx = targetWorld.x - pF(0xF0);
+			const float ddy = targetWorld.y - pF(0xF4);
+			const float ddz = targetWorld.z - pF(0xF8);
+			if (sqrtf(ddx * ddx + ddy * ddy + ddz * ddz) < 0.2f)
+			{
+				snapF0 = false;
+				const float smoothW = clamp01(Scene::RealTimePassed * 2.0f);
+				node->_86B4B0(0x27);
+				const float oldX = pF(0xF0);
+				const float oldY = pF(0xF4);
+				const float oldZ = pF(0xF8);
+				const float inv = 1.0f - smoothW;
+				pF(0xF0) = pF(0xD4) * smoothW + oldX * inv;
+				pF(0xF4) = pF(0xD8) * smoothW + oldY * inv;
+				pF(0xF8) = pF(0xDC) * smoothW + oldZ * inv;
+			}
+		}
+		if (snapF0)
+		{
+			node->_86B4B0(0x27);
+			pF(0xF0) = pF(0xD4);
+			pF(0xF4) = pF(0xD8);
+			pF(0xF8) = pF(0xDC);
+		}
+
+		//  Convert params+0xF0..0xF8 into the params+0x18 node's space.
+		Vector4f localF;
+		{
+			Vector4f inF(pF(0xF0), pF(0xF4), pF(0xF8), 0.0f);
+			if (source18)
+				source18->ConvertFromWorldSpace(localF, inF);
+		}
+		if (thread->HasCallStackRef())
+			return;
+
+		//  Near-clip / hit timer.
+		if (pF(0xAC) + 0.01f < localF.z)
+		{
+			node->_86B4B0(0x1F);
+			pF(0xB0) = 0.1f;
+			node->_86B4B0(0x1E);
+			pF(0xAC) = localF.z;
+		}
+		if (pF(0xB0) <= 0.0f)
+		{
+			Camera* camera = (Camera*)(void*)node->m_Parent;
+			if (camera)
+				camera->SetNearClip(0.125f);
+		}
+		if (pW(0xA8) == 0)
+		{
+			if (1.8f < localF.z)
+			{
+				node->_86B4B0(0x1D);
+				pW(0xA8) = 1;
+				node->_86B4B0(0x15);
+				pW(0x78) = 0;
+				pW(0x7C) = 0x3e3851ec;
+				pW(0x80) = 0x3fe66666;
+			}
+		}
+
+		//  Collision dot test: direction from params+0xF0 to the target,
+		//  rotated by the parent, dotted with the probe's forward
+		//  vector; a close alignment (< 0.25) and a short distance
+		//  (< 1.5f) force the blend below.
+		float deltaX = targetWorld.x - pF(0xF0);
+		float deltaY = targetWorld.y - pF(0xF4);
+		float deltaZ = targetWorld.z - pF(0xF8);
+		Node* probe4 = ParamNode(node, 0x1C);
+		Node* parent = node->m_Parent;
+		const float m70 = probeF(probe4, 0x70);
+		const float m74 = probeF(probe4, 0x74);
+		const float m78 = probeF(probe4, 0x78);
+		const float collisionLen = sqrtf(deltaY * deltaY + deltaZ * deltaZ + deltaX * deltaX) + 0.7f;
+		Vector4f inVector;
+		if (tBuiltin)
+			tBuiltin->GetInVector(inVector);
+		else
+			inVector = Vector4f();
+		int dirArgs[6];
+		dirArgs[0] = *(int*)&deltaX;
+		dirArgs[1] = *(int*)&deltaY;
+		dirArgs[2] = *(int*)&deltaZ;
+		dirArgs[3] = *(int*)&inVector.x;
+		dirArgs[4] = *(int*)&inVector.y;
+		dirArgs[5] = *(int*)&inVector.z;
+		if (parent)
+			parent->ConvertDirectionToWorldSpace(dirArgs);
+		const float convX = *reinterpret_cast<float*>(&dirArgs[0]);
+		const float convY = *reinterpret_cast<float*>(&dirArgs[1]);
+		const float convZ = *reinterpret_cast<float*>(&dirArgs[2]);
+		const float dot = fabsf(convY * m74 + convZ * m78 + m70 * convX);
+		if (thread->HasCallStackRef())
+			return;
+
+		bool closeHit = false;
+		if (dot < 0.25f)
+		{
+			const float ex = targetWorld.x - pF(0xF0);
+			const float ey = targetWorld.y - pF(0xF4);
+			const float ez = targetWorld.z - pF(0xF8);
+			if (sqrtf(ey * ey + ez * ez + ex * ex) < 1.5f)
+				closeHit = true;
+		}
+
+		//  Blend factor for the final position.
+		float blend;
+		if (flag58 || closeHit)
+		{
+			blend = 1.0f;
+			node->_86B4B0(0x22);
+			pW(0xC4) = 5;
+		}
+		else if ((int32_t)pW(0xC4) < 1)
+		{
+			if (pF(0xAC) + 0.01f < localF.z)
+				blend = clamp01(Scene::RealTimePassed);
+			else
+				blend = clamp01((25.0f / collisionLen) * Scene::RealTimePassed);
+		}
+		else
+		{
+			node->_86B4B0(0x22);
+			blend = 1.0f;
+			pW(0xC4) = pW(0xC4) - 1;
+		}
+
+		//  Final blend of localF with the target node's position, applied
+		//  to the target and re-read for params+0xAC.
+		uint32_t pollA = 0;
+		PollWord_869E80(ParamNode(node, 0x10), 0x1D, pollA);
+		uint32_t pollB = 0;
+		PollWord_869E80(ParamNode(node, 0x10), 0x1D, pollB);
+		Vector4f basePos;
+		Node* nodeB = (Node*)(uintptr_t)pollB;
+		if (nodeB)
+			nodeB->GetPos(basePos);
+		else
+			basePos = Vector4f();
+		const float blendInv = 1.0f - blend;
+		Vector4f finalPos(
+			localF.x * blend + basePos.x * blendInv,
+			localF.y * blend + basePos.y * blendInv,
+			localF.z * blend + basePos.z * blendInv,
+			0.0f);
+		Node* nodeA = (Node*)(uintptr_t)pollA;
+		if (nodeA)
+			nodeA->SetPos(finalPos);
+
+		uint32_t pollC = 0;
+		PollWord_869E80(ParamNode(node, 0x10), 0x1D, pollC);
+		Vector4f finalPos2;
+		Node* nodeC = (Node*)(uintptr_t)pollC;
+		if (nodeC)
+			nodeC->GetPos(finalPos2);
+		else
+			finalPos2 = Vector4f();
+		node->_86B4B0(0x1E);
+		pF(0xAC) = finalPos2.z;
 	}
 
 	//  Purpose: camera-position shaker @0x4B7130 (cdecl (thread,
@@ -1168,7 +1744,7 @@ public:
 	//  Purpose: paired state handler for method 0x35C (@0x4B83C0,
 	//  objdump): copies the incoming float argument into a stack
 	//  buffer, calls Helper_4B74E0(thread, &buf) (the per-frame
-	//  camera-move update; stubbed above, see its comment), then
+	//  camera-move update, see its comment), then
 	//  tail-Decreases the state message count (@48CD50).
 	static void State_4B83C0(ScriptThread* thread, void* args)
 	{
