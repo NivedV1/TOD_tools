@@ -246,6 +246,51 @@ public:
 		}
 	}
 
+	//  Purpose: 16-byte (4-word) copy @0x48F2C0 (ecx = dst, pushed
+	//  src; callee pops the source). Used to snapshot an
+	//  Orientation into a frame region.
+	static void CopyVec16_48F2C0(float* dst, const float* src)
+	{
+		dst[0] = src[0];
+		dst[1] = src[1];
+		dst[2] = src[2];
+		dst[3] = src[3];
+	}
+
+	//  Purpose: vec3 copy @0x484ED0 (ecx = dst, pushed src):
+	//  dst[0..2] = src[0..2] (camera_system Helper_484ED0 copy).
+	static void CopyVec3_484ED0(float* dst, const float* src)
+	{
+		dst[0] = src[0];
+		dst[1] = src[1];
+		dst[2] = src[2];
+	}
+
+	//  Purpose: signed angle between two vectors @0x62B3A0
+	//  (cdecl (thread, p); p = {out, v1.xyz, v2.xyz}): clamps the
+	//  dot product to [-1,1], takes acos, flips the sign when the
+	//  z component of v1 x v2 is negative, writes p[0].
+	static void Helper_62B3A0(ScriptThread*, float* p = nullptr)
+	{
+		if (!p)
+			return;
+		const float v1x = p[1];
+		const float v1y = p[2];
+		const float v1z = p[3];
+		const float v2x = p[4];
+		const float v2y = p[5];
+		const float v2z = p[6];
+		float dot = v1x * v2x + v1y * v2y + v1z * v2z;
+		if (dot < -1.0f)
+			dot = -1.0f;
+		else if (dot > 1.0f)
+			dot = 1.0f;
+		float angle = acosf(dot);
+		if (v1z * v2x - v2z * v1x < 0.0f)
+			angle = -angle;
+		p[0] = angle;
+	}
+
 	//  Purpose: native 0x62E140 disable helper (bird_root
 	//  Helper_62E140 precedent): node = CurrentScriptNode; bail
 	//  when target == node params[0x84], node params[0x88] != 0,
@@ -2804,16 +2849,606 @@ tail:
 		cleanup();
 	}
 
-	//  LEFT OPEN: helper @0x7CC980 (real GOG body
-	//  0x7CC980-0x7CF4BB, ~0x2B3C bytes; called by
-	//  Handler_7D4600 cases 10/21): property-0x626 reads (journal
-	//  8), GetWorldPos/GetWorldOrient pairs, poll 0xA/0,
-	//  property-0xF5 read with TriggerGlobalScript 0x1DD, and
-	//  Helper_7C9FC0/@7CA1F0 calls. Not ported: the largest helper
-	//  in the file; its interleaved branches need a per-instruction
-	//  receiver pass.
-	static void Helper_7CC980(ScriptThread*, int*)
+	//  Purpose: traffic-section arrival/drive helper @0x7CC980
+	//  (cdecl (thread, buf); called by Handler_7D4600 cases 10/21):
+	//  reads property 0x626 of buf[1] into params+0x2C, advances the
+	//  selected section along the route (progress from params+3/4/8
+	//  and Scene::TimePassed), rebuilds the section transform and
+	//  applies it (FastSetPos/FastSetOrient), then polls 0/10,
+	//  triggers 0x1DD and runs Helper_7C9FC0/@7CA1F0. The GOG frame
+	//  reuses slots between word and float bit patterns; each use
+	//  keeps the type its instruction gives it and call receivers
+	//  were resolved from the assembly.
+	static void Helper_7CC980(ScriptThread* thread, int* buf)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!thread || !buf || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const sectionType = (DataType*)GlobalScriptsArray[152];
+		DataType* const sectionListType = (DataType*)GlobalScriptsArray[159];
+		Node* const savedCurrent = node;
+		Node* const bufNode = (Node*)(uintptr_t)(uint32_t)buf[1];
+
+		int secMain = 0;      //  local_124
+		int secTmp = 0;       //  local_12C
+		if (sectionType)
+			sectionType->ReturnNew(&secMain);
+		auto cleanup = [&]() {
+			if (sectionType)
+				sectionType->Delete((char*)&secMain);
+		};
+		auto f32 = [](uint32_t u) {
+			union { uint32_t u; float f; } v;
+			v.u = u;
+			return v.f;
+		};
+		auto gate = [&]() { return thread->HasCallStackRef(); };
+
+		auto body = [&]() {
+			uint32_t prop626 = 0;      //  local_144
+			int flag128 = 0;          //  local_128
+			float v120 = 0.0f, v11c = 0.0f;
+			float v118 = 0.0f, v114 = 0.0f, v110 = 0.0f;
+			float v100 = 0.0f, vfc = 0.0f, vf8 = 0.0f;
+			float vf4 = 0.0f, vf0 = 0.0f, vec = 0.0f;
+			float v10c = 0.0f, v108 = 0.0f, v104 = 0.0f;
+			float ve8 = 0.0f, vdc = 0.0f, vd8 = 0.0f;
+			float vd4 = 0.0f, vd0 = 0.0f, vcc = 0.0f;
+			float vbc = 0.0f, vc8 = 0.0f, vc4 = 0.0f, vc0 = 0.0f;
+			float ve4 = 0.0f, ve0 = 0.0f;
+			float v54 = 0.0f, v50 = 0.0f, v4c = 0.0f;
+			int i74 = 0;
+			float v70 = 0.0f;
+			float v68 = 0.0f, v6c = 0.0f, v64 = 0.0f;
+			float v5c = 0.0f, v58 = 0.0f, v60 = 0.0f;
+			float vb8 = 0.0f, vb4 = 0.0f, vb0 = 0.0f;
+			float vac = 0.0f, va8 = 0.0f, va4 = 0.0f, va0 = 0.0f;
+			float v48 = 0.0f, v44 = 0.0f, v40 = 0.0f;
+			float v38 = 0.0f, v34 = 0.0f, v30 = 0.0f;
+			float v28 = 0.0f, v24 = 0.0f, v20 = 0.0f;
+			float v1c = 0.0f, v18 = 0.0f, v14 = 0.0f, v10 = 0.0f;
+			float vc = 0.0f;
+			float f1bc = 0.0f, f1b8 = 0.0f, f1b4 = 0.0f, f1b0 = 0.0f;
+			float f1ac = 0.0f, f1a8 = 0.0f, f1a4 = 0.0f, f1a0 = 0.0f;
+			float f19c = 0.0f, f198 = 0.0f, f194 = 0.0f, f190 = 0.0f;
+			float f18c = 0.0f, f188 = 0.0f, f184 = 0.0f, f180 = 0.0f;
+			float f17c = 0.0f, f178 = 0.0f, f174 = 0.0f, f170 = 0.0f;
+			float f16c = 0.0f, f168 = 0.0f, f164 = 0.0f, f160 = 0.0f;
+			float f15c = 0.0f, f158 = 0.0f, f154 = 0.0f, f150 = 0.0f;
+			float f14c = 0.0f, f148 = 0.0f;
+			float f140 = 0.0f, f13c = 0.0f, f138 = 0.0f, f134 = 0.0f;
+			float f90 = 0.0f, f8c = 0.0f, f88 = 0.0f;
+			float f84 = 0.0f, f80 = 0.0f, f7c = 0.0f;
+			float f9c = 0.0f, f98 = 0.0f, f94 = 0.0f;
+
+			//  @7CCA43: property 0x626 of buf[1] into params+0x2C.
+			prop626 = (uint32_t)(uintptr_t)GetPropWord_86A6A0(bufNode, 0x626);
+			node->_86B4B0(8);
+			params[0x2C / sizeof(uint32_t)] = prop626;
+			Node* const propNode = (Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)];
+			if (f32(ParamWord(propNode, 0x10)) == 0.0f)
+			{
+				*buf = 0;
+			}
+			else
+			{
+				uint32_t listWord = (uint32_t)(uintptr_t)ParamNode(propNode, 0x28);
+				const uint32_t sectionList = ParamWord((Node*)(uintptr_t)listWord, 0x24);
+				node->_86B4B0(8);
+				{
+					uint32_t* const elem = RawListElemPtr(
+						sectionList, (int)ParamWord(propNode, 4), sectionListType);
+					secTmp = elem ? (int)*elem : 0;
+				}
+				if (sectionType)
+					sectionType->Clone((const int*)&secTmp, (int*)&secTmp);
+				if (sectionType)
+					sectionType->Delete((char*)&secMain);
+				secMain = secTmp;
+				Node* const secNode = (Node*)(uintptr_t)secMain;
+				v120 = f32(ParamWord(propNode, 0x10)) * Scene::TimePassed * f32(ParamWord(secNode, 3)) +
+					f32(ParamWord(propNode, 0xC));
+				v11c = f32(ParamWord(propNode, 0x10)) * 0.2f;
+				{
+					Node* const n4 = (Node*)(uintptr_t)ParamWord(secNode, 4);
+					if (PlausibleNode(n4))
+						n4->GetWorldPos(*(Vector4f*)&f15c);
+				}
+				v114 = f158;
+				v118 = f15c;
+				v110 = f154;
+				if (gate())
+					goto done;
+				{
+					Node* const n8 = (Node*)(uintptr_t)ParamWord(secNode, 8);
+					if (PlausibleNode(n8))
+						n8->GetWorldPos(*(Vector4f*)&f150);
+				}
+				f15c = f150;
+				v10c = f150;
+				f158 = f14c;
+				f154 = f148;
+				v108 = f14c;
+				v104 = f148;
+				if (gate())
+					goto done;
+				{
+					Node* const n4 = (Node*)(uintptr_t)ParamWord(secNode, 4);
+					if (PlausibleNode(n4))
+						n4->GetWorldOrient((int*)&f1bc);
+				}
+				f140 = f1bc;
+				f13c = f1b8;
+				f138 = f1b4;
+				f134 = f1b0;
+				f17c = f1bc;
+				f170 = f1b0;
+				f174 = f1b4;
+				f178 = f1b8;
+				f1ac = v118;
+				f1a8 = v114;
+				f1a4 = v110;
+				f1a0 = 0.0f;
+				{
+					float fv16 = 1.0f / sqrtf(f1bc * f1bc + f1b8 * f1b8 +
+						f1b4 * f1b4 + f1b0 * f1b0);
+					float fv2 = f1b0 * fv16;
+					float fv14 = 0.0f - f1bc * fv16;
+					float fv15 = 0.0f - f1b8 * fv16;
+					fv16 = 0.0f - f1b4 * fv16;
+					f16c = fv2 * 0.0f + fv14 * 0.0f + (fv15 * 1.0f - fv16 * 0.0f);
+					f168 = fv2 * 0.0f + fv15 * 0.0f + (fv16 * 0.0f - fv14 * 1.0f);
+					f164 = fv2 * 1.0f + fv16 * 0.0f + (fv14 * 0.0f - fv15 * 0.0f);
+					f160 = fv2 * 0.0f - (fv16 * 1.0f + fv15 * 0.0f + fv14 * 0.0f);
+					f150 = f1b8 * f16c;
+					f190 = f160 * f1b0 -
+						(f164 * f1b4 + f168 * f1b8 + f16c * f1bc);
+					f194 = f32((uint32_t)(uintptr_t)secTmp);
+					f19c = (f160 * f1bc +
+						f1b0 * f16c + (f168 * f1b4 - f164 * f1b8)) * f194;
+					f198 = (f160 * f1b8 +
+						f168 * f1b0 + (f164 * f1bc - f1b4 * f16c)) * f194;
+					f194 = (f160 * f1b4 +
+						f164 * f1b0 + (f150 - f168 * f1bc)) * f194;
+					f1bc = f19c + v118;
+					f1b8 = f198 + v114;
+					f1b4 = f194 + v110;
+					f180 = 0.0f;
+					f1b0 = 0.0f;
+					f18c = f1bc;
+					f188 = f1b8;
+					f184 = f1b4;
+					v100 = f1bc;
+					vfc = f1b8;
+					vf8 = f1b4;
+				}
+				if (gate())
+					goto done;
+				{
+					Node* const n8 = (Node*)(uintptr_t)ParamWord(secNode, 8);
+					if (PlausibleNode(n8))
+						n8->GetWorldOrient((int*)&f1bc);
+				}
+				{
+					const float fv6 = v104;
+					const float fv5 = v108;
+					const float fv4 = v10c;
+					f140 = f1bc;
+					f13c = f1b8;
+					f138 = f1b4;
+					f134 = f1b0;
+					f1ac = v10c;
+					f17c = f1bc;
+					f1a8 = v108;
+					f174 = f1b4;
+					f178 = f1b8;
+					f170 = f1b0;
+					f1a4 = v104;
+					f1a0 = 0.0f;
+					float fv7[4] = {0, 0, 0, 0};
+					if (tBuiltin)
+						tBuiltin->GetInVector(*(Vector4f*)fv7);
+					const float fv16a = fv7[0];
+					const float fv2 = fv7[1];
+					const float fv14 = fv7[2];
+					float fv16 = 1.0f / sqrtf(f17c * f17c + f178 * f178 +
+						f174 * f174 + f170 * f170);
+					const float fv3 = f170 * fv16;
+					const float fv12 = 0.0f - f17c * fv16;
+					const float fv13 = 0.0f - f178 * fv16;
+					fv16 = 0.0f - f174 * fv16;
+					f150 = fv16a * fv12 + fv14 * fv16 + fv2 * fv13;
+					f16c = fv16a * fv3 + fv12 * 0.0f + (fv14 * fv13 - fv16 * fv2);
+					f160 = fv3 * 0.0f - f150;
+					f168 = fv2 * fv3 + (fv16a * fv16 - fv12 * fv14) + fv13 * 0.0f;
+					f164 = fv14 * fv3 + (fv12 * fv2 - fv16a * fv13) + fv16 * 0.0f;
+					f19c = f160 * f17c + f16c * f170 + (f168 * f174 - f164 * f178);
+					f190 = f160 * f170 - (f16c * f17c + f164 * f174 + f168 * f178);
+					f198 = f160 * f178 + (f164 * f17c - f16c * f174) + f168 * f170;
+					f194 = f160 * f174 + (f16c * f178 - f168 * f17c) + f164 * f170;
+					f184 = f32((uint32_t)(uintptr_t)secTmp);
+					f18c = f19c * f184;
+					f188 = f198 * f184;
+					f184 = f194 * f184;
+					f1bc = fv4 - f18c;
+					f1b8 = fv5 - f188;
+					f1b4 = fv6 - f184;
+					f1a0 = 0.0f;
+					f1b0 = 0.0f;
+					f1ac = f1bc;
+					f1a8 = f1b8;
+					f1a4 = f1b4;
+					f180 = f190;
+					vf4 = f1bc;
+					vf0 = f1b8;
+					vec = f1b4;
+				}
+				if (gate())
+					goto done;
+				if (1.0f < v120)
+					flag128 = 1;
+				f150 = v120;
+				node->_86B4B0(2);
+				if (propNode->m_Parameters)
+					*(float*)&propNode->m_Parameters[3] = f150;
+				ve8 = 1.0f - v120;
+				vdc = ve8 * ve8;
+				vd8 = vdc * ve8;
+				f19c = v118 * vd8;
+				f198 = v114 * vd8;
+				f194 = v110 * vd8;
+				f188 = v120 * 3.0f * vdc;
+				f18c = f188 * v100;
+				f184 = f188 * vf8;
+				f188 = f188 * vfc;
+				ve4 = v120 * v120;
+				vc0 = ve4 * 3.0f;
+				{
+					const float fv16 = ve8 * vc0;
+					f190 = 0.0f;
+					f180 = 0.0f;
+					ve0 = ve4 * v120;
+					f1ac = f18c + fv16 * vf4 + v10c * ve0;
+					f1a8 = f188 + fv16 * vf0 + v108 * ve0;
+					f1a4 = f184 + fv16 * vec + v104 * ve0;
+					f1bc = f19c + f1ac;
+					f1b8 = f198 + f1a8;
+					f1b4 = f194 + f1a4;
+					f1a0 = 0.0f;
+					f1b0 = 0.0f;
+					vbc = vdc * 3.0f;
+					vc8 = ve8 * v120;
+					vc4 = vc8 * 6.0f;
+					vd4 = f1bc;
+					vd0 = f1b8;
+					vcc = f1b4;
+					node->_86B4B0(0x25);
+					f17c = v10c * vc0;
+					f16c = vf4 * vc0;
+					f178 = v108 * vc0;
+					f168 = vf0 * vc0;
+					f174 = v104 * vc0;
+					f164 = vec * vc0;
+					f170 = 0.0f;
+					f18c = v100 * vc4;
+					f188 = vfc * vc4;
+					f160 = 0.0f;
+					f184 = vf8 * vc4;
+					f180 = 0.0f;
+					f1ac = (vf4 * vc4 +
+						((v100 * vbc + (0.0f - v118 * vbc)) - f18c)) - f16c;
+					f1a8 = (vf0 * vc4 +
+						((vfc * vbc + (0.0f - v114 * vbc)) - f188)) - f168;
+					f1a4 = (vec * vc4 +
+						((vf8 * vbc + (0.0f - v110 * vbc)) - f184)) - f164;
+					f1a0 = 0.0f;
+				}
+				float* const pfVar7 = (float*)((char*)node->m_Parameters + 0xB4);
+				pfVar7[0] = f17c + f1ac;
+				*(float*)((char*)node->m_Parameters + 0xB8) = f178 + f1a8;
+				*(float*)((char*)node->m_Parameters + 0xBC) = f174 + f1a4;
+				f19c = pfVar7[0];
+				f198 = *(float*)((char*)node->m_Parameters + 0xB8);
+				f194 = *(float*)((char*)node->m_Parameters + 0xBC);
+				if (*(float*)((char*)node->m_Parameters + 0xBC) *
+				    *(float*)((char*)node->m_Parameters + 0xBC) +
+				    *(float*)((char*)node->m_Parameters + 0xB8) *
+				    *(float*)((char*)node->m_Parameters + 0xB8) + pfVar7[0] * pfVar7[0] == 0.0f)
+				{
+					f1bc = f19c;
+					f1b8 = f198;
+					f1b4 = f194;
+					f19c = vf4 * vc4;
+					f198 = vf0 * vc4;
+					f194 = vec * vc4;
+				}
+				else
+				{
+					f1b4 = 1.0f / sqrtf(f19c * f19c + f198 * f198 + f194 * f194);
+					f1bc = f19c * f1b4;
+					f1b8 = f198 * f1b4;
+					f1b4 = f194 * f1b4;
+				}
+				f190 = 0.0f;
+				f1b0 = 0.0f;
+				f15c = f1bc;
+				f158 = f1b8;
+				f154 = f1b4;
+				node->_86B4B0(0x25);
+				pfVar7[0] = f15c;
+				*(float*)((char*)node->m_Parameters + 0xB8) = f158;
+				*(float*)((char*)node->m_Parameters + 0xBC) = f154;
+				{
+					uint32_t pollVec[4] = {0, 0, 0, 0};
+					PollWord_869E80(bufNode, 10, pollVec[0]);
+					v54 = f32(pollVec[0]);
+					v50 = f32(pollVec[1]);
+					v4c = f32(pollVec[2]);
+				}
+				f1ac = vd4;
+				vb8 = v54 + vd4;
+				f1a8 = vd0;
+				vb4 = v50 + vd0;
+				f1a4 = vcc;
+				vb0 = v4c + vcc;
+				f1a0 = 0.0f;
+				f1bc = pfVar7[0];
+				f1b8 = *(float*)((char*)node->m_Parameters + 0xB8);
+				f1b4 = *(float*)((char*)node->m_Parameters + 0xBC);
+				f1b0 = 0.0f;
+				{
+					float fv8[4] = {0, 0, 0, 0};
+					if (tBuiltin)
+						tBuiltin->GetUpVector(*(Vector4f*)fv8);
+					float fv16 = f1b4 * fv8[1] - f1b8 * fv8[2];
+					f1b4 = f1b8 * fv8[0] - fv8[1] * f1bc;
+					if (fv16 * fv16 + f1b4 * f1b4 + 0.0f == 0.0f)
+					{
+						f1b8 = 0.0f;
+						f1bc = fv16;
+					}
+					else
+					{
+						const float fv2 = 1.0f / sqrtf(f1b4 * f1b4 + fv16 * fv16 + 0.0f);
+						f1bc = fv16 * fv2;
+						f1b8 = fv2 * 0.0f;
+						f1b4 = f1b4 * fv2;
+					}
+				}
+				f15c = f1bc;
+				f158 = f1b8;
+				f154 = f1b4;
+				f9c = f1bc;
+				f98 = f1b8;
+				f94 = f1b4;
+				f19c = pfVar7[0];
+				f1ac = pfVar7[0];
+				f198 = *(float*)((char*)node->m_Parameters + 0xB8);
+				f194 = *(float*)((char*)node->m_Parameters + 0xBC);
+				f1a8 = *(float*)((char*)node->m_Parameters + 0xB8);
+				f1a4 = *(float*)((char*)node->m_Parameters + 0xBC);
+				f190 = 0.0f;
+				f1b0 = 0.0f;
+				f18c = f1b4 * f1a8 - f1b8 * f1a4;
+				f1a0 = 0.0f;
+				f184 = f1b8 * f1ac - f1a8 * f1bc;
+				f188 = f1a4 * f1bc - f1b4 * f1ac;
+				f180 = 0.0f;
+				//  @7CE78B: 4x4 matrix at local_48..local_c:
+				//  row0 {local_1cc,1c8,1c4,1c0}, row1
+				//  {local_18c,188,184,180}, row2
+				//  {local_19c,198,194,190}, row3 {0,0,0,1}.
+				float m48[16] = {0};
+				m48[0] = f1bc; m48[1] = f1b8; m48[2] = f1b4;
+				m48[4] = f18c; m48[5] = f188; m48[6] = f184; m48[7] = f180;
+				m48[8] = f19c; m48[9] = f198; m48[10] = f194; m48[11] = f190;
+				m48[15] = 1.0f;
+				//  @7CE842: out quaternion is &local_1bc (ecx), matrix is
+				//  the pushed &local_48.
+				float qout[4] = {0, 0, 0, 0};
+				Helper_46BB10(m48, qout);
+				//  @7CE847..@7CE89a: the out words are copied into
+				//  local_ac/a8/a4/a0 while the position
+				//  local_b8/b4/b0 is staged at local_15c/158/154.
+				vac = qout[0];
+				va8 = qout[1];
+				va4 = qout[2];
+				va0 = qout[3];
+				f15c = vb8;
+				f158 = vb4;
+				f154 = vb0;
+				{
+					//  @7CE89a: FastSetPos(&local_15c); native reads the
+					//  words as float bit patterns (0x4CEEB0 uses movss).
+					float posF[3] = {f15c, f158, f154};
+					int posArgs[4] = {*(int*)&posF[0], *(int*)&posF[1],
+						*(int*)&posF[2], 0};
+					bufNode->FastSetPos(posArgs);
+				}
+				if (gate())
+					goto done;
+				//  @7CE8C5: FastSetOrient(&local_1bc) with
+				//  local_1bc/1b8/1b4/1b0 = ac/a8/a4/a0.
+				{
+					Orientation orient;
+					orient.w = vac;
+					orient.x = va8;
+					orient.y = va4;
+					orient.z = va0;
+					bufNode->FastSetOrient(orient);
+				}
+				if (gate())
+					goto done;
+				bufNode->TriggerScript(0x41, 0x41, nullptr);
+				if (gate())
+					goto done;
+				{
+					//  @7CE922: {0,0,half} at local_15c/158/154; MoveLocal
+					//  only reads xyz (local_150/w is left untouched).
+					const float half = f32(ParamWord(propNode, 0x1C)) * 0.5f;
+					Vector4f moveArgs(0.0f, 0.0f, half, 0.0f);
+					bufNode->MoveLocal(moveArgs);
+				}
+				if (gate())
+					goto done;
+				PollWord_869E80(bufNode, 0, (uint32_t&)i74);
+				if (i74 == 1)
+				{
+					f17c = *(float*)((char*)node->m_Parameters + 0xA4);
+					f178 = *(float*)((char*)node->m_Parameters + 0xA8);
+					f174 = *(float*)((char*)node->m_Parameters + 0xAC);
+					f170 = *(float*)((char*)node->m_Parameters + 0xB0);
+					{
+						float fv7[4] = {0, 0, 0, 0};
+						if (tBuiltin)
+							tBuiltin->GetInVector(*(Vector4f*)fv7);
+						f18c = fv7[0];
+						f188 = fv7[1];
+						f184 = fv7[2];
+						f180 = fv7[3];
+					}
+					{
+						const float fv16 = 1.0f / sqrtf(f178 * f178 + f174 * f174 +
+							f170 * f170 + f17c * f17c);
+						const float fv14 = 0.0f - f17c * fv16;
+						const float fv15 = 0.0f - f178 * fv16;
+						const float fv2 = f170 * fv16;
+						const float fv16b = 0.0f - f174 * fv16;
+						f16c = fv2 * f18c + fv14 * 0.0f + (f184 * fv15 - fv16b * f188);
+						f168 = f188 * fv2 + fv15 * 0.0f + (fv16b * f18c - f184 * fv14);
+						f164 = f184 * fv2 + fv16b * 0.0f + (f188 * fv14 - fv15 * f18c);
+						f160 = fv2 * 0.0f - (f18c * fv14 + f184 * fv16b + f188 * fv15);
+						f1ac = f160 * f17c;
+						f1a8 = f160 * f178;
+						f1a4 = f160 * f174;
+						f150 = f178 * f16c;
+						f1a0 = f170;
+						f1bc = f1ac + f170 * f16c + (f168 * f174 - f164 * f178);
+						f1b8 = f1a8 + f168 * f170 + (f164 * f17c - f174 * f16c);
+						f1b0 = f160 * f170 - (f16c * f17c + f164 * f174 + f168 * f178);
+						f1b4 = f1a4 + f164 * f170 + (f150 - f168 * f17c);
+						f19c = f1bc;
+						f198 = f1b8;
+						f194 = f1b4;
+						f190 = f1b0;
+						f90 = f1bc;
+						f8c = f1b8;
+						f88 = f1b4;
+					}
+					{
+						//  @7CEE60 GetOrient(&local_70) (returns eax =
+						//  &local_70), then @7CEE6D 0x48F2C0 copies
+						//  local_70..6c into local_140..134
+						//  (ecx = dst, pushed src).
+						Orientation orient;
+						if (PlausibleNode(bufNode))
+							bufNode->GetOrient(orient);
+						float src[4] = {orient.w, orient.x, orient.y, orient.z};
+						float dst[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+						CopyVec16_48F2C0(dst, src);
+						f140 = dst[0];
+						f13c = dst[1];
+						f138 = dst[2];
+						f134 = dst[3];
+					}
+					f178 = f13c;
+					f17c = f140;
+					f174 = f138;
+					f170 = f134;
+					{
+						float fv7[4] = {0, 0, 0, 0};
+						if (tBuiltin)
+							tBuiltin->GetInVector(*(Vector4f*)fv7);
+						f18c = fv7[0];
+						f188 = fv7[1];
+						f184 = fv7[2];
+						f180 = fv7[3];
+					}
+					{
+						const float fv16 = 1.0f / sqrtf(f17c * f17c + f178 * f178 +
+							f174 * f174 + f170 * f170);
+						const float fv2 = f170 * fv16;
+						const float fv14 = 0.0f - f17c * fv16;
+						const float fv15 = 0.0f - f178 * fv16;
+						const float fv16b = 0.0f - f174 * fv16;
+						f16c = fv2 * f18c + fv14 * 0.0f + (f184 * fv15 - fv16b * f188);
+						f168 = f188 * fv2 + fv15 * 0.0f + (fv16b * f18c - f184 * fv14);
+						f164 = f184 * fv2 + fv16b * 0.0f + (f188 * fv14 - fv15 * f18c);
+						f160 = fv2 * 0.0f - (f184 * fv16b + f188 * fv15 + f18c * fv14);
+						f1ac = f160 * f17c;
+						f1a8 = f160 * f178;
+						f1a4 = f160 * f174;
+						f150 = f178 * f16c;
+						f1bc = f1ac + f170 * f16c + (f168 * f174 - f164 * f178);
+						f1b8 = f1a8 + f168 * f170 + (f164 * f17c - f174 * f16c);
+						f1b0 = f160 * f170 - (f164 * f174 + f168 * f178 + f16c * f17c);
+						f1b4 = f1a4 + f164 * f170 + (f150 - f168 * f17c);
+						f1a0 = f170;
+						f19c = f1bc;
+						f198 = f1b8;
+						f194 = f1b4;
+						f190 = f1b0;
+					}
+					//  @7CF31F: 0x484ED0(dst = &local_84, src = &local_1bc)
+					//  copies the new orientation xyz into local_84/80/7c.
+					{
+						const float src3[3] = {f1bc, f1b8, f1b4};
+						float dst3[3] = {0.0f, 0.0f, 0.0f};
+						CopyVec3_484ED0(dst3, src3);
+						f84 = dst3[0];
+						f80 = dst3[1];
+						f7c = dst3[2];
+					}
+					prop626 = (uint32_t)(uintptr_t)GetPropWord_86A6A0(bufNode, 0xF5);
+					f150 = f32(ParamWord(propNode, 0x10));
+					v68 = f8c;
+					v6c = f90;
+					v5c = f80;
+					v64 = f88;
+					v60 = f84;
+					v58 = f7c;
+					ScriptThread::CurrentScriptNode = CommonScriptNode;
+					{
+						//  @7CF3B4 Helper_62B3A0(thread, &local_70):
+						//  local_70 = {out, v1.xyz = {6c,68,64},
+						//  v2.xyz = {60,5c,58}}.
+						float b3a0[7] = {0.0f, v6c, v68, v64, v60, v5c, v58};
+						Helper_62B3A0(thread, b3a0);
+						f14c = b3a0[0];
+					}
+					if (PlausibleNode((Node*)(uintptr_t)prop626))
+						((Node*)(uintptr_t)prop626)->TriggerGlobalScript(0x1DD, &f150);
+					if (gate())
+						goto done;
+				}
+				if (params[0x60 / sizeof(uint32_t)] != 0)
+				{
+					f150 = (float)(uint32_t)buf[1];
+					ScriptThread::CurrentScriptNode = savedCurrent;
+					Helper_7C9FC0(thread, (int*)&f150);
+					if (gate())
+						goto done;
+					f150 = (float)(uint32_t)buf[1];
+					ScriptThread::CurrentScriptNode = savedCurrent;
+					Helper_7CA1F0(thread, (int*)&f150);
+					if (gate())
+						goto done;
+				}
+				if (flag128 != 0)
+				{
+					f150 = f32(ParamWord(propNode, 0x0C));
+					propNode->_86B4B0(2);
+					if (propNode->m_Parameters)
+						*(float*)&propNode->m_Parameters[3] = f150 - 1.0f;
+				}
+				*buf = flag128;
+			}
+		done:
+			;
+		};
+		body();
+		cleanup();
 	}
 
 	//  Purpose: section selection helper @0x7CF980 (cdecl
