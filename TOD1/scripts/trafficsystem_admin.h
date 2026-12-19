@@ -1,6 +1,11 @@
 class trafficsystem_admin : public Scriptbaked
 {
 public:
+	//  Purpose: RigidBody accessor shim used by the traffic helpers
+	//  (RigidBody.h is not visible in the script TU; mangled name
+	//  verified against RigidBody.cpp.o, car_move_ctrl precedent).
+	const Vector4f GetLinearVelocity_4CEEF0() const asm("_ZNK9RigidBody17GetLinearVelocityEv");
+
 	//  Purpose: heap-plausibility for a param-slot Node* word
 	//  (port-side; real nodes are heap objects far above 16MB,
 	//  4-aligned -- unresolved VM-populated slots hold ids/small
@@ -3232,18 +3237,228 @@ cleanup:
 		cleanup();
 	}
 
-	//  LEFT OPEN: helper @0x7D3010 (real GOG body
-	//  0x7D3010-0x7D39F1, ~0x9E2 bytes; cdecl (thread, buf) with
-	//  buf[0] a 0/1 flag; called by State_7D4050 phase 4 with
-	//  {0} and by Handler_7D4600 with {1}): journals 1,
-	//  Helper_7C94B0 call, AddProp 9/3 on property-0x626 nodes,
-	//  SetPos, GetWorldPos pair, Helper_62E140/62E110 pair
-	//  calls, polls 8/1, TriggerGlobalScript 0x2A9/0x2AA and
-	//  VmCall_7D1650. Not ported: it depends on the unported
-	//  Helper_7C94B0/7D1650 and mixes vector-space math whose
-	//  receivers need a per-instruction pass.
-	static void Helper_7D3010(ScriptThread*, int*)
+	//  Purpose: section-motion helper @0x7D3010 (cdecl (thread,
+	//  buf); buf[0] is a 0/1 flag; called by State_7D4050 phase 4
+	//  with {0} and by Handler_7D4600 with {1}): reads property
+	//  0x626 of buf[0], runs Helper_7C94B0 on the first element of
+	//  params+0x10, updates section progress, calls Helper_7D0FE0,
+	//  Helper_62E110/62E140, Helper_7D0C10 and Helper_7D1650, and
+	//  drives the world-position/orientation pipeline at the tail.
+	//  Call receivers were resolved per instruction from the GOG
+	//  body with objdump.
+	static void Helper_7D3010(ScriptThread* thread, int* buf)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!thread || !buf || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
+		Node* const bufNode = (Node*)(uintptr_t)(uint32_t)buf[0];
+		Node* const savedCurrent = node;
+		const uint32_t* const list10 = (const uint32_t*)params[0x10 / sizeof(uint32_t)];
+
+		auto f32 = [](uint32_t u) {
+			union { uint32_t u; float f; } v;
+			v.u = u;
+			return v.f;
+		};
+		auto bits = [](float f) {
+			union { uint32_t u; float f; } v;
+			v.f = f;
+			return v.u;
+		};
+		auto gate = [&]() { return thread->HasCallStackRef(); };
+
+		node->_86B4B0(1);
+		if (!list10)
+			return;
+		if (RawListCount((uint32_t)(uintptr_t)list10, entityListType) < 1)
+			return;
+		node->_86B4B0(1);
+		uint32_t* const firstElem = RawListElemPtr((uint32_t)(uintptr_t)list10, 0, entityListType);
+		const float fVar2 = firstElem ? *(const float*)firstElem : 0.0f;
+		Node* const elemNode = (Node*)(uintptr_t)(firstElem ? *firstElem : 0);
+
+		int h94 = 0;
+		Helper_7C94B0(thread, &h94);
+		if (h94 == 0)
+			return;
+
+		float f130 = 0.0f;
+		uint32_t n64 = 0;
+		{
+			const uint32_t cache274 = ParamWord(CacheScriptNode, 0x274);
+			f130 = f32(ParamWord((Node*)(uintptr_t)cache274, 4));
+		}
+		f130 = (float)((int)f130 - 2000);
+		AddProp_869EA0(elemNode, 9, bits(f130));
+		n64 = GetPropWord_86A6A0(elemNode, 0x626);
+		{
+			uint32_t poll1 = 0;
+			PollWord_869E80((Node*)(uintptr_t)n64, 1, poll1);
+			float h74[4] = {fVar2, f32(poll1), 1.4013e-45f, 0.0f};
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			Helper_7D0FE0(thread, (int*)h74);
+		}
+		if (gate())
+			return;
+		n64 = GetPropWord_86A6A0(elemNode, 0x626);
+		{
+			const float minusOne = -1.0f;
+			AddProp_869EA0((Node*)(uintptr_t)n64, 3, bits(minusOne));
+		}
+
+		float slot3 = fVar2;
+		if (*buf == 0)
+			goto LAB_007d37b3;
+
+		{
+			float pos[4] = {0, 0, 0, 0};
+			float* const p = (float*)elemNode->GetPos(*(Vector4f*)pos);
+			pos[0] = p[0];
+			pos[1] = p[1];
+			pos[2] = p[2];
+			pos[3] = 0.0f;
+			elemNode->SetPos(*(Vector4f*)pos);
+			elemNode->ForceLodCalculation();
+			if (gate())
+				return;
+			slot3 = (float)elemNode->GetLod();
+			const float lodDist = elemNode->GetLodDistance();
+			if (5 < (int)slot3 || 70.0f <= lodDist)
+			{
+				const float lodDist2 = elemNode->GetLodDistance();
+				if (10.0f <= lodDist2)
+				{
+					n64 = ParamWord(ParamNode(CacheScriptNode, 0x258), 0x24);
+					if (n64 != 0)
+					{
+						n64 = GetPropWord_86A6A0((Node*)(uintptr_t)n64, 0xF5);
+						if (PlausibleNode((Node*)(uintptr_t)n64))
+						{
+							const Vector4f vel =
+								((trafficsystem_admin*)(uintptr_t)n64)->GetLinearVelocity_4CEEF0();
+							if (10.0f < sqrtf(vel.y * vel.y + vel.z * vel.z + vel.x * vel.x))
+								goto LAB_007d37b3;
+						}
+					}
+					const uint32_t chainC = ParamWord(ParamNode(ParamNode(CacheScriptNode, 0x260), 0x14), 0xC);
+					if (chainC != ParamWord(ParamNode(ParamNode(CacheScriptNode, 0x260), 0x14), 0x18))
+					{
+						float wp[4] = {0, 0, 0, 0};
+						elemNode->GetWorldPos(*(Vector4f*)wp);
+						float wp2[4] = {0, 0, 0, 0};
+						Node* const common84 = (Node*)(uintptr_t)ParamWord(CommonScriptNode, 0x84);
+						if (PlausibleNode(common84))
+							common84->GetWorldPos(*(Vector4f*)wp2);
+						const float dx = wp[0] - wp2[0];
+						const float dy = wp[1] - wp2[1];
+						const float dz = wp[2] - wp2[2];
+						float len2 = dx * dx + dy * dy + dz * dz;
+						float nx = dx, ny = dy, nz = dz;
+						if (len2 == 0.0f)
+						{
+							//  native keeps the unnormalized deltas
+						}
+						else
+						{
+							const float inv = 1.0f / sqrtf(len2);
+							nx = dx * inv;
+							ny = dy * inv;
+							nz = dz * inv;
+						}
+						float inVec[4] = {0, 0, 0, 0};
+						if (tBuiltin)
+							tBuiltin->GetInVector(*(Vector4f*)inVec);
+						float dir[4] = {0, 0, 0, 0};
+						elemNode->ConvertDirectionToWorldSpace((int*)dir);
+						if (gate())
+							return;
+						const float dot = nx * dir[0] + ny * dir[1] + nz * dir[2];
+						if (0.0f < dot)
+							goto LAB_007d38ab;
+					}
+				}
+			}
+		}
+LAB_007d37b3:
+		{
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110(thread, (int*)&slot3);
+			if (!gate())
+			{
+				uint32_t list8 = 0;
+				PollWord_869E80(elemNode, 8, list8);
+				const float commonD4 = f32(ParamWord(CommonScriptNode, 0xD4));
+				if (PlausibleNode((Node*)(uintptr_t)list8))
+					*(float*)((char*)(uintptr_t)list8 + 0xE8) = commonD4;
+				if (!gate())
+				{
+					PollWord_869E80(elemNode, 8, list8);
+					if (PlausibleNode((Node*)(uintptr_t)list8))
+						((Node*)(uintptr_t)list8)->TriggerScript(0x44, 0xAE, nullptr);
+					if (!gate())
+					{
+						const float commonD4b = f32(ParamWord(CommonScriptNode, 0xD4));
+						float objArgs[2] = {commonD4b, commonD4b};
+						elemNode->ResolveObject((int*)objArgs);
+						if (!gate())
+						{
+							elemNode->Contacts((int*)objArgs);
+							if ((int)objArgs[0] < 1)
+							{
+								uint32_t poll1b = 0;
+								PollWord_869E80(elemNode, 1, poll1b);
+								if (poll1b != 8 ||
+								    ((elemNode->TriggerGlobalScript(0x2A9, nullptr), !gate()) &&
+								     (elemNode->ForceLodCalculation(), !gate()) &&
+								     (*buf == 0 || (elemNode->TriggerGlobalScript(0x2AA, nullptr), !gate()))))
+								{
+									ScriptThread::CurrentScriptNode = savedCurrent;
+									float slot = fVar2;
+									Helper_7D1650(thread, (int*)&slot);
+									if (!gate())
+									{
+										n64 = GetPropWord_86A6A0(elemNode, 0x626);
+										{
+											const uint32_t one = 1;
+											AddProp_869EA0((Node*)(uintptr_t)n64, 0xB, one);
+										}
+										node->_86B4B0(1);
+										int opArgs4[2] = {0, (int)params[4]};
+										int* pp4[1] = {opArgs4};
+										if (entityListType)
+											entityListType->PerformOperation(4, pp4);
+										{
+											const uint32_t neg10000 = (uint32_t)-10000;
+											AddProp_869EA0(elemNode, 9, neg10000);
+										}
+										node->_86B4B0(0);
+										int opArgs9[2] = {(int)(uintptr_t)elemNode, (int)params[3]};
+										int* pp9[1] = {opArgs9};
+										if (entityListType)
+											entityListType->PerformOperation(9, pp9);
+									}
+								}
+							}
+							else
+							{
+								ScriptThread::CurrentScriptNode = CommonScriptNode;
+								Helper_62E140(thread, (int*)&slot3);
+								if (!gate())
+									goto LAB_007d38ab;
+							}
+						}
+					}
+				}
+			}
+			return;
+		}
+LAB_007d38ab:
+		ScriptThread::CurrentScriptNode = savedCurrent;
+		slot3 = fVar2;
+		Helper_7D0C10(thread, (int*)&slot3);
+		return;
 	}
 
 	//  Purpose: section-entry helper @0x7D3A00 (cdecl
