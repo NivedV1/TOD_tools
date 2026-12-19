@@ -1,6 +1,47 @@
 class database_animslot_actioninfo_for_motions : public Scriptbaked
 {
 public:
+	//  Purpose: native @0x630590 name resolver (pair = {out, name1,
+	//  node, name2, suffix}): when node is set, find name1 under it,
+	//  then name2 under that result, and when suffix is non-empty find
+	//  it under the second result. Stores the resolved node in pair[0].
+	//  Each Find bails when the thread gains a saved callstack.
+	static void NameResolve_630590(ScriptThread* thread, int* pair)
+	{
+		if (!pair)
+			return;
+		int result = 0;
+		if (pair[2] != 0)
+		{
+			int args[2] = { 0, pair[1] };
+			((Node*)(uintptr_t)(uint32_t)pair[2])->FindNode_Impl(args);
+			if (thread->HasCallStackRef())
+				return;
+			result = args[0];
+			if (result != 0)
+			{
+				int args2[2] = { 0, pair[3] };
+				((Node*)(uintptr_t)(uint32_t)result)->FindNode_Impl(args2);
+				if (thread->HasCallStackRef())
+					return;
+				result = args2[0];
+				if (result != 0)
+				{
+					const char* const suffix = (const char*)(uintptr_t)(uint32_t)pair[4];
+					if (suffix && suffix[0] != '\0')
+					{
+						int args3[2] = { 0, pair[4] };
+						((Node*)(uintptr_t)(uint32_t)result)->FindNode_Impl(args3);
+						if (thread->HasCallStackRef())
+							return;
+						result = args3[0];
+					}
+				}
+			}
+		}
+		pair[0] = result;
+	}
+
 	//  Purpose: shared animslot parameter mirror (@0x6306D0; real
 	//  body in TOD-GOG.exe, 0x6306D0..0x631539, not the old SecuROM
 	//  thunk): called by State_640A40 with (thread, &pair{node,...})
