@@ -5359,12 +5359,139 @@ public:
 		}
 	}
 
-	// DEVIATION (documented stub): thread handlers @6D32E0,
-	// @6D3A30 and @6D4270 are installed by states
-	// 0x4A1/0x49D/0x49E but their bodies are not yet ported.
-	// The park body preserves method dispatch (state handlers are
-	// selected by matching this thread pointer in the callstack).
-	static void Thread_6D32E0(ScriptThread* thread) { Park(thread); }
+	// Purpose: thread handler @6D32E0 (installed by state 0x4A1).
+	// State 0 selects the focused entry (params+0x240 list at
+	// params+0x24C, or the params+0xB0 list at params+0xCC when the
+	// +0x28C latch is set), then offsets its text box: scale by 0.95
+	// and nudge X then Y by +2 (journal 0x80/0x1C), then sleeps 0.1s
+	// at state 1. States 1/2 gate 2 and write the saved scale/pos
+	// back to the box; state 3 gates 3. Every other exit journals
+	// 0xA0, arms the params+0x2C0 one-shot, re-stores @6CECE0, drops
+	// ten stack words and pops.
+	static void Thread_6D32E0(ScriptThread* thread)
+	{
+		Node* const hud = thread->CurrentCallStackNode();
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		auto dropAndPop = [&]() {
+			for (int i = 0; i < 10; ++i)
+				thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		auto gate = [&](int index) -> int {
+			if (!thread->HasCallStackRef())
+				return 0; // no pending call: continue inline
+			return thread->PopFromStackAndSetCurrent(index);
+		};
+		switch (thread->CurrentStackState())
+		{
+		case 0:
+		{
+			thread->AdjustStackSize(10);
+			int& slot0 = thread->CurrentLocalSlot(0);
+			if (p[0x280 / 4] == 0 && p[0x284 / 4] == 0)
+			{
+				hud->_86B4B0(0x80);
+				slot0 = (int)ListNodeWord((std::vector<char>*)(uintptr_t)p[0x240 / 4], (unsigned)p[0x24C / 4]);
+			}
+			else if (p[0x28C / 4] != 0)
+			{
+				hud->_86B4B0(0x1C);
+				slot0 = (int)ListNodeWord((std::vector<char>*)(uintptr_t)p[0xB0 / 4], (unsigned)p[0xCC / 4]);
+			}
+			Node* const target = WordNode((uint32_t)slot0);
+			if (target)
+			{
+				Vector4f v;
+				static_cast<TextBox*>(target)->GetTextScale(v);
+				*(float*)&thread->CurrentLocalSlot(1) = v.x;
+				*(float*)&thread->CurrentLocalSlot(2) = v.y;
+				*(float*)&thread->CurrentLocalSlot(3) = v.z;
+				target->GetPos(v);
+				*(float*)&thread->CurrentLocalSlot(4) = v.x;
+				*(float*)&thread->CurrentLocalSlot(5) = v.y;
+				*(float*)&thread->CurrentLocalSlot(6) = v.z;
+				target->GetPos(v);
+				*(float*)&thread->CurrentLocalSlot(7) = v.x;
+				*(float*)&thread->CurrentLocalSlot(8) = v.y;
+				*(float*)&thread->CurrentLocalSlot(9) = v.z;
+				Vector4f scale;
+				scale.x = (*(float*)&thread->CurrentLocalSlot(1)) * 0.95f;
+				scale.y = (*(float*)&thread->CurrentLocalSlot(2)) * 0.95f;
+				scale.z = (*(float*)&thread->CurrentLocalSlot(3)) * 0.95f;
+				scale.a = 0.f;
+				static_cast<TextBox*>(target)->SetTextScale((const float*)&scale);
+				target->GetPos(v);
+				target->SetPos(Vector4f(v.x + 2.0f, v.y, v.z, 0.f));
+				target->GetPos(v);
+				target->SetPos(Vector4f(v.x, v.y + 2.0f, v.z, 0.f));
+				thread->SetCurrentStackState(1);
+				thread->SetSleepTime(0.1f, true); // 0x3DCCCCCD
+				return;
+			}
+			break;
+		}
+		case 1:
+		case 2:
+		{
+			const int r = gate(2);
+			if (r == 1)
+				return;
+			if (r == -1)
+			{
+				dropAndPop();
+				return;
+			}
+			Node* const target = WordNode((uint32_t)thread->CurrentLocalSlot(0));
+			if (target)
+			{
+				Vector4f v;
+				v.x = *(float*)&thread->CurrentLocalSlot(1);
+				v.y = *(float*)&thread->CurrentLocalSlot(2);
+				v.z = *(float*)&thread->CurrentLocalSlot(3);
+				v.a = 0.f;
+				static_cast<TextBox*>(target)->SetTextScale((const float*)&v);
+				v.x = *(float*)&thread->CurrentLocalSlot(4);
+				v.y = *(float*)&thread->CurrentLocalSlot(5);
+				v.z = *(float*)&thread->CurrentLocalSlot(6);
+				v.a = 0.f;
+				target->SetPos(v);
+			}
+			break;
+		}
+		case 3:
+			if (!thread->HasCallStackRef())
+			{
+				dropAndPop();
+				return;
+			}
+			if (thread->PopFromStackAndSetCurrent(3) == 1)
+				return;
+			dropAndPop();
+			return;
+		default:
+			dropAndPop();
+			return;
+		}
+		hud->_86B4B0(0xA0);
+		p[0x2C0 / 4] = 1;
+		StoreInstall(thread, -1, &Thread_6CECE0, hud);
+		if (!thread->HasCallStackRef())
+		{
+			dropAndPop();
+			return;
+		}
+		if (thread->PopFromStackAndSetCurrent(3) == 1)
+			return;
+		dropAndPop();
+	}
+
+	// DEVIATION (documented stub): thread handlers @6D3A30 and
+	// @6D4270 are installed by states 0x49D/0x49E but their bodies
+	// are not yet ported. The park body preserves method dispatch
+	// (state handlers are selected by matching this thread pointer
+	// in the callstack).
 	static void Thread_6D3A30(ScriptThread* thread) { Park(thread); }
 	static void Thread_6D4270(ScriptThread* thread) { Park(thread); }
 
