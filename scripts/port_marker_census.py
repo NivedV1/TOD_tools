@@ -38,20 +38,30 @@ def files() -> list[Path]:
 
 def main() -> int:
     counts = {name: 0 for name in MARKERS}
-    open_files: list[tuple[Path, list[str]]] = []
-    documented_files: list[tuple[Path, list[str]]] = []
+    open_files: list[tuple[Path, list[str], list[str]]] = []
+    documented_files: list[tuple[Path, list[str], list[str]]] = []
 
     for path in files():
         try:
             text = path.read_text(errors="replace")
         except OSError:
             continue
+        lines = text.splitlines()
         found = [name for name, pattern in MARKERS.items() if pattern.search(text)]
         if not found:
             continue
         for name in found:
             counts[name] += 1
-        entry = (path.relative_to(ROOT), found)
+        #  Keep the first matching lines of each open marker so the report
+        #  itself carries the native address / reason for the next port.
+        context: list[str] = []
+        if any(name in OPEN_MARKERS for name in found):
+            for number, line in enumerate(lines, 1):
+                if len(context) >= 3:
+                    break
+                if any(MARKERS[name].search(line) for name in OPEN_MARKERS):
+                    context.append(f"      {number}: {line.strip()[:150]}")
+        entry = (path.relative_to(ROOT), found, context)
         if any(name in OPEN_MARKERS for name in found):
             open_files.append(entry)
         else:
@@ -63,11 +73,13 @@ def main() -> int:
     print(f"documented-only files: {len(documented_files)}")
 
     print("\nOPEN (needs a port or a verified correction):")
-    for path, found in open_files:
+    for path, found, context in open_files:
         print(f"  {path}: {', '.join(found)}")
+        for line in context:
+            print(line)
 
     print("\nDOCUMENTED (deviation or verified native no-op):")
-    for path, found in documented_files:
+    for path, found, _context in documented_files:
         print(f"  {path}: {', '.join(found)}")
 
     return 1 if open_files else 0
