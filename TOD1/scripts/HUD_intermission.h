@@ -1757,7 +1757,98 @@ public:
 			}
 		}
 	}
-	static void Helper_6B02A0(ScriptThread*, int*) {}
+	// Purpose: @6B02A0: positions and fades the intermission entry boxes.
+	// It walks the nine params+0x1EC list(vector) records, placing the
+	// params+0x1D4 and params+0x1D8 node-list entries (plain and +2/+2
+	// with z=1) and setting both lists' prop 0x28 alpha to 1.0. When poll
+	// 0xD on the params+0x13C node is 0x1D it re-places entry 0 from record
+	// 3. It then places the three params+0x1F4 records onto params+0x1DC
+	// and params+0x1E0 the same way and fades those six nodes.
+	static void Helper_6B02A0(ScriptThread*, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		const auto elem = [&](unsigned listOffset, int index) -> uint32_t {
+			return ListElem65(p[listOffset / 4], index);
+		};
+		const auto journal = [&](uint32_t id) { hud->_86B4B0(id); };
+		const auto setPos = [&](uint32_t nodeWord, const Vector4f& v) {
+			if (Node* const node = WordNode(nodeWord))
+				node->SetPos(v);
+		};
+		const auto setAlpha = [&](uint32_t nodeWord) {
+			const float one = 1.f;
+			SetProp86A6C0(WordNode(nodeWord), 0x28, &one);
+		};
+
+		journal(0xF5);
+		p[0x43C / 4] = 0;
+		do
+		{
+			const int i = (int)p[0x43C / 4];
+			journal(0x65);
+			journal(0x6B);
+			const Vector4f rec = ListVec380(p[0x1EC / 4], i);
+			setPos(elem(0x1D4, i), Vector4f(rec.x, rec.y, rec.z, 0.f));
+			journal(0x66);
+			journal(0x6B);
+			journal(0x6B);
+			const Vector4f rec2 = ListVec380(p[0x1EC / 4], i);
+			setPos(elem(0x1D8, i), Vector4f(rec2.x + 2.f, rec2.y + 2.f, 1.f, 0.f));
+			journal(0x65);
+			setAlpha(elem(0x1D4, i));
+			journal(0x66);
+			setAlpha(elem(0x1D8, i));
+			journal(0xF5);
+			p[0x43C / 4] += 1;
+		} while ((int)p[0x43C / 4] < 9);
+
+		uint32_t propD = 0;
+		PollWord869E80(WordNode(p[0x13C / 4]), 0xD, propD);
+		if ((int32_t)propD == 0x1D)
+		{
+			journal(0x65);
+			journal(0x6B);
+			const Vector4f rec = ListVec380(p[0x1EC / 4], 3);
+			setPos(elem(0x1D4, 0), Vector4f(rec.x, rec.y, rec.z, 0.f));
+			journal(0x66);
+			journal(0x6B);
+			journal(0x6B);
+			const Vector4f rec2 = ListVec380(p[0x1EC / 4], 3);
+			setPos(elem(0x1D8, 0), Vector4f(rec2.x + 2.f, rec2.y + 2.f, 1.f, 0.f));
+		}
+
+		for (int k = 0; k < 3; ++k)
+		{
+			journal(0x67);
+			journal(0x6D);
+			const Vector4f v = ListVec380(p[0x1F4 / 4], k);
+			setPos(elem(0x1DC, k), Vector4f(v.x, v.y, v.z, 0.f));
+		}
+		for (int k = 0; k < 3; ++k)
+		{
+			journal(0x68);
+			journal(0x6D);
+			journal(0x6D);
+			const Vector4f v = ListVec380(p[0x1F4 / 4], k);
+			setPos(elem(0x1E0, k), Vector4f(v.x + 2.f, v.y + 2.f, 1.f, 0.f));
+		}
+
+		journal(0x67);
+		setAlpha(elem(0x1DC, 0));
+		journal(0x67);
+		setAlpha(elem(0x1DC, 1));
+		journal(0x67);
+		setAlpha(elem(0x1DC, 2));
+		journal(0x68);
+		setAlpha(elem(0x1E0, 0));
+		journal(0x68);
+		setAlpha(elem(0x1E0, 1));
+		journal(0x68);
+		setAlpha(elem(0x1E0, 2));
+	}
 	// Purpose: @6B1820: enables the intermission entry boxes. When
 	// params+0x14C is set it enables the +0x48/+0x4C/+0x50/+0x44 nodes,
 	// enables every params+0x194 record's +4/+0xC node, then for records
