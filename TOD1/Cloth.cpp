@@ -141,7 +141,10 @@ void Cloth::Render()
             m_FrameBuffer->SubmitSetEnvironmentMapCoefCommand(m_ModelAsset->GetPivotMeshEnvMapCoefficient(0, 0, m_Flags.TextureSet));
             m_FrameBuffer->SubmitEnableEnvironmentMapCommand(true);
 
-            //  @92A70E: ModelAsset::_856EC0 (texture for the current set) is not ported.
+            //  @92A70E: rebind the current texture set after the environment-map
+            //  setup (@856EC0 is the same pivot/mesh/set lookup used above).
+            m_FrameBuffer->SubmitSetCurrentTextureCommand(
+                m_ModelAsset->GetPivotMeshTexture(0, 0, m_Flags.TextureSet), 1);
 
             m_FrameBuffer->SubmitSetCullModeCommand(0);
 
