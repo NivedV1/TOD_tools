@@ -137,6 +137,76 @@ public:
 #include "HUD_startup_pages.inc"
 #endif
 
+	// Purpose: native NavigateCore (@6CE3C0) confirm transition for the
+	// +0x180 == 4 control word (@6CE735). The realtime input controller
+	// (master_control_realtime_input_ctrl, ported) forwards menu control
+	// presses as 0x3C2; the 0x3C2 state stores the word in +0x180 and
+	// calls NavigateCore. This branch guards +0x2FC == 1, sends the
+	// cursor click -19 to Cache254->0x3C, then runs @6CA2D0 when
+	// +0x330/+0x29C is set, else Trig(0x4A0) when the +0x11C/+0x120 page
+	// pair differs, else Trig(0x4A1). Tails journal 0x51 and copies
+	// +0x180 to +0x184 (@6CECC1). Update bridges the keyboard Enter edge
+	// to the same 0x3C2 {4} word the controller sends.
+	static void NavigateConfirm(ScriptThread* thread)
+	{
+		Node* const hud = thread->CurrentCallStackNode();
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+#ifdef PLATFORM_LINUX
+		// Port startup-page bridge (same pre-check the Enter edge used
+		// before it was routed through 0x3C2).
+		{
+			auto* entries = (std::vector<char>*)(uintptr_t)p[0x23C / 4];
+			using Entry = HUD_SettingsMenu::Entry;
+			const unsigned focus = p[0x24C / 4];
+			if (entries && p[0x258 / 4] && focus < entries->size() / sizeof(Entry))
+			{
+				Entry entry;
+				std::memcpy(&entry, entries->data() + focus * sizeof(Entry), sizeof(entry));
+				if (StartupOpen(hud, entry.action))
+					return;
+			}
+		}
+#endif
+		auto tail = [&]() {
+			hud->_86B4B0(0x51);
+			p[0x184 / 4] = p[0x180 / 4];
+		};
+		if (p[0x1A0 / 4] != 0)
+		{
+			tail();
+			return;
+		}
+		p[0x180 / 4] = 4;
+		if (p[0x2FC / 4] != 1)
+		{
+			tail();
+			return;
+		}
+		uint32_t buf[2] = { 0x5A, 0x3F800000 }; // {0x5A, 1.0f}
+		Send869E60(Cache254Child(0x3C), -19, buf);
+		if (thread->HasCallStackRef())
+			return;
+		if (p[0x330 / 4] == 1 || p[0x29C / 4] == 1)
+		{
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6CA2D0(thread);
+		}
+		else if (p[0x414 / 4] == 1)
+		{
+			if (p[0x11C / 4] != p[0x120 / 4])
+				Trig86A340(hud, 0x4A0, nullptr);
+		}
+		else if (p[0x2A4 / 4] == 0)
+		{
+			Trig86A340(hud, 0x4A1, nullptr);
+		}
+		if (thread->HasCallStackRef())
+			return;
+		tail();
+	}
+
 	// The up/down branches of command_navigate_menu (@6CE3C0) wrap
 	// ZapMenuFocus at both ends and refresh the selection on a change.
 	// Purpose: move the menu focus by one row (direction 0 = up,
@@ -145,6 +215,11 @@ public:
 	// 0x3C2 state handlers (Update-hack bridge and native @6D3190).
 	static void NavigateCore(ScriptThread* thread, const int direction)
 	{
+		if (direction == 4)
+		{
+			NavigateConfirm(thread);
+			return;
+		}
 		Node* hud = thread->CurrentCallStackNode();
 		auto* params = hud->m_Parameters;
 		auto* list = (std::vector<char>*)(uintptr_t)params[0x240/4];
@@ -178,36 +253,6 @@ public:
 			return nullptr;
 		const uint32_t word = node->m_Parameters[byteOffset / sizeof(uint32_t)];
 		return (word >= 0x1000000 && (word & 3) == 0) ? (Node*)(uintptr_t)word : nullptr;
-	}
-
-	// Confirm the focused row (Enter). Native flow: the realtime input
-	// controller sets the params+0x2C0 one-shot and thread @6CECE0
-	// case 0 dispatches @6CA2D0 (journal 0xA0), which reads the
-	// focused entry (@6CA2DD) and, per action, arms/dispatches the
-	// page. That controller is unported, so poll the Enter edge here
-	// (same bridge as Navigate) and raise the one-shot; Update (and
-	// Thread_6CECE0 case 0) then run Helper_6CA2D0, whose two-phase
-	// arm/execute protocol (params+0x32C) dispatches every row:
-	// 13=New Game, 15=Load, 9=Options, 16=Credits, 14=Quit.
-	static void Confirm(Node* hud)
-	{
-		if (!hud || !hud->m_Parameters)
-			return;
-		auto* params = hud->m_Parameters;
-		auto* entries = (std::vector<char>*)(uintptr_t)params[0x23C/4];
-		if (!entries || !params[0x258/4])
-			return;
-		using Entry = HUD_SettingsMenu::Entry;
-		const unsigned focus = params[0x24C/4];
-		if (focus >= entries->size() / sizeof(Entry))
-			return;
-
-#ifdef PLATFORM_LINUX
-		Entry entry;
-		std::memcpy(&entry, entries->data() + focus * sizeof(Entry), sizeof(entry));
-		if (StartupOpen(hud, entry.action)) return;
-#endif
-		params[0x2C0/4] = 1; // @6CA2D0 one-shot (@6CECE0 case 0)
 	}
 
 	// Run the startup branch of the menu thread (@6CECE0, call site @6CF37D).
@@ -280,7 +325,12 @@ public:
 					hud->TriggerGlobalScript(0x3C2, &direction);
 				}
 				if (keys[0x1C] & 1) // DIK_RETURN confirm edge
-					Confirm(hud);
+				{
+					// Same 0x3C2 control word the realtime input
+					// controller forwards; NavigateCore handles 4.
+					int confirm = 4;
+					hud->TriggerGlobalScript(0x3C2, &confirm);
+				}
 			}
 		}
 		thread->SetCurrentStackState(1);
