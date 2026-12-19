@@ -335,6 +335,45 @@ public:
 		return RecordWord(list, index, 0, sizeof(Node*));
 	}
 
+	// Purpose: reinterpret a float parameter word as its bit pattern
+	// (native parameters store numbers and float fields in the same
+	// dword slots).
+	static uint32_t FloatWord(float f)
+	{
+		uint32_t word;
+		std::memcpy(&word, &f, sizeof(word));
+		return word;
+	}
+
+	// Purpose: generic native list count/element through a baked list
+	// type's vtable (PerformOperation 5/10), the same idiom as
+	// Trigger_Root_Menu. Global index 65 is list(entity), 50
+	// list(string).
+	static int ListCount(const int globalIndex, uint32_t listWord)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[globalIndex];
+		if (!listType || !listWord)
+			return 0;
+		int count = 0;
+		int* pp[2] = { &count, (int*)&listWord };
+		listType->PerformOperation(5, pp);
+		return count;
+	}
+	static uint32_t ListElem(const int globalIndex, uint32_t listWord, int index)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[globalIndex];
+		if (!listType || !listWord)
+			return 0;
+		uint32_t out = 0;
+		int idx = index;
+		int* pp[3] = { (int*)&out, &idx, (int*)&listWord };
+		listType->PerformOperation(10, pp);
+		return out;
+	}
+	static int ListCount65(uint32_t listWord) { return ListCount(65, listWord); }
+	static uint32_t ListElem65(uint32_t listWord, int index) { return ListElem(65, listWord, index); }
+	static uint32_t ListElem50(uint32_t listWord, int index) { return ListElem(50, listWord, index); }
+
 	// Purpose: poll one entity property word (@0x869E80 thunk):
 	// Script->GetEntityPropertyValue(node, id, &out), out zeroed first.
 	static void PollWord869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
@@ -453,17 +492,330 @@ public:
 	static void Helper_6B1320(ScriptThread*, int*) {}
 	static void Helper_6C9B20(ScriptThread*, int*) {}
 	static void Helper_6C58F0(ScriptThread*, int*) {}
-	static void Helper_6B9DA0(ScriptThread*, int*) {}
 	static void Helper_6B2610(ScriptThread*, int*) {}
 	static void Helper_6C43E0(ScriptThread*, int*) {}
 	static void Helper_6C0C50(ScriptThread*, int*) {}
 	static void Helper_6C4530(ScriptThread*, int*) {}
 	static void Helper_6C14F0(ScriptThread*, int*) {}
-	static void Helper_6C2210(ScriptThread*, int*) {}
-	static void Helper_6C2670(ScriptThread*, int*) {}
 	static void Helper_6BAC70(ScriptThread*, int*) {}
 	static void Helper_6AEBA0(ScriptThread*, int*) {}
 	static void Helper_6CC920(ScriptThread*, int*) {}
+
+	// Purpose: @6B9DA0: one pass over the params+0xB0 script list
+	// (called by Helper_6C5CE0 while a page is open). For every element
+	// journal 0x1D, trigger 0x212 {1} on it, journal 0x12, poll its prop
+	// 0x19 and use it as the text slot of the matching params+0x88
+	// list element; then poll prop 0x17, resolve that index in the
+	// params+0x3B8 list(string) and trigger 0x476 {text, element, 0}
+	// and 0x478 {text, element} on params+0x80. Ends with journal 0x9B
+	// and params+0x2AC = 0.
+	static void Helper_6B9DA0(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		hud->_86B4B0(0x1D);
+		int count = ListCount65(p[0xB0 / 4]);
+		while ((int32_t)p[0x43C / 4] <= count - 1)
+		{
+			hud->_86B4B0(0x1D);
+			Node* const element =
+				(Node*)(uintptr_t)ListElem65(p[0xB0 / 4], (int)p[0x43C / 4]);
+			uint32_t one = 1;
+			Trig86A340(element, 0x212, &one);
+			if (thread->HasCallStackRef())
+				return;
+			hud->_86B4B0(0x12);
+			uint32_t slot = 0;
+			PollWord869E80(element, 0x19, slot);
+			Node* const box =
+				(Node*)(uintptr_t)ListElem65(p[0x88 / 4], (int)p[0x43C / 4]);
+			if (box && EntityType::IsParentOf(tTextBox, box))
+				static_cast<TextBox*>(box)->SetTextSlotIndex((int)slot);
+
+			uint32_t entry = 0;
+			PollWord869E80(element, 0x17, entry);
+			uint32_t buf3[3] = { ListElem50(p[0x3B8 / 4], (int)entry),
+				(uint32_t)(uintptr_t)element, 0 };
+			Trig86A340(WordNode(p[0x80 / 4]), 0x476, buf3);
+			if (thread->HasCallStackRef())
+				return;
+
+			entry = 0;
+			PollWord869E80(element, 0x17, entry);
+			uint32_t buf2[2] = { ListElem50(p[0x3B8 / 4], (int)entry),
+				(uint32_t)(uintptr_t)element };
+			Trig86A340(WordNode(p[0x80 / 4]), 0x478, buf2);
+			if (thread->HasCallStackRef())
+				return;
+
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] += 1;
+			hud->_86B4B0(0x1D);
+			count = ListCount65(p[0xB0 / 4]);
+		}
+		hud->_86B4B0(0x9B);
+		p[0x2AC / 4] = 0;
+	}
+
+	// Purpose: @6C2670: menu page-teardown/setup pass, called with
+	// (thread). Tears the entry list down (@6B4B80), disables params+0x70
+	// and enables params+0x64 under CommonScriptNode, journals 0xA, sets
+	// params+0x68 = -330 and scrolls the params+0x74 text box to -330.
+	// It then journals 0xB, stores params+0x6C = 1, and disables element 8
+	// of the params+0x80 prop 0x2A list(entity) (journalling 0x2A on the
+	// settings node) before journal 0xB5 and params+0x314 = 0. Depending
+	// on params+0x174 == 3 it triggers either 0x472 {value,0,0,0} or
+	// 0x472 {0,value,0,0} on params+0x80 (value polled from prop 0x3B or
+	// 0x3F), then 0x473 {height}; for menu type 3 it also sends -20
+	// {entry,0,hud} to Cache254+0x3C from Cache params+0x3D8 element 0x61.
+	// It finally disables params+0x80 prop 0x20 under CommonScriptNode,
+	// copies Cache params+0x390 prop 0x36 into settings prop 0x26 and
+	// triggers 0x474.
+	static void Helper_6C2670(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		Node* const settings = WordNode(p[0x80 / 4]);
+		Helper_6B4B80(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		DisableWord(thread, hud, p[0x70 / 4]);
+		if (thread->HasCallStackRef())
+			return;
+		EnableWord(thread, hud, p[0x64 / 4]);
+		if (thread->HasCallStackRef())
+			return;
+
+		hud->_86B4B0(0xA);
+		float scroll = -330.0f;
+		p[0x68 / 4] = FloatWord(scroll);
+		Node* const scrollBox = ParamNode(hud, 0x74);
+		if (scrollBox && EntityType::IsParentOf(tTextBox, scrollBox))
+			static_cast<TextBox*>(scrollBox)->SetVerticalScroll(scroll);
+
+		hud->_86B4B0(0xB);
+		uint32_t handle = 0;
+		PollWord869E80(settings, 0x2A, handle);
+		p[0x6C / 4] = 1;
+		if (settings)
+			settings->_86B4B0(0x2A);
+		{
+			uint32_t entry = ListElem65(handle, 8);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, (int*)&entry);
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		hud->_86B4B0(0xB5);
+		p[0x314 / 4] = 0;
+		uint32_t value = 0;
+		if (p[0x174 / 4] == 3)
+		{
+			PollWord869E80(settings, 0x3B, value);
+			uint32_t buf[4] = { value, 0, 0, 0 };
+			Trig86A340(settings, 0x472, buf);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t height = 0;
+			PollSelf86A6A0(settings, 0xC4B, height);
+			Trig86A340(settings, 0x473, &height);
+			if (thread->HasCallStackRef())
+				return;
+
+			uint32_t entry = 0;
+			const uint32_t pageList = CacheWord(0x3D8);
+			hud->_86B4B0(0xD6);
+			entry = ListElem65(pageList, 0x61);
+			if (entry != 0)
+			{
+				uint32_t send[3] = { entry, 0, (uint32_t)(uintptr_t)hud };
+				Send869E60(WordNode(ParamWord(Cache254Node(), 0x3C)), -20, send);
+			}
+		}
+		else
+		{
+			PollWord869E80(settings, 0x3F, value);
+			uint32_t buf[4] = { 0, value, 0, 0 };
+			Trig86A340(settings, 0x472, buf);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t height = 0;
+			PollSelf86A6A0(settings, 0xC4B, height);
+			Trig86A340(settings, 0x473, &height);
+		}
+		if (thread->HasCallStackRef())
+			return;
+
+		{
+			uint32_t target = 0;
+			PollWord869E80(settings, 0x20, target);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, (int*)&target);
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		uint32_t slot = 0;
+		PollWord869E80(WordNode(CacheWord(0x390)), 0x36, slot);
+		AddProp869EA0(settings, 0x26, slot);
+		Trig86A340(settings, 0x474, nullptr);
+	}
+
+	// Purpose: @6C2210: menu page teardown/setup pass, called with
+	// (thread). Tears down the entry list (@6B4B80), disables params+0x70
+	// and enables params+0x78 under CommonScriptNode, then styles the
+	// params+0x78 node: TriggerScript(0x48,0xD3,{Cache+0x2D4}),
+	// SetPos(87,184,0,0), SetSpriteSize(400,380,1,0), TriggerScript
+	// (0x46,0xD1,{0,""}) and SetTextSlotIndex from prop 3/4 of
+	// params+0x13C (prop 3 when params+0x154==1). It re-enables
+	// params+0x78, sets its text slot from params+0x3EC, then either
+	// (params+0x42C==1 and params+0x430!=0xC) triggers 0x472
+	// {settings+0x4B, settings+0x37, 0, 0}, or for params+0x30C==0
+	// triggers 0x472 {settings+0x35, settings+0x36, 0, 1} (else 0x471
+	// and journal 0xB3, clearing params+0x30C); when params+0x430==0xC
+	// journals 0xF0 and sets params+0x428. It always triggers 0x473
+	// {height}, then disables element 8 of the settings prop 0x2A list
+	// and the prop 0x20 node, and when params+0x12C==1 sets the prop 0x21
+	// text box slot to 0x150 and re-enables that node.
+	static void Helper_6C2210(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		Node* const settings = WordNode(p[0x80 / 4]);
+		Node* const node78 = ParamNode(hud, 0x78);
+
+		Helper_6B4B80(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		DisableWord(thread, hud, p[0x70 / 4]);
+		if (thread->HasCallStackRef())
+			return;
+		EnableWord(thread, hud, p[0x78 / 4]);
+		if (thread->HasCallStackRef())
+			return;
+
+		uint32_t cacheWord = CacheWord(0x2D4);
+		if (node78)
+			node78->TriggerScript(0x48, 0xD3, (const uint8_t*)&cacheWord);
+		if (thread->HasCallStackRef())
+			return;
+		if (node78)
+		{
+			node78->SetPos(Vector4f(87.0f, 184.0f, 0.0f, 0.0f));
+			((Sprite*)node78)->SetSpriteSize(Vector4f(400.0f, 380.0f, 1.0f, 0.0f));
+			uint32_t text[2] = { 0, (uint32_t)(uintptr_t)"" };
+			node78->TriggerScript(0x46, 0xD1, (const uint8_t*)text);
+		}
+		if (thread->HasCallStackRef())
+			return;
+
+		Node* const node13C = WordNode(p[0x13C / 4]);
+		uint32_t slot = 0;
+		PollWord869E80(node13C, p[0x154 / 4] == 1 ? 3 : 4, slot);
+		if (node78 && EntityType::IsParentOf(tTextBox, node78))
+			static_cast<TextBox*>(node78)->SetTextSlotIndex((int)slot);
+
+		uint32_t entry = p[0x3EC / 4];
+		if (node78 && EntityType::IsParentOf(tTextBox, node78))
+			static_cast<TextBox*>(node78)->SetTextSlotIndex((int)entry);
+		EnableWord(thread, hud, p[0x78 / 4]);
+		if (thread->HasCallStackRef())
+			return;
+
+		if (p[0x42C / 4] == 1 && p[0x430 / 4] != 0xC)
+		{
+			uint32_t v4b = 0, v37 = 0;
+			PollWord869E80(settings, 0x4B, v4b);
+			PollWord869E80(settings, 0x37, v37);
+			uint32_t buf[4] = { v4b, v37, 0, 0 };
+			Trig86A340(settings, 0x472, buf);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t height = 0;
+			PollSelf86A6A0(settings, 0xC4B, height);
+			Trig86A340(settings, 0x473, &height);
+			if (thread->HasCallStackRef())
+				return;
+		}
+		else
+		{
+			if (p[0x30C / 4] == 0)
+			{
+				uint32_t v35 = 0, v36 = 0;
+				PollWord869E80(settings, 0x35, v35);
+				PollWord869E80(settings, 0x36, v36);
+				uint32_t buf[4] = { v35, v36, 0, 1 };
+				Trig86A340(settings, 0x472, buf);
+				if (thread->HasCallStackRef())
+					return;
+				uint32_t height = 0;
+				PollSelf86A6A0(settings, 0xC4B, height);
+				Trig86A340(settings, 0x473, &height);
+				if (thread->HasCallStackRef())
+					return;
+			}
+			else
+			{
+				Trig86A340(settings, 0x471, nullptr);
+				if (thread->HasCallStackRef())
+					return;
+				hud->_86B4B0(0xB3);
+				p[0x30C / 4] = 0;
+			}
+			if (p[0x430 / 4] == 0xC)
+			{
+				hud->_86B4B0(0xF0);
+				p[0x428 / 4] = 1;
+			}
+		}
+
+		uint32_t handle = 0;
+		PollWord869E80(settings, 0x2A, handle);
+		if (settings)
+			settings->_86B4B0(0x2A);
+		{
+			uint32_t elem = ListElem65(handle, 8);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, (int*)&elem);
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		hud->_86B4B0(0xB5);
+		p[0x314 / 4] = 0;
+		uint32_t target = 0;
+		PollWord869E80(settings, 0x20, target);
+		{
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, (int*)&target);
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		if (p[0x12C / 4] == 1)
+		{
+			uint32_t box = 0;
+			PollWord869E80(settings, 0x21, box);
+			Node* const boxNode = WordNode(box);
+			if (boxNode && EntityType::IsParentOf(tTextBox, boxNode))
+				static_cast<TextBox*>(boxNode)->SetTextSlotIndex(0x150);
+			uint32_t enable = 0;
+			PollWord869E80(settings, 0x21, enable);
+			{
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E110(thread, (int*)&enable);
+			}
+		}
+	}
 
 	// Purpose: @6B2130: disables the entry nodes of the params+0x194
 	// record list (fields +4 and +0xC of every record) through the
@@ -3448,29 +3800,6 @@ public:
 		thread->PopFromCallstack();
 	}
 
-	// Purpose: list(element) count/element through Global[65]
-	// (list(entity)); perform ops 5/10 as in Trigger_Root_Menu.
-	static int ListCount65(uint32_t listWord)
-	{
-		DataType* const listType = (DataType*)GlobalScriptsArray[65];
-		if (!listType || !listWord)
-			return 0;
-		int count = 0;
-		int* pp[2] = { &count, (int*)&listWord };
-		listType->PerformOperation(5, pp);
-		return count;
-	}
-	static uint32_t ListElem65(uint32_t listWord, int index)
-	{
-		DataType* const listType = (DataType*)GlobalScriptsArray[65];
-		if (!listType || !listWord)
-			return 0;
-		uint32_t out = 0;
-		int idx = index;
-		int* pp[3] = { (int*)&out, &idx, (int*)&listWord };
-		listType->PerformOperation(10, pp);
-		return out;
-	}
 	static uint32_t ArgWord(void* args) { return args ? *(const uint32_t*)args : 0; }
 
 	// Purpose: state for method 0x20E (@6D3290): journals 0xF7,
