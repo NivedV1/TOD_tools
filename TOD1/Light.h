@@ -83,6 +83,13 @@ class Light : public Node
 {
     friend class GfxInternal_Dx9;
 
+    //  Native light quad tree (not yet ported): tree object @A3D83C, node pool
+    //  @A3D838 (0x20-byte nodes, allocated once), node count @A3D840.
+    //  @882370 constructs the tree from a cell size, @882500 computes the
+    //  light's cell coordinates and range, @882100 recursively inserts the
+    //  light into cells (calling @881E70), and @882010 is the companion tree
+    //  walk. Port order: tree/node storage, @882370, @882010, @881E70,
+    //  @882100, then @882500.
     struct LightsList
     {
         std::vector<Light*> m_StaticLights;
