@@ -768,7 +768,14 @@ public:
 	// to *out so callers' AddProp paths stay deterministic.
 	static void Helper_6C8D00(ScriptThread*, int* out) { if (out) *out = 0; }
 
-	// Purpose: @6BA420 stub taking a buf pointer (unported no-op).
+	// Purpose: @6BA420 stub taking a buf pointer. The native body first
+	// polls four properties of the Cache params+0x398 node and stores them
+	// into the current node: prop 0xB -> params+0x10C (journal 0x33),
+	// 0xC -> +0x110 (0x34), 0xD -> +0x114 (0x35), 0xE -> +0x118 (0x36).
+	// It then dispatches on a command word (cases -1, 0, 3, 6, 8, 0xA, 0xC,
+	// 0xE, 0xF, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18)
+	// through 0x6BAC5F. The dispatcher is not ported; the no-op keeps
+	// callers deterministic.
 	static void Helper_6BA420(ScriptThread*, int*) {}
 
 	// Purpose: @4AB940 screen-resolution setter (mode word *buf:
