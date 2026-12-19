@@ -1213,12 +1213,378 @@ public:
 		}
 	}
 
+	// Purpose: @6C5FE0: the intermission page-body pass, the main
+	// per-frame refresh of the page currently shown (extent 0x6C5FE0-
+	// 0x6C7596; the second argument is unused). Two top-level modes:
+	//  - list page (params+0x28C set and the params+0xB4 entry list
+	//    non-empty): colours/sizes the params+0xB0 row boxes against the
+	//    params+0xB4 entries, styles the params+0x70 selection sprite,
+	//    runs the params+0x250==6 confirm arm/execute pair, reconciles
+	//    the params+0xA0..0xAC arrow widgets, refreshes the body
+	//    (@6C3A10), then positions the params+0x80 sub-list boxes
+	//    (params+0xD4 picks the 0x2E/+2 vs 0x2F/-2 variant);
+	//  - page list (no list page): styles the params+0x178 page records
+	//    and, on menu type 7, fills the params+0x78 box; otherwise draws
+	//    the params+0x240 entry boxes against params+0x23C entries and
+	//    refreshes the body.
+	// Journals go to the HUD node (native DAT_00A3B75C); params+0x43C is
+	// the shared loop index. Every @62E110/@62E140 call runs with
+	// CommonScriptNode current and bails out when the thread has a saved
+	// callstack ref ([thread+0x3C]).
+	static void Helper_6C5FE0(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		const auto journal = [&](uint32_t id) { hud->_86B4B0(id); };
+		const auto elem65 = [&](unsigned listOffset, int index) -> uint32_t {
+			return ListElem65(p[listOffset / 4], index);
+		};
+		const auto elemNode65 = [&](unsigned listOffset, int index) -> Node* {
+			return WordNode(elem65(listOffset, index));
+		};
+		// params+0x178 page records (list(s_menuoption) @A3B7C4, stride model
+		// of RecordWord; field +4 = the page's text node).
+		const auto pageRecord = [&](unsigned index, unsigned field) -> uint32_t {
+			return RecordWord((std::vector<char>*)(uintptr_t)p[0x178 / 4], index, field);
+		};
+		const auto pageRecordNode = [&](unsigned index) -> Node* {
+			return WordNode(pageRecord(index, 4));
+		};
+		const auto setScale = [&](Node* box, unsigned offset) {
+			if (box && EntityType::IsParentOf(tTextBox, box))
+				static_cast<TextBox*>(box)->SetTextScale(reinterpret_cast<const float*>(&p[offset / 4]));
+		};
+		Node* const settings80 = WordNode(p[0x80 / 4]);
+		Node* const selection = WordNode(p[0x70 / 4]);
+
+		journal(0x1D);
+
+		if (p[0x28C / 4] != 0 && ListCount65(p[0xB4 / 4]) >= 1)
+		{
+			// @6C6027: row loop over the params+0xB0 boxes.
+			journal(0xF5);
+			p[0x43C / 4] = 0;
+			while ((int32_t)p[0x43C / 4] <= (int32_t)p[0xC8 / 4] - 1)
+			{
+				journal(0x1C);
+				Node* const rowBox = elemNode65(0xB0, (int)p[0x43C / 4]);
+				journal(0x1D);
+				const int count = ListCount65(p[0xB4 / 4]);
+				if ((int32_t)(p[0xD0 / 4] + p[0x43C / 4]) < count)
+				{
+					Node* const entry = elemNode65(0xB4, (int)(p[0xD0 / 4] + p[0x43C / 4]));
+					uint32_t prop = 0;
+					if ((int32_t)p[0x43C / 4] == (int32_t)p[0xCC / 4])
+					{
+						// Focused row: warm colour, offset the selection sprite.
+						journal(0x1D);
+						PollSelf86A6A0(entry, 0x7C9, prop);
+						if (prop == 0)
+						{
+							PollWord869E80(entry, 4, prop);
+							if (prop == 0)
+								SetBoxTextColor(rowBox, 0.48f, 0.28f, 0.16f, 0.f);
+							else
+								SetBoxTextColor(rowBox, 0.8f, 0.14f, 0.f, 0.f);
+						}
+						else
+							SetBoxTextColor(rowBox, 0.8f, 0.14f, 0.f, 0.f);
+						Vector4f pos;
+						if (rowBox)
+							rowBox->GetPos(pos);
+						if (selection)
+							selection->SetPos(Vector4f(49.f, pos.y, 0.f, 0.f));
+					}
+					else if ((int32_t)p[0x43C / 4] < (int32_t)p[0xC4 / 4])
+					{
+						journal(0x1D);
+						PollSelf86A6A0(entry, 0x7C9, prop);
+						if (prop == 0)
+						{
+							PollWord869E80(entry, 4, prop);
+							if (prop == 0)
+								SetBoxTextColor(rowBox, 0.f, 0.f, 0.f, 0.f);
+							else
+								SetBoxTextColor(rowBox, 0.8f, 0.14f, 0.f, 0.f);
+						}
+						else
+							SetBoxTextColor(rowBox, 0.48f, 0.28f, 0.16f, 0.f);
+					}
+				}
+
+				// @6C63C8: common row tail (size/scale/caption).
+				Vector4f rowSize;
+				if (rowBox)
+					static_cast<Sprite*>(rowBox)->GetSpriteSize(rowSize);
+				if (rowBox)
+					static_cast<Sprite*>(rowBox)->SetSpriteSize(Vector4f(600.f, rowSize.y, rowSize.z, 0.f));
+				setScale(rowBox, 0x400);
+				uint32_t handle = 0;
+				PollWord869E80(settings80, 0x2A, handle);
+				if (settings80)
+					settings80->_86B4B0(0x2A);
+				bool disabled = false;
+				Node* const captionNode = WordNode(ListElem65(handle, 8));
+				if (captionNode)
+					captionNode->IsDisabled(&disabled);
+				if (!disabled)
+				{
+					Vector4f boxSize;
+					if (rowBox && EntityType::IsParentOf(tTextBox, rowBox))
+						static_cast<TextBox*>(rowBox)->GetActualBoxSize(boxSize);
+					if (!(boxSize.x > 252.f))
+						setScale(rowBox, 0x400);
+					else
+						setScale(rowBox, 0x3F4);
+				}
+				else
+					setScale(rowBox, 0x400);
+				Vector4f innerSize;
+				if (rowBox)
+					static_cast<Sprite*>(rowBox)->GetSpriteSize(innerSize);
+				Vector4f selSize;
+				if (selection)
+					static_cast<Sprite*>(selection)->GetSpriteSize(selSize);
+				if (rowBox)
+					static_cast<Sprite*>(rowBox)->SetSpriteSize(Vector4f(selSize.x + 10.f, innerSize.y, innerSize.z, 0.f));
+
+				journal(0xF5);
+				p[0x43C / 4] += 1;
+			}
+
+			// @6C674A: menu type 6 confirm arm/execute pair.
+			if (p[0x250 / 4] == 6)
+			{
+				journal(0x1D);
+				uint32_t word = 0;
+				PollWord869E80(elemNode65(0xB4, (int)p[0xCC / 4]), 6, word);
+				if (word == 0x14)
+				{
+					PollSelf86A6A0(settings80, 0xE74, word);
+					EnableWord(thread, hud, word);
+					if (thread->HasCallStackRef()) return;
+					journal(0xAF);
+					p[0x2FC / 4] = 1;
+					journal(0xEB);
+					p[0x414 / 4] = 1;
+				}
+				else if (p[0x414 / 4] == 1)
+				{
+					PollSelf86A6A0(settings80, 0xE74, word);
+					DisableWord(thread, hud, word);
+					if (thread->HasCallStackRef()) return;
+					ScriptThread::CurrentScriptNode = hud;
+					Helper_6C5780(thread, nullptr);
+					if (thread->HasCallStackRef()) return;
+					journal(0xC2);
+					p[0x360 / 4] = 0;
+					journal(0xAF);
+					p[0x2FC / 4] = 0;
+					journal(0xEB);
+					p[0x414 / 4] = 0;
+				}
+			}
+
+			// @6C68B4: page-arrow enable/disable against the scroll window.
+			journal(0x1D);
+			{
+				const int count = ListCount65(p[0xB4 / 4]);
+				bool bodyNext = false;
+				if (count > (int32_t)p[0xC8 / 4])
+				{
+					EnableWord(thread, hud, p[0xA8 / 4]);
+					if (thread->HasCallStackRef()) return;
+					EnableWord(thread, hud, p[0xAC / 4]);
+					if (thread->HasCallStackRef()) return;
+					if ((int32_t)p[0xD0 / 4] < 1)
+					{
+						DisableWord(thread, hud, p[0xA0 / 4]);
+						if (thread->HasCallStackRef()) return;
+						DisableWord(thread, hud, p[0xA4 / 4]);
+					}
+					else
+					{
+						EnableWord(thread, hud, p[0xA0 / 4]);
+						if (thread->HasCallStackRef()) return;
+						EnableWord(thread, hud, p[0xA4 / 4]);
+					}
+					if (thread->HasCallStackRef()) return;
+					journal(0x1D);
+					bodyNext = (int32_t)p[0xD0 / 4] <= count - (int32_t)p[0xC8 / 4] - 1;
+				}
+				else
+				{
+					DisableWord(thread, hud, p[0xA0 / 4]);
+					if (thread->HasCallStackRef()) return;
+					DisableWord(thread, hud, p[0xA4 / 4]);
+					if (thread->HasCallStackRef()) return;
+				}
+				if (!bodyNext)
+				{
+					DisableWord(thread, hud, p[0xA8 / 4]);
+					if (thread->HasCallStackRef()) return;
+					DisableWord(thread, hud, p[0xAC / 4]);
+					if (thread->HasCallStackRef()) return;
+				}
+			}
+
+			// @6C6AAA: body refresh, then the params+0x80 box pass.
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C3A10(thread, nullptr);
+			if (thread->HasCallStackRef()) return;
+			if (p[0xD4 / 4] == 0 || p[0xD4 / 4] == 1)
+			{
+				const bool down = p[0xD4 / 4] == 1;
+				const uint32_t propId = down ? 0x2F : 0x2E;
+				const float baseX = down ? 56.f : 58.f;
+				const float deltaY = down ? -2.f : 2.f;
+				journal(0xF5);
+				p[0x43C / 4] = 0;
+				while ((int32_t)p[0x43C / 4] <= (int32_t)p[0xC8 / 4] - 1)
+				{
+					journal(0x1C);
+					Node* const rowBox = elemNode65(0xB0, (int)p[0x43C / 4]);
+					journal(0x1D);
+					Node* const entry = elemNode65(0xB4, (int)(p[0xD0 / 4] + p[0x43C / 4]));
+					bool active = p[0xF4 / 4] != 0;
+					uint32_t prop = 0;
+					if (!active)
+					{
+						PollSelf86A6A0(entry, 0x7C9, prop);
+						active = prop != 0;
+					}
+					if (!active)
+					{
+						prop = 0;
+						PollWord869E80(entry, 4, prop);
+						active = prop != 0;
+					}
+					if (active)
+					{
+						uint32_t handle = 0;
+						PollWord869E80(settings80, propId, handle);
+						if (settings80)
+							settings80->_86B4B0(propId);
+						Vector4f pos;
+						if (rowBox)
+							rowBox->GetPos(pos);
+						Node* const target = WordNode(ListElem65(handle, (int)p[0x43C / 4]));
+						if (target)
+							target->SetPos(Vector4f(baseX, pos.y + deltaY, 0.f, 0.f));
+					}
+					journal(0xF5);
+					p[0x43C / 4] += 1;
+				}
+				return;
+			}
+			return;
+		}
+
+		// @6C6E88: page-list mode.
+		if (p[0x330 / 4] != 0 || p[0x280 / 4] != 0 || p[0x284 / 4] != 0)
+		{
+			// @6C6EAD: style the params+0x178 page records.
+			journal(0xF5);
+			p[0x43C / 4] = 0;
+			while ((int32_t)p[0x43C / 4] <= (int32_t)p[0x248 / 4] - 1)
+			{
+				if ((int32_t)p[0x43C / 4] == (int32_t)p[0x17C / 4])
+				{
+					journal(0x4E);
+					SetBoxTextColor(pageRecordNode((unsigned)p[0x43C / 4]), 0.8f, 0.14f, 0.f, 0.f);
+					journal(0x4E);
+					Vector4f pos;
+					if (Node* const rec = pageRecordNode((unsigned)p[0x43C / 4]))
+						rec->GetPos(pos);
+					if (selection)
+						selection->SetPos(Vector4f(49.f, pos.y, 0.f, 0.f));
+				}
+				else
+				{
+					journal(0x4E);
+					SetBoxTextColor(pageRecordNode((unsigned)p[0x43C / 4]), 0.f, 0.f, 0.f, 0.f);
+				}
+				journal(0xF5);
+				p[0x43C / 4] += 1;
+			}
+
+			// @6C70AC: menu type 7 page box.
+			Node* const cache25C = Cache25CNode();
+			if (p[0x174 / 4] != 7) return;
+			if (p[0x280 / 4] != 1) return;
+			if (cache25C && ParamWord(cache25C, 0x88) != 0) return;
+			Node* const menu78 = WordNode(p[0x78 / 4]);
+			if (p[0x17C / 4] != 0)
+			{
+				journal(0x4E);
+				SetBoxTextColor(pageRecordNode(0), 0.48f, 0.28f, 0.16f, 0.f);
+				DisableWord(thread, hud, p[0x78 / 4]);
+				return;
+			}
+			journal(0x4E);
+			SetBoxTextColor(pageRecordNode(0), 0.48f, 0.28f, 0.16f, 0.f);
+			const uint32_t cacheWord = CacheWord(0x2D4);
+			TrigScript86A2B0(menu78, 0x48, 0xD3, (const uint8_t*)&cacheWord);
+			if (thread->HasCallStackRef()) return;
+			if (menu78)
+			{
+				menu78->SetPos(Vector4f(336.f, 184.f, 0.f, 0.f));
+				static_cast<Sprite*>(menu78)->SetSpriteSize(Vector4f(400.f, 380.f, 1.f, 0.f));
+				uint32_t text[2] = { 0, (uint32_t)(uintptr_t)"" };
+				menu78->TriggerScript(0x46, 0xD1, (const uint8_t*)text);
+			}
+			if (thread->HasCallStackRef()) return;
+			if (menu78 && EntityType::IsParentOf(tTextBox, menu78))
+				static_cast<TextBox*>(menu78)->SetTextSlotIndex(0x8B);
+			EnableWord(thread, hud, p[0x78 / 4]);
+			return;
+		}
+
+		// @6C7000: entry-box pass over the params+0x240 list.
+		if (!(p[0x294 / 4] == 0 || p[0x2A4 / 4] == 0) && p[0x29C / 4] != 0)
+			return;
+		journal(0xF5);
+		p[0x43C / 4] = 0;
+		while ((int32_t)p[0x43C / 4] <= (int32_t)p[0x244 / 4] - 1)
+		{
+			journal(0x80);
+			Node* const row = elemNode65(0x240, (int)p[0x43C / 4]);
+			journal(0x7F);
+			const uint32_t active = ListElemField(47, p[0x23C / 4], (int)p[0x43C / 4], 0x20);
+			if ((int32_t)p[0x43C / 4] == (int32_t)p[0x24C / 4])
+			{
+				if (active != 0)
+					SetBoxTextColor(row, 0.8f, 0.14f, 0.f, 0.f);
+				else
+					SetBoxTextColor(row, 0.48f, 0.28f, 0.16f, 0.f);
+				Vector4f pos;
+				if (row)
+					row->GetPos(pos);
+				if (selection)
+					selection->SetPos(Vector4f(49.f, pos.y, 0.f, 0.f));
+			}
+			else
+			{
+				if (active != 0)
+					SetBoxTextColor(row, 0.48f, 0.28f, 0.16f, 0.f);
+				else
+					SetBoxTextColor(row, 0.f, 0.f, 0.f, 0.f);
+			}
+			journal(0xF5);
+			p[0x43C / 4] += 1;
+		}
+		if (p[0x174 / 4] == 6) return;
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6C3A10(thread, nullptr);
+	}
+
 	// DEVIATION (documented stub, Lever_Root precedent): script-local
 	// sub-helpers of HUD_intermission that are not yet ported. Each
 	// is a no-op leaving the thread state untouched, so callers'
 	// HasCallStackRef gates fall through; the surrounding journals,
 	// parameter stores and sends in the ported helpers are preserved.
-	static void Helper_6C5FE0(ScriptThread*, int*) {}
 	static void Helper_6C1BD0(ScriptThread*, int*) {}
 	static void Helper_6B02A0(ScriptThread*, int*) {}
 	static void Helper_6B1820(ScriptThread*, int*) {}
