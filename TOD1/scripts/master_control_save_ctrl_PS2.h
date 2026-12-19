@@ -38,7 +38,8 @@
 // locals, field_60 0x77C190 ported above). Four unregistered stub
 // rets sit between Proc_77C340 and State_77C390 (0x77C350 stores 0
 // through its arg, 0x77C360/0x77C370/0x77C380 are bare rets); they
-// have no AddMethod/AddLocal xref in this ctor and are not ported.
+// have no AddMethod/AddLocal xref in this ctor, so they are unreachable
+// in the shipped scripts and are omitted here.
 #include <cstddef>
 #include <cstdint>
 #include <cstring>

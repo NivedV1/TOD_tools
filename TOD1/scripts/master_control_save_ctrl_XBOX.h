@@ -32,7 +32,7 @@
 // 0x77E4E0 (tTRUTH, tINTEGER; no install site found, registered
 // only). The empty stubs 0x77DCB0/0x77DCC0/0x77DCE0 (bare ret)
 // and 0x77DCD0 (*arg = 0) carry no imm32 reference in TOD-GOG.exe
-// and are not registered; noted here, not ported as handlers.
+// and are not registered, so they are unreachable and omitted as handlers.
 //
 // Ported below: field_60 Proc_77DA60, all thread/local procs
 // above and all 25 method states. StoreMethodInformation
