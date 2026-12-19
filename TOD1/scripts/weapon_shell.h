@@ -621,26 +621,582 @@ public:
 		if (!thread->HasCallStackRef()) buf[0] = 1;
 	}
 
-	//  Purpose: paired state for method 0x4DB (@848AA0, objdump).
-	//  Native body: clears thread flag 0x40, sends -0x11/-0x13 on the
-	//  Common condition, refreshes the 0xC local slot through
-	//  Helper_8460B0 (ported above) and, on a nonzero result, re-runs
-	//  Helper_846580 (0x990-byte body, still unported), then re-arms
-	//  Handler_844310 -> Handler_843EB0. Only the Decrease tail
-	//  (@0x48CD50) is modelled here until Helper_846580 is ported.
-	static void State_848AA0(ScriptThread* thread, void*)
+	//  Purpose: native @0x846580 (cdecl (thread, unused); real body
+	//  0x846580-0x847F10): weapon-shell aim/target sweep, run by
+	//  State_848AA0/State_848C40 after Helper_8460B0 reports a target.
+	//  It reads the current node's mode (params+0x0C), journals 0xCF on
+	//  Cache and takes the mode's aim word (property 0x111F) from one
+	//  Cache+0x3BC list element (mode 0/1/2/3/4/5-7 -> element
+	//  13/12/11/19/18/17), plus a radius float (params
+	//  0x14/0x13/0x0C/0x0E/0x10/0x12) and a 0/1 flag. Mode 4 also sends
+	//  -6 {params+0x24, params+0x78, world pos, 6.0f} to Cache
+	//  params+0x254. It then quadtree-queries (radius = the mode float,
+	//  mask 0x40) around the current node and, per element carrying
+	//  Cache params+0xE8, builds a jittered element-minus-current
+	//  offset, scales it by a distance falloff and Cache+0x458 element
+	//  1's property 0x191, and (for elements carrying Cache params+0xCC)
+	//  fires global script 0xD7 on the element with an 11-word packet
+	//  {aim word, params+0x24, current node, element/property 0x69D,
+	//  dir.xyz, pos.xyz, flag}. A second radius-2 query sends 0x4E0 to
+	//  elements whose property-5 target is not {0x17, 0x13}, then
+	//  reconciles flags along a Cache params+0x24 property chain.
+	//  Receivers are the ecx values at each call site (objdump).
+	static void Helper_846580(ScriptThread* thread)
 	{
+		Node* const cur = ScriptThread::CurrentScriptNode;
+		if (!cur || !cur->m_Parameters || !thread)
+			return;
+		uint32_t* const params = cur->m_Parameters;
+		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
+
+		auto bits = [](float f) { uint32_t w; std::memcpy(&w, &f, 4); return w; };
+		auto asFloat = [](uint32_t w) { float f; std::memcpy(&f, &w, 4); return f; };
+		auto listCount = [](uint32_t list) {
+			return list ? (int)(*(const uint32_t*)(uintptr_t)(list + 8)) : 0; };
+		auto elemSize = [&]() { return ListElemSize(list65); };
+		auto listElem = [&](uint32_t list, int index) {
+			return ElemAt(list, index, list65); };
+		auto poll = [](Node* node, uint32_t id) -> uint32_t {
+			uint32_t v = 0; PollWord_869E80(node, id, v); return v; };
+		auto normalize3 = [](float& x, float& y, float& z) {
+			const float len2 = x * x + y * y + z * z;
+			if (len2 != 0.0f)
+			{
+				const float inv = 1.0f / sqrtf(len2);
+				x *= inv; y *= inv; z *= inv;
+			} };
+
+		uint32_t list = 0;
+		if (list65)
+			list65->ReturnNew(&list);
+		auto bail = [&]() { if (list65) list65->Delete((char*)&list); };
+
+		uint32_t aimWord = 0;      //  local_408
+		float modeRadius = 0.0f;   //  local_404
+		uint32_t modeFlag = 0;    //  local_400
+
+		auto cacheMark = [](uint32_t id) {
+			if (CacheScriptNode) CacheScriptNode->_86B4B0(id); };
+		auto cacheAimWord = [&](int index) -> uint32_t
+		{
+			uint32_t value = 0;
+			Node* const elem = listElem(ParamWord(CacheScriptNode, 0x3bc), index);
+			if (elem)
+				elem->GetScriptEntityPropertyValue(0x111f, (uint8_t*)&value);
+			return value;
+		};
+
+		const uint32_t mode = params[0xC / sizeof(uint32_t)];
+		switch (mode)
+		{
+		case 0:
+			cacheMark(0xcf);
+			aimWord = cacheAimWord(13);
+			modeRadius = asFloat(params[0x14 / sizeof(uint32_t)]);
+			modeFlag = 1;
+			break;
+
+		case 1:
+			cacheMark(0xcf);
+			aimWord = cacheAimWord(12);
+			modeRadius = asFloat(params[0x13 / sizeof(uint32_t)]);
+			modeFlag = 1;
+			break;
+
+		case 2:
+			cacheMark(0xcf);
+			aimWord = cacheAimWord(11);
+			modeRadius = asFloat(params[0x0C / sizeof(uint32_t)]);
+			modeFlag = 1;
+			break;
+
+		case 3:
+			cacheMark(0xcf);
+			aimWord = cacheAimWord(19);
+			modeRadius = asFloat(params[0x0E / sizeof(uint32_t)]);
+			modeFlag = 1;
+			break;
+
+		case 4:
+			cacheMark(0xcf);
+			aimWord = cacheAimWord(18);
+			modeRadius = asFloat(params[0x10 / sizeof(uint32_t)]);
+			modeFlag = 0;
+			{
+				Node* const n58 = (Node*)(uintptr_t)ParamWord(ParamNode(cur, 0x18), 0x58);
+				if (n58)
+					n58->_86B4B0(0x12);
+				if (n58 && *(const uint32_t*)(uintptr_t)n58 != 0)
+				{
+					Node* const sendNode = ParamNode(CacheScriptNode, 0x254);
+					uint32_t sendArgs[6];
+					sendArgs[0] = params[0x24 / sizeof(uint32_t)];
+					sendArgs[1] = params[0x78 / sizeof(uint32_t)];
+					Vector4f pos;
+					cur->GetWorldPos(pos);
+					sendArgs[2] = bits(pos.x);
+					sendArgs[3] = bits(pos.y);
+					sendArgs[4] = bits(pos.z);
+					sendArgs[5] = bits(6.0f);
+					SendScript869E60(sendNode, -6, sendArgs);
+					if (thread->HasCallStackRef()) { bail(); return; }
+				}
+			}
+			break;
+
+		default:
+			{
+				if (mode != 6 && mode != 7 && mode != 5)
+					break;
+				cacheMark(0xcf);
+				aimWord = cacheAimWord(17);
+				modeRadius = asFloat(params[0x12 / sizeof(uint32_t)]);
+				modeFlag = 1;
+
+				Node* const listNode = ParamNode(cur, 0x18);
+				uint32_t listWord = ParamWord(listNode, 0x18);
+				if (listNode)
+					listNode->_86B4B0(4);
+				int index = 0;
+				int count = listCount(listWord) / elemSize();
+				while (index < count)
+				{
+					Node* const elem = listElem(listWord, index);
+					if (elem)
+					{
+						uint32_t flag = 0;
+						PollWord_869E80(elem, 0, flag);
+						if (flag == 0)
+						{
+							uint32_t prop = 0;
+							elem->GetScriptEntityPropertyValue(0x372, (uint8_t*)&prop);
+							if (Node* const propNode = (Node*)(uintptr_t)prop)
+								propNode->TriggerGlobalScript(0x4df, nullptr);
+							if (thread->HasCallStackRef()) { bail(); return; }
+						}
+					}
+					listWord = ParamWord(listNode, 0x18);
+					if (listNode)
+						listNode->_86B4B0(4);
+					++index;
+					count = listCount(listWord) / elemSize();
+				}
+				{
+					uint32_t op = ParamWord(listNode, 0x18);
+					if (listNode)
+						listNode->_86B4B0(4);
+					if (list65)
+						list65->PerformOperation(3, &op);
+				}
+			}
+			break;
+		}
+
+		//  Query 1: radius = the mode float, mask 0x40, truth 1.
+		{
+			int query[7] = { 0, 0, 0, 0, 0, 0, 0 };
+			Vector4f pos;
+			cur->GetWorldPos(pos);
+			query[1] = (int)bits(pos.x);
+			query[2] = (int)bits(pos.y);
+			query[3] = (int)bits(pos.z);
+			query[4] = (int)bits(modeRadius);
+			query[5] = 0x40;
+			query[6] = 1;
+			if (tBuiltin)
+				tBuiltin->QuadTreeQuery(query);
+			if (list65)
+				list65->Delete((char*)&list);
+			list = (uint32_t)query[0];
+		}
+		if (thread->HasCallStackRef()) { bail(); return; }
+
+		const int count1 = listCount(list) / elemSize();
+		for (int i = 0; i < count1; ++i)
+		{
+			Node* const elem = listElem(list, i);
+
+			//  Element-minus-current offset, source = element or its
+			//  property-0x69F node when it carries Cache params+0xE8.
+			float dx = 0.0f, dy = 0.0f, dz = 0.0f;
+			{
+				int hp[2] = { 0, (int)ParamWord(CacheScriptNode, 0xe8) };
+				if (elem)
+					elem->HasPropertyId(hp);
+				Node* src = elem;
+				if (hp[0] != 0)
+				{
+					uint32_t srcWord = 0;
+					if (elem)
+						elem->GetScriptEntityPropertyValue(0x69f, (uint8_t*)&srcWord);
+					src = (Node*)(uintptr_t)srcWord;
+				}
+				Vector4f srcPos;
+				Vector4f curPos;
+				if (src) src->GetWorldPos(srcPos);
+				cur->GetWorldPos(curPos);
+				dx = srcPos.x - curPos.x;
+				dy = srcPos.y - curPos.y;
+				dz = srcPos.z - curPos.z;
+			}
+			if (thread->HasCallStackRef()) { bail(); return; }
+
+			//  Jitter the offset (Rand_number @0x484FA0) and derive the
+			//  contact scale from its length.
+			float rand1 = 0.0f, rand2 = 0.0f;
+			if (tBuiltin)
+			{
+				tBuiltin->Rand_number(&rand1);
+				tBuiltin->Rand_number(&rand2);
+			}
+			dx += (rand1 - 0.5f) * 2.0f;
+			dy += 3.5f;
+			dz += (rand2 - 0.5f) * 2.0f;
+			const float len = sqrtf(dx * dx + dy * dy + dz * dz);
+			const float contactScale =
+				(asFloat(modeFlag) * 0.05f) * ((modeRadius - len) * 0.05f) + 15.0f;
+
+			//  Element 1 of Cache params+0x458 carries the aim scale.
+			cacheMark(0xf6);
+			float aimScale = 0.0f;
+			{
+				uint32_t v = 0;
+				Node* const e1 = listElem(ParamWord(CacheScriptNode, 0x458), 1);
+				if (e1)
+					e1->GetScriptEntityPropertyValue(0x191, (uint8_t*)&v);
+				aimScale = asFloat(v);
+			}
+
+			float dirx = dx, diry = dy, dirz = dz;
+			normalize3(dirx, diry, dirz);
+			const float scale = aimScale * contactScale;
+			dirx *= scale;
+			diry *= scale;
+			dirz *= scale;
+			normalize3(dirx, diry, dirz);
+
+			//  Packet gate: the element must carry Cache params+0xCC.
+			int hp[2] = { 0, (int)ParamWord(CacheScriptNode, 0xcc) };
+			if (elem)
+				elem->HasPropertyId(hp);
+			if (hp[0] == 0)
+				continue;
+
+			uint32_t packet[11] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+			uint32_t kind = poll(elem, 0);
+			if (kind == 6)
+			{
+				packet[0] = aimWord;
+				packet[1] = params[0x24 / sizeof(uint32_t)];
+				packet[2] = (uint32_t)(uintptr_t)cur;
+				packet[3] = (uint32_t)(uintptr_t)elem;
+				packet[4] = bits(dirx);
+				packet[5] = bits(diry);
+				packet[6] = bits(dirz);
+				Vector4f pos;
+				if (elem) elem->GetWorldPos(pos);
+				packet[7] = bits(pos.x);
+				packet[8] = bits(pos.y);
+				packet[9] = bits(pos.z);
+				packet[10] = modeFlag;
+			}
+			else
+			{
+				uint32_t kind2 = poll(elem, 0);
+				if (kind2 == 0 || poll(elem, 0) == 0x13)
+				{
+					uint32_t p698 = 0;
+					uint32_t p69d = 0;
+					if (elem)
+						elem->GetScriptEntityPropertyValue(0x698, (uint8_t*)&p698);
+					if (Node* const n698 = (Node*)(uintptr_t)p698)
+						n698->GetScriptEntityPropertyValue(0x69d, (uint8_t*)&p69d);
+					packet[0] = aimWord;
+					packet[1] = params[0x24 / sizeof(uint32_t)];
+					packet[2] = (uint32_t)(uintptr_t)cur;
+					packet[3] = p69d;
+					packet[4] = bits(dirx);
+					packet[5] = bits(diry);
+					packet[6] = bits(dirz);
+					Vector4f pos;
+					if (elem) elem->GetWorldPos(pos);
+					packet[7] = bits(pos.x - dirx * 0.3f);
+					packet[8] = bits(pos.y - diry * 0.3f);
+					packet[9] = bits(pos.z - dirz * 0.3f);
+					packet[10] = modeFlag;
+				}
+				else
+				{
+					packet[0] = aimWord;
+					packet[1] = params[0x24 / sizeof(uint32_t)];
+					packet[2] = (uint32_t)(uintptr_t)cur;
+					packet[3] = (uint32_t)(uintptr_t)elem;
+					packet[4] = bits(dirx);
+					packet[5] = bits(diry);
+					packet[6] = bits(dirz);
+					Vector4f pos;
+					if (elem) elem->GetWorldPos(pos);
+					packet[7] = bits(pos.x);
+					packet[8] = bits(pos.y);
+					packet[9] = bits(pos.z);
+					packet[10] = modeFlag;
+				}
+			}
+			if (elem)
+				elem->TriggerGlobalScript(0xd7, packet);
+			if (thread->HasCallStackRef()) { bail(); return; }
+		}
+
+		//  Query 2: radius 2.0, mask 1, truth 1.
+		{
+			int query[7] = { 0, 0, 0, 0, 0, 0, 0 };
+			Vector4f pos;
+			cur->GetWorldPos(pos);
+			query[1] = (int)bits(pos.x);
+			query[2] = (int)bits(pos.y);
+			query[3] = (int)bits(pos.z);
+			query[4] = (int)bits(2.0f);
+			query[5] = 1;
+			query[6] = 1;
+			if (tBuiltin)
+				tBuiltin->QuadTreeQuery(query);
+			if (list65)
+				list65->Delete((char*)&list);
+			list = (uint32_t)query[0];
+		}
+		if (thread->HasCallStackRef()) { bail(); return; }
+
+		{
+			const int count2 = listCount(list) / elemSize();
+			for (int i = 0; i < count2; ++i)
+			{
+				Node* const elem = listElem(list, i);
+				uint32_t p285 = 0;
+				uint32_t p286 = 0;
+				if (Node* const n5 = (Node*)(uintptr_t)poll(elem, 5))
+					n5->GetScriptEntityPropertyValue(0x285, (uint8_t*)&p285);
+				if (Node* const n5 = (Node*)(uintptr_t)poll(elem, 5))
+					n5->GetScriptEntityPropertyValue(0x286, (uint8_t*)&p286);
+				if (p285 != 0x17 || p286 != 0x13)
+				{
+					if (elem)
+						elem->TriggerGlobalScript(0x4e0, nullptr);
+					if (thread->HasCallStackRef()) { bail(); return; }
+				}
+			}
+		}
+
+		{
+			Node* const A = ParamNode(cur, 0x24);
+			Node* T = (Node*)(uintptr_t)poll(A, 0x17);
+			Node* U = (Node*)(uintptr_t)poll(T, 5);
+			if (U)
+			{
+				T = (Node*)(uintptr_t)poll(A, 0x17);
+				U = (Node*)(uintptr_t)poll(T, 5);
+				const int W = (int)poll(U, 1);
+				if (W >= 0)
+				{
+					T = (Node*)(uintptr_t)poll(A, 0x17);
+					Node* const X = (Node*)(uintptr_t)poll(T, 2);
+					if (X)
+						X->_86B4B0(2);
+					T = (Node*)(uintptr_t)poll(A, 0x17);
+					U = (Node*)(uintptr_t)poll(T, 5);
+					const int Y = (int)poll(U, 1);
+					if ((int32_t)(uintptr_t)ElemAt(ParamWord(X, 0x10), Y,
+					                              (DataType*)GlobalScriptsArray[216]) > 0)
+					{
+						T = (Node*)(uintptr_t)poll(A, 0x17);
+						U = (Node*)(uintptr_t)poll(T, 5);
+						if (U && (((U->m_Flags.m_Flags & 0xFFF) >> 2) & 1) != 0)
+						{
+							T = (Node*)(uintptr_t)poll(A, 0x17);
+							U = (Node*)(uintptr_t)poll(T, 5);
+							Node* const V = (Node*)(uintptr_t)poll(A, 0x17);
+							T = (Node*)(uintptr_t)poll(V, 5);
+							U->SetFlags((int)((T ? (T->m_Flags.m_Flags & 0xFFF) : 0) - 4));
+						}
+					}
+				}
+			}
+		}
+		bail();
+	}
+
+	//  Purpose: paired state for method 0x4DB (@848AA0, objdump):
+	//  clears UserType bit 0x40, sends -0x11/-0x13 on the Common
+	//  params+0x84/params+0x64 node when its params+0x0C matches this
+	//  node's params+0x20/params+0x18 word, removes this node from the
+	//  ignore list of params+0x18/params+0x18/params+0x14, sets node flag
+	//  bit 2 when clear, then (when the argument block's word 0 is set)
+	//  runs Helper_8460B0 into thread local slot 3 with {mode = args[1],
+	//  target = args[2..4]} and, on a nonzero result, re-runs
+	//  Helper_846580. Journals 8 on this node, clears params+0x28 and
+	//  re-arms Handler_844310 -> Handler_843EB0 (phase -1,
+	//  GlobalScriptsArray[24]). Tail Decrease (@0x48CD50).
+	static void State_848AA0(ScriptThread* thread, void* args)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+		uint32_t* const params = node->m_Parameters;
+
+		node->SetUserType(node->GetUserType() & ~0x40);
+
+		Node* const commonNode = ParamNode(ParamNode(CommonScriptNode, 0x84), 0x64);
+		if (ParamWord(commonNode, 0x0C) == ParamWord(ParamNode(node, 0x20), 0x18))
+		{
+			SendScript869E60(commonNode, -0x11, nullptr);
+			if (thread->HasCallStackRef())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+			SendScript869E60(commonNode, -0x13, nullptr);
+			if (thread->HasCallStackRef())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+		}
+
+		if (Node* const ignoreNode = ParamNode(ParamNode(ParamNode(node, 0x18), 0x18), 0x14))
+		{
+			int ignoreArg[1] = { (int)(uintptr_t)node };
+			ignoreNode->RemoveIgnoreNode(ignoreArg);
+			if (thread->HasCallStackRef())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+		}
+
+		uint32_t bit2 = 0;
+		{
+			const uint32_t flags = node->m_Flags.m_Flags & 0xFFF;
+			bit2 = (flags >> 2) & 1;
+			if (bit2 == 0)
+				node->SetFlags((int)(flags + 4));
+		}
+
+		if (args)
+		{
+			const uint32_t* const argWords = (const uint32_t*)args;
+			if (argWords[0] != 0)
+			{
+				uint32_t buf[5] = {
+					bit2, argWords[1], argWords[2], argWords[3], argWords[4]
+				};
+				ScriptThread::CurrentScriptNode = node;
+				Helper_8460B0(thread, buf);
+				thread->CurrentLocalSlot(3) = (int)buf[0];
+				if (thread->HasCallStackRef())
+				{
+					thread->DecreaseStateMessageCount();
+					return;
+				}
+				if (buf[0] != 0)
+				{
+					ScriptThread::CurrentScriptNode = node;
+					Helper_846580(thread);
+					if (thread->HasCallStackRef())
+					{
+						thread->DecreaseStateMessageCount();
+						return;
+					}
+				}
+			}
+		}
+
+		node->_86B4B0(8);
+		if (params)
+			params[0x28 / sizeof(uint32_t)] = 0;
+		thread->StoreMethodInformation(&Handler_844310, -1, &Handler_843EB0,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[24]);
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: paired state for method 0x4DB (@848C40, objdump).
-	//  LEFT OPEN: the native body calls 0x8460B0 (ported above) and
-	//  0x846580 (0x990-byte body, still unported) helpers around its
-	//  property/flag work. Only the DecreaseStateMessageCount tail
-	//  (@0x48CD50) is modelled here.
-	static void State_848C40(ScriptThread* thread, void*)
+	//  Purpose: paired state for method 0x4DB (@848C40, objdump): the
+	//  same UserType/Common-send/flag-2 prologue as State_848AA0, then
+	//  (when the argument block's word 0 is set) Helper_8460B0 into
+	//  thread local slot 6 with {mode = args[1], target = args[2..4]}
+	//  and, on a nonzero result, Helper_846580. Re-arms Handler_845960 ->
+	//  Handler_843EB0 (phase -1, GlobalScriptsArray[24]) and ends with
+	//  the Decrease tail (@0x48CD50). No ignore-list or params+0x28
+	//  work in this variant.
+	static void State_848C40(ScriptThread* thread, void* args)
 	{
-		//  left open (see purpose)
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node)
+		{
+			thread->DecreaseStateMessageCount();
+			return;
+		}
+
+		node->SetUserType(node->GetUserType() & ~0x40);
+
+		Node* const commonNode = ParamNode(ParamNode(CommonScriptNode, 0x84), 0x64);
+		if (ParamWord(commonNode, 0x0C) == ParamWord(ParamNode(node, 0x20), 0x18))
+		{
+			SendScript869E60(commonNode, -0x11, nullptr);
+			if (thread->HasCallStackRef())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+			SendScript869E60(commonNode, -0x13, nullptr);
+			if (thread->HasCallStackRef())
+			{
+				thread->DecreaseStateMessageCount();
+				return;
+			}
+		}
+
+		uint32_t bit2 = 0;
+		{
+			const uint32_t flags = node->m_Flags.m_Flags & 0xFFF;
+			bit2 = (flags >> 2) & 1;
+			if (bit2 == 0)
+				node->SetFlags((int)(flags + 4));
+		}
+
+		if (args)
+		{
+			const uint32_t* const argWords = (const uint32_t*)args;
+			if (argWords[0] != 0)
+			{
+				uint32_t buf[5] = {
+					bit2, argWords[1], argWords[2], argWords[3], argWords[4]
+				};
+				ScriptThread::CurrentScriptNode = node;
+				Helper_8460B0(thread, buf);
+				thread->CurrentLocalSlot(6) = (int)buf[0];
+				if (thread->HasCallStackRef())
+				{
+					thread->DecreaseStateMessageCount();
+					return;
+				}
+				if (buf[0] != 0)
+				{
+					ScriptThread::CurrentScriptNode = node;
+					Helper_846580(thread);
+					if (thread->HasCallStackRef())
+					{
+						thread->DecreaseStateMessageCount();
+						return;
+					}
+				}
+			}
+		}
+
+		thread->StoreMethodInformation(&Handler_845960, -1, &Handler_843EB0,
+		                               node,
+		                               (Scriptbaked*)GlobalScriptsArray[24]);
 		thread->DecreaseStateMessageCount();
 	}
 
