@@ -596,11 +596,62 @@ public:
 		//  unported: engine reset walker — see NOTE above.
 	}
 
-	//  NOTE: not fully decoded (native @0x699D60). Engine walker that
-	//  refreshes the meter widget's per-frame position from the vec3
-	//  in the argument slot, using the cached script node's property
-	//  table as input; writes a float* result pointer into the caller
-	//  slot when the `step` variant is used.
+	//  Purpose: native @0x62E110 flag helper (per-file copy of the
+	//  HUD_countdown helper): bail when Common params[0x88] is set or
+	//  the target is null, else SetFlags((flags & 0xFFE)) on it.
+	static void Helper_62E110(ScriptThread*, int* targetSlot)
+	{
+		if (!CommonScriptNode || !CommonScriptNode->m_Parameters)
+			return;
+		if (CommonScriptNode->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
+			return;
+		Node* const target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if (!target)
+			return;
+		target->SetFlags((int)(target->m_Flags.m_Flags & 0xFFE));
+	}
+
+	//  Purpose: native @0x62E140 flag helper (per-file copy of the
+	//  HUD_countdown helper): bail when the target equals
+	//  CurrentScriptNode params+0x84, params+0x88 is set or the target
+	//  is null, else SetFlags((flags & 0xFFE) | 1) on it. Callers set
+	//  CurrentScriptNode = CommonScriptNode first, as native.
+	static void Helper_62E140(ScriptThread*, int* targetSlot)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		Node* const target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if ((uint32_t)(uintptr_t)target == node->m_Parameters[0x84 / sizeof(uint32_t)])
+			return;
+		if (node->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
+			return;
+		if (!target)
+			return;
+		target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFE) | 1));
+	}
+
+	//  Purpose: Common-node colour at a byte offset (r/g/b floats,
+	//  alpha 0), shared by the meter walkers (@8FCFE0 consumers).
+	static ColorRGB CommonColorVec(int byteOffset)
+	{
+		ColorRGB color(0.0f, 0.0f, 0.0f, 0.0f);
+		if (CommonScriptNode && CommonScriptNode->m_Parameters)
+		{
+			const uint32_t* const p = CommonScriptNode->m_Parameters;
+			const int idx = byteOffset / sizeof(uint32_t);
+			color.r = *(const float*)&p[idx];
+			color.g = *(const float*)&p[idx + 1];
+			color.b = *(const float*)&p[idx + 2];
+		}
+		return color;
+	}
+
+	//  Purpose: native @0x699D60 (engine position refresh). Reads the
+	//  meter widget's sprite position through @483620, offsets it by the
+	//  Cache 0x264 chain's 0x2C words and writes it back through
+	//  SetPos (@88D6C0); then mirrors the Cache 0x268 chain's +0x24 word
+	//  into the widget's +0x104 and its 0x44 node's +0x80.
 	static void Local_699D60(ScriptThread* thread, void* arg, int step = 0)
 	{
 		(void)thread;
@@ -614,9 +665,36 @@ public:
 	//  script node's parameter chain.
 	static void Local_6999B0(ScriptThread* thread, void* arg)
 	{
-		(void)thread;
 		(void)arg;
-		//  unported: engine colour/alpha refresh — see NOTE above.
+		Node* const owner = ScriptThread::CurrentScriptNode;
+		if (!owner || !owner->m_Parameters)
+			return;
+		uint32_t* const params = owner->m_Parameters;
+
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E140(thread, (int*)&params[0xc / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef())
+			return;
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E140(thread, (int*)&params[0x10 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef())
+			return;
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E140(thread, (int*)&params[0x14 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef())
+			return;
+
+		if (Node* const n = (Node*)(uintptr_t)params[0xc / sizeof(uint32_t)])
+			((TextBox*)n)->SetTextColor(CommonColorVec(0x1ec));
+		if (Node* const n = (Node*)(uintptr_t)params[0x10 / sizeof(uint32_t)])
+			((TextBox*)n)->SetTextColor(ColorRGB(1.0f, 1.0f, 1.0f, 0.0f));
+		if (Node* const n = (Node*)(uintptr_t)params[0x10 / sizeof(uint32_t)])
+		{
+			ColorRGB color;
+			((TextBox*)n)->GetTextColor(color);
+			if (Node* const target = (Node*)(uintptr_t)params[0x14 / sizeof(uint32_t)])
+				((TextBox*)target)->SetTextColor(color);
+		}
 	}
 
 	//  NOTE: not fully decoded (native @0x699CD0). Engine walker that
@@ -624,9 +702,24 @@ public:
 	//  fade factor (+0x44).
 	static void Local_699CD0(ScriptThread* thread, void* arg)
 	{
-		(void)thread;
 		(void)arg;
-		//  unported: engine visibility toggle — see NOTE above.
+		Node* const owner = ScriptThread::CurrentScriptNode;
+		if (!owner || !owner->m_Parameters)
+			return;
+		uint32_t* const params = owner->m_Parameters;
+		Node* const n0c = (Node*)(uintptr_t)params[0xc / sizeof(uint32_t)];
+
+		const float fade = *(const float*)&params[0x44 / sizeof(uint32_t)];
+		const float scale[4] = { fade, 0.0f, 0.0f, 0.0f };
+		if (TextBox* const t = (TextBox*)n0c)
+		{
+			t->SetTextScale(scale);
+			float one = 1.0f; //  @0x9B33EC
+			t->CallPropertySetter(0x28, &one);
+		}
+
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E110(thread, (int*)&params[0xc / sizeof(uint32_t)]);
 	}
 
 	//  NOTE: not fully decoded (native @0x699B20). Engine fade walker:
@@ -634,9 +727,49 @@ public:
 	//  alpha toward it through the property-set thunks.
 	static void Local_699B20(ScriptThread* thread, void* arg)
 	{
-		(void)thread;
 		(void)arg;
-		//  unported: engine fade walker — see NOTE above.
+		Node* const owner = ScriptThread::CurrentScriptNode;
+		if (!owner || !owner->m_Parameters)
+			return;
+		uint32_t* const params = owner->m_Parameters;
+		Node* const n0c = (Node*)(uintptr_t)params[0xc / sizeof(uint32_t)];
+		Node* const n10 = (Node*)(uintptr_t)params[0x10 / sizeof(uint32_t)];
+		Node* const n14 = (Node*)(uintptr_t)params[0x14 / sizeof(uint32_t)];
+
+		float one = 1.0f; //  @0x9B33EC
+		if (n0c)
+			n0c->CallPropertySetter(0x28, &one);
+		if (n10)
+		{
+			n10->CallPropertySetter(0x28, &one);
+			float polled = 0.0f;
+			n10->GetScriptEntityPropertyValue(0x28, (uint8_t*)&polled);
+			if (n14)
+				n14->CallPropertySetter(0x28, &polled);
+		}
+
+		if (TextBox* const t = (TextBox*)n0c)
+			t->SetTextColor(CommonColorVec(0x1ec));
+		if (TextBox* const t = (TextBox*)n10)
+			t->SetTextColor(ColorRGB(1.0f, 1.0f, 1.0f, 0.0f));
+		if (TextBox* const t = (TextBox*)n10)
+		{
+			ColorRGB color;
+			t->GetTextColor(color);
+			if (TextBox* const target = (TextBox*)n14)
+				target->SetTextColor(color);
+		}
+
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E110(thread, (int*)&params[0xc / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef())
+			return;
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E110(thread, (int*)&params[0x10 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef())
+			return;
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E110(thread, (int*)&params[0x14 / sizeof(uint32_t)]);
 	}
 
 	//  NOTE: not fully decoded (native @0x698EF0). Engine step walker
@@ -677,7 +810,22 @@ public:
 	{
 		(void)thread;
 		(void)arg;
-		//  unported: engine alpha poll — see NOTE above.
+		Node* const owner = ScriptThread::CurrentScriptNode;
+		if (!owner || !owner->m_Parameters)
+			return;
+		uint32_t* const params = owner->m_Parameters;
+		Node* const n0c = (Node*)(uintptr_t)params[0xc / sizeof(uint32_t)];
+
+		float polled = 0.0f;
+		if (n0c)
+			n0c->GetScriptEntityPropertyValue(0x28, (uint8_t*)&polled);
+		const float stored = *(const float*)&params[0x30 / sizeof(uint32_t)];
+		if (stored <= polled && polled != stored && n0c)
+			n0c->CallPropertySetter(0x28, &params[0x30 / sizeof(uint32_t)]);
+		if (Node* const n = (Node*)(uintptr_t)params[0x10 / sizeof(uint32_t)])
+			n->CallPropertySetter(0x28, &params[0x30 / sizeof(uint32_t)]);
+		if (Node* const n = (Node*)(uintptr_t)params[0x14 / sizeof(uint32_t)])
+			n->CallPropertySetter(0x28, &params[0x30 / sizeof(uint32_t)]);
 	}
 
 	//  NOTE: not fully decoded (native @0x699FE0). Engine layout walker
