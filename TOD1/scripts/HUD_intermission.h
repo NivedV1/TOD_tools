@@ -6445,13 +6445,14 @@ public:
 							// @6CBEBE: the 0xB62/0xB61 property source is the
 							// page node Cache254->0x5C->0x48 (not the HUD), and
 							// @86A2B0(0x4A, 0x10C) is sent to the 0xB62 value
-							// with the 0xB61 word as buf[0] (@6CBF12).
+							// with buf = {menu prop 2 poll, 0xB61 word, 0}
+							// (@6CBE67/@6CBF26).
 							Node* const pageNode = Cache254Child(0x5C);
 							Node* const propNode = ParamNode(pageNode, 0x48);
 							uint32_t v62 = 0, v61 = 0;
 							PollSelf86A6A0(propNode, 0xB62, v62);
 							PollSelf86A6A0(propNode, 0xB61, v61);
-							uint32_t sbuf[2] = { v61, 0 };
+							uint32_t sbuf[3] = { poll, v61, 0 };
 							TrigScript86A2B0(WordNode(v62), 0x4A, 0x10C, (const uint8_t*)sbuf);
 							if (bailed())
 								return;
