@@ -3152,6 +3152,30 @@ public:
 		Helper_6B2530(thread, nullptr);
 	}
 
+	// Purpose: @6B9D00: clears the text slot of every params+0x178
+	// page record's +4 text box (SetTextSlotIndex(0)), journal 0x4E
+	// around each, for CommonScriptNode params+0x2A4 entries.
+	static void Helper_6B9D00(ScriptThread*, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		auto* pages = (std::vector<char>*)(uintptr_t)p[0x178 / 4];
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		const int32_t count = (int32_t)ParamWord(CommonScriptNode, 0x2A4);
+		while ((int32_t)p[0x43C / 4] <= count - 1)
+		{
+			hud->_86B4B0(0x4E);
+			Node* const box = WordNode(RecordWord(pages, p[0x43C / 4], 4));
+			if (box && EntityType::IsParentOf(tTextBox, box))
+				static_cast<TextBox*>(box)->SetTextSlotIndex(0);
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] += 1;
+		}
+	}
+
 	// Purpose: @6B0F80: clears the whole HUD menu latch/journal set
 	// (one journal per word), blanks the text of the params+0x194
 	// entry [3] text box, then AddProp 0x26 = 0 and Trig(0x474).
