@@ -509,6 +509,140 @@ public:
 			triggerNode->TriggerScript(0x44, 0xAE, nullptr);
 	}
 
+	//  Purpose: native @0x7C6130 (recursive, cdecl (thread, pair)):
+	//  walks the vehicle slot list at Cache params+0x438 and resolves
+	//  pair[0] to the next usable slot index (or 0x18 when none).
+	//  pair = {out, currentIndex, forced}. Bumps the scene through
+	//  TriggerScript(0x49,0x4E,{scene,4}), then for each slot applies
+	//  the native occupancy/random filters. Receivers resolved from
+	//  objdump: scene for the 0xA9F poll, Cache for the 0xEE journals,
+	//  and ParamNode(ParamNode(cur,0x20),0x2C)->m_Parent for the
+	//  property-3 poll.
+	static void Helper_7C6130(ScriptThread* thread, int* pair)
+	{
+		if (!thread || !pair)
+			return;
+		Node* const cur = ScriptThread::CurrentScriptNode;
+		if (!cur || !cur->m_Parameters)
+			return;
+		const int startIndex = pair[1];
+		int result = -1;
+
+		Entity* const scene = cur->GetScene();
+		uint32_t buf[2] = { (uint32_t)(uintptr_t)scene, 4 };
+		if (scene)
+			((Node*)scene)->TriggerScript(0x49, 0x4E, (const uint8_t*)buf);
+		if (thread->HasCallStackRef())
+			return;
+		if (buf[0] != 0)
+		{
+			Entity* const scene2 = cur->GetScene();
+			uint32_t buf2[2] = { (uint32_t)(uintptr_t)scene2, 4 };
+			if (scene2)
+				((Node*)scene2)->TriggerScript(0x49, 0x4E, (const uint8_t*)buf2);
+			uint32_t v = 0;
+			PollWord_869E80((Node*)scene2, 0xA9F, v);
+			result = (int)v;
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		int index = startIndex;
+		uint32_t listWord = ParamWord(CacheScriptNode, 0x438);
+		if (CacheScriptNode) CacheScriptNode->_86B4B0(0xEE);
+		if (ListStorageElemWord(listWord, index, Global65ElemSize()) == 0 &&
+		    result != index && pair[2] == 0)
+		{
+			ScriptThread::CurrentScriptNode = cur;
+			int recPair[3] = { 0, index, 1 };
+			Helper_7C6130(thread, recPair);
+			result = recPair[0];
+			index = recPair[0];
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		bool done = false;
+		do
+		{
+			++index;
+			bool generic = false;
+			if (index < (int)ParamWord(CommonScriptNode, 0x1AC))
+			{
+				if (index == 0 || index == 8 || index == 10 || index == 0x11 ||
+				    index == 0xE || index == 0x12 || index == 0xB)
+				{
+					generic = true;
+				}
+				else if (index == 0xC || index == 0x15 || index == 0x1C)
+				{
+					listWord = ParamWord(CacheScriptNode, 0x438);
+					if (CacheScriptNode) CacheScriptNode->_86B4B0(0xEE);
+					const bool occupied =
+						ListStorageElemWord(listWord, index, Global65ElemSize()) != 0 ||
+						result == index;
+					float r = 0.0f;
+					tBuiltin->Rand_number(&r);
+					if (occupied && r < 0.1f)
+					{
+						done = true;
+						Node* const n20 = ParamNode(cur, 0x20);
+						Node* const n2c = n20
+							? (Node*)(uintptr_t)ParamWord(n20, 0x2C) : nullptr;
+						if (n2c && n2c->m_Parent)
+						{
+							Node* const recv = n2c->m_Parent;
+							int ga[2] = { 0, (int)ParamWord(CacheScriptNode, 0x188) };
+							recv->HasPropertyId(ga);
+							if (ga[0] != 0)
+							{
+								uint32_t p = 0;
+								PollWord_869E80(recv, 3, p);
+								done = (int)p != 0;
+							}
+						}
+					}
+				}
+				else if (index == 4 || index == 0x13)
+				{
+					listWord = ParamWord(CacheScriptNode, 0x438);
+					if (CacheScriptNode) CacheScriptNode->_86B4B0(0xEE);
+					const bool occupied =
+						ListStorageElemWord(listWord, index, Global65ElemSize()) != 0 ||
+						result == index;
+					float r = 0.0f;
+					tBuiltin->Rand_number(&r);
+					if (occupied && r < 0.01f)
+						done = true;
+				}
+				else
+				{
+					generic = true;
+				}
+			}
+			else
+			{
+				index = 0;
+				generic = true;
+			}
+
+			if (generic)
+			{
+				listWord = ParamWord(CacheScriptNode, 0x438);
+				if (CacheScriptNode) CacheScriptNode->_86B4B0(0xEE);
+				if (!(ListStorageElemWord(listWord, index, Global65ElemSize()) == 0 &&
+				      result != index))
+					done = true;
+			}
+		} while (index != startIndex && !done);
+
+		listWord = ParamWord(CacheScriptNode, 0x438);
+		if (CacheScriptNode) CacheScriptNode->_86B4B0(0xEE);
+		if (ListStorageElemWord(listWord, index, Global65ElemSize()) == 0 && result != index)
+			index = 0x18;
+		*pair = index;
+	}
+
 	//  Purpose: documented no-op stub for the real-bodied
 	//  helper @0x7C6DE0 (cdecl (thread, 0); called by
 	//  State_7C7B30 and State_7C7C10; modelled as a stub
@@ -523,7 +657,7 @@ public:
 	//  journals 0xB, then runs the VM-thunked Helper_7C69F0
 	//  and TriggerScript(0x47, 0x48, null).
 	//  LEFT OPEN: starts with the recursive @0x7C6130 tree walk
-	//  (not ported in the repo) and calls VmCall_7C69F0, which is
+	//  (ported above) and calls VmCall_7C69F0, which is
 	//  itself still a stub.
 	static void Helper_7C6DE0(ScriptThread*, int)
 	{
