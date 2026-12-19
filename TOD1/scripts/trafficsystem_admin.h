@@ -1043,18 +1043,588 @@ public:
 		buf[0] = ((int)poll2 <= 0) ? 1 : 0;
 	}
 
-	//  LEFT OPEN: helper @0x7D1650 (real GOG body 0x7D1650-0x7D2B9C,
-	//  ~0x154D bytes, cdecl (thread, buf); called by helpers
-	//  @7D3010/@7D3B70 and Handler_7D4600 case 8). The body is a
-	//  long property-0x626/8/9/0/2 pipeline with TriggerGlobalScript
-	//  0x1DD, Helper_7C82C0 and Helper_7CA3B0/@7CA460 result reads.
-	//  Not ported yet: the interleaved branches and the many
-	//  CurrentScriptNode-relative journal/poll targets need a
-	//  per-instruction pass; the REA pseudocode alone was not
-	//  trusted for the call receivers. Kept as a no-op so the
-	//  registered methods still run.
-	static void Helper_7D1650(ScriptThread*, int*)
+	//  Purpose: section/route state helper @0x7D1650 (cdecl
+	//  (thread, buf); called by Helper_7D3010/@7D3B70 and
+	//  Handler_7D4600 case 8): reads property 0x626 of buf[0] into
+	//  this node's params+0x2C, then walks the traffic-section state
+	//  machine (status at section params+0x18, progress params+0xC,
+	//  length params+0x20), polls 8/9/0/2/10/1/3, and drives
+	//  Helper_7C82C0/@7C81F0/@7CF980. Per-call receivers verified
+	//  against the GOG body with objdump; the frame slots are reused
+	//  with different types, so each use keeps the type its
+	//  instruction gives it (mov word vs movss float).
+	//  Purpose: section/route state helper @0x7D1650 (cdecl
+	//  (thread, buf); called by Helper_7D3010/@7D3B70 and
+	//  Handler_7D4600 case 8): reads property 0x626 of buf[0] into
+	//  this node's params+0x2C, then walks the traffic-section state
+	//  machine (status at section params+0x18, progress params+0xC,
+	//  length params+0x20), polls 8/9/0/2/10/1/3, and drives
+	//  Helper_7C82C0/@7C81F0/@7CF980. Per-call receivers verified
+	//  against the GOG body with objdump; the frame slots are reused
+	//  with different types, so each use keeps the type its
+	//  instruction gives it (mov word vs movss float).
+	static void Helper_7D1650(ScriptThread* thread, int* buf)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!thread || !buf || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const sectionType = (DataType*)GlobalScriptsArray[152];
+		DataType* const sectionListType = (DataType*)GlobalScriptsArray[159];
+		DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
+		Node* const savedCurrent = node;
+		Node* const bufNode = (Node*)(uintptr_t)(uint32_t)buf[0];
+
+		int secA = 0;
+		int secB = 0;
+		int secC = 0;
+		int secD = 0;
+		if (sectionType)
+		{
+			sectionType->ReturnNew(&secA);
+			sectionType->ReturnNew(&secB);
+			sectionType->ReturnNew(&secC);
+			sectionType->ReturnNew(&secD);
+		}
+		auto cleanup = [&]() {
+			if (sectionType)
+			{
+				sectionType->Delete((char*)&secA);
+				sectionType->Delete((char*)&secB);
+				sectionType->Delete((char*)&secC);
+				sectionType->Delete((char*)&secD);
+			}
+		};
+
+		auto f32 = [](uint32_t u) {
+			union { uint32_t u; float f; } v;
+			v.u = u;
+			return v.f;
+		};
+		auto setSectionStatus = [&](uint32_t* p, uint32_t status) {
+			Node* const pn = (Node*)(uintptr_t)p[0x2C / sizeof(uint32_t)];
+			if (!PlausibleNode(pn))
+				return;
+			pn->_86B4B0(5);
+			if (pn->m_Parameters)
+				pn->m_Parameters[0x18 / sizeof(uint32_t)] = status;
+		};
+
+		auto body = [&]() {
+			union Word { uint32_t u; int i; float f; };
+			Word l130 = {};            //  status word to store at section params+0x18
+			uint32_t n12c = 0;         //  node / property-0x626 result
+			uint32_t n128 = 0;         //  poll-8 list storage
+			Word w10c = {};           //  poll-0 result (read as word or float)
+			float f124 = 0.0f;
+			float f120 = 0.0f, f11c = 0.0f, f118 = 0.0f;
+			uint32_t w114 = 0;
+			uint32_t n110 = 0;
+			float f108 = 0.0f, f104 = 0.0f, f100 = 0.0f;
+			uint32_t wfc = 0;
+			float ff8 = 0.0f, ff4 = 0.0f, ff0 = 0.0f;
+			uint32_t wec = 0;
+			float fe0 = 0.0f, fdc = 0.0f, fd8 = 0.0f;
+			uint32_t wd4 = 0;
+			float fd0 = 0.0f, fcc = 0.0f, fc8 = 0.0f, fc4 = 0.0f;
+			float fc0 = 0.0f, fbc = 0.0f, fb8 = 0.0f, fb4 = 0.0f;
+			float fb0 = 0.0f;
+			int ac = 0, a8 = 0;
+			int a4[2] = {0, 0};
+			float fc = 0.0f;
+			float f9c = 0.0f, f98 = 0.0f, f94 = 0.0f, f90 = 0.0f;
+			float f8c = 0.0f, f88 = 0.0f, f84 = 0.0f, f80 = 0.0f, f7c = 0.0f;
+			int i70 = 0;
+			float f6c = 0.0f;
+			int i68 = 0;
+			float f64 = 0.0f;
+			int i60 = 0;
+			float f5c = 0.0f, f58 = 0.0f, f54 = 0.0f, f50 = 0.0f;
+			int i4c = 0, i48 = 0;
+			float f44 = 0.0f, f40 = 0.0f;
+			int i38 = 0, i34 = 0, i30 = 0, i2c = 0, i28 = 0;
+			int i1c = 0, i18 = 0, i10 = 0;
+			int e0 = 0;
+			uint32_t i8 = 0;
+			int i4 = 0;
+			uint32_t trgArgs[2] = {0, 0};
+
+			//  @7D16D7: GetPropWord(0x626) on buf[0]; journal 8 on this
+			//  node; params+0x2C = result.
+			n12c = GetPropWord_86A6A0(bufNode, 0x626);
+			node->_86B4B0(8);
+			params[0x2C / sizeof(uint32_t)] = n12c;
+			Node* const propNode = (Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)];
+
+			a4[0] = (int)ParamWord(propNode, 0x28);
+			a4[1] = (int)ParamWord(propNode, 0x2C);
+			const uint32_t sectionStatus = ParamWord(propNode, 0x18);
+
+			if (sectionStatus == 1)
+			{
+				n12c = ParamWord(CacheScriptNode, 0x274);
+				a8 = (int)ParamWord((Node*)(uintptr_t)n12c, 4);
+				PollWord_869E80(bufNode, 9, (uint32_t&)ac);
+				if (a8 - ac < 500)
+				{
+					PollWord_869E80(bufNode, 0, w10c.u);
+					if (w10c.u == 1)
+					{
+						n12c = GetPropWord_86A6A0(bufNode, 0xF5);
+						trgArgs[0] = 0;
+						trgArgs[1] = 0;
+						if (PlausibleNode((Node*)(uintptr_t)n12c))
+							((Node*)(uintptr_t)n12c)->TriggerGlobalScript(0x1DD, trgArgs);
+						return;
+					}
+
+					//  @7D17CC: build a probe point from the converted
+					//  direction and the node world position.
+					f120 = 0.0f; f11c = 0.0f; fc4 = 0.0f; f118 = 1.0f; w114 = 0;
+					fc0 = 0.0f; fbc = 1.0f;
+					bufNode->ConvertDirectionToWorldSpace((int*)&fd0);
+					f9c = fd0; f98 = fcc; f94 = fc8;
+					if (thread->HasCallStackRef())
+						return;
+					bufNode->GetWorldPos(*(Vector4f*)&f108);
+					fe0 = f9c * 3.5f;
+					fdc = f98 * 3.5f;
+					fd8 = f94 * 3.5f;
+					wfc = 0;
+					f120 = fe0 + f108;
+					f11c = fdc + f104;
+					f118 = fd8 + f100;
+					f90 = f120 + 0.0f;
+					f8c = f11c + 0.3f;
+					wd4 = 0;
+					f88 = f118 + 0.0f;
+					w114 = 0;
+					wec = 0;
+					fc4 = 0.0f;
+					f108 = fe0;
+					f104 = fdc;
+					f100 = fd8;
+					ff8 = f90;
+					ff4 = f8c;
+					ff0 = f88;
+					fd0 = f90;
+					fcc = f8c;
+					fc8 = f88;
+					if (thread->HasCallStackRef())
+						return;
+					ff8 = f9c * 3.0f;
+					ff4 = f98 * 3.0f;
+					ff0 = f94 * 3.0f;
+					f120 = f90 + ff8;
+					f11c = f8c + ff4;
+					f118 = f88 + ff0;
+					wec = 0;
+					w114 = 0;
+					fc4 = 0.0f;
+					fd0 = f120;
+					fcc = f11c;
+					fc8 = f118;
+					f84 = f120;
+					f80 = f11c;
+					f7c = f118;
+					PollWord_869E80(bufNode, 8, n12c);
+					if (PlausibleNode((Node*)(uintptr_t)n12c))
+						*(uint32_t*)((char*)(uintptr_t)n12c + 0xF0) = 0x3F19999A;
+					if (thread->HasCallStackRef())
+						return;
+					PollWord_869E80(bufNode, 8, n12c);
+					fc8 = f90;
+					fbc = f84;
+					fc4 = f8c;
+					fc0 = f88;
+					fb8 = f80;
+					fcc = -NAN;
+					fb4 = f7c;
+					bufNode->TriggerScript(0x46, 0xB0, (uint8_t*)&fd0);
+					l130.f = fd0;
+					if (fd0 != 0.0f)
+					{
+						const uint32_t cache274 = ParamWord(CacheScriptNode, 0x274);
+						l130.f = (float)ParamWord((Node*)(uintptr_t)cache274, 4);
+						AddProp_869EA0(bufNode, 9, l130.u);
+						PollWord_869E80(bufNode, 8, n12c);
+						if (PlausibleNode((Node*)(uintptr_t)n12c))
+							*(uint32_t*)((char*)(uintptr_t)n12c + 0xF0) = 0;
+						if (!thread->HasCallStackRef())
+						{
+							PollWord_869E80(bufNode, 0, w10c.u);
+							if (w10c.u == 1)
+							{
+								n12c = GetPropWord_86A6A0(bufNode, 0xF5);
+								trgArgs[0] = 0;
+								trgArgs[1] = 0;
+								if (PlausibleNode((Node*)(uintptr_t)n12c))
+									((Node*)(uintptr_t)n12c)->TriggerGlobalScript(0x1DD, trgArgs);
+								if (thread->HasCallStackRef())
+									return;
+							}
+							PollWord_869E80(bufNode, 8, n12c);
+							l130.f = (float)ParamWord(CommonScriptNode, 0xD4);
+							if (PlausibleNode((Node*)(uintptr_t)n12c))
+								*(float*)((char*)(uintptr_t)n12c + 0xE8) = l130.f;
+							if (!thread->HasCallStackRef())
+							{
+								l130.f = (float)ParamWord(CommonScriptNode, 0xD4);
+								trgArgs[0] = l130.u;
+								PollWord_869E80(bufNode, 8, i8);
+								trgArgs[1] = (uint32_t)i8;
+								bufNode->ResolveObjectUsingProbe((int*)trgArgs);
+								if (!thread->HasCallStackRef())
+								{
+									bufNode->Contacts((int*)trgArgs);
+									if ((int)trgArgs[0] > 0)
+									{
+										int arg = (int)(uint32_t)buf[0];
+										ScriptThread::CurrentScriptNode = savedCurrent;
+										Helper_7C82C0(thread, &arg);
+									}
+								}
+							}
+						}
+						return;
+					}
+					PollWord_869E80(bufNode, 8, n12c);
+					if (PlausibleNode((Node*)(uintptr_t)n12c))
+						*(uint32_t*)((char*)(uintptr_t)n12c + 0xF0) = 0;
+					if (thread->HasCallStackRef())
+						return;
+				}
+			}
+
+			//  @7D1EBA: choose the nearest section on the route.
+			ac = (int)ParamWord(propNode, 0x18);
+			n12c = ParamWord(CacheScriptNode, 0x274);
+			const int iVar2 = (int)ParamWord((Node*)(uintptr_t)n12c, 4);
+			PollWord_869E80(bufNode, 9, (uint32_t&)i4);
+			if (ac == 1 && iVar2 - i4 < 500 && a4[1] != 0)
+				return;
+
+			PollWord_869E80(bufNode, 8, n128);
+			bufNode->_86B4B0(8);
+			const uint32_t sectionIndex = ParamWord(propNode, 4);
+			n110 = RawListElemWord(n128, (int)sectionIndex, sectionListType);
+			if (sectionType)
+				sectionType->Clone((const int*)&n110, &n110);
+			if (sectionType)
+				sectionType->Delete((char*)&secA);
+			secA = n110;
+			PollWord_869E80(bufNode, 8, n128);
+			bufNode->_86B4B0(8);
+			if (RawListCount(n128, sectionListType) > 0)
+			{
+				PollWord_869E80(bufNode, 8, n128);
+				bufNode->_86B4B0(8);
+				n110 = RawListElemWord(n128, 0, sectionListType);
+				if (sectionType)
+					sectionType->Clone((const int*)&n110, &n110);
+				if (sectionType)
+					sectionType->Delete((char*)&secB);
+				secB = n110;
+			}
+
+			n12c = ParamWord(propNode, 0x24);
+			f6c = f32(ParamWord(propNode, 0xC));
+			i68 = 0;
+			f124 = f32(ParamWord(propNode, 0x20));
+			i70 = (int)n12c;
+			f64 = f124;
+			if (n12c != 0)
+			{
+LAB_007d23d8:
+				n12c = GetPropWord_86A6A0((Node*)(uintptr_t)i70, 0x626);
+				PollWord_869E80((Node*)(uintptr_t)n12c, 2, (uint32_t&)fb0);
+				fc = fb0 - f6c;
+				if (fc < f64 * 3.0f)
+				{
+					n12c = GetPropWord_86A6A0((Node*)(uintptr_t)i70, 0x626);
+					PollWord_869E80((Node*)(uintptr_t)n12c, 3, (uint32_t&)f124);
+					if (ParamWord(propNode, 0x3C) < f124)
+					{
+						l130.f = 7.00649e-45f;
+						setSectionStatus(params, l130.u);
+						return;
+					}
+LAB_007d2835:
+					l130.f = 2.8026e-45f;
+					setSectionStatus(params, l130.u);
+					return;
+				}
+				l130.f = 0.0f;
+				if (fc < f64 * 5.0f)
+				{
+					n12c = GetPropWord_86A6A0((Node*)(uintptr_t)i70, 0x626);
+					PollWord_869E80((Node*)(uintptr_t)n12c, 3, (uint32_t&)f124);
+					if (ParamWord(propNode, 0x3C) < f124)
+					{
+						l130.f = 7.00649e-45f;
+						goto LAB_007d268e;
+					}
+LAB_007d2b83:
+					l130.f = 4.2039e-45f;
+				}
+LAB_007d268e:
+				setSectionStatus(params, l130.u);
+				return;
+			}
+
+			f124 = f32(ParamWord(propNode, 0x20));
+			fb0 = f32(ParamWord(propNode, 0xC));
+			f64 = f124;
+			if (1.0f < fb0 + f124)
+			{
+				PollWord_869E80(bufNode, 8, n128);
+				bufNode->_86B4B0(8);
+				i60 = RawListCount(n128, sectionListType);
+				if (0 < i60)
+				{
+					f5c = 1.0f - f32(ParamWord(propNode, 0xC));
+					f58 = *(float*)(uintptr_t)(secA + 0xC);
+					f54 = 1.0f / f58;
+					f50 = f54 * f5c;
+					PollWord_869E80(bufNode, 8, n128);
+					bufNode->_86B4B0(8);
+					i60 = RawListCount(n128, sectionListType);
+					i48 = 0;
+					f44 = 1000.0f;
+					f40 = 1.0f;
+					i4c = 0;
+					if (-1 < i60 - 1)
+					{
+						do
+						{
+							PollWord_869E80(bufNode, 8, n128);
+							bufNode->_86B4B0(8);
+							n110 = RawListElemWord(n128, i4c, sectionListType);
+							if (sectionType)
+								sectionType->Clone((const int*)&n110, &n110);
+							if (sectionType)
+								sectionType->Delete((char*)&secC);
+							secC = n110;
+							i34 = 0;
+							const int elemSize = ListElemSizeDwords(entityListType);
+							if (0 < (int)RawListCount(ParamWord((Node*)(uintptr_t)secC, 0x1C), entityListType))
+							{
+								do
+								{
+									i38 = (int)RawListElemWord(
+										ParamWord((Node*)(uintptr_t)secC, 0x1C), i34, entityListType);
+									n12c = GetPropWord_86A6A0((Node*)(uintptr_t)i38, 0x626);
+									PollWord_869E80((Node*)(uintptr_t)n12c, 2, (uint32_t&)f124);
+									if (f124 < f44)
+									{
+										i68 = i4c;
+										i48 = i38;
+										n12c = GetPropWord_86A6A0((Node*)(uintptr_t)i38, 0x626);
+										PollWord_869E80((Node*)(uintptr_t)n12c, 2, (uint32_t&)f124);
+										f44 = f124;
+										f40 = *(float*)(uintptr_t)(secC + 0xC);
+									}
+									++i34;
+								} while (i34 < (int)RawListCount(
+									ParamWord((Node*)(uintptr_t)secC, 0x1C), entityListType));
+							}
+							(void)elemSize;
+							++i4c;
+						} while (i4c <= i60 - 1);
+					}
+					f6c = f40 * f50;
+					f64 = f40 * f64 * f54;
+					i70 = i48;
+					f5c = f6c;
+				}
+				if (i70 != 0)
+					goto LAB_007d23d8;
+			}
+
+			l130.f = 1.4013e-45f;
+			i30 = 0;
+			PollWord_869E80(bufNode, 1, w10c.u);
+			if (w10c.u == 1)
+			{
+				i30 = 1;
+LAB_007d24ce:
+				i2c = 3;
+				PollWord_869E80(bufNode, 8, n128);
+				bufNode->_86B4B0(8);
+				if (RawListCount(n128, sectionListType) > 0)
+					i2c = *(int*)(uintptr_t)(secB + 0x10);
+				if (i2c == 0 || i2c == 1)
+				{
+					l130.f = 1.4013e-45f;
+					i28 = *(int*)(uintptr_t)(secA + 0x18);
+					if (i28 != 2)
+					{
+						if (i28 == 0)
+						{
+							i1c = 1;
+							f124 = f32(ParamWord(propNode, 0xC));
+							fb0 = f32(ParamWord(propNode, 0x20));
+							if (f124 < fb0)
+								ScriptThread::CurrentScriptNode = savedCurrent;
+						}
+						else
+						{
+							if (i28 != 1)
+								return;
+							i18 = 1;
+							fb0 = f32(ParamWord(propNode, 0x20));
+							if (f32(ParamWord(propNode, 0xC)) < fb0)
+								ScriptThread::CurrentScriptNode = savedCurrent;
+							f124 = f32(ParamWord(propNode, 0xC));
+							if (f124 < 0.5f)
+								goto LAB_007d2b83;
+							l130.f = 0.0f;
+						}
+						goto LAB_007d268e;
+					}
+					int selArgs[3] = {0, (int)(uint32_t)buf[0], 1};
+					ScriptThread::CurrentScriptNode = savedCurrent;
+					Helper_7CF980(thread, selArgs);
+					if (selArgs[0] != 0)
+					{
+						f124 = f32(ParamWord(propNode, 0xC));
+						if (0.5f <= f124)
+						{
+							l130.f = 0.0f;
+							setSectionStatus(params, l130.u);
+							return;
+						}
+						goto LAB_007d2857;
+					}
+				}
+				else
+				{
+					i28 = *(int*)(uintptr_t)(secA + 0x18);
+					if (i28 != 2)
+					{
+						f124 = f32(ParamWord(propNode, 0xC));
+						if (f124 <= 1.0f - f32(ParamWord(propNode, 0x20)))
+							l130.f = 4.2039e-45f;
+						else
+							l130.f = 2.8026e-45f;
+						setSectionStatus(params, l130.u);
+						return;
+					}
+				}
+				l130.f = 2.8026e-45f;
+				setSectionStatus(params, l130.u);
+				return;
+			}
+			if (i30 != 0)
+				goto LAB_007d24ce;
+			i30 = 0;
+			PollWord_869E80(bufNode, 1, w10c.u);
+			if (w10c.u == 1)
+			{
+				i30 = 1;
+LAB_007d27b6:
+				i1c = 0;
+				ScriptThread::CurrentScriptNode = savedCurrent;
+				Helper_7C81F0(thread, &e0);
+				if (e0 != 0)
+					i1c = 1;
+				if (params[0x50 / 4] != 1 || i1c != 0)
+				{
+					if (params[0x50 / 4] != 0 && i1c != 1)
+					{
+						l130.f = 0.0f;
+						setSectionStatus(params, l130.u);
+						return;
+					}
+					l130.f = 1.4013e-45f;
+					PollWord_869E80(bufNode, 10, (uint32_t&)a8);
+					if (a8 == (int)params[0x4C / 4] || i1c == 1)
+					{
+						l130.f = 1.4013e-45f;
+						i18 = 1;
+						i10 = -1;
+						if (sectionType)
+							sectionType->Delete((char*)&secD);
+						if (sectionType)
+							sectionType->ReturnNew(&secD);
+						PollWord_869E80(bufNode, 8, n128);
+						bufNode->_86B4B0(8);
+						++i10;
+						if (i10 < RawListCount(n128, sectionListType))
+						{
+							do
+							{
+								if (sectionType)
+									sectionType->Delete((char*)&secD);
+								uint32_t* const elem = RawListElemPtr(n128, i10, sectionListType);
+								if (sectionType && elem)
+									sectionType->Clone((const int*)elem, &secD);
+								if (*(int*)(uintptr_t)(secD + 0x10) != 0 &&
+								    *(int*)(uintptr_t)(secD + 0x10) != 1)
+								{
+									i18 = 0;
+									goto LAB_007d2a2f;
+								}
+								PollWord_869E80(bufNode, 8, n128);
+								bufNode->_86B4B0(8);
+								++i10;
+							} while (i10 < RawListCount(n128, sectionListType));
+						}
+						if (i18 == 0)
+						{
+LAB_007d2a2f:
+							f124 = f32(ParamWord(propNode, 0xC));
+							if (f124 <= 1.0f - f32(ParamWord(propNode, 0x20)))
+								goto LAB_007d2b83;
+							l130.f = 2.8026e-45f;
+							goto LAB_007d268e;
+						}
+						ScriptThread::CurrentScriptNode = savedCurrent;
+						l130.f = 0.0f;
+						setSectionStatus(params, l130.u);
+						return;
+					}
+				}
+				f124 = f32(ParamWord(propNode, 0xC));
+				if (1.0f - f32(ParamWord(propNode, 0x20)) < f124)
+					goto LAB_007d2835;
+LAB_007d2857:
+				l130.f = 4.2039e-45f;
+				setSectionStatus(params, l130.u);
+				return;
+			}
+			if (i30 != 0)
+				goto LAB_007d27b6;
+			PollWord_869E80(bufNode, 1, w10c.u);
+			if (w10c.u != 4.2039e-45f)
+			{
+				PollWord_869E80(bufNode, 8, n128);
+				bufNode->_86B4B0(8);
+				if (RawListCount(n128, sectionListType) == 0)
+				{
+LAB_007d2b1b:
+					l130.f = 2.8026e-45f;
+				}
+				else if (*(int*)(uintptr_t)(secB + 0x10) != 0)
+				{
+					f124 = f32(ParamWord(propNode, 0xC));
+					if (f124 <= 1.0f - f32(ParamWord(propNode, 0x20)) * 3.0f)
+						l130.f = 0.0f;
+					else
+					{
+						if (*(int*)(uintptr_t)(secB + 0x10) != 0 &&
+						    *(int*)(uintptr_t)(secB + 0x10) != 1)
+							goto LAB_007d2b1b;
+						l130.f = 4.2039e-45f;
+					}
+				}
+				goto LAB_007d268e;
+			}
+			l130.f = 1.4013e-45f;
+			setSectionStatus(params, l130.u);
+		};
+		body();
+		cleanup();
 	}
 
 	//  Purpose: direction-to-world helper @0x88C900 (thiscall
