@@ -1468,6 +1468,28 @@ public:
 			ListFill70F150(thread, cacheList(0x47C), powerTaunts);
 			if (thread->HasCallStackRef()) return;
 		}
+		{
+			//  @71F077: append the children of each named node to its
+			//  Cache list (@70F320), one notify per list.
+			struct { const char* name; int notify; uint32_t off; } const rows[] = {
+				{"SubMissionTaunts", 0xFE, 0x478},
+				{"EnemyFrenzying", 0x100, 0x480},
+				{"Passenger_StealCar", 0x112, 0x4C8},
+				{"Passenger_Damaged", 0x113, 0x4CC},
+				{"Passenger_Panic", 0x114, 0x4D0},
+				{"Enemy_Man_Dying", 0x110, 0x4C0},
+				{"Enemy_Woman_Dying", 0x111, 0x4C4},
+				{"Traffic_Horns", 0x115, 0x4D4},
+			};
+			for (const auto& row : rows)
+			{
+				Node* const found = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], row.name);
+				if (thread->HasCallStackRef()) return;
+				cacheNode->_86B4B0(row.notify);
+				ListAppendChildren70F320(cacheList(row.off), found);
+				if (thread->HasCallStackRef()) return;
+			}
+		}
 
 		cacheNode->_86B4B0(0xE8);
 		ListResize70F360((void*)(uintptr_t)cacheParams[0x420 / sizeof(uint32_t)],
