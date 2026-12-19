@@ -403,14 +403,233 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
+	//  Purpose: matrix-to-quaternion conversion (@0x46BB10, trace/diagonal
+	//  branch selection; character_Normal_Move_ctrl copy). Input is a 4x4
+	//  row-major matrix, output the quaternion (x,y,z,w) in out4.
+	static void Helper_46BB10(const float* m, float* out4)
+	{
+		const float trace = m[0] + m[5] + m[10];
+		if (trace > 0.0f)
+		{
+			const float s = sqrtf(trace + 1.0f) * 2.0f;
+			out4[3] = 0.25f * s;
+			out4[0] = (m[9] - m[6]) / s;
+			out4[1] = (m[2] - m[8]) / s;
+			out4[2] = (m[7] - m[1]) / s;
+		}
+		else if (m[0] > m[5] && m[0] > m[10])
+		{
+			const float s = sqrtf(1.0f + m[0] - m[5] - m[10]) * 2.0f;
+			out4[3] = (m[9] - m[6]) / s;
+			out4[0] = 0.25f * s;
+			out4[1] = (m[1] + m[4]) / s;
+			out4[2] = (m[2] + m[8]) / s;
+		}
+		else if (m[5] > m[10])
+		{
+			const float s = sqrtf(1.0f + m[5] - m[0] - m[10]) * 2.0f;
+			out4[3] = (m[2] - m[8]) / s;
+			out4[0] = (m[1] + m[4]) / s;
+			out4[1] = 0.25f * s;
+			out4[2] = (m[6] + m[9]) / s;
+		}
+		else
+		{
+			const float s = sqrtf(1.0f + m[10] - m[0] - m[5]) * 2.0f;
+			out4[3] = (m[7] - m[1]) / s;
+			out4[0] = (m[2] + m[8]) / s;
+			out4[1] = (m[6] + m[9]) / s;
+			out4[2] = 0.25f * s;
+		}
+	}
+
+	//  Purpose: native helper @0x62A150 (cdecl (thread, buf)): builds an
+	//  orthonormal rotation basis from buf[4..6] (secondary axis Y when the
+	//  XZ length is >= 0.9f, else Z) and writes its quaternion to buf[0..3]
+	//  (vehicle_placeholder copy).
+	static void Helper_62A150(ScriptThread*, uint32_t* buf)
+	{
+		if (!buf)
+			return;
+		float* const out = (float*)buf;
+		const float x = out[4], y = out[5], z = out[6];
+		float f2 = -x;
+		const float f4 = z;
+		float f5 = 0.0f;
+		if (0.9f <= f2 * f2 + f4 * f4) //  @0x9B38F0
+			f2 = 1.0f;
+		else
+		{
+			f5 = 1.0f;
+			f2 = 0.0f;
+		}
+		float m[16] = {};
+		m[0] = z * f2;
+		m[1] = 0.0f - z * f5;
+		m[2] = y * f5 - f2 * x;
+		m[5] = 1.0f;
+		m[8] = x;
+		m[9] = y;
+		m[10] = z;
+		float q[4];
+		Helper_46BB10(m, q);
+		out[0] = q[0];
+		out[1] = q[1];
+		out[2] = q[2];
+		out[3] = q[3];
+	}
+
+	//  Purpose: native @0x8460B0 (cdecl (thread, buf)): weapon-shell world
+	//  placement. Snapshots the current node's world position and the
+	//  Common 0x84 node's world orientation, fires 0xE6 with params+0x70,
+	//  then resolves the 0x18 node's 0x58 chain and dispatches 0xF6 with
+	//  position/orientation (or a target-derived quaternion built by
+	//  Helper_62A150). buf = {result, mode, target x, y, z}.
+	static void Helper_8460B0(ScriptThread* thread, uint32_t* buf)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !buf)
+			return;
+		uint32_t* const params = node->m_Parameters;
+
+		auto bits = [](const float f) { uint32_t w; std::memcpy(&w, &f, 4); return w; };
+		//  Element walk of GlobalScriptsArray[65] lists (raw layout).
+		auto listElem = [](Node* listNode, int index) -> Node*
+		{
+			DataType* const type = (DataType*)GlobalScriptsArray[65];
+			if (!listNode || !type)
+				return nullptr;
+			const uint32_t holder = *(const uint32_t*)(uintptr_t)((uintptr_t)listNode + 4);
+			if (!holder)
+				return nullptr;
+			const uint32_t base = *(const uint32_t*)(uintptr_t)(holder + 4);
+			if (!base)
+				return nullptr;
+			const int32_t scale = *(const int32_t*)((const char*)type + 0x24);
+			return (Node*)(uintptr_t)*(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+		};
+		auto cacheElem = [&]() -> Node*
+		{
+			return listElem((CacheScriptNode && CacheScriptNode->m_Parameters)
+				? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x3f0 / sizeof(uint32_t)] : nullptr, 0x2c);
+		};
+
+		Vector4f worldPos;
+		node->GetWorldPos(worldPos);
+		if (thread->HasCallStackRef())
+			return;
+
+		int orient[4] = { 0, 0, 0, 0 };
+		if (Node* const orientNode = ParamNode(CommonScriptNode, 0x84))
+			orientNode->GetWorldOrient(orient);
+		if (thread->HasCallStackRef())
+			return;
+
+		if (params[0x80 / sizeof(uint32_t)] != 0)
+		{
+			uint32_t scriptArg = params[0x58 / sizeof(uint32_t)];
+			node->TriggerScript(0x49, 0xfb, (const uint8_t*)&scriptArg);
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		Node* const p18 = (Node*)(uintptr_t)params[0x18 / sizeof(uint32_t)];
+		{
+			Node* const e6Node = (p18 && p18->m_Parameters)
+				? (Node*)(uintptr_t)p18->m_Parameters[0xc / sizeof(uint32_t)] : nullptr;
+			uint32_t e6Args[2] = { params[0x70 / sizeof(uint32_t)], 0xffffffffu };
+			if (e6Node)
+				e6Node->TriggerGlobalScript(0xe6, e6Args);
+		}
+		if (thread->HasCallStackRef())
+			return;
+
+		Node* const n58 = (p18 && p18->m_Parameters)
+			? (Node*)(uintptr_t)p18->m_Parameters[0x58 / sizeof(uint32_t)] : nullptr;
+		uint32_t pos[3] = { bits(worldPos.x), bits(worldPos.y), bits(worldPos.z) };
+		uint32_t ori[4] = { (uint32_t)orient[0], (uint32_t)orient[1],
+		                    (uint32_t)orient[2], (uint32_t)orient[3] };
+		uint32_t args7[7] = { 0, 0, 0, 0, 0, 0, 0 };
+		auto fillPosOri = [&]()
+		{
+			args7[0] = pos[0]; args7[1] = pos[1]; args7[2] = pos[2];
+			args7[3] = ori[0]; args7[4] = ori[1]; args7[5] = ori[2]; args7[6] = ori[3];
+		};
+
+		if (params[0x78 / sizeof(uint32_t)] == 0)
+		{
+			if (buf[1] == 0) { buf[0] = 0; return; }
+		}
+		else if (buf[1] == 0)
+		{
+			if (params[0xc / sizeof(uint32_t)] == 4)
+			{
+				if (n58) n58->_86B4B0(0x12);
+				if (n58 && *(const uint32_t*)(uintptr_t)n58 == 0)
+				{
+					fillPosOri();
+					if (n58) n58->_86B4B0(0xdc);
+					if (n58) n58->TriggerGlobalScript(0xf6, args7);
+					if (thread->HasCallStackRef()) return;
+					if (n58) n58->_86B4B0(0xdc);
+					if (n58) n58->TriggerGlobalScript(0xf6, args7);
+					if (!thread->HasCallStackRef()) buf[0] = 1;
+					return;
+				}
+				if (CacheScriptNode) CacheScriptNode->_86B4B0(0xdc);
+				if (Node* const elem = cacheElem())
+				{
+					fillPosOri();
+					elem->TriggerGlobalScript(0xf6, args7);
+				}
+				if (thread->HasCallStackRef()) return;
+			}
+
+			if (buf[2] == 0 && buf[3] == 0 && buf[4] == 0)
+			{
+				fillPosOri();
+				if (n58) n58->TriggerGlobalScript(0xf6, args7);
+				if (!thread->HasCallStackRef()) buf[0] = 1;
+				return;
+			}
+
+			uint32_t helperBuf[8] = { 0, 0, 0, 0, buf[2], buf[3], buf[4], 0 };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62A150(thread, helperBuf);
+			args7[0] = pos[0]; args7[1] = pos[1]; args7[2] = pos[2];
+			args7[3] = helperBuf[0]; args7[4] = helperBuf[1];
+			args7[5] = helperBuf[2]; args7[6] = helperBuf[3];
+			if (n58) n58->TriggerGlobalScript(0xf6, args7);
+			if (!thread->HasCallStackRef()) buf[0] = 1;
+			return;
+		}
+
+		//  Target already set: refresh the 0x3F0 chain or send -5.
+		if (params[0xc / sizeof(uint32_t)] == 4)
+		{
+			if (CacheScriptNode) CacheScriptNode->_86B4B0(0xdc);
+			if (Node* const elem = cacheElem())
+			{
+				fillPosOri();
+				elem->TriggerGlobalScript(0xf6, args7);
+			}
+			if (!thread->HasCallStackRef()) buf[0] = 0;
+			return;
+		}
+		uint32_t sendArg = 1;
+		SendScript869E60(p18, -5, &sendArg);
+		if (!thread->HasCallStackRef()) buf[0] = 1;
+	}
+
 	//  Purpose: paired state for method 0x4DB (@848AA0, objdump).
-	//  LEFT OPEN: the native body calls the unported 0x8460B0
-	//  (0x1FE bytes) and 0x846580 (0x990 bytes) helpers around its
-	//  property/flag work. Only the DecreaseStateMessageCount tail
-	//  (@0x48CD50) is modelled here.
+	//  Native body: clears thread flag 0x40, sends -0x11/-0x13 on the
+	//  Common condition, refreshes the 0xC local slot through
+	//  Helper_8460B0 (ported above) and, on a nonzero result, re-runs
+	//  Helper_846580 (0x990-byte body, still unported), then re-arms
+	//  Handler_844310 -> Handler_843EB0. Only the Decrease tail
+	//  (@0x48CD50) is modelled here until Helper_846580 is ported.
 	static void State_848AA0(ScriptThread* thread, void*)
 	{
-		//  left open (see purpose)
 		thread->DecreaseStateMessageCount();
 	}
 
