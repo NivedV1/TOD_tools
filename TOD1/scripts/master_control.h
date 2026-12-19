@@ -37,15 +37,12 @@
 // State_72DFE0, State_72E020, State_72D4D0, State_72E070,
 // State_72DD20, State_72D580 (helper 0x72AA80), State_72BEC0,
 // State_72D5D0, State_72D540, State_72D500, State_72D520,
-// State_72D560. State_72EE40 is now ported (helper 0x72E0A0, via the
-// dedicated s_blockload push helper). The only remaining stub is
-// State_72EE10 (helper 0x72E350): its comment keeps the blockers --
-// the nested list(list) loop and AddScriptProperty copies -- that
-// current repo precedents cannot model. It remains env-gated
-// (TOD_SCRIPT_TRACE) preserving native registration order and
-// dispatch shape (it runs the native DecreaseStateMessageCount
-// (0x48CD50) tail), so a dispatched thread deterministically unwinds
-// instead of executing unported gameplay logic. Note that the old
+// State_72D560. State_72EE40 is ported (helper 0x72E0A0, via the
+// dedicated s_blockload push helper) and State_72EE10 (helper
+// 0x72E350) is ported too (see Helper_72E350's comment for the list
+// walk, cursor rotation, property-copy receivers and the nested
+// s_genericres loop), so every registered handler has a body.
+// Note that the old
 // "SecuROM VM thunk" census for 72ADB0/72AE10/72A690/72A780/72BB70
 // came from the pre-GOG dump; in TOD-GOG the real plaintext bodies sit
 // at those VAs and are ported above.
@@ -310,7 +307,7 @@ public:
 	// *[0x12AEB20]=0x012F9730, a .securom VM block; the plaintext
 	// continuation @87AD96 is the body -- allocate, per-field
 	// Clone, store into *to -- resolving exactly like the
-	// ListType::Clone precedent @8717D0 -> stub @75E69B ->
+	// ListType::Clone precedent @8717D0 -> VM block @75E69B ->
 	// continuation @8717E1, whose register setup at @87AD80-90
 	// (eax=[this+0x40]=Size, ecx=*src, also saved for the field
 	// loop) is consumed verbatim by @87AD96). The repo StructType
@@ -450,6 +447,20 @@ public:
 		if (!other)
 			return;
 		OtherThreadFlagsByte(other) &= (unsigned char)~0x0C;
+	}
+
+	//  Purpose: native @0x62E110 flag helper (per-file copy, as in
+	//  master_control_load_ctrl.h): unless CommonScriptNode
+	//  params[0x88] is set, clear the target node's Disable bit via
+	//  SetFlags(flags & 0xFFE). Used by State_72EE10's 0x130 gate.
+	static void Helper_62E110(ScriptThread*, int* targetSlot)
+	{
+		if (!CommonScriptNode || ParamWord(CommonScriptNode, 0x88) != 0)
+			return;
+		Node* const target = targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if (!target || !IsRegisteredNode(target))
+			return;
+		target->SetFlags((int)(target->m_Flags.m_Flags & 0xFFE));
 	}
 
 	//  Purpose: native @0x62E140 flag helper (per-file copy, as in
@@ -2183,76 +2194,361 @@ public:
 		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72EE10-0x72EE30 (thr jmp tail; method id 0x304,
-	// thread Proc_72C650): SKIPPED (helper large). Wrapper only:
-	// calls helper 0x72E350 (thread, &{*(uint32_t*)args}) then
-	// tails to DecreaseStateMessageCount (0x48CD50). Helper
-	// census: 0x72E350-0x72EDD2 ret, int3 pad to State_72EDE0
-	// @0x72EDE0 (~0xA82), plaintext entry with no mid-body
-	// jmp *slot. Callees all have repo idioms (struct
-	// ReturnNew x4 / Delete x6 / Clone x2 on Global[251]
-	// s_AIPassenger {Entity, vector} and Global[255]
-	// s_genericres {Entity, Entity, number, truth, truth}
-	// (ScriptDatabase.cpp) -- plain fields, so WaitingStruct-
-	// style zero-init/memcpy modelling would be exact;
-	// 869E80 polls x20, 86A6A0 polls x16, 86A6C0 setters x16,
-	// 869EA0 AddScriptProperty x11, 869E60 sends x2, 86A340
-	// TriggerGlobalScript x2, 88CA80 GetWorldPos /
-	// 88E600 SetWorldPos / 88CAE0 GetWorldOrient /
-	// 88E660 SetWorldOrient, _86B4B0 markers x10,
-	// PerformOperation(7) index-of on Global[65]
-	// list(entity) @0x72E5C5, Helper_62E140 x2 (@0x72E537 /
-	// @0x72ED0F; modelled in character_sentry_ai.h /
-	// Lever_Root.h, not in this file) and VM body 62E110 x2
-	// (@0x72ED1C / @0x72ED73; cf. Helper_72B2D0)) -- but the
-	// loops walk three lists with raw [[list+4]+4] element
-	// buffers and [type+0x24] Size idiv counts (@0x72E41D /
-	// @0x72E57C / @0x72E67A / @0x72E832 / @0x72E942), including
-	// a Cache params[0x58C] counter-wrap block
-	// (@0x72E5F8-0x72E6A8), and copy ~60 properties between
-	// the two struct locals' field-0 nodes. Reassessment
-	// with current precedents: the first loop (counter -1,
-	// pre-increment, poll 0x30 list word re-read each pass,
-	// element via [[list+4]+4] + counter*Size372, Global[372]
-	// list(s_AIPassenger) [0xA3BD74]) and the counter-wrap
-	// block (idx = Cache params[0x58C]; target =
-	// Cache[0x510] list(entity) elem[idx] via Global[65];
-	// params[0x58C] = idx+1 with marker 0x143, wrapping to 0
-	// when idx+1 >= count, then target re-loaded) now map
-	// cleanly onto WaitingListCount/Index (op5/op10) and
-	// load_ctrl's EntityListCount/IndexWord, and Helper_
-	// 62E140/62E110 are modelled in master_control_load_ctrl.h
-	// (copyable). Two blockers remain, so no half-port: (1)
-	// the nested s_genericres loop @0x72E7F1-0x72E94D walks
-	// Global[403] list(list(s_genericres)) [0xA3BDF0] /
-	// Global[336] list(s_genericres) [0xA3BCE4] with the outer
-	// element loaded as [[list+4]+4] + [0xA3BDF0]+0x24 (a
-	// single Size, not counter*Size) at @0x72E828/@0x72E863/
-	// @0x72E938, esi += 4 drift and the outer list word
-	// re-read from the intermediate node's params[0x14] each
-	// pass, while the inner index is counter*Size336 -- the
-	// outer index (element 0 vs 1) cannot be resolved from
-	// the WaitingListIndex precedent, which always uses an
-	// explicit idx*elemSize; (2) 869EA0 AddScriptProperty x11
-	// (@0x72E7C1 etc.) has a repo Node method (Node.h:324,
-	// dereferences m_ScriptEntity unchecked) but no ported
-	// script caller in this file or load_ctrl. The op7 gate
-	// @0x72E5C5 (result >= 0 -> exit cleanup) is noted for
-	// the follow-up. Port is not certain; skipped.
-	// Update (list layout resolved from native @8712F0): ListStorage
-	// is {field0, P, sizeWords} with data at [P+4]; [type+0x24] is the
-	// element size in dwords. The nested loop reloads esi from
-	// params[0x14] at 0x72E90A each pass, so the outer element is the
-	// fixed index 1 and the inner list is indexed by the loop counter;
-	// the 0x72E828/0x72E938 "esi += 4" only reuses [outer+4] as [esi]
-	// within one pass. Remaining uncertainty is the property-copy
-	// block's receivers.
-	// Stub runs the native DecreaseStateMessageCount tail.
-	static void State_72EE10(ScriptThread* t, void*)
+	// Native 0x72E350-0x72EDD2 (helper of State_72EE10; cdecl
+	// (thread, uint32_t* arg), arg[0] = the parameter node). Purpose:
+	// take the node polled as property 5 of arg[0], walk the
+	// s_AIPassenger list at its params[0x30] re-enabling each rider,
+	// then rotate the Cache params[0x58C] cursor over the Cache
+	// params[0x510] list(entity) and copy a large property set from
+	// that node onto the cursor target, finishing with the 0x130
+	// gate (Helper_62E140/110) and a 0x30C trigger.
+	//  Receivers, all decoded from the asm (G = esp after `push edi`):
+	//  [G+0x24] = entry CurrentScriptNode params (captured once, so
+	//  params[0x40] journal node and the 0x130 gate use the entry
+	//  node); [G+0x6C] = node5 (arg[0] prop 5); [G+0x78] = target
+	//  (Cache 0x510 element at the rotated cursor); [G+0x10..0x18,
+	//  0x20, 0x28, 0x30, 0x34] = scratch value buffers; [G+0x40/0x50]
+	//  = world pos/orient temporaries. 86A6A0 getters are called on
+	//  node5 or arg[0], 86A6C0 setters and 869EA0 AddScriptProperty
+	//  on target (except AddScriptProperty(target, 3) whose value is
+	//  arg[0], and the nested loop's 0x15 add on the p5 node).
+	//  Native list layout (ListType::PerformOperation @8712F0):
+	//  ListStorage {field0, P, sizeWords}, data at [P+4], size in
+	//  dwords at [list+8], element size at [type+0x24]; modelled with
+	//  WaitingListCount/Index (Global[372] s_AIPassenger, Global[336]
+	//  s_genericres, Global[65] entity) and ListIndexWord semantics.
+	//  The nested loop re-reads the outer list word from params[0x14]
+	//  each pass and reads outer element FIXED index 1 (the asm's
+	//  [data + elemSize*4]); only the inner list is indexed by the
+	//  counter. The native s_AIPassenger/s_genericres struct scratch
+	//  slots are not modelled: only element word 0 is ever consumed,
+	//  which op10 supplies directly.
+	static void Helper_72E350(ScriptThread* t, uint32_t* arg)
 	{
-		Trace("[master_control] state 0x72EE10 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Node* const current = ScriptThread::CurrentScriptNode;
+		Node* const argNode = arg ? (Node*)(uintptr_t)*arg : nullptr;
+		auto saved = [&]() -> bool { return t && t->HasSavedCallStack(); };
+		auto cacheWord = [&](const int off) -> uint32_t
+		{
+			return ParamWord(CacheScriptNode, off);
+		};
+		auto setCacheWord = [&](const int off, const uint32_t value)
+		{
+			SetParamWord(CacheScriptNode, off, value);
+		};
+		auto cacheMarker = [&](const uint32_t marker)
+		{
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(marker);
+		};
+		auto nodeMarker = [&](Node* node, const uint32_t marker)
+		{
+			if (node)
+				node->_86B4B0(marker);
+		};
+		// 86A6A0: this = node, args (propertyId, out).
+		auto getProp = [&](Node* node, const int prop, uint32_t& out)
+		{
+			out = 0;
+			if (node && node->m_ScriptEntity)
+				node->GetScriptEntityPropertyValue(prop, (uint8_t*)&out);
+		};
+		// 86A6C0: this = node, args (propertyId, value).
+		auto setProp = [&](Node* node, const int prop, const uint32_t value)
+		{
+			if (node && node->m_ScriptEntity)
+				node->CallPropertySetter((unsigned short)prop, &value);
+		};
+		// 869EA0: this = node, args (propertyIndex, value).
+		auto addProp = [&](Node* node, const int prop, const uint32_t value)
+		{
+			if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+				node->AddScriptProperty((uint32_t)prop, &value);
+		};
+
+		uint32_t node5Word = 0;
+		PollWord_869E80(argNode, 5, node5Word);
+		if (node5Word == 0)
+			return;
+		Node* const node5 = (Node*)(uintptr_t)node5Word;
+
+		//  First loop: node5 params[0x30] list(s_AIPassenger)
+		//  (Global[372]); the list word is re-polled and marked each
+		//  pass, and the bound is recomputed from it.
+		uint32_t listWord = 0;
+		PollWord_869E80(node5, 0x30, listWord);
+		nodeMarker(node5, 0x30);
+		for (int counter = 0;; ++counter)
+		{
+			if (counter >= WaitingListCount(listWord, 372))
+				break;
+			uint32_t elem[16] = {};
+			WaitingListIndex(listWord, 372, counter, elem);
+			Node* const entity = (Node*)(uintptr_t)elem[0];
+			if (current)
+			{
+				Vector4f worldPos(0.0f, 0.0f, 0.0f, 0.0f);
+				current->GetWorldPos(worldPos);
+				if (entity)
+					entity->SetWorldPos((int*)&worldPos);
+			}
+			if (saved())
+				return;
+			uint32_t prop3 = 0;
+			PollWord_869E80(entity, 3, prop3);
+			if (prop3 != 0)
+			{
+				Node* const n40 = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x40);
+				uint32_t prop3b = 0;
+				PollWord_869E80(entity, 3, prop3b);
+				uint32_t sendBuf[1] = { prop3b };
+				SendScript(n40, -5, sendBuf);
+			}
+			if (saved())
+				return;
+			{
+				int slot = (int)(uintptr_t)entity;
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(t, &slot);
+			}
+			if (saved())
+				return;
+			PollWord_869E80(node5, 0x30, listWord);
+			nodeMarker(node5, 0x30);
+		}
+
+		//  op7 index-of Global[65] list(entity): bail when node5 is
+		//  already in Cache params[0x510] (native pp words at
+		//  G+0x60/0x64/0x68 = {out, node5, listWord}).
+		{
+			uint32_t list65 = cacheWord(0x510);
+			cacheMarker(0x124);
+			int index = -1;
+			DataType* const type65 = (DataType*)GlobalScriptsArray[65];
+			if (type65)
+			{
+				int* pp[3] = { &index, (int*)&node5Word, (int*)&list65 };
+				type65->PerformOperation(7, pp);
+			}
+			if (index >= 0)
+				return;
+		}
+
+		//  Cursor rotation on Cache params[0x58C] over params[0x510]:
+		//  advance, wrap to 0 when the new index reaches the count,
+		//  then target = list[Cache 0x58C].
+		uint32_t target = 0;
+		{
+			uint32_t list65 = cacheWord(0x510);
+			cacheMarker(0x124);
+			const int next = (int)cacheWord(0x58c) + 1;
+			cacheMarker(0x143);
+			setCacheWord(0x58c, (uint32_t)next);
+			list65 = cacheWord(0x510);
+			cacheMarker(0x124);
+			if (next >= WaitingListCount(list65, 65))
+			{
+				cacheMarker(0x143);
+				setCacheWord(0x58c, 0);
+			}
+			list65 = cacheWord(0x510);
+			cacheMarker(0x124);
+			target = EntityListIndexWord65(list65, (int)cacheWord(0x58c));
+		}
+		Node* const targetNode = (Node*)(uintptr_t)target;
+
+		{
+			uint32_t sendBuf[1] = { target };
+			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x40), -12, sendBuf);
+		}
+		if (saved())
+			return;
+		if (targetNode)
+			targetNode->TriggerGlobalScript(0x30d, nullptr);
+		if (saved())
+			return;
+		setProp(targetNode, 0x280, 2);
+		setProp(targetNode, 0x282, 1);
+		{
+			uint32_t value = 0;
+			getProp(node5, 0xa89, value);
+			setProp(targetNode, 0xa89, value);
+		}
+		setProp(targetNode, 0xa8a, 1);
+		addProp(targetNode, 3, (uint32_t)(uintptr_t)argNode);
+
+		//  Nested s_genericres loop over journal params[0x14]
+		//  list(list(s_genericres)) (Global[403]): outer element is
+		//  FIXED index 1, inner list (Global[336]) indexed by the
+		//  counter. For each inner element whose word 0 has property 5
+		//  whose own 0x15 property is node5, add 0x15 = target on that
+		//  p5 node.
+		{
+			int counter = -1;
+			for (;;)
+			{
+				Node* const journal = ParamNode(current, 0x40);
+				nodeMarker(journal, 4);
+				++counter;
+				uint32_t innerWord = 0;
+				{
+					const uint32_t outerWord = ParamWord(journal, 0x14);
+					DataType* const outerType = (DataType*)GlobalScriptsArray[403];
+					if (outerWord && outerType)
+					{
+						uint32_t word = outerWord;
+						int index = 1;
+						int* pp[3] = { (int*)&innerWord, &index, (int*)&word };
+						outerType->PerformOperation(10, pp);
+					}
+				}
+				if (counter >= WaitingListCount(innerWord, 336))
+				{
+					if (innerWord)
+					{
+						DataType* const innerListType = (DataType*)GlobalScriptsArray[336];
+						if (innerListType)
+							innerListType->Delete((char*)&innerWord);
+					}
+					break;
+				}
+				uint32_t generic[16] = {};
+				WaitingListIndex(innerWord, 336, counter, generic);
+				{
+					Node* const word0 = (Node*)(uintptr_t)generic[0];
+					if (word0)
+					{
+						uint32_t p5 = 0;
+						PollWord_869E80(word0, 5, p5);
+						if (p5 != 0)
+						{
+							uint32_t p5b = 0;
+							PollWord_869E80(word0, 5, p5b);
+							Node* const p5Node = (Node*)(uintptr_t)p5b;
+							uint32_t p15 = 0;
+							PollWord_869E80(p5Node, 0x15, p15);
+							if (p15 == node5Word)
+							{
+								uint32_t p5c = 0;
+								PollWord_869E80(word0, 5, p5c);
+								addProp((Node*)(uintptr_t)p5c, 0x15, target);
+							}
+						}
+					}
+				}
+				if (innerWord)
+				{
+					DataType* const innerListType = (DataType*)GlobalScriptsArray[336];
+					if (innerListType)
+						innerListType->Delete((char*)&innerWord);
+				}
+			}
+		}
+
+		//  Property copy block. Both 0x46 polls must be nonzero.
+		{
+			uint32_t t46 = 0, n46 = 0;
+			PollWord_869E80(targetNode, 0x46, t46);
+			PollWord_869E80(node5, 0x46, n46);
+			if (t46 != 0 && n46 != 0)
+			{
+				uint32_t value = 0;
+				PollWord_869E80(targetNode, 0x46, t46);
+				PollWord_869E80(node5, 0x46, n46);
+				getProp((Node*)(uintptr_t)n46, 0x169, value);
+				setProp((Node*)(uintptr_t)t46, 0x169, value);
+				PollWord_869E80(targetNode, 0x46, t46);
+				PollWord_869E80(node5, 0x46, n46);
+				getProp((Node*)(uintptr_t)n46, 0x16a, value);
+				setProp((Node*)(uintptr_t)t46, 0x16a, value);
+				PollWord_869E80(targetNode, 0x46, t46);
+				PollWord_869E80(node5, 0x46, n46);
+				getProp((Node*)(uintptr_t)n46, 0x28, value);
+				setProp((Node*)(uintptr_t)t46, 0x28, value);
+			}
+		}
+		{
+			uint32_t value = 0;
+			getProp(node5, 0x2af, value); addProp(targetNode, 0x21, value);
+			getProp(node5, 0x2af, value); addProp(targetNode, 0x20, value);
+			PollWord_869E80(node5, 0x23, value); addProp(targetNode, 0x23, value);
+			PollWord_869E80(node5, 0x24, value); addProp(targetNode, 0x24, value);
+			getProp(argNode, 0x2d, value); setProp(targetNode, 0x2d, value);
+			getProp(argNode, 0x2d, value); addProp(targetNode, 0x29, value);
+			getProp(argNode, 0x2d, value); addProp(targetNode, 0x2a, value);
+			getProp(node5, 0x289, value); setProp(targetNode, 0x289, value);
+			getProp(node5, 0x287, value); setProp(targetNode, 0x287, value);
+			PollWord_869E80(node5, 0xa, value); addProp(targetNode, 0xa, value);
+			getProp(node5, 0x2ae, value); setProp(targetNode, 0x2ae, value);
+			getProp(node5, 0x2af, value); setProp(targetNode, 0x2af, value);
+			getProp(node5, 0x2b0, value); setProp(targetNode, 0x2b0, value);
+		}
+		if (node5)
+		{
+			Vector4f worldPos(0.0f, 0.0f, 0.0f, 0.0f);
+			node5->GetWorldPos(worldPos);
+			if (targetNode)
+				targetNode->SetWorldPos((int*)&worldPos);
+		}
+		if (saved())
+			return;
+		if (node5)
+		{
+			int quat[4] = { 0, 0, 0, 1 };
+			node5->GetWorldOrient(quat);
+			if (targetNode)
+				targetNode->SetWorldOrient(*reinterpret_cast<Orientation*>(quat));
+		}
+		if (saved())
+			return;
+		{
+			uint32_t value = 0;
+			getProp(node5, 0x36d, value); setProp(targetNode, 0x36d, value);
+			getProp(node5, 0x2d, value); setProp(targetNode, 0x2d, value);
+		}
+
+		//  0x130 gate: nonzero -> re-enable target and stop; zero ->
+		//  disable target, tag arg[0], disable arg[0], clear its 0x282
+		//  and trigger 0x30C on target.
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		if (ParamWord(current, 0x130) != 0)
+		{
+			int slot = (int)target;
+			Helper_62E140(t, &slot);
+			return;
+		}
+		{
+			int slot = (int)target;
+			Helper_62E110(t, &slot);
+		}
+		if (saved())
+			return;
+		addProp(argNode, 0xc, 1);
+		addProp(argNode, 5, target);
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		{
+			int slot = (int)(uintptr_t)argNode;
+			Helper_62E110(t, &slot);
+		}
+		if (saved())
+			return;
+		setProp(argNode, 0x282, 0);
+		if (targetNode)
+			targetNode->TriggerGlobalScript(0x30c, nullptr);
+	}
+
+	// Native 0x72EE10-0x72EE30 (thr jmp tail; method id 0x304,
+	// thread Proc_72C650): wrapper for helper 0x72E350 (thread,
+	// &{*(uint32_t*)args}) then tails to DecreaseStateMessageCount
+	// (0x48CD50). The helper is ported as Helper_72E350 above.
+	static void State_72EE10(ScriptThread* t, void* args)
+	{
+		Trace("[master_control] state 0x72EE10\n");
+		if (!t)
+			return;
+		uint32_t arg = args ? *(const uint32_t*)args : 0;
+		Helper_72E350(t, &arg);
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x72D690-0x72D722 (thr jmp tail; method id 0x3A1,
@@ -3111,12 +3407,10 @@ public:
 		inst->AddMember(0xdea, (char*)"false", 0);
 		//	Registrations extracted from native ctor 0x72EE70
 		//	(field_60 0x72BCE0 above; 37 methods and 13 locals below in
-		//	native order). Every handler is ported above except the two
-		//	large-helper wrappers State_72EE10 / State_72EE40, which
-		//	remain stubs (see header summary and their comments: the
-		//	nested-loop/AddScriptProperty and op9-struct-push/
-		//	VM StringType::Clone blockers recorded there), preserving
-		//	registration indices and dispatch shape.
+		//	native order). Every handler is ported above, including the
+		//	two large-helper wrappers State_72EE10 (Helper_72E350) and
+		//	State_72EE40 (Helper_72E0A0), preserving registration
+		//	indices and dispatch shape.
 		inst->AddMethod(0x125, &Proc_72C650, &State_72D7D0);
 		inst->AddMethod(0x13A, &Proc_72BCE0, &State_72C580);
 		inst->AddMethod(0x13C, &Proc_72BCE0, &State_72BEC0);
