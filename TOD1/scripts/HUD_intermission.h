@@ -3625,6 +3625,218 @@ public:
 		}
 	}
 
+	// Purpose: @6B4CB0: rebuilds the Objective/tic page rows. It walks
+	// the page list at Cache+0x25C params+0x1C (element polled with
+	// 0xB43, field +0x40), and for each page with a tic it resolves the
+	// "tic%i"/"Objective%i" children under params+0x58, toggles them,
+	// fills the Objective text slot from the page and lays the row out
+	// on the params+0x270 cursor (advancing by the box height + 15),
+	// positioning the tic node when the page prop 0x280 is 2. Stages 2
+	// and 3 repeat the block for the next index and for the trailing
+	// rows; the remainder is cleared by an Objective/tic sweep.
+	static void Helper_6B4CB0(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		Node* const finder = WordNode(p[0x58 / 4]);
+		Node* const cache25C = Cache25CNode();
+		uint32_t pageIndex = 0;
+		PollWord869E80(cache25C, 0xB43, pageIndex);
+		const uint32_t sourceElem = ListElem(290, ParamWord(cache25C, 0x1C), (int)pageIndex);
+		const uint32_t pageList = sourceElem
+			? *(const uint32_t*)((const char*)(uintptr_t)sourceElem + 0x40) : 0;
+		Vector4f cursor(87.f, 220.f, 0.f, 0.f);
+		Node* lastPage = nullptr;
+
+		auto findNode = [&](const char* name) -> Node* {
+			return (finder && name) ? finder->FindNode(name) : nullptr;
+		};
+		auto layout = [&](Node* box, Node* tic) -> bool {
+			if (!box)
+				return true;
+			box->SetPos(cursor);
+			SetBoxTextColor(box, 0.f, 0.f, 0.f, 0.f);
+			Vector4f size;
+			static_cast<TextBox*>(box)->GetActualBoxSize(size);
+			cursor.y += size.y + 15.f;
+			uint32_t prop = 0;
+			PollSelf86A6A0(box, 0x280, prop);
+			if (prop == 2 && tic)
+			{
+				Vector4f a, b;
+				tic->GetPos(a);
+				tic->GetPos(b);
+				tic->SetPos(Vector4f(a.x - 18.f, b.y - 2.f, 1.f, 0.f));
+				EnableWord(thread, hud, (uint32_t)(uintptr_t)tic);
+				if (thread->HasCallStackRef())
+					return false;
+			}
+			return true;
+		};
+
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 1;
+		for (int pageSlot = 0; pageSlot < ListCount65(pageList); ++pageSlot)
+		{
+			Node* const page = WordNode(ListElem65(pageList, pageSlot));
+			lastPage = page;
+			uint32_t hasTic = 0;
+			PollWord869E80(page, 0xF6, hasTic);
+			if (hasTic == 0 && p[0x2F4 / 4] == 0)
+				continue;
+
+			const int index = (int)p[0x43C / 4];
+			uint32_t name = FormatIntName_485E20("tic%i", index);
+			Node* tic = findNode((const char*)(uintptr_t)name);
+			ReleaseFormatted_4778D0(name);
+			if (tic)
+			{
+				DisableWord(thread, hud, (uint32_t)(uintptr_t)tic);
+				if (thread->HasCallStackRef())
+					return;
+			}
+			name = FormatIntName_485E20("Objective%i", index);
+			Node* objective = findNode((const char*)(uintptr_t)name);
+			ReleaseFormatted_4778D0(name);
+			if (objective)
+			{
+				EnableWord(thread, hud, (uint32_t)(uintptr_t)objective);
+				if (thread->HasCallStackRef())
+					return;
+				uint32_t cacheWord = CacheWord(0x2F0);
+				TrigScript86A2B0(tic, 0x48, 0xD3, (const uint8_t*)&cacheWord);
+				if (thread->HasCallStackRef())
+					return;
+				uint32_t slot = 0;
+				PollWord869E80(page, 0, slot);
+				if (EntityType::IsParentOf(tTextBox, objective))
+					static_cast<TextBox*>(objective)->SetTextSlotIndex((int)slot);
+				if (!layout(objective, tic))
+					return;
+			}
+
+			p[0x43C / 4] += 1;
+			uint32_t pageProp2 = 0, objectiveProp = 0;
+			PollWord869E80(page, 2, pageProp2);
+			PollSelf86A6A0(objective, 0x280, objectiveProp);
+			if (pageProp2 != 0 && objectiveProp != 2)
+			{
+				const int next = (int)p[0x43C / 4];
+				name = FormatIntName_485E20("tic%i", next);
+				tic = findNode((const char*)(uintptr_t)name);
+				ReleaseFormatted_4778D0(name);
+				if (tic)
+				{
+					DisableWord(thread, hud, (uint32_t)(uintptr_t)tic);
+					if (thread->HasCallStackRef())
+						return;
+				}
+				name = FormatIntName_485E20("Objective%i", next);
+				objective = findNode((const char*)(uintptr_t)name);
+				ReleaseFormatted_4778D0(name);
+				if (objective)
+				{
+					EnableWord(thread, hud, (uint32_t)(uintptr_t)objective);
+					if (thread->HasCallStackRef())
+						return;
+					uint32_t cacheWord = CacheWord(0x2F0);
+					TrigScript86A2B0(tic, 0x48, 0xD3, (const uint8_t*)&cacheWord);
+					if (thread->HasCallStackRef())
+						return;
+					uint32_t value = 0;
+					PollWord869E80(page, 6, value);
+					uint32_t formatted = FormatIntName_485E20("%i", (int)value);
+					uint32_t sendArgs[2] = { 0, formatted };
+					TrigScript86A2B0(tic, 0x46, 0xD1, (const uint8_t*)sendArgs);
+					ReleaseFormatted_4778D0(formatted);
+					PollWord869E80(page, 7, value);
+					formatted = FormatIntName_485E20("%i", (int)value);
+					sendArgs[0] = 1;
+					sendArgs[1] = formatted;
+					TrigScript86A2B0(tic, 0x46, 0xD1, (const uint8_t*)sendArgs);
+					ReleaseFormatted_4778D0(formatted);
+					uint32_t slot = 0;
+					PollWord869E80(page, 4, slot);
+					if (EntityType::IsParentOf(tTextBox, objective))
+						static_cast<TextBox*>(objective)->SetTextSlotIndex((int)slot);
+					if (!layout(objective, tic))
+						return;
+				}
+			}
+		}
+
+		uint32_t prop8 = 0, prop1B = 0;
+		PollWord869E80(lastPage, 8, prop8);
+		PollWord869E80(lastPage, 0x1B, prop1B);
+		if ((int32_t)p[0x43C / 4] < 9 && prop8 == 1 && prop1B == 0)
+		{
+			const int index = (int)p[0x43C / 4];
+			uint32_t name = FormatIntName_485E20("tic%i", index);
+			Node* tic = findNode((const char*)(uintptr_t)name);
+			ReleaseFormatted_4778D0(name);
+			if (tic)
+			{
+				DisableWord(thread, hud, (uint32_t)(uintptr_t)tic);
+				if (thread->HasCallStackRef())
+					return;
+			}
+			name = FormatIntName_485E20("Objective%i", index);
+			Node* objective = findNode((const char*)(uintptr_t)name);
+			ReleaseFormatted_4778D0(name);
+			if (objective)
+			{
+				EnableWord(thread, hud, (uint32_t)(uintptr_t)objective);
+				if (thread->HasCallStackRef())
+					return;
+				uint32_t cacheWord = CacheWord(0x2F0);
+				TrigScript86A2B0(tic, 0x48, 0xD3, (const uint8_t*)&cacheWord);
+				if (thread->HasCallStackRef())
+					return;
+				uint32_t value = 0;
+				PollWord869E80(lastPage, 0x16, value);
+				const uint32_t formatted = FormatIntName_485E20("%i", (int)value);
+				uint32_t sendArgs[2] = { 0, formatted };
+				TrigScript86A2B0(tic, 0x46, 0xD1, (const uint8_t*)sendArgs);
+				ReleaseFormatted_4778D0(formatted);
+				uint32_t slot = 0;
+				PollWord869E80(lastPage, 0x3C, slot);
+				if (EntityType::IsParentOf(tTextBox, objective))
+					static_cast<TextBox*>(objective)->SetTextSlotIndex((int)slot);
+				if (!layout(objective, tic))
+					return;
+			}
+		}
+
+		for (int i = (int)p[0x43C / 4]; i < 9; ++i)
+		{
+			uint32_t name = FormatIntName_485E20("Objective%i", i);
+			if (Node* const objective = findNode((const char*)(uintptr_t)name))
+			{
+				uint32_t empty[2] = { 0, (uint32_t)(uintptr_t)"" };
+				TrigScript86A2B0(objective, 0x46, 0xD1, (const uint8_t*)empty);
+				if (thread->HasCallStackRef())
+					return;
+				empty[0] = 1;
+				TrigScript86A2B0(objective, 0x46, 0xD1, (const uint8_t*)empty);
+				if (thread->HasCallStackRef())
+					return;
+				if (EntityType::IsParentOf(tTextBox, objective))
+					static_cast<TextBox*>(objective)->SetTextSlotIndex(0);
+			}
+			ReleaseFormatted_4778D0(name);
+			name = FormatIntName_485E20("tic%i", i);
+			if (Node* const ticNode = findNode((const char*)(uintptr_t)name))
+			{
+				DisableWord(thread, hud, (uint32_t)(uintptr_t)ticNode);
+				if (thread->HasCallStackRef())
+					return;
+			}
+			ReleaseFormatted_4778D0(name);
+		}
+	}
+
 	// Purpose: @6B9B00: sizes the params+0x178 page sprites. For each
 	// page record (journal 0x4E) it takes the record's sprite size and
 	// the params+0x70 selection size, then sets the sprite to
