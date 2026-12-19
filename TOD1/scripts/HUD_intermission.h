@@ -497,6 +497,25 @@ public:
 		return word;
 	}
 
+
+	// Purpose: element `index` of a list(vector) (GlobalScriptsArray[380]
+	// @0xA3BD94) as a position; components x/y/z at element +0/+4/+8.
+	static Vector4f ListVec380(uint32_t listWord, int index)
+	{
+		Vector4f v(0.f, 0.f, 0.f, 0.f);
+		auto* const listType = static_cast<ListType*>(GlobalScriptsArray[380]);
+		if (!listType || !listWord)
+			return v;
+		const float* const e = static_cast<const float*>(listType->ReadElementAddress(listWord, index));
+		if (e)
+		{
+			v.x = e[0];
+			v.y = e[1];
+			v.z = e[2];
+		}
+		return v;
+	}
+
 	// Purpose: set list[index] = value through a baked list type's
 	// vtable (PerformOperation 0xB), the op11 neighbour of ListCount.
 	static void ListSet(const int globalIndex, uint32_t listWord, int index, int value)
@@ -550,12 +569,129 @@ public:
 			delete[] (char*)(uintptr_t)word;
 	}
 
-	// Purpose: @6AF5E0 highlight/offset pass over the params+0x1E8
-	// (nine) and params+0x1F0 (three) position records, called at the
-	// tail of @6B6230. NOT PORTED (marker): the native body spans
-	// @6AF5E0-@6B02?? and is still open; the call shape is kept so the
-	// @6B6230 tail order is preserved.
-	static void Helper_6AF5E0(ScriptThread*, int*) {}
+	// Purpose: @6AF5E0: highlight/offset pass over the intermission entry
+	// boxes, called at the tail of @6B6230 with the page node. It walks the
+	// nine params+0x1E8 list(vector) records, positioning params+0x1D4 and
+	// params+0x1D8 entries and setting their prop 0x28 alpha (1.0 when the
+	// stride flag is set, else 0.5), then places the three params+0x1F0
+	// records twice (plain and +2/+2) and sets the 1D4/1D8 alphas.
+	static void Helper_6AF5E0(ScriptThread*, int* arg)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters || !arg)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		const auto elem = [&](unsigned listOffset, int index) -> uint32_t {
+			return ListElem65(p[listOffset / 4], index);
+		};
+		const auto journal = [&](uint32_t id) { hud->_86B4B0(id); };
+		const auto setPos = [&](uint32_t nodeWord, const Vector4f& v) {
+			if (Node* const node = WordNode(nodeWord))
+				node->SetPos(v);
+		};
+		const auto setAlpha = [&](uint32_t nodeWord, float alpha) {
+			SetProp86A6C0(WordNode(nodeWord), 0x28, &alpha);
+		};
+
+		uint32_t strideFlag = 0;
+		{
+			Node* const cache25C = Cache25CNode();
+			if (cache25C)
+				cache25C->_86B4B0(4);
+			uint32_t index = 0;
+			PollSelf86A6A0(WordNode((uint32_t)*arg), 0xB43, index);
+			strideFlag = ListElemField(290, ParamWord(cache25C, 0x1C), (int)index, 0x18);
+		}
+		if (p[0xF4 / 4] == 1)
+			strideFlag = 1;
+
+		journal(0xF5);
+		p[0x43C / 4] = 0;
+		do
+		{
+			const int i = (int)p[0x43C / 4];
+			journal(0x65);
+			journal(0x6A);
+			const Vector4f rec = ListVec380(p[0x1E8 / 4], i);
+			setPos(elem(0x1D4, i), Vector4f(rec.x, rec.y, rec.z, 0.f));
+			journal(0x66);
+			journal(0x6A);
+			journal(0x6A);
+			const Vector4f rec2 = ListVec380(p[0x1E8 / 4], i);
+			setPos(elem(0x1D8, i), Vector4f(rec2.x + 2.f, rec2.y + 2.f, 1.f, 0.f));
+			journal(0x65);
+			const float alpha = (strideFlag == 1) ? 1.f : 0.5f;
+			setAlpha(elem(0x1D4, i), alpha);
+			journal(0x66);
+			setAlpha(elem(0x1D8, i), alpha);
+			journal(0xF5);
+			p[0x43C / 4] += 1;
+		} while ((int)p[0x43C / 4] < 9);
+
+		uint32_t propD = 0;
+		PollWord869E80(WordNode((uint32_t)*arg), 0xD, propD);
+		if ((int32_t)propD == 0x1D)
+		{
+			// @6AF96F: the tenth entry reuses record 3 of params+0x1E8.
+			journal(0x65);
+			journal(0x6A);
+			const Vector4f rec = ListVec380(p[0x1E8 / 4], 3);
+			setPos(elem(0x1D4, 0), Vector4f(rec.x, rec.y, rec.z, 0.f));
+			journal(0x66);
+			journal(0x6A);
+			journal(0x6A);
+			const Vector4f rec2 = ListVec380(p[0x1E8 / 4], 3);
+			setPos(elem(0x1D8, 0), Vector4f(rec2.x + 2.f, rec2.y + 2.f, 1.f, 0.f));
+		}
+
+		// @6AFB0F: place the three params+0x1F0 records.
+		for (int k = 0; k < 3; ++k)
+		{
+			journal(0x67);
+			journal(0x6C);
+			const Vector4f v = ListVec380(p[0x1F0 / 4], k);
+			setPos(elem(0x1F0, k), Vector4f(v.x, v.y, v.z, 0.f));
+		}
+		for (int k = 0; k < 3; ++k)
+		{
+			journal(0x68);
+			journal(0x6C);
+			journal(0x6C);
+			const Vector4f v = ListVec380(p[0x1F0 / 4], k);
+			setPos(elem(0x1F0, k), Vector4f(v.x + 2.f, v.y + 2.f, 1.f, 0.f));
+		}
+
+		// @6AFFEF: alpha pass over the 1D4/1D8 entries (the journal sits
+		// after each setter on the low path, before it on the high path).
+		journal(0x67);
+		if (strideFlag == 1)
+		{
+			setAlpha(elem(0x1D4, 0), 1.f);
+			journal(0x67);
+			setAlpha(elem(0x1D4, 1), 1.f);
+			journal(0x67);
+			setAlpha(elem(0x1D4, 2), 1.f);
+			journal(0x68);
+			setAlpha(elem(0x1D8, 0), 1.f);
+			journal(0x68);
+			setAlpha(elem(0x1D8, 1), 1.f);
+			journal(0x68);
+			setAlpha(elem(0x1D8, 2), 1.f);
+			return;
+		}
+		setAlpha(elem(0x1D4, 0), 0.5f);
+		journal(0x67);
+		setAlpha(elem(0x1D4, 1), 0.5f);
+		journal(0x67);
+		setAlpha(elem(0x1D4, 2), 0.5f);
+		journal(0x68);
+		setAlpha(elem(0x1D8, 0), 0.5f);
+		journal(0x68);
+		setAlpha(elem(0x1D8, 1), 0.5f);
+		journal(0x68);
+		setAlpha(elem(0x1D8, 2), 0.5f);
+	}
+
 
 	// Purpose: @6B6230: layout/refresh pass for the open intermission
 	// page. Polls the page node (*arg) properties, refreshes the three
