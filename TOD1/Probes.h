@@ -120,8 +120,10 @@ protected:
 };
 
 //  Vtable @0x9D05A0, factory @0x93F650, constructor @0x8BDCB0. 0x34/0x38 are
-//  tagged pointers that the constructor wires to a 0x10-byte helper object via
-//  the unported @8B5120/@8B3590; 0x48 is a flags word set to 0x1BB00.
+//  tagged-pointer ownership slots for an optional 0x10-byte helper block
+//  (release @8B5120, reset @8B3590). The port never allocates that helper, so
+//  both slots stay null and no release path is needed; 0x48 is a flags word
+//  set to 0x1BB00.
 class UnknownProbe2 : public IProbe
 {
 public:
