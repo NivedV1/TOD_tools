@@ -2841,6 +2841,43 @@ void Node::_88E1E0()
     Update();
 }
 
+//  Purpose: recursive node-tree service walk (@0x88E390, extent
+//  0x88E390-0x88E426; the next body starts at 0x88E430). Same shape
+//  as _88E1E0's tail but without the quad-tree LOD pass and without
+//  the final virtual Update(): for every child (unconditionally),
+//  recurse; then, if m_Id.HasPosition, call the virtual Instantiate()
+//  and clear the bit; run this node's script thread
+//  (RunActiveThreadFunction @0x48E390, then RunRestAndReset @0x48EDA0
+//  unless a saved callstack ref exists with callstack size > 1 and no
+//  MarkedForSuspend bit), and clear HasScriptNode / AdjustAndPopStack
+//  (@0x48E630) when set. Called from Scene::Update's init-mode
+//  early-out (@8975AC) on the scene node.
+void Node::_88E390()
+{
+    for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
+        child->_88E390();
+
+    if (m_Id.HasPosition)
+    {
+        Instantiate();
+        m_Id.HasPosition = false;
+    }
+
+    ScriptThread* thread = m_ScriptData ? m_ScriptData->m_ScriptThread : nullptr;
+    if (thread)
+    {
+        thread->RunActiveThreadFunction();
+        if (thread->HasCallStackRef() || thread->IsMarkedForSuspend() ||
+            thread->CallStackSize() <= 1)
+            thread->RunRestAndReset();
+    }
+    if (thread && thread->HasScriptNodeFlag())
+    {
+        thread->ClearHasScriptNodeFlag();
+        thread->AdjustAndPopStack();
+    }
+}
+
 void Node::_88C300()
 {
     //  REA: 0x88C300 (Node::_88C300). Observed: stores 1 to Scene::_A3D890 and returns.

@@ -384,8 +384,20 @@ void Scene::Update()
         FrameTimeTotal += FrameRateHistory[i];
     FrameTimeTotal *= 0.01f;
 
-    //  @897568 early-out debug path (Scene+0x110, @892B10 and Node::@88E390):
-    //  the flag's meaning is not recovered from the evidence.
+    //  @897568..@8975BA init-mode early-out: while the scene-init script
+    //  (init_IntroCommon @7221D0) has m_InitMode set, log the elapsed time
+    //  ("init: %.2f", @9CE8C0), service the realtime folder, run the node
+    //  service walk (Node::_88E390 @88E390) and return before the gameplay
+    //  update. The byte at scene+0x110 is m_InitMode (GetInitMode @892C90 /
+    //  SetInitMode @70EEA0, the "initmode" script property).
+    if (m_InitMode)
+    {
+        LogDump::LogA((char*)"init: %.2f\n", (double)RealTimeMs * 0.001);
+        if (RealtimeFolder::Instance)
+            RealtimeFolder::Instance->_892B10();
+        _88E390();
+        return;
+    }
 
     if (RealtimeFolder::Instance)
     {
