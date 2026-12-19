@@ -1643,17 +1643,84 @@ public:
 		}
 	}
 
-	//  @717820 (called at @719070 tail with (thread, 0)). LEFT OPEN: in
-	//  GOG this is not a SecuROM thunk; the body spans @717820-@719066
-	//  (objdump). It walks the Cache params+0x3B0 control list, takes
-	//  each control's key string via Control::GetKeyStr (@9249C0),
-	//  linearly searches the Cache+0x3B8 list(string) through @715F70
-	//  (returns the element index or 0x78 = NOKEY) and stores ~129
-	//  results into Cache params+0x608.... Needs @715F70 ported (it is
-	//  not present in the port) plus a verified per-row mapping of the
-	//  129 stores before it can be completed faithfully.
-	static void MegaProc717820(ScriptThread*, int)
+	//  @715F70 (objdump @715F70-@716044): linear search of the Cache
+	//  params+0x3B8 list(string) for a key string. Journals 0xCE before
+	//  the count read and again before each comparison, compares through
+	//  StringType op1 (equal) exactly like native, and returns the element
+	//  index or 0x78 (NOKEY) when the list is empty or has no match.
+	static int FindKey715F70(const char* key)
 	{
+		Node* const cacheNode = CacheScriptNode;
+		ListType* const type50 = (ListType*)GlobalScriptsArray[50];
+		if (!cacheNode || !cacheNode->m_Parameters || !type50 || !tSTRING)
+			return 0x78;
+
+		uint32_t listWord = cacheNode->m_Parameters[0x3B8 / sizeof(uint32_t)];
+		cacheNode->_86B4B0(0xCE);
+
+		int count = 0;
+		int* sizeArgs[2] = {&count, (int*)&listWord};
+		type50->PerformOperation(5, sizeArgs);
+		if (count - 1 < 0)
+			return 0x78;
+
+		int i = 0;
+		do
+		{
+			//  Native re-reads the Cache list word and journals 0xCE before
+			//  each comparison, then journals again after the miss.
+			listWord = cacheNode->m_Parameters[0x3B8 / sizeof(uint32_t)];
+			cacheNode->_86B4B0(0xCE);
+			int result = 0;
+			const char* element = (const char*)(uintptr_t)type50->ReadElementWord(listWord, i);
+			int* cmp[3] = {&result, (int*)key, (int*)&element};
+			tSTRING->PerformOperation(1, cmp);
+			if (result != 0)
+				return i;
+			++i;
+			cacheNode->_86B4B0(0xCE);
+			int* condArgs[2] = {&count, (int*)&listWord};
+			type50->PerformOperation(5, condArgs);
+		} while (i <= count - 1);
+		return 0x78;
+	}
+
+	//  @717820 (called at @719070 tail with (thread, 0)). In GOG this is
+	//  not a SecuROM thunk; the body spans @717820-@719066 (objdump). It
+	//  walks the Cache params+0x3B0 control list (list(entity),
+	//  GlobalScriptsArray[65]), takes each of the 51 controls' key strings
+	//  via Control::GetKeyStr (@9249C0), linearly searches the Cache
+	//  params+0x3B8 list(string) through @715F70 and stores the result
+	//  (element index or 0x78 = NOKEY) into Cache params+0x608 + 4*i,
+	//  journalling 0xCC before each lookup and 0x162+i after it.
+	static void MegaProc717820(ScriptThread* thread, int)
+	{
+		Node* const cacheNode = CacheScriptNode;
+		if (!cacheNode || !cacheNode->m_Parameters)
+			return;
+
+		uint32_t* const cacheParams = cacheNode->m_Parameters;
+		DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
+		Node* const savedCurrent = ScriptThread::CurrentScriptNode;
+
+		for (int i = 0; i <= 0x32; ++i)
+		{
+			cacheNode->_86B4B0(0xCC);
+			//  Native re-reads the Cache control-list word every block.
+			const uint32_t controlList = cacheParams[0x3B0 / sizeof(uint32_t)];
+			Control* control = entityListType
+				? (Control*)(uintptr_t)((ListType*)entityListType)->ReadElementWord(controlList, i)
+				: nullptr;
+			const char* key = control ? control->GetKeyStr() : nullptr;
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			const int index = FindKey715F70(key);
+
+			cacheNode->_86B4B0(0x162 + i);
+			cacheParams[(0x608 + i * 4) / sizeof(uint32_t)] = (uint32_t)index;
+
+			if (thread->HasCallStackRef())
+				return;
+		}
 	}
 
 	//  @44F946 thunk body at @62E115 (objdump-verified): unless the
@@ -2457,9 +2524,9 @@ public:
 	}
 
 	//  Paired state handler for method 0x509 (@0x7217A0, objdump):
-	//  runs the @719070 fill and @720C80 param copies (both stubbed
-	//  above), then the 0x13A descendant walk, each guarded by a
-	//  callstack-ref check, then decreases the state count.
+	//  runs the @719070 fill and @720C80 param copies, then the 0x13A
+	//  descendant walk, each guarded by a callstack-ref check, then
+	//  decreases the state count.
 	static void State_7217A0(ScriptThread* thread, void*)
 	{
 		Node* savedNode = ScriptThread::CurrentScriptNode;
