@@ -1220,6 +1220,9 @@ public:
 			return;
 		uint32_t* const cacheParams = cacheNode->m_Parameters;
 		uint32_t* const commonParams = CommonScriptNode->m_Parameters;
+		//  Ram_Generic_Combo_Moves result shared by the @71F641 and
+		//  @71F716 parts of the Ram combo phase.
+		Node* ramGeneric = nullptr;
 
 		auto findOn = [&](Node* base, const char* name) -> Node*
 		{
@@ -1505,6 +1508,57 @@ public:
 				cacheNode->_86B4B0(0xE4);
 				Node* const entry = findOn(shell, shellNames[k]);
 				op11Assign(0x410, k, entry);
+				if (thread->HasCallStackRef()) return;
+			}
+		}
+		{
+			//  @71F641: Ram_Unique_Combo_Moves -> resize/fill Cache+0x508
+			//  (Common+0x224, notify 0x122); Ram_Generic_Combo_Moves ->
+			//  resize Cache+0x50C (Common+0x16C, notify 0x123).
+			Node* const ramUnique = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "Ram_Unique_Combo_Moves");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0x122);
+			ListResize70F360(cacheList(0x508), (int)commonParams[0x224 / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0x122);
+			ListFill70F150(thread, cacheList(0x508), ramUnique);
+			if (thread->HasCallStackRef()) return;
+
+			//  The generic find result is consumed by phase E2 below, so
+			//  keep the same local across both phases.
+			ramGeneric = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "Ram_Generic_Combo_Moves");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0x123);
+			ListResize70F360(cacheList(0x50C), (int)commonParams[0x16C / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+		}
+		{
+			//  @71F716: clear Cache+0x50C, push five null entities, then
+			//  assign the Ram_Generic_Combo_Moves entries Cool(0), Super(2),
+			//  Spicy(3), Hot(4); notify 0x123 before every step.
+			DataType* const entityListType = ListEntityTypeForCache();
+			if (!entityListType) return;
+			void* listVal = cacheList(0x50C);
+			cacheNode->_86B4B0(0x123);
+			{
+				int* pp[1] = {(int*)&listVal};
+				entityListType->PerformOperation(3, pp);
+			}
+			for (int k = 0; k < 5; ++k)
+			{
+				cacheNode->_86B4B0(0x123);
+				listVal = cacheList(0x50C);
+				int* pp[2] = {nullptr, (int*)&listVal};
+				entityListType->PerformOperation(9, pp);
+			}
+			static const struct { const char* name; int index; } ramRows[] = {
+				{"Cool", 0}, {"Super", 2}, {"Spicy", 3}, {"Hot", 4},
+			};
+			for (const auto& row : ramRows)
+			{
+				cacheNode->_86B4B0(0x123);
+				Node* const entry = findOn(ramGeneric, row.name);
+				op11Assign(0x50C, row.index, entry);
 				if (thread->HasCallStackRef()) return;
 			}
 		}
