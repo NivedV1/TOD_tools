@@ -16,6 +16,16 @@ public:
 		return Node::IsLiveRegisteredNode(word) ? word : nullptr;
 	}
 
+	//  Purpose: read one entity property word (Node::
+	//  GetScriptEntityPropertyValue @0x86A6A0): out is zeroed first and
+	//  the node/entity are guarded (port-side; native dereferences).
+	static void PollProp_86A6A0(Node* node, uint32_t propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity)
+			node->GetScriptEntityPropertyValue((int)propertyIndex, (uint8_t*)&out);
+	}
+
 	static uint32_t ParamWord(Node* node, int byteOffset)
 	{
 		return (node && node->m_Parameters) ? node->m_Parameters[byteOffset / sizeof(uint32_t)] : 0;
@@ -117,6 +127,35 @@ public:
 		const uint32_t flagsWord = *(const uint32_t*)((const char*)node + 0x6C);
 		return (float)(flagsWord & 0xFF) * 0.0039215686f;
 	}
+
+	//  Purpose: element size (dwords) of a registered script DataType,
+	//  read from the ListType layout field at +0x24.
+	static int ScriptTypeElemSize(int globalIndex)
+	{
+		DataType* const type = (DataType*)GlobalScriptsArray[globalIndex];
+		return type ? *(const int*)((const char*)type + 0x24) : 0;
+	}
+
+	//  Purpose: Model::GetPivotHideList (@0x67B890) on a node. The
+	//  mangled Model member is declared on this class so the script TU
+	//  can call it through the shared Node/Model layout
+	//  (destructable_object_placeholder precedent).
+	static const int* ModelGetPivotHideList(Node* target)
+	{
+		return target ? ((traffic_vehicle_placeholder*)(void*)target)->ModelGetPivotHideList() : nullptr;
+	}
+	const int* ModelGetPivotHideList()
+		asm("_ZN5Model16GetPivotHideListEv");
+
+	//  Purpose: Placeholder::SetCollisionPivot (@0x67FC40) on a node
+	//  (same declaration idiom as above).
+	static void PlaceSetCollisionPivot(Node* target, const short value)
+	{
+		if (target)
+			((traffic_vehicle_placeholder*)(void*)target)->PlaceSetCollisionPivot(value);
+	}
+	void PlaceSetCollisionPivot(const short value)
+		asm("_ZN11PlaceHolder17SetCollisionPivotEs");
 
 	//  Purpose: mirror of Model::GetActiveTextureSet (@0x884140,
 	//  private in Model.h): sign-extended low byte of the active
@@ -349,16 +388,109 @@ public:
 	}
 
 	//  Purpose: script-local helper @0x7C69F0 (cdecl (thread, 0);
-	//  called by State_7C7B30 / State_7C7C10 / Helper_7C6DE0).
-	//  LEFT OPEN: the native body builds a type-334 list, walks the
-	//  Cache 0x3EC / 0x438 lists, runs type-216 pivot-hide list ops
-	//  (3 and 9 {list, pivotId}), polls property 0x2B, invokes the
-	//  @0x62F5D0 helper cascade and finally sets the collision pivot
-	//  (@0x67FC40). @0x62F5D0 (a poll-0x2AF branch cascade building a
-	//  Global[336] truth list) is not decoded anywhere in the repo,
-	//  so this stays a documented no-op stub.
-	static void VmCall_7C69F0(ScriptThread*, int)
+	//  called by State_7C7B30 / State_7C7C10 / Helper_7C6DE0):
+	//  rebuilds the Global[334] truth list via Helper_62F5D0 for the
+	//  probe node at Cache params+0x3EC[params+0x3C] (journal 0xDB on
+	//  Cache), seeded with the -2 send result to Cache params+0x290.
+	//  It hides the pivot subtree with type-216 op 3 and, for every
+	//  false entry of the truth list up to Common params+0x1B0, runs
+	//  type-216 op 9 {poll-0x2B element, pivot list}. Finally, when the
+	//  node has the Cache params+0x168 property and user-type bit 2, it
+	//  sets the collision pivot (@0x67FC40) from element 100 of the
+	//  poll-0x2B list. The working list is deleted on every path; the
+	//  saved node stays in use after Helper_62F5D0 switches
+	//  CurrentScriptNode to Common (native esi).
+	static void VmCall_7C69F0(ScriptThread* thread, int)
 	{
+		if (!thread)
+			return;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const type334 = (DataType*)GlobalScriptsArray[334];
+		DataType* const type216 = (DataType*)GlobalScriptsArray[216];
+		if (!type334 || !type216)
+			return;
+		const int elem334 = ScriptTypeElemSize(334);
+		const int elem216 = ScriptTypeElemSize(216);
+
+		uint32_t listSlot = 0;        //  native L+0x30
+		type334->ReturnNew(&listSlot);
+
+		auto finish = [&]()
+		{
+			type334->Delete((char*)&listSlot);
+		};
+
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0xDB);
+		Node* const probe =
+			(Node*)(uintptr_t)CacheListElemWord(0x3EC, (int)params[0x3C / sizeof(uint32_t)]);
+		if (!probe)
+		{
+			finish();
+			return;
+		}
+
+		uint32_t pollList = 0;       //  native L+0x00
+		PollWord_869E80(probe, 0x2B, pollList);
+		probe->_86B4B0(0x2B);
+		std::vector<char>* const pollVec = (std::vector<char>*)(uintptr_t)pollList;
+		const int count = (pollVec && elem216 > 0)
+			? (int)(pollVec->size() / (4 * (size_t)elem216)) : 0;
+		if (count <= 0)
+		{
+			finish();
+			return;
+		}
+
+		uint32_t sendResult = 0;     //  native L+0x04
+		SendScript(ParamNode(CacheScriptNode, 0x290), -2, &sendResult);
+
+		uint32_t helperBuf[3] = { 0, (uint32_t)(uintptr_t)node, sendResult };
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		vehicle_placeholder::Helper_62F5D0(thread, helperBuf);
+		type334->Delete((char*)&listSlot);
+		listSlot = helperBuf[0];
+
+		if (thread->HasCallStackRef())
+		{
+			finish();
+			return;
+		}
+
+		uint32_t pivotWord = (uint32_t)(uintptr_t)ModelGetPivotHideList(node);
+		type216->PerformOperation(3, &pivotWord);
+
+		const int bound = (int)ParamWord(CommonScriptNode, 0x1B0);
+		for (int i = 0; i < bound; ++i)
+		{
+			if (ListStorageElemWord(listSlot, i, elem334) != 0)
+				continue;
+			pivotWord = (uint32_t)(uintptr_t)ModelGetPivotHideList(node);
+			PollWord_869E80(probe, 0x2B, pollList);
+			probe->_86B4B0(0x2B);
+			const uint32_t pollElem = ListStorageElemWord(pollList, i, elem216);
+			uint32_t op9[2] = { pollElem, pivotWord };
+			type216->PerformOperation(9, op9);
+		}
+
+		int hasArgs[2] = {
+			(int)sendResult,
+			(int)ParamWord(CacheScriptNode, 0x168)
+		};
+		node->HasPropertyId(hasArgs);
+		if (hasArgs[0] == 0 || (node->GetUserType() & 4) == 0)
+		{
+			finish();
+			return;
+		}
+
+		PollWord_869E80(probe, 0x2B, pollList);
+		probe->_86B4B0(0x2B);
+		PlaceSetCollisionPivot(node, (short)ListStorageElemWord(pollList, 100, elem216));
+		finish();
 	}
 
 	//  Purpose: real-bodied helper @0x62BF90 (cdecl (thread, buf);
@@ -384,21 +516,109 @@ public:
 			buf[0] = result;
 	}
 
-	//  Purpose: documented no-op stub for the real-bodied
-	//  helper @0x62F090 (cdecl (thread, buf), buf={nodeWord,
-	//  probeWord}; modelled as a stub pending a deeper pass,
-	//  target_ctrl VmCallTmp precedent for real helpers): the
-	//  native body writes buf[0]=1 and returns when buf[1] is
-	//  null; otherwise it polls properties 1 and 0x12 on the
-	//  buf[1] node (@0x869E80), converts a zero vector via
-	//  ConvertDirectionToWorldSpace (@0x88C9C0), distance-tests
-	//  via @0x62E230, and leaves the verdict in buf[0]. Called
-	//  by State_7C7C10 under CommonScriptNode.
-	//  LEFT OPEN: the distance test delegates to @0x62E230, which in
-	//  turn calls @0x62BFF0 (a large position/vector helper); neither
-	//  is ported in the repo.
-	static void Helper_62F090(ScriptThread*, uint32_t*)
+	//  Purpose: script-local helper @0x62F090 (cdecl (thread, buf);
+	//  called by State_7C7C10 under CommonScriptNode): buf[1] is the
+	//  probe node and buf[0] the verdict (1 for a null probe). Polls
+	//  property 1 on the probe: when it is 2 and property 0x12 is 0 the
+	//  verdict becomes 0 and it returns. Otherwise it converts the
+	//  probe's forward direction to world space (@0x88C9C0) and bails
+	//  with 0 unless the world y is > 0.01f. It restores
+	//  CurrentScriptNode and runs Helper_62E230 (vehicle_ai) on
+	//  {dir.x, probe, dir.z}; the verdict starts as (pair[0] == 0) and is
+	//  cleared by a nonzero 0x122/0x123 trigger result while poll(1)==2,
+	//  poll(0x34)==0 and poll(3) is set. Finally buf[0] = verdict.
+	//  Null-chain guards are port-side (native dereferences unchecked).
+	static void Helper_62F090(ScriptThread* thread, uint32_t* buf)
 	{
+		if (!thread || !buf)
+			return;
+		Node* const saved = ScriptThread::CurrentScriptNode;
+		if (buf[1] == 0)
+		{
+			buf[0] = 1;
+			return;
+		}
+		Node* const probe = (Node*)(uintptr_t)buf[1];
+		uint32_t poll = 0;
+		PollWord_869E80(probe, 1, poll);
+		if (poll == 2)
+		{
+			PollWord_869E80(probe, 0x12, poll);
+			if (poll == 0)
+			{
+				buf[0] = 0;
+				return;
+			}
+		}
+
+		const float one = 1.0f;
+		int dirArgs[6] = { 0, 0, 0, 0, *(int*)&one, 0 };
+		if (probe && (uintptr_t)probe >= 0x1000000 && ((uintptr_t)probe & 3) == 0)
+			probe->ConvertDirectionToWorldSpace(dirArgs);
+		if (!(0.01f < *(const float*)&dirArgs[1]))
+		{
+			buf[0] = 0;
+			return;
+		}
+
+		auto pollProp = [](Node* n, uint32_t id, uint32_t& out)
+		{
+			out = 0;
+			if (Node::IsLiveRegisteredNode(n) && n->m_ScriptEntity)
+				n->GetScriptEntityPropertyValue((int)id, (uint8_t*)&out);
+		};
+		auto trigGlobal = [](Node* n, int id, void* args)
+		{
+			if (n)
+				n->TriggerGlobalScript(id, args);
+		};
+
+		uint32_t pair[4] = { (uint32_t)dirArgs[0], buf[1], (uint32_t)dirArgs[2], 0 };
+		ScriptThread::CurrentScriptNode = saved;
+		vehicle_ai::Helper_62E230(thread, pair);
+		bool ok = (pair[0] == 0);
+
+		PollWord_869E80(probe, 1, poll);
+		if (poll == 2)
+		{
+			PollWord_869E80(probe, 0x34, poll);
+			if (poll == 0)
+			{
+				uint32_t probe3 = 0;
+				PollWord_869E80(probe, 3, probe3);
+				if (probe3 != 0)
+				{
+					PollWord_869E80(probe, 3, probe3);
+					uint32_t prop372 = 0;
+					pollProp((Node*)(uintptr_t)probe3, 0x372, prop372);
+					trigGlobal((Node*)(uintptr_t)prop372, 0x122, &pair[0]);
+					if (pair[0] != 0)
+						ok = false;
+
+					uint32_t probe3b = 0;
+					PollWord_869E80(probe, 3, probe3b);
+					uint32_t poll1 = 0;
+					PollWord_869E80((Node*)(uintptr_t)probe3b, 1, poll1);
+					bool proceed = (poll1 == 2);
+					if (!proceed)
+					{
+						PollWord_869E80(probe, 3, probe3b);
+						PollWord_869E80((Node*)(uintptr_t)probe3b, 1, poll1);
+						proceed = (poll1 == 0x19);
+					}
+					if (proceed)
+					{
+						PollWord_869E80(probe, 3, probe3b);
+						uint32_t prop372b = 0;
+						pollProp((Node*)(uintptr_t)probe3b, 0x372, prop372b);
+						trigGlobal((Node*)(uintptr_t)prop372b, 0x123, &pair[0]);
+						if (pair[0] != 0)
+							ok = false;
+					}
+				}
+			}
+		}
+		buf[0] = ok ? 1u : 0u;
 	}
 
 	//  Purpose: script-local helper @0x7C6480 (cdecl (thread, 0);
@@ -643,46 +863,432 @@ public:
 		*pair = index;
 	}
 
-	//  Purpose: documented no-op stub for the real-bodied
-	//  helper @0x7C6DE0 (cdecl (thread, 0); called by
-	//  State_7C7B30 and State_7C7C10; modelled as a stub
-	//  pending a deeper pass, target_ctrl precedent): the
-	//  native body runs Helper_7C6130, journals 0xC/0x144/0xEE
-	//  on this/Cache nodes, fires TriggerGlobalScript 0x46,
-	//  finds sub-nodes (FindNode_Impl) and reads their world
-	//  positions, fires TriggerScript(0x49, ...) on the scene
-	//  node, polls properties 0xA9F/0x2E, sweeps the Cache
-	//  0x3EC list logging 0xDB per element, rewrites texture
-	//  sets (@0x884150/@0x884140 with Rand_integer @0x484F80),
-	//  journals 0xB, then runs the VM-thunked Helper_7C69F0
-	//  and TriggerScript(0x47, 0x48, null).
-	//  LEFT OPEN: starts with the recursive @0x7C6130 tree walk
-	//  (ported above) and calls VmCall_7C69F0, which is
-	//  itself still a stub.
-	static void Helper_7C6DE0(ScriptThread*, int)
+	//  Purpose: script-local helper @0x7C6DE0 (cdecl (thread, 0);
+	//  called by State_7C7B30 and State_7C7C10): resolves a free vehicle
+	//  slot with Helper_7C6130 starting at Cache params+0x590 (the chosen
+	//  index is journalled 0xC on this node and stored back into
+	//  params+0x3C and Cache params+0x590). It then reads the Cache
+	//  params+0x438 element at that index (journal 0xEE): a nonzero
+	//  element triggers global 0x46 and finds its
+	//  "kapowgroundplacement" child; a zero element runs the scene
+	//  0x49/0x4E sends, polls 0xA9F against params+0x3C, and on a match
+	//  re-sends and resolves the scene node's +0x44 parent, triggering
+	//  global 0x46 with it. Both paths copy the negative world position of
+	//  the resolved node into params+0x2C/0x30/0x34 (journal 0xA). It
+	//  finishes by polling 0x21 on the Cache params+0x3EC element
+	//  (journal 0xDB), picking a random texture set in [0, poll(0x2E)-1]
+	//  (@0x484F80), applying the 7→8 / 3→4 / 1→4 texture-set fixups for
+	//  params+0x3C 0/0xA/0x12, storing another random in params+0x38
+	//  (journal 0xB), running VmCall_7C69F0, and firing
+	//  TriggerScript(0x47, 0x48, null). Callstack gates return between
+	//  the steps, as in the native body.
+	static void Helper_7C6DE0(ScriptThread* thread, int)
 	{
+		if (!thread)
+			return;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+
+		int pair[3] = { 0, (int)ParamWord(CacheScriptNode, 0x590), 0 };
+		Helper_7C6130(thread, pair);
+		const int index = pair[0];
+		node->_86B4B0(0xC);
+		params[0x3C / sizeof(uint32_t)] = (uint32_t)index;
+		if (thread->HasCallStackRef())
+			return;
+
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0x144);
+		if (CacheScriptNode && CacheScriptNode->m_Parameters)
+			CacheScriptNode->m_Parameters[0x590 / sizeof(uint32_t)] = (uint32_t)index;
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0xEE);
+		uint32_t element = CacheListElemWord(0x438, index);
+
+		uint32_t pollWord = 0;
+		int trigBuf[2] = { 0, 0 };
+		Node* node44 = nullptr;
+		int findArgs[2] = { 0, 0 };
+		int randBuf[2] = { 0, 0 };
+
+		auto negatePosIntoParams = [&](Node* target)
+		{
+			Vector4f pos(0.0f, 0.0f, 0.0f, 0.0f);
+			if (target)
+				target->GetPos(pos);
+			node->_86B4B0(0xA);
+			const float nx = -pos.x;
+			const float ny = -pos.y;
+			const float nz = -pos.z;
+			params[0x2C / sizeof(uint32_t)] = *(const uint32_t*)&nx;
+			params[0x30 / sizeof(uint32_t)] = *(const uint32_t*)&ny;
+			params[0x34 / sizeof(uint32_t)] = *(const uint32_t*)&nz;
+		};
+
+		if (element == 0)
+		{
+			trigBuf[0] = pair[0];
+			trigBuf[1] = 4;
+			Entity* const scene = node->GetScene();
+			if (scene)
+				((Node*)scene)->TriggerScript(0x49, 0x4E, (const uint8_t*)trigBuf);
+			if (thread->HasCallStackRef())
+				return;
+			if (trigBuf[0] == 0)
+				goto TAIL;
+
+			PollProp_86A6A0((Node*)(uintptr_t)trigBuf[0], 0xA9F, pollWord);
+			if ((int)pollWord != (int)params[0x3C / sizeof(uint32_t)])
+				goto TAIL;
+
+			trigBuf[1] = 4;
+			Entity* const scene2 = node->GetScene();
+			if (scene2)
+				((Node*)scene2)->TriggerScript(0x49, 0x4E, (const uint8_t*)trigBuf);
+			if (thread->HasCallStackRef())
+				return;
+			{
+				Node* const trigNode = (Node*)(uintptr_t)trigBuf[0];
+				node44 = trigNode ? trigNode->m_FirstChild : nullptr;
+			}
+			{
+				uint32_t trigArgs[2] = { (uint32_t)(uintptr_t)node44, 4 };
+				node->TriggerGlobalScript(0x46, trigArgs);
+			}
+			if (thread->HasCallStackRef())
+				return;
+			findArgs[0] = 0;
+			findArgs[1] = (int)(uintptr_t)"kapowgroundplacement";
+			if (node44)
+				node44->FindNode_Impl(findArgs);
+			negatePosIntoParams((Node*)(uintptr_t)findArgs[0]);
+		}
+		else
+		{
+			uint32_t trigArgs[2] = { element, 0 };
+			node->TriggerGlobalScript(0x46, trigArgs);
+			if (thread->HasCallStackRef())
+				return;
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(0xEE);
+			findArgs[0] = 0;
+			findArgs[1] = (int)(uintptr_t)"kapowgroundplacement";
+			{
+				Node* const elemNode = (Node*)(uintptr_t)CacheListElemWord(0x438, index);
+				if (elemNode)
+					elemNode->FindNode_Impl(findArgs);
+			}
+			negatePosIntoParams((Node*)(uintptr_t)findArgs[0]);
+		}
+		if (thread->HasCallStackRef())
+			return;
+
+	TAIL:
+		int range = 0;
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0xEE);
+		{
+			Node* const elemNode = (Node*)(uintptr_t)CacheListElemWord(0x438, index);
+			if (elemNode)
+			{
+				uint32_t poll2E = 0;
+				PollProp_86A6A0(elemNode, 0x2E, poll2E);
+				range = (int)poll2E - 1;
+			}
+		}
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0xDB);
+		{
+			Node* const elemNode = (Node*)(uintptr_t)CacheListElemWord(0x3EC, index);
+			if (elemNode)
+			{
+				if (CacheScriptNode)
+					CacheScriptNode->_86B4B0(0xDB);
+				PollWord_869E80(elemNode, 0x21, pollWord);
+			}
+		}
+
+		int textureSet = 0;
+		if (range > 0 && tBuiltin)
+		{
+			randBuf[0] = 0;
+			randBuf[1] = range;
+			tBuiltin->Rand_integer(randBuf);
+			textureSet = randBuf[0];
+		}
+		ModelSetActiveTextureSet(node, (unsigned int)textureSet);
+		if (params[0x3C / sizeof(uint32_t)] == 0 && ModelGetActiveTextureSet(node) == 7)
+			ModelSetActiveTextureSet(node, 8);
+		if (params[0x3C / sizeof(uint32_t)] == 0xA && ModelGetActiveTextureSet(node) == 3)
+			ModelSetActiveTextureSet(node, 4);
+		if (params[0x3C / sizeof(uint32_t)] == 0x12 && ModelGetActiveTextureSet(node) == 1)
+			ModelSetActiveTextureSet(node, 4);
+
+		randBuf[0] = 0;
+		randBuf[1] = 3;
+		if (tBuiltin)
+			tBuiltin->Rand_integer(randBuf);
+		node->_86B4B0(0xB);
+		params[0x38 / sizeof(uint32_t)] = (uint32_t)randBuf[0];
+		ScriptThread::CurrentScriptNode = node;
+		VmCall_7C69F0(thread, 0);
+		if (thread->HasCallStackRef())
+			return;
+		node->TriggerScript(0x47, 0x48, nullptr);
 	}
 
-	//  Purpose: documented no-op stub for the real-bodied
-	//  helper @0x7C73A0 (cdecl (thread, 0); called by
-	//  State_7C7D20; modelled as a stub pending a deeper
-	//  pass, target_ctrl precedent): the native body journals
-	//  0x4, copies fade threshold to this node
-	//  (@0x53FA50/@0x540730), fires TriggerGlobalScript 0x67,
-	//  sends -33/-10/-6/-11 (@0x869E60) with Helper_62E110
-	//  flag work, journals 0x9/0xA/0xF and properties 0..9 on
-	//  the params+0x10 node, journals 0xC/0xEE, fires scene
-	//  TriggerScript(0x49, ...) and TriggerGlobalScript 0x46,
-	//  runs the VM-thunked Helper_7C69F0 and
-	//  TriggerScript(0x47, 0x48, null), copies world
-	//  pos/orient to the params+0x10 node, sends -19/-6/-11,
-	//  sets the user-type bit 2 (@0x48F390/@0x48F3A0) and
-	//  journals 0xD.
-	//  LEFT OPEN: needs the @0x62E110 flag helper (small, but not
-	//  present in this TU) and VmCall_7C69F0, which is still a stub;
-	//  the body is also ~500 lines of disassembly.
-	static void Helper_7C73A0(ScriptThread*, int)
+	//  Purpose: script-local helper @0x7C73A0 (cdecl (thread, 0);
+	//  called by State_7C7D20): journals 4 and sets params+0x14 = 1;
+	//  with no params+0x10 node it journals 0xD and zeroes params+0x40.
+	//  Otherwise it copies the fade threshold from params+0x10 onto this
+	//  node (@0x53FA50/@0x540730), fires global 0x67 on that node's
+	//  params+0x88 when set, and sends -33 / -10 through the
+	//  params+0x10 and Cache params+0x254 chains when the params+0x20
+	//  words differ. When the params+0x10 user type is clear and the
+	//  node is not disabled it copies params+0x10's 0x3C/0x40/0x44 words
+	//  into params+0x2C/0x30/0x34 (journal 0xA) and mirrors the
+	//  params+0x48 node's words 0x28,0x2C,4..0x24 onto params+0x20
+	//  (journals 9,0xA,0..8), then copies 0x38/0x108/0xB8 and the active
+	//  texture set from params+0x10. The Cache params+0x438 element drives
+	//  a global-0x46 argument (scene 0x49/0x4E send and 0xA9F poll when the
+	//  slot is empty, falling back to slot 0x18). It then runs
+	//  VmCall_7C69F0, TriggerScript(0x47,0x48,null), forces the LOD,
+	//  copies world position/orientation from params+0x10 onto this node,
+	//  sends -19/-6/-11 to Cache params+0x290, and finally sets user-type
+	//  bit 2. Callstack gates return between the steps.
+	static void Helper_7C73A0(ScriptThread* thread, int)
 	{
+		if (!thread)
+			return;
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+
+		node->_86B4B0(4);
+		params[0x14 / sizeof(uint32_t)] = 1;
+		if (!ParamNode(node, 0x10))
+		{
+			node->_86B4B0(0xD);
+			params[0x40 / sizeof(uint32_t)] = 0;
+			return;
+		}
+
+		{
+			Node* const node10 = ParamNode(node, 0x10);
+			node->SetFadeThreshold(node10->GetFadeThreshold());
+		}
+		{
+			Node* const node10 = ParamNode(node, 0x10);
+			Node* const fadeNode = node10 ? ParamNode(node10, 0x88) : nullptr;
+			if (fadeNode)
+			{
+				fadeNode->TriggerGlobalScript(0x67, nullptr);
+				if (thread->HasCallStackRef())
+					return;
+			}
+		}
+
+		uint32_t word20 = 0;
+		{
+			Node* const node10 = ParamNode(node, 0x10);
+			word20 = ParamWord(node10, 0x20);
+		}
+		if (word20 != 0 && word20 != ParamWord(ParamNode(CacheScriptNode, 0x258), 0x24))
+		{
+			Node* const node10 = ParamNode(node, 0x10);
+			SendScript(node10, -33, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t arg = ParamWord(ParamNode(node, 0x10), 0x20);
+			SendScript(ParamNode(ParamNode(CacheScriptNode, 0x254), 0x40), -10, &arg);
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		uint32_t userType10 = ParamWord(ParamNode(node, 0x10), 0x100);
+		bool disabled = false;
+		if (userType10 == 0)
+		{
+			node->IsDisabled(&disabled);
+			userType10 = disabled ? 1u : 0u;
+			if (!disabled)
+				goto POSITION_COPY;
+		}
+
+		//  params+0x10 is typed/disabled: run the -6/-11 pair path.
+		if (!ParamNode(CacheScriptNode, 0x290))
+			goto TAIL;
+
+		{
+			uint32_t slot = (uint32_t)(uintptr_t)node;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			vehicle_ai::Helper_62E110AI(thread, (int*)&slot);
+			if (thread->HasCallStackRef())
+				return;
+			slot = (uint32_t)(uintptr_t)ParamNode(node, 0x10);
+			SendScript(ParamNode(CacheScriptNode, 0x290), -6, &slot);
+			if (thread->HasCallStackRef())
+				return;
+			Node* const node20 = ParamNode(node, 0x20);
+			if (node20)
+			{
+				node20->_86B4B0(9);
+				if (node20->m_Parameters)
+					node20->m_Parameters[0x28 / sizeof(uint32_t)] = 0;
+			}
+			slot = (uint32_t)(uintptr_t)node;
+			SendScript(ParamNode(CacheScriptNode, 0x290), -11, &slot);
+			if (thread->HasCallStackRef())
+				return;
+			goto TAIL;
+		}
+
+	POSITION_COPY:
+		{
+			uint32_t* const p10 =
+				ParamNode(node, 0x10) ? ParamNode(node, 0x10)->m_Parameters : nullptr;
+			const uint32_t a = p10 ? p10[0x3C / sizeof(uint32_t)] : 0;
+			const uint32_t b = p10 ? p10[0x40 / sizeof(uint32_t)] : 0;
+			const uint32_t c = p10 ? p10[0x44 / sizeof(uint32_t)] : 0;
+			node->_86B4B0(0xA);
+			params[0x2C / sizeof(uint32_t)] = a;
+			params[0x30 / sizeof(uint32_t)] = b;
+			params[0x34 / sizeof(uint32_t)] = c;
+		}
+		{
+			Node* const node10 = ParamNode(node, 0x10);
+			const uint32_t v30 = ParamWord(node10, 0x30);
+			node->_86B4B0(0xF);
+			params[0x48 / sizeof(uint32_t)] = v30;
+			Node* const node48 = ParamNode(node, 0x48);
+			Node* const node20 = ParamNode(node, 0x20);
+			if (v30 != 0 && node48 && node20 && node48->m_Parameters && node20->m_Parameters)
+			{
+				const int offsets[] = {0x28, 0x2C, 4, 8, 0xC, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x24};
+				const uint32_t journals[] = {9, 0xA, 0, 1, 2, 3, 4, 5, 6, 7, 8};
+				for (int i = 0; i < 11; ++i)
+				{
+					const uint32_t value =
+						node48->m_Parameters[offsets[i] / sizeof(uint32_t)];
+					node20->_86B4B0(journals[i]);
+					node20->m_Parameters[offsets[i] / sizeof(uint32_t)] = value;
+				}
+			}
+		}
+		{
+			Node* const node10 = ParamNode(node, 0x10);
+			const uint32_t v38 = ParamWord(node10, 0x38);
+			node->_86B4B0(9);
+			params[0x28 / sizeof(uint32_t)] = v38;
+			const uint32_t v108 = ParamWord(node10, 0x108);
+			node->_86B4B0(0xC);
+			params[0x3C / sizeof(uint32_t)] = v108;
+			ModelSetActiveTextureSet(node, (unsigned int)ModelGetActiveTextureSet(node10));
+			const uint32_t vB8 = ParamWord(node10, 0xB8);
+			node->_86B4B0(0xB);
+			params[0x38 / sizeof(uint32_t)] = vB8;
+		}
+
+		{
+			uint32_t trigArg = 0;
+			uint32_t sceneBuf[2] = { 0, 0 };
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(0xEE);
+			uint32_t element = CacheListElemWord(0x438, (int)params[0x3C / sizeof(uint32_t)]);
+			if (element != 0)
+			{
+				if (CacheScriptNode)
+					CacheScriptNode->_86B4B0(0xEE);
+				trigArg = CacheListElemWord(0x438, (int)params[0x3C / sizeof(uint32_t)]);
+			}
+			else
+			{
+				Entity* const scene = node->GetScene();
+				sceneBuf[0] = 0;
+				sceneBuf[1] = 4;
+				if (scene)
+					((Node*)scene)->TriggerScript(0x49, 0x4E, (const uint8_t*)sceneBuf);
+				if (thread->HasCallStackRef())
+					return;
+				Node* const trigNode = (Node*)(uintptr_t)sceneBuf[0];
+				bool useChild = false;
+				if (trigNode)
+				{
+					uint32_t poll = 0;
+					PollProp_86A6A0(trigNode, 0xA9F, poll);
+					if ((int)poll == (int)params[0x3C / sizeof(uint32_t)])
+					{
+						trigArg = (uint32_t)(uintptr_t)trigNode->m_FirstChild;
+						useChild = true;
+					}
+				}
+				if (!useChild)
+				{
+					node->_86B4B0(0xC);
+					params[0x3C / sizeof(uint32_t)] = 0x18;
+					if (CacheScriptNode)
+						CacheScriptNode->_86B4B0(0xEE);
+					trigArg = CacheListElemWord(0x438, 0x18);
+				}
+			}
+			node->TriggerGlobalScript(0x46, &trigArg);
+		}
+		if (thread->HasCallStackRef())
+			return;
+
+		ScriptThread::CurrentScriptNode = node;
+		VmCall_7C69F0(thread, 0);
+		if (thread->HasCallStackRef())
+			return;
+		node->TriggerScript(0x47, 0x48, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		node->ForceLodCalculation();
+		if (thread->HasCallStackRef())
+			return;
+
+		{
+			Node* const node10 = ParamNode(node, 0x10);
+			Vector4f pos(0.0f, 0.0f, 0.0f, 0.0f);
+			if (node10)
+				node10->GetWorldPos(pos);
+			node->SetWorldPos((int*)&pos);
+		}
+		if (thread->HasCallStackRef())
+			return;
+		{
+			Node* const node10 = ParamNode(node, 0x10);
+			Orientation orient = {};
+			if (node10)
+				node10->GetWorldOrient((int*)&orient);
+			node->SetWorldOrient(orient);
+		}
+		if (thread->HasCallStackRef())
+			return;
+
+		if (ParamNode(CacheScriptNode, 0x290))
+		{
+			uint32_t buf[2] = { (uint32_t)(uintptr_t)ParamNode(node, 0x10), (uint32_t)(uintptr_t)node };
+			SendScript(ParamNode(CacheScriptNode, 0x290), -19, buf);
+			if (thread->HasCallStackRef())
+				return;
+			buf[0] = (uint32_t)(uintptr_t)ParamNode(node, 0x10);
+			buf[1] = (uint32_t)(uintptr_t)node;
+			SendScript(ParamNode(CacheScriptNode, 0x290), -6, buf);
+			if (thread->HasCallStackRef())
+				return;
+			buf[0] = (uint32_t)(uintptr_t)node;
+			buf[1] = (uint32_t)(uintptr_t)node;
+			SendScript(ParamNode(CacheScriptNode, 0x290), -11, buf);
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+	TAIL:
+		node->SetUserType((int)(node->GetUserType() | 4));
 	}
 
 	//  Purpose: script-local helper @0x7C6840 (cdecl
@@ -1552,7 +2158,7 @@ public:
 	//  params+0x438 list into local slot 0, fires
 	//  TriggerGlobalScript 0x46 with {element} on this node,
 	//  gated; restores this node as current and runs
-	//  Helper_7C69F0 (VM-thunked stub), gated; fires
+	//  Helper_7C69F0, gated; fires
 	//  TriggerScript(0x47, 0x48, null), gated; then journals
 	//  0xF and zeroes params+0x48. When params+0x10 is null
 	//  or not tagged, jumps straight to the 0xF journal tail.
@@ -1651,8 +2257,8 @@ public:
 	//  zeroes its params+0x2C. When the Cache params+0x290
 	//  node exists, sends it -11 with {this} (@0x869E60),
 	//  gated. Restores this node as current, runs
-	//  Helper_7C6DE0 (stub), gated, restores current, runs
-	//  Helper_7C69F0 (VM-thunked stub), gated, then installs
+	//  Helper_7C6DE0, gated, restores current, runs
+	//  Helper_7C69F0, gated, then installs
 	//  the 0x54E0 -> 0x5660 transition pair (@0x48CE10,
 	//  field_4=0) with dummy GlobalScriptsArray[168].
 	//  Ends with DecreaseStateMessageCount.
@@ -1716,8 +2322,8 @@ public:
 	//  objdump): when the Cache params+0x25C node's
 	//  params+0x38 word equals 0x15, zeroes local slots 1/2
 	//  and loops up to 20 times: increments slot 1, runs
-	//  Helper_7C6DE0 (stub), gated to the Decrease tail;
-	//  runs Helper_62F090 (still a stub) then @0x62BF90 on
+	//  Helper_7C6DE0, gated to the Decrease tail;
+	//  runs Helper_62F090 then @0x62BF90 on
 	//  {out, node} buffers under Common; when
 	//  the second result is nonzero and the first is zero,
 	//  sets slot 2 = 1 and exits the loop. Otherwise a
@@ -1788,7 +2394,7 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x2AB (@0x7C7D20,
-	//  objdump): runs Helper_7C73A0 (stub) with this node
+	//  objdump): runs Helper_7C73A0 with this node
 	//  current, then, when no saved callstack ref is set,
 	//  installs the 0x5910 -> 0x5660 transition pair
 	//  (@0x48CDF0, field_4=-1) with dummy
