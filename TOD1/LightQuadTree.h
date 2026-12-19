@@ -162,6 +162,72 @@ public:
         InsertRange(owner, minX, maxX, minZ, maxZ, levels);
     }
 
+    //  Recursive gather (@882870 shape): append the entry chains of every
+    //  leaf intersecting the cell range.
+    void GatherRange(const uint16_t nodeIndex, int level, const int maskX, const int maskZ,
+                     const int minX, const int maxX, const int minZ, const int maxZ)
+    {
+        if (nodeIndex == NoNode || nodeIndex >= m_NodeCount)
+            return;
+        if (level <= 0)
+        {
+            const Node& leaf = m_Nodes[nodeIndex];
+            for (int slot = 0; slot < 4; ++slot)
+                if (leaf.m_Entries[slot])
+                {
+                    char* const owner = (char*)(intptr_t)leaf.m_Entries[slot];
+                    *reinterpret_cast<int*>(owner + 0xC4) = 0;
+                    m_PackedEntries.push_back((uint32_t)leaf.m_Entries[slot] | (uint32_t)slot);
+                }
+            return;
+        }
+
+        const int half = 1 << (level - 1);
+        const int midX = maskX + half;
+        const int midZ = maskZ + half;
+        const bool quadrants[4] = {
+            minX < midX && maxZ >= midZ,
+            maxX >= midX && maxZ >= midZ,
+            minX < midX && minZ < midZ,
+            maxX >= midX && minZ < midZ
+        };
+        const Node& node = m_Nodes[nodeIndex];
+        for (int q = 0; q < 4; ++q)
+        {
+            if (!quadrants[q] || node.m_Children[q] == NoNode)
+                continue;
+            GatherRange(node.m_Children[q], level - 1,
+                        maskX + ((q & 1) ? half : 0),
+                        maskZ + ((q >> 1) ? 0 : half),
+                        minX, maxX, minZ, maxZ);
+        }
+    }
+
+    //  Range query entry (@882B30 + @882690 shapes).
+    void PrepareRangeQuery(const float* const pos, const float range,
+                           const int filterMask = -1,
+                           const float cellSize = 64.f, const int levels = 6)
+    {
+        if (!pos || m_Root == NoNode)
+            return;
+        const float size = cellSize > 0.f ? cellSize : 64.f;
+        const int minX = (int)std::floor((pos[0] - range) / size);
+        const int maxX = (int)std::floor((pos[0] + range) / size);
+        const int minZ = (int)std::floor((pos[2] - range) / size);
+        const int maxZ = (int)std::floor((pos[2] + range) / size);
+        m_PackedEntries.clear();
+        GatherRange(m_Root, levels, 0, 0, minX, maxX, minZ, maxZ);
+        BeginQuery(0, filterMask);
+    }
+
+    char* QueryRange(const float* const pos, const float range,
+                     const int filterMask = -1,
+                     const float cellSize = 64.f, const int levels = 6)
+    {
+        PrepareRangeQuery(pos, range, filterMask, cellSize, levels);
+        return Next(nullptr);
+    }
+
     //  Leaf query (@8819EC shape): descend by cell coordinates, then serve
     //  that node's owner chains through the filtered iterator.
     char* QueryCell(const int cellX, const int cellZ, const int filterMask = -1)

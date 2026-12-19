@@ -174,6 +174,14 @@ namespace
         check(single.QueryCell(0, 0) == (char*)&n2 &&
               single.QueryCell(1, 1) == nullptr,
               "LightQuadTree leaf query misses empty quadrants");
+        const float inside[3] = {0.5f, 0.f, 0.5f};
+        const float outside[3] = {1.5f, 0.f, 1.5f};
+        check(native.QueryRange(inside, 0.f, -1, 1.f, 1) == (char*)&n1 &&
+              native.QueryRange(outside, 0.f, -1, 1.f, 1) == (char*)&n1,
+              "LightQuadTree range query gathers every intersecting leaf");
+        check(single.QueryRange(inside, 0.f, -1, 1.f, 1) == (char*)&n2 &&
+              single.QueryRange(outside, 0.f, -1, 1.f, 1) == nullptr,
+              "LightQuadTree range query skips absent quadrants");
     }
 
     ScriptThread* nestedContextThread = nullptr;
