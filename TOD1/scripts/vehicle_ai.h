@@ -4438,6 +4438,70 @@ public:
 		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 0;
 	}
 
+	//  Purpose: element size in dwords of the GlobalScriptsArray[65]
+	//  list(entity) type ([type+0x24]); 0 when the type is missing
+	//  (port guard).
+	static int Global65ElemSize()
+	{
+		DataType* const type = (DataType*)GlobalScriptsArray[65];
+		return type ? *(const int*)((const char*)type + 0x24) : 0;
+	}
+
+	//  Purpose: raw element word of a list(entity) storage handle.
+	//  Native reads the three-level chain [[word+4]+4] +
+	//  elemSize*index*4, but the port's list DataType stores a
+	//  std::vector<char>* directly (ListType::ReturnNew;
+	//  traffic_vehicle_placeholder ListStorageElemWord precedent).
+	//  Decode with the port representation and bounds-check the
+	//  index; zero on a missing/short list.
+	static uint32_t ListStorageElemWord(uint32_t storageWord, int index, int elemSizeDwords)
+	{
+		if (!storageWord || storageWord < 0x1000000 || elemSizeDwords <= 0 || index < 0)
+			return 0;
+		auto* list = reinterpret_cast<const std::vector<char>*>((uintptr_t)storageWord);
+		const size_t stride = (size_t)elemSizeDwords * 4;
+		if (((size_t)index + 1) * stride > list->size())
+			return 0;
+		return *(const uint32_t*)(list->data() + (size_t)index * stride);
+	}
+
+	//  Purpose: float sine polynomial (@0x465AA0; camera_basic_ai
+	//  copy): sign/fold by pi, tiny-angle shortcut, else
+	//  sign * r * poly(r^2). Used for the steering quaternions in
+	//  Helper_8086B0.
+	static float Helper_465AA0(float x)
+	{
+		int sign = (x < 0.0f) ? -1 : 1;
+		const float ax = (x < 0.0f) ? -x : x;
+		if (ax > 210828720.0f)
+			return 0.0f;
+		const float scaled = ax * 0.31830987334251404f + 0.5f;
+		const int q = (scaled == scaled) ? (int)scaled : (-2147483647 - 1);
+		if (q & 1)
+			sign = -sign;
+		const float r = ax - (float)q * 3.1415927410125732f;
+		if (r > -0.0001726334885461256f && r < 0.0001726334885461256f)
+			return (float)sign * r;
+		const float r2 = r * r;
+		float p = r2 * 2.6019031338364584e-06f;
+		p = p - 0.00019807417993433774f;
+		p = p * r2;
+		p = p + 0.008333025500178337f;
+		p = p * r2;
+		p = p - 0.16666656732559204f;
+		p = p * r2;
+		p = p + 1.0f;
+		p = p * r;
+		return (float)sign * p;
+	}
+
+	//  Purpose: float cosine (@0x4659A0): sin(x + pi/2) via the
+	//  sine leaf above (camera_basic_ai precedent).
+	static float Helper_4659A0(float x)
+	{
+		return Helper_465AA0(x + 1.5707963705062866f);
+	}
+
 	//  Purpose: helper @0x62BF90 (cdecl (thread, buf);
 	//  traffic_vehicle_placeholder VmCall_62BF90 precedent):
 	//  buf[1] is the probe node, buf[0] the verdict. Writes 0
@@ -4731,21 +4795,222 @@ public:
 	}
 
 
-	//  Purpose: documented no-op stubs for the
-	//  vehicle_ai script-local helpers @0x8086B0 and
-	//  @0x808FC0 (called with (thread, &buf5) and
-	//  (thread, &out) respectively; output buffers stay
-	//  zero-initialised at the call sites, target_ctrl
-	//  VmCallTmp precedent).
-	//  @0x808FC0 ported below: the list372 walk over
-	//  CommonScriptNode params+0xF4 (flags bit 0 skip, poll 3, then
-	//  the 0xF5 / 0x696 chain). The native match path stores 2 into
-	//  [esp+0x38] but the caller-visible verdict is read from
-	//  [esp+0x24]; the 2 store is dead (never read back), so the port
-	//  keeps it as an unused local with a comment.
-	//  LEFT OPEN @0x8086B0: native body not decoded in-session.
-	static void Helper_8086B0(ScriptThread*, uint32_t*)
+	//  Purpose: vehicle_ai script-local setup helper @0x8086B0
+	//  (cdecl (thread, buf5); called by State_8096E0): refreshes
+	//  the paired-state working set. Runs Helper_808480 (wheel /
+	//  gear defaults), stores buf[0] in params+0xEC, clones
+	//  buf[1]/buf[2] into the params+0xF0 (Global65) and
+	//  params+0xF4 (Global372) working lists (deleting the old
+	//  ones), resets the params+0xF8 cursor and re-arms the three
+	//  nodes at [[[node+0x40]+0x18]+0x48]+0x18 -> +0x1D0/+0x1D4/
+	//  +0x1D8 through Helper_62E140 under CommonScriptNode. It then
+	//  drives the params+0x38 vehicle through a world-position /
+	//  move / orientation sequence (the first element is list65
+	//  element 8 of [[node+0x40]+0x18]+0x5C]+0x14), choosing between
+	//  two steering branches on element 3 of that list: element 0
+	//  re-arms params+0x39 via Helper_62E140, moves {-1,0,0.5} and
+	//  turns -45 deg; nonzero re-arms it via Helper_62E110, moves
+	//  {0,0,-1.1}, turns, sets params+0x39's +0x58 scale,
+	//  moves {0.7,0,0.5} and turns +45 deg. The join sets a final
+	//  {0,sin,0,cos} orientation on [[node+0x40]+0x18]+0x58,
+	//  re-arms it via Helper_62E140, sets property 0x6A6 = 3 on it
+	//  and triggers 0x175 (buf[4] args) / 0x11E on params+0xFC,
+	//  0x13E on params+0x100 and 0x16C on params+0x104, bailing
+	//  after each when the thread gained a saved callstack ref;
+	//  tail journals 0x29 and zeroes params+0xD8. Null guards are
+	//  port-side (native dereferences unchecked).
+	static void Helper_8086B0(ScriptThread* thread, uint32_t* buf)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !thread || !buf)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const type65 = (DataType*)GlobalScriptsArray[65];
+		DataType* const type372 = (DataType*)GlobalScriptsArray[372];
+
+		Helper_808480(thread, 0);
+		if (thread->HasCallStackRef())
+			return;
+
+		if (params[0x18 / sizeof(uint32_t)] == 1)
+		{
+			node->_86B4B0(2);
+			params[0x18 / sizeof(uint32_t)] = 0;
+		}
+
+		node->_86B4B0(0x2E);
+		params[0xEC / sizeof(uint32_t)] = buf[0];
+
+		uint32_t clone65 = buf[1];
+		if (type65)
+			type65->Clone((const int*)&clone65, (int*)&clone65);
+		node->_86B4B0(0x2F);
+		if (type65)
+			type65->Delete((char*)&params[0xF0 / sizeof(uint32_t)]);
+		params[0xF0 / sizeof(uint32_t)] = clone65;
+
+		uint32_t clone372 = buf[2];
+		if (type372)
+			type372->Clone((const int*)&clone372, (int*)&clone372);
+		node->_86B4B0(0x30);
+		if (type372)
+			type372->Delete((char*)&params[0xF4 / sizeof(uint32_t)]);
+		params[0xF4 / sizeof(uint32_t)] = clone372;
+
+		node->_86B4B0(0x31);
+		params[0xF8 / sizeof(uint32_t)] = 0;
+
+		Node* const node40 =
+			(Node*)(uintptr_t)*(const uint32_t*)((const char*)node + 0x40);
+		Node* const targetOwner = ParamNode(node40, 0x48);
+		for (int i = 0; i < 3; ++i)
+		{
+			uint32_t target = ParamWord(targetOwner, 0x1D0 + i * 4);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140AI(thread, (int*)&target);
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		Node* const steerNode = ParamNode(node40, 0x5C);
+		if (steerNode)
+			steerNode->_86B4B0(4);
+		const uint32_t listWord = ParamWord(steerNode, 0x14);
+		const int elemSize65 = Global65ElemSize();
+		Node* const firstElem =
+			(Node*)(uintptr_t)ListStorageElemWord(listWord, 8, elemSize65);
+		Node* const p38 = ParamNode(node, 0xE0);
+		Node* const p39 = ParamNode(node, 0xE4);
+		Node* const driveNode = ParamNode(node40, 0x58);
+
+		Vector4f pos;
+		if (firstElem && Node::IsLiveRegisteredNode(firstElem))
+			firstElem->GetWorldPos(pos);
+		if (p38)
+			p38->SetWorldPos((int*)&pos);
+		if (thread->HasCallStackRef())
+			return;
+		if (p38)
+			p38->Move(Vector4f(0.0f, 0.0f, -1.1f, 0.0f));
+		if (thread->HasCallStackRef())
+			return;
+		Orientation orient;
+		if (p38)
+			p38->GetOrient(orient);
+
+		float s = Helper_465AA0(-0.7853981633974483f);
+		float c = Helper_4659A0(-0.7853981633974483f);
+		int q1[4] = { *(int*)&s, 0, 0, *(int*)&c };
+		if (p38)
+			p38->SetOrient(*reinterpret_cast<Orientation*>(q1));
+
+		const uint32_t element3 =
+			ListStorageElemWord(listWord, 3, elemSize65);
+		if (element3 == 0)
+		{
+			uint32_t target = (uint32_t)(uintptr_t)p39;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140AI(thread, (int*)&target);
+			if (thread->HasCallStackRef())
+				return;
+			Vector4f pos2;
+			if (p38)
+				p38->GetWorldPos(pos2);
+			if (driveNode)
+				driveNode->SetWorldPos((int*)&pos2);
+			if (thread->HasCallStackRef())
+				return;
+			if (driveNode)
+				driveNode->Move(Vector4f(-1.0f, 0.0f, 0.5f, 0.0f));
+			if (thread->HasCallStackRef())
+				return;
+			if (driveNode)
+				driveNode->GetOrient(orient);
+			c = Helper_4659A0(-0.7853981633974483f);
+		}
+		else
+		{
+			uint32_t target = (uint32_t)(uintptr_t)p39;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110AI(thread, (int*)&target);
+			if (thread->HasCallStackRef())
+				return;
+			if (steerNode)
+				steerNode->_86B4B0(4);
+			Vector4f pos2;
+			Node* const elem3 = (Node*)(uintptr_t)element3;
+			if (elem3 && Node::IsLiveRegisteredNode(elem3))
+				elem3->GetWorldPos(pos2);
+			if (p39)
+				p39->SetWorldPos((int*)&pos2);
+			if (thread->HasCallStackRef())
+				return;
+			if (p39)
+				p39->Move(Vector4f(0.0f, 0.0f, -1.1f, 0.0f));
+			if (thread->HasCallStackRef())
+				return;
+			if (p39)
+				p39->GetOrient(orient);
+			s = Helper_465AA0(0.7853981633974483f);
+			c = Helper_4659A0(0.7853981633974483f);
+			int q2[4] = { *(int*)&s, 0, 0, *(int*)&c };
+			if (p39)
+				p39->SetOrient(*reinterpret_cast<Orientation*>(q2));
+			if (p39)
+			{
+				*(float*)((char*)p39 + 0x58) = 1.25f;
+				p39->Instantiate();
+			}
+			const float f15 = 1.5f;
+			if (p38)
+				p38->CallPropertySetter(0xF3, &f15);
+			if (p39)
+				p39->GetWorldPos(pos2);
+			if (driveNode)
+				driveNode->SetWorldPos((int*)&pos2);
+			if (thread->HasCallStackRef())
+				return;
+			if (driveNode)
+				driveNode->Move(Vector4f(0.7f, 0.0f, 0.5f, 0.0f));
+			if (thread->HasCallStackRef())
+				return;
+			if (driveNode)
+				driveNode->GetOrient(orient);
+			c = Helper_4659A0(0.7853981633974483f);
+		}
+
+		s = Helper_465AA0(element3 == 0 ? -0.7853981633974483f
+		                                : 0.7853981633974483f);
+		int q3[4] = { 0, *(int*)&s, 0, *(int*)&c };
+		if (driveNode)
+			driveNode->SetOrient(*reinterpret_cast<Orientation*>(q3));
+
+		{
+			uint32_t target = (uint32_t)(uintptr_t)driveNode;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140AI(thread, (int*)&target);
+		}
+		if (thread->HasCallStackRef())
+			return;
+
+		const int word3 = 3;
+		if (driveNode)
+			driveNode->CallPropertySetter(0x6A6, &word3);
+		uint32_t arg175 = buf[4];
+		Trig86A340((Node*)(uintptr_t)ParamWord(node, 0xFC), 0x175, &arg175);
+		if (thread->HasCallStackRef())
+			return;
+		Trig86A340((Node*)(uintptr_t)ParamWord(node, 0xFC), 0x11E, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		Trig86A340((Node*)(uintptr_t)ParamWord(node, 0x100), 0x13E, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		Trig86A340((Node*)(uintptr_t)ParamWord(node, 0x104), 0x16C, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		node->_86B4B0(0x29);
+		params[0xD8 / sizeof(uint32_t)] = 0;
 	}
 
 	//  Purpose: native @0x808FC0 (cdecl (thread, &out)): walks
@@ -5168,18 +5433,26 @@ public:
 	{
 	}
 
-	//  LEFT OPEN: no-op stub for the pair helper @0x62E110
-	//  (vehicle_ai call shape). The native body takes
-	//  (thread, int* targetSlot) and clears target's flag bit 0
-	//  (SetFlags(flags & 0xFFE)) unless CommonScriptNode
-	//  params+0x88 is set. The port call sites pass different
-	//  targets (@0x8048F4/@0x809E66: node+0x40 params+0x48
-	//  chain +0x18 -> +0x1D0; @0x805DF4: [thread+0x14];
-	//  @0x8089D4: inside Helper_8086B0) and the vehicle_ai
-	//  entries here do not model those target words yet, so
-	//  the helper stays a no-op.
-	static void Helper_62E110AI(ScriptThread*)
+	//  Purpose: VM pair helper @0x62E110 (cdecl (thread,
+	//  targetSlot); vehicle_ai call shape, sibling of
+	//  Helper_62E140AI): clears bit 0 of the target node's flags
+	//  (SetFlags(flags & 0xFFE)) unless the current node's
+	//  parameter at +0x88 is set. The caller has already swapped
+	//  CurrentScriptNode to CommonScriptNode, which is what the
+	//  native global read sees. A null target is skipped (port
+	//  guard; native dereferences); the thread argument is unused.
+	static void Helper_62E110AI(ScriptThread*, int* targetSlot = nullptr)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters)
+			return;
+		if (node->m_Parameters[0x88 / sizeof(uint32_t)] != 0)
+			return;
+		Node* const target =
+			targetSlot ? (Node*)(uintptr_t)(uint32_t)*targetSlot : nullptr;
+		if (!target)
+			return;
+		target->SetFlags((int)(target->m_Flags.m_Flags & 0xFFE));
 	}
 
 	//  Purpose: vehicle helper @0x808DD0 (cdecl
