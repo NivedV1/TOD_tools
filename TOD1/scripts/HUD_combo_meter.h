@@ -582,18 +582,252 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  NOTE: not fully decoded (native @0x69AC50). Large engine walker
-	//  for the one-shot meter reset: pulls a vec3 from property 8 of
-	//  the cached script node, hands it to Sub_5422D0, then walks the
-	//  node's parameter chain (0x8F3AA0, 0x8FD200, 0x88D6C0, 0x483620)
-	//  and finishes on the `cmp $0x63, +0x24` chain-count guard. Body
-	//  kept in the reference binary; only the call shape is
-	//  reconstructed here.
+	//  Purpose: native @0x69AC50 (engine meter reset/relayout walker).
+	//  Sizes the 0xC meter from the Cache 0x264 chain's 0x2C sprite, then
+	//  re-lays out the 0x10 and 0x14 widgets for the small (count < 100)
+	//  and large layouts, mirrors the computed position onto the 0xC node
+	//  and finally refreshes it through Local_699D60(1). Receivers taken
+	//  from the assembly; values follow the decompiler's locals.
 	static void Local_69AC50(ScriptThread* thread, void* arg)
 	{
-		(void)thread;
 		(void)arg;
-		//  unported: engine reset walker — see NOTE above.
+		Node* const owner = ScriptThread::CurrentScriptNode;
+		if (!owner || !owner->m_Parameters)
+			return;
+		uint32_t* const params = owner->m_Parameters;
+		Node* const n0c = (Node*)(uintptr_t)params[0xc / sizeof(uint32_t)];
+		Node* const n10 = (Node*)(uintptr_t)params[0x10 / sizeof(uint32_t)];
+		Node* const n14 = (Node*)(uintptr_t)params[0x14 / sizeof(uint32_t)];
+
+		float l60 = 0, l5c = 0, l58 = 0, l54 = 0, l50 = 0, l4c = 0, l48 = 0;
+		float l44 = 0, l40 = 0, l3c = 0, l38 = 0, l34 = 0, l30 = 0, l2c = 0, l28 = 0;
+		float l24 = 0, l20 = 0, l1c = 0, l18 = 0, l14 = 0, l10 = 0, lc = 0, l8 = 0, l4 = 0;
+
+		uint32_t node8 = 0;
+		Node* const n2C = (CacheScriptNode && CacheScriptNode->m_Parameters)
+			? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x2c / sizeof(uint32_t)] : nullptr;
+		if (n2C)
+			n2C->GetScriptEntityPropertyValue(8, (uint8_t*)&node8);
+		if (const Sprite* const sp = (Sprite*)(uintptr_t)node8)
+		{
+			Vector4f size;
+			sp->GetSpriteSize(size);
+			l40 = size.x;
+			l3c = size.y;
+			l38 = size.z;
+		}
+		l30 = l40 * 0.5f - 12.0f;
+		l34 = 0;
+		l2c = 16.0f;
+		l28 = 0.0f;
+		l24 = 0;
+		{
+			const Vector4f size = { l30, l2c, l28, l24 };
+			if (Sprite* const sp = (Sprite*)n10)
+				sp->SetSpriteSize(size);
+		}
+
+		if ((int)params[0x24 / sizeof(uint32_t)] < 100)
+		{
+			l10 = 0.66f;
+			lc = 0.66f;
+			l8 = 0.0f;
+			l4 = 0;
+			{
+				const Vector4f scale = { l10, lc, l8, l4 }; //  @0x9BF294
+				if (TextBox* const t = (TextBox*)n10)
+					t->SetTextScale((const float*)&scale);
+			}
+			l58 = *(const float*)&params[0x4c / sizeof(uint32_t)];
+			l54 = *(const float*)&params[0x50 / sizeof(uint32_t)];
+			l50 = *(const float*)&params[0x54 / sizeof(uint32_t)];
+			l4 = 0;
+			l10 = l58;
+			lc = l54;
+			l8 = l50;
+			{
+				const Vector4f target = { l10, lc, l8, l4 };
+				if (n10)
+					n10->SetPos(target);
+			}
+			{
+				Vector4f q;
+				if (n14)
+					n14->GetPos(q);
+				l4c = q.x;
+				l48 = q.y;
+				l44 = q.z;
+			}
+			{
+				Vector4f q;
+				if (n10)
+					n10->GetPos(q);
+				l54 = q.x;
+				l50 = q.y;
+				l4c = q.z;
+			}
+			if (const Sprite* const sp = (Sprite*)n10)
+			{
+				Vector4f sz;
+				sp->GetSpriteSize(sz);
+				l40 = l54 + sz.x + 3.0f;
+				l3c = l50 + 4.0f;
+			}
+			l28 = l4c;
+			l24 = 0;
+			l38 = l4c;
+			l34 = 0;
+			l8 = l4c;
+			l4 = 0;
+			l30 = l40;
+			l2c = l3c;
+			l10 = l40;
+			lc = l3c;
+			{
+				const Vector4f v = { l10, lc, l8, l4 };
+				if (n14)
+					n14->SetPos(v);
+			}
+			{
+				Vector4f q;
+				if (n0c)
+					n0c->GetPos(q);
+				l4c = q.x;
+				l48 = q.y;
+				l44 = q.z;
+			}
+			{
+				Vector4f q;
+				if (n14)
+					n14->GetPos(q);
+				l54 = q.x;
+				l50 = q.y;
+				l4c = q.z;
+			}
+			if (const Sprite* const sp = (Sprite*)n14)
+			{
+				Vector4f sz;
+				sp->GetSpriteSize(sz);
+				l40 = l54 + sz.x + 3.0f;
+				l3c = l50 - 1.0f;
+			}
+			l28 = l4c;
+			l38 = l4c;
+			l34 = 0;
+			l30 = l40;
+			l2c = l3c;
+			l10 = l40;
+			lc = l3c;
+		}
+		else
+		{
+			l30 = 0.5f;
+			l2c = 0.5f;
+			l28 = 0.0f;
+			l24 = 0;
+			{
+				const Vector4f scale = { l30, l2c, l28, l24 }; //  @0x9B37C8
+				if (TextBox* const t = (TextBox*)n10)
+					t->SetTextScale((const float*)&scale);
+			}
+			l58 = *(const float*)&params[0x58 / sizeof(uint32_t)];
+			l54 = *(const float*)&params[0x5c / sizeof(uint32_t)];
+			l50 = *(const float*)&params[0x60 / sizeof(uint32_t)];
+			l24 = 0;
+			l30 = l58;
+			l2c = l54;
+			l28 = l50;
+			{
+				const Vector4f target = { l30, l2c, l28, l24 };
+				if (n10)
+					n10->SetPos(target);
+			}
+			{
+				Vector4f q;
+				if (n10)
+					n10->GetPos(q);
+				l48 = q.y;
+				l44 = q.z;
+			}
+			{
+				Vector4f q;
+				if (n10)
+					n10->GetPos(q);
+				l40 = q.x;
+				l3c = q.y;
+				l38 = q.z;
+			}
+			{
+				Vector4f sz;
+				if (const Sprite* const sp = (Sprite*)n10)
+					sp->GetSpriteSize(sz);
+				l30 = sz.x;
+				l2c = sz.y;
+				l28 = sz.z;
+			}
+			l24 = 0;
+			l14 = 0;
+			l58 = l30 + l40 + 3.0f;
+			l54 = l48;
+			l50 = l44;
+			lc = l48;
+			l8 = l44;
+			l4 = 0;
+			l4c = l58;
+			l20 = l30;
+			l1c = l2c;
+			l18 = l28;
+			l10 = l58;
+			{
+				const Vector4f v = { l10, lc, l8, l4 };
+				if (n14)
+					n14->SetPos(v);
+			}
+			{
+				Vector4f q;
+				if (n14)
+					n14->GetPos(q);
+				l48 = q.y;
+				l44 = q.z;
+			}
+			{
+				Vector4f q;
+				if (n14)
+					n14->GetPos(q);
+				l40 = q.x;
+				l3c = q.y;
+				l38 = q.z;
+			}
+			{
+				Vector4f sz;
+				if (const Sprite* const sp = (Sprite*)n14)
+					sp->GetSpriteSize(sz);
+				l30 = sz.x;
+				l2c = sz.y;
+				l28 = sz.z;
+			}
+			l20 = l40;
+			l1c = l3c;
+			l18 = l28;
+			l58 = l30 + l40 + 3.0f;
+			l54 = l48;
+			l50 = l44;
+			lc = l48;
+			l4c = l58;
+			l10 = l58;
+		}
+
+		l4 = 0;
+		l24 = 0;
+		l8 = l44;
+		{
+			const Vector4f v = { l10, lc, l8, l4 };
+			if (n0c)
+				n0c->SetPos(v);
+		}
+
+		uint32_t refresh = 1;
+		Local_699D60(thread, &refresh);
 	}
 
 	//  Purpose: native @0x62E110 flag helper (per-file copy of the
