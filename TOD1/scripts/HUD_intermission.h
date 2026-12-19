@@ -480,6 +480,549 @@ public:
 		ScriptThread::CurrentScriptNode = hud;
 	}
 
+	// Purpose: dword field at byte offset `byteOffset` of element `index`
+	// of a baked list, read in place from the port list storage
+	// (ListType::ReadElementAddress). Native raw element read:
+	// (*(uint32_t*)([[handle+4]+4] + stride*index*4 + byteOffset)).
+	static uint32_t ListElemField(const int globalIndex, uint32_t listHandle, int index, unsigned byteOffset)
+	{
+		auto* const listType = static_cast<ListType*>(GlobalScriptsArray[globalIndex]);
+		if (!listType || !listHandle)
+			return 0;
+		const char* const elem = static_cast<const char*>(listType->ReadElementAddress(listHandle, index));
+		if (!elem)
+			return 0;
+		uint32_t word = 0;
+		std::memcpy(&word, elem + byteOffset, sizeof(word));
+		return word;
+	}
+
+	// Purpose: set list[index] = value through a baked list type's
+	// vtable (PerformOperation 0xB), the op11 neighbour of ListCount.
+	static void ListSet(const int globalIndex, uint32_t listWord, int index, int value)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[globalIndex];
+		if (!listType || !listWord)
+			return;
+		int handle = (int)listWord;
+		int* pp[3] = { &index, &value, &handle };
+		listType->PerformOperation(0xB, pp);
+	}
+
+	// Purpose: poll one script-entity property as a signed word
+	// (@0x86A6A0 into an int slot; native callers test == 0 / < 0).
+	static int PollSelfInt(Node* node, uint32_t propertyIndex)
+	{
+		uint32_t out = 0;
+		PollSelf86A6A0(node, propertyIndex, out);
+		return (int)out;
+	}
+
+	// Purpose: TriggerScript pair (@0x86A2B0 thunk): (a, b, buf) on a
+	// node, with live-node guards (port-side).
+	static void TrigScript86A2B0(Node* node, uint16_t a, uint16_t b, const uint8_t* buf)
+	{
+		if (node && Node::IsLiveRegisteredNode(node))
+			node->TriggerScript(a, b, buf);
+	}
+
+	// Purpose: set one script-entity property (@0x86A6C0
+	// CallPropertySetter) on a node, with live-node guards.
+	static void SetProp86A6C0(Node* node, uint32_t propertyIndex, const void* value)
+	{
+		if (node && Node::IsLiveRegisteredNode(node) && value)
+			node->CallPropertySetter((unsigned short)propertyIndex, value);
+	}
+
+	// Purpose: release a FormatIntName_485E20 owned string through the
+	// @0x4014B0 ReleaseMemory wrapper (HUD_combo_root precedent).
+	static void ReleaseFormatted_4014B0(uint32_t word)
+	{
+		if (word)
+			delete[] (char*)(uintptr_t)word;
+	}
+
+	// Purpose: @6AF5E0 highlight/offset pass over the params+0x1E8
+	// (nine) and params+0x1F0 (three) position records, called at the
+	// tail of @6B6230. NOT PORTED (marker): the native body spans
+	// @6AF5E0-@6B02?? and is still open; the call shape is kept so the
+	// @6B6230 tail order is preserved.
+	static void Helper_6AF5E0(ScriptThread*, int*) {}
+
+	// Purpose: @6B6230: layout/refresh pass for the open intermission
+	// page. Polls the page node (*arg) properties, refreshes the three
+	// column counts (params+0x1F8/0x1FC/0x200), styles the page captions
+	// and toggles the per-column entry nodes through
+	// Helper_62E110/Helper_62E140. Journals go to the HUD, while the
+	// list/count journals go to the Cache node (native DAT_00A3B58C).
+	static void Helper_6B6230(ScriptThread* thread, int* arg)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters || !arg)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		Node* const pageNode = WordNode((uint32_t)*arg);
+		Node* const settings = WordNode(p[0x80 / 4]);
+		Node* const cache25C = Cache25CNode();
+
+		// Element `index` of a params list of entity/node words.
+		const auto elem = [&](unsigned listOffset, int index) -> uint32_t {
+			return ListElem65(p[listOffset / 4], index);
+		};
+		// Journal on the Cache node (native DAT_00A3B58C receiver).
+		const auto journalCache = [&](uint32_t id) {
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(id);
+		};
+		// Cache+0x25C params+0x1C list(s_mission_data) element field,
+		// selected by the page node's prop 0xB43 (@6B6230/@6B6401).
+		const auto pageField = [&](unsigned byteOffset) -> uint32_t {
+			uint32_t index = 0;
+			PollSelf86A6A0(pageNode, 0xB43, index);
+			return ListElemField(290, ParamWord(cache25C, 0x1C), (int)index, byteOffset);
+		};
+
+		// @6B6230: journal 4 on Cache+0x25C, then the page index.
+		if (cache25C)
+			cache25C->_86B4B0(4);
+		const int32_t fieldC = (int32_t)pageField(0xC);
+
+		// @6B62B9..@6B6375: journal 0xF7 on the Cache node, poll the page
+		// prop and index the Cache+0x45C list(entity); the element is
+		// discarded (the native keeps only the poll side effect).
+		for (const uint32_t prop : { 0xDu, 0x11u, 0x14u })
+		{
+			journalCache(0xF7);
+			uint32_t value = 0;
+			PollWord869E80(pageNode, prop, value);
+			(void)ListElem65(CacheWord(0x45C), (int)value);
+		}
+
+		// @6B6388: column counts stored into the HUD parameters.
+		uint32_t count = 0;
+		PollWord869E80(pageNode, 0xE, count);
+		hud->_86B4B0(0x6E);
+		p[0x1F8 / 4] = count;
+		PollWord869E80(pageNode, 0x12, count);
+		hud->_86B4B0(0x6F);
+		p[0x1FC / 4] = count;
+		PollWord869E80(pageNode, 0x15, count);
+		hud->_86B4B0(0x70);
+		p[0x200 / 4] = count;
+
+		// @6B6401: stride/highlight flag (element field +0x18; forced 1
+		// when params+0xF4 is 1).
+		if (cache25C)
+			cache25C->_86B4B0(4);
+		uint32_t strideFlag = pageField(0x18);
+		if (p[0xF4 / 4] == 1)
+			strideFlag = 1;
+
+		// @6B6440: per-column entry pass for pages 0..4.
+		uint32_t propD = 0;
+		PollWord869E80(pageNode, 0xD, propD);
+		if (propD != 0 && fieldC < 5)
+		{
+			uint32_t prop1 = 0;
+			PollWord869E80(pageNode, 1, prop1);
+			if (prop1 == 0)
+			{
+				uint32_t propD2 = 0;
+				PollWord869E80(pageNode, 0xD, propD2);
+				if ((int32_t)propD2 == 0x1D)
+				{
+					// @6B6630: locked page - enable entry 0, disable 1/2.
+					hud->_86B4B0(0x65);
+					EnableWord(thread, hud, elem(0x1D4, 0));
+					if (thread->HasCallStackRef()) return;
+					hud->_86B4B0(0x66);
+					EnableWord(thread, hud, elem(0x1D8, 0));
+					if (thread->HasCallStackRef()) return;
+					hud->_86B4B0(0x65);
+					DisableWord(thread, hud, elem(0x1D4, 1));
+					if (thread->HasCallStackRef()) return;
+					hud->_86B4B0(0x66);
+					DisableWord(thread, hud, elem(0x1D8, 1));
+					if (thread->HasCallStackRef()) return;
+					hud->_86B4B0(0x65);
+					DisableWord(thread, hud, elem(0x1D4, 2));
+					if (thread->HasCallStackRef()) return;
+					hud->_86B4B0(0x66);
+					DisableWord(thread, hud, elem(0x1D8, 2));
+					if (thread->HasCallStackRef()) return;
+					hud->_86B4B0(0x65);
+					uint32_t trig = p[0x1D0 / 4];
+					Trig86A340(WordNode(elem(0x1D4, 0)), 0xD0, &trig);
+					if (thread->HasCallStackRef()) return;
+					hud->_86B4B0(0x66);
+					trig = p[0x1D0 / 4];
+					Trig86A340(WordNode(elem(0x1D8, 0)), 0xD0, &trig);
+					if (thread->HasCallStackRef()) return;
+				}
+				else
+				{
+					// @6B6987: live page - wire every row of column 0.
+					uint32_t cursor = 0;
+					PollWord869E80(pageNode, 3, cursor);
+					for (int i = 0; i <= (int32_t)p[0x1F8 / 4] - 1; ++i)
+					{
+						hud->_86B4B0(0x65);
+						uint32_t list = CacheWord(0x57C);
+						journalCache(0x13F);
+						uint32_t trig = ListElem65(list, (int)cursor);
+						Trig86A340(WordNode(elem(0x1D4, i * 3)), 0xD0, &trig);
+						if (thread->HasCallStackRef()) return;
+						hud->_86B4B0(0x66);
+						list = CacheWord(0x57C);
+						journalCache(0x13F);
+						trig = ListElem65(list, (int)cursor);
+						Trig86A340(WordNode(elem(0x1D8, i * 3)), 0xD0, &trig);
+						if (thread->HasCallStackRef()) return;
+						hud->_86B4B0(0x65);
+						EnableWord(thread, hud, elem(0x1D4, i * 3));
+						if (thread->HasCallStackRef()) return;
+						hud->_86B4B0(0x66);
+						EnableWord(thread, hud, elem(0x1D8, i * 3));
+						if (thread->HasCallStackRef()) return;
+					}
+				}
+				// @6B6B4C: shared tail of both prop-1 paths.
+				hud->_86B4B0(0x71);
+				ListSet(334, p[0x204 / 4], 0, 0);
+				hud->_86B4B0(0x67);
+				DisableWord(thread, hud, elem(0x1DC, 0));
+				if (thread->HasCallStackRef()) return;
+				hud->_86B4B0(0x68);
+				DisableWord(thread, hud, elem(0x1E0, 0));
+				if (thread->HasCallStackRef()) return;
+			}
+			else
+			{
+				// @6B772B: column 0 has a selection - wire the focused row.
+				hud->_86B4B0(0x71);
+				ListSet(334, p[0x204 / 4], 1, 1);
+				const int idx86F = PollSelfInt(pageNode, 0x86F);
+				(void)CacheWord(0x3BC);	// native reads it, value unused
+				journalCache(0xCF);
+				uint32_t list = CacheWord(0x56C);
+				journalCache(0x13B);
+				if (idx86F < ListCount65(list))
+				{
+					hud->_86B4B0(0x67);
+					list = CacheWord(0x56C);
+					journalCache(0x13B);
+					uint32_t trig = ListElem65(list, idx86F);
+					Trig86A340(WordNode(elem(0x1DC, 1)), 0xD0, &trig);
+					if (thread->HasCallStackRef()) return;
+					hud->_86B4B0(0x68);
+					list = CacheWord(0x56C);
+					journalCache(0x13B);
+					trig = ListElem65(list, idx86F);
+					Trig86A340(WordNode(elem(0x1E0, 1)), 0xD0, &trig);
+					if (thread->HasCallStackRef()) return;
+				}
+				hud->_86B4B0(0x6F);
+				p[0x1FC / 4] = 1;
+				hud->_86B4B0(0x67);
+				EnableWord(thread, hud, elem(0x1DC, 1));
+				if (thread->HasCallStackRef()) return;
+				hud->_86B4B0(0x68);
+				EnableWord(thread, hud, elem(0x1E0, 1));
+				if (thread->HasCallStackRef()) return;
+				for (int k = 0; k < 3; ++k)
+				{
+					hud->_86B4B0(0x65);
+					DisableWord(thread, hud, elem(0x1D4, k * 3 + 1));
+					if (thread->HasCallStackRef()) return;
+					hud->_86B4B0(0x66);
+					DisableWord(thread, hud, elem(0x1D8, k * 3 + 1));
+					if (thread->HasCallStackRef()) return;
+				}
+			}
+		}
+
+		// @6B6C04: the 0x19/0x1C caption boxes take the locked or live slot.
+		uint32_t propD3 = 0;
+		PollWord869E80(pageNode, 0xD, propD3);
+		const int slotIndex = ((int32_t)propD3 == 0x1D) ? 0x9A : 0x111;
+		const auto setBoxSlot = [&](uint32_t prop) {
+			uint32_t node = 0;
+			PollWord869E80(settings, prop, node);
+			Node* const box = WordNode(node);
+			if (box && EntityType::IsParentOf(tTextBox, box))
+				static_cast<TextBox*>(box)->SetTextSlotIndex(slotIndex);
+		};
+		setBoxSlot(0x19);
+		setBoxSlot(0x1C);
+
+		// Place and enable one caption box: poll prop, SetPos, poll again,
+		// enable under CommonScriptNode.
+		const auto placeBox = [&](uint32_t prop, float x, float y) -> bool {
+			uint32_t node = 0;
+			PollWord869E80(settings, prop, node);
+			if (Node* const box = WordNode(node))
+				box->SetPos(Vector4f(x, y, 0.f, 0.f));
+			PollWord869E80(settings, prop, node);
+			EnableWord(thread, hud, node);
+			return !thread->HasCallStackRef();
+		};
+
+		// Caption: text "{0,"%i"} from the page prop, setter 0x28 alpha
+		// (0.5 or 1.0 by the stride flag), then enable the box.
+		const auto columnCaption = [&](uint32_t boxProp, uint32_t valueProp, bool release4014) -> bool {
+			uint32_t boxWord = 0;
+			PollWord869E80(settings, boxProp, boxWord);
+			uint32_t value = 0;
+			PollWord869E80(pageNode, valueProp, value);
+			uint32_t buf[2] = { 0, FormatIntName_485E20("%i", (int)value) };
+			TrigScript86A2B0(WordNode(boxWord), 0x46, 0xD1, (const uint8_t*)buf);
+			if (release4014)
+				ReleaseFormatted_4014B0(buf[1]);
+			else
+				ReleaseFormatted_4778D0(buf[1]);
+			if (thread->HasCallStackRef())
+				return false;
+			float alpha = (strideFlag == 0) ? 0.5f : 1.0f;
+			uint32_t target = 0;
+			PollWord869E80(settings, boxProp, target);
+			SetProp86A6C0(WordNode(target), 0x28, &alpha);
+			PollWord869E80(settings, boxProp, target);
+			EnableWord(thread, hud, target);
+			return true;
+		};
+
+		// @6B6CA9: 0x19/0x1C boxes are laid out only for page 5+.
+		if (fieldC >= 5)
+		{
+			if (!placeBox(0x19, 562.f, 327.f)) return;
+			if (!placeBox(0x1C, 565.f, 330.f)) return;
+		}
+		if (!columnCaption(0x16, 0xF, false) || thread->HasCallStackRef()) return;
+
+		// @6B76CA: column 1 (0x1A/0x1D box and 0x17 caption).
+		uint32_t prop1B = 0;
+		PollWord869E80(pageNode, 0x1B, prop1B);
+		if (prop1B == 0)
+		{
+			uint32_t prop11 = 0;
+			PollWord869E80(pageNode, 0x11, prop11);
+			if (prop11 != 0 && fieldC < 4)
+			{
+				uint32_t prop1 = 0;
+				PollWord869E80(pageNode, 1, prop1);
+				if (prop1 == 0)
+				{
+					hud->_86B4B0(0x71);
+					ListSet(334, p[0x204 / 4], 1, 0);
+					uint32_t cursor = 0;
+					PollWord869E80(pageNode, 3, cursor);
+					for (int i = 0; i <= (int32_t)p[0x1FC / 4] - 1; ++i)
+					{
+						hud->_86B4B0(0x65);
+						uint32_t list = CacheWord(0x57C);
+						journalCache(0x13F);
+						uint32_t trig = ListElem65(list, (int)cursor);
+						Trig86A340(WordNode(elem(0x1D4, i * 3 + 1)), 0xD0, &trig);
+						if (thread->HasCallStackRef()) return;
+						hud->_86B4B0(0x66);
+						list = CacheWord(0x57C);
+						journalCache(0x13F);
+						trig = ListElem65(list, (int)cursor);
+						Trig86A340(WordNode(elem(0x1D8, i * 3 + 1)), 0xD0, &trig);
+						if (thread->HasCallStackRef()) return;
+						hud->_86B4B0(0x65);
+						EnableWord(thread, hud, elem(0x1D4, i * 3 + 1));
+						if (thread->HasCallStackRef()) return;
+						hud->_86B4B0(0x66);
+						EnableWord(thread, hud, elem(0x1D8, i * 3 + 1));
+						if (thread->HasCallStackRef()) return;
+					}
+					hud->_86B4B0(0x67);
+					DisableWord(thread, hud, elem(0x1DC, 1));
+					if (thread->HasCallStackRef()) return;
+					hud->_86B4B0(0x68);
+					DisableWord(thread, hud, elem(0x1E0, 1));
+					if (thread->HasCallStackRef()) return;
+				}
+				else
+				{
+					hud->_86B4B0(0x71);
+					ListSet(334, p[0x204 / 4], 1, 1);
+					const int idx86F = PollSelfInt(pageNode, 0x86F);
+					(void)CacheWord(0x3BC);	// native reads it, value unused
+					journalCache(0xCF);
+					uint32_t list = CacheWord(0x56C);
+					journalCache(0x13B);
+					if (idx86F < ListCount65(list))
+					{
+						hud->_86B4B0(0x67);
+						list = CacheWord(0x56C);
+						journalCache(0x13B);
+						uint32_t trig = ListElem65(list, idx86F);
+						Trig86A340(WordNode(elem(0x1DC, 1)), 0xD0, &trig);
+						if (thread->HasCallStackRef()) return;
+						hud->_86B4B0(0x68);
+						list = CacheWord(0x56C);
+						journalCache(0x13B);
+						trig = ListElem65(list, idx86F);
+						Trig86A340(WordNode(elem(0x1E0, 1)), 0xD0, &trig);
+						if (thread->HasCallStackRef()) return;
+					}
+					hud->_86B4B0(0x6F);
+					p[0x1FC / 4] = 1;
+					hud->_86B4B0(0x67);
+					EnableWord(thread, hud, elem(0x1DC, 1));
+					if (thread->HasCallStackRef()) return;
+					hud->_86B4B0(0x68);
+					EnableWord(thread, hud, elem(0x1E0, 1));
+					if (thread->HasCallStackRef()) return;
+					for (int k = 0; k < 3; ++k)
+					{
+						hud->_86B4B0(0x65);
+						DisableWord(thread, hud, elem(0x1D4, k * 3 + 1));
+						if (thread->HasCallStackRef()) return;
+						hud->_86B4B0(0x66);
+						DisableWord(thread, hud, elem(0x1D8, k * 3 + 1));
+						if (thread->HasCallStackRef()) return;
+					}
+				}
+			}
+			// @6B74A1/@6B74AC: box 0x1A/0x1D only for page index 4+.
+			if (fieldC >= 4)
+			{
+				if (!placeBox(0x1A, 562.f, 388.f)) return;
+				if (!placeBox(0x1D, 565.f, 391.f)) return;
+			}
+			if (!columnCaption(0x17, 0x13, true) || thread->HasCallStackRef()) return;
+		}
+
+		// @6B7C74: the page node is re-polled before column 2; a non-zero
+		// prop 0x1B at either check skips the remaining layout.
+		bool runColumn2 = false;
+		PollWord869E80(pageNode, 0x1B, prop1B);
+		if (prop1B == 0)
+			runColumn2 = true;
+		if (runColumn2)
+		{
+			// @6B7C92: column 2 (0x1B/0x1E box and 0x18 caption).
+			uint32_t prop14 = 0;
+			PollWord869E80(pageNode, 0x14, prop14);
+			if (prop14 != 0 && fieldC < 3)
+			{
+				uint32_t prop1 = 0;
+				PollWord869E80(pageNode, 1, prop1);
+				if (prop1 == 0)
+				{
+					hud->_86B4B0(0x71);
+					ListSet(334, p[0x204 / 4], 2, 0);
+					uint32_t cursor = 0;
+					PollWord869E80(pageNode, 3, cursor);
+					for (int i = 0; i <= (int32_t)p[0x200 / 4] - 1; ++i)
+					{
+						hud->_86B4B0(0x65);
+						uint32_t list = CacheWord(0x57C);
+						journalCache(0x13F);
+						uint32_t trig = ListElem65(list, (int)cursor);
+						Trig86A340(WordNode(elem(0x1D4, i * 3 + 2)), 0xD0, &trig);
+						if (thread->HasCallStackRef()) return;
+						hud->_86B4B0(0x66);
+						list = CacheWord(0x57C);
+						journalCache(0x13F);
+						trig = ListElem65(list, (int)cursor);
+						Trig86A340(WordNode(elem(0x1D8, i * 3 + 2)), 0xD0, &trig);
+						if (thread->HasCallStackRef()) return;
+						hud->_86B4B0(0x65);
+						EnableWord(thread, hud, elem(0x1D4, i * 3 + 2));
+						if (thread->HasCallStackRef()) return;
+						hud->_86B4B0(0x66);
+						EnableWord(thread, hud, elem(0x1D8, i * 3 + 2));
+						if (thread->HasCallStackRef()) return;
+					}
+					hud->_86B4B0(0x67);
+					DisableWord(thread, hud, elem(0x1DC, 2));
+					if (thread->HasCallStackRef()) return;
+					hud->_86B4B0(0x68);
+					DisableWord(thread, hud, elem(0x1E0, 2));
+					if (thread->HasCallStackRef()) return;
+				}
+				else
+				{
+					hud->_86B4B0(0x71);
+					ListSet(334, p[0x204 / 4], 2, 1);
+					const int idx86F = PollSelfInt(pageNode, 0x86F);
+					(void)CacheWord(0x3BC);	// native reads it, value unused
+					journalCache(0xCF);
+					uint32_t list = CacheWord(0x56C);
+					journalCache(0x13B);
+					if (idx86F < ListCount65(list))
+					{
+						hud->_86B4B0(0x67);
+						list = CacheWord(0x56C);
+						journalCache(0x13B);
+						uint32_t trig = ListElem65(list, idx86F);
+						Trig86A340(WordNode(elem(0x1DC, 2)), 0xD0, &trig);
+						if (thread->HasCallStackRef()) return;
+						hud->_86B4B0(0x68);
+						list = CacheWord(0x56C);
+						journalCache(0x13B);
+						trig = ListElem65(list, idx86F);
+						Trig86A340(WordNode(elem(0x1E0, 2)), 0xD0, &trig);
+						if (thread->HasCallStackRef()) return;
+					}
+					hud->_86B4B0(0x70);
+					p[0x200 / 4] = 1;
+					hud->_86B4B0(0x67);
+					EnableWord(thread, hud, elem(0x1DC, 2));
+					if (thread->HasCallStackRef()) return;
+					hud->_86B4B0(0x68);
+					EnableWord(thread, hud, elem(0x1E0, 2));
+					if (thread->HasCallStackRef()) return;
+					for (int k = 0; k < 3; ++k)
+					{
+						hud->_86B4B0(0x65);
+						DisableWord(thread, hud, elem(0x1D4, k * 3 + 2));
+						if (thread->HasCallStackRef()) return;
+						hud->_86B4B0(0x66);
+						DisableWord(thread, hud, elem(0x1D8, k * 3 + 2));
+						if (thread->HasCallStackRef()) return;
+					}
+				}
+			}
+			// @6B7C87/@6B7C92: box 0x1B/0x1E only for page index 3+.
+			if (fieldC >= 3)
+			{
+				if (!placeBox(0x1B, 562.f, 445.f)) return;
+				if (!placeBox(0x1E, 565.f, 448.f)) return;
+			}
+			if (!columnCaption(0x18, 0x16, true) || thread->HasCallStackRef()) return;
+		}
+
+		// @6B7EB2: common tail - restore the HUD node, run the record
+		// pass, then enable params+0x1AC/0x1B0 and the settings 0x2A list
+		// entries 9..11.
+		ScriptThread::CurrentScriptNode = hud;
+		int argValue = *arg;
+		Helper_6AF5E0(thread, &argValue);
+		if (thread->HasCallStackRef()) return;
+		EnableWord(thread, hud, p[0x1AC / 4]);
+		if (thread->HasCallStackRef()) return;
+		EnableWord(thread, hud, p[0x1B0 / 4]);
+		if (thread->HasCallStackRef()) return;
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		do
+		{
+			uint32_t handle = 0;
+			PollWord869E80(settings, 0x2A, handle);
+			if (settings)
+				settings->_86B4B0(0x2A);
+			EnableWord(thread, hud, ListElem65(handle, (int)p[0x43C / 4] + 9));
+			if (thread->HasCallStackRef()) return;
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] += 1;
+		} while ((int32_t)p[0x43C / 4] < 3);
+	}
+
 	// DEVIATION (documented stub, Lever_Root precedent): script-local
 	// sub-helpers of HUD_intermission that are not yet ported. Each
 	// is a no-op leaving the thread state untouched, so callers'
