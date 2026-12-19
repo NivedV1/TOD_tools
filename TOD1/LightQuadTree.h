@@ -22,14 +22,16 @@
 // Decoded next layer (not modelled yet):
 //  - @881EC0: unlink an owner from all four node entry chains and collapse
 //    empty ancestors (owner chain at +0xCC, node indices at +0xBC).
-//  - @882010: filtered iterator over owner chains; tree +0x20 is the filter
+//  - @882010: filtered iterator over owner chains (implemented as
+//    BeginQuery/Next); tree +0x20 is the filter
 //    mask, +0x28 the current key, +0x2C..+0x38 the page cursor, +0x34 the
 //    current slot. Owners carry a key at +0xC4 and flags at +0xC8.
 //  - @882500: range entry. It fills tree +0x3C/+0x40 with the min/max X cell,
 //    +0x48/+0x44 with the min/max Z cell (Y is unused: the light tree is a 2D
 //    X/Z quad tree), +0x50 with the level, +0x54/+0x58 with the current
 //    origin, then calls @882100(tree, root, light, 0, 4).
-//  - @882100: recursive insert; @882720: setup.
+//  - @882100: recursive insert (implemented as InsertRange/InsertRecursive);
+//    @882720: setup.
 //  - External callers: Light methods at 0x880F64 (@882720),
 //    0x880FE4/0x881433 (@881EC0), 0x881033/0x88136B (@882500),
 //    0x881869 (@882690) and 0x8819EC (@882010).
@@ -123,6 +125,93 @@ public:
             if (node.m_Entries[i] != 0 || node.m_Children[i] != NoNode)
                 return false;
         return true;
+    }
+
+    //  Native recursive insert (@882100) on the node layer. The range is in
+    //  cell coordinates; the tree is a 2D X/Z quad tree (Y unused). Slots are
+    //  stepped 4/2/1 for 1/2/3+ intersecting quadrants so every quadrant gets
+    //  its own owner chain slot.
+    void InsertRange(char* const owner, const int minX, const int maxX,
+                     const int minZ, const int maxZ, const int levels)
+    {
+        if (!owner || m_Root == NoNode || levels <= 0)
+            return;
+        m_MinX = minX;
+        m_MaxX = maxX;
+        m_MinZ = minZ;
+        m_MaxZ = maxZ;
+        m_LevelMax = levels;
+        mMaskX = 0;
+        mMaskZ = 0;
+        InsertRecursive(m_Root, owner, 0, 4);
+    }
+
+    void InsertRecursive(const uint16_t nodeIndex, char* const owner,
+                         int slot, const int maxQuadrants)
+    {
+        if (nodeIndex >= m_NodeCount)
+            return;
+        if (m_LevelMax <= 0)
+        {
+            Attach(owner, nodeIndex, slot);
+            return;
+        }
+
+        const int half = 1 << (m_LevelMax - 1);
+        const int midX = mMaskX + half;
+        const int midZ = mMaskZ + half;
+        const bool leftX = m_MinX < midX;
+        const bool rightX = m_MaxX >= midX;
+        const bool highZ = m_MaxZ >= midZ;
+        const bool lowZ = m_MinZ < midZ;
+        const bool quadrants[4] = {
+            leftX && highZ, rightX && highZ,
+            leftX && lowZ, rightX && lowZ
+        };
+        int intersecting = 0;
+        for (int i = 0; i < 4; ++i)
+            if (quadrants[i])
+                ++intersecting;
+
+        if (intersecting > maxQuadrants)
+        {
+            Attach(owner, nodeIndex, slot);
+            return;
+        }
+
+        const int step = intersecting == 1 ? maxQuadrants
+                       : intersecting == 2 ? maxQuadrants / 2 : 1;
+
+        --m_LevelMax;
+        Node& node = m_Nodes[nodeIndex];
+        for (int quadrant = 0; quadrant < 4; ++quadrant)
+        {
+            if (!quadrants[quadrant])
+                continue;
+
+            if (node.m_Children[quadrant] == NoNode)
+            {
+                const uint16_t child = Allocate();
+                if (child == NoNode)
+                {
+                    Attach(owner, nodeIndex, slot);
+                    ++m_LevelMax;
+                    return;
+                }
+                node.m_Children[quadrant] = child;
+                InitializeNode(child, nodeIndex, (uint8_t)quadrant);
+            }
+
+            const uint16_t child = node.m_Children[quadrant];
+            mMaskX |= (quadrant & 1) << m_LevelMax;
+            mMaskZ |= (1 - (quadrant >> 1)) << m_LevelMax;
+            InsertRecursive(child, owner, slot, maxQuadrants);
+            const int clear = m_LevelMax + 1;
+            mMaskX = (mMaskX >> clear) << clear;
+            mMaskZ = (mMaskZ >> clear) << clear;
+            slot += step;
+        }
+        ++m_LevelMax;
     }
 
     //  Behavioural model of @882100/@882500: a light is registered in every
@@ -344,6 +433,14 @@ public:
     float       m_CellSize = 64.f;
     std::map<uint32_t, std::vector<char*>> m_Cells;
     std::map<char*, std::vector<uint32_t>> m_OwnerCells;
+    //  Native recursion state (@882100/@882500).
+    int         m_LevelMax = 0;
+    int         mMaskX = 0;
+    int         mMaskZ = 0;
+    int         m_MinX = 0;
+    int         m_MaxX = 0;
+    int         m_MinZ = 0;
+    int         m_MaxZ = 0;
 };
 
 static_assert(sizeof(LightQuadTree::Node) == 0x20, "light quad-tree node must match the native 0x20-byte layout");

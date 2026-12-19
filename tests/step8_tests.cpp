@@ -143,6 +143,31 @@ namespace
         tree.BeginQueryKey(LightQuadTree::CellKey(0, 0, 0));
         check(tree.Next(nullptr) == nullptr,
               "LightQuadTree removes a light from all cells");
+
+        LightQuadTree native(16);
+        native.m_Root = native.Allocate();
+        native.InitializeNode(native.m_Root, LightQuadTree::NoNode, 0);
+        Owner n1 = {};
+        native.InsertRange((char*)&n1, 0, 2, 0, 2, 1);
+        bool allQuadrants = native.GetNode(0).m_Children[0] != LightQuadTree::NoNode;
+        for (int q = 0; q < 4 && allQuadrants; ++q)
+        {
+            const uint16_t child = native.GetNode(0).m_Children[q];
+            allQuadrants = child != LightQuadTree::NoNode &&
+                           native.GetNode(child).m_Entries[q] == (int)(intptr_t)&n1;
+        }
+        check(allQuadrants, "LightQuadTree native insert covers all four quadrants");
+
+        LightQuadTree single(8);
+        single.m_Root = single.Allocate();
+        single.InitializeNode(single.m_Root, LightQuadTree::NoNode, 0);
+        Owner n2 = {};
+        single.InsertRange((char*)&n2, 0, 0, 0, 0, 1);
+        const uint16_t only = single.GetNode(0).m_Children[2];
+        check(only != LightQuadTree::NoNode &&
+              single.GetNode(0).m_Children[0] == LightQuadTree::NoNode &&
+              single.GetNode(only).m_Entries[0] == (int)(intptr_t)&n2,
+              "LightQuadTree native insert descends only intersecting quadrants");
     }
 
     ScriptThread* nestedContextThread = nullptr;
