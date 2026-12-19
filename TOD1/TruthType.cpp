@@ -27,14 +27,16 @@ int TruthType::MakeFromString(const char* const input, char* const outdata) cons
 {
     if (strcmp(input, "true") == NULL)
     {
-        *(bool*)outdata = true;
+        // Script truth values occupy a full word; state machines compare the
+        // complete value, so parsing must clear any previous upper bytes.
+        *(int*)outdata = 1;
         return 4;
     }
 
     if (strcmp(input, "false") == NULL ||
         strcmp(input, "0") == NULL)
     {
-        *(bool*)outdata = false;
+        *(int*)outdata = 0;
         return 5;
     }
 

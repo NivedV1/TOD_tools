@@ -3,6 +3,8 @@
 #include "NumberType.h"
 #include "TruthType.h"
 #include <math.h>
+#include <cstring>
+#include <cstdint>
 
 EntityType* tTrack;
 
@@ -114,7 +116,15 @@ void Track::SetIsShowExample(const bool showexample)
 
 void Track::UpdateTracking(float* args)
 {
-    *args = UpdateTracking_Impl((Node*)((int)args[1]), (const float)args[2], (const int)args[3], (const float)args[4]);
+    // Script calls pack entity/integer words beside floats. Preserve those
+    // words when decoding the track point and branch index; numeric float
+    // conversion corrupts entity pointers (notably to 0x80000000).
+    uint32_t pointWord;
+    int startIndex;
+    std::memcpy(&pointWord, args + 1, sizeof(pointWord));
+    std::memcpy(&startIndex, args + 3, sizeof(startIndex));
+    *args = UpdateTracking_Impl(reinterpret_cast<Node*>(static_cast<uintptr_t>(pointWord)),
+                               args[2], startIndex, args[4]);
 }
 
 const float Track::UpdateTracking_Impl(Node* trackPoint, const float time, const int startIndex, const float timeScale)
