@@ -1595,7 +1595,168 @@ public:
 	// is a no-op leaving the thread state untouched, so callers'
 	// HasCallStackRef gates fall through; the surrounding journals,
 	// parameter stores and sends in the ported helpers are preserved.
-	static void Helper_6C1BD0(ScriptThread*, int*) {}
+	// Purpose: @6C1BD0: page title/objective setup. It tears down the
+	// entry list (@6B4B80), disables params+0x70 under Common, journals
+	// 0x95 and sets params+0x294. When the page type is 2 (or the index
+	// is negative) it runs the Objective1 block: find "Objective1" under
+	// params+0x70, enable it, trigger (0x48,0xD3) on params+0x90 with
+	// Cache+0x2E4, send (0x46,0xD1) {0,""}, size/position the
+	// params+0x90 box at {87,184} and enable params+0x58. Otherwise it
+	// rebuilds the page (@6B4CB0), enables params+0x58/0x78 and does the
+	// same box setup from the polled text slot. Both paths then send
+	// Trig(0x472/0x473) on params+0x98 and, when no callstack ref
+	// remains, AddProp 0x26 + Trig(0x474) and disable the params+0x2A
+	// list element 0x20 before clearing params+0x314.
+	static void Helper_6C1BD0(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		Node* const n90 = WordNode(p[0x90 / 4]);
+		Node* const n98 = WordNode(p[0x98 / 4]);
+		Node* const finder = WordNode(p[0x70 / 4]);
+		auto findNode = [&](const char* name) -> Node* {
+			return (finder && name) ? finder->FindNode(name) : nullptr;
+		};
+
+		Helper_6B4B80(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		{
+			uint32_t target = p[0x70 / 4];
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, (int*)&target);
+		}
+		if (thread->HasCallStackRef())
+			return;
+		hud->_86B4B0(0x95);
+		p[0x294 / 4] = 1;
+		ScriptThread::CurrentScriptNode = hud;
+
+		if (p[0x154 / 4] == 2 || (int32_t)p[0x150 / 4] < 0)
+		{
+			Helper_6B9960(thread, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			Node* const objective1 = findNode("Objective1");
+			if (objective1)
+			{
+				uint32_t target = (uint32_t)(uintptr_t)objective1;
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E110(thread, (int*)&target);
+				if (thread->HasCallStackRef())
+					return;
+				uint32_t cacheWord = CacheWord(0x2E4);
+				TrigScript86A2B0(n90, 0x48, 0xD3, (const uint8_t*)&cacheWord);
+				if (thread->HasCallStackRef())
+					return;
+				uint32_t sendArgs[2] = { 0, (uint32_t)(uintptr_t)"" };
+				TrigScript86A2B0(n90, 0x46, 0xD1, (const uint8_t*)sendArgs);
+				if (thread->HasCallStackRef())
+					return;
+				if (n90 && EntityType::IsParentOf(tTextBox, n90))
+					static_cast<TextBox*>(n90)->SetTextSlotIndex((int)p[0x3D0 / 4]);
+				if (n90)
+					n90->SetPos(Vector4f(87.f, 184.f, 0.f, 0.f)); // 0x42AE0000/0x43380000
+				SetBoxTextColor(n90, 0.f, 0.f, 0.f, 0.f);
+				uint32_t enable = p[0x58 / 4];
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E110(thread, (int*)&enable);
+				if (thread->HasCallStackRef())
+					return;
+			}
+			uint32_t a = 0, b = 0, c = 0;
+			PollWord869E80(n98, 0x42, a);
+			PollWord869E80(n98, 0x43, b);
+			PollWord869E80(n98, 0x39, c);
+			uint32_t trigArgs[4] = { a, b, c, p[0x2F8 / 4] };
+			Trig86A340(n98, 0x472, trigArgs);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t wordC4B = 0;
+			PollSelf86A6A0(n98, 0xC4B, wordC4B);
+			Trig86A340(n98, 0x473, &wordC4B);
+		}
+		else
+		{
+			Helper_6B4CB0(thread, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t target = p[0x58 / 4];
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110(thread, (int*)&target);
+			if (thread->HasCallStackRef())
+				return;
+			target = p[0x78 / 4];
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110(thread, (int*)&target);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t cacheWord = CacheWord(0x2E4);
+			TrigScript86A2B0(n90, 0x48, 0xD3, (const uint8_t*)&cacheWord);
+			if (thread->HasCallStackRef())
+				return;
+			if (n90)
+				n90->SetPos(Vector4f(87.f, 184.f, 0.f, 0.f));
+			if (n90)
+				static_cast<Sprite*>(n90)->SetSpriteSize(Vector4f(400.f, 380.f, 1.f, 0.f));
+			uint32_t sendArgs[2] = { 0, (uint32_t)(uintptr_t)"" };
+			TrigScript86A2B0(n90, 0x46, 0xD1, (const uint8_t*)sendArgs);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t slot = 0;
+			if (p[0x154 / 4] == 1)
+				PollWord869E80(n90, 3, slot);
+			else
+				PollWord869E80(n90, 4, slot);
+			if (n90 && EntityType::IsParentOf(tTextBox, n90))
+				static_cast<TextBox*>(n90)->SetTextSlotIndex((int)slot);
+			uint32_t local18 = 0;
+			PollWord869E80(n90, 0x1B, local18);
+			uint32_t a = 0, b = 0;
+			PollWord869E80(n98, 0x42, a);
+			PollWord869E80(n98, 0x43, b);
+			if (p[0x154 / 4] == 1 && local18 == 0)
+			{
+				uint32_t d = 0;
+				PollWord869E80(n98, 0x4A, d);
+				uint32_t trigArgs[4] = { a, b, d, p[0x2F8 / 4] };
+				Trig86A340(n98, 0x472, trigArgs);
+			}
+			else
+			{
+				uint32_t trigArgs[4] = { a, b, 0, 0 };
+				Trig86A340(n98, 0x472, trigArgs);
+			}
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t wordC4B = 0;
+			PollSelf86A6A0(n98, 0xC4B, wordC4B);
+			Trig86A340(n98, 0x473, &wordC4B);
+		}
+		if (thread->HasCallStackRef())
+			return;
+		{
+			uint32_t prop = 0;
+			PollWord869E80(n98, 0x1D, prop);
+			AddProp869EA0(n98, 0x26, prop);
+			Trig86A340(n98, 0x474, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t listWord = 0;
+			PollWord869E80(n98, 0x2A, listWord);
+			n98->_86B4B0(0x2A);
+			uint32_t target = ListElem65(listWord, 0x20);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, (int*)&target);
+			if (!thread->HasCallStackRef())
+			{
+				n98->_86B4B0(0xB5);
+				p[0x314 / 4] = 0;
+			}
+		}
+	}
 	static void Helper_6B02A0(ScriptThread*, int*) {}
 	// Purpose: @6B1820: enables the intermission entry boxes. When
 	// params+0x14C is set it enables the +0x48/+0x4C/+0x50/+0x44 nodes,
