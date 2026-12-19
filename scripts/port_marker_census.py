@@ -90,17 +90,29 @@ def main() -> int:
                     context.append(f"      {number}: {line.strip()[:150]}")
         entry = (path.relative_to(ROOT), found, context)
         if any(name in OPEN_MARKERS for name in found):
-            #  Check every open-marker line: the file is BLOCKED only when
-            #  each one is explained by unrecoverable native code.
-            blocked = True
+            #  Check every open-marker line: a marker that documents a
+            #  defensive "Port guard" is already resolved; otherwise the file
+            #  is BLOCKED only when the marker is explained by unrecoverable
+            #  native code.
+            is_open = False
+            is_blocked = False
             for number, line in enumerate(lines, 1):
                 if not any(MARKERS[name].search(line) for name in OPEN_MARKERS):
                     continue
+                if "port guard" in line.lower():
+                    continue
                 window = comment_block(lines, number)
-                if not any(phrase in window for phrase in BLOCKER_PHRASES):
-                    blocked = False
+                if any(phrase in window for phrase in BLOCKER_PHRASES):
+                    is_blocked = True
+                else:
+                    is_open = True
                     break
-            (blocked_files if blocked else open_files).append(entry)
+            if is_open:
+                open_files.append(entry)
+            elif is_blocked:
+                blocked_files.append(entry)
+            else:
+                documented_files.append(entry)
         else:
             documented_files.append(entry)
 

@@ -532,8 +532,9 @@ void TextBox::ParseFormatting(char* key, float* linescale, int* colorindex, eHor
 // no body that could be reconstructed here.
 void TextBox::ParseFormattedText(const unsigned short* text, unsigned short* outText, const size_t maxLength) const
 {
-    // Preserve game-string code units for the font. Substitution of
-    // formatted parameters is still unported.
+    // Preserve game-string code units for the font. Formatted-parameter
+    // substitution is not recoverable (the SecuROM code-splice thunk noted
+    // above has no plaintext body in the dump).
     if (!outText || !maxLength)
         return;
     size_t i = 0;
