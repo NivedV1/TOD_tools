@@ -109,24 +109,17 @@ public:
 	}
 
 	//  Purpose: SoundEmitter::IsPlaying (@0x89AE70) for the
-	//  Cache params+0x284/+0x288 emitter nodes in Helper_7B3370:
-	//  SoundEmitter.h is not complete in this TU, so the native
-	//  emitter+0x60 (m_SoundSlot) word is read raw and the
-	//  port's SoundSlot::IsPlaying consulted (camera_sound_ctrl
-	//  raw-offset precedent). Documented deviation: the port
-	//  slot query uses the slot's own stream-buffer index
-	//  rather than the emitter's active stream slot
-	//  (emitter+0x64), because StreamedSoundBuffer is only
-	//  forward-declared in this TU; the native ref-counted
-	//  alloc dance (@875320) is likewise not ported.
+	//  Cache params+0x284/+0x288 emitter nodes in Helper_7B3370.
+	//  SoundEmitter is complete in this TU, so call the ported method
+	//  directly: it uses the emitter's active stream slot (the native
+	//  ref-counted stream selection), instead of re-reading the raw
+	//  m_SoundSlot word.
 	static bool SoundEmitterIsPlaying(Node* emitter)
 	{
-		if (!emitter)
+		if (!emitter || !emitter->m_ScriptEntity || !tSoundEmitter ||
+		    !EntityType::IsParentOf(tSoundEmitter, emitter))
 			return false;
-		SoundSlot* slot = *(SoundSlot**)((char*)emitter + 0x60);
-		if (!slot)
-			return false;
-		return slot->IsPlaying();
+		return static_cast<SoundEmitter*>(emitter)->IsPlaying();
 	}
 
 	//  Purpose: no-Adjust park thread handler @0x7B3170
