@@ -1490,6 +1490,24 @@ public:
 				if (thread->HasCallStackRef()) return;
 			}
 		}
+		{
+			//  @71F463: Cache+0x410 <- Weapons/Shell Bounce(0),
+			//  Explode_Default(1), Explode_Molotov(2); notify 0xE4.
+			cacheNode->_86B4B0(0xE4);
+			ListResize70F360(cacheList(0x410), (int)commonParams[0x250 / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			Node* const weapons = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "Weapons");
+			Node* const shell = findOn(weapons, "Shell");
+			if (thread->HasCallStackRef()) return;
+			static const char* const shellNames[] = {"Bounce", "Explode_Default", "Explode_Molotov"};
+			for (int k = 0; k < 3; ++k)
+			{
+				cacheNode->_86B4B0(0xE4);
+				Node* const entry = findOn(shell, shellNames[k]);
+				op11Assign(0x410, k, entry);
+				if (thread->HasCallStackRef()) return;
+			}
+		}
 
 		cacheNode->_86B4B0(0xE8);
 		ListResize70F360((void*)(uintptr_t)cacheParams[0x420 / sizeof(uint32_t)],
