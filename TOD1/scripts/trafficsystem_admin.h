@@ -1057,17 +1057,402 @@ public:
 	{
 	}
 
-	//  LEFT OPEN: script-local helper @0x7C94B0 (real GOG body
-	//  0x7C94B0-0x7C9FBA, ~0xB0B bytes; cdecl (thread, buf),
-	//  called by Helper_7D3010). Decoded hook sequence
-	//  (objdump): journals 0x21/0x1D/0x1C/0x1D..., reads
-	//  property 0x626, journals 8, HasPropertyId (Cache prop),
-	//  polls properties 0/2/8, AddProp 9, and a Helper_62E140
-	//  disable under Common. Not ported: the nested vehicle-list
-	//  element walk in the middle is a multi-branch fallthrough
-	//  region whose receivers need a per-instruction pass.
-	static void Helper_7C94B0(ScriptThread*, int*)
+	//  Purpose: direction-to-world helper @0x88C900 (thiscall
+	//  Node, one stack arg; verified with objdump): transforms the
+	//  direction at arg[3..5] into world space via ConvertToWorldSpace
+	//  and writes the resulting xyz to arg[0..2].
+	static void Helper_88C900(Node* node, float* v)
 	{
+		if (!PlausibleNode(node) || !v)
+			return;
+		Vector4f in(v[3], v[4], v[5], 0.0f);
+		Vector4f out(0.0f, 0.0f, 0.0f, 0.0f);
+		node->ConvertToWorldSpace(out, in);
+		const float* const of = (const float*)&out;
+		v[0] = of[0];
+		v[1] = of[1];
+		v[2] = of[2];
+	}
+
+	//  Purpose: script-local vehicle/section selection helper
+	//  @0x7C94B0 (cdecl (thread, buf); called by Helper_7D3010;
+	//  verified with REA + objdump): journals 0x21 and clears
+	//  params+0x90, then - based on the distance between Cache
+	//  params+0x274->params[1] and params+0x80 - runs a
+	//  direction-to-world query (Helper_88C900 + tBuiltin
+	//  AuxQuadTreeQuery) whose radius depends on the distance band,
+	//  deletes the params+0x7C entity list and replaces it with the
+	//  query result. It then walks that list: for the first two
+	//  entities whose params[2] is not 1/3 it inspects the first
+	//  section of their params+9 list, and if a property-0x626 node
+	//  passes HasPropertyId(Cache+0x188) with poll 0 <= poll 2 it
+	//  advances. The accepted entity's sections are then scored by
+	//  queue poll 2 distances against the section length, choosing a
+	//  target section; on success it writes the chosen distance to the
+	//  property-0x626 node's params+8/0xC and returns buf[0] = 1.
+	//  Otherwise it disables buf[1] under Common (Helper_62E140).
+	static void Helper_7C94B0(ScriptThread* thread, int* buf)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!thread || !buf || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const sectionListType = (DataType*)GlobalScriptsArray[159];
+		DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
+
+		uint32_t elem = 0;
+		int index38 = 0;
+		bool flag40 = false;
+
+		node->_86B4B0(0x21);
+		params[0x90 / sizeof(uint32_t)] = 0;
+
+		const uint32_t cacheNode0 = ParamWord(CacheScriptNode, 0x274);
+		const int delta = (int)ParamWord((Node*)(uintptr_t)cacheNode0, 4) -
+			(int)params[0x80 / sizeof(uint32_t)];
+
+		const uint32_t cache260 = ParamWord(CacheScriptNode, 0x260);
+		const uint32_t cache260_14 = ParamWord((Node*)(uintptr_t)cache260, 0x14);
+		const uint32_t chainA = ParamWord((Node*)(uintptr_t)cache260_14, 0x0C);
+		const uint32_t chainB = ParamWord((Node*)(uintptr_t)cache260_14, 0x18);
+		Node* const dirNode = (Node*)(uintptr_t)((chainA == chainB)
+			? ParamWord(CacheScriptNode, 0x260)
+			: ParamWord(CommonScriptNode, 0x84));
+
+		float vec[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+		if (delta > 0)
+		{
+			int radius = 0;
+			bool query = true;
+			if (delta < 0x14)
+			{
+				vec[3] = 0.0f;
+				vec[4] = 0.0f;
+				vec[5] = -10.0f;
+				Helper_88C900(dirNode, vec);
+				if (thread->HasCallStackRef())
+					return;
+				const int cacheW4 = (int)ParamWord(
+					(Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x274), 4);
+				node->_86B4B0(0x1D);
+				params[0x80 / sizeof(uint32_t)] = (uint32_t)(cacheW4 - 0x50);
+				radius = 0x42480000; // 50.0f
+			}
+			else if ((delta >= 0x65 && delta <= 0x77) ||
+			         (delta >= 0x12D && delta <= 0x13F))
+			{
+				vec[3] = 0.0f;
+				vec[4] = 0.0f;
+				vec[5] = 110.0f;
+				Helper_88C900(dirNode, vec);
+				if (thread->HasCallStackRef())
+					return;
+				node->_86B4B0(0x1D);
+				params[0x80 / sizeof(uint32_t)] -= 0x28;
+				radius = 0x42480000; // 50.0f
+			}
+			else if (delta >= 0xC9 && delta <= 0xDB)
+			{
+				vec[3] = 40.0f;
+				vec[4] = 0.0f;
+				vec[5] = 20.0f;
+				Helper_88C900(dirNode, vec);
+				if (thread->HasCallStackRef())
+					return;
+				node->_86B4B0(0x1D);
+				params[0x80 / sizeof(uint32_t)] -= 0x50;
+				radius = 0x42480000; // 50.0f
+			}
+			else if (delta >= 0x191)
+			{
+				vec[3] = -40.0f;
+				vec[4] = 0.0f;
+				vec[5] = 20.0f;
+				Helper_88C900(dirNode, vec);
+				if (thread->HasCallStackRef())
+					return;
+				node->_86B4B0(0x1D);
+				params[0x80 / sizeof(uint32_t)] = (uint32_t)(
+					(int)ParamWord((Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x274), 4) + 0x14);
+				radius = 0x42200000; // 40.0f
+			}
+			else
+			{
+				query = false;
+			}
+			if (query)
+			{
+				int auxBuf[7] = {0,
+				                 *(int*)&vec[0], *(int*)&vec[1], *(int*)&vec[2],
+				                 radius, 0x400000, 1};
+				if (tBuiltin)
+					tBuiltin->AuxQuadTreeQuery(auxBuf);
+				node->_86B4B0(0x1C);
+				if (entityListType)
+					entityListType->Delete((char*)&params[0x7C / sizeof(uint32_t)]);
+				params[0x7C / sizeof(uint32_t)] = (uint32_t)auxBuf[0];
+			}
+		}
+
+		node->_86B4B0(0x1C);
+		if (RawListCount(params[0x7C / sizeof(uint32_t)], entityListType) <= 0)
+			goto tail;
+
+		{
+			uint32_t prop626 = GetPropWord_86A6A0(
+				(Node*)(uintptr_t)(uint32_t)buf[1], 0x626);
+			node->_86B4B0(8);
+			params[0x2C / sizeof(uint32_t)] = prop626;
+
+			node->_86B4B0(0x1C);
+			int randInt = 0;
+			if (tBuiltin)
+				tBuiltin->Rand_integer(&randInt);
+			node->_86B4B0(0x1C);
+			elem = RawListElemWord(
+				params[0x7C / sizeof(uint32_t)], randInt, entityListType);
+			index38 = 0;
+			do
+			{
+				const int saved38 = index38;
+				if (flag40)
+					break;
+				const int mode8 = (int)ParamWord((Node*)(uintptr_t)elem, 8);
+				flag40 = true;
+				bool advance = false;
+				if (mode8 == 1 || mode8 == 3)
+				{
+					advance = true;
+				}
+				else
+				{
+					uint32_t list = ParamWord((Node*)(uintptr_t)elem, 0x24);
+					if (PlausibleNode((Node*)(uintptr_t)elem))
+						((Node*)(uintptr_t)elem)->_86B4B0(8);
+					if (RawListCount(list, sectionListType) == 0)
+					{
+						advance = true;
+					}
+					else
+					{
+						list = ParamWord((Node*)(uintptr_t)elem, 0x24);
+						if (PlausibleNode((Node*)(uintptr_t)elem))
+							((Node*)(uintptr_t)elem)->_86B4B0(8);
+						const uint32_t section = RawListElemWord(list, 0, sectionListType);
+						const uint32_t prop40 = ParamWord(
+							(Node*)(uintptr_t)section, 0x40);
+						const uint32_t cache188 = ParamWord(CacheScriptNode, 0x188);
+						int args[2] = {0, (int)cache188};
+						if (PlausibleNode((Node*)(uintptr_t)prop40))
+							((Node*)(uintptr_t)prop40)->HasPropertyId(args);
+						if (args[0] != 0)
+						{
+							const uint32_t p40a = ParamWord(
+								(Node*)(uintptr_t)section, 0x40);
+							uint32_t poll0 = 0;
+							PollWord_869E80((Node*)(uintptr_t)p40a, 0, poll0);
+							const uint32_t p40b = ParamWord(
+								(Node*)(uintptr_t)section, 0x40);
+							const int first = (int)poll0;
+							uint32_t poll2 = 0;
+							PollWord_869E80((Node*)(uintptr_t)p40b, 2, poll2);
+							if (first <= (int)poll2)
+							{
+								index38 += 1;
+								flag40 = false;
+							}
+						}
+					}
+				}
+				if (advance)
+				{
+					index38 = saved38 + 1;
+					flag40 = false;
+				}
+			} while (index38 < 2);
+			if (!flag40)
+				goto tail;
+		}
+
+		{
+			const int idx = index38;
+			uint32_t list = ParamWord((Node*)(uintptr_t)elem, 0x24);
+			float weightMin = 0.05f;
+			if (PlausibleNode((Node*)(uintptr_t)elem))
+				((Node*)(uintptr_t)elem)->_86B4B0(8);
+			if (RawListCount(list, sectionListType) <= 0)
+				goto tail;
+
+			list = ParamWord((Node*)(uintptr_t)elem, 0x24);
+			if (PlausibleNode((Node*)(uintptr_t)elem))
+				((Node*)(uintptr_t)elem)->_86B4B0(8);
+			const uint32_t sectionAtIdx = RawListElemWord(list, idx, sectionListType);
+			const int status20 = (int)ParamWord((Node*)(uintptr_t)sectionAtIdx, 0x14);
+			const uint32_t propNode = params[0x2C / sizeof(uint32_t)];
+			uint32_t scaleWord = ParamWord((Node*)(uintptr_t)propNode, 0x1C);
+			float scale = *(float*)&scaleWord;
+			list = ParamWord((Node*)(uintptr_t)elem, 0x24);
+			if (PlausibleNode((Node*)(uintptr_t)elem))
+				((Node*)(uintptr_t)elem)->_86B4B0(8);
+			const uint32_t sectionFirst = RawListElemWord(list, 0, sectionListType);
+			scaleWord = ParamWord((Node*)(uintptr_t)sectionFirst, 0x0C);
+			scale = *(float*)&scaleWord * scale * 1.1f;
+			if (PlausibleNode((Node*)(uintptr_t)propNode))
+				((Node*)(uintptr_t)propNode)->_86B4B0(7);
+			Node* const prop = (Node*)(uintptr_t)propNode;
+			if (prop && prop->m_Parameters)
+				*(float*)&prop->m_Parameters[0x20 / sizeof(uint32_t)] = scale;
+			const float local28 = 0.95f -
+				(prop && prop->m_Parameters
+					? *(float*)&prop->m_Parameters[0x20 / sizeof(uint32_t)] : 0.0f);
+
+			if (flag40)
+			{
+				int idx7 = 0;
+				for (;;)
+				{
+					const uint32_t list20 = ParamWord((Node*)(uintptr_t)elem, 0x20);
+					if (PlausibleNode((Node*)(uintptr_t)elem))
+						((Node*)(uintptr_t)elem)->_86B4B0(7);
+					if (idx7 > RawListCount(list20, entityListType) - 1)
+						break;
+					const uint32_t firstElem = RawListElemWord(
+						list20, idx7, entityListType);
+					uint32_t list8 = 0;
+					PollWord_869E80((Node*)(uintptr_t)firstElem, 8, list8);
+					if (PlausibleNode((Node*)(uintptr_t)firstElem))
+						((Node*)(uintptr_t)firstElem)->_86B4B0(8);
+					int k = 0;
+					while (k <= RawListCount(list8, sectionListType) - 1)
+					{
+						PollWord_869E80((Node*)(uintptr_t)firstElem, 8, list8);
+						if (PlausibleNode((Node*)(uintptr_t)firstElem))
+							((Node*)(uintptr_t)firstElem)->_86B4B0(8);
+						const uint32_t s = RawListElemWord(list8, k, sectionListType);
+						if ((int)ParamWord((Node*)(uintptr_t)s, 8) == (int)elem &&
+						    status20 == 3)
+							weightMin = (prop && prop->m_Parameters
+								? *(float*)&prop->m_Parameters[0x20 / sizeof(uint32_t)] : 0.0f) * 1.5f;
+						k += 1;
+						PollWord_869E80((Node*)(uintptr_t)firstElem, 8, list8);
+						if (PlausibleNode((Node*)(uintptr_t)firstElem))
+							((Node*)(uintptr_t)firstElem)->_86B4B0(8);
+					}
+					idx7 += 1;
+				}
+			}
+
+			if (weightMin < local28)
+			{
+				list = ParamWord((Node*)(uintptr_t)elem, 0x24);
+				int flag14 = 0;
+				if (PlausibleNode((Node*)(uintptr_t)elem))
+					((Node*)(uintptr_t)elem)->_86B4B0(8);
+				float lod1 = 0.0f;
+				{
+					const uint32_t sec = RawListElemWord(list, 0, sectionListType);
+					Node* const n1 = (Node*)(uintptr_t)ParamWord(
+						(Node*)(uintptr_t)sec, 4);
+					if (PlausibleNode(n1))
+						lod1 = n1->GetLodDistance();
+				}
+				list = ParamWord((Node*)(uintptr_t)elem, 0x24);
+				if (PlausibleNode((Node*)(uintptr_t)elem))
+					((Node*)(uintptr_t)elem)->_86B4B0(8);
+				float lod2 = 0.0f;
+				{
+					const uint32_t sec = RawListElemWord(list, 0, sectionListType);
+					Node* const n2 = (Node*)(uintptr_t)ParamWord(
+						(Node*)(uintptr_t)sec, 8);
+					if (PlausibleNode(n2))
+						lod2 = n2->GetLodDistance();
+				}
+				if (lod2 < lod1)
+					flag14 = 1;
+				float local10 = local28;
+				if (flag14 != 0)
+					local10 = weightMin;
+
+				bool localC = true;
+				int local4 = 0;
+				uint32_t queue = ParamWord((Node*)(uintptr_t)sectionFirst, 0x1C);
+				while (local4 < RawListCount(queue, entityListType))
+				{
+					const uint32_t qelem = RawListElemWord(queue, local4, entityListType);
+					const uint32_t qprop = GetPropWord_86A6A0(
+						(Node*)(uintptr_t)qelem, 0x626);
+					node->_86B4B0(0x21);
+					params[0x90 / sizeof(uint32_t)] = qprop;
+					bool after = false;
+					for (;;)
+					{
+						if (local28 < local10 || local10 < weightMin)
+						{
+							after = true;
+							break;
+						}
+						const uint32_t qparams = ParamWord((Node*)(uintptr_t)qprop, 0x18);
+						const uint32_t fp20Word = ParamWord(
+							(Node*)(uintptr_t)qparams, 0x20);
+						const uint32_t fp0cWord = ParamWord(
+							(Node*)(uintptr_t)qparams, 0x0C);
+						const float fp20 = *(float*)&fp20Word;
+						const float fp0c = *(float*)&fp0cWord;
+						const float r = fp20 * 4.0f;
+						if (local10 < fp0c + r && fp0c - r < local10)
+							break;
+						if (flag14 == 0)
+							local10 -= fp20 * 2.0f;
+						else
+							local10 += fp20 * 2.0f;
+					}
+					if (!after)
+						localC = false;
+					if (PlausibleNode((Node*)(uintptr_t)elem))
+						((Node*)(uintptr_t)elem)->_86B4B0(8);
+					local4 += 1;
+					queue = ParamWord((Node*)(uintptr_t)sectionFirst, 0x1C);
+				}
+
+				if (PlausibleNode((Node*)(uintptr_t)elem))
+					((Node*)(uintptr_t)elem)->_86B4B0(8);
+				if (RawListCount(queue, entityListType) < 1)
+				{
+					float randFloat = 0.0f;
+					if (tBuiltin)
+						tBuiltin->Rand_number(&randFloat);
+					local10 = (local28 - weightMin) * randFloat + weightMin;
+				}
+
+				if (localC)
+				{
+					if (PlausibleNode(prop))
+						prop->_86B4B0(0xA);
+					if (prop && prop->m_Parameters)
+						prop->m_Parameters[0x2C / sizeof(uint32_t)] = elem;
+					const float zero = 0.0f;
+					if (PlausibleNode(prop))
+						prop->_86B4B0(1);
+					if (prop && prop->m_Parameters)
+						*(float*)&prop->m_Parameters[8 / sizeof(uint32_t)] = zero;
+					if (PlausibleNode(prop))
+						prop->_86B4B0(2);
+					if (prop && prop->m_Parameters)
+						*(float*)&prop->m_Parameters[0xC / sizeof(uint32_t)] = local10;
+					buf[0] = 1;
+					return;
+				}
+			}
+		}
+
+tail:
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		{
+			int target = buf[1];
+			Helper_62E140(thread, &target);
+		}
+		if (!thread->HasCallStackRef())
+			buf[0] = 0;
 	}
 
 	//  Purpose: section-status helper @0x7C9FC0 (cdecl
