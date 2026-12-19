@@ -6518,7 +6518,10 @@ public:
 							}
 							else if (p[0x398 / 4] == 1 && (int32_t)entry.text == 0x50)
 							{
-								// Native FUN_00485660(0) builtin (unported no-op).
+								// @485660 QuitGame builtin (@43B930 sets the
+								// platform quit flag at +0x2E).
+								if (tBuiltin)
+									tBuiltin->QuitGame(nullptr);
 							}
 							else if (p[0x32C / 4] == 0)
 							{
