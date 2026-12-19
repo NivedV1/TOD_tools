@@ -8,6 +8,7 @@
 #include "InputGameController.h"
 #include "InputMouse.h"
 #include "KapowEngineClass.h"
+#include "LightQuadTree.h"
 #include "ListType.h"
 #include "Math.h"
 #include "MemoryCard.h"
@@ -31,6 +32,7 @@
 #include "StringType.h"
 #include "ScriptThread.h"
 #include "VectorType.h"
+#include "TruthType.h"
 #include "ZipArch.h"
 #include "AnimationAsset.h"
 #include "LocomotionClip.h"
@@ -59,6 +61,49 @@ namespace
     bool close(float a, float b, float eps = 1e-4f)
     {
         return std::fabs(a - b) <= eps;
+    }
+
+    //  Light-tree storage/allocator layer (@881CF0..@881E70).
+    void LightQuadTreeTests()
+    {
+        LightQuadTree tree(4);
+        check(tree.Allocate() == 0 && tree.Allocate() == 1 &&
+              tree.Allocate() == 2 && tree.Allocate() == 3,
+              "LightQuadTree allocates the pool in free-list order");
+        check(tree.Allocate() == LightQuadTree::NoNode && tree.m_Warned,
+              "LightQuadTree reports exhaustion once");
+        tree.Release(2);
+        check(tree.Allocate() == 2, "LightQuadTree reuses a released node");
+        tree.m_Root = 1;
+        tree.Release(1);
+        check(tree.m_Root == LightQuadTree::NoNode, "LightQuadTree clears a released root");
+
+        tree.InitializeNode(0, LightQuadTree::NoNode, 0);
+        const LightQuadTree::Node& root = tree.GetNode(0);
+        check(root.m_Parent == LightQuadTree::NoNode && root.m_Level == 0 &&
+              root.m_Flags == 2 && root.m_Children[0] == LightQuadTree::NoNode &&
+              root.m_Entries[0] == 0,
+              "LightQuadTree initializes a root node");
+
+        tree.InitializeNode(1, 0, 3);
+        const LightQuadTree::Node& child = tree.GetNode(1);
+        check(child.m_Parent == 0 && child.m_Level == 1 && child.m_Flags == 1,
+              "LightQuadTree derives level and octant flags");
+
+        struct Owner
+        {
+            char        pad[0xBC];
+            uint16_t    nodes[4];
+            int         pad2[2];
+            int         chain[4];
+            int         cleared;
+        };
+        static_assert(sizeof(Owner) == 0xE0, "owner block layout");
+        Owner owner = {};
+        tree.Attach((char*)&owner, 1, 2);
+        check(tree.GetNode(1).m_Entries[2] == (int)(intptr_t)&owner &&
+              owner.nodes[2] == 1 && owner.chain[2] == 0 && owner.cleared == 0,
+              "LightQuadTree attaches an owner to a node slot");
     }
 
     ScriptThread* nestedContextThread = nullptr;
@@ -1068,6 +1113,19 @@ int main()
             churn.Free(big);
     }
 
+    // Reused script slots must become canonical truth words, even when their
+    // previous contents have nonzero upper bytes (cutscene readiness gates).
+    {
+        TruthType truth(DataType::ScriptTypeId::TYPE_TRUTH, "step8_truth",
+                        DataType::ScriptTypeSize::TYPE_TRUTH_SIZE);
+        int word = 0x12345600;
+        check(truth.MakeFromString("false", (char*)&word) == 5 && word == 0,
+              "false parsing clears the full script word");
+        word = 0x12345600;
+        check(truth.MakeFromString("true", (char*)&word) == 4 && word == 1,
+              "true parsing clears stale upper bytes");
+    }
+
     //  Quaternion/Vector MakeFromString whitespace skipping: the decompiled
     //  loops (`for (char ch = input[n]; isspace(ch); ++n);`) never updated ch
     //  and spun forever on the first space separator - tod_native --engine
@@ -1891,6 +1949,8 @@ int main()
 
     //  StringType::PerformOperation (@87A380) + NotEqualTo (@879FD0)
     SynchronousDispatchTests();
+
+    LightQuadTreeTests();
 
     StringTypeOperationTests();
 
