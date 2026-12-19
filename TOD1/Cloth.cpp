@@ -26,9 +26,7 @@ Cloth::Cloth() : Node(NODE_MASK_POSITION | NODE_MASK_QUADTREE)
     field_68 = 1;
     m_FrameBuffer = nullptr;
     m_MeshBuffer = nullptr;
-    field_A8 = NULL;
-    field_AC = 1;
-    field_B0 = -1;
+    m_RenderLights = RenderLightsList();
     m_PhysSystem = new PhysSystem(120, this, 1);
     m_Weight = 1;
     m_Damping = 1;
@@ -130,7 +128,7 @@ void Cloth::Render()
 
         m_FrameBuffer->Reset();
 
-        //  @92A67C: Light::GetGlobalList()->_880E70(m_List_1, m_FrameBuffer); not ported.
+        Light::GetGlobalList()->_880E70(&m_RenderLights, m_FrameBuffer);
 
         if (fade < fadeThreshold)
             m_FrameBuffer->SubmitSetOpacityCommand(fade, nullptr);
@@ -157,7 +155,7 @@ void Cloth::Render()
         //  before restoring texture/env-map state; that field is protected in
         //  the port's MeshBuffer and has no accessor.
 
-        //  @92A762: Light::GetGlobalList()->_880EE0(m_List_1, m_FrameBuffer); not ported.
+        Light::GetGlobalList()->_880EE0(&m_RenderLights, m_FrameBuffer);
 
         m_FrameBuffer->_436BF0();
     }

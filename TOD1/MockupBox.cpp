@@ -20,9 +20,7 @@ MockupBox::MockupBox() : Node(NODE_MASK_POSITION | NODE_MASK_QUADTREE)
     MESSAGE_CLASS_CREATED(MockupBox);
 
     m_FrameBuffer = nullptr;
-    field_B8 = 0;
-    field_BC = 1;
-    field_C0 = -1;
+    m_RenderLights = RenderLightsList();
     m_Left = -1.5;
     m_Front = -1.5;
     m_Height = 3;
@@ -201,7 +199,7 @@ void MockupBox::Render()
 
         m_FrameBuffer->Reset();
 
-        //  @8CEA02: Light::GetGlobalList()->_880E70(m_Dimensions, m_FrameBuffer); not ported.
+        Light::GetGlobalList()->_880E70(&m_RenderLights, m_FrameBuffer);
 
         DirectX::XMMATRIX world;
         GetWorldMatrix(world);
@@ -214,7 +212,7 @@ void MockupBox::Render()
 
         m_FrameBuffer->SubmitRenderMeshBufferCommand_1((const MeshBuffer_Dx9*)m_MeshBuffer);
 
-        //  @8CEA6E: Light::GetGlobalList()->_880EE0(m_Dimensions, m_FrameBuffer); not ported.
+        Light::GetGlobalList()->_880EE0(&m_RenderLights, m_FrameBuffer);
 
         m_FrameBuffer->_436BF0();
         m_Id._3 &= ~1u;
@@ -246,7 +244,7 @@ void MockupBox::Render()
 
     m_FrameBuffer->Reset();
 
-    //  @8CEB07: Light::GetGlobalList()->_880E70(m_Dimensions, m_FrameBuffer); not ported.
+    Light::GetGlobalList()->_880E70(&m_RenderLights, m_FrameBuffer);
 
     if (m_Collision && m_Collision->m_Owner == this)
     {

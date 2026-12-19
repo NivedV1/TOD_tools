@@ -58,6 +58,27 @@ enum class eLightType
     POINT = 3
 };
 
+class FrameBuffer;
+
+//  Embedded light list used by the @880E70/@880EE0 render helpers. The native
+//  layout (@92A7E0 ctor) is two array/count/capacity triples with a flags word
+//  after each, then an extra light and two scalars: 0x2C bytes total.
+struct RenderLightsList
+{
+    int*    m_Lights = nullptr;          //  +0x00
+    int     m_LightsCount = 0;           //  +0x04
+    int     m_LightsCapacity = 0;        //  +0x08
+    int     m_Flags = 0x1FB00;           //  +0x0C
+    int*    m_Lights2 = nullptr;         //  +0x10
+    int     m_Lights2Count = 0;          //  +0x14
+    int     m_Lights2Capacity = 0;       //  +0x18
+    int     m_Flags2 = 0x1FB00;          //  +0x1C
+    int*    m_ExtraLight = nullptr;      //  +0x20
+    int     field_24 = 1;                //  +0x24
+    int     field_28 = -1;               //  +0x28
+};
+static_assert(sizeof(RenderLightsList) == 0x2C, "RenderLightsList must match the native embedded layout");
+
 class Light : public Node
 {
     friend class GfxInternal_Dx9;
@@ -79,6 +100,10 @@ class Light : public Node
         void                AddStaticLight(Light* light);   //  @89A5D0
         void                RemoveAt(const unsigned int pos);   //  @882330
         void                OverrideLights(const bool overrideLights);  //  @880DC0
+        //  Enable/disable every light in an embedded RenderLightsList and
+        //  toggle the frame buffer's lighting state.
+        void                _880E70(RenderLightsList* lights, FrameBuffer* frameBuffer);   //  @880E70
+        void                _880EE0(RenderLightsList* lights, FrameBuffer* frameBuffer);   //  @880EE0
     };
 
 protected:

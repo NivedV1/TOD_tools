@@ -7,6 +7,7 @@
 #include "TruthType.h"
 #include "Scene.h"
 #include "AuxQuadTree.h"
+#include "FrameBuffer.h"
 
 Light* Light::AmbientLight;
 Light* Light::DirectionalLight;
@@ -401,6 +402,36 @@ void Light::LightsList::AddStaticLight(Light* light)
 void Light::LightsList::RemoveAt(const unsigned int pos)
 {
     m_StaticLights.erase(m_StaticLights.begin() + pos);
+}
+
+void Light::LightsList::_880E70(RenderLightsList* lights, FrameBuffer* frameBuffer)
+{
+    if (!lights || !frameBuffer)
+        return;
+    for (int i = 0; i < lights->m_LightsCount; ++i)
+        frameBuffer->SubmitEnableLightCommand(
+            (int*)(uintptr_t)((uint32_t*)lights->m_Lights)[i], true);
+    for (int i = 0; i < lights->m_Lights2Count; ++i)
+        frameBuffer->SubmitEnableLightCommand(
+            (int*)(uintptr_t)((uint32_t*)lights->m_Lights2)[i], true);
+    if (lights->m_ExtraLight)
+        frameBuffer->SubmitEnableLightCommand(lights->m_ExtraLight, true);
+    frameBuffer->SubmitEnableLightingCommand(true);
+}
+
+void Light::LightsList::_880EE0(RenderLightsList* lights, FrameBuffer* frameBuffer)
+{
+    if (!lights || !frameBuffer)
+        return;
+    for (int i = 0; i < lights->m_LightsCount; ++i)
+        frameBuffer->SubmitEnableLightCommand(
+            (int*)(uintptr_t)((uint32_t*)lights->m_Lights)[i], false);
+    for (int i = 0; i < lights->m_Lights2Count; ++i)
+        frameBuffer->SubmitEnableLightCommand(
+            (int*)(uintptr_t)((uint32_t*)lights->m_Lights2)[i], false);
+    if (lights->m_ExtraLight)
+        frameBuffer->SubmitEnableLightCommand(lights->m_ExtraLight, false);
+    frameBuffer->SubmitEnableLightingCommand(false);
 }
 
 void Light::LightsList::OverrideLights(const bool overrideLights)

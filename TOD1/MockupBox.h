@@ -3,6 +3,7 @@
 #include "MeshBuffer.h"
 #include "FrameBuffer.h"
 #include "TextureAsset.h"
+#include "Light.h"
 #include <vector>
 
 struct CollBoxList;
@@ -40,11 +41,7 @@ private:
         };
     }                   m_Flags;
     Vector4f            m_Dimensions;
-    std::vector<int>    m_LightsList;
-    std::vector<int>    m_List_2;
-    int        field_B8;
-    int        field_BC;
-    int        field_C0;
+    RenderLightsList   m_RenderLights;
 
 public:
     MockupBox(); // @8CF870

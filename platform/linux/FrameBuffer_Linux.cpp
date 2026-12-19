@@ -130,6 +130,20 @@ void FrameBuffer::SubmitEnableLightingCommand(const bool lighting)
     m_CommandsBits.EnableLighting = _A08704[12] == 1;
 }
 
+//  Purpose: record a per-light enable/disable command (native
+//  @436C90; Linux counterpart of the Dx9 implementation in
+//  TOD1/FrameBuffer.cpp, previously missing here -- the
+//  @880E70/@880EE0 light-list helpers submit it).
+void FrameBuffer::SubmitEnableLightCommand(int* light, const bool enabled)
+{
+    m_RenderBuffer[0].push_back(RenderList::RenderCommand::CMD_ENABLELIGHT);
+    m_RenderBuffer[0].push_back((int)light);
+    m_RenderBuffer[0].push_back(enabled != false);
+
+    if (_A08704[14] == 1)
+        m_LightsList.push_back(light);
+}
+
 //  Purpose: record the axis-align state command (native
 //  @433CB0; Linux counterpart of the Dx9 implementation in
 //  TOD1/FrameBuffer.cpp, previously missing here).

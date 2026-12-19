@@ -394,8 +394,24 @@ void AnimationAsset::MarkList1Entries()
 {
     //  Native @900B60: for each of the m_List_1 records (stride 0x18),
     //  store 1 at +0x14.
-    for (List1Struct& entry : m_List_1)
-        entry.field_14 = 1;
+    //
+    //  Port guard: a slot can hold a dangling AnimationAsset pointer after a
+    //  scene reload, leaving a garbage vector header (observed crash in this
+    //  walk). Read the three header words as raw data and reject anything
+    //  that is not a plausible heap vector before touching its elements.
+    uintptr_t header[3];
+    std::memcpy(header, &m_List_1, sizeof(header));
+    const uintptr_t begin = header[0];
+    const uintptr_t end = header[1];
+    const uintptr_t capacity = header[2];
+    if (begin < 0x1000000 || end < begin || capacity < end ||
+        end - begin > 0x1000000 || ((end - begin) % sizeof(List1Struct)) != 0)
+        return;
+
+    const size_t count = (end - begin) / sizeof(List1Struct);
+    List1Struct* const entries = reinterpret_cast<List1Struct*>(begin);
+    for (size_t i = 0; i < count; ++i)
+        entries[i].field_14 = 1;
 }
 
 void AnimationAsset::GetPivotInformation(const uint32_t pivotIndex, const float playPos, Orientation& pivotOrientation, const bool looped, const uint32_t a5, const uint32_t a6) const

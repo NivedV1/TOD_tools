@@ -1,5 +1,6 @@
 #pragma once
 #include "Node.h"
+#include "Light.h"
 #include <vector>
 
 class FrameBuffer;
@@ -38,11 +39,7 @@ protected:
     //  The two std::vector members below are an approximation; the exact
     //  native layout must be recovered before the light enable/disable
     //  helpers can be ported safely.
-    std::vector<int>    m_List_1;
-    std::vector<int>    m_List_2;
-    int                 field_A8;
-    int                 field_AC;
-    int                 field_B0;
+    RenderLightsList    m_RenderLights;
 
 public:
     Cloth();    //  @92A7E0
