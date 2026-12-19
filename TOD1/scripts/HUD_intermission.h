@@ -328,6 +328,16 @@ public:
 		return word;
 	}
 
+	// Purpose: write one dword field of an inline menu record list
+	// (same inline-record model as RecordWord).
+	static void SetRecordWord(std::vector<char>* list, unsigned index, unsigned byteOffset,
+	                          uint32_t value, unsigned stride = 16)
+	{
+		if (!list || (index + 1) * stride > list->size())
+			return;
+		std::memcpy(list->data() + index * stride + byteOffset, &value, sizeof(value));
+	}
+
 	// Purpose: read element `index` of a node-pointer list word
 	// (std::vector<void*> model used by the port for script lists).
 	static uint32_t ListNodeWord(std::vector<char>* list, unsigned index)
@@ -2891,6 +2901,48 @@ public:
 			p[0x43C / 4] += 1;
 			hud->_86B4B0(0x80);
 		}
+	}
+
+	// Purpose: @6B9B00: sizes the params+0x178 page sprites. For each
+	// page record (journal 0x4E) it takes the record's sprite size and
+	// the params+0x70 selection size, then sets the sprite to
+	// {selection.x - 10, sprite.y, sprite.z, 0} and enables it under
+	// CommonScriptNode; finally tears down the params+0xB0 script list
+	// (@6B2530).
+	static void Helper_6B9B00(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		auto* pages = (std::vector<char>*)(uintptr_t)p[0x178 / 4];
+		Node* const selection = WordNode(p[0x70 / 4]);
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		while ((int32_t)p[0x43C / 4] <= (int32_t)p[0x248 / 4] - 1)
+		{
+			hud->_86B4B0(0x4E);
+			hud->_86B4B0(0x4E);
+			Node* const sprite = WordNode(RecordWord(pages, p[0x43C / 4], 4));
+			Vector4f spriteSize, selectionSize;
+			if (sprite)
+				static_cast<Sprite*>(sprite)->GetSpriteSize(spriteSize);
+			if (selection)
+				static_cast<Sprite*>(selection)->GetSpriteSize(selectionSize);
+			if (sprite)
+				static_cast<Sprite*>(sprite)->SetSpriteSize(
+					Vector4f(selectionSize.x - 10.f, spriteSize.y, spriteSize.z, 0.f));
+			hud->_86B4B0(0x4E);
+			uint32_t target = RecordWord(pages, p[0x43C / 4], 4);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110(thread, (int*)&target);
+			if (thread->HasCallStackRef())
+				return;
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] += 1;
+		}
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6B2530(thread, nullptr);
 	}
 
 	// Purpose: @6B0F80: clears the whole HUD menu latch/journal set
@@ -5720,7 +5772,7 @@ public:
 	// LAB_006d5dfa decrement loop (slot1 -= RealTimePassed per
 	// tick, gate 0x11 frame-waits at state 0x12); the tail
 	// re-enables the page nodes, Trig(0x470), AddProp 0x26=0x94 +
-	// Trig(0x474), Helper_6C5FE0 stub, and re-stores @6CECE0.
+	// Trig(0x474), Helper_6C5FE0, and re-stores @6CECE0.
 	static void Machine_6D5800(ScriptThread* thread)
 	{
 		Node* const hud = thread->CurrentCallStackNode();
@@ -6257,7 +6309,7 @@ public:
 	// Purpose: state for method 0x11F (@6D2B30): close-page handler.
 	// Enables the Cache+0x29C node, Trig(0x475), disables
 	// params+0x8C/+0x84 by +0x130 phase, finds "menu_bg_ram" on a
-	// type-1 menu (prop 0x24 node), helper @6B0F80 (stub),
+	// type-1 menu (prop 0x24 node), helper @6B0F80,
 	// Trig(0x46E/0x46F), disables params+0xA0/+0xA4/+0xA8/+0xAC,
 	// walks the params+0xB0 list (journal 0x1C/0xF5,
 	// SetTextSlotIndex(0)), clears Cache+0x264 params+0x50,
@@ -6520,7 +6572,7 @@ public:
 	}
 
 	// Purpose: state for method 0x34E (@6B3280): journals 0x3E,
-	// clears params+0x138, runs helper @6B2530 (stub), then
+	// clears params+0x138, runs helper @6B2530, then
 	// Trig(0x46E) on the HUD when no callstack ref resulted.
 	static void State_34E(ScriptThread* thread, void*)
 	{
@@ -6563,7 +6615,7 @@ public:
 	}
 
 	// Purpose: state for method 0x464 (@6C0C10): runs helper
-	// @6B4B80 (stub), then the Decrease tail.
+	// @6B4B80, then the Decrease tail.
 	static void State_464(ScriptThread* thread, void*)
 	{
 		Helper_6B4B80(thread, nullptr);
@@ -6571,7 +6623,7 @@ public:
 	}
 
 	// Purpose: state for method 0x466 (@6B32E0): runs helper
-	// @6B1260 (stub), then the Decrease tail.
+	// @6B1260, then the Decrease tail.
 	static void State_466(ScriptThread* thread, void*)
 	{
 		Helper_6B1260(thread, nullptr);
@@ -6579,7 +6631,7 @@ public:
 	}
 
 	// Purpose: state for method 0x467 (@6B3300): runs helper
-	// @6B2130 (stub), then the Decrease tail.
+	// @6B2130, then the Decrease tail.
 	static void State_467(ScriptThread* thread, void*)
 	{
 		Helper_6B2130(thread, nullptr);
@@ -6588,10 +6640,10 @@ public:
 
 	// Purpose: state for method 0x49D (@6D6630): consumes the
 	// page-close latches in order (+0x260/+0x264 Trig(0x47B/0x47C)
-	// + Helper_6C5FE0 stub, +0x270 enables params+0x5C, +0x274/
+	// + Helper_6C5FE0, +0x270 enables params+0x5C, +0x274/
 	// +0x278 Helper_6C0C50 stub, +0x27C Helper_6C14F0 stub,
-	// +0x254 Trig(0x47F/0x46B/0x46A), +0x298 Helper_6C2210 stub,
-	// +0x2A0 Helper_6C2670 stub) and, when armed (+0x32C), either
+	// +0x254 Trig(0x47F/0x46B/0x46A), +0x298 Helper_6C2210,
+	// +0x2A0 Helper_6C2670) and, when armed (+0x32C), either
 	// re-stores @6D3A30 (stub) for the load latches or sends -9
 	// for menu type 6 before Trig(0x11F). Bails to Decrease on
 	// any gained callstack ref.
@@ -6765,7 +6817,7 @@ public:
 	}
 
 	// Purpose: state for method 0x4A1 (@6D6A90): re-stores
-	// Thread_6CECE0 (@48CDF0) -> Thread_6D32E0 (stub park).
+	// Thread_6CECE0 (@48CDF0) -> Thread_6D32E0.
 	static void State_4A1(ScriptThread* thread, void*)
 	{
 		StoreInstall(thread, -1, &Thread_6D32E0, ScriptThread::CurrentScriptNode);
