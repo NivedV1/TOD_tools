@@ -21,7 +21,11 @@ static LightQuadTree* g_LightTree = nullptr;
 static LightQuadTree& LightTree()
 {
     if (!g_LightTree)
+    {
         g_LightTree = new LightQuadTree(1024);
+        g_LightTree->m_Root = g_LightTree->Allocate();
+        g_LightTree->InitializeNode(g_LightTree->m_Root, LightQuadTree::NoNode, 0);
+    }
     return *g_LightTree;
 }
 unsigned int Light::TotalLights;
@@ -156,10 +160,9 @@ void Light::LightsList::AddLightToList(Light* light)
         Vector4f lightPos;
         light->GetWorldPos(lightPos);
 
-        //  @882500: register the light in the light quad tree. The
-        //  LightQuadTree model currently implements the cell range layer
-        //  (@882100's recursive octree insert is still being ported).
-        LightTree().Insert((char*)light, &lightPos.x, light->m_LightProperties.m_Range);
+        //  @882500: register the light in the light quad tree using the
+        //  native X/Z span recursion.
+        LightTree().InsertNative((char*)light, &lightPos.x, light->m_LightProperties.m_Range);
         SetRange(lightPos, light->m_LightProperties.m_Range);
     }
 }
@@ -374,7 +377,7 @@ void Light::LightsList::RemoveLight(Light* light)
     if (light == AmbientLight || light == DirectionalLight)
         return;
     if (g_LightTree)
-        g_LightTree->RemoveOwner((char*)light);
+        g_LightTree->Unlink((char*)light);
 }
 
 void Light::LightsList::_880D90(Node* node)

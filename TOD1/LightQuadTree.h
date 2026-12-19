@@ -141,9 +141,58 @@ public:
         m_MinZ = minZ;
         m_MaxZ = maxZ;
         m_LevelMax = levels;
+        m_LevelCount = levels;
         mMaskX = 0;
         mMaskZ = 0;
         InsertRecursive(m_Root, owner, 0, 4);
+    }
+
+    //  Native-style range entry (@882500) with a fixed cell size and level
+    //  count. Registers the light in the quad tree from its X/Z span.
+    void InsertNative(char* const owner, const float* const pos, const float range,
+                      const float cellSize = 64.f, const int levels = 6)
+    {
+        if (!owner || !pos || m_Root == NoNode)
+            return;
+        const float size = cellSize > 0.f ? cellSize : 64.f;
+        const int minX = (int)std::floor((pos[0] - range) / size);
+        const int maxX = (int)std::floor((pos[0] + range) / size);
+        const int minZ = (int)std::floor((pos[2] - range) / size);
+        const int maxZ = (int)std::floor((pos[2] + range) / size);
+        InsertRange(owner, minX, maxX, minZ, maxZ, levels);
+    }
+
+    //  Leaf query (@8819EC shape): descend by cell coordinates, then serve
+    //  that node's owner chains through the filtered iterator.
+    char* QueryCell(const int cellX, const int cellZ, const int filterMask = -1)
+    {
+        uint16_t node = m_Root;
+        int level = m_LevelCount;
+        int maskX = 0;
+        int maskZ = 0;
+        while (level > 0 && node != NoNode)
+        {
+            const int half = 1 << (level - 1);
+            const bool right = cellX >= maskX + half;
+            const bool lowZ = cellZ < maskZ + half;
+            const int quadrant = (right ? 1 : 0) | (lowZ ? 2 : 0);
+            if (right)
+                maskX += half;
+            if (!lowZ)
+                maskZ += half;
+            node = m_Nodes[node].m_Children[quadrant];
+            --level;
+        }
+        if (node == NoNode)
+            return nullptr;
+
+        m_PackedEntries.clear();
+        const Node& leaf = m_Nodes[node];
+        for (int slot = 0; slot < 4; ++slot)
+            if (leaf.m_Entries[slot])
+                m_PackedEntries.push_back((uint32_t)leaf.m_Entries[slot] | (uint32_t)slot);
+        BeginQuery(0, filterMask);
+        return Next(nullptr);
     }
 
     void InsertRecursive(const uint16_t nodeIndex, char* const owner,
@@ -441,6 +490,7 @@ public:
     int         m_MaxX = 0;
     int         m_MinZ = 0;
     int         m_MaxZ = 0;
+    int         m_LevelCount = 0;
 };
 
 static_assert(sizeof(LightQuadTree::Node) == 0x20, "light quad-tree node must match the native 0x20-byte layout");

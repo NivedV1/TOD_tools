@@ -168,6 +168,12 @@ namespace
               single.GetNode(0).m_Children[0] == LightQuadTree::NoNode &&
               single.GetNode(only).m_Entries[0] == (int)(intptr_t)&n2,
               "LightQuadTree native insert descends only intersecting quadrants");
+        check(native.QueryCell(0, 0) == (char*)&n1 &&
+              native.QueryCell(1, 1) == (char*)&n1,
+              "LightQuadTree leaf query finds an owner in its quadrants");
+        check(single.QueryCell(0, 0) == (char*)&n2 &&
+              single.QueryCell(1, 1) == nullptr,
+              "LightQuadTree leaf query misses empty quadrants");
     }
 
     ScriptThread* nestedContextThread = nullptr;
