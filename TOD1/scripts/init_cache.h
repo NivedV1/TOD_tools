@@ -1195,23 +1195,20 @@ public:
 	//  reads Cache params+0x3D8 / Common params+0x220 and calls
 	//  @70F360/@70F150 plus @70F320/@713FA0.
 	//
-	//  Ported so far:
-	//   - Phase A (@0x71E280..@0x71E94D): the Cache+0x3D8 scene list
-	//     fills (Characters/Default, the Movement/FreeFall index-3 assign,
-	//     Characters/Player, Characters/Enemy, Doors, Misc, Goodies,
-	//     StreamedPowerMoves), the Cache+0x3FC Weapons/Impact and
-	//     Cache+0x404 Vehicles/default fills, and the Cache+0x40C
-	//     list-of-lists build (@71E948) followed by @713FA0 on
-	//     Weapons/Normal.
-	//   - the character-model list block (@0x7206FA..@0x7208AF):
-	//     resize Cache+0x420 to Common+0x2D4 entries (list of character
-	//     models indexed by model id); when Cache+0x368 resolves a
-	//     "Characters" dictionary, assign entries 0x17 "civil", 0x14 "ram"
-	//     and 0x19 "default_character" from it.
-	//  Character instantiation (@0x6488F4) writes the remaining ids later.
-	//  The rest of the chained fills (@0x71E94D..@0x7206FA and
-	//  @0x7208AF..@0x720C5D, including the @71CC80/@71C230 tails) remains
-	//  unported.
+	//  MegaProc71E280 (@0x71E280..@0x720C5D) is fully ported phase by
+	//  phase (phases A-G plus the character-model block, all objdump- and
+	//  receiver-verified): Cache+0x3D8 scene lists, +0x3FC/+0x404,
+	//  +0x40C list-of-lists, Music combos, +0x408 list-of-lists,
+	//  Marco_squeels Pu models, +0x47C PowerTaunts, the eight
+	//  append-children lists, +0x410 Shell explosions, the Ram combo lists
+	//  +0x508/+0x50C, +0x56C/+0x570/+0x574 weapon sprites, +0x578 Ammo
+	//  Sprites, +0x57C/+0x580 Goodies power-ups, +0x3E0 HUD numbers,
+	//  +0x420 character models, +0x430/+0x424/+0x428/+0x42C weapon
+	//  dictionaries.
+	//  Character instantiation (@0x6488F4) writes the remaining model ids
+	//  later.
+	//  Still unported: the tail procedures @71CC80 (F3) and @71C230 (F2)
+	//  (objdump @71CC80-@71E273 and below), invoked from this tail.
 	static void MegaProc71E280(ScriptThread* thread, int)
 	{
 		Node* const cacheNode = CacheScriptNode;
@@ -1678,27 +1675,94 @@ public:
 
 		Node* const characters = findOn(
 			(Node*)(uintptr_t)cacheParams[0x368 / sizeof(uint32_t)], "Characters");
-		if (!characters)
+		if (thread->HasCallStackRef())
 			return;
 
-		auto assignCharacterModel = [&](const int index, const char* const name) -> bool
+		if (characters)
 		{
-			cacheNode->_86B4B0(0xE8);
-			int idx = index;
-			Node* value = findOn(characters, name);
-			void* listVal = (void*)(uintptr_t)cacheParams[0x420 / sizeof(uint32_t)];
-			int* pp[3] = {&idx, (int*)&value, (int*)&listVal};
-			DataType* const listType = ListEntityTypeForCache();
-			if (listType)
-				listType->PerformOperation(11, pp);
-			return !thread->HasCallStackRef();
-		};
-		if (!assignCharacterModel(0x17, "civil"))
-			return;
-		if (!assignCharacterModel(0x14, "ram"))
-			return;
-		if (!assignCharacterModel(0x19, "default_character"))
-			return;
+			auto assignCharacterModel = [&](const int index, const char* const name) -> bool
+			{
+				cacheNode->_86B4B0(0xE8);
+				int idx = index;
+				Node* value = findOn(characters, name);
+				void* listVal = (void*)(uintptr_t)cacheParams[0x420 / sizeof(uint32_t)];
+				int* pp[3] = {&idx, (int*)&value, (int*)&listVal};
+				DataType* const listType = ListEntityTypeForCache();
+				if (listType)
+					listType->PerformOperation(11, pp);
+				return !thread->HasCallStackRef();
+			};
+			if (!assignCharacterModel(0x17, "civil"))
+				return;
+			if (!assignCharacterModel(0x14, "ram"))
+				return;
+			if (!assignCharacterModel(0x19, "default_character"))
+				return;
+		}
+
+		//  @7208C8 tail: four more resize/fill pairs rooted at Cache
+		//  params+0x368, then two WeaponFlashes assigns into Cache+0x42C.
+		{
+			cacheNode->_86B4B0(0xEC);
+			ListResize70F360(cacheList(0x430), (int)commonParams[0x1A0 / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			Node* const goodies = findOn((Node*)(uintptr_t)cacheParams[0x368 / sizeof(uint32_t)], "Goodies");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xEC);
+			ListFill70F150(thread, cacheList(0x430), goodies);
+			if (thread->HasCallStackRef()) return;
+
+			cacheNode->_86B4B0(0xE9);
+			ListResize70F360(cacheList(0x424), (int)commonParams[0x16C / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			Node* const shooterWeapons = findOn((Node*)(uintptr_t)cacheParams[0x368 / sizeof(uint32_t)], "ShooterWeapons");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xE9);
+			ListFill70F150(thread, cacheList(0x424), shooterWeapons);
+			if (thread->HasCallStackRef()) return;
+
+			cacheNode->_86B4B0(0xEA);
+			ListResize70F360(cacheList(0x428), (int)commonParams[0x170 / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			Node* const meleeWeapons = findOn((Node*)(uintptr_t)cacheParams[0x368 / sizeof(uint32_t)], "MeleeWeapons");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xEA);
+			ListFill70F150(thread, cacheList(0x428), meleeWeapons);
+			if (thread->HasCallStackRef()) return;
+
+			cacheNode->_86B4B0(0xEB);
+			ListResize70F360(cacheList(0x42C), (int)commonParams[0x180 / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+
+			Node* weaponFlashes = nullptr;
+			if (cacheParams[0x368 / sizeof(uint32_t)] != 0)
+			{
+				weaponFlashes = findOn((Node*)(uintptr_t)cacheParams[0x368 / sizeof(uint32_t)], "WeaponFlashes");
+				if (thread->HasCallStackRef()) return;
+			}
+			if (weaponFlashes)
+			{
+				cacheNode->_86B4B0(0xEB);
+				Node* const handGun = findOn(weaponFlashes, "HAND_GUN_FLASH");
+				op11Assign(0x42C, 0, handGun);
+				if (thread->HasCallStackRef()) return;
+				cacheNode->_86B4B0(0xEB);
+				Node* const autoLong = findOn(weaponFlashes, "AUTO_LONG_FLASH");
+				op11Assign(0x42C, 1, autoLong);
+				if (thread->HasCallStackRef()) return;
+			}
+		}
+
+		//  Native tail call into the next chained procedure.
+		MegaProc71CC80(thread, 0);
+	}
+
+	//  @71CC80 (F3) -> @71C230 (F2): the next chained fill procedures,
+	//  called only from @71E280's tail (objdump @71CC80-@71E273, ~5.5 KB).
+	//  Not ported yet; the call site above is kept explicit so the
+	//  remaining work stays anchored at the exact native address.
+	static void MegaProc71CC80(ScriptThread*, int)
+	{
 	}
 
 	//  Param-copy proc @0x720C80 (disasm-verified copy table): per entry,
