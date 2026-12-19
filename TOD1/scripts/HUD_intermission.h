@@ -2688,6 +2688,59 @@ public:
 		enableCaption();
 	}
 
+	// Purpose: ControlSetup::GetControlPos_Impl @0x925170 thiscall
+	// shim (the ControlSetup header cannot be included inside
+	// LoadScripts(); same precedent as master_control_save_ctrl).
+	int GetControlPos_Impl_925170(int control) asm("_ZNK12ControlSetup18GetControlPos_ImplEi");
+
+	// Purpose: @6AE870: debug cursor read. It fetches the ControlSetup
+	// object at Cache params+0x354 and the x/y control ids from the
+	// Cache+0x254 params+0x2C node, stores both control positions in
+	// params+0x370/0x374 (journals 0xC6/0xC7), prints them through the
+	// debug console text box, then caches them in params+0x378/0x37C
+	// (journals 0xC8/0xC9).
+	static void Helper_6AE870(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		Node* const setupNode = ParamNode(Cache254Node(), 0x2C);
+		const uint32_t setupWord = CacheWord(0x354);
+		const int xid = (int)ParamWord(setupNode, 0xC4);
+		const int yid = (int)ParamWord(setupNode, 0xC8);
+		const float mx = setupWord
+			? (float)((HUD_intermission*)(uintptr_t)setupWord)->GetControlPos_Impl_925170(xid) : 0.f;
+		p[0x370 / 4] = FloatWord(mx);
+		hud->_86B4B0(0xC6);
+		if (thread->HasCallStackRef())
+			return;
+		const float my = setupWord
+			? (float)((HUD_intermission*)(uintptr_t)setupWord)->GetControlPos_Impl_925170(yid) : 0.f;
+		p[0x374 / 4] = FloatWord(my);
+		hud->_86B4B0(0xC7);
+		if (thread->HasCallStackRef())
+			return;
+		uint32_t boxBuf[6] = { 0, 0x14, 0x14, 0x1E, 2, 0xC };
+		if (tBuiltin)
+			tBuiltin->DebugConsoleTextBox((int*)boxBuf);
+		char tmp[256] = {};
+		std::snprintf(tmp, sizeof(tmp),
+			"MouseDeltaX: %f\nMouseDeltaY: %f\nx_id: %i\ny_id: %i\n",
+			(double)mx, (double)my, xid, yid);
+		char* const copy = new char[std::strlen(tmp) + 1];
+		std::strcpy(copy, tmp);
+		uint32_t formatted = (uint32_t)(uintptr_t)copy;
+		uint32_t printArgs[2] = { 0, formatted };
+		if (tBuiltin)
+			tBuiltin->DebugConsolePrint((int*)printArgs);
+		ReleaseFormatted_4778D0(formatted);
+		hud->_86B4B0(0xC8);
+		p[0x378 / 4] = p[0x370 / 4];
+		hud->_86B4B0(0xC9);
+		p[0x37C / 4] = p[0x374 / 4];
+	}
+
 	static void Helper_6AEBA0(ScriptThread*, int*) {}
 	static void Helper_6CC920(ScriptThread*, int*) {}
 
