@@ -1970,7 +1970,210 @@ public:
 		ScriptThread::CurrentScriptNode = hud;
 		Helper_6B9B00(thread, nullptr);
 	}
-	static void Helper_6C4530(ScriptThread*, int*) {}
+	// Purpose: @6C4530: focused-row layout for the intermission menu.
+	// It picks the entry at params+0xB4[params+0xCC+params+0xD0] and
+	// polls prop 0x10. For a text entry it prints prop 0x11 into the
+	// params+0xC0 box and, when the text is non-empty, styles and
+	// positions the params+0x90..0x9C arrows around it. For a slot
+	// entry it resolves the text slot from the params+0x194 record and
+	// styles the params+0xBC box when the slot is non-zero, otherwise
+	// disabling the arrows. It finally clears the colour of every
+	// non-focused box in the active list.
+	static void Helper_6C4530(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		auto journal = [&](uint32_t id) { hud->_86B4B0(id); };
+		auto elemNode = [&](unsigned listOffset, int index) {
+			return WordNode(ListElem65(p[listOffset / 4], index));
+		};
+		Node* const row = elemNode(0xB4, (int)p[0xCC / 4] + (int)p[0xD0 / 4]);
+		Node* const textBox = elemNode(0xC0, (int)p[0xCC / 4]);
+		Node* const slotBox = elemNode(0xBC, (int)p[0xCC / 4]);
+		Node* const n90 = WordNode(p[0x90 / 4]);
+		Node* const n94 = WordNode(p[0x94 / 4]);
+		Node* const n98 = WordNode(p[0x98 / 4]);
+		Node* const n9C = WordNode(p[0x9C / 4]);
+
+		auto disableArrows = [&]() -> bool {
+			DisableWord(thread, hud, p[0x90 / 4]);
+			if (thread->HasCallStackRef()) return false;
+			DisableWord(thread, hud, p[0x94 / 4]);
+			if (thread->HasCallStackRef()) return false;
+			DisableWord(thread, hud, p[0x98 / 4]);
+			if (thread->HasCallStackRef()) return false;
+			DisableWord(thread, hud, p[0x9C / 4]);
+			return !thread->HasCallStackRef();
+		};
+		auto toggleArrows = [&](uint32_t prop11) -> bool {
+			if ((int32_t)prop11 > 0)
+			{
+				EnableWord(thread, hud, p[0x90 / 4]);
+				if (thread->HasCallStackRef()) return false;
+				EnableWord(thread, hud, p[0x94 / 4]);
+			}
+			else
+			{
+				DisableWord(thread, hud, p[0x90 / 4]);
+				if (thread->HasCallStackRef()) return false;
+				DisableWord(thread, hud, p[0x94 / 4]);
+			}
+			return !thread->HasCallStackRef();
+		};
+		auto toggleSlotArrow = [&](uint32_t prop11, int limit) -> bool {
+			if ((int32_t)prop11 < limit)
+			{
+				EnableWord(thread, hud, p[0x98 / 4]);
+				if (thread->HasCallStackRef()) return false;
+				EnableWord(thread, hud, p[0x9C / 4]);
+			}
+			else
+			{
+				DisableWord(thread, hud, p[0x98 / 4]);
+				if (thread->HasCallStackRef()) return false;
+				DisableWord(thread, hud, p[0x9C / 4]);
+			}
+			return !thread->HasCallStackRef();
+		};
+		auto layout = [&](Node* box, uint32_t journalCode, bool textStyle) -> bool {
+			Vector4f vA, vB, vC, vD, v90b, v98pre, v98a, v98b;
+			journal(journalCode);
+			SetBoxTextColor(box, 0.8f, 0.14f, 0.f, 0.f);
+			if (n90) n90->GetPos(vA);
+			journal(journalCode);
+			if (box) box->GetPos(vB);
+			if (n90) n90->SetPos(Vector4f(vA.x, vB.y - 1.f, vA.z, 0.f));
+			if (n94) n94->GetPos(vC);
+			if (n90) n90->GetPos(v90b);
+			if (n94) n94->SetPos(Vector4f(vC.x, v90b.y + 2.f, vC.z, 0.f));
+			journal(journalCode);
+			if (box) box->GetPos(vD);
+			journal(journalCode);
+			const int width = (box && EntityType::IsParentOf(tTextBox, box))
+				? static_cast<TextBox*>(box)->GetStringWidth() : 0;
+			journal(journalCode);
+			if (!textStyle && n98) n98->GetPos(v98pre);
+			if (textStyle)
+			{
+				if (n98) n98->SetPos(Vector4f(vD.x + (float)width + 6.f, vD.y - 1.f, 1.f, 0.f));
+			}
+			else
+			{
+				if (n98) n98->SetPos(Vector4f(vA.x + (float)width, v98pre.y, 0.f, 0.f));
+			}
+			if (n98) n98->GetPos(v98a);
+			if (n98) n98->GetPos(v98b);
+			if (n9C) n9C->SetPos(Vector4f(v98a.x + 2.f, v98b.y + 2.f, 1.f, 0.f));
+			if (!row)
+				return true;
+			uint32_t prop6 = 0, prop11 = 0;
+			PollWord869E80(row, 6, prop6);
+			PollWord869E80(row, 0x11, prop11);
+			ScriptThread::CurrentScriptNode = hud;
+			int args[2] = { (int)prop6, (int)prop11 };
+			Helper_6BA420(thread, args);
+			if (thread->HasCallStackRef())
+				return false;
+			PollWord869E80(row, 0x11, prop11);
+			if (!toggleArrows(prop11))
+				return false;
+			PollWord869E80(row, 0x11, prop11);
+			if (textStyle)
+			{
+				if (!toggleSlotArrow(prop11, 10))
+					return false;
+			}
+			else
+			{
+				uint32_t listWord = 0;
+				PollWord869E80(row, 0x14, listWord);
+				row->_86B4B0(0x14);
+				if (!toggleSlotArrow(prop11, ListCount(216, listWord) - 1))
+					return false;
+			}
+			return !thread->HasCallStackRef();
+		};
+		auto clearColors = [&](unsigned listOffset, uint32_t journalCode) {
+			journal(0xF5);
+			p[0x43C / 4] = 0;
+			journal(journalCode);
+			while ((int32_t)p[0x43C / 4] <= ListCount65(p[listOffset / 4]) - 1)
+			{
+				if ((int32_t)p[0x43C / 4] != (int32_t)p[0xCC / 4])
+				{
+					journal(journalCode);
+					SetBoxTextColor(elemNode(listOffset, (int)p[0x43C / 4]), 0.f, 0.f, 0.f, 0.f);
+				}
+				journal(0xF5);
+				p[0x43C / 4] += 1;
+				journal(journalCode);
+			}
+		};
+
+		uint32_t prop10 = 0;
+		journal(0x1D);
+		if (row)
+			PollWord869E80(row, 0x10, prop10);
+		if (prop10 != 0)
+		{
+			journal(0x20);
+			uint32_t prop11 = 0;
+			if (row)
+				PollWord869E80(row, 0x11, prop11);
+			const uint32_t formatted = FormatIntName_485E20("%i", (int)prop11);
+			if (textBox && EntityType::IsParentOf(tTextBox, textBox))
+				static_cast<TextBox*>(textBox)->SetText((const char*)(uintptr_t)formatted);
+			ReleaseFormatted_4778D0(formatted);
+			journal(0x20);
+			const char* text = (textBox && EntityType::IsParentOf(tTextBox, textBox))
+				? static_cast<TextBox*>(textBox)->GetText() : "";
+			const char* empty = "";
+			int notEmpty = 0;
+			int* strArgs[3] = { &notEmpty, (int*)&text, (int*)&empty };
+			if (tSTRING)
+				tSTRING->PerformOperation(2, strArgs);
+			if (notEmpty == 0)
+			{
+				if (!disableArrows())
+					return;
+			}
+			else if (!layout(textBox, 0x20, true))
+			{
+				return;
+			}
+			clearColors(0xC0, 0x20);
+		}
+		else
+		{
+			journal(0x1F);
+			uint32_t listWord = 0;
+			if (row)
+				PollWord869E80(row, 0x14, listWord);
+			if (row)
+				row->_86B4B0(0x14);
+			uint32_t slotIndex = 0;
+			if (row)
+				PollWord869E80(row, 0x11, slotIndex);
+			const uint32_t textSlot = ListElem(216, listWord, (int)slotIndex);
+			if (slotBox && EntityType::IsParentOf(tTextBox, slotBox))
+				static_cast<TextBox*>(slotBox)->SetTextSlotIndex((int)textSlot);
+			journal(0x1F);
+			const int slot = (slotBox && EntityType::IsParentOf(tTextBox, slotBox))
+				? static_cast<TextBox*>(slotBox)->GetTextSlotIndex() : 0;
+			if (slot == 0)
+			{
+				if (!disableArrows())
+					return;
+			}
+			else if (!layout(slotBox, 0x1F, false))
+			{
+				return;
+			}
+			clearColors(0xBC, 0x1F);
+		}
+	}
 	// Purpose: @6C14F0: page-close position pass. After tearing down the
 	// entry list (@6B4B80) and the params+0x178 page records (@6B1260),
 	// it assigns text slots 0x13A..0x139 to four page boxes, repositions
