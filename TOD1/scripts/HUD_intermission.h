@@ -3176,6 +3176,161 @@ public:
 		}
 	}
 
+	// Purpose: @6BC580: page setup shared by @6C43E0/@6D3A30. It reads
+	// the Cache+0x25C index (params+0x38), resolves that params+0x1C
+	// record's +0x10 node, polls its prop 8 into params+0x154, and
+	// either clears params+0x14C or copies the +0x48 word when the
+	// polled control ids say the page is active. It then fills
+	// params+0x140/0x144/0x148 from the Cache+0x45C list at props
+	// 0xD/0x11/0x14 and runs the page teardown/refresh chain
+	// (@6B4B80, @6B9960, @6B1260, @6B9D00, @6B1320, @6B2130,
+	// @6B2530) with Trig(0x472/0x473/0x474/0x475) around it.
+	static void Helper_6BC580(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		Node* const cache25C = Cache25CNode();
+		Node* const menu98 = WordNode(p[0x98 / 4]);
+		Node* const menu80 = WordNode(p[0x80 / 4]);
+		auto elem290 = [&](uint32_t listWord, int index) -> uint32_t {
+			DataType* const type = (DataType*)GlobalScriptsArray[290];
+			if (!listWord || !type)
+				return 0;
+			const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
+			if (!mid)
+				return 0;
+			const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
+			if (!base)
+				return 0;
+			const int32_t scale = *(const int32_t*)((const char*)type + 0x24);
+			return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+		};
+
+		hud->_86B4B0(0x44);
+		p[0x150 / 4] = ParamWord(cache25C, 0x38);
+		if ((int32_t)p[0x150 / 4] >= 0)
+		{
+			const uint32_t list25C = ParamWord(cache25C, 0x1C);
+			cache25C->_86B4B0(4);
+			hud->_86B4B0(0x3F);
+			const uint32_t record = elem290(list25C, (int)p[0x150 / 4]);
+			p[0x13C / 4] = record ? *(const uint32_t*)((const char*)(uintptr_t)record + 0x10) : 0;
+			if (p[0x174 / 4] == 5)
+				cache25C->_86B4B0(4);
+			Node* const entry = WordNode(p[0x13C / 4]);
+			uint32_t value = 0;
+			PollWord869E80(entry, 8, value);
+			hud->_86B4B0(0x45);
+			p[0x154 / 4] = value;
+			PollWord869E80(entry, 8, value);
+			bool active = false;
+			if (value == 2)
+			{
+				active = true;
+			}
+			else
+			{
+				Node* const common84 = WordNode(ParamWord(CommonScriptNode, 0x84));
+				Node* const box58 = ParamNode(common84, 0x58);
+				uint32_t prop = 0;
+				PollSelf86A6A0(box58, 0xA7A, prop);
+				if (prop == 0x1C)
+				{
+					active = true;
+				}
+				else if (ParamWord(ParamNode(common84, 0x48), 0x6C) == 0x13)
+				{
+					active = true;
+				}
+				else
+				{
+					uint32_t scaleA = 0, scaleB = 0;
+					PollSelf86A6A0(box58, 0x618, scaleA);
+					PollSelf86A6A0(box58, 0x619, scaleB);
+					if (*(const float*)&scaleB <= *(const float*)&scaleA)
+						active = true;
+				}
+			}
+			hud->_86B4B0(0x43);
+			p[0x14C / 4] = active ? 0 : ParamWord(cache25C, 0x48);
+
+			CacheScriptNode->_86B4B0(0xF7);
+			uint32_t index = 0;
+			PollWord869E80(entry, 0xD, index);
+			hud->_86B4B0(0x40);
+			p[0x140 / 4] = ListElem65(CacheWord(0x45C), (int)index);
+			CacheScriptNode->_86B4B0(0xF7);
+			PollWord869E80(entry, 0x11, index);
+			hud->_86B4B0(0x41);
+			p[0x144 / 4] = ListElem65(CacheWord(0x45C), (int)index);
+			CacheScriptNode->_86B4B0(0xF7);
+			PollWord869E80(entry, 0x14, index);
+			hud->_86B4B0(0x42);
+			p[0x148 / 4] = ListElem65(CacheWord(0x45C), (int)index);
+		}
+
+		uint32_t pollWord = 0;
+		PollWord869E80(menu80, 0x27, pollWord);
+		uint32_t cacheWord = CacheWord(0x2D4);
+		TrigScript86A2B0(WordNode(CacheWord(0x274)), 0x48, 0xD3, (const uint8_t*)&cacheWord);
+		if (thread->HasCallStackRef())
+			return;
+		PollWord869E80(menu80, 0x28, pollWord);
+		cacheWord = CacheWord(0x2D4);
+		TrigScript86A2B0(WordNode(CacheWord(0x274)), 0x48, 0xD3, (const uint8_t*)&cacheWord);
+		if (thread->HasCallStackRef())
+			return;
+		AddProp869EA0(menu80, 0x26, 0);
+		Trig86A340(menu80, 0x474, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6B4B80(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		Trig86A340(menu80, 0x46A, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		Trig86A340(menu80, 0x46C, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6B9960(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6B1260(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6B9D00(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		Trig86A340(menu80, 0x475, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6B1320(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6B2130(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6B2530(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		uint32_t zero[4] = { 0, 0, 0, 0 };
+		Trig86A340(menu80, 0x472, zero);
+		if (thread->HasCallStackRef())
+			return;
+		uint32_t neg = 0xC2C80000; // -100.0f
+		Trig86A340(menu80, 0x473, &neg);
+	}
+
 	// Purpose: @6B0F80: clears the whole HUD menu latch/journal set
 	// (one journal per word), blanks the text of the params+0x194
 	// entry [3] text box, then AddProp 0x26 = 0 and Trig(0x474).
