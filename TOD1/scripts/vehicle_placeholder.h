@@ -88,15 +88,15 @@ public:
 		case 0:
 		{
 			thread->AdjustStackSize(24);
-			GenericResReturnNewPH(thread->StackSlotAt(slotOffset + 1));
+			GenericResReturnNewPH(thread->StackSlotAt(slotOffset + 1), (DataType*)GlobalScriptsArray[251]);
 			thread->StackSlotAt(slotOffset + 4) = 0;
 			thread->StackSlotAt(slotOffset + 5) = 0;
 			thread->StackSlotAt(slotOffset + 6) = 0;
 			const float oneF = 1.0f;
 			thread->StackSlotAt(slotOffset + 7) =
 				(int)*(const uint32_t*)&oneF;
-			GenericResReturnNewPH(thread->StackSlotAt(slotOffset + 12));
-			GenericResReturnNewPH(thread->StackSlotAt(slotOffset + 14));
+			GenericResReturnNewPH(thread->StackSlotAt(slotOffset + 12), (DataType*)GlobalScriptsArray[251]);
+			GenericResReturnNewPH(thread->StackSlotAt(slotOffset + 14), (DataType*)GlobalScriptsArray[255]);
 			if (list334)
 				list334->ReturnNew(&thread->StackSlotAt(slotOffset + 18));
 			break;
@@ -196,15 +196,15 @@ public:
 	//  the same setter/AddProp writes. Send block:
 	//  params+0x20 node's params+0x48 node, send -2 to
 	//  Cache params+0x290 node (buf {word, 0, this node},
-	//  documented reconstruction), HelperStub62F5D0
-	//  (documented stub) with the send-result buf, send
+	//  documented reconstruction), Helper_62F5D0 with the
+	//  send-result buf, send
 	//  -0x1E (@0x869E60) on the +0x48 node, Delete slot1
 	//  (gate pop(8)). ResetIgnoreList (@0x88F490) on
 	//  params+0x20 node (gate pop(9)); nonzero
 	//  params+0x110 IgnoreNode (@0x88F4D0) buf {word} on
 	//  params+0x20 node (gate pop(0xA)). Second send
 	//  block: send -2 Cache+0x290 buf {0, this node},
-	//  HelperStub62F5D0, Delete slot1 then slot1 =
+	//  Helper_62F5D0, Delete slot1 then slot1 =
 	//  send-result word (gate pop(0xB)); send -0x12 to
 	//  params+0x20 node's params+0x48 node buf {slot1}
 	//  (gate pop(0xC)); TriggerScript (0x44, 0xAE) on
@@ -417,8 +417,8 @@ public:
 		thread->AdjustStackSize(21);
 		if (type334)
 			type334->ReturnNew(&slotAt(1));
-		GenericResReturnNewPH(slotAt(5));
-		GenericResReturnNewPH(slotAt(8));
+		GenericResReturnNewPH(slotAt(5), (DataType*)GlobalScriptsArray[251]);
+		GenericResReturnNewPH(slotAt(8), (DataType*)GlobalScriptsArray[251]);
 		slotAt(0) = 1;
 		{
 			uint32_t pair[2] = {
@@ -582,9 +582,10 @@ public:
 				(uint32_t)(uintptr_t)sendTarget, 0, (uint32_t)(uintptr_t)node
 			};
 			SendScript869E60(sendTarget, -2, sendBuf);
-			uint32_t helperBuf[2] = { sendBuf[0], 0 };
+			//  Native buf = {0, CurrentScriptNode, send result}.
+			uint32_t helperBuf[3] = { 0, (uint32_t)(uintptr_t)node, sendBuf[0] };
 			ScriptThread::CurrentScriptNode = CommonScriptNode;
-			HelperStub62F5D0(thread, helperBuf);
+			Helper_62F5D0(thread, helperBuf);
 			slotAt(1) = (int)helperBuf[0];
 			int sendBuf2[1] = { (int)helperBuf[0] };
 			SendScript869E60(node48, -0x1E, sendBuf2);
@@ -638,9 +639,10 @@ public:
 				(uint32_t)(uintptr_t)sendTarget, 0, (uint32_t)(uintptr_t)node
 			};
 			SendScript869E60(sendTarget, -2, sendBuf);
-			uint32_t helperBuf[2] = { sendBuf[0], 0 };
+			//  Native buf = {0, CurrentScriptNode, send result}.
+			uint32_t helperBuf[3] = { 0, (uint32_t)(uintptr_t)node, sendBuf[0] };
 			ScriptThread::CurrentScriptNode = CommonScriptNode;
-			HelperStub62F5D0(thread, helperBuf);
+			Helper_62F5D0(thread, helperBuf);
 			if (type334)
 				type334->Delete((char*)&slotAt(1));
 			slotAt(1) = (int)helperBuf[0];
@@ -855,7 +857,7 @@ public:
 			goto TIMERSET3;
 		slotAt(6) = -1;
 		GenericResDeletePH(slotAt(5));
-		GenericResReturnNewPH(slotAt(5));
+		GenericResReturnNewPH(slotAt(5), (DataType*)GlobalScriptsArray[251]);
 
 	GATE24:
 		{
@@ -1314,12 +1316,12 @@ public:
 
 	STATE0:
 		thread->AdjustStackSize(2);
-		GenericResReturnNewPH(slotAt(0));
+		GenericResReturnNewPH(slotAt(0), (DataType*)GlobalScriptsArray[255]);
 		node->SetTraverseDistance(200.0f);
 		node->SetUserType(node->GetUserType() | 0x200);
 		slotAt(1) = -1;
 		GenericResDeletePH(slotAt(0));
-		GenericResReturnNewPH(slotAt(0));
+		GenericResReturnNewPH(slotAt(0), (DataType*)GlobalScriptsArray[255]);
 
 	GATE1:
 		{
@@ -3446,7 +3448,7 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x13A (@81CF70,
-	//  objdump): runs HelperStub816310-family helper @0x81C010 (documented skeleton: no modeled writes); tail decrease (@0x48CD50).
+	//  objdump): runs Helper_816310-family helper @0x81C010 (documented skeleton: no modeled writes); tail decrease (@0x48CD50).
 	static void State_81CF70(ScriptThread* thread, void*)
 	{
 		//  documented skeleton (see purpose)
@@ -3454,7 +3456,7 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x13B (@816890,
-	//  objdump): runs HelperStub816310 (@0x816310, LEFT OPEN) on
+	//  objdump): runs Helper_816310 (@0x816310) on
 	//  CurrentScriptNode, then FindNode_Impl (@0x88EB60) on this node
 	//  (journal 0x45, result stored with property-write pattern:
 	//  params+0xC8 word = result, journals and setters 0xF3 on the
@@ -3467,7 +3469,7 @@ public:
 		if (!node || !node->m_Parameters)
 			return;
 		Node* walkRoot = node;
-		HelperStub816310(thread, &walkRoot);
+		Helper_816310(thread, &walkRoot);
 		int findArgs[2] = {0, 0};
 		node->FindNode_Impl(findArgs);
 		node->_86B4B0(0x45);
@@ -3727,11 +3729,11 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x1F4 (@0x816D40,
-	//  objdump): runs HelperStub8151F0 (documented stub);
+	//  objdump): runs Helper_8151F0 (@0x8151F0);
 	//  tail decrease (@0x48CD50).
 	static void State_816D40(ScriptThread* thread, void*)
 	{
-		HelperStub8151F0(thread);
+		Helper_8151F0(thread);
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -3986,12 +3988,16 @@ public:
 		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 0;
 	}
 
-	//  Purpose: genericres (GlobalScriptsArray[251], two
-	//  entity words) ReturnNew (@0x87AE70) / Delete
-	//  (@0x87AE10) modelling (vehicle_navigator precedent).
-	static void GenericResReturnNewPH(int& slot)
+	//  Purpose: struct ReturnNew (@0x87AE70) / Delete
+	//  (@0x87AE10) modelling for a heap-buffer slot
+	//  (vehicle_navigator precedent). The buffer is the struct
+	//  type's word size (s_aipassenger is four words, s_genericres
+	//  two); the old fixed two-word allocation overflowed the
+	//  s_aipassenger slots.
+	static void GenericResReturnNewPH(int& slot, DataType* type)
 	{
-		slot = (int)(uintptr_t)new uint32_t[2]();
+		const unsigned int size = type && type->Size ? type->Size : 2;
+		slot = (int)(uintptr_t)new uint32_t[size]();
 	}
 
 	static void GenericResDeletePH(int& slot)
@@ -4072,50 +4078,559 @@ public:
 			self->m_QuadTree->Refresh();
 	}
 
+	//  Purpose: s_aipassenger (GlobalScriptsArray[251]) struct
+	//  ReturnNew (@0x87AE70) modelling: the native type allocates
+	//  its field-total buffer, stores the handle in the slot and
+	//  ReturnNews each field (entity/vector fields only zero). The
+	//  port StructType has no ReturnNew override, so allocate a
+	//  zeroed Size-word buffer and store it in the slot
+	//  (database_traffic_point.h precedent).
+	static uint32_t* AIPassengerNew(int& slot)
+	{
+		DataType* const type = (DataType*)GlobalScriptsArray[251];
+		const unsigned int size = type && type->Size ? type->Size : 4;
+		uint32_t* const buf = new uint32_t[size]();
+		slot = (int)(uintptr_t)buf;
+		return buf;
+	}
+
+	//  Purpose: s_aipassenger Delete (@0x87AE10) modelling: free the
+	//  slot's buffer (entity fields own nothing).
+	static void AIPassengerDelete(int& slot)
+	{
+		uint32_t* const buf = (uint32_t*)(uintptr_t)(uint32_t)slot;
+		if (buf)
+			delete[] buf;
+		slot = 0;
+	}
+
+	//  Purpose: list(s_aipassenger) (GlobalScriptsArray[372]) op9
+	//  push of a deep clone of srcWords. Native op9 (ListType::
+	//  PerformOperation @0x8712F0) appends a clone of the struct
+	//  pointed to by params[0], reading the list handle at
+	//  params[m_ListElementSize]; the repo PerformOperation reads the
+	//  handle at p[1] and clones from the params array itself, so push
+	//  a placeholder then op11-assign the clone
+	//  (master_control_decal_ctrl WaitingBloodListPushClone
+	//  precedent).
+	static void List372PushClone(const uint32_t listWord, const uint32_t* srcWords)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[372];
+		if (!listType || !listWord || !srcWords)
+			return;
+		uint32_t word = listWord;
+		const int elemSize = *(const int*)((const char*)listType + 0x24);
+		std::vector<int*> ppStorage(elemSize > 2 ? (size_t)elemSize : 2, nullptr);
+		ppStorage[0] = (int*)(uintptr_t)srcWords[0];
+		ppStorage[1] = (int*)&word;
+		listType->PerformOperation(9, ppStorage.data());
+		int count = 0;
+		{
+			int* pp[2] = { &count, (int*)&word };
+			listType->PerformOperation(5, pp);
+		}
+		const int idx = count - 1;
+		if (idx >= 0)
+		{
+			int idxVar = idx;
+			int* pp[3] = { &idxVar, (int*)srcWords, (int*)&word };
+			listType->PerformOperation(11, pp);
+		}
+	}
+
 	//  Purpose: child-chain collector @0x816310 (cdecl
-	//  (thread, Node** walkRoot)), decompiled but LEFT OPEN: walks
-	//  the first-child/next-sibling chain of *walkRoot and, for
-	//  children passing HasPropertyId(Cache params+0xCC) with
-	//  poll-0 == 9 and poll-1 == 0, fills one s_aipassenger
-	//  (GSA[251]) with {child, ConvertFromWorldSpace(child world
-	//  pos) xyz}, runs the CharacterPlaceholder flag setter
-	//  @0x8151A0 on the child, copies CurrentScriptNode's world pos
-	//  onto it (SetWorldPos), runs Helper_62E140 under
-	//  CommonScriptNode, journals 0x30 and pushes {s_aipassenger,
-	//  params+0xF0} onto the GSA[372] list; poll-0 == 4 journals
-	//  0x38 and stores the child at params+0x110. Recurses into each
+	//  (thread, Node** walkRoot)): walks the first-child/next-sibling
+	//  chain of *walkRoot and, for children passing
+	//  HasPropertyId(Cache params+0xCC) with poll-0 == 9 and
+	//  poll-1 == 0, fills one s_aipassenger (GSA[251]) with
+	//  {child, ConvertFromWorldSpace(child world pos) xyz}, runs
+	//  CharacterPlaceHolder::SetWasPassenger (@0x8151A0) on the
+	//  child, copies CurrentScriptNode's world pos onto it
+	//  (SetWorldPos), runs Helper_62E140 under CommonScriptNode,
+	//  journals 0x30 and pushes {s_aipassenger, params+0xF0} onto the
+	//  GSA[372] list; poll-0 == 4 journals 0x38 and stores the child
+	//  at params+0x110. poll-1 == 2 on a child other than
+	//  CurrentScriptNode skips the recursion. Recurses into each
 	//  accepted child while no callstack ref is pending.
-	//  Why not ported: the port's StructType::ReturnNew returns
-	//  inline storage (native returns a handle), and
-	//  ListType::PerformOperation(9) looks up the list at p[1] while
-	//  cloning the element from p[0..], so the native
-	//  {element-words, &handle} push cannot be expressed faithfully
-	//  without changing engine types outside this file.
-	static void HelperStub816310(ScriptThread*, Node**)
+	//  Struct slots are modelled as heap buffers per the port
+	//  convention (StructType has no handle-based override).
+	static void Helper_816310(ScriptThread* thread, Node** walkRoot)
 	{
+		if (!thread || !walkRoot)
+			return;
+		Node* const savedCurrent = ScriptThread::CurrentScriptNode;
+		uint32_t* const params = savedCurrent ? savedCurrent->m_Parameters : nullptr;
+		int paxSlot = 0;
+		uint32_t* const pax = AIPassengerNew(paxSlot);
+		if (!pax)
+		{
+			AIPassengerDelete(paxSlot);
+			return;
+		}
+		Node* child = *walkRoot ? (*walkRoot)->m_FirstChild : nullptr;
+		while (child)
+		{
+			bool accepted = true;
+			uint32_t hasArgs[2] = { 0, ParamWord(CacheScriptNode, 0xCC) };
+			child->HasPropertyId((int*)hasArgs);
+			if (hasArgs[0] != 0)
+			{
+				uint32_t poll = 0;
+				PollWord_869E80(child, 0, poll);
+				if (poll != 9)
+				{
+					PollWord_869E80(child, 0, poll);
+					if (poll == 4)
+					{
+						if (savedCurrent)
+							savedCurrent->_86B4B0(0x38);
+						if (params)
+							params[0x110 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)child;
+					}
+				}
+				else
+				{
+					PollWord_869E80(child, 1, poll);
+					if (poll == 2)
+					{
+						if (child != savedCurrent)
+							accepted = false;
+					}
+					else
+					{
+						PollWord_869E80(child, 1, poll);
+						if (poll == 0)
+						{
+							pax[0] = (uint32_t)(uintptr_t)child;
+							((vehicle_placeholder*)(void*)child)->SetWasPassenger_8151A0(true);
+							Vector4f worldPos{};
+							child->GetWorldPos(worldPos);
+							Vector4f converted{};
+							if (savedCurrent)
+								savedCurrent->ConvertFromWorldSpace(converted, worldPos);
+							pax[1] = *(uint32_t*)&converted.x;
+							pax[2] = *(uint32_t*)&converted.y;
+							pax[3] = *(uint32_t*)&converted.z;
+							if (thread->HasCallStackRef())
+								goto CLEANUP;
+							{
+								Vector4f currentPos{};
+								if (savedCurrent)
+									savedCurrent->GetWorldPos(currentPos);
+								child->SetWorldPos((int*)&currentPos);
+							}
+							if (thread->HasCallStackRef())
+								goto CLEANUP;
+							{
+								Node* target = child;
+								ScriptThread::CurrentScriptNode = CommonScriptNode;
+								Helper_62E140(thread, (int*)&target);
+							}
+							if (thread->HasCallStackRef())
+								goto CLEANUP;
+							if (savedCurrent)
+								savedCurrent->_86B4B0(0x30);
+							if (params)
+								List372PushClone(params[0xF0 / sizeof(uint32_t)], pax);
+						}
+					}
+				}
+			}
+			if (accepted)
+			{
+				Node* recurseRoot = child;
+				ScriptThread::CurrentScriptNode = savedCurrent;
+				Helper_816310(thread, &recurseRoot);
+				if (thread->HasCallStackRef())
+					goto CLEANUP;
+			}
+			child = child->m_NextSibling;
+		}
+	CLEANUP:
+		AIPassengerDelete(paxSlot);
 	}
 
-	//  Purpose: documented no-op stub for the shared helper
-	//  @0x62F5D0 (cdecl (thread, &buf) under CommonScriptNode):
-	//  the native body is ~0xB00 bytes of a poll-0x2AF branch
-	//  cascade building a Global[336] s_genericres truth list;
-	//  not transcribed here (would be unverifiable without a
-	//  build), so the caller's buf words stay as seeded.
-	static void HelperStub62F5D0(ScriptThread*, uint32_t*)
+	//  Purpose: CharacterPlaceHolder::SetWasPassenger (@0x8151A0);
+	//  asm shim because including CharacterPlaceholder.h inside
+	//  LoadScripts() would define a function-local class
+	//  (character_sentry_ai precedent).
+	void SetWasPassenger_8151A0(bool set)
+		asm("_ZN20CharacterPlaceHolder15SetWasPassengerEb");
+
+	//  Purpose: poll one script-entity property word (@86A6A0):
+	//  Node::GetScriptEntityPropertyValue(id, &out). Out is zeroed
+	//  first (character_sound_ctrl precedent).
+	static void PollWord_86A6A0(Node* node, const int propertyIndex, uint32_t& out)
 	{
+		out = 0;
+		if (node)
+			node->GetScriptEntityPropertyValue(propertyIndex, (uint8_t*)&out);
 	}
 
-	//  Purpose: documented no-op stub for the helper @0x8151F0
-	//  (cdecl (thread, 0)), LEFT OPEN: resolves a contact object with
-	//  Common params+0xD4 (ResolveObject), iterates the contacts of
-	//  CurrentScriptNode (Contacts/GetContactNode), filters contact
-	//  nodes via HasPropertyId(Cache params+0x1B4 / +0xCC) and poll-5 /
-	//  poll-0/1 chains, and runs Helper_62E140 under
-	//  CommonScriptNode on each accepted contact node. The repeated
-	//  GetContactNode/poll chain and the decompiler's aliased locals
-	//  make a hand transcription unverifiable without a build.
-	static void HelperStub8151F0(ScriptThread*)
+	//  Purpose: repo ListType op11 ([](integer, x)) element
+	//  assignment: pp = {&index, &value, &listWord}.
+	static void ListAssignOf(DataType* type, const uint32_t listWord, const int index, const uint32_t value)
 	{
+		if (!type || !listWord)
+			return;
+		int idx = index;
+		uint32_t word = value;
+		uint32_t list = listWord;
+		int* pp[3] = { &idx, (int*)&word, (int*)&list };
+		type->PerformOperation(11, pp);
+	}
+
+	//  Purpose: repo ListType op9 (push_back x) with the repo
+	//  pointer-slot convention {x, &list}.
+	static void ListPushBackOf(DataType* type, const uint32_t listWord, const uint32_t value)
+	{
+		if (!type || !listWord)
+			return;
+		uint32_t list = listWord;
+		int* pp[2] = { (int*)(uintptr_t)value, (int*)&list };
+		type->PerformOperation(9, pp);
+	}
+
+	//  Purpose: shared helper @0x62F5D0 (cdecl (thread, buf),
+	//  called under CommonScriptNode). Builds the Global[334]
+	//  list(truth) "truth list": sized to CurrentScriptNode
+	//  params+0x1B0 + 1 (all true), then entries are cleared to
+	//  false according to the probe node buf[1]'s properties
+	//  (0x2AF state cascade, 0x36D/0x2D sub-state, 0x287/0x288
+	//  range pair under property 1 == 2), and 0xC..0xF also when
+	//  buf[2] != 0. Finally the list is cloned into buf[0] (the
+	//  old buf[0] list is deleted) and the working list is freed.
+	//  Global[334] list ops used: 3 clear, 9 push_back, 0xB
+	//  assign(index, x). buf[2] is the send result seeded by the
+	//  caller. Same native body as database_mission_specific's
+	//  Helper_62F5D0.
+	static void Helper_62F5D0(ScriptThread*, uint32_t* buf)
+	{
+		if (!buf)
+			return;
+		DataType* const type334 = (DataType*)GlobalScriptsArray[334];
+		if (!type334)
+			return;
+
+		Node* const probe = (Node*)(uintptr_t)buf[1];
+		uint32_t list = 0;
+		uint32_t tmp = 0;
+
+		type334->ReturnNew(&list);   //  @4C8A50
+		tmp = list;
+		{
+			int* pp[1] = {(int*)&tmp};
+			type334->PerformOperation(3, pp);
+		}
+
+		const uint32_t* const params =
+			ScriptThread::CurrentScriptNode ? ScriptThread::CurrentScriptNode->m_Parameters : nullptr;
+		const int bound = params ? (int)params[0x1b0 / sizeof(uint32_t)] : -1;
+		for (int i = 0; i <= bound; ++i)
+			ListPushBackOf(type334, list, 1);
+
+		auto set = [&](const int index, const int value)
+		{
+			ListAssignOf(type334, list, index, (uint32_t)value);
+		};
+		auto poll2AF = [&]() -> uint32_t
+		{
+			uint32_t v = 0;
+			PollWord_86A6A0(probe, 0x2AF, v);
+			return v;
+		};
+		auto poll36D = [&]() -> uint32_t
+		{
+			uint32_t v = 0;
+			PollWord_86A6A0(probe, 0x36D, v);
+			return v;
+		};
+		auto poll2D = [&]() -> uint32_t
+		{
+			uint32_t v = 0;
+			PollWord_86A6A0(probe, 0x2D, v);
+			return v;
+		};
+
+		const uint32_t v2af = poll2AF();
+		if (v2af == 0)                  //  @0x6301A0
+		{
+			int v = 0;
+			if (poll2D() == 7)
+				v = 1;
+			else if (poll2D() == 8)
+				v = 2;
+			if (probe && probe->m_ScriptEntity)
+				probe->CallPropertySetter(0x36D, &v);   //  @86A6C0
+			if (poll36D() == 1)
+				set(0, 0);
+			else if (poll36D() == 2)
+				set(0xb, 0);
+			else
+			{
+				set(0xb, 0);
+				set(0, 0);
+			}
+		}
+		else if (v2af == 8)             //  @0x630130
+		{
+			if (poll36D() == 1)
+				set(0, 0);
+			else if (poll36D() == 2)
+				set(2, 0);
+			else
+			{
+				set(0, 0);
+				set(2, 0);
+			}
+		}
+		else if (v2af == 0xa)           //  @0x62FB92
+		{
+			const uint32_t v = poll2D();
+			if (v == 3 || v == 4)
+			{
+				set(0, 0); set(1, 0); set(2, 0);
+			}
+			else if (v == 5)
+			{
+				set(0xb, 0); set(0, 0); set(1, 0); set(2, 0);
+			}
+			else if (v == 6)
+			{
+				set(0xb, 0); set(0, 0);
+			}
+			else if (v == 7)
+			{
+				set(0xb, 0); set(0, 0); set(2, 0); set(3, 0); set(1, 0);
+				set(0xc, 0); set(0xd, 0); set(0xe, 0); set(0xf, 0); set(0, 0);
+			}
+			else if (poll36D() == 2)
+			{
+				set(0xb, 0); set(1, 0); set(2, 0);
+			}
+			else
+			{
+				set(0xb, 0); set(0, 0); set(1, 0); set(2, 0);
+			}
+		}
+		else if (v2af == 0xb)           //  @0x62FB17
+		{
+			if (poll36D() == 1)
+			{
+				set(0, 0); set(4, 0); set(5, 0); set(8, 0);
+			}
+		}
+		else if (v2af == 0xc)           //  @0x62FAF5
+		{
+			if (poll36D() == 1)
+				set(2, 0);
+		}
+		else if (v2af == 0xe)           //  @0x62FA3D
+		{
+			const uint32_t v = poll2D();
+			if (v == 5)
+			{
+				set(0xc, 0); set(0xd, 0); set(0xe, 0); set(0xf, 0); set(0, 0);
+			}
+			else if (v != 7)
+			{
+				set(0, 0);
+			}
+		}
+		else if (v2af == 0x12)          //  @0x62F9BC
+		{
+			const uint32_t v = poll2D();
+			if (v == 1)
+				set(0, 0);
+			else if (v == 6)
+				set(0xb, 0);
+			else
+			{
+				set(0xb, 0);
+				set(0, 0);
+			}
+		}
+		else if (v2af == 0x1a)          //  @0x62F941
+		{
+			if (poll36D() == 1)
+			{
+				set(0, 0); set(6, 0); set(0xd, 0);
+			}
+		}
+		else if (v2af == 0x1e)          //  @0x62F834
+		{
+			if (poll36D() == 1)
+			{
+				set(0, 0); set(3, 0); set(9, 0);
+			}
+			else if (poll36D() == 2)
+			{
+				set(2, 0); set(3, 0); set(0xa, 0); set(7, 0);
+			}
+			else
+			{
+				set(0, 0); set(9, 0);
+			}
+		}
+		else if (v2af == 9)            //  @0x62F796
+		{
+			if (poll36D() == 1)
+			{
+				set(0, 0); set(2, 0); set(0xa, 0); set(7, 0);
+			}
+			else if (poll36D() == 2)
+			{
+				set(2, 0); set(1, 0); set(0xa, 0); set(7, 0);
+			}
+			else
+			{
+				set(1, 0); set(2, 0);
+			}
+		}
+
+		//  @0x62FE2A: property-1 gate and 0x287/0x288 range pair.
+		uint32_t prop1 = 0;
+		PollWord_869E80(probe, 1, prop1);
+		if (prop1 == 2)
+		{
+			uint32_t wordA = 0;
+			uint32_t wordB = 0;
+			PollWord_86A6A0(probe, 0x287, wordA);
+			PollWord_86A6A0(probe, 0x288, wordB);
+			float rangeA = 0.0f;
+			float rangeB = 0.0f;
+			std::memcpy(&rangeA, &wordA, sizeof(rangeA));
+			std::memcpy(&rangeB, &wordB, sizeof(rangeB));
+			if (rangeA >= rangeB)     //  comiss / jb: skip when A < B
+			{
+				set(0x12, 0); set(0x13, 0); set(0x14, 0); set(0x15, 0);
+				set(9, 0); set(0xa, 0); set(0x16, 0); set(0x17, 0); set(0x18, 0);
+			}
+		}
+
+		//  @0x62FFCF: buf[2] (send result) gate.
+		if (buf[2] == 0)
+		{
+			set(0xe, 0); set(0xf, 0); set(0xc, 0); set(0xd, 0);
+		}
+
+		//  @0x630070: hand the truth list to the caller.
+		uint32_t clone = list;
+		type334->Clone((const int*)&clone, (int*)&clone);    //  @8717D0
+		type334->Delete((char*)buf);                        //  @8718D0
+		buf[0] = clone;
+		type334->Delete((char*)&list);
+	}
+
+	//  Purpose: contact walker @0x8151F0 (cdecl (thread)):
+	//  ResolveObject on CurrentScriptNode with Common params+0xD4,
+	//  then for each contact of CurrentScriptNode (Contacts /
+	//  GetContactNode, re-read each iteration) skip the contact equal
+	//  to params+0x140. For the rest: if HasPropertyId(contact,
+	//  Cache params+0x1B4) is set, walk a poll-5 chain (each poll
+	//  receives the previous poll's word) and hand either a contact or
+	//  a polled word to Helper_62E140 under CommonScriptNode; if it is
+	//  clear, HasPropertyId(contact, Cache params+0xCC) must be set and
+	//  poll-0/1 select the contact to hand over. Helper_62E140 is
+	//  called with CurrentScriptNode = CommonScriptNode; the walk
+	//  returns early when a callstack ref is pending.
+	static void Helper_8151F0(ScriptThread* thread)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;   // native esi
+		if (!thread || !node)
+			return;
+		int resolveArgs[1] = { (int)ParamWord(CommonScriptNode, 0xD4) };
+		node->ResolveObject(resolveArgs);
+		if (thread->HasCallStackRef())
+			return;
+
+		int contactsArgs[1] = { 0 };
+		node->Contacts(contactsArgs);
+		if (contactsArgs[0] - 1 < 0)
+			return;
+
+		int index = 0;
+		do
+		{
+			int getArgs[2] = { 0, index };
+			auto contact = [&]() -> int
+			{
+				getArgs[0] = 0;
+				node->GetContactNode(getArgs);
+				return getArgs[0];
+			};
+			auto asNode = [](int word) -> Node* { return (Node*)(uintptr_t)word; };
+			int target = 0;
+
+			if (contact() == (int)ParamWord(node, 0x140))
+				goto NEXT;
+
+			{
+				int has1[2] = { 0, (int)ParamWord(CacheScriptNode, 0x1B4) };
+				if (Node* const c = asNode(contact()))
+					c->HasPropertyId(has1);
+				if (has1[0] == 0)
+				{
+					int has2[2] = { 0, (int)ParamWord(CacheScriptNode, 0xCC) };
+					if (Node* const c = asNode(contact()))
+						c->HasPropertyId(has2);
+					if (has2[0] == 0)
+						goto NEXT;
+					uint32_t p = 0;
+					PollWord_869E80(asNode(contact()), 0, p);
+					if (p != 9)
+						goto NEXT;
+					PollWord_869E80(asNode(contact()), 1, p);
+					if (p != 2)
+					{
+						PollWord_869E80(asNode(contact()), 1, p);
+						if (p != 8)
+							goto NEXT;
+					}
+					target = contact();
+				}
+				else
+				{
+					uint32_t p = 0;
+					PollWord_869E80(asNode(contact()), 5, p);
+					int has3[2] = { 0, (int)ParamWord(CacheScriptNode, 0x1B4) };
+					if (Node* const cp = asNode((int)p))
+						cp->HasPropertyId(has3);
+					if (has3[0] == 0)
+					{
+						PollWord_869E80(asNode(contact()), 5, p);
+						target = (int)p;
+					}
+					else
+					{
+						PollWord_869E80(asNode(contact()), 5, p);
+						PollWord_869E80(asNode((int)p), 5, p);
+						if (p == 0)
+						{
+							PollWord_869E80(asNode(contact()), 5, p);
+							target = (int)p;
+						}
+						else
+						{
+							PollWord_869E80(asNode(contact()), 5, p);
+							PollWord_869E80(asNode((int)p), 5, p);
+							target = (int)p;
+						}
+					}
+				}
+			}
+
+		CALL:
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, &target);
+			if (thread->HasCallStackRef())
+				return;
+
+		NEXT:
+			++index;
+			contactsArgs[0] = 0;
+			node->Contacts(contactsArgs);
+		} while (index <= contactsArgs[0] - 1);
 	}
 
 	static Scriptbaked* Create()
