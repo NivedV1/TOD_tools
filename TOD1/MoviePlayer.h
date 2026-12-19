@@ -86,7 +86,8 @@ public:
     void                    SetMovie(const char* const moviename);  //  @88B150
 #ifdef PLATFORM_LINUX
     // Native bootstrap: play a movie straight from a path that FileBuffer can
-    // resolve (the script compiler that normally drives this is not ported yet).
+    // resolve (the script compiler that normally drives this is a separate
+    // subsystem; this is the Linux bootstrap).
     void                    PlayNativeMovie(const char* dataPath);
 #endif
     void                    SetRenderSubtitleNode(int* args);   //  @88ABC0

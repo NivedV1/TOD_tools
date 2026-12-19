@@ -18,9 +18,9 @@ MeshBuffer_Dx9::MeshBuffer_Dx9(void* a1, int a2) :
     //  copies them out of the source:
     //      this+0x44 (short[]) <- source+0x44, count source+0x48
     //      this+0x54 (int[])   <- source+0x54, count source+0x58
-    //  (@44BEBF-@44BF7E). @4618D0 is not ported in this tree, so the base
-    //  mesh/vertex/index buffer setup is done through MeshBuffer::MeshBuffer
-    //  above instead. The object the port's Cloth passes is a
+    //  (@44BEBF-@44BF7E). @4618D0 belongs to the DirectX backend, which the
+    //  Linux build does not compile; the base mesh/vertex/index buffer setup
+    //  is done through MeshBuffer::MeshBuffer above instead. The object the port's Cloth passes is a
     //  SkinnedMeshBuffer, which does not model the native skinning containers,
     //  so there is nothing to copy and the fields are left empty. Known gap.
     field_44 = nullptr;
