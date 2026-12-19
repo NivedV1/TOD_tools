@@ -32,6 +32,12 @@ protected:
             unsigned    _17 : 1;     //  NOTE: tested by Render (@0x20000), meaning unknown.
         };
     }                   m_Flags;
+    //  NOTE: native @880E70/@880EE0 treat this region as a custom light
+    //  list: array/count at +0x00/+0x04, a second array/count at
+    //  +0x10/+0x14 and a light pointer at +0x20 (relative to +0x88).
+    //  The two std::vector members below are an approximation; the exact
+    //  native layout must be recovered before the light enable/disable
+    //  helpers can be ported safely.
     std::vector<int>    m_List_1;
     std::vector<int>    m_List_2;
     int                 field_A8;
