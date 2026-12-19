@@ -1628,6 +1628,47 @@ public:
 			ListFill70F150(thread, cacheList(0x57C), goodies);
 			if (thread->HasCallStackRef()) return;
 		}
+		{
+			//  @720147: power-up sprite entries into Cache+0x580. Index 0 is
+			//  the "PowerUp_NoAction" node under Goodies; indices 1..11 are
+			//  Cache+0x57C elements 8,9,10,11,7,12..17 (asm-verified order).
+			DataType* const entityListType = ListEntityTypeForCache();
+			if (!entityListType) return;
+			Node* const goodies = findOn((Node*)(uintptr_t)cacheParams[0x34C / sizeof(uint32_t)], "Goodies");
+			if (thread->HasCallStackRef()) return;
+
+			cacheNode->_86B4B0(0x140);
+			Node* const noAction = findOn(goodies, "PowerUp_NoAction");
+			op11Assign(0x580, 0, noAction);
+			if (thread->HasCallStackRef()) return;
+
+			static const struct { int index; int element; } powerRows[] = {
+				{1, 8}, {2, 9}, {3, 10}, {4, 11}, {5, 7},
+				{6, 12}, {7, 13}, {8, 14}, {9, 15}, {10, 16}, {11, 17},
+			};
+			for (const auto& row : powerRows)
+			{
+				cacheNode->_86B4B0(0x140);
+				cacheNode->_86B4B0(0x13F);
+				Node* const value = (Node*)(uintptr_t)((ListType*)entityListType)->ReadElementWord(
+					cacheParams[0x57C / sizeof(uint32_t)], row.element);
+				op11Assign(0x580, row.index, value);
+				if (thread->HasCallStackRef()) return;
+			}
+		}
+		{
+			//  @720641: Cache+0x3E0 resized to 11 and filled with
+			//  HUDTextures/Numbers (notify 0xD8).
+			cacheNode->_86B4B0(0xD8);
+			ListResize70F360(cacheList(0x3E0), 11);
+			if (thread->HasCallStackRef()) return;
+			Node* const hudTextures = findOn((Node*)(uintptr_t)cacheParams[0x34C / sizeof(uint32_t)], "HUDTextures");
+			Node* const numbers = findOn(hudTextures, "Numbers");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xD8);
+			ListFill70F150(thread, cacheList(0x3E0), numbers);
+			if (thread->HasCallStackRef()) return;
+		}
 
 		cacheNode->_86B4B0(0xE8);
 		ListResize70F360((void*)(uintptr_t)cacheParams[0x420 / sizeof(uint32_t)],
