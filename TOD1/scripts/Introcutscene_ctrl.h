@@ -39,9 +39,9 @@ public:
 	}
 
 //  Thread handler @0x722970, ported from observed pseudocode
-	//  (FUN_00722970, unpacked EXE; states 0..14, case 1's VM-yield tail
-	//  at LAB_00722A44 collapses to a plain return - the VM call
-	//  @CB86D0(0x45, 0x4A) there is unported). Drives the intro
+	//  (FUN_00722970, unpacked EXE; states 0..14, case 1's tail at
+	//  LAB_00722A44 triggers script 0x45/0x4A on the scene node and gates
+	//  on the call-stack ref). Drives the intro
 	//  cutscene: resolves "<name>_Sound" into params +0x10, tracks the
 	//  allocate/finished flags (+0x18/+0x1C) with TriggerScript calls
 	//  0x4D/0x4A(/0xF2) and the "video_allocate_finished" /
@@ -340,12 +340,25 @@ public:
 				return;
 			//  r1 == 0: fall through to the VM yield below (native).
 		}
-		//  Native LAB_00722A44 (@722A44): VM yield via thunk @12AEC78
-		//  (args (0x45,0x4A) on the scene node) tail-calls into the
-		//  SecuROM dispatcher, which runs the scene VM script inline
-		//  and returns to @722A63 (case 2) with a stack ref set. The
-		//  VM is stubbed in the port; emulate its synchronous
-		//  completion by falling through to the case 2 body.
+		//  Native LAB_00722A44 (@722A44): trigger script 0x45, method
+		//  0x4A on the scene node with parameter {1} (@86A2B0), then
+		//  gate pop(2) on the resulting call-stack ref.
+		if (Node* const scene = node ? (Node*)node->GetScene() : nullptr)
+		{
+			uint32_t arg = 1;
+			scene->TriggerScript(0x45, 0x4a, (const uint8_t*)&arg);
+		}
+		if (thread->HasCallStackRef())
+		{
+			const int r2 = thread->PopFromStackAndSetCurrent(2);
+			if (r2 == -1)
+			{
+				popDefault();
+				return;
+			}
+			if (r2 == 1)
+				return;
+		}
 		goto Case2Body;
 	}
 
