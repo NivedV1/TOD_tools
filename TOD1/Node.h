@@ -189,6 +189,12 @@ public:
     void                _86B4B0(const uint32_t propertyId);    //  @86B4B0 //  NOTE: make space for field?
     void                _86A930(const int size, const uint32_t* value, uint32_t* const outval, const int a4) const;   //  @86A930
     void                _86AA10(const int size, const uint32_t* value, uint32_t* const outval, const int a4) const;   //  @86AA10
+    //  Purpose: apply one saved property value addressed by raw property
+    //  index (@0x86A860, called by the save-data replay). Indices beyond
+    //  the owner type's local properties go to the attached script's
+    //  AddProperty; local/global indices dispatch through the owning
+    //  PropertyInfo's setter.
+    void                _86A860(const int propertyIndex, const void* value);
     void                RotateLocalX(const float x);    //  @483DE0
     void                RotateLocalY(const float y);    //  @891A50
     void                RotateLocalZ(const float z);    //  @484050

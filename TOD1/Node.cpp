@@ -1761,6 +1761,68 @@ void Node::ConvertDirectionToWorldSpace(int* args) const
     *(Vector3f*)args = { dir.x, dir.y, dir.z };
 }
 
+//  Purpose: apply one saved property value by raw property index
+//  (@0x86A860, called by the transaction-buffer replay). The owner type
+//  (base entity's Parent, else this type) defines the local-property
+//  window; indices at or beyond it are forwarded to the attached script's
+//  AddProperty. Otherwise the EntityType parent chain is walked by the
+//  packed Total counters and the matching PropertyInfo's setter is invoked
+//  through its ReturnType vtable (native +0x34).
+void Node::_86A860(const int propertyIndex, const void* value)
+{
+    if (!m_ScriptEntity)
+        return;
+
+    EntityType* const scriptEntity = m_ScriptEntity;
+    const EntityType* const owner = scriptEntity->IsBaseEntity ? scriptEntity->Parent : scriptEntity;
+    if (!owner)
+        return;
+
+    const int localTotal = (int)owner->TotalLocalProperties + (int)owner->LocalPropertiesList.size();
+
+    if (propertyIndex >= localTotal)
+    {
+        if (scriptEntity->Script)
+            scriptEntity->Script->AddProperty(this, (const unsigned int)(propertyIndex - localTotal), (const int*)value);
+        return;
+    }
+
+    EntityType* type = scriptEntity;
+    EntityType::PropertyInfo* propertyInfo = nullptr;
+
+    if (propertyIndex < 0)
+    {
+        const int mapped = -propertyIndex;
+        while (type && mapped < (int)type->TotalGlobalProperties)
+            type = type->Parent;
+        if (!type)
+            return;
+
+        const int offset = mapped - (int)type->TotalGlobalProperties;
+        if (offset < 0 || offset >= (int)type->GlobalPropertiesList.size())
+            return;
+
+        propertyInfo = &type->GlobalPropertiesList[offset];
+    }
+    else
+    {
+        while (type && propertyIndex < (int)type->TotalLocalProperties)
+            type = type->Parent;
+        if (!type)
+            return;
+
+        const int offset = propertyIndex - (int)type->TotalLocalProperties;
+        if (offset < 0 || offset >= (int)type->LocalPropertiesList.size())
+            return;
+
+        propertyInfo = &type->LocalPropertiesList[offset];
+    }
+
+    if (propertyInfo->ReturnType)
+        propertyInfo->ReturnType->CallSetterFunction(value, this,
+            propertyInfo->Setter, propertyInfo->_f1C, propertyInfo->_f20, propertyInfo->_f24);
+}
+
 void Node::CallPropertySetter(const unsigned short propertyId, const void* data)
 {
     // Matches the native setter dispatch @0x86A6C0: the mapping value (not the

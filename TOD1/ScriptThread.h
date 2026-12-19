@@ -186,6 +186,9 @@ public:
     const int                   GetSceneTime() const;    //  @48CD00
     void                        DecreaseStateMessageCount();    //  @48CD50
     void                        SetScriptNode(Node* scriptnode);    //  @48CCD0
+    //  Port-side accessor: native code clears the script-node field
+    //  ([thread+0x38]) after caching a thread (@8AA770, @48EDA0).
+    void                        ClearScriptNode() { m_ScriptNode = nullptr; }
     void                        DumpState(String& outString) const; // @48D690
     void                        AdjustStackSize(const unsigned int size);   //  @48E6A0
     void                        PushToCallStack( void (*funcPtr)(ScriptThread*), const short argNumber, Node* node, void* dummy);   //  @48E700

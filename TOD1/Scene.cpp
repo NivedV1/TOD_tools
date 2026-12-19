@@ -491,12 +491,15 @@ void Scene::Update()
         const bool sealSecond = GameTimeMs >= m_NextRewindUpdateTime;
         _893A50(sealSecond);
 
+        //  @897F41: the seal index is either (dataPtr - BufferData)/4 + _f20
+        //  (wrapped buffer) or (dataPtr - BufferData)/4 - Size, in dwords
+        //  (native subtracts byte pointers and shifts by 2).
         const auto bufferIndex = [](const TransactionBuffer* const buffer, const int* const dataPtr)
         {
             const int offset = (int)(dataPtr - (const int*)buffer->BufferData);
             return buffer->_f20 != 0
-                ? (offset >> 2) + buffer->_f20
-                : (offset - (int)buffer->Size * 4) >> 2;
+                ? offset + buffer->_f20
+                : offset - (int)buffer->Size;
         };
 
         m_RewindBuffer1->_8AAE20(bufferIndex(m_RewindBuffer1, RewindBuffer1DataPtr), 0, field_BC, GameTimeMs);
@@ -3317,12 +3320,15 @@ void Scene::ResetRewindBuffer(bool reset)
         if (!RewindBuffer1DataPtr)
             return;
 
+        //  @894A80: the seal index is either (dataPtr - BufferData)/4 + _f20
+        //  (wrapped buffer) or (dataPtr - BufferData)/4 - Size, in dwords
+        //  (native subtracts byte pointers and shifts by 2).
         const auto bufferIndex = [](const TransactionBuffer* const buffer, const int* const dataPtr)
         {
             const int offset = (int)(dataPtr - (const int*)buffer->BufferData);
             return buffer->_f20 != 0
-                ? (offset >> 2) + buffer->_f20
-                : (offset - (int)buffer->Size * 4) >> 2;
+                ? offset + buffer->_f20
+                : offset - (int)buffer->Size;
         };
 
         m_RewindBuffer1->_8AAE20(bufferIndex(m_RewindBuffer1, RewindBuffer1DataPtr), 0, field_BC, GameTimeMs);

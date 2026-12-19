@@ -9,6 +9,7 @@
 #include "ParticleSystem.h"
 #include "RealtimeFolder.h"
 #include "DecalManager.h"
+#include "Bullet.h"
 
 SceneSaveLoad* g_SceneSaveLoad = nullptr;
 z_stream SceneSaveLoad::BufferStream;
@@ -29,12 +30,35 @@ SceneSaveLoad::SceneSaveLoad()
     m_SaveInfo_1.m_TransactionBuffer = nullptr;
 }
 
+namespace { void _874100(const int blockIndex); }
+
 void SceneSaveLoad::_874940()
 {
     // NOTE: possible name is 'CurrentUndo'.
-    //  @874940 is a six-byte jump thunk into the SecuROM section
-    //  (`jmp *0x12B0748`); the real body is decrypted at runtime and is not
-    //  present in any available dump, so it cannot be recovered.
+    //  @874940 (TOD-GOG.exe plaintext body, 0x874940-0x8749F3): reset the
+    //  current-undo state on scene start. Sets the saved play mode to 2,
+    //  refreshes the six loaded-folder records from the scene's loaded blocks
+    //  (slot 0 is always null), logs each, runs the per-block cleanup
+    //  @874100, then flushes the write-side transaction buffer and points
+    //  field_0 at it.
+    m_SavedPlayMode = Scene::MODE_PAUSED;   //  native stores the literal 2.
+
+    for (int i = 0; i < 6; ++i)
+    {
+        m_SaveInfo.m_LoadedFolders[i] = (i == 0 || !Scene::SceneInstance)
+            ? nullptr
+            : Scene::SceneInstance->GetLoadedBlockByIndex(i - 1);
+
+        const Folder_* const folder = m_SaveInfo.m_LoadedFolders[i];
+        LogDump::LogA("CurrentUndo loaded blocks %d = %s\n", i,
+            folder ? (folder->m_Name ? folder->m_Name : "") : "<null>");
+
+        _874100(i);
+    }
+
+    TransactionBuffer* const transactionBuffer = m_SaveInfo.m_TransactionBuffer;
+    transactionBuffer->FlushList();
+    field_0 = (int*)transactionBuffer->BufferData;
 }
 
 void SceneSaveLoad::ResetSavedPlayMode()
@@ -195,12 +219,11 @@ bool SceneSaveLoad::LoadSaveInformation(SavePoint* sp, SaveInfo* outSaveInfo, ch
 
     g_Progress->UpdateProgressTime(0, __rdtsc());
 
-    //  @8AAE20 initialises the transaction buffer's buffer-list entry with
-    //  'compressedSize'. The helper is now ported
-    //  (TransactionBuffer::_8AAE20, from TOD-GOG.exe plaintext); this
-    //  call site's remaining arguments belong to the still-unported
-    //  load-drain path below, so the entry is not set up here yet.
-    (void)compressedSize;
+    //  @8748B0: record the just-read segment in the transaction buffer's
+    //  list. The entry is {Size, 0, compressedSize, _f20, 0, 0}; the load
+    //  drain (@8AAB10) replays [0, compressedSize) of the buffer through
+    //  the inflate callback.
+    outSaveInfo->m_TransactionBuffer->_8AAE20(0, compressedSize, 0, 0);
 
     return true;
 }
@@ -267,9 +290,11 @@ bool SceneSaveLoad::LoadSavePointData(class SavePoint* sp, EntityType* ent, clas
 
     g_Progress->UpdateProgressTime(0, __rdtsc());
 
-    //  @8750C2: @8AAB10 drains the inflate stream into the transaction buffer.
-    //  It is a SecuROM thunk with no recoverable body, so the loaded data can
-    //  not be materialised in the port yet.
+    //  @8750C2: drain the inflate stream into the transaction buffer. The
+    //  sealed load segment is replayed through @8AA770, which pulls more
+    //  bytes via UncompressSaveDataBuffer as it goes.
+    if (sp && result && m_SaveInfo_1.m_TransactionBuffer)
+        result = m_SaveInfo_1.m_TransactionBuffer->_8AAB10();
 
     g_Progress->UpdateProgressTime(0, __rdtsc());
 
@@ -303,6 +328,35 @@ namespace
     {
         static RealtimeFolder* GetInstance() { return Instance; }
     };
+
+    //  Purpose: per-block entity cleanup (@0x874100, __cdecl(int blockIndex);
+    //  called once per block slot 0..5 at the end of SceneSaveLoad::ResetGame,
+    //  and from the scene load/unload paths). Walks every asset-manager
+    //  entity; for entities whose block id matches it and whose script type
+    //  descends from tNode, it clears the script property slots and the
+    //  "value present" flags of the parameter words. The native block test is
+    //  ((m_Id >> 28) & 7) - 1; the port's EntityId exposes BlockId directly.
+    void _874100(const int blockIndex)
+    {
+        for (Entity* entity = g_AssetManager->FindFirstEntity(); entity; entity = g_AssetManager->FindNextEntity(entity))
+        {
+            if ((int)entity->m_Id.BlockId - 1 != blockIndex)
+                continue;
+
+            EntityType* type = entity->m_ScriptEntity;
+            while (type && type != tNode)
+                type = type->Parent;
+
+            if (!type)
+                continue;
+
+            entity->ClearPropertiesSlots();     //  @86A190
+
+            Scriptbaked* const script = entity->m_ScriptEntity ? entity->m_ScriptEntity->Script : nullptr;
+            if (script)
+                script->ClearEntityPropertyFlags(entity);   //  @489880
+        }
+    }
 }
 
 bool SceneSaveLoad::ResetGame(Node** loadedBlocksArray)
@@ -331,16 +385,13 @@ bool SceneSaveLoad::ResetGame(Node** loadedBlocksArray)
     Node* const loadCtrlNode = realtimeFolder ? realtimeFolder->FindNode("LoadCtrl") : nullptr;
     Scene::SceneInstance->UpdateLoadedBlocks_Impl(0, loadCtrlNode);
 
-    //  @874DC3..@874E62: rewind the save transaction buffer.  The reference
-    //  walks List_1 and releases every chunk through @8AA770 (an unported
-    //  transaction-buffer routine); the port's list entries are plain values,
-    //  so resetting the list to its sentinel entry releases them.
+    //  @874DC3..@874E62: rewind the save transaction buffer. The pending
+    //  tail [Size, field_0) is sealed as a list entry through @8AAE20, the
+    //  entry just sealed (the tail of List_1) is replayed through @8AA770
+    //  with block mask 1, and the list is then flushed.
     TransactionBuffer* const transactionBuffer = m_SaveInfo.m_TransactionBuffer;
-    transactionBuffer->List_1.clear();
-    transactionBuffer->List_1.resize(1);
-    transactionBuffer->ListHeadPtr = &transactionBuffer->List_1.begin();
-    transactionBuffer->Size = 0;
-    transactionBuffer->_f20 = 0;
+    const int tailLength = (int)(field_0 - (int*)transactionBuffer->BufferData) - (int)transactionBuffer->Size;
+    const bool rewindResult = transactionBuffer->Rewind(tailLength, 1);
     field_0 = (int*)transactionBuffer->BufferData;
 
     for (int i = 1; i < 6; ++i)
@@ -371,16 +422,19 @@ bool SceneSaveLoad::ResetGame(Node** loadedBlocksArray)
             node->Instantiate();
     }
 
-    //  @8C99F0 Bullet::ClearBullets is ported (Bullet.cpp, GOG plaintext body).
-    //  @874100 is a SecuROM thunk, called once per block (indices 0..5).
+    //  @8C99F0: drop all live bullets' shells.
+    Bullet::ClearBullets();
+
+    //  @874EF9..@874F0C: per block slot, clear the property slots and the
+    //  "value present" flags of every entity that belongs to it.
+    for (int i = 0; i < 6; ++i)
+        _874100(i);
 
     m_SavedPlayMode = m_CurrentPlayMode;
 
     g_Progress->UpdateProgressTime(0, __rdtsc());
 
-    //  The reference returns the result of the buffer-list walk (@8AA770);
-    //  with the port's plain list there is nothing that can fail.
-    return true;
+    return rewindResult;
 }
 
 int SceneSaveLoad::UncompressSaveDataBuffer(char* outBuffer, const int size)

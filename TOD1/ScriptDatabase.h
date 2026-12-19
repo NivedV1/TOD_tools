@@ -176,6 +176,10 @@ public:
     void                        AddMethod(short id, void (*methodHandler)(ScriptThread*), void (*stateHandler)(ScriptThread*, void*)); // @48A690
     void                        AddLocal(void (*procPtr)(ScriptThread*), DataType* localType);  //  @48A700 //  NOTE: upon entering the 'procPtr' the stack must be adjusted accordingly to the number of 'localtype' variables 'added'.
     void                        AddProperty(Node* scriptNode, const unsigned int propertyIndex, const int* const propertyValue);    //  @489EA0
+    //  Purpose: clear the "value present" bit of every 2-bit property flag
+    //  word in an entity's parameter array (@0x489880, called per block during
+    //  the save-load reset). Count is m_PropertiesBlocksTotal.
+    void                        ClearEntityPropertyFlags(Entity* entity);
     void                        CalculateSize(); // @48AA60
 
 private:

@@ -3205,6 +3205,19 @@ void Scriptbaked::AddProperty(Node* scriptNode, const unsigned int propertyIndex
     }
 }
 
+void Scriptbaked::ClearEntityPropertyFlags(Entity* entity)
+{
+    //  @489880: this = Scriptbaked, arg = Entity. Native reads
+    //  [entity+0x18] (m_Parameters) once and ANDs m_PropertiesBlocksTotal
+    //  dwords with 0x55555555, clearing the odd ("value present") bit of
+    //  every 2-bit property flag.
+    if (!entity || !entity->m_Parameters)
+        return;
+
+    for (int i = 0; i < m_PropertiesBlocksTotal; ++i)
+        entity->m_Parameters[i] &= 0x55555555u;
+}
+
 void Scriptbaked::AddPropertyByReference(Node* callerNode, const int propertyInd, const void* data)
 {
     //  Native FUN_00489d40 (observed): the map lookup yields the LOCAL
