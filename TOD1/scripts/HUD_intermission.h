@@ -768,15 +768,191 @@ public:
 	// to *out so callers' AddProp paths stay deterministic.
 	static void Helper_6C8D00(ScriptThread*, int* out) { if (out) *out = 0; }
 
-	// Purpose: @6BA420 stub taking a buf pointer. The native body first
-	// polls four properties of the Cache params+0x398 node and stores them
-	// into the current node: prop 0xB -> params+0x10C (journal 0x33),
+	// Purpose: @629A60 proportional map used by the @6BA420 command 0xE:
+	// given v = {out, lo0, hi0, lo1, hi1, t}, measure the two spans
+	// |hi0-lo0| and |hi1-lo1|. A degenerate first span yields out=lo0,
+	// a degenerate second span yields out=lo1, otherwise out is the
+	// second span's low end plus t/span0*span1 (0.01f counts as
+	// degenerate; only called from the dispatcher).
+	static void MapProportional_629A60(float* v)
+	{
+		const float w = std::fabs(v[1] - v[2]);
+		const float h = std::fabs(v[3] - v[4]);
+		if (w < 0.01f) { v[0] = v[1]; return; }
+		if (h < 0.01f) { v[0] = v[3]; return; }
+		v[0] = v[3] + (v[5] / w) * h;
+	}
+
+	// Purpose: @6BA420 menu-page command dispatcher (body
+	// 0x6BA420-0x6BAC66), called with buf = {command, argument}.
+	// It first refreshes the four slider words from the Cache
+	// params+0x398 node: prop 0xB -> params+0x10C (journal 0x33),
 	// 0xC -> +0x110 (0x34), 0xD -> +0x114 (0x35), 0xE -> +0x118 (0x36).
-	// It then dispatches on a command word (cases -1, 0, 3, 6, 8, 0xA, 0xC,
-	// 0xE, 0xF, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18)
-	// through 0x6BAC5F. The dispatcher is not ported; the no-op keeps
-	// callers deterministic.
-	static void Helper_6BA420(ScriptThread*, int*) {}
+	// Then per command: -1/0x16/unknown do nothing; 0 and 3 store the
+	// argument at Cache398 props 0 and 1; 6/8/0x13/0xA/0xC store the
+	// inverted truth at props 2/3/4/5/6; 0x17 stores it at prop 7;
+	// 0xF..0x12 clamp argument*0.1f into the matching slider word
+	// [0,1], write it back to props 0xB..0xE and send all four words
+	// to the Cache254 params+0x3C node as script -57; 0xE derives
+	// prop 0xA through @629A60 under CommonScriptNode; 0x15 stores
+	// argument*0.1f+1 at prop 9 and applies it as the LOD factor;
+	// 0x18 stores the argument at prop 0xF and retargets the
+	// SettingsMenu text box (prop 0x21) slot from the params+0x40C
+	// list(integer) element indexed by Cache398 prop 0xF (journal
+	// 0xE9/0x3B); 0x14 journals 0xC2/0x37 and latches
+	// params+0x360 = 1 and params+0x11C = argument.
+	static void Helper_6BA420(ScriptThread*, int* buf)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters || !buf)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		Node* const cache398 = Cache398Node();
+
+		auto asWord = [](float f) {
+			uint32_t word;
+			std::memcpy(&word, &f, sizeof(word));
+			return word;
+		};
+
+		uint32_t word = 0;
+		PollWord869E80(cache398, 0xB, word);
+		hud->_86B4B0(0x33);
+		p[0x10C / 4] = word;
+		PollWord869E80(cache398, 0xC, word);
+		hud->_86B4B0(0x34);
+		p[0x110 / 4] = word;
+		PollWord869E80(cache398, 0xD, word);
+		hud->_86B4B0(0x35);
+		p[0x114 / 4] = word;
+		PollWord869E80(cache398, 0xE, word);
+		hud->_86B4B0(0x36);
+		p[0x118 / 4] = word;
+
+		const int arg = buf[1];
+		const uint32_t truth = arg == 0 ? 1u : 0u;
+
+		// Clamp the argument into one slider word, store it back and
+		// hand all four slider words to the Cache254 +0x3C node.
+		auto slider = [&](unsigned offset, int journal, uint32_t prop) {
+			hud->_86B4B0(journal);
+			float value = (float)arg * 0.1f;
+			// Native stores the unclamped word before testing, so the
+			// clamp journal observes it; the clamped word overwrites it.
+			p[offset / 4] = asWord(value);
+			if (value > 1.0f)
+			{
+				hud->_86B4B0(journal);
+				value = 1.0f;
+				p[offset / 4] = asWord(value);
+			}
+			else if (value < 0.0f)
+			{
+				hud->_86B4B0(journal);
+				value = 0.0f;
+				p[offset / 4] = asWord(value);
+			}
+			AddProp869EA0(cache398, prop, p[offset / 4]);
+			// Native buffer order is {+0x114, +0x118, +0x10C, +0x110}.
+			uint32_t args[4] = { p[0x114 / 4], p[0x118 / 4],
+				p[0x10C / 4], p[0x110 / 4] };
+			Send869E60(Cache254Child(0x3C), -57, args);
+		};
+
+		switch (buf[0])
+		{
+		case -1: case 0x16: default:
+			return;
+		case 0:
+			AddProp869EA0(cache398, 0, (uint32_t)arg);
+			return;
+		case 3:
+			AddProp869EA0(cache398, 1, (uint32_t)arg);
+			return;
+		case 6:
+			AddProp869EA0(cache398, 2, truth);
+			return;
+		case 8:
+			AddProp869EA0(cache398, 3, truth);
+			return;
+		case 0x13:
+			AddProp869EA0(cache398, 4, truth);
+			return;
+		case 0xA:
+			AddProp869EA0(cache398, 5, truth);
+			return;
+		case 0xC:
+			AddProp869EA0(cache398, 6, truth);
+			return;
+		case 0x17:
+			AddProp869EA0(cache398, 7, truth);
+			return;
+		case 0xF:
+			slider(0x10C, 0x33, 0xB);
+			return;
+		case 0x10:
+			slider(0x110, 0x34, 0xC);
+			return;
+		case 0x11:
+			slider(0x114, 0x35, 0xD);
+			return;
+		case 0x12:
+			slider(0x118, 0x36, 0xE);
+			return;
+		case 0xE:
+		{
+			float v[6] = { 0.f, 0.f, 2.1f, 1.f, 2.1f, (float)arg };
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			MapProportional_629A60(v);
+			AddProp869EA0(cache398, 0xA, asWord(v[0]));
+			return;
+		}
+		case 0x15:
+		{
+			hud->_86B4B0(0x3A);
+			p[0x128 / 4] = 1;
+			float value = (float)arg * 0.1f + 1.0f;
+			AddProp869EA0(cache398, 9, asWord(value));
+			if (tBuiltin)
+				tBuiltin->SetLodFactor(&value);
+			return;
+		}
+		case 0x18:
+		{
+			AddProp869EA0(cache398, 0xF, (uint32_t)arg);
+			uint32_t textBox = 0;
+			PollWord869E80(WordNode(p[0x80 / 4]), 0x21, textBox);
+			hud->_86B4B0(0xE9);
+			uint32_t index = 0;
+			PollWord869E80(cache398, 0xF, index);
+			// list(integer): element word at [[handle+4]+4]
+			// plus index*elementSize(type+0x24) dwords.
+			uint32_t element = 0;
+			const uint32_t handle = p[0x40C / 4];
+			auto* const listType = (DataType*)GlobalScriptsArray[216];
+			if (handle >= 0x1000000 && listType)
+			{
+				const int scale = *(const int*)((const char*)listType + 0x24);
+				const uint32_t mid = *(const uint32_t*)(uintptr_t)(handle + 4);
+				const uint32_t base = mid ? *(const uint32_t*)(uintptr_t)(mid + 4) : 0;
+				if (base && scale)
+					element = *(const uint32_t*)(uintptr_t)(base + 4 * index * scale);
+			}
+			Node* const box = WordNode(textBox);
+			if (box && EntityType::IsParentOf(tTextBox, box))
+				static_cast<TextBox*>(box)->SetTextSlotIndex((int)element);
+			hud->_86B4B0(0x3B);
+			p[0x12C / 4] = 1;
+			return;
+		}
+		case 0x14:
+			hud->_86B4B0(0xC2);
+			p[0x360 / 4] = 1;
+			hud->_86B4B0(0x37);
+			p[0x11C / 4] = (uint32_t)arg;
+			return;
+		}
+	}
 
 	// Purpose: @4AB940 screen-resolution setter (mode word *buf:
 	// 0=640x480, 1=800x600, 2=1024x768, 3=1280x1024, 4=1600x1200)
@@ -3011,9 +3187,9 @@ public:
 		}
 		else
 		{
-			uint32_t local10 = 0x14;
+			uint32_t local10[2] = { 0x14, p[0x120 / 4] };
 			ScriptThread::CurrentScriptNode = hud;
-			Helper_6BA420(thread, (int*)&local10);
+			Helper_6BA420(thread, (int*)local10);
 			if (!GateNext(thread, 0x14))
 				return;
 			{
