@@ -4737,22 +4737,101 @@ public:
 	//  (thread, &out) respectively; output buffers stay
 	//  zero-initialised at the call sites, target_ctrl
 	//  VmCallTmp precedent).
-	//  LEFT OPEN @0x808FC0: the list372 walk over
-	//  CommonScriptNode params+0xF4 is decoded (same shape as
-	//  Helper_8091F0: flags bit 0 skip, poll 3, then three
-	//  0x696 checks of the 0xF5 chain reading 0x12/0x14/0x35),
-	//  but the native match path stores 2 into [esp+0x38]
-	//  (@0x80914E) while the caller-visible verdict is read
-	//  from [esp+0x24] (@0x8091CD) - a store the function never
-	//  reads back. Porting it would require knowing the intended
-	//  meaning of that dead slot.
+	//  @0x808FC0 ported below: the list372 walk over
+	//  CommonScriptNode params+0xF4 (flags bit 0 skip, poll 3, then
+	//  the 0xF5 / 0x696 chain). The native match path stores 2 into
+	//  [esp+0x38] but the caller-visible verdict is read from
+	//  [esp+0x24]; the 2 store is dead (never read back), so the port
+	//  keeps it as an unused local with a comment.
 	//  LEFT OPEN @0x8086B0: native body not decoded in-session.
 	static void Helper_8086B0(ScriptThread*, uint32_t*)
 	{
 	}
 
-	static void Helper_808FC0(ScriptThread*, uint32_t*)
+	//  Purpose: native @0x808FC0 (cdecl (thread, &out)): walks
+	//  CurrentScriptNode params+0xF4 list(s_AIPassenger). For each
+	//  element whose entity flag bit0 is clear it journals 0x30 and
+	//  polls property 3 on the entity; when nonzero it polls 3 again
+	//  and follows the 0xF5 / 0x696 chain. The verdict is 1 when such
+	//  an element was seen and the chain did not end away from
+	//  0x12/0x14/0x35, and is forced to 1 when the parent node's
+	//  params+0xAC word exists with flag bits (>>2 & 1) clear.
+	static void Helper_808FC0(ScriptThread*, uint32_t* out)
 	{
+		Node* const cur = ScriptThread::CurrentScriptNode;
+		if (!cur || !cur->m_Parameters || !out)
+			return;
+		uint32_t* const params = cur->m_Parameters;
+		DataType* const type372 = (DataType*)GlobalScriptsArray[372];
+		uint32_t verdict = 0;
+		uint32_t deadSlot = 0; //  native [esp+0x38] = 2, never read
+
+		if (type372 && params[0xF4 / 4])
+		{
+			const uint32_t listWord = params[0xF4 / 4];
+			int count = 0;
+			{
+				uint32_t word = listWord;
+				int* pp[2] = { &count, (int*)&word };
+				type372->PerformOperation(5, pp);
+			}
+			cur->_86B4B0(0x30);
+			for (int i = 0; i < count; ++i)
+			{
+				uint32_t elem[4] = { 0, 0, 0, 0 };
+				{
+					uint32_t word = listWord;
+					int idx = i;
+					int* pp[3] = { (int*)elem, &idx, (int*)&word };
+					type372->PerformOperation(10, pp);
+				}
+				const uint32_t entity = elem[0];
+				if (entity != 0 && (*(const uint32_t*)(uintptr_t)(entity + 0x28) & 1) == 0)
+				{
+					verdict = 1;
+					uint32_t poll3 = 0;
+					PollWord_869E80((Node*)(uintptr_t)entity, 3, poll3);
+					if (poll3 != 0)
+					{
+						uint32_t node = 0;
+						PollWord_869E80((Node*)(uintptr_t)entity, 3, node);
+						uint32_t f5 = 0;
+						if (node)
+							((Node*)(uintptr_t)node)->GetScriptEntityPropertyValue(0xF5, (uint8_t*)&f5);
+						uint32_t chain = 0;
+						if (f5)
+							((Node*)(uintptr_t)f5)->GetScriptEntityPropertyValue(0x696, (uint8_t*)&chain);
+						bool matched = (chain == 0x12);
+						if (!matched)
+						{
+							if (chain)
+								((Node*)(uintptr_t)chain)->GetScriptEntityPropertyValue(0x696, (uint8_t*)&chain);
+							matched = (chain == 0x14);
+						}
+						if (!matched)
+						{
+							if (chain)
+								((Node*)(uintptr_t)chain)->GetScriptEntityPropertyValue(0x696, (uint8_t*)&chain);
+							matched = (chain == 0x35);
+						}
+						if (matched)
+							deadSlot = 2;
+						else
+							verdict = 0;
+					}
+				}
+				cur->_86B4B0(0x30);
+			}
+		}
+
+		Node* const parent = cur->m_Parent;
+		const uint32_t parentWord = (parent && parent->m_Parameters)
+			? parent->m_Parameters[0xAC / 4] : 0;
+		if (parentWord != 0 && ((*(const uint32_t*)(uintptr_t)(parentWord + 0x28) & 0xFFF) >> 2 & 1) == 0)
+			verdict = 1;
+
+		(void)deadSlot;
+		*out = verdict;
 	}
 
 	//  Purpose: vehicle helper @0x808480 (cdecl
