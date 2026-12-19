@@ -4386,6 +4386,17 @@ public:
 			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
 	}
 
+	//  Purpose: read one entity property word (@0x86A6A0
+	//  GetScriptEntityPropertyValue): out is zeroed first and the
+	//  node/entity are guarded (port-side; native dereferences).
+	static void PollProp_86A6A0(Node* node, uint32_t propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
+		    node->m_ScriptEntity)
+			node->GetScriptEntityPropertyValue((int)propertyIndex, (uint8_t*)&out);
+	}
+
 	//  Purpose: direct script send (@0x869E60 thunk): forwards to
 	//  the target node's script _48A7E0(node, scriptId, args).
 	static void SendScript869E60(Node* node, int scriptId, void* args)
@@ -4540,9 +4551,11 @@ public:
 	//  distance-tests via @0x62E230, and leaves the verdict
 	//  in buf[0]. Callers here additionally gate on buf[0] as
 	//  below.
-	//  LEFT OPEN: @0x62E230 in turn calls @0x62BFF0 (a large
-	//  position/vector helper); neither is ported in the repo,
-	//  so the distance verdict cannot be reproduced yet.
+	//  LEFT OPEN: Helper_62F090 itself. Its @0x62E230 / @0x62BFF0
+	//  callees are ported below as Helper_62E230 / Helper_62BFF0,
+	//  but the 0x869E80 polls, the @0x88C9C0 direction conversion
+	//  and the property chain of this body are not modelled yet,
+	//  so the distance verdict cannot be reproduced.
 	static void Helper_62F090(ScriptThread*, uint32_t*)
 	{
 	}
@@ -5453,6 +5466,118 @@ public:
 		if (!target)
 			return;
 		target->SetFlags((int)(target->m_Flags.m_Flags & 0xFFE));
+	}
+
+	//  Purpose: VM pair helper @0x62BFF0 (cdecl (thread, pair);
+	//  called by Helper_62E230 and @0x5466D3): pair[1] is the probe
+	//  node and pair[0] receives the verdict (starts 1). When the
+	//  probe is set, polls properties 0 and 1 (@0x869E80); if they
+	//  are (9,2) the probe becomes the property-3 node, else when
+	//  property 0 is 1 the probe stays. Then reads property 0x372
+	//  (@0x86A6A0) and triggers global script 0x124 (@0x86A340) on
+	//  that node with a two-word buffer; when the buffer's first word
+	//  stays 0, re-reads property 0x374 and, when it is a node whose
+	//  flags (word+0x28, mask 0xFFF) have bit 2 set, the verdict
+	//  becomes 0. Null-chain guards are port-side (native
+	//  dereferences unchecked).
+	static void Helper_62BFF0(ScriptThread*, uint32_t* pair)
+	{
+		if (!pair)
+			return;
+		uint32_t verdict = 1;
+		Node* const node = (Node*)(uintptr_t)pair[1];
+		if (node)
+		{
+			uint32_t v0 = 0;
+			uint32_t v1 = 0;
+			PollWord_869E80(node, 0, v0);
+			PollWord_869E80(node, 1, v1);
+			Node* probe = nullptr;
+			if (v0 == 9 && v1 == 2)
+			{
+				uint32_t v3 = 0;
+				PollWord_869E80(node, 3, v3);
+				probe = (Node*)(uintptr_t)v3;
+			}
+			else
+			{
+				uint32_t v = 0;
+				PollWord_869E80(node, 0, v);
+				if (v == 1)
+					probe = node;
+			}
+			if (probe)
+			{
+				uint32_t prop372 = 0;
+				PollProp_86A6A0(probe, 0x372, prop372);
+				uint32_t args[2] = {0, 0};
+				Trig86A340((Node*)(uintptr_t)prop372, 0x124, args);
+				if (args[0] == 0)
+				{
+					uint32_t prop374 = 0;
+					PollProp_86A6A0(probe, 0x374, prop374);
+					if (prop374 != 0)
+					{
+						uint32_t prop374b = 0;
+						PollProp_86A6A0(probe, 0x374, prop374b);
+						Node* const n374 = (Node*)(uintptr_t)prop374b;
+						if (n374 &&
+						    (((*(const uint32_t*)((const char*)n374 + 0x28) & 0xFFF) >> 2 & 1) != 0))
+							verdict = 0;
+					}
+				}
+			}
+		}
+		pair[0] = verdict;
+	}
+
+	//  Purpose: VM pair helper @0x62E230 (cdecl (thread, buffer);
+	//  called by Helper_62F090): buffer[1] is a probe node, buffer[0]
+	//  the verdict. With a null probe it stores 0. Otherwise polls
+	//  properties 0x2AF and 0x2D on it (@0x86A6A0) and decides whether
+	//  to run Helper_62BFF0: (0x2AF,0x2D) == (0,7) or (0x12,1), or
+	//  0x2AF == 0xA with 0x2D in {3,4,5}, or 0x2AF in {0xB,0x1E}.
+	//  On that path it saves/restores CurrentScriptNode around
+	//  Helper_62BFF0(thread, pair) with pair[1] = the probe node and
+	//  stores pair[0] as the verdict, unless the thread gained a saved
+	//  callstack ref (then it returns without storing).
+	static void Helper_62E230(ScriptThread* thread, uint32_t* buffer)
+	{
+		if (!thread || !buffer)
+			return;
+		Node* const saved = ScriptThread::CurrentScriptNode;
+		uint32_t verdict = 0;
+		if (buffer[1] != 0)
+		{
+			Node* const node = (Node*)(uintptr_t)buffer[1];
+			uint32_t prop2AF = 0;
+			uint32_t prop2D = 0;
+			PollProp_86A6A0(node, 0x2AF, prop2AF);
+			PollProp_86A6A0(node, 0x2D, prop2D);
+			bool doCall = false;
+			if (prop2AF == 0)
+				doCall = (prop2D == 7);
+			else if (prop2AF == 0x12)
+				doCall = (prop2D == 1);
+			if (!doCall)
+			{
+				const bool inSet = (prop2D == 5 || prop2D == 3 || prop2D == 4);
+				if (prop2AF == 0xA)
+					doCall = inSet;
+				else if (prop2AF == 0xB || prop2AF == 0x1E)
+					doCall = true;
+			}
+			if (doCall)
+			{
+				uint32_t pair[2] = {0, buffer[1]};
+				ScriptThread::CurrentScriptNode = saved;
+				Helper_62BFF0(thread, pair);
+				if (thread->HasCallStackRef())
+					return;
+				verdict = pair[0];
+			}
+		}
+		buffer[0] = verdict;
 	}
 
 	//  Purpose: vehicle helper @0x808DD0 (cdecl
