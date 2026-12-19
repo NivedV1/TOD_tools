@@ -232,8 +232,11 @@ AuxQuadTree::AuxQuadTree(Node* owner)
     m_Lod = false;
     m_ContactNode = nullptr;
     m_UserType = 0x10'000'000;
-    _7 = true;
-    _3 = true;
+    //  @89F430: field_4D = (old & 0x88) | 0x08. The mask clears the dirty
+    //  bits (including the bit4 "linked in spatial tree" flag) so a recycled
+    //  object never claims a tree membership it was never given; bit3 starts
+    //  set and bit7 is preserved.
+    field_4D = (uint8_t)((field_4D & 0x88) | 0x08);
     field_30 = 0;
     field_18 = 0;
     field_20 = nullptr;
