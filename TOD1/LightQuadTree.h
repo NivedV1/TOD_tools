@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 // Standalone model of the native light quad tree storage and node helpers
 // (@881CF0 pool init, @881D60 release, @881DA0 allocate, @881E00 node init,
@@ -109,6 +110,125 @@ public:
         }
     }
 
+    static bool IsNodeEmpty(const Node& node)
+    {
+        for (int i = 0; i < 4; ++i)
+            if (node.m_Entries[i] != 0 || node.m_Children[i] != NoNode)
+                return false;
+        return true;
+    }
+
+    //  @881EC0: unlink 'owner' from each of its four node entry chains and
+    //  collapse ancestors that become empty. Owner layout: node indices at
+    //  +0xBC, chain words at +0xCC.
+    void Unlink(char* const owner)
+    {
+        if (!owner)
+            return;
+        uint16_t* const indices = reinterpret_cast<uint16_t*>(owner + 0xBC);
+        int* const chain = reinterpret_cast<int*>(owner + 0xCC);
+
+        for (int slot = 0; slot < 4; ++slot)
+        {
+            uint16_t current = indices[slot];
+            if (current == NoNode || current >= m_NodeCount)
+                continue;
+
+            Node* node = &m_Nodes[current];
+            int* const head = &node->m_Entries[slot];
+            if (*head == (int)(intptr_t)owner)
+            {
+                *head = chain[slot];
+            }
+            else
+            {
+                int previous = *head;
+                while (previous &&
+                       *reinterpret_cast<int*>((char*)(intptr_t)previous + 0xCC + slot * 4) != (int)(intptr_t)owner)
+                    previous = *reinterpret_cast<int*>((char*)(intptr_t)previous + 0xCC + slot * 4);
+                if (previous)
+                    *reinterpret_cast<int*>((char*)(intptr_t)previous + 0xCC + slot * 4) = chain[slot];
+            }
+
+            for (;;)
+            {
+                Node& n = m_Nodes[current];
+                if (n.m_Entries[slot] != 0)
+                    break;
+                if (n.m_Parent == NoNode || n.m_Parent >= m_NodeCount)
+                    break;
+                const uint16_t parentIndex = n.m_Parent;
+                Node& parent = m_Nodes[parentIndex];
+                if (!IsNodeEmpty(n))
+                {
+                    current = parentIndex;
+                    continue;
+                }
+                for (int child = 0; child < 4; ++child)
+                    if (parent.m_Children[child] == current)
+                    {
+                        parent.m_Children[child] = NoNode;
+                        break;
+                    }
+                Release(current);
+                current = parentIndex;
+            }
+        }
+    }
+
+    //  @882010: filtered owner iterator. BeginQuery seeds the key and mask;
+    //  call Next(nullptr) for the first owner and Next(previous) for the rest.
+    //  Each packed word is (owner pointer | slot).
+    void BeginQuery(const int key, const int filterMask)
+    {
+        m_CurrentKey = key;
+        m_FilterMask = filterMask;
+        m_ReadIndex = 0;
+        m_CurrentSlot = 0;
+    }
+
+    void ResetIterator()
+    {
+        m_ReadIndex = 0;
+        m_CurrentSlot = 0;
+        m_FilterMask = -1;
+        m_CurrentKey = 0;
+    }
+
+    char* Next(char* owner)
+    {
+        for (;;)
+        {
+            if (!owner)
+            {
+                if (m_ReadIndex >= m_PackedEntries.size())
+                {
+                    ResetIterator();
+                    return nullptr;
+                }
+                const uint32_t packed = m_PackedEntries[m_ReadIndex++];
+                owner = (char*)(uintptr_t)(packed & ~3u);
+                m_CurrentSlot = (int)(packed & 3);
+            }
+            else
+            {
+                owner = *reinterpret_cast<char**>(owner + 0xCC + m_CurrentSlot * 4);
+            }
+
+            while (owner)
+            {
+                const int key = *reinterpret_cast<int*>(owner + 0xC4);
+                const int flags = *reinterpret_cast<int*>(owner + 0xC8);
+                if (key == m_CurrentKey && (m_FilterMask == -1 || (flags & m_FilterMask) == 0))
+                {
+                    *reinterpret_cast<int*>(owner + 0xC4) = m_CurrentKey;
+                    return owner;
+                }
+                owner = *reinterpret_cast<char**>(owner + 0xCC + m_CurrentSlot * 4);
+            }
+        }
+    }
+
     //  @881E70: push 'owner' onto a node's entry chain for one slot. The
     //  owner block has its node index at +0xBC, previous chain entry at
     //  +0xCC and a cleared word at +0xDC (native layout).
@@ -135,6 +255,13 @@ public:
     uint16_t    m_NodeCount = 0;
     Node*       m_Nodes = nullptr;
     bool        m_Warned = false;
+    //  @882010 iterator state (the native page buffers are modelled as one
+    //  packed-entry vector; ordering and filtering are preserved).
+    std::vector<uint32_t> m_PackedEntries;
+    size_t      m_ReadIndex = 0;
+    int         m_CurrentKey = 0;
+    int         m_FilterMask = -1;
+    int         m_CurrentSlot = 0;
 };
 
 static_assert(sizeof(LightQuadTree::Node) == 0x20, "light quad-tree node must match the native 0x20-byte layout");

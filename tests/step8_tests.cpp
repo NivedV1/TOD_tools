@@ -94,7 +94,8 @@ namespace
         {
             char        pad[0xBC];
             uint16_t    nodes[4];
-            int         pad2[2];
+            int         key;
+            int         flags;
             int         chain[4];
             int         cleared;
         };
@@ -104,6 +105,27 @@ namespace
         check(tree.GetNode(1).m_Entries[2] == (int)(intptr_t)&owner &&
               owner.nodes[2] == 1 && owner.chain[2] == 0 && owner.cleared == 0,
               "LightQuadTree attaches an owner to a node slot");
+
+        tree.Unlink((char*)&owner);
+        check(tree.GetNode(1).m_Entries[2] == 0 && tree.m_FreeHead == 1,
+              "LightQuadTree unlinks an owner and releases the empty node");
+
+        Owner a = {}, b = {}, c = {};
+        a.key = 5; a.flags = 0;
+        b.key = 5; b.flags = 1;
+        c.key = 6; c.flags = 0;
+        LightQuadTree iterator(1);
+        iterator.m_PackedEntries = {(uint32_t)(uintptr_t)&a, (uint32_t)(uintptr_t)&b,
+                                    (uint32_t)(uintptr_t)&c};
+        iterator.BeginQuery(5, 1);
+        check(iterator.Next(nullptr) == (char*)&a &&
+              iterator.Next((char*)&a) == nullptr,
+              "LightQuadTree iterator filters by key and mask");
+        iterator.BeginQuery(5, -1);
+        check(iterator.Next(nullptr) == (char*)&a &&
+              iterator.Next((char*)&a) == (char*)&b &&
+              iterator.Next((char*)&b) == nullptr,
+              "LightQuadTree iterator walks all matching owners");
     }
 
     ScriptThread* nestedContextThread = nullptr;
