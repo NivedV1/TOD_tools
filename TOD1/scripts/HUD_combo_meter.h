@@ -862,11 +862,272 @@ public:
 	//  NOTE: not fully decoded (native @0x698F70). Engine chain walker:
 	//  reads an IntegerType-typed value off the cached node's property
 	//  table (+0x24) and walks the widget chain.
+	//  Purpose: native @0x698F70 (engine meter layout refresh). Writes the
+	//  widget's +0x24 count as text into the 0x10 text box, sizes the 0xC
+	//  box from the 0x2C chain's sprite, then lays out the 0x10 and 0x14
+	//  widgets (position, sprite size, text scale) for the small
+	//  (count < 100) and large layouts, finishes with SetPos on the 0xC
+	//  node and sends 0x460 when the +0x34 word is set. Receivers resolved
+	//  from the assembly (polls/positions on params+0xC/0x10/0x14).
 	static void Local_698F70(ScriptThread* thread, void* arg)
 	{
 		(void)thread;
 		(void)arg;
-		//  unported: engine chain walker — see NOTE above.
+		Node* const owner = ScriptThread::CurrentScriptNode;
+		if (!owner || !owner->m_Parameters)
+			return;
+		uint32_t* const params = owner->m_Parameters;
+		Node* const n0c = (Node*)(uintptr_t)params[0xc / sizeof(uint32_t)];
+		Node* const n10 = (Node*)(uintptr_t)params[0x10 / sizeof(uint32_t)];
+		Node* const n14 = (Node*)(uintptr_t)params[0x14 / sizeof(uint32_t)];
+		const float p50 = *(const float*)&params[0x50 / sizeof(uint32_t)];
+		const float p54 = *(const float*)&params[0x54 / sizeof(uint32_t)];
+
+		float l60 = 0, l5c = 0, l58 = 0, l54 = 0, l50 = 0, l4c = 0, l48 = 0;
+		float l44 = 0, l40 = 0, l3c = 0, l38 = 0, l34 = 0, l30 = 0, l2c = 0, l28 = 0;
+		float l24 = 0, l20 = 0, l1c = 0, l18 = 0, l14 = 0, l10 = 0, lc = 0, l8 = 0, l4 = 0;
+
+		{
+			const uint32_t formatted = FormatInt_485E20((int)params[0x24 / sizeof(uint32_t)]);
+			if (TextBox* const t = (TextBox*)n10)
+				t->SetText((const char*)(uintptr_t)formatted);
+			ReleaseFormatted_4014B0(formatted);
+		}
+
+		uint32_t node8 = 0;
+		Node* const n2C = (CacheScriptNode && CacheScriptNode->m_Parameters)
+			? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x2c / sizeof(uint32_t)] : nullptr;
+		if (n2C)
+			n2C->GetScriptEntityPropertyValue(8, (uint8_t*)&node8);
+		if (const Sprite* const sp = (Sprite*)(uintptr_t)node8)
+		{
+			Vector4f size;
+			sp->GetSpriteSize(size);
+			l44 = size.x;
+			l40 = size.y;
+			l3c = size.z;
+		}
+		if (Sprite* const sp = (Sprite*)n10)
+		{
+			const Vector4f size = { l44 * 0.5f - 12.0f, 16.0f, 0.0f, 0.0f };
+			sp->SetSpriteSize(size);
+		}
+
+		if ((int)params[0x24 / sizeof(uint32_t)] < 100)
+		{
+			Vector4f pos;
+			if (n10)
+				n10->GetPos(pos);
+			l44 = pos.x;
+			l54 = *(const float*)&params[0x4c / sizeof(uint32_t)];
+			l40 = pos.y;
+			l3c = pos.z;
+			l50 = p50;
+			l4c = p54;
+			l48 = 0;
+			l28 = 0;
+			l38 = 0;
+			l34 = l44;
+			l30 = l40;
+			l2c = l3c;
+			if (l44 == l54 && l40 == l50 && l3c == l4c)
+				goto L_6997CB;
+
+			{
+				const Vector4f scale = { 0.66f, 0.66f, 0.0f, 0.0f }; //  @0x9BF294
+				if (TextBox* const t = (TextBox*)n10)
+					t->SetTextScale((const float*)&scale);
+			}
+			{
+				const Vector4f target = { *(const float*)&params[0x4c / sizeof(uint32_t)], p50, p54, 0.0f };
+				if (n10)
+					n10->SetPos(target);
+			}
+			{
+				Vector4f q;
+				if (n10)
+					n10->GetPos(q);
+				l54 = q.x;
+				l50 = q.y;
+				l4c = q.z;
+			}
+			if (const Sprite* const sp = (Sprite*)n10)
+			{
+				Vector4f sz;
+				sp->GetSpriteSize(sz);
+				l44 = l54 + sz.x + 3.0f;
+				l40 = l50 + 4.0f;
+			}
+			l2c = l4c;
+			l28 = 0;
+			l3c = l4c;
+			l38 = 0;
+			lc = l4c;
+			l8 = 0;
+			l34 = l44;
+			l30 = l40;
+			l14 = l44;
+			l10 = l40;
+			{
+				const Vector4f v = { l14, l10, lc, l8 };
+				if (n14)
+					n14->SetPos(v);
+			}
+			{
+				Vector4f q;
+				if (n14)
+					n14->GetPos(q);
+				l54 = q.x;
+				l50 = q.y;
+				l4c = q.z;
+			}
+			if (const Sprite* const sp = (Sprite*)n14)
+			{
+				Vector4f sz;
+				sp->GetSpriteSize(sz);
+				l44 = l54 + sz.x + 3.0f;
+				l40 = l50 - 1.0f;
+			}
+			l2c = l4c;
+			l3c = l4c;
+			l38 = 0;
+			l34 = l44;
+			l30 = l40;
+			l14 = l44;
+			l10 = l40;
+		}
+		else
+		{
+			{
+				const Vector4f scale = { 0.5f, 0.5f, 0.0f, 0.0f }; //  @0x9B37C8
+				if (TextBox* const t = (TextBox*)n10)
+					t->SetTextScale((const float*)&scale);
+			}
+			{
+				l60 = *(const float*)&params[0x58 / sizeof(uint32_t)];
+				l5c = *(const float*)&params[0x5c / sizeof(uint32_t)];
+				l58 = *(const float*)&params[0x60 / sizeof(uint32_t)];
+				l28 = 0;
+				l34 = l60;
+				l30 = l5c;
+				l2c = l58;
+				const Vector4f target = { l34, l30, l2c, l28 };
+				if (n10)
+					n10->SetPos(target);
+			}
+			{
+				Vector4f q;
+				if (n14)
+					n14->GetPos(q);
+				l50 = q.y;
+				l4c = q.z;
+			}
+			if (const Sprite* const sp = (Sprite*)n10)
+			{
+				Vector4f sz;
+				sp->GetSpriteSize(sz);
+				l44 = sz.x;
+				l40 = sz.y;
+				l3c = sz.z;
+			}
+			{
+				Vector4f q;
+				if (n10)
+					n10->GetPos(q);
+				l34 = q.x;
+				l30 = q.y;
+				l2c = q.z;
+			}
+			l28 = 0;
+			l18 = 0;
+			l60 = l34 + l44 + 3.0f;
+			l5c = l50;
+			l58 = l4c;
+			l10 = l50;
+			lc = l4c;
+			l8 = 0;
+			l54 = l60;
+			l24 = l34;
+			l20 = l30;
+			l1c = l2c;
+			l14 = l60;
+			{
+				const Vector4f v = { l14, l10, lc, l8 };
+				if (n14)
+					n14->SetPos(v);
+			}
+			{
+				Vector4f q;
+				if (n0c)
+					n0c->GetPos(q);
+				l50 = q.y;
+				l4c = q.z;
+			}
+			{
+				Vector4f q;
+				if (n14)
+					n14->GetPos(q);
+				l44 = q.x;
+				l40 = q.y;
+				l3c = q.z;
+			}
+			if (const Sprite* const sp = (Sprite*)n14)
+			{
+				Vector4f sz;
+				sp->GetSpriteSize(sz);
+				l34 = sz.x;
+				l30 = sz.y;
+				l2c = sz.z;
+			}
+			l20 = l40;
+			l24 = l44;
+			l60 = l34 + l44 + 3.0f;
+			l1c = l3c;
+			l18 = 0;
+			l5c = l50;
+			l58 = l4c;
+			l10 = l50;
+			l54 = l60;
+			l14 = l60;
+		}
+
+		l8 = 0;
+		l28 = 0;
+		lc = l4c;
+		{
+			const Vector4f v = { l14, l10, lc, l8 };
+			if (n0c)
+				n0c->SetPos(v);
+		}
+
+	L_6997CB:
+		if (params[0x34 / sizeof(uint32_t)] != 0)
+		{
+			uint32_t trig[5] =
+			{
+				params[0x10 / sizeof(uint32_t)],
+				0,
+				0x3d4ccccd, //  0.05f @0x9B3BE8
+				0,
+				0
+			};
+			if ((int)params[0x24 / sizeof(uint32_t)] < 100)
+			{
+				trig[3] = params[0x3c / sizeof(uint32_t)];
+				trig[4] = params[0x40 / sizeof(uint32_t)];
+			}
+			else
+			{
+				trig[3] = params[0x44 / sizeof(uint32_t)];
+				trig[4] = params[0x48 / sizeof(uint32_t)];
+			}
+			Node* const chain = (CacheScriptNode && CacheScriptNode->m_Parameters)
+				? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x264 / sizeof(uint32_t)] : nullptr;
+			Node* const target = (chain && chain->m_Parameters)
+				? (Node*)(uintptr_t)chain->m_Parameters[0x40 / sizeof(uint32_t)] : nullptr;
+			if (target)
+				target->TriggerGlobalScript(0x460, trig);
+		}
 	}
 
 	//  Purpose: format an integer with the native "%i" formatter
