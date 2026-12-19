@@ -43,9 +43,10 @@ public:
     virtual bool    RewindFileToBeginning() { return false; }; // @86BFC0
     virtual bool    IsFileOpen() { return false; }; // @86C700
     virtual int     GetPosition() { return NULL; }; // @86C5D0
+    unsigned int    GetSize(); // @86C720
     virtual bool    ReadBlockAndDecreasePosition() { return false; }; // @86C630
     virtual bool    ReadBlockIfFailed() { return false; }; // @86C680
-    virtual const char* GetSaveSlotDir() { return nullptr; }; // @86C250
+    virtual const char* GetSaveSlotDir(); // @86C250
 
     SavePoint(MemoryCard* dirInfo, const char* saveDir, const char* saveSlotId, unsigned int bufferSize); // @86C160
 

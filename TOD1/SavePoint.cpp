@@ -174,6 +174,46 @@ bool SavePoint::CloseFile()
     return true;
 }
 
+const char* SavePoint::GetSaveSlotDir()
+{
+    //  @86C250: the save slot directory used by the warnings. When m_SaveDir
+    //  is empty the directory is built as m_SaveDir + "/" + m_SlotIdStr
+    //  (@419CC0/@419C50 concatenation), otherwise m_SaveDir is used as-is;
+    //  the result is cached in m_SlotDir and its characters returned.
+    if (!m_SaveDir.Equal(""))
+    {
+        m_SlotDir = m_SaveDir;
+        return m_SlotDir.m_Str;
+    }
+
+    m_SlotDir = m_SaveDir;
+    m_SlotDir.Append("/");
+    m_SlotDir.Append(m_SlotIdStr.m_Str);
+    return m_SlotDir.m_Str;
+}
+
+unsigned int SavePoint::GetSize()
+{
+    //  @86C720: size of the opened save file (0 when unavailable). The
+    //  native body validates the memory card (@43B0B0), warns when the file
+    //  was never opened (virtual @86C250 names the slot), and otherwise
+    //  forwards to FileBuffer::GetSize (@417C10).
+    if (!m_SaveMemoryCard->IsFormatted())
+    {
+        LogDump::LogA("Warning: Memory Card not found or not formatted.\n");
+        return NULL;
+    }
+
+    if (!m_SaveFile || m_Status == STATUS_CLOSED)
+    {
+        LogDump::LogA("Warning: File '%s' was not open. Operation was ignored.\n",
+                      GetSaveSlotDir());
+        return NULL;
+    }
+
+    return m_SaveFile->GetSize();
+}
+
 SavePoint::~SavePoint()
 {
     MESSAGE_CLASS_DESTROYED(SavePoint);
