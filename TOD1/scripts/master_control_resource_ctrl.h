@@ -1562,30 +1562,117 @@ public:
 		t->DecreaseStateMessageCount();
 	}
 
+	//  Purpose: script-local helper @0x75FF60 (cdecl (thread, arg)),
+	//  called by State_7603F0. Allocates a [336] list temp, checks that
+	//  arg[0] has the Cache 0xF8 property id, takes arg[0]'s 0xB property
+	//  element, clones it in place (ListType::Clone accepts equal source
+	//  and destination: it reads the storage word before overwriting it),
+	//  then scans the cloned [336] list: when an element's first word
+	//  equals arg[0], a 0xC poll returning 1 with property 5 set triggers
+	//  0x2AB (journal 0x282 first), erases the matched index from the
+	//  temp (op 4), disables arg[0] through Helper_62E110 and sends -7 to
+	//  the Cache 0x26C node.
+	static void Helper_75FF60(ScriptThread* thread, int* arg)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !arg)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const type336 = (DataType*)GlobalScriptsArray[336];
+
+		uint32_t local8[2] = { 0, 0 };
+		if (type336)
+			type336->ReturnNew(local8);
+
+		Node* const target = (Node*)(uintptr_t)params[0xf8 / sizeof(uint32_t)];
+		int ga[2] = { 0, (int)(uintptr_t)target };
+		if (target)
+			target->HasPropertyId(ga);
+		if (ga[0] != 0)
+		{
+			if (target)
+				target->_86B4B0(4);
+
+			uint32_t local24 = (uint32_t)ga[0];
+			if (target)
+				target->GetScriptEntityPropertyValue(0xb, (uint8_t*)&local24);
+
+			uint32_t element = List403ElemWord(params[0x14 / sizeof(uint32_t)], (int)local24);
+			if (type336)
+			{
+				type336->Clone((const int*)&element, (int*)&element);
+				type336->Delete((char*)local8);
+			}
+			local8[0] = element;
+
+			int index = 0;
+			const int count = List336Count(local8[0]);
+			while (index <= count - 1)
+			{
+				if (ListElemWord(local8[0], type336, index) == (uint32_t)*arg)
+				{
+					uint32_t local20 = 0;
+					if (target)
+						target->GetScriptEntityPropertyValue(0xc, (uint8_t*)&local20);
+					if (local20 == 1)
+					{
+						uint32_t local2c = 0;
+						if (target)
+							target->GetScriptEntityPropertyValue(5, (uint8_t*)&local2c);
+						if (local2c == 0)
+							local8[1] = 0;
+						else
+						{
+							local2c = 0;
+							if (target)
+								target->GetScriptEntityPropertyValue(5, (uint8_t*)&local2c);
+							if (target)
+								target->_86B4B0(0x282);
+							local2c = 0;
+							if (target)
+								target->GetScriptEntityPropertyValue(5, (uint8_t*)&local2c);
+							if (target)
+								target->TriggerGlobalScript(0x2ab, nullptr);
+							if (thread->HasCallStackRef())
+								break;
+						}
+					}
+
+					uint32_t opArgs[2] = { (uint32_t)index, local8[0] };
+					if (type336)
+						type336->PerformOperation(4, opArgs);
+
+					int* sendArg = (int*)(uintptr_t)*arg;
+					ScriptThread::CurrentScriptNode = CommonScriptNode;
+					Helper_62E110(thread, (int*)&sendArg);
+					if (!thread->HasCallStackRef())
+					{
+						Node* const cache26c = (CacheScriptNode && CacheScriptNode->m_Parameters)
+							? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x26c / sizeof(uint32_t)] : nullptr;
+						SendScript869E60(cache26c, -7, nullptr);
+					}
+					break;
+				}
+				index++;
+			}
+		}
+
+		if (type336)
+			type336->Delete((char*)local8);
+	}
+
 	// Native 0x7603F0 (method id 0x3CB, thread Proc_75F2C0),
 	// 0x7603F0-0x760410 (tail jmp 0x48CD50), int3 pad to 0x760420:
-	// LEFT OPEN. Calls script-local helper 0x75FF60 (thread, {args[0],
-	// ..}) (0x75FF60-0x76016C ret, pad 0x760170; callees: 0x4C8A50,
-	// HasPropertyId 0x86A130, _86B4B0, polls 0x869E80 x5, ListType
-	// Clone 0x8717D0/0x8718D0, setter 0x86A6A0,
-	// TriggerGlobalScript 0x86A340, helper 0x62E110, send 0x869E60),
-	// then tail. Decoded so far: allocates a [336] temp, gates on
-	// args[0] having the Cache params+0xF8 property id, scans the
-	// [336] inner list of the [403] element at args[0]'s property 0xB
-	// with the same mode switch (args[0] 1/2/default) as
-	// Helper_75FA60, triggers 0x2AB for a 0xC==1 element whose poll 5
-	// is set, erases the matched index from the [336] temp (op 4),
-	// disables args[0] via Helper_62E110 and sends -7 to Cache
-	// params+0x26C. Not ported because the native Clone call at
-	// 0x75FFFE-0x76000A pushes the same stack temp twice (source and
-	// destination), so the intended element source is ambiguous
-	// without the s_genericres struct layout; a guessed port would
-	// corrupt the list. Stub runs the native tail.
-	static void State_7603F0(ScriptThread* t, void*)
+	// runs script-local helper 0x75FF60 (thread, {args[0]}) then the
+	// Decrease tail.
+	static void State_7603F0(ScriptThread* t, void* args)
 	{
-		Trace("[master_control_resource_ctrl] state 0x7603F0 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		Trace("[master_control_resource_ctrl] state 0x7603F0\n");
+		if (!t || !args)
+			return;
+		int word = (int)((const uint32_t*)args)[0];
+		Helper_75FF60(t, &word);
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x75F770 (method id 0x3CD, thread Proc_75F2C0),
