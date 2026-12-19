@@ -6057,12 +6057,345 @@ public:
 		dropAndPop();
 	}
 
-	// DEVIATION (documented stub): thread handlers @6D3A30 and
-	// @6D4270 are installed by states 0x49D/0x49E but their bodies
-	// are not yet ported. The park body preserves method dispatch
-	// (state handlers are selected by matching this thread pointer
-	// in the callstack).
-	static void Thread_6D3A30(ScriptThread* thread) { Park(thread); }
+	// Purpose: thread handler @6D3A30 (installed by state 0x49D): the
+	// page-close state machine. State 0 resets the fade/latch set; 1
+	// sleeps 0.3s; 2/3, 4/5, 6/7 gate then frame-wait or send; 8
+	// resolves the page entry and arms -10; 9..0x10 update the menu
+	// type and trigger the close scripts; 0x11..0x13 clear the latches,
+	// run @6BC580 and trigger 0x46D; 0x14..0x17 send -0x13/-5 and set
+	// params+0x2E0. Every state ends by re-storing @6CECE0 and popping
+	// two stack words.
+	static void Thread_6D3A30(ScriptThread* thread)
+	{
+		Node* const hud = thread->CurrentCallStackNode();
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		Node* const menu80 = WordNode(p[0x80 / 4]);
+		enum Step { Next, Ret, Done };
+		auto fail = [&]() {
+			thread->DecrementStackSize();
+			thread->DecrementStackSize();
+			thread->PopFromCallstack();
+		};
+		auto gateStep = [&](int index) -> Step {
+			if (!thread->HasCallStackRef())
+				return Next;
+			const int r = thread->PopFromStackAndSetCurrent(index);
+			if (r == 1)
+				return Ret;
+			if (r == -1)
+			{
+				fail();
+				return Done;
+			}
+			return Next;
+		};
+		auto tailInstall = [&]() {
+			StoreInstall(thread, -1, &Thread_6CECE0, hud);
+			if (thread->HasCallStackRef() && thread->PopFromStackAndSetCurrent(0x18) == 1)
+				return;
+			fail();
+		};
+		auto elem290 = [&](uint32_t listWord, int index) -> uint32_t {
+			DataType* const type = (DataType*)GlobalScriptsArray[290];
+			if (!listWord || !type)
+				return 0;
+			const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
+			if (!mid)
+				return 0;
+			const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
+			if (!base)
+				return 0;
+			const int32_t scale = *(const int32_t*)((const char*)type + 0x24);
+			return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+		};
+
+		switch (thread->CurrentStackState())
+		{
+		case 0:
+			thread->AdjustStackSize(2);
+			if (p[0x2B8 / 4] != 0)
+			{
+				hud->_86B4B0(0x9E);
+				p[0x2B8 / 4] = 0;
+				hud->_86B4B0(0xA9);
+				p[0x2E4 / 4] = 0;
+				float one = 1.0f;
+				SetProp86A6C0(WordNode(CacheWord(0x32C)), 0x28, &one);
+				uint32_t buf[2] = { CacheWord(0x314), 0x3E99999A };
+				Send869E60(WordNode(CacheWord(0x2E4)), -4, buf);
+			}
+			else if (p[0x2BC / 4] == 1)
+			{
+				hud->_86B4B0(0x9F);
+				p[0x2BC / 4] = 0;
+				thread->SetCurrentStackState(0x14);
+				FrameWaitNext(thread);
+				return;
+			}
+			else
+			{
+				tailInstall();
+				return;
+			}
+			[[fallthrough]];
+		case 1:
+			if (!thread->HasCallStackRef())
+			{
+				thread->SetCurrentStackState(2);
+				thread->SetSleepTime(0.3f, true); // 0x3E99999A
+				return;
+			}
+			{
+				const int r = thread->PopFromStackAndSetCurrent(1);
+				if (r == 1)
+					return;
+				if (r == -1)
+				{
+					fail();
+					return;
+				}
+				thread->SetCurrentStackState(2);
+				thread->SetSleepTime(0.3f, true); // 0x3E99999A
+				return;
+			}
+		case 2:
+		case 3:
+			{
+				const Step s = gateStep(3);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			thread->SetCurrentStackState(4);
+			FrameWaitNext(thread);
+			return;
+		case 4:
+		case 5:
+			{
+				const Step s = gateStep(5);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			thread->SetCurrentStackState(6);
+			FrameWaitNext(thread);
+			return;
+		case 6:
+		case 7:
+			{
+				const Step s = gateStep(7);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			hud->_86B4B0(0xAC);
+			p[0x2F0 / 4] = 0;
+			Send869E60(Cache25CNode(), -0x12, nullptr);
+			[[fallthrough]];
+		case 8:
+			{
+				const Step s = gateStep(8);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			{
+				Node* const cache25C = Cache25CNode();
+				cache25C->_86B4B0(0x1A);
+				if (cache25C->m_Parameters)
+					cache25C->m_Parameters[0x74 / 4] = 1;
+				cache25C->_86B4B0(4);
+				const uint32_t record = elem290(ParamWord(cache25C, 0x1C), (int)ParamWord(cache25C, 0x38));
+				Node* const entry = WordNode(record
+					? *(const uint32_t*)((const char*)(uintptr_t)record + 0x10) : 0);
+				uint32_t value = 0;
+				PollWord869E80(entry, 0x17, value);
+				thread->CurrentLocalSlot(0) = (int)value;
+				uint32_t one = 1;
+				Send869E60(cache25C, -0xA, &one);
+			}
+			[[fallthrough]];
+		case 9:
+			{
+				const Step s = gateStep(9);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			p[0x174 / 4] = ParamWord(Cache264Node(), 0x50);
+			hud->_86B4B0(0x4D);
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6B0F80(thread, nullptr);
+			[[fallthrough]];
+		case 0xA:
+			{
+				const Step s = gateStep(0xA);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			Trig86A340(menu80, 0x475, nullptr);
+			[[fallthrough]];
+		case 0xB:
+			{
+				const Step s = gateStep(0xB);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			Trig86A340(menu80, 0x46E, nullptr);
+			[[fallthrough]];
+		case 0xC:
+			{
+				const Step s = gateStep(0xC);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			Trig86A340(menu80, 0x46F, nullptr);
+			[[fallthrough]];
+		case 0xD:
+			{
+				const Step s = gateStep(0xD);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			hud->_86B4B0(0x32);
+			p[0x108 / 4] = 0;
+			{
+				uint32_t target = p[0xA0 / 4];
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(thread, (int*)&target);
+			}
+			[[fallthrough]];
+		case 0xE:
+			{
+				const Step s = gateStep(0xE);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			{
+				uint32_t target = p[0xA4 / 4];
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(thread, (int*)&target);
+			}
+			[[fallthrough]];
+		case 0xF:
+			{
+				const Step s = gateStep(0xF);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			{
+				uint32_t target = p[0xA8 / 4];
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(thread, (int*)&target);
+			}
+			[[fallthrough]];
+		case 0x10:
+			{
+				const Step s = gateStep(0x10);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			{
+				uint32_t target = p[0xAC / 4];
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(thread, (int*)&target);
+			}
+			[[fallthrough]];
+		case 0x11:
+			{
+				const Step s = gateStep(0x11);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			if (thread->CurrentLocalSlot(0) != 0)
+			{
+				hud->_86B4B0(0xA8);
+				p[0x2E0 / 4] = 1;
+				tailInstall();
+				return;
+			}
+			hud->_86B4B0(0xB9);
+			p[0x32C / 4] = 0;
+			hud->_86B4B0(0xA8);
+			p[0x2E0 / 4] = 0;
+			hud->_86B4B0(0xA5);
+			p[0x2D4 / 4] = 1;
+			hud->_86B4B0(0xAB);
+			p[0x2EC / 4] = 1;
+			hud->_86B4B0(0xAC);
+			p[0x2F0 / 4] = 0;
+			hud->_86B4B0(0x59);
+			p[0x1A4 / 4] = 0;
+			hud->_86B4B0(0xA9);
+			p[0x2E4 / 4] = 1;
+			thread->CurrentLocalSlot(1) =
+				(int)ParamWord(ParamNode(Cache254Node(), 0x5C), 0x4C);
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6BC580(thread, nullptr);
+			[[fallthrough]];
+		case 0x12:
+			{
+				const Step s = gateStep(0x12);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			Trig86A340(menu80, 0x46D, nullptr);
+			[[fallthrough]];
+		case 0x13:
+			{
+				const Step s = gateStep(0x13);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			tailInstall();
+			return;
+		case 0x14:
+		case 0x15:
+			{
+				const Step s = gateStep(0x15);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			hud->_86B4B0(0xA9);
+			p[0x2E4 / 4] = 0;
+			{
+				uint32_t buf[2] = { 0x5F, 0x3F800000 };
+				Send869E60(Cache254Child(0x3C), -0x13, buf);
+			}
+			[[fallthrough]];
+		case 0x16:
+			{
+				const Step s = gateStep(0x16);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			{
+				uint32_t zeros[2] = { 0, 0 };
+				Send869E60(Cache25CNode(), -5, zeros);
+			}
+			[[fallthrough]];
+		case 0x17:
+			{
+				const Step s = gateStep(0x17);
+				if (s == Ret) return;
+				if (s == Done) return;
+			}
+			hud->_86B4B0(0xA8);
+			p[0x2E0 / 4] = 1;
+			tailInstall();
+			return;
+		case 0x18:
+			if (thread->HasCallStackRef() && thread->PopFromStackAndSetCurrent(0x18) == 1)
+				return;
+			fail();
+			return;
+		default:
+			fail();
+			return;
+		}
+	}
+
+	// DEVIATION (documented stub): thread handler @6D4270 is
+	// installed by state 0x49E but its body is not yet ported. The
+	// park body preserves method dispatch (state handlers are
+	// selected by matching this thread pointer in the callstack).
 	static void Thread_6D4270(ScriptThread* thread) { Park(thread); }
 
 	// Purpose: menu thread handler @6CECE0 (the HUD_intermission
