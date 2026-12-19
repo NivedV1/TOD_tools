@@ -2239,6 +2239,14 @@ public:
 	// script caller in this file or load_ctrl. The op7 gate
 	// @0x72E5C5 (result >= 0 -> exit cleanup) is noted for
 	// the follow-up. Port is not certain; skipped.
+	// Update (list layout resolved from native @8712F0): ListStorage
+	// is {field0, P, sizeWords} with data at [P+4]; [type+0x24] is the
+	// element size in dwords. The nested loop reloads esi from
+	// params[0x14] at 0x72E90A each pass, so the outer element is the
+	// fixed index 1 and the inner list is indexed by the loop counter;
+	// the 0x72E828/0x72E938 "esi += 4" only reuses [outer+4] as [esi]
+	// within one pass. Remaining uncertainty is the property-copy
+	// block's receivers.
 	// Stub runs the native DecreaseStateMessageCount tail.
 	static void State_72EE10(ScriptThread* t, void*)
 	{
