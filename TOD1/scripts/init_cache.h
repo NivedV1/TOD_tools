@@ -1195,15 +1195,23 @@ public:
 	//  reads Cache params+0x3D8 / Common params+0x220 and calls
 	//  @70F360/@70F150 plus @70F320/@713FA0.
 	//
-	//  Ported so far: the character-model list block
-	//  (@0x7206FA..@0x7208AF):
-	//   - resize Cache+0x420 to Common+0x2D4 entries (list of character
-	//     models indexed by model id);
-	//   - when Cache+0x368 resolves a "Characters" dictionary, assign
-	//     entries 0x17 "civil", 0x14 "ram" and 0x19
-	//     "default_character" from it.
+	//  Ported so far:
+	//   - Phase A (@0x71E280..@0x71E94D): the Cache+0x3D8 scene list
+	//     fills (Characters/Default, the Movement/FreeFall index-3 assign,
+	//     Characters/Player, Characters/Enemy, Doors, Misc, Goodies,
+	//     StreamedPowerMoves), the Cache+0x3FC Weapons/Impact and
+	//     Cache+0x404 Vehicles/default fills, and the Cache+0x40C
+	//     list-of-lists build (@71E948) followed by @713FA0 on
+	//     Weapons/Normal.
+	//   - the character-model list block (@0x7206FA..@0x7208AF):
+	//     resize Cache+0x420 to Common+0x2D4 entries (list of character
+	//     models indexed by model id); when Cache+0x368 resolves a
+	//     "Characters" dictionary, assign entries 0x17 "civil", 0x14 "ram"
+	//     and 0x19 "default_character" from it.
 	//  Character instantiation (@0x6488F4) writes the remaining ids later.
-	//  The rest of the chained fills remains unported.
+	//  The rest of the chained fills (@0x71E94D..@0x7206FA and
+	//  @0x7208AF..@0x720C5D, including the @71CC80/@71C230 tails) remains
+	//  unported.
 	static void MegaProc71E280(ScriptThread* thread, int)
 	{
 		Node* const cacheNode = CacheScriptNode;
@@ -1221,6 +1229,161 @@ public:
 			base->FindNode_Impl(fa);
 			return (Node*)(uintptr_t)fa[0];
 		};
+		auto cacheList = [&](const uint32_t off) -> void*
+		{
+			return (void*)(uintptr_t)cacheParams[off / sizeof(uint32_t)];
+		};
+		auto op11Assign = [&](const uint32_t listOff, const int index, Node* value)
+		{
+			DataType* const entityListType = ListEntityTypeForCache();
+			if (!entityListType)
+				return;
+			void* listVal = cacheList(listOff);
+			int idx = index;
+			int* pp[3] = {&idx, (int*)&value, (int*)&listVal};
+			entityListType->PerformOperation(11, pp);
+		};
+
+		//  Phase A (@71E280..@71E94D), objdump-verified blocks: the scene
+		//  dictionary fills. Every top-level find is rooted at Cache
+		//  params+0x344; a paired find is rooted at the previous result.
+		{
+			//  @71E280: Cache+0x3D8 <- "Characters"/"Default".
+			cacheNode->_86B4B0(0xD6);
+			ListResize70F360(cacheList(0x3D8), (int)commonParams[0x220 / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			Node* found = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "Characters");
+			found = findOn(found, "Default");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xD6);
+			ListFill70F150(thread, cacheList(0x3D8), found);
+			if (thread->HasCallStackRef()) return;
+
+			//  @71E3AD: "Movement" under Default, then "FreeFall" under it,
+			//  assigned into Cache+0x3D8 index 3.
+			found = findOn(found, "Movement");
+			Node* const freeFall = findOn(found, "FreeFall");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xD6);
+			op11Assign(0x3D8, 3, freeFall);
+			if (thread->HasCallStackRef()) return;
+		}
+		{
+			//  @71E456: "Characters"/"Player".
+			Node* found = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "Characters");
+			found = findOn(found, "Player");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xD6);
+			ListFill70F150(thread, cacheList(0x3D8), found);
+			if (thread->HasCallStackRef()) return;
+		}
+		{
+			//  @71E4EA: "Characters"/"Enemy".
+			Node* found = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "Characters");
+			found = findOn(found, "Enemy");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xD6);
+			ListFill70F150(thread, cacheList(0x3D8), found);
+			if (thread->HasCallStackRef()) return;
+		}
+		{
+			//  @71E57E: "Doors".
+			Node* const found = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "Doors");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xD6);
+			ListFill70F150(thread, cacheList(0x3D8), found);
+			if (thread->HasCallStackRef()) return;
+		}
+		{
+			//  @71E5FC: "Misc".
+			Node* const found = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "Misc");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xD6);
+			ListFill70F150(thread, cacheList(0x3D8), found);
+			if (thread->HasCallStackRef()) return;
+		}
+		{
+			//  @71E67A: "Goodies".
+			Node* const found = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "Goodies");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xD6);
+			ListFill70F150(thread, cacheList(0x3D8), found);
+			if (thread->HasCallStackRef()) return;
+		}
+		{
+			//  @71E6F8: "StreamedPowerMoves".
+			Node* const found = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "StreamedPowerMoves");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xD6);
+			ListFill70F150(thread, cacheList(0x3D8), found);
+			if (thread->HasCallStackRef()) return;
+		}
+		{
+			//  @71E772: Cache+0x3FC <- "Weapons"/"Impact".
+			cacheNode->_86B4B0(0xDF);
+			ListResize70F360(cacheList(0x3FC), (int)commonParams[0x228 / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			Node* found = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "Weapons");
+			found = findOn(found, "Impact");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xDF);
+			ListFill70F150(thread, cacheList(0x3FC), found);
+			if (thread->HasCallStackRef()) return;
+		}
+		{
+			//  @71E85D: Cache+0x404 <- "Vehicles"/"default".
+			cacheNode->_86B4B0(0xE1);
+			ListResize70F360(cacheList(0x404), (int)commonParams[0x23C / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			Node* found = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "Vehicles");
+			found = findOn(found, "default");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xE1);
+			ListFill70F150(thread, cacheList(0x404), found);
+			if (thread->HasCallStackRef()) return;
+		}
+		{
+			//  @71E948: clear Cache+0x40C (list(list(entity))), then build
+			//  one list(entity) per Common params+0x16C entry from the temp
+			//  list (local_20, created by @4C8A50 at entry) and op9-append
+			//  it; finally fill from "Weapons"/"Normal" through @713FA0.
+			ListType* const listListType = (ListType*)GlobalScriptsArray[203];
+			DataType* const entityListType = ListEntityTypeForCache();
+			if (!listListType || !entityListType)
+				return;
+			void* const outerList = cacheList(0x40C);
+			void* tempList = nullptr;
+			if (entityListType)
+				entityListType->ReturnNew(&tempList);
+
+			cacheNode->_86B4B0(0xE3);
+			{
+				int* pp[1] = {(int*)&outerList};
+				((DataType*)listListType)->PerformOperation(3, pp);
+			}
+			const int appends = (int)commonParams[0x16C / sizeof(uint32_t)];
+			for (int n = 0; n < appends; ++n)
+			{
+				ListResize70F360(tempList, (int)commonParams[0x24C / sizeof(uint32_t)]);
+				if (thread->HasCallStackRef()) return;
+				cacheNode->_86B4B0(0xE3);
+				{
+					int* pp[2] = {(int*)tempList, (int*)&outerList};
+					((DataType*)listListType)->PerformOperation(9, pp);
+				}
+			}
+			Node* const weapons = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "Weapons");
+			Node* const normal = findOn(weapons, "Normal");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xE3);
+			Fill713FA0(thread, outerList, normal);
+			if (thread->HasCallStackRef()) return;
+
+			//  Native releases the temp list at the function tail
+			//  (@8718D0 on local_20); nothing later in this phase uses it.
+			if (entityListType)
+				entityListType->Delete((char*)&tempList);
+		}
 
 		cacheNode->_86B4B0(0xE8);
 		ListResize70F360((void*)(uintptr_t)cacheParams[0x420 / sizeof(uint32_t)],
