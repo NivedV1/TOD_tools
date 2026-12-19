@@ -1023,6 +1023,52 @@ public:
 		} while ((int32_t)p[0x43C / 4] < 3);
 	}
 
+	// Purpose: @6C5780: resolution-apply pass, called with (thread) when
+	// params+0x360 == 1 (a resolution change is pending). Scans the
+	// params+0xB4 list for the entry whose prop 6 == 0x14 (journal 0x1D
+	// per entry, 0xF5 per step); when found journals 0x37, copies
+	// params+0x120 to params+0x11C, journals 0x1D, adds prop 0x11 =
+	// params+0x120 to that entry, then runs @6BAC70 with the HUD current.
+	static void Helper_6C5780(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		if (p[0x360 / 4] != 1)
+			return;
+		int32_t found = -1;
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		hud->_86B4B0(0x1D);
+		while ((int32_t)p[0x43C / 4] <= ListCount65(p[0xB4 / 4]) - 1)
+		{
+			hud->_86B4B0(0x1D);
+			Node* const elem = WordNode(ListElem65(p[0xB4 / 4], (int)p[0x43C / 4]));
+			uint32_t prop6 = 0;
+			PollWord869E80(elem, 6, prop6);
+			if ((int32_t)prop6 == 0x14)
+			{
+				found = (int32_t)p[0x43C / 4];
+				break;
+			}
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] += 1;
+			hud->_86B4B0(0x1D);
+		}
+		hud->_86B4B0(0x1D);
+		if (found > -1 && found < ListCount65(p[0xB4 / 4]))
+		{
+			hud->_86B4B0(0x37);
+			p[0x11C / 4] = p[0x120 / 4];
+			hud->_86B4B0(0x1D);
+			Node* const elem = WordNode(ListElem65(p[0xB4 / 4], found));
+			AddProp869EA0(elem, 0x11, p[0x120 / 4]);
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6BAC70(thread, nullptr);
+		}
+	}
+
 	// DEVIATION (documented stub, Lever_Root precedent): script-local
 	// sub-helpers of HUD_intermission that are not yet ported. Each
 	// is a no-op leaving the thread state untouched, so callers'
