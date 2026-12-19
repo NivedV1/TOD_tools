@@ -3321,6 +3321,12 @@ public:
 					parent->_86B4B0(5);
 				SetParamWord(parent, 0x24, 8);
 				Node* const node14 = ParamNode(node, 0x14);
+				if (std::getenv("TOD_WIRE_TRACE") && node14)
+					LogDump::LogA("WIREVEL node14=%p name=%s type=%s v=(%.2f,%.2f,%.2f) p1e0=(%.2f,%.2f,%.2f)\n",
+					              (void*)node14, node14->GetName() ? node14->GetName() : "(null)",
+					              node14->m_ScriptEntity ? node14->m_ScriptEntity->TypeName.m_Str : "(null)",
+					              ParamFloat(node14, 0x108), ParamFloat(node14, 0x10c), ParamFloat(node14, 0x110),
+					              ParamFloat(node14, 0x1e0), ParamFloat(node14, 0x1e4), ParamFloat(node14, 0x1e8));
 				{
 					const float vx = ParamFloat(node14, 0x108) * 0.2f;
 					const float vy = ParamFloat(node14, 0x10c) * 0.2f;
