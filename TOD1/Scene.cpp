@@ -467,9 +467,8 @@ void Scene::Update()
     //  TriggerGlobalScript (@86A340) and cleared, then the emitter update
     //  helper @89B160 runs. The @89B160 tail (SoundSlot vtable position/
     //  volume updates) has no port equivalent yet -- see the @89B160 notes in
-    //  SoundEmitter.cpp -- and the @897F41..@89805D rewind collection below it
-    //  depends on the unported transaction buffers. The native node walk below
-    //  covers the per-node update part.
+    //  SoundEmitter.cpp. The native node walk below covers the per-node
+    //  update part.
     for (SoundEmitter* emitter : SoundEmittersList)
     {
         if (emitter->m_StopMessage >= 0)
@@ -477,6 +476,39 @@ void Scene::Update()
             emitter->TriggerGlobalScript(emitter->m_StopMessage, nullptr);
             emitter->m_StopMessage = -1;
         }
+    }
+
+    //  @897F41..@89805D: periodic rewind collection. Once the resume delay
+    //  has elapsed (@A12080) the recorded segment of rewind buffer 1 is
+    //  sealed through TransactionBuffer::_8AAE20; when the collect interval
+    //  (@A12084) has also elapsed the same happens for buffer 2, and the
+    //  segment clocks are advanced (field_BC/field_C0 = now, field_B4 =
+    //  now + resume delay, m_NextRewindUpdateTime = now + collect interval).
+    if (RewindBuffer1DataPtr && m_RewindBuffer1 && GameTimeMs >= field_B4)
+    {
+        const bool sealSecond = GameTimeMs >= m_NextRewindUpdateTime;
+        _893A50(sealSecond);
+
+        const auto bufferIndex = [](const TransactionBuffer* const buffer, const int* const dataPtr)
+        {
+            const int offset = (int)(dataPtr - (const int*)buffer->BufferData);
+            return buffer->_f20 != 0
+                ? (offset >> 2) + buffer->_f20
+                : (offset - (int)buffer->Size * 4) >> 2;
+        };
+
+        m_RewindBuffer1->_8AAE20(bufferIndex(m_RewindBuffer1, RewindBuffer1DataPtr), 0, field_BC, GameTimeMs);
+        RewindBuffer1DataPtr = (int*)(m_RewindBuffer1->BufferData + m_RewindBuffer1->Size);
+
+        if (sealSecond && m_RewindBuffer2)
+        {
+            m_RewindBuffer2->_8AAE20(bufferIndex(m_RewindBuffer2, RewindBuffer2DataPtr), 0, field_C0, GameTimeMs);
+            RewindBuffer2DataPtr = (int*)(m_RewindBuffer2->BufferData + m_RewindBuffer2->Size);
+            field_C0 = GameTimeMs;
+            m_NextRewindUpdateTime = GameTimeMs + RewindCollectInterval;
+        }
+        field_BC = GameTimeMs;
+        field_B4 = GameTimeMs + RewindResumeDelay;
     }
 
 #ifdef PLATFORM_LINUX
