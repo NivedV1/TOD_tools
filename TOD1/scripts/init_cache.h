@@ -1118,6 +1118,76 @@ public:
 		                   (int)CacheScriptNode->m_Parameters[0x12C / sizeof(uint32_t)]);
 	}
 
+	//  @70F320 (objdump @70F320-@70F35B): append every child of node to the
+	//  list(entity) handle with op9, walking m_FirstChild (@0x44) and
+	//  m_NextSibling (@0x34); each appended element is the child pointer.
+	static void ListAppendChildren70F320(void* listVal, Node* node)
+	{
+		if (!node)
+			return;
+		ListType* const entityListType = (ListType*)GlobalScriptsArray[65];
+		if (!entityListType)
+			return;
+
+		for (Node* child = node->m_FirstChild; child; child = child->m_NextSibling)
+		{
+			int* pp[2] = {(int*)child, (int*)&listVal};
+			entityListType->PerformOperation(9, pp);
+		}
+	}
+
+	//  @713FA0 (objdump @713FA0-@7140C6): recursive property-gated assign
+	//  over the descendants of node. A child carrying both Cache
+	//  params+0x12C and +0xD4 properties contributes: poll its property 1
+	//  (index into the outer list), read property 0xA9F (assign index),
+	//  fetch the list(entity) sub-list at outer[index] (the outer handle is
+	//  GlobalScriptsArray[203] list(list(entity))) and op11-assign the child
+	//  there. Recurse into the child afterwards; stop when the thread gains
+	//  a callstack ref.
+	static void Fill713FA0(ScriptThread* thread, void* listVal, Node* node)
+	{
+		if (!node)
+			return;
+		Node* const savedCurrent = ScriptThread::CurrentScriptNode;
+		ListType* const entityListType = (ListType*)GlobalScriptsArray[65];
+		ListType* const listListType = (ListType*)GlobalScriptsArray[203];
+		if (!entityListType || !listListType)
+			return;
+
+		for (Node* child = node->m_FirstChild; child;)
+		{
+			int gate[2] = {0, (int)CacheScriptNode->m_Parameters[0x12C / sizeof(uint32_t)]};
+			child->HasPropertyId(gate);
+			if (gate[0] != 0)
+			{
+				int gate2[2] = {0, (int)CacheScriptNode->m_Parameters[0xD4 / sizeof(uint32_t)]};
+				child->HasPropertyId(gate2);
+				if (gate2[0] != 0)
+				{
+					uint32_t index = 0;
+					if (child->m_ScriptEntity && child->m_ScriptEntity->Script)
+						child->m_ScriptEntity->Script->GetEntityPropertyValue(child, 1, (int*)&index);
+
+					int value = 0;
+					child->GetScriptEntityPropertyValue(0xA9F, (uint8_t*)&value);
+					void* subList = (void*)(uintptr_t)listListType->ReadElementWord(
+						(uint32_t)(uintptr_t)listVal, (int)index);
+					int idx = value;
+					Node* val = child;
+					int* pp[3] = {&idx, (int*)&val, (int*)&subList};
+					entityListType->PerformOperation(11, pp);
+				}
+			}
+
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			Fill713FA0(thread, listVal, child);
+			if (thread->HasCallStackRef())
+				return;
+
+			child = child->m_NextSibling;
+		}
+	}
+
 	//  Chained list-fill procedures @71E280 (F4) -> @71CC80 (F3) ->
 	//  @71C230 (F2), called only from @720C80's tail. In GOG this is one
 	//  ~10 KB body @71E280-@720C5D (objdump) that builds
