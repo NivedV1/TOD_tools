@@ -1,4 +1,5 @@
 #include "Scene.h"
+#include "AuxQuadTree.h"
 #include <algorithm>
 #include <cstdlib>
 #include <functional>
@@ -100,8 +101,9 @@ void Scene::AllocateMainQuadTreeNodes(const unsigned int num, const AllocatorInd
     QuadTreeNodesAllocated = num;
     MainQuadTreeNodes = new QuadTreeNode[num];
 
+    //  Free-list links: cell i points at i + 1, the last cell terminates.
     for (uint32_t i = 0; i < num - 1; ++i)
-        MainQuadTreeNodes[i].field_0[0] = i;
+        MainQuadTreeNodes[i].field_0[0] = (short)(i + 1);
 
     MainQuadTreeNodes[num - 1].field_0[0] = -1;
     _A120E8 = 0;
@@ -2407,13 +2409,18 @@ void Scene::InstantiateAssetsToLists()
         m_ParticleSystemsList[i] |= 1;
 }
 
-void Scene::AddNodeToRenderLists(Node* node)
+void Scene::AddNodeToRenderLists(class AuxQuadTree* tree)
 {
-    if (!node)
-        return;
+    //  @896A60: register an aux quad tree in the render lists.  The argument
+    //  is the AuxQuadTree itself (its first word is the owner Node).  When
+    //  the owner is a particle system the owner is tagged with bit0 (used),
+    //  plus bit1 when the owner's flag bit1 is set, appended to the particle
+    //  list and its index stored back; every other owner contributes the aux
+    //  quad tree to the quad-tree list.
+    if (!tree)
+        return; //  Port guard: native dereferences the argument.
 
-    //  Particle systems are tagged with bit0 (used) and their own index in the scene list;
-    //  everything else contributes its aux quad-tree to the quad-tree list.
+    Node* const node = tree->m_Owner;
     if (EntityType::IsParentOf(tParticleSystem, node))
     {
         int entry = (int)(intptr_t)node | 1;
@@ -2426,8 +2433,50 @@ void Scene::AddNodeToRenderLists(Node* node)
         return;
     }
 
-    if (node->m_QuadTree)
-        m_QuadTreesList.push_back(node->m_QuadTree);
+    m_QuadTreesList.push_back(tree);
+}
+
+void Scene::RemoveNodeFromRenderLists(class AuxQuadTree* tree)
+{
+    //  @895980: inverse of AddNodeToRenderLists.  A particle-system owner is
+    //  searched in the particle list (entries masked with ~3), erased, its
+    //  stored index cleared to -1 and every entry after it reindexed; any
+    //  other owner's aux quad tree is erased from the quad-tree list
+    //  (untagged compare).
+    if (!tree)
+        return; //  Port guard: native dereferences the argument.
+
+    Node* const node = tree->m_Owner;
+
+    if (EntityType::IsParentOf(tParticleSystem, node))
+    {
+        for (size_t i = 0; i < m_ParticleSystemsList.size(); ++i)
+        {
+            Node* const entry = (Node*)(uintptr_t)((uint32_t)m_ParticleSystemsList[i] & ~3u);
+            if (entry != node)
+                continue;
+
+            m_ParticleSystemsList.erase(m_ParticleSystemsList.begin() + i);
+            ((ParticleSystem*)entry)->m_IndexInSceneList = -1;
+
+            for (size_t j = i; j < m_ParticleSystemsList.size(); ++j)
+            {
+                Node* const remaining = (Node*)(uintptr_t)((uint32_t)m_ParticleSystemsList[j] & ~3u);
+                ((ParticleSystem*)remaining)->m_IndexInSceneList = (int)j;
+            }
+            return;
+        }
+        return;
+    }
+
+    for (size_t i = 0; i < m_QuadTreesList.size(); ++i)
+    {
+        if (m_QuadTreesList[i] == tree)
+        {
+            m_QuadTreesList.erase(m_QuadTreesList.begin() + i);
+            return;
+        }
+    }
 }
 
 void Scene::AddCollisionList(CollisionInfo* list)

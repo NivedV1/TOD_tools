@@ -57,8 +57,12 @@ int16_t QuadTree::_89A3E0()
     else
     {
         const int16_t currentIndex = Scene::_A120E8;
+        //  Free-list link holds the next free cell index (-1 terminates);
+        //  the pool is seeded as 0 -> 1 -> ... -> -1 by
+        //  Scene::AllocateMainQuadTreeNodes, and frees (@89A4B0) push a
+        //  cell back with its old head.
         const int16_t nextIndex = Scene::MainQuadTreeNodes[currentIndex].field_0[0];
-        Scene::_A120E8 = nextIndex < 0 ? -1 : static_cast<int16_t>(nextIndex + 1);
+        Scene::_A120E8 = nextIndex;
         return currentIndex;
     }
 }
@@ -415,9 +419,10 @@ void QuadTree::InsertDescend(AuxQuadTree* entry, const int16_t cellIndex, int bu
 
 void QuadTree::InsertEntry(AuxQuadTree* entry, const Vector4f& minBounds, const Vector4f& maxBounds)
 {
-    //  @8A6A30 (observed): preset every bucket's cell to the root,
-    //  quantize the bounds into cell space, then descend-insert.
-    entry->field_10[0] = entry->field_10[1] = entry->field_10[2] = entry->field_10[3] = field_0;
+    //  @8A6A30: reset the four bucket cell slots to the -1 sentinel (the
+    //  descend links each one), quantize the bounds into cell space, then
+    //  descend-insert.
+    entry->field_10[0] = entry->field_10[1] = entry->field_10[2] = entry->field_10[3] = -1;
 
     QuadTreeInfo* info = QuadTreeInfo::Instance;
     const float halfTree = (float)(LeafsTotal >> 1);
@@ -434,25 +439,71 @@ void QuadTree::InsertEntry(AuxQuadTree* entry, const Vector4f& minBounds, const 
 
 void QuadTree::UnlinkEntry(AuxQuadTree* entry)
 {
-    //  Native unlink runs behind thunk @13188B0 (SecuROM dispatcher);
-    //  observable contract from @8A6B20's call site: remove the entry
-    //  from every bucket chain recorded in field_10.
-    for (int bucket = 0; bucket < 4; ++bucket)
+    //  @8A66A0 (plaintext in TOD-GOG.exe): unlink `entry` from the bucket
+    //  chains recorded in its field_10 slots, then collapse cells that
+    //  become empty. For each slot the entry is spliced out of the chain
+    //  headed by cell->field_8[slot] (chain links are the per-slot
+    //  field_20..field_2C words). When that bucket is then empty the cell is
+    //  tested: a cell with no bucket heads and no children is detached from
+    //  its parent's child slot, pushed on the free list (@89A4B0: link into
+    //  Scene::_A120E8, clear the tree root when it was the root) and the
+    //  test repeats on the parent while the parent's slot bucket is empty
+    //  too. A non-root cell keeps its children, so only fully empty leaves
+    //  are reclaimed.
+    const auto bucketLink = [](AuxQuadTree* e, const int slot) -> AuxQuadTree*& {
+        return ((AuxQuadTree**)&e->field_20)[slot];
+    };
+
+    for (int slot = 0; slot < 4; ++slot)
     {
-        const int16_t cellIndex = entry->field_10[bucket];
+        const int16_t cellIndex = entry->field_10[slot];
         if (cellIndex == -1)
             continue;
 
-        Scene::QuadTreeNode& cell = Scene::MainQuadTreeNodes[cellIndex];
-        AuxQuadTree** link = (AuxQuadTree**)&cell.field_8[bucket];
-        while (*link)
+        Scene::QuadTreeNode* cell = &Scene::MainQuadTreeNodes[cellIndex];
+
+        AuxQuadTree** link = reinterpret_cast<AuxQuadTree**>(&cell->field_8[slot]);
+        while (*link && *link != entry)
+            link = &bucketLink(*link, slot);
+        if (*link == entry)
+            *link = bucketLink(entry, slot);
+
+        if (cell->field_8[slot] != 0)
+            continue;
+
+        for (;;)
         {
-            if (*link == entry)
-            {
-                *link = BucketLink(entry, bucket);
+            const int16_t parentIndex = cell->field_18;
+            if (parentIndex == -1)
                 break;
+
+            bool empty = cell->field_0[0] == -1 && cell->field_0[1] == -1 &&
+                cell->field_0[2] == -1 && cell->field_0[3] == -1;
+            for (int bucket = 0; bucket < 4 && empty; ++bucket)
+                empty = cell->field_8[bucket] == 0;
+            if (!empty)
+                break;
+
+            const int16_t index = (int16_t)(cell - Scene::MainQuadTreeNodes);
+            Scene::QuadTreeNode* const parent = &Scene::MainQuadTreeNodes[parentIndex];
+            for (int child = 0; child < 4; ++child)
+            {
+                if (parent->field_0[child] == index)
+                {
+                    parent->field_0[child] = -1;
+                    break;
+                }
             }
-            link = &BucketLink(*link, bucket);
+
+            //  @89A4B0: push the cell onto the free list.
+            cell->field_0[0] = Scene::_A120E8;
+            Scene::_A120E8 = index;
+            if (index == field_0)
+                field_0 = -1;
+
+            cell = parent;
+            if (cell->field_8[slot] != 0)
+                break;
         }
     }
 }

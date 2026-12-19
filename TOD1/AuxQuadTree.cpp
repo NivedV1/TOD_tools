@@ -361,14 +361,29 @@ void AuxQuadTree::_8A6000(AuxQuadTree* qdtree)
 
 void AuxQuadTree::Refresh()
 {
-    //  @8A2EE0 -- decides scene-list membership. Field map: m_Owner (0), field_4 (4) = parent,
-    //  m_NextSibling (8), m_FirstSibling (0xc), m_UserType (0x1c), m_Bounds (0x40), field_4D (0x50).
-    //  The spatial-culling helpers (insert/update/remove-from-tree) are not ported; an eligible
-    //  node reaches the membership block regardless. The Scene list-REMOVE path is also not
-    //  ported, so a node that becomes ineligible after being added is not removed here.
+    //  @8A2EE0 -- refresh one aux-tree node (and, recursively, its sibling
+    //  list): re-register the owner's collision volume, recompute the world
+    //  bounds, classify the LOD in m_UserType bits 28-31, keep the spatial
+    //  quad-tree (main or aux, chosen by field_4D bit6) in sync and keep the
+    //  scene render lists in sync, then quantize the bounds into the owner's
+    //  packed scene-list entry and recurse over m_FirstSibling/m_NextSibling.
+    //  Field map: m_Owner (0), field_4 (4) = parent, m_NextSibling (8),
+    //  m_FirstSibling (0xc), m_UserType (0x1c), m_Bounds (0x40), field_4D (0x50).
+    //  Scene render-list REMOVE (@895980) is the inverse of the add path and
+    //  reindexes the particle list.
+    //  DEVIATION: the native @A3DC4D editor-bounds branch (owner virtual
+    //  +0x24 expanding the min/max vectors under a debug global) is not
+    //  modelled, same as in _8A3320. The @A3D891 cutscene-active byte is also
+    //  not declared in this port (see Navigator.cpp), so only the @A3D892
+    //  half of the cutscene gate is reproduced.
     CopyOwnerBounds();
 
+    if (m_Owner->m_Collision && Scene::SceneInstance)
+        Scene::SceneInstance->_894810((m_Owner->m_Collision->field_78 * 2) >> 17, 1);
+
     const float radius = m_Bounds.a;
+    const Vector4f minBounds = { m_Bounds.x - radius, m_Bounds.y - radius, m_Bounds.z - radius, radius };
+    const Vector4f maxBounds = { m_Bounds.x + radius, m_Bounds.y + radius, m_Bounds.z + radius, radius };
 
     //  Walk self -> parents: if any ANCESTOR (not self) owns a collision volume, not eligible.
     bool ancestorHasCollision = false;
@@ -389,15 +404,15 @@ void AuxQuadTree::Refresh()
     }
     else
     {
-        //  Owner flags: bit0 (disable) and bit16 both clear. The native cutscene sub-term reads
-        //  a constant zero in the shipped image, so it is always satisfied.
+        //  Owner flags: bit0 (disable) and bit16 both clear.
         const unsigned f = m_Owner->m_Flags.m_Flags;
         eligible = (((f >> 0x10) | f) & 1) == 0;
-    }
 
-    const QuadTree* target = (field_4D & 0x40) ? Scene::AuxQuadTree : Scene::MainQuadTree;
-    if (target == nullptr)
-        eligible = false;
+        //  Cutscene-disabled owners (flag bit28) are ineligible while
+        //  CutsceneDisableAware is set.
+        if (eligible && (f & 0x10000000) && Script::CutsceneDisableAware)
+            eligible = false;
+    }
 
     //  LOD classification into m_UserType bits 28-31 (bit31 == radius >= 30).
     unsigned u = (unsigned)m_UserType & 0x0fffffffu;
@@ -414,15 +429,68 @@ void AuxQuadTree::Refresh()
     }
     m_UserType = (int)u;
 
-    //  Add iff eligible, radius >= 30 (bit31 set) and not already in the list (field_4D & 0x20).
+    QuadTree* const target = (field_4D & 0x40) ? Scene::AuxQuadTree : Scene::MainQuadTree;
+    if (!target)
+        eligible = false;
+
+    //  Spatial-tree membership. Bit27 (0x8000000) marks nodes excluded from
+    //  the tree (bullets, decals, shadows, text, fog...): unlink when linked.
+    //  Otherwise insert when unlinked and eligible, update when linked, and
+    //  unlink when linked but no longer eligible.
+    if (target)
+    {
+        if (m_UserType & 0x8000000)
+        {
+            if (field_4D & 0x10)
+            {
+                target->UnlinkEntry(this);
+                field_4D &= (uint8_t)~0x10;
+            }
+        }
+        else if (field_4D & 0x10)
+        {
+            if (!eligible)
+            {
+                target->UnlinkEntry(this);
+                field_4D &= (uint8_t)~0x10;
+            }
+            else
+            {
+                target->InsertEntryChecked(this, minBounds, maxBounds);
+            }
+        }
+        else if (eligible)
+        {
+            target->InsertEntry(this, minBounds, maxBounds);
+            field_4D |= 0x10;
+        }
+    }
+
+    //  Scene render-list membership: bit31 (radius >= 30) and eligible.
     if (eligible && ((int)m_UserType < 0))
     {
         if ((field_4D & 0x20) == 0)
-            Scene::SceneInstance->AddNodeToRenderLists(m_Owner);
+            Scene::SceneInstance->AddNodeToRenderLists(this);
         field_4D |= 0x20;
     }
     else
+    {
+        if (field_4D & 0x20)
+            Scene::SceneInstance->RemoveNodeFromRenderLists(this);
         field_4D &= (uint8_t)~0x20;
+    }
+
+    //  Quantize the bounds into the owner's packed scene-list entry (fixed
+    //  point, scale 4; radius rounded through the @951640 helper).
+    const int sceneListIndex = m_Owner->m_GlobalIdInSceneList;
+    if (sceneListIndex >= 0 && sceneListIndex < (int)Node::NodesList.size())
+    {
+        Node::PackedBoundsInfo& info = Node::NodesList[sceneListIndex];
+        info.BoundX = (uint16_t)(int)(m_Bounds.x * 4.0f);
+        info.BoundY = (uint16_t)(int)(m_Bounds.y * 4.0f);
+        info.BoundZ = (uint16_t)(int)(m_Bounds.z * 4.0f);
+        info.BoundA = (uint8_t)(int)std::nearbyint(m_Bounds.a * 4.0f + 1.0f);
+    }
 
     for (AuxQuadTree* child = m_FirstSibling; child; child = child->m_NextSibling)
         child->Refresh();
