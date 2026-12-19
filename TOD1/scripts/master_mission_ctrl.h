@@ -461,9 +461,9 @@ public:
 	static void PollEntityProp_869E80(Node* node, const uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
-		//  Port-side live-node guard: callers poll node words read
+		//  Port guard (live-node): callers poll node words read
 		//  from not-yet-initialized param slots (their VM setups
-		//  are unported), which can hold garbage pointers instead
+		//  are unresolved), which can hold garbage pointers instead
 		//  of null (observed SIGSEGV at node=0xbe5d2f1b on the
 		//  New Game loader path). TriggerGlobalScript precedent.
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
