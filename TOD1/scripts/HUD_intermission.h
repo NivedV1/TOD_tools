@@ -2976,9 +2976,346 @@ public:
 		}
 	}
 
-	// Purpose: @6C8D00 page-word resolver stub (unported): writes 0
-	// to *out so callers' AddProp paths stay deterministic.
-	static void Helper_6C8D00(ScriptThread*, int* out) { if (out) *out = 0; }
+	// Purpose: @6C8D00: page setup/resolver for the intermission menu
+	// (extent 0x6C8D00-0x6C9B16). The second argument is a two-word
+	// in/out buffer {result, mode}: `mode` selects which page is shown
+	// (negative and out-of-range modes are rejected), `result` is set to
+	// 1 on success and 0 on every early bail.
+	// Flow: disable every params+0xB0 row box; per mode clear the
+	// params+0x80 prop 0x2E/0x2F sub-list and enable its elements (other
+	// modes send 0x48/0xD3 to every row with the params+0x2D4 word), then
+	// re-send 0x48/0xD3 with params+0x2E4 for modes 0/1; clear
+	// params+0xB4 and walk the params+0xB8 page node's children
+	// (m_FirstChild/m_NextSibling), accepting up to params+0xDC/0xE0
+	// (else 0x3E7) of them by property id params+0xD4 (cache), prop
+	// 1 == 1, the params+0x398 filtered props 0x1D/0x1E and prop 6 (0x13
+	// rows need the "session_no_autosave" session variable unset). Each
+	// accepted row is pushed into params+0xB4, its prop 3 becomes the row
+	// box text slot and the box is enabled. Finally it refills
+	// params+0xC4/0xCC/0xD0/0xD8, styles the params+0x70 box and page
+	// arrows (0x472/0x473 sends), re-slots the rows, sets params+0xD4 =
+	// mode and params+0x28C = 1, and re-runs @6C5FE0.
+	static void Helper_6C8D00(ScriptThread* thread, int* out)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters || !out)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		Node* const settings80 = WordNode(p[0x80 / 4]);
+		Node* const selection = WordNode(p[0x70 / 4]);
+		const auto journal = [&](uint32_t id) { hud->_86B4B0(id); };
+		const auto elem65 = [&](unsigned listOffset, int index) -> uint32_t {
+			return ListElem65(p[listOffset / 4], index);
+		};
+		const auto elemNode65 = [&](unsigned listOffset, int index) -> Node* {
+			return WordNode(elem65(listOffset, index));
+		};
+		const auto poll80 = [&](uint32_t propId, uint32_t& word) {
+			PollWord869E80(settings80, propId, word);
+			if (settings80)
+				settings80->_86B4B0(propId);
+		};
+		const auto listClear = [&](unsigned listOffset) {
+			DataType* const listType = (DataType*)GlobalScriptsArray[65];
+			if (!listType)
+				return;
+			int* pp[1] = { (int*)&p[listOffset / 4] };
+			listType->PerformOperation(3, pp);
+		};
+		const auto listPushBack = [&](unsigned listOffset, uint32_t value) {
+			DataType* const listType = (DataType*)GlobalScriptsArray[65];
+			if (!listType)
+				return;
+			// Port op9 convention: element words inline at p[0], the
+			// handle word pointer at p[1] (ListType.cpp case 9).
+			int* pp[2] = { (int*)(uintptr_t)value, (int*)&p[listOffset / 4] };
+			listType->PerformOperation(9, pp);
+		};
+		const auto disableListElement = [&](unsigned listOffset, int index) {
+			DisableWord(thread, hud, elem65(listOffset, index));
+		};
+		const auto enableListElement = [&](unsigned listOffset, int index) {
+			EnableWord(thread, hud, elem65(listOffset, index));
+		};
+
+		uint32_t count = 0;
+
+		// @6C8D15: disable every params+0xB0 row box.
+		journal(0xF5);
+		p[0x43C / 4] = 0;
+		journal(0x1C);
+		while ((int32_t)p[0x43C / 4] <= ListCount65(p[0xB0 / 4]) - 1)
+		{
+			journal(0x1C);
+			disableListElement(0xB0, (int)p[0x43C / 4]);
+			if (thread->HasCallStackRef())
+				return;
+			journal(0xF5);
+			p[0x43C / 4] += 1;
+			journal(0x1C);
+		}
+
+		// @6C8DEC: mode-specific entry-list pass (limits params+0xDC/0xE0).
+		uint32_t limit = 0;
+		if (out[1] == 0 || out[1] == 1)
+		{
+			const uint32_t propId = out[1] == 0 ? 0x2E : 0x2F;
+			limit = out[1] == 0 ? p[0xDC / 4] : p[0xE0 / 4];
+			journal(0xF5);
+			p[0x43C / 4] = 0;
+			uint32_t handle = 0;
+			poll80(propId, handle);
+			while ((int32_t)p[0x43C / 4] <= ListCount65(handle) - 1)
+			{
+				poll80(propId, handle);
+				EnableWord(thread, hud, ListElem65(handle, (int)p[0x43C / 4]));
+				if (thread->HasCallStackRef())
+					return;
+				journal(0xF5);
+				p[0x43C / 4] += 1;
+				poll80(propId, handle);
+			}
+		}
+		else
+		{
+			limit = 0x3E7;
+			journal(0xF5);
+			p[0x43C / 4] = 0;
+			journal(0x1C);
+			while ((int32_t)p[0x43C / 4] <= ListCount65(p[0xB0 / 4]) - 1)
+			{
+				journal(0x1C);
+				uint32_t word = CacheWord(0x2D4);
+				TrigScript86A2B0(elemNode65(0xB0, (int)p[0x43C / 4]), 0x48, 0xD3, (const uint8_t*)&word);
+				if (thread->HasCallStackRef())
+					return;
+				journal(0xF5);
+				p[0x43C / 4] += 1;
+				journal(0x1C);
+			}
+		}
+
+		// @6C8F15: modes 0/1 re-send 0x48/0xD3 with the params+0x2E4 word.
+		if (out[1] == 0 || out[1] == 1)
+		{
+			journal(0xF5);
+			p[0x43C / 4] = 0;
+			journal(0x1C);
+			while ((int32_t)p[0x43C / 4] <= ListCount65(p[0xB0 / 4]) - 1)
+			{
+				journal(0x1C);
+				uint32_t word = CacheWord(0x2E4);
+				TrigScript86A2B0(elemNode65(0xB0, (int)p[0x43C / 4]), 0x48, 0xD3, (const uint8_t*)&word);
+				if (thread->HasCallStackRef())
+					return;
+				journal(0xF5);
+				p[0x43C / 4] += 1;
+				journal(0x1C);
+			}
+		}
+
+		// @6C91E1: page child walk.
+		journal(0x1E);
+		if (out[1] < 0 || ListCount65(p[0xB8 / 4]) <= out[1])
+		{
+			out[0] = 0;
+			return;
+		}
+		journal(0x1D);
+		listClear(0xB4);
+		journal(0x1E);
+		Node* const pageNode = elemNode65(0xB8, out[1]);
+		Node* child = pageNode ? pageNode->m_FirstChild : nullptr;   // native [page+0x44]
+		while (child != nullptr && (int32_t)count < (int32_t)limit)
+		{
+			uint32_t hasProperty = 0;
+			{
+				int args[2] = { 0, (int)CacheWord(0xD4) };
+				child->HasPropertyId(args);
+				hasProperty = (uint32_t)args[0];
+			}
+			if (hasProperty)
+			{
+				uint32_t prop = 0;
+				bool accept = false;
+				PollWord869E80(child, 1, prop);
+				if (prop == 1)
+				{
+					bool skip = false;
+					PollWord869E80(child, 0x1D, prop);
+					if (p[0x398 / 4] == 0 && prop == 1)
+						skip = true;
+					if (!skip)
+					{
+						PollWord869E80(child, 0x1E, prop);
+						if (p[0x398 / 4] == 1 && prop == 1)
+							skip = true;
+					}
+					if (!skip)
+					{
+						PollWord869E80(child, 6, prop);
+						if (prop == 0x13)
+						{
+							int args[2] = { 0, (int)(uintptr_t)"session_no_autosave" };
+							if (tBuiltin)
+								tBuiltin->GetSessionVariableTruth(args);
+							accept = args[0] != 1;
+						}
+						else
+							accept = true;
+					}
+				}
+				if (accept)
+				{
+					journal(0x1D);
+					listPushBack(0xB4, (uint32_t)(uintptr_t)child);
+					if ((int32_t)count < (int32_t)p[0xC8 / 4])
+					{
+						uint32_t slot = 0;
+						journal(0x1C);
+						PollWord869E80(child, 3, slot);
+						Node* const box = elemNode65(0xB0, (int)count);
+						if (box && EntityType::IsParentOf(tTextBox, box))
+							static_cast<TextBox*>(box)->SetTextSlotIndex((int)slot);
+						journal(0x1C);
+						enableListElement(0xB0, (int)count);
+						if (thread->HasCallStackRef())
+							return;
+					}
+					count += 1;
+				}
+			}
+			child = child->m_NextSibling;   // native [child+0x34]
+		}
+
+		// @6C94EA: refill the page window state.
+		journal(0x1D);
+		if (ListCount65(p[0xB4 / 4]) < 1)
+		{
+			out[0] = 0;
+			return;
+		}
+		journal(0x21);
+		p[0xC4 / 4] = count;
+		journal(0x23);
+		p[0xCC / 4] = 0;
+		journal(0x24);
+		p[0xD0 / 4] = 0;
+		if ((int32_t)p[0xC8 / 4] < (int32_t)p[0xC4 / 4])
+		{
+			journal(0x26);
+			p[0xD8 / 4] = 1;
+		}
+		else
+		{
+			journal(0x26);
+			p[0xD8 / 4] = 0;
+		}
+
+		Node* const cache390 = ParamNode(CacheScriptNode, 0x390);
+		if (p[0x284 / 4] == 0)
+		{
+			// @6C97CB: plain page.
+			uint32_t a = 0, b = 0, c = 0;
+			PollWord869E80(cache390, 0x31, a);
+			PollWord869E80(settings80, 0x3F, b);
+			PollWord869E80(cache390, 0x30, c);
+			uint32_t vec[4] = { a, b, c, 0 };
+			Trig86A340(settings80, 0x472, vec);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t word = 0;
+			PollSelf86A6A0(settings80, 0xC4B, word);
+			Trig86A340(settings80, 0x473, &word);
+			if (thread->HasCallStackRef())
+				return;
+			journal(0x32);
+			if (selection)
+				static_cast<Sprite*>(selection)->SetSpriteSize(Vector4f(260.f, 26.f, 1.f, 0.f));
+			p[0x108 / 4] = 0;
+		}
+		else
+		{
+			// @6C9583: page with a sub-page; rebuilds the entry list.
+			if ((int32_t)p[0x130 / 4] < 3)
+			{
+				Trig86A340(settings80, 0x470, nullptr);
+			}
+			else
+			{
+				uint32_t a = 0, b = 0, c = 0;
+				PollWord869E80(cache390, 0x31, a);
+				PollWord869E80(settings80, 0x3F, b);
+				PollWord869E80(settings80, 0x3D, c);
+				uint32_t vec[4] = { a, b, c, 1 };
+				Trig86A340(settings80, 0x472, vec);
+				if (thread->HasCallStackRef())
+					return;
+				uint32_t word = 0;
+				PollSelf86A6A0(settings80, 0xC4B, word);
+				Trig86A340(settings80, 0x473, &word);
+			}
+			if (thread->HasCallStackRef())
+				return;
+			journal(0x32);
+			p[0x108 / 4] = 1;
+			journal(0xF5);
+			p[0x43C / 4] = 0;
+			journal(0x1D);
+			while ((int32_t)p[0x43C / 4] <= ListCount65(p[0xB4 / 4]) - 1)
+			{
+				journal(0x1D);
+				Trig86A340(elemNode65(0xB4, (int)p[0x43C / 4]), 0x213, nullptr);
+				if (thread->HasCallStackRef())
+					return;
+				journal(0xF5);
+				p[0x43C / 4] += 1;
+				journal(0x1D);
+			}
+			if (selection)
+				static_cast<Sprite*>(selection)->SetSpriteSize(Vector4f(704.f, 26.f, 1.f, 0.f));
+			uint32_t handle = 0;
+			poll80(0x2A, handle);
+			DisableWord(thread, hud, ListElem65(handle, 8));
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		// @6C98DB: re-size the row boxes against the selection sprite.
+		journal(0xF5);
+		p[0x43C / 4] = 0;
+		journal(0x1C);
+		while ((int32_t)p[0x43C / 4] <= ListCount65(p[0xB0 / 4]) - 1)
+		{
+			journal(0x1C);
+			journal(0x1C);
+			Node* const rowBox = elemNode65(0xB0, (int)p[0x43C / 4]);
+			Vector4f rowSize;
+			if (rowBox)
+				static_cast<Sprite*>(rowBox)->GetSpriteSize(rowSize);
+			Vector4f selSize;
+			if (selection)
+				static_cast<Sprite*>(selection)->GetSpriteSize(selSize);
+			if (rowBox)
+				static_cast<Sprite*>(rowBox)->SetSpriteSize(Vector4f(selSize.x - 10.f, rowSize.y, rowSize.z, 0.f));
+			journal(0xF5);
+			p[0x43C / 4] += 1;
+			journal(0x1C);
+		}
+
+		// @6C9A93: publish the page and refresh the body.
+		journal(0x25);
+		p[0xD4 / 4] = (uint32_t)out[1];
+		journal(0x93);
+		p[0x28C / 4] = 1;
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6C5FE0(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		journal(0xB5);
+		p[0x314 / 4] = 0;
+		out[0] = 1;
+	}
 
 	// Purpose: @629A60 proportional map used by the @6BA420 command 0xE:
 	// given v = {out, lo0, hi0, lo1, hi1, t}, measure the two spans
@@ -4491,9 +4828,13 @@ public:
 					if (bailed())
 						return;
 					{
-						uint32_t local10 = 0;
-						Helper_6C8D00(thread, (int*)&local10);
-						uint32_t poll = 0;
+						// {result, mode}: @6C8D00 reads the page mode and
+						// writes the resolver result; native copies the
+						// result into the value slot, then overwrites it
+						// with the polled word.
+						int pageBuffer[2] = { 0, 0 };
+						Helper_6C8D00(thread, pageBuffer);
+						uint32_t poll = (uint32_t)pageBuffer[0];
 						PollWord869E80(hud, 0xC, poll);
 						AddProp869EA0(hud, 0x26, poll);
 					}
@@ -4506,9 +4847,12 @@ public:
 					if (bailed())
 						return;
 					{
-						uint32_t local10 = 1;
-						Helper_6C8D00(thread, (int*)&local10);
-						uint32_t poll = 0;
+						// {result, mode}: the native page selector here is the
+						// thread pointer (ebp at @6CAFFC, not a page index),
+						// so @6C8D00 takes its empty-page bail path.
+						int pageBuffer[2] = { 0, (int)(uintptr_t)thread };
+						Helper_6C8D00(thread, pageBuffer);
+						uint32_t poll = (uint32_t)pageBuffer[0];
 						PollWord869E80(hud, 0xD, poll);
 						AddProp869EA0(hud, 0x26, poll);
 					}
@@ -4517,9 +4861,9 @@ public:
 				case 7:
 					pageSetup(6, 1);
 					{
-						uint32_t local10 = 2;
+						int pageBuffer[2] = { 0, 2 }; // {result, mode}
 						ScriptThread::CurrentScriptNode = hud;
-						Helper_6C8D00(thread, (int*)&local10);
+						Helper_6C8D00(thread, pageBuffer);
 					}
 					if (bailed())
 						return;
@@ -4541,9 +4885,9 @@ public:
 				case 8:
 					pageSetup(7, 2);
 					{
-						uint32_t local10 = 3;
+						int pageBuffer[2] = { 0, 3 }; // {result, mode}
 						ScriptThread::CurrentScriptNode = hud;
-						Helper_6C8D00(thread, (int*)&local10);
+						Helper_6C8D00(thread, pageBuffer);
 					}
 					if (bailed())
 						return;
@@ -4577,9 +4921,9 @@ public:
 				case 0xD:
 					pageSetup(0xB, 3);
 					{
-						uint32_t local10 = 4;
+						int pageBuffer[2] = { 0, 4 }; // {result, mode}
 						ScriptThread::CurrentScriptNode = hud;
-						Helper_6C8D00(thread, (int*)&local10);
+						Helper_6C8D00(thread, pageBuffer);
 					}
 					if (bailed())
 						return;
@@ -4593,9 +4937,9 @@ public:
 				case 0xC:
 					pageSetup(8, 4);
 					{
-						uint32_t local10 = 5;
+						int pageBuffer[2] = { 0, 5 }; // {result, mode}
 						ScriptThread::CurrentScriptNode = hud;
-						Helper_6C8D00(thread, (int*)&local10);
+						Helper_6C8D00(thread, pageBuffer);
 					}
 					if (bailed())
 						return;
@@ -4609,9 +4953,9 @@ public:
 				case 0xE:
 					pageSetup(9, 5);
 					{
-						uint32_t local10 = 6;
+						int pageBuffer[2] = { 0, 6 }; // {result, mode}
 						ScriptThread::CurrentScriptNode = hud;
-						Helper_6C8D00(thread, (int*)&local10);
+						Helper_6C8D00(thread, pageBuffer);
 					}
 					if (bailed())
 						return;
@@ -4625,9 +4969,9 @@ public:
 				case 0xF:
 					pageSetup(10, 6);
 					{
-						uint32_t local10 = 7;
+						int pageBuffer[2] = { 0, 7 }; // {result, mode}
 						ScriptThread::CurrentScriptNode = hud;
-						Helper_6C8D00(thread, (int*)&local10);
+						Helper_6C8D00(thread, pageBuffer);
 					}
 					if (bailed())
 						return;
