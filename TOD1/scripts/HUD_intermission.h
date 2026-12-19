@@ -1776,7 +1776,56 @@ public:
 		}
 	}
 	static void Helper_6B2610(ScriptThread*, int*) {}
-	static void Helper_6C43E0(ScriptThread*, int*) {}
+	// Purpose: @6C43E0: page-open setup. It runs the latch reset
+	// (@6B0F80), sets the Cache+0x264 params+0x50 menu type to 2
+	// (journal 0x12 on that node), clears/arms the HUD latches with
+	// journals 0xB9/0xA8/0xA5/0xAB/0xAC/0x59/0xA9, stores the menu
+	// type in params+0x174 and runs the page setup (@6BC580). When no
+	// callstack ref results it disables params+0x64 under
+	// CommonScriptNode (@62E140) and Trig(0x469) on params+0x80.
+	static void Helper_6C43E0(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		Node* const cache264 = Cache264Node();
+		Helper_6B0F80(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		if (cache264)
+		{
+			cache264->_86B4B0(0x12);
+			if (cache264->m_Parameters)
+				cache264->m_Parameters[0x50 / 4] = 2;
+		}
+		hud->_86B4B0(0xB9);
+		p[0x32C / 4] = 0;
+		hud->_86B4B0(0xA8);
+		p[0x2E0 / 4] = 0;
+		hud->_86B4B0(0xA5);
+		p[0x2D4 / 4] = 1;
+		hud->_86B4B0(0xAB);
+		p[0x2EC / 4] = 1;
+		hud->_86B4B0(0xAC);
+		p[0x2F0 / 4] = 0;
+		hud->_86B4B0(0x59);
+		p[0x1A4 / 4] = 0;
+		hud->_86B4B0(0xA9);
+		p[0x2E4 / 4] = 1;
+		hud->_86B4B0(0x4D);
+		p[0x174 / 4] = ParamWord(cache264, 0x50);
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6BC580(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		uint32_t target = p[0x64 / 4];
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E140(thread, (int*)&target);
+		if (thread->HasCallStackRef())
+			return;
+		Trig86A340(WordNode(p[0x80 / 4]), 0x469, nullptr);
+	}
 	static void Helper_6C0C50(ScriptThread*, int*) {}
 	static void Helper_6C4530(ScriptThread*, int*) {}
 	// Purpose: @6C14F0: page-close position pass. After tearing down the
