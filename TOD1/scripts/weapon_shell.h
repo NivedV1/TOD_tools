@@ -634,8 +634,8 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x4DB (@848C40, objdump).
-	//  LEFT OPEN: the native body calls the unported 0x8460B0
-	//  (0x1FE bytes) and 0x846580 (0x990 bytes) helpers around its
+	//  LEFT OPEN: the native body calls 0x8460B0 (ported above) and
+	//  0x846580 (0x990-byte body, still unported) helpers around its
 	//  property/flag work. Only the DecreaseStateMessageCount tail
 	//  (@0x48CD50) is modelled here.
 	static void State_848C40(ScriptThread* thread, void*)
@@ -644,15 +644,240 @@ public:
 		thread->DecreaseStateMessageCount();
 	}
 
-	//  Purpose: paired state for method 0x4E4 (@8486D0, objdump).
-	//  LEFT OPEN: the native body journals 1, stores args[0] to
-	//  params+0x0C, calls the unported 0x847F20 helper (0x355 bytes)
-	//  and then the 0x62E110 flag helper under Common. Only the
-	//  DecreaseStateMessageCount tail (@0x48CD50) is modelled here.
-	static void State_8486D0(ScriptThread* thread, void*)
+	//  Purpose: native @0x847F20 (helper of State_8486D0, method
+	//  0x4E4): switch on the current node's params+0x0C (mode 0..7).
+	//  It first forwards params+0x54 / +0x58 through TriggerScript
+	//  (0x48/0xFA and 0x49/0xFB) when params+0x7C / +0x80 are set,
+	//  then triggers global script 0x67 on params+0x18's node's
+	//  params+0x0C. Per mode it fires global script 0x46 with one
+	//  element of the Cache params+0x434 list(entity) and mirrors
+	//  elements of the Cache params+0x410 / +0x3F0 lists into the
+	//  current node's params 0x70..0x80. The Cache-side markers are
+	//  journalled on CacheScriptNode, the property markers on the
+	//  current node (objdump receivers).
+	static void Helper_847F20(ScriptThread* thread)
 	{
-		//  left open (see purpose)
-		thread->DecreaseStateMessageCount();
+		Node* const cur = ScriptThread::CurrentScriptNode;
+		if (!cur || !cur->m_Parameters)
+			return;
+		uint32_t* const params = cur->m_Parameters;
+		auto saved = [&]() { return thread && thread->HasCallStackRef(); };
+		auto cacheWord = [](int off) { return ParamWord(CacheScriptNode, off); };
+		auto cacheMark = [](uint32_t id) { if (CacheScriptNode) CacheScriptNode->_86B4B0(id); };
+		auto curMark = [&](uint32_t id) { cur->_86B4B0(id); };
+		//  Element walk of GlobalScriptsArray[65] lists (raw layout,
+		//  Helper_8460B0 precedent).
+		auto listElem = [](uint32_t listWord, int index) -> uint32_t
+		{
+			DataType* const type = (DataType*)GlobalScriptsArray[65];
+			if (!listWord || !type)
+				return 0;
+			const uint32_t holder = *(const uint32_t*)(uintptr_t)((uintptr_t)listWord + 4);
+			if (!holder)
+				return 0;
+			const uint32_t base = *(const uint32_t*)(uintptr_t)(holder + 4);
+			if (!base)
+				return 0;
+			const int32_t scale = *(const int32_t*)((const char*)type + 0x24);
+			return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+		};
+		auto trigger = [&](int index)
+		{
+			uint32_t e = listElem(cacheWord(0x434), index);
+			cur->TriggerGlobalScript(0x46, &e);
+		};
+
+		if (params[0x7C / 4] != 0)
+		{
+			uint32_t arg = params[0x54 / 4];
+			((Node*)(uintptr_t)params[0x7C / 4])->TriggerScript(0x48, 0xFA, (const uint8_t*)&arg);
+			if (saved())
+				return;
+		}
+		if (params[0x80 / 4] != 0)
+		{
+			uint32_t arg = params[0x58 / 4];
+			((Node*)(uintptr_t)params[0x80 / 4])->TriggerScript(0x49, 0xFB, (const uint8_t*)&arg);
+			if (saved())
+				return;
+		}
+		{
+			Node* const n = ParamNode(cur, 0x18);
+			Node* const target = (n && n->m_Parameters)
+				? (Node*)(uintptr_t)n->m_Parameters[0xC / 4] : nullptr;
+			if (target)
+				target->TriggerGlobalScript(0x67, nullptr);
+			if (saved())
+				return;
+		}
+
+		const int mode = (int)params[0xC / 4];
+		switch (mode)
+		{
+		case 0:
+			cacheMark(0xED);
+			trigger(7);
+			if (saved()) return;
+			{
+				const uint32_t l = cacheWord(0x410);
+				cacheMark(0xE4); curMark(0x1A);
+				params[0x70 / 4] = listElem(l, 1);
+			}
+			{
+				const uint32_t l = cacheWord(0x3F0);
+				cacheMark(0xDC); curMark(0x1C);
+				params[0x78 / 4] = listElem(l, 0xBE);
+			}
+			{
+				const uint32_t l = cacheWord(0x3F0);
+				cacheMark(0xDC); curMark(0x1D);
+				params[0x7C / 4] = listElem(l, 0x39);
+			}
+			break;
+		case 1:
+			cacheMark(0xED);
+			trigger(1);
+			if (saved()) return;
+			{
+				const uint32_t l = cacheWord(0x410);
+				cacheMark(0xE4); curMark(0x1A);
+				params[0x70 / 4] = listElem(l, 1);
+			}
+			{
+				const uint32_t l = cacheWord(0x3F0);
+				cacheMark(0xDC); curMark(0x1C);
+				params[0x78 / 4] = listElem(l, 0xBD);
+			}
+			{
+				const uint32_t l = cacheWord(0x3F0);
+				cacheMark(0xDC); curMark(0x1D);
+				params[0x7C / 4] = listElem(l, 0x39);
+			}
+			break;
+		case 2:
+			cacheMark(0xED);
+			trigger(2);
+			if (saved()) return;
+			{
+				const uint32_t l = cacheWord(0x410);
+				cacheMark(0xE4); curMark(0x1B);
+				params[0x74 / 4] = listElem(l, 0);
+			}
+			{
+				const uint32_t l = cacheWord(0x410);
+				cacheMark(0xE4); curMark(0x1A);
+				params[0x70 / 4] = listElem(l, 1);
+			}
+			{
+				const uint32_t l = cacheWord(0x3F0);
+				cacheMark(0xDC); curMark(0x1C);
+				params[0x78 / 4] = listElem(l, 0xBC);
+			}
+			curMark(0x1D);
+			params[0x7C / 4] = 0;
+			break;
+		case 3:
+			cacheMark(0xED);
+			trigger(3);
+			if (saved()) return;
+			{
+				const uint32_t l = cacheWord(0x410);
+				cacheMark(0xE4); curMark(0x1B);
+				params[0x74 / 4] = listElem(l, 0);
+			}
+			{
+				const uint32_t l = cacheWord(0x410);
+				cacheMark(0xE4); curMark(0x1A);
+				params[0x70 / 4] = listElem(l, 1);
+			}
+			{
+				const uint32_t l = cacheWord(0x3F0);
+				cacheMark(0xDC); curMark(0x1C);
+				params[0x78 / 4] = listElem(l, 0xBD);
+			}
+			curMark(0x1D);
+			params[0x7C / 4] = 0;
+			{
+				const uint32_t l = cacheWord(0x3F0);
+				cacheMark(0xDC); curMark(0x1E);
+				params[0x80 / 4] = listElem(l, 0x87);
+			}
+			return;
+		case 4:
+			cacheMark(0xED);
+			trigger(4);
+			if (saved()) return;
+			{
+				const uint32_t l = cacheWord(0x410);
+				cacheMark(0xE4); curMark(0x1A);
+				params[0x70 / 4] = listElem(l, 2);
+			}
+			{
+				const uint32_t l = cacheWord(0x3F0);
+				cacheMark(0xDC); curMark(0x1C);
+				params[0x78 / 4] = listElem(l, 0x86);
+			}
+			curMark(0x1D);
+			params[0x7C / 4] = 0;
+			{
+				const uint32_t l = cacheWord(0x3F0);
+				cacheMark(0xDC); curMark(0x1E);
+				params[0x80 / 4] = listElem(l, 0x85);
+			}
+			return;
+		case 5:
+		case 6:
+		case 7:
+			cacheMark(0xED);
+			trigger(mode);
+			if (saved()) return;
+			{
+				const uint32_t l = cacheWord(0x410);
+				cacheMark(0xE4); curMark(0x1B);
+				params[0x74 / 4] = listElem(l, 0);
+			}
+			{
+				const uint32_t l = cacheWord(0x410);
+				cacheMark(0xE4); curMark(0x1A);
+				params[0x70 / 4] = listElem(l, 1);
+			}
+			{
+				const uint32_t l = cacheWord(0x3F0);
+				cacheMark(0xDC); curMark(0x1C);
+				params[0x78 / 4] = listElem(l, 0x82);
+			}
+			curMark(0x1D);
+			params[0x7C / 4] = 0;
+			break;
+		default:
+			return;
+		}
+		curMark(0x1E);
+		params[0x80 / 4] = 0;
+	}
+
+	//  Purpose: paired state for method 0x4E4 (@8486D0, objdump):
+	//  journals 1 on the current node, stores args[0] to params+0x0C,
+	//  runs Helper_847F20 (@0x847F20) and then the 0x62E110 flag
+	//  helper under Common, with the Decrease tail (@0x48CD50).
+	static void State_8486D0(ScriptThread* thread, void* args)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (node)
+		{
+			node->_86B4B0(1);
+			if (node->m_Parameters && args)
+				node->m_Parameters[0xC / sizeof(uint32_t)] = *(const uint32_t*)args;
+			Helper_847F20(thread);
+			if (thread && !thread->HasCallStackRef())
+			{
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Node* target = node;
+				Helper_62E110(thread, (int*)&target);
+			}
+		}
+		if (thread)
+			thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x4E5 (@848730, objdump):
