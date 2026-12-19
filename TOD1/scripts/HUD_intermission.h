@@ -489,7 +489,6 @@ public:
 	static void Helper_6C1BD0(ScriptThread*, int*) {}
 	static void Helper_6B02A0(ScriptThread*, int*) {}
 	static void Helper_6B1820(ScriptThread*, int*) {}
-	static void Helper_6B1320(ScriptThread*, int*) {}
 	static void Helper_6C9B20(ScriptThread*, int*) {}
 	static void Helper_6C58F0(ScriptThread*, int*) {}
 	static void Helper_6B2610(ScriptThread*, int*) {}
@@ -814,6 +813,168 @@ public:
 				ScriptThread::CurrentScriptNode = CommonScriptNode;
 				Helper_62E110(thread, (int*)&enable);
 			}
+		}
+	}
+
+	// Purpose: @6B1320: re-toggles the three-entry params+0x1DC/0x1E0
+	// and (8-entry) params+0x1D4/0x1D8 node lists under CommonScriptNode
+	// with journals 0x67/0x68 and 0x65/0x66. After the second list is
+	// exhausted it disables the params+0x80 props 0x16..0x1E, then walks
+	// the params+0x80 prop 0x2A list (journal 0x2A) and disables elements
+	// 9..11. Every step bails out when the thread gains a callstack ref.
+	static void Helper_6B1320(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		Node* const settings = WordNode(p[0x80 / 4]);
+
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		do
+		{
+			hud->_86B4B0(0x67);
+			if (ListElem65(p[0x1DC / 4], (int)p[0x43C / 4]) != 0)
+			{
+				hud->_86B4B0(0x67);
+				uint32_t target = ListElem65(p[0x1DC / 4], (int)p[0x43C / 4]);
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(thread, (int*)&target);
+				if (thread->HasCallStackRef())
+					return;
+				hud->_86B4B0(0x68);
+				target = ListElem65(p[0x1E0 / 4], (int)p[0x43C / 4]);
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(thread, (int*)&target);
+				if (thread->HasCallStackRef())
+					return;
+			}
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] += 1;
+		} while ((int32_t)p[0x43C / 4] < 3);
+
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		do
+		{
+			hud->_86B4B0(0x65);
+			if (ListElem65(p[0x1D4 / 4], (int)p[0x43C / 4]) != 0)
+			{
+				hud->_86B4B0(0x65);
+				uint32_t target = ListElem65(p[0x1D4 / 4], (int)p[0x43C / 4]);
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(thread, (int*)&target);
+				if (thread->HasCallStackRef())
+					return;
+				hud->_86B4B0(0x66);
+				target = ListElem65(p[0x1D8 / 4], (int)p[0x43C / 4]);
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(thread, (int*)&target);
+				if (thread->HasCallStackRef())
+					return;
+			}
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] += 1;
+			if ((int32_t)p[0x43C / 4] <= 8)
+				continue;
+
+			for (uint32_t prop = 0x16; prop <= 0x1E; ++prop)
+			{
+				uint32_t target = 0;
+				PollWord869E80(settings, prop, target);
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(thread, (int*)&target);
+				if (thread->HasCallStackRef())
+					return;
+			}
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] = 0;
+			do
+			{
+				uint32_t handle = 0;
+				PollWord869E80(settings, 0x2A, handle);
+				if (settings)
+					settings->_86B4B0(0x2A);
+				uint32_t target = ListElem65(handle, (int)p[0x43C / 4] + 9);
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(thread, (int*)&target);
+				if (thread->HasCallStackRef())
+					return;
+				hud->_86B4B0(0xF5);
+				p[0x43C / 4] += 1;
+			} while ((int32_t)p[0x43C / 4] < 3);
+			return;
+		} while (true);
+	}
+
+	// Purpose: @6BA120: first disables every params+0x88 node (journal
+	// 0x12 around each) under CommonScriptNode, then walks params+0xB4:
+	// journals 0x12/0x1D, sets the params+0x88 text slot from the
+	// params+0xB4 element's prop 0x19, journals 0x12/0x1C, repositions the
+	// params+0x88 node to {470, params+0xB0 element y + 6, 0, 0}, journals
+	// 0x12 and enables the params+0x88 node. Bails whenever the thread
+	// gains a callstack ref.
+	static void Helper_6BA120(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		hud->_86B4B0(0x12);
+		int count = ListCount65(p[0x88 / 4]);
+		while ((int32_t)p[0x43C / 4] <= count - 1)
+		{
+			hud->_86B4B0(0x12);
+			uint32_t target = ListElem65(p[0x88 / 4], (int)p[0x43C / 4]);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, (int*)&target);
+			if (thread->HasCallStackRef())
+				return;
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] += 1;
+			hud->_86B4B0(0x12);
+			count = ListCount65(p[0x88 / 4]);
+		}
+
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		hud->_86B4B0(0x1D);
+		count = ListCount65(p[0xB4 / 4]);
+		while ((int32_t)p[0x43C / 4] <= count - 1)
+		{
+			hud->_86B4B0(0x12);
+			hud->_86B4B0(0x1D);
+			Node* const elemB4 =
+				(Node*)(uintptr_t)ListElem65(p[0xB4 / 4], (int)p[0x43C / 4]);
+			uint32_t slot = 0;
+			PollWord869E80(elemB4, 0x19, slot);
+			Node* const elem88 =
+				(Node*)(uintptr_t)ListElem65(p[0x88 / 4], (int)p[0x43C / 4]);
+			if (elem88 && EntityType::IsParentOf(tTextBox, elem88))
+				static_cast<TextBox*>(elem88)->SetTextSlotIndex((int)slot);
+			hud->_86B4B0(0x12);
+			hud->_86B4B0(0x1C);
+			Vector4f pos;
+			Node* const elemB0 =
+				(Node*)(uintptr_t)ListElem65(p[0xB0 / 4], (int)p[0x43C / 4]);
+			if (elemB0)
+				elemB0->GetPos(pos);
+			const Vector4f dest(470.0f, pos.y + 6.0f, 0.0f, 0.0f);
+			if (elem88)
+				elem88->SetPos(dest);
+			hud->_86B4B0(0x12);
+			uint32_t target = ListElem65(p[0x88 / 4], (int)p[0x43C / 4]);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110(thread, (int*)&target);
+			if (thread->HasCallStackRef())
+				return;
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] += 1;
+			hud->_86B4B0(0x1D);
+			count = ListCount65(p[0xB4 / 4]);
 		}
 	}
 
