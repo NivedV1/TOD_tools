@@ -2333,17 +2333,86 @@ public:
 	}
 
 
-	//  Purpose: documented no-op stub for the placeholder
-	//  helper @0x62A150 (cdecl (thread, &buf)), LEFT OPEN: the
-	//  native body (~0x3F4 bytes of SSE) reads the three floats at
-	//  buf+0x10/+0x14/+0x18, builds a rotation basis against
-	//  BuiltinType::UpVector ([0x9B70B4]) and BuiltinType::Orient
-	//  ([0x9B70D4]), runs matrix-to-quaternion @0x46BB10 and writes
-	//  the quaternion to buf+0x0..0xC. Transcribing the SSE by hand
-	//  would be unverifiable without a build, so buf stays as
-	//  seeded.
-	static void HelperStub62A150(ScriptThread*, uint32_t*)
+	//  Purpose: matrix-to-quaternion conversion (@0x46BB10,
+	//  trace/diagonal branch selection; character_Normal_Move_ctrl
+	//  copy). Input is a 4x4 row-major matrix (16 floats), output
+	//  the quaternion (x,y,z,w) written to out4.
+	static void Helper_46BB10(const float* m, float* out4)
 	{
+		const float trace = m[0] + m[5] + m[10];
+		if (trace > 0.0f)
+		{
+			const float s = sqrtf(trace + 1.0f) * 2.0f;
+			out4[3] = 0.25f * s;
+			out4[0] = (m[9] - m[6]) / s;
+			out4[1] = (m[2] - m[8]) / s;
+			out4[2] = (m[7] - m[1]) / s;
+		}
+		else if (m[0] > m[5] && m[0] > m[10])
+		{
+			const float s = sqrtf(1.0f + m[0] - m[5] - m[10]) * 2.0f;
+			out4[3] = (m[9] - m[6]) / s;
+			out4[0] = 0.25f * s;
+			out4[1] = (m[1] + m[4]) / s;
+			out4[2] = (m[2] + m[8]) / s;
+		}
+		else if (m[5] > m[10])
+		{
+			const float s = sqrtf(1.0f + m[5] - m[0] - m[10]) * 2.0f;
+			out4[3] = (m[2] - m[8]) / s;
+			out4[0] = (m[1] + m[4]) / s;
+			out4[1] = 0.25f * s;
+			out4[2] = (m[6] + m[9]) / s;
+		}
+		else
+		{
+			const float s = sqrtf(1.0f + m[10] - m[0] - m[5]) * 2.0f;
+			out4[3] = (m[7] - m[1]) / s;
+			out4[0] = (m[2] + m[8]) / s;
+			out4[1] = (m[6] + m[9]) / s;
+			out4[2] = 0.25f * s;
+		}
+	}
+
+	//  Purpose: native helper @0x62A150 (cdecl (thread, buf)): builds an
+	//  orthonormal rotation basis from the direction in buf[4..6] and
+	//  writes its quaternion to buf[0..3] (@46BB10). The secondary axis is
+	//  Y when the direction's XZ length is at least 0.9f, otherwise Z
+	//  (mirroring the native fVar2/fVar5 selection).
+	static void Helper_62A150(ScriptThread*, uint32_t* buf)
+	{
+		if (!buf)
+			return;
+		float* const out = (float*)buf;
+		const float x = out[4], y = out[5], z = out[6];
+
+		float f2 = -x;
+		const float f3 = 0.0f;
+		const float f4 = z;
+		float f5 = 0.0f;
+		if (0.9f <= f2 * f2 + f3 * f3 + f4 * f4) //  @0x9B38F0
+			f2 = 1.0f;
+		else
+		{
+			f5 = 1.0f;
+			f2 = 0.0f;
+		}
+
+		float m[16] = {};
+		m[0] = z * f2;
+		m[1] = 0.0f - z * f5;
+		m[2] = y * f5 - f2 * x;
+		m[5] = 1.0f;
+		m[8] = x;
+		m[9] = y;
+		m[10] = z;
+
+		float q[4];
+		Helper_46BB10(m, q);
+		out[0] = q[0];
+		out[1] = q[1];
+		out[2] = q[2];
+		out[3] = q[3];
 	}
 
 	//  Purpose: placeholder thread handler @0x816DF0
@@ -2372,7 +2441,7 @@ public:
 	//  GetWorldPos copies into slots8-10, quat-diff
 	//  into slots8-10, journal 0x3A + store-self with
 	//  params+0x118 = 0, quat multiply buffers,
-	//  HelperStub62A150 + SetWorldOrient (@0x88E660),
+	//  Helper_62A150 + SetWorldOrient (@0x88E660),
 	//  GetWorldOrient (@0x88CAE0) copies, journal-0x2F
 	//  compare branches, journal 0x32 with
 	//  HasPropertyId (@0x86A130) / trig 0x191 / prop
@@ -2397,7 +2466,7 @@ public:
 	//  store-self (gate pop(0x16)) into GetWorldOrient
 	//  copies (gate pop(0x17)); journal 0x2F compare
 	//  (gate pop(0x18), state 24) into the long quat
-	//  block (HelperStub62A150, SetWorldOrient) with
+	//  block (Helper_62A150, SetWorldOrient) with
 	//  gate pop(0x19) (state 25) into trig 0xB8 / setter
 	//  0xF3 / TriggerScript (0x3A, 0x3A) / trig 0xAE
 	//  chain through gates pop(0x1A)-pop(0x20) (states
@@ -2667,7 +2736,7 @@ public:
 				bits(quat[0]), bits(quat[1]), bits(quat[2]), bits(quat[3])
 			};
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub62A150(thread, helperBuf);
+			Helper_62A150(thread, helperBuf);
 			Node* const nodeC = (Node*)(uintptr_t)params[0xC / sizeof(uint32_t)];
 			if (nodeC)
 				nodeC->SetWorldOrient(*reinterpret_cast<Orientation*>(helperBuf));
@@ -2731,7 +2800,7 @@ public:
 				bits(slotF(20)), bits(slotF(21)), bits(slotF(22)), 0
 			};
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub62A150(thread, helperBuf);
+			Helper_62A150(thread, helperBuf);
 			Node* const nodeC = (Node*)(uintptr_t)params[0xC / sizeof(uint32_t)];
 			if (nodeC)
 				nodeC->SetWorldOrient(*reinterpret_cast<Orientation*>(helperBuf));
@@ -3004,7 +3073,7 @@ public:
 				bits(slotF(20)), bits(slotF(21)), bits(slotF(22)), 0
 			};
 			ScriptThread::CurrentScriptNode = node;
-			HelperStub62A150(thread, helperBuf);
+			Helper_62A150(thread, helperBuf);
 			Node* const nodeC = (Node*)(uintptr_t)params[0xC / sizeof(uint32_t)];
 			if (nodeC)
 				nodeC->SetWorldOrient(*reinterpret_cast<Orientation*>(helperBuf));
