@@ -14,6 +14,17 @@
 //  - nodes are 0x20 bytes: four uint16 child indices at +0x00, four entry
 //    words at +0x08, parent index at +0x18, level at +0x1A, flags at +0x1B;
 //  - the pool is linked as a free list through child[0].
+//
+// Decoded next layer (not modelled yet):
+//  - @881EC0: unlink an owner from all four node entry chains and collapse
+//    empty ancestors (owner chain at +0xCC, node indices at +0xBC).
+//  - @882010: filtered iterator over owner chains; tree +0x20 is the filter
+//    mask, +0x28 the current key, +0x2C..+0x38 the page cursor, +0x34 the
+//    current slot. Owners carry a key at +0xC4 and flags at +0xC8.
+//  - @882100: recursive insert; @882500: range entry; @882720: setup.
+//  - External callers: Light methods at 0x880F64 (@882720),
+//    0x880FE4/0x881433 (@881EC0), 0x881033/0x88136B (@882500),
+//    0x881869 (@882690) and 0x8819EC (@882010).
 class LightQuadTree
 {
 public:
