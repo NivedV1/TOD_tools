@@ -6132,14 +6132,12 @@ public:
 			{
 				if (p[0x294 / 4] == 0)
 				{
-					// DEVIATION (documented): at startup +0x330 is set
-					// and native realtime input fills +0x2D8 per focused
-					// row before raising +0x2C0; that controller is
-					// unported and leaves +0x2D8 = 0, which natively
-					// tails immediately. Fall through to the
-					// entry-action switch when +0x2D8 == 0.
+					// @6CB18E: +0x330 == 0 runs the entry-action
+					// dispatch below; otherwise +0x2D8 (filled by
+					// @6C7810 from Thread_6CECE0 case 0) selects the
+					// page sub-action 1/3/0xA/0xB and 0 tails.
 					const int32_t subWord = (int32_t)p[0x2D8 / 4];
-					if (p[0x330 / 4] == 0 || subWord == 0)
+					if (p[0x330 / 4] == 0)
 					{
 						if (p[0x174 / 4] == 5)
 						{
@@ -6554,7 +6552,13 @@ public:
 					}
 
 					// params+0x294 == 0 && params+0x330 != 0: +0x2D8 switch.
+					// @6CB1A2: a zero sub-action tails (@6CC905).
 					const int32_t sub = subWord;
+					if (sub == 0)
+					{
+						tail();
+						return;
+					}
 					if (sub == 1)
 					{
 						if (p[0x26C / 4] == 0)
@@ -7785,6 +7789,146 @@ public:
 	// selected by matching this thread pointer in the callstack).
 	static void Thread_6D4270(ScriptThread* thread) { Park(thread); }
 
+	// Purpose: @6C7810 head: resolve the current page's sub-action
+	// (params+0x2D8) and detail word (params+0x2DC) from the
+	// Cache254->0x5C page node, the Common+0x84 nodes and the menu
+	// type (params+0x154), journaling 0xA6/0xA7 around the writes.
+	// Values: 3 (page has a 0x38 record), 0xA (normal page), 0xB
+	// (menu-type 0 with a page word), 1 (+0x14C set). Called from
+	// Thread_6CECE0 case 0 after +0x330 is set and Helper_6B02A0
+	// runs (@6CFA4E..@6CFA92). The remainder of @6C7810 (@6C7B96
+	// onward: page text/position passes, including the @6B34E0 text
+	// pass in this helper's +0x14C branch) is a documented stub
+	// outside the +0x2D8 scope.
+	static void Helper_6C7810_PageSub(ScriptThread* thread)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		auto bailed = [&]() { return thread->HasCallStackRef(); };
+		auto pollSelf = [&](Node* node, uint32_t prop, uint32_t& out) {
+			PollSelf86A6A0(node, prop, out);
+		};
+		auto pollMenu = [&](uint32_t prop, uint32_t& out) {
+			PollWord869E80(ParamNode(hud, 0x80), prop, out);
+		};
+
+		Helper_6B1260(thread, nullptr);
+		if (bailed())
+			return;
+		Node* const pageNode = Cache254Child(0x5C);
+		Send869E60(pageNode, -10, nullptr);
+		if (bailed())
+			return;
+		const uint32_t pageWord = ParamWord(pageNode, 0x4C);
+
+		// Shared tails of the @6C7972..@6C7B03 decision tree.
+		auto tailA7 = [&]() {
+			hud->_86B4B0(0xA6);
+			p[0x2D8 / 4] = 0xA;
+			hud->_86B4B0(0xA7);
+			p[0x2DC / 4] = 0;
+		};
+		auto tailB03 = [&]() {
+			uint32_t v = 0;
+			pollMenu(0x48, v);
+			hud->_86B4B0(0xA7);
+			p[0x2DC / 4] = 0xA;
+		};
+		auto tailA19 = [&]() {
+			uint32_t v = 0;
+			pollMenu(0x48, v);
+			tailA7();
+		};
+		auto tailAD9 = [&]() {
+			uint32_t v = 0;
+			pollMenu(0x49, v);
+			hud->_86B4B0(0xA6);
+			p[0x2D8 / 4] = 0xB;
+			tailB03();
+		};
+		auto l7972 = [&]() {
+			if (pageWord != 0)
+			{
+				tailA19();
+				return;
+			}
+			if (ParamWord(Cache25CNode(), 0x38) != 0)
+			{
+				tailAD9();
+				return;
+			}
+			uint32_t v = 0;
+			pollMenu(0x3C, v);
+			hud->_86B4B0(0xA6);
+			p[0x2D8 / 4] = 3;
+			tailB03();
+		};
+		auto menuSwitch = [&]() {
+			const uint32_t menuType = p[0x154 / 4];
+			if (menuType == 2)
+			{
+				uint32_t v = 0;
+				pollMenu(0x48, v);
+				tailA7();
+			}
+			else if (menuType == 1)
+			{
+				uint32_t v = 0;
+				pollMenu(0x40, v);
+				hud->_86B4B0(0xA6);
+				pollMenu(0x47, v);
+				p[0x2D8 / 4] = 3;
+				hud->_86B4B0(0xA7);
+				p[0x2DC / 4] = 2;
+			}
+			else if (menuType == 0)
+			{
+				if (pageWord != 0)
+					tailA19();
+				else
+					tailAD9();
+			}
+		};
+
+		if (p[0x14C / 4] != 0)
+		{
+			uint32_t v = 0;
+			pollMenu(0x3B, v);
+			hud->_86B4B0(0xA6);
+			p[0x2D8 / 4] = 1;
+			hud->_86B4B0(0xA7);
+			p[0x2DC / 4] = 0;
+			// @6B34E0 page text pass: documented stub (separate body).
+			return;
+		}
+
+		Node* const common84 = ParamNode(CommonScriptNode, 0x84);
+		Node* const propNode = ParamNode(common84, 0x58);
+		bool skipCompare = false;
+		uint32_t polled = 0;
+		pollSelf(propNode, 0xA7A, polled);
+		if (polled == 0x1C)
+			skipCompare = true;
+		else if (ParamWord(ParamNode(common84, 0x48), 0x6C) == 0x13)
+			skipCompare = true;
+		if (!skipCompare)
+		{
+			uint32_t f0 = 0, f1 = 0;
+			pollSelf(propNode, 0x618, f0);
+			pollSelf(propNode, 0x619, f1);
+			const float x0 = *reinterpret_cast<const float*>(&f0);
+			const float x1 = *reinterpret_cast<const float*>(&f1);
+			if (x0 < x1)
+			{
+				menuSwitch();
+				return;
+			}
+		}
+		l7972();
+	}
+
 	// Purpose: menu thread handler @6CECE0 (the HUD_intermission
 	// main thread; locals x11). Case 0 adjusts the stack by 15,
 	// zeroes locals 0/14, journals 0x40 on Cache+0x254 (clearing
@@ -7792,10 +7936,13 @@ public:
 	// re-sends 0x3C2 with params+0x434), Trig(0x49D) when +0x2E0
 	// is set, then the one-shots +0x2C0/+0x2C4/+0x2C8 gated 3/4/5,
 	// the Cache+0x314 fade-in (prop 0x28 = 1.0f, send -5 to
-	// Cache254->0x60) and the +0x2EC close branch. The remaining
-	// case-0 body (float setup + menu-type dispatch, natives
-	// @6CEDxx onward) and cases 1..0x5C continuations are not yet
-	// ported: they gate and park (Update drives the tick loop).
+	// Cache254->0x60) and the +0x2EC close branch. The close branch
+	// then runs the @6CFA4E page activation (Helper_6B02A0) and the
+	// @6C7810 +0x2D8/+0x2DC page sub-action head
+	// (Helper_6C7810_PageSub). The rest of the case-0 body (float
+	// setup + menu-type dispatch, natives @6CEDxx onward) and cases
+	// 1..0x5C continuations are documented stubs: they gate and park
+	// (Update drives the tick loop).
 	static void Thread_6CECE0(ScriptThread* thread)
 	{
 		Node* const hud = thread->CurrentCallStackNode();
@@ -7909,7 +8056,16 @@ public:
 			if (!GateNext(thread, 8))
 				return;
 			hud->_86B4B0(0xBA);
-			// Remaining case-0 body unported (see header comment).
+			// @6CFA4E..@6CFA92: mark the page active, place the entry
+			// boxes and fill the +0x2D8/+0x2DC page sub-action.
+			p[0x330 / 4] = 1;
+			Helper_6B02A0(thread, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			Helper_6C7810_PageSub(thread);
+			if (thread->HasCallStackRef())
+				return;
+			// The remaining case-0 body is a documented stub (see header).
 		}
 		thread->SetCurrentStackState(1);
 		thread->SetSleepFlags(true, false);
