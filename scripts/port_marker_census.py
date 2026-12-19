@@ -30,6 +30,32 @@ MARKERS = {
     "documented_noop": re.compile(r"\bdocumented no-op\b", re.IGNORECASE),
 }
 OPEN_MARKERS = ("not_ported", "unported", "left_open")
+#  A marker is BLOCKED when its own comment records that the native body
+#  cannot be recovered statically (SecuROM VM thunk, stripped copy-protection
+#  section, or an explicitly unreconstructable import).
+BLOCKER_PHRASES = (
+    "not recoverable",
+    "cannot be reconstructed",
+    "does not decode",
+    "do not decode",
+    "encrypted vm",
+)
+
+
+def comment_block(lines: list[str], number: int) -> str:
+    """Contiguous comment/blank block around a 1-based line number."""
+    index = number - 1
+    first = last = index
+
+    def is_comment(k: int) -> bool:
+        stripped = lines[k].strip()
+        return stripped.startswith("//") or not stripped
+
+    while first > 0 and is_comment(first - 1):
+        first -= 1
+    while last + 1 < len(lines) and is_comment(last + 1):
+        last += 1
+    return "\n".join(lines[first:last + 1]).lower()
 
 
 def files() -> list[Path]:
@@ -39,6 +65,7 @@ def files() -> list[Path]:
 def main() -> int:
     counts = {name: 0 for name in MARKERS}
     open_files: list[tuple[Path, list[str], list[str]]] = []
+    blocked_files: list[tuple[Path, list[str], list[str]]] = []
     documented_files: list[tuple[Path, list[str], list[str]]] = []
 
     for path in files():
@@ -63,17 +90,34 @@ def main() -> int:
                     context.append(f"      {number}: {line.strip()[:150]}")
         entry = (path.relative_to(ROOT), found, context)
         if any(name in OPEN_MARKERS for name in found):
-            open_files.append(entry)
+            #  Check every open-marker line: the file is BLOCKED only when
+            #  each one is explained by unrecoverable native code.
+            blocked = True
+            for number, line in enumerate(lines, 1):
+                if not any(MARKERS[name].search(line) for name in OPEN_MARKERS):
+                    continue
+                window = comment_block(lines, number)
+                if not any(phrase in window for phrase in BLOCKER_PHRASES):
+                    blocked = False
+                    break
+            (blocked_files if blocked else open_files).append(entry)
         else:
             documented_files.append(entry)
 
     print(f"scanned {len(files())} source files under {SOURCE_DIR.relative_to(ROOT)}")
     print("marker files:", ", ".join(f"{name}={count}" for name, count in counts.items() if count))
     print(f"open-marker files: {len(open_files)}")
+    print(f"blocked (unrecoverable native body) files: {len(blocked_files)}")
     print(f"documented-only files: {len(documented_files)}")
 
     print("\nOPEN (needs a port or a verified correction):")
     for path, found, context in open_files:
+        print(f"  {path}: {', '.join(found)}")
+        for line in context:
+            print(line)
+
+    print("\nBLOCKED (marker checked: native body not statically recoverable):")
+    for path, found, context in blocked_files:
         print(f"  {path}: {', '.join(found)}")
         for line in context:
             print(line)
