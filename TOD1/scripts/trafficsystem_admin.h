@@ -1007,6 +1007,42 @@ public:
 			sectionType->Delete((char*)&section);
 	}
 
+	//  Purpose: script-local entity gate helper @0x7C81F0 (cdecl
+	//  (thread, buf); buf[1] is the entity, buf[0] is written;
+	//  called by Helper_7D1650; verified with REA + objdump):
+	//  reads property 0x626 of buf[1] (journal 0x21) into
+	//  params+0x90. When that node's params[6] == 1 and Cache
+	//  params+0x274->params[1] minus poll 9 of buf[1] is under 500
+	//  it writes 1; otherwise it polls 2 on the params+0x28 node of
+	//  the property-0x626 node's params+0x2C and writes 1 when that
+	//  poll is <= 0, else 0.
+	static void Helper_7C81F0(ScriptThread*, int* buf)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!node || !node->m_Parameters || !buf)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		uint32_t prop626 = GetPropWord_86A6A0(
+			(Node*)(uintptr_t)(uint32_t)buf[1], 0x626);
+		node->_86B4B0(0x21);
+		params[0x90 / sizeof(uint32_t)] = prop626;
+		const int mode = (int)ParamWord((Node*)(uintptr_t)prop626, 0x18);
+		const uint32_t cacheNode = ParamWord(CacheScriptNode, 0x274);
+		const int cacheWord4 = (int)ParamWord((Node*)(uintptr_t)cacheNode, 4);
+		uint32_t poll9 = 0;
+		PollWord_869E80((Node*)(uintptr_t)(uint32_t)buf[1], 9, poll9);
+		if (mode == 1 && cacheWord4 - (int)poll9 < 500)
+		{
+			buf[0] = 1;
+			return;
+		}
+		const uint32_t sectionNode = ParamWord((Node*)(uintptr_t)prop626, 0x2C);
+		const uint32_t queueNode = ParamWord((Node*)(uintptr_t)sectionNode, 0x28);
+		uint32_t poll2 = 0;
+		PollWord_869E80((Node*)(uintptr_t)queueNode, 2, poll2);
+		buf[0] = ((int)poll2 <= 0) ? 1 : 0;
+	}
+
 	//  LEFT OPEN: helper @0x7D1650 (real GOG body 0x7D1650-0x7D2B9C,
 	//  ~0x154D bytes, cdecl (thread, buf); called by helpers
 	//  @7D3010/@7D3B70 and Handler_7D4600 case 8). The body is a
@@ -1328,15 +1364,227 @@ public:
 	{
 	}
 
-	//  LEFT OPEN: helper @0x7CF980 (real GOG body
-	//  0x7CF980-0x7CFFA8, ~0x629 bytes; called by Helper_7D0440/
-	//  @7D0FE0): property-0x626 read (journal 8) and polls
-	//  9/8/7/0xA/2 in sequence, selecting candidate sections.
-	//  Not ported: the selection pipeline mixes several cloned
-	//  s_traffic_section buffers, and the call receivers need a
-	//  per-instruction pass before a faithful translation is safe.
-	static void Helper_7CF980(ScriptThread*, int*)
+	//  Purpose: section selection helper @0x7CF980 (cdecl
+	//  (thread, buf); buf[1] is the entity, buf[2] gates the first
+	//  scan, buf[0] is written; called by Helper_7D0440/@7D0FE0;
+	//  verified with REA + objdump): reads property 0x626 of buf[1]
+	//  (journal 8) into params+0x2C. When that node's params[6] == 1
+	//  and Cache params+0x274->params[1] minus poll 9 of buf[1] is
+	//  under 500 it writes 1. Otherwise it takes the section index
+	//  node from params+0x28/0x2C; unless buf[2] is set it scans the
+	//  property-8 section list for a section whose params[6] == 2
+	//  (bailing with 1 when none matches), then scans the property-7
+	//  entity list for an entity (other than the index node) whose
+	//  poll 10 equals the index node's poll 10. With no such entity
+	//  it writes 1; otherwise it rescans the matched entity's
+	//  property-8 sections, tracking one whose params[6] == 2 or one
+	//  whose queue entities all have poll 2 <= 0.3 (leaving early
+	//  when OneOverLength < 0.3). Finally, when OneOverLength < 0.3,
+	//  the tracked section exists with a cleared flag and params+0x50
+	//  is 0, it rejects the result if the matched entity's first
+	//  property-8 section has Status set. buf[0] = result.
+	static void Helper_7CF980(ScriptThread*, int* buf)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!buf || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const sectionType = (DataType*)GlobalScriptsArray[152];
+		DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
+		DataType* const sectionListType = (DataType*)GlobalScriptsArray[159];
+
+		int clone = 0;
+		int candidate = 0;
+		int chosen = 0;
+		if (sectionType)
+		{
+			sectionType->ReturnNew(&clone);
+			sectionType->ReturnNew(&candidate);
+			sectionType->ReturnNew(&chosen);
+		}
+
+		uint32_t prop626 = GetPropWord_86A6A0(
+			(Node*)(uintptr_t)(uint32_t)buf[1], 0x626);
+		node->_86B4B0(8);
+		params[0x2C / sizeof(uint32_t)] = prop626;
+
+		const int mode18 = (int)ParamWord((Node*)(uintptr_t)prop626, 0x18);
+		const uint32_t cacheNode = ParamWord(CacheScriptNode, 0x274);
+		const int cacheWord4 = (int)ParamWord((Node*)(uintptr_t)cacheNode, 4);
+		uint32_t poll9 = 0;
+		PollWord_869E80((Node*)(uintptr_t)(uint32_t)buf[1], 9, poll9);
+		if (mode18 == 1 && cacheWord4 - (int)poll9 < 500)
+		{
+			buf[0] = 1;
+		}
+		else
+		{
+			uint32_t indexNode = ParamWord((Node*)(uintptr_t)prop626, 0x28);
+			const uint32_t node2C = ParamWord((Node*)(uintptr_t)prop626, 0x2C);
+			int target = (int)node2C;
+			if (buf[2] == 0)
+			{
+				bool found = false;
+				indexNode = node2C;
+				if (sectionType)
+				{
+					sectionType->Delete((char*)&clone);
+					sectionType->ReturnNew(&clone);
+				}
+				uint32_t list8 = 0;
+				PollWord_869E80((Node*)(uintptr_t)indexNode, 8, list8);
+				node->_86B4B0(8);
+				for (int i = 0; i < RawListCount(list8, sectionListType); ++i)
+				{
+					if (sectionType)
+						sectionType->Delete((char*)&clone);
+					uint32_t* const elem = RawListElemPtr(list8, i, sectionListType);
+					if (sectionType && elem)
+						sectionType->Clone((const int*)elem, &clone);
+					if (clone && *(int*)(uintptr_t)(clone + 0x18) == 2)
+					{
+						target = *(int*)(uintptr_t)(clone + 8);
+						found = true;
+						break;
+					}
+					list8 = 0;
+					PollWord_869E80((Node*)(uintptr_t)indexNode, 8, list8);
+					node->_86B4B0(8);
+				}
+				if (!found)
+				{
+					buf[0] = 1;
+					goto cleanup;
+				}
+			}
+
+			{
+				uint32_t matched = 0;
+				uint32_t list7 = 0;
+				PollWord_869E80((Node*)(uintptr_t)indexNode, 7, list7);
+				node->_86B4B0(7);
+				for (int i = 0; i < RawListCount(list7, entityListType); ++i)
+				{
+					const uint32_t elem = RawListElemWord(list7, i, entityListType);
+					if (elem != indexNode)
+					{
+						uint32_t pollA = 0;
+						uint32_t pollB = 0;
+						PollWord_869E80((Node*)(uintptr_t)elem, 10, pollA);
+						PollWord_869E80((Node*)(uintptr_t)indexNode, 10, pollB);
+						if (pollA == pollB)
+							matched = elem;
+					}
+					list7 = 0;
+					PollWord_869E80((Node*)(uintptr_t)indexNode, 7, list7);
+					node->_86B4B0(7);
+				}
+				(void)target;
+				if (matched == 0)
+				{
+					buf[0] = 1;
+				}
+				else
+				{
+					int result = 1;
+					bool hasChosen = false;
+					if (sectionType)
+					{
+						sectionType->Delete((char*)&candidate);
+						sectionType->ReturnNew(&candidate);
+					}
+					uint32_t list8b = 0;
+					PollWord_869E80((Node*)(uintptr_t)matched, 8, list8b);
+					node->_86B4B0(8);
+					for (int i = 0; i < RawListCount(list8b, sectionListType); ++i)
+					{
+						if (sectionType)
+							sectionType->Delete((char*)&candidate);
+						uint32_t* const elem = RawListElemPtr(list8b, i, sectionListType);
+						if (sectionType && elem)
+							sectionType->Clone((const int*)elem, &candidate);
+						if (candidate && *(int*)(uintptr_t)(candidate + 0x18) == 2)
+						{
+							int local50 = candidate;
+							if (sectionType)
+								sectionType->Clone(&local50, &local50);
+							if (sectionType)
+								sectionType->Delete((char*)&chosen);
+							chosen = local50;
+							hasChosen = true;
+						}
+						else if (*(int*)(uintptr_t)(candidate + 0x10) != 0)
+						{
+							const uint32_t oneOverLengthWord =
+								ParamWord((Node*)(uintptr_t)prop626, 0x0C);
+							const float oneOverLength = *(float*)&oneOverLengthWord;
+							if (oneOverLength < 0.3f)
+							{
+								result = 0;
+								break;
+							}
+							uint32_t queue = *(uint32_t*)(uintptr_t)(candidate + 0x1C);
+							for (int k = 0; k < RawListCount(queue, entityListType); ++k)
+							{
+								const uint32_t qelem = RawListElemWord(
+									queue, k, entityListType);
+								const uint32_t qprop = GetPropWord_86A6A0(
+									(Node*)(uintptr_t)qelem, 0x626);
+								uint32_t poll2 = 0;
+								PollWord_869E80((Node*)(uintptr_t)qprop, 2, poll2);
+								if (0.3f < *(float*)&poll2)
+								{
+									result = 0;
+									break;
+								}
+								queue = *(uint32_t*)(uintptr_t)(candidate + 0x1C);
+							}
+						}
+						list8b = 0;
+						PollWord_869E80((Node*)(uintptr_t)matched, 8, list8b);
+						node->_86B4B0(8);
+					}
+
+					const uint32_t oneOverLengthWord2 =
+						ParamWord((Node*)(uintptr_t)prop626, 0x0C);
+					const float oneOverLength = *(float*)&oneOverLengthWord2;
+					if (oneOverLength < 0.3f && result != 0 &&
+					    params[0x50 / sizeof(uint32_t)] == 0)
+					{
+						if (!hasChosen || *(int*)(uintptr_t)(chosen + 0x10) == 0)
+						{
+							uint32_t list7b = 0;
+							PollWord_869E80((Node*)(uintptr_t)matched, 7, list7b);
+							node->_86B4B0(7);
+							if (RawListCount(list7b, entityListType) > 0)
+							{
+								uint32_t list7c = 0;
+								PollWord_869E80((Node*)(uintptr_t)matched, 7, list7c);
+								node->_86B4B0(7);
+								const uint32_t firstEntity =
+									RawListElemWord(list7c, 0, entityListType);
+								uint32_t list8c = 0;
+								PollWord_869E80((Node*)(uintptr_t)firstEntity, 8, list8c);
+								node->_86B4B0(8);
+								uint32_t* const firstSection =
+									RawListElemPtr(list8c, 0, sectionListType);
+								if (firstSection &&
+								    firstSection[0x10 / sizeof(uint32_t)] != 0)
+									result = 0;
+							}
+						}
+					}
+					buf[0] = result;
+				}
+			}
+		}
+cleanup:
+		if (sectionType)
+		{
+			sectionType->Delete((char*)&clone);
+			sectionType->Delete((char*)&candidate);
+			sectionType->Delete((char*)&chosen);
+		}
 	}
 
 	//  Purpose: section-list rebuild helper @0x7CFFB0 (cdecl
