@@ -19,7 +19,7 @@ TransactionBuffer::TransactionBuffer(const uint32_t bufferSize)
     Size = 0;
     _f20 = 0;
     List_1.resize(1);
-    ListHeadPtr = &List_1.begin();
+    ListHeadPtr = List_1.begin();
 }
 
 TransactionBuffer::~TransactionBuffer()
@@ -40,7 +40,7 @@ void TransactionBuffer::FlushList()
     //  resize(1)/head reset mirrors this class's ctor init state.
     List_1.clear();
     List_1.resize(1);
-    ListHeadPtr = &List_1.begin();
+    ListHeadPtr = List_1.begin();
     Size = 0;
     _f20 = 0;
 }
@@ -60,7 +60,7 @@ void TransactionBuffer::_8AAD20()
 {
     if (List_1.size() > 1)
         List_1.erase(std::next(List_1.begin()), List_1.end());
-    ListHeadPtr = &List_1.begin();
+    ListHeadPtr = List_1.begin();
     if (List_1.size() <= 1)
         Size = 0;
 }
@@ -99,7 +99,7 @@ void TransactionBuffer::_8AAE20(int index, int arg2, int startTime, int now)
     }
 
     List_1.push_back(BufferList{ sizeAtSeal, index, arg2, (EntityType*)(intptr_t)f20AtSeal, startTime, now });
-    ListHeadPtr = &List_1.begin();
+    ListHeadPtr = List_1.begin();
 
     if (List_1.size() <= 1)
     {
@@ -418,7 +418,7 @@ bool TransactionBuffer::_8AAB10()
 
             Size = (size_t)(entry.TransactionBufferSize + entry._f4 + entry.DataBufferSize);
         }
-        ListHeadPtr = &List_1.begin();
+        ListHeadPtr = List_1.begin();
     }
 
     return true;

@@ -27,7 +27,10 @@ public:
     size_t          Size;
     int32_t         (*ReadCompressedBufferData)(char* outBuffer, int size);
     std::list<BufferList>  List_1;
-    std::list<BufferList>::iterator* ListHeadPtr;
+    //  Current rewind node (native +0x1C). Held by value: the native keeps
+    //  the node pointer in the object itself, so storing the address of a
+    //  local iterator here would dangle after the seek returns.
+    std::list<BufferList>::iterator ListHeadPtr;
     int             _f20;
 
 public:

@@ -205,6 +205,10 @@ public:
     static int      _A3DA80[100]; // @A3DA80
     static int      _A3D8D8[100]; // @A3D8D8
     static int      _A3DC38[4]; // @A3DC38
+    static int      _A3DC24;    // @A3DC24: active thread-driver category (forged-callback pump)
+    static int      _A3DC28;    // @A3DC28: category end index for the forged-callback pump
+    static int      _A3DC1C;    // @A3DC1C: current pump page (cursor >> 8)
+    static int      _A3DC40;    // @A3DC40: pump stop index reset value
     static int      UpdateOrBlockingListSize;   //  @A3DD08
     static bool     _A3D858;    //  @A3D858
 

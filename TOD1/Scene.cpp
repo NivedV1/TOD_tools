@@ -12,11 +12,14 @@
 #include <dlfcn.h>
 #endif
 #include "SceneSaveLoad.h"
+#include "Bone.h"
+#include "DecalManager.h"
 #include "LogDump.h"
 #include "Timer.h"
 #include "Progress.h"
 #include "ScriptDatabase.h"
 #include "SavePoint.h"
+#include "MemoryCards.h"
 #include "FrameBuffer.h"
 #include "CollisionProbe.h"
 #include "GfxInternal.h"
@@ -25,6 +28,8 @@
 #include "ModelAsset.h"
 #include "CollisionList.h"
 #include "NumberType.h"
+#include "VectorType.h"
+#include "QuaternionType.h"
 #include "TruthType.h"
 #include "IntegerType.h"
 #include "SceneSaveLoad.h"
@@ -81,6 +86,10 @@ int* Scene::RewindBuffer2DataPtr;
 int Scene::_A3DA80[100];
 int Scene::_A3D8D8[100];
 int Scene::_A3DC38[4];
+int Scene::_A3DC24;
+int Scene::_A3DC28;
+int Scene::_A3DC1C;
+int Scene::_A3DC40;
 int Scene::UpdateOrBlockingListSize;
 bool Scene::_A3D858;
 float   Scene::FrameRateHistory[100];
@@ -328,11 +337,388 @@ static void ClearCollisionProbeCaches(Node* node)
         ClearCollisionProbeCaches(child);
 }
 
+//  Purpose: interpolating replay of one transaction segment
+//  (@0x8AA220, __thiscall(index, count, float blend)). Called while
+//  the play mode is rewind and the game clock seeks across sealed
+//  segment boundaries: every recorded property of the segment is
+//  respawned through its type (CopyAndAllocate @+0x24) and pushed
+//  through the entity setter (@86A860) at the blend factor the
+//  caller publishes in TransactionBuffer::_A11C90 (@A11C90) -- number/
+//  vector/quaternion values only, like the native type test -- then
+//  the type's Delete (@+0xC) runs. Wrap markers continue at
+//  BufferData[0]; script-thread records (index 0) carry no property
+//  payload here and are consumed as their thread-size word says. The
+//  blend factor is restored to 1 when the segment is done.
+static void InterpolateTransactionSegment(TransactionBuffer* buffer, const int index, const int count, const float blend)
+{
+    if (!buffer || !buffer->BufferData)
+        return;
+
+    uint32_t* src = buffer->BufferData + index;
+    uint32_t* end = src + count;
+    TransactionBuffer::_A11C90 = blend;
+
+    while (src < end)
+    {
+        const uint32_t header = *src++;
+        if (header & 0x80000000)
+        {
+            const int consumed = (int)(src - buffer->BufferData) - index;
+            src = buffer->BufferData;
+            end = buffer->BufferData + (count - consumed);
+            continue;
+        }
+
+        const uint32_t entityId = (((header & 0xF000) + 0x1000) << 8) | ((header >> 16) & 0x7FFF);
+        const int propertyIndex = (int)(header & 0xFFF);
+        Node* const entity = (Node*)g_AssetManager->FindEntityById(entityId);
+        if (!entity || !entity->m_ScriptEntity)
+            break;  //  Port guard: the native dereferences unchecked.
+        if (propertyIndex == 0)
+            continue;  //  @8AA2C8: script-thread record, header only.
+
+        DataType* const propertyType = entity->m_ScriptEntity->PropertyByIndex(propertyIndex);
+        if (!propertyType)
+            break;  //  Port guard: the native dereferences unchecked.
+
+        uint32_t temp[16] = {};
+        const int payloadSize = propertyType->CopyAndAllocate((const char*)src, (char*)temp);
+        if (payloadSize <= 0)
+            break;  //  Port guard: native would loop on a zero-sized copy.
+        src += payloadSize;
+
+        if (propertyType == tNUMBER || propertyType == tVECTOR || propertyType == tQUATERNION)
+            entity->_86A860(propertyIndex, temp);
+        propertyType->Delete((char*)temp);
+    }
+
+    TransactionBuffer::_A11C90 = 1.f;
+}
+
+//  Purpose: seek one rewind transaction buffer to a game-clock time
+//  (@0x8AAB70, __thiscall(timeMs, bool interpolate)). Called on both
+//  rewind buffers from Scene::Update's rewind/recording walk: while the
+//  target precedes the current node's start clock it steps backwards,
+//  replaying each spanned segment through _8AA770 in reverse; while the
+//  target reaches the current node's end clock it replays forwards until
+//  the node straddling the target is current. With interpolate set it
+//  then blends the straddling node at full weight and the node it left
+//  at the fractional position of the target inside it (@8AA220). Size
+//  (+0x08) tracks the replayed prefix. Returns the landed node's start
+//  clock (GameTimeMs), or the tail entry's end clock at the sentinel.
+static int SeekRewindBuffer(TransactionBuffer* buffer, const int targetMs, const bool interpolate)
+{
+    if (!buffer || buffer->List_1.empty())
+        return 0;
+
+    auto& entries = buffer->List_1;
+    using EntryList = std::remove_reference_t<decltype(entries)>;
+    const EntryList::iterator sentinel = entries.begin();
+    EntryList::iterator current = buffer->ListHeadPtr;
+
+    const auto nextOf = [&entries](EntryList::iterator it) -> EntryList::iterator
+    {
+        ++it;
+        return it == entries.end() ? entries.begin() : it;
+    };
+    const auto prevOf = [&entries](EntryList::iterator it) -> EntryList::iterator
+    {
+        return it == entries.begin() ? std::prev(entries.end()) : std::prev(it);
+    };
+    const auto tailOf = [&entries]() -> decltype(*entries.end())
+    {
+        return *std::prev(entries.end());
+    };
+
+    //  Backward replay (@8AAB86): the native compares against the current
+    //  node's start clock, or the tail's end clock at the sentinel.
+    while (true)
+    {
+        const uint32_t compareMs = (current == sentinel)
+            ? (uint32_t)tailOf().RealTimeMs : (uint32_t)current->GameTimeMs;
+        if ((uint32_t)targetMs >= compareMs)
+            break;
+        if (current == sentinel)
+            break;
+
+        current = prevOf(current);
+        const auto& entry = *current;
+        if (buffer->_8AA770(entry.DataBufferSize, entry._f4, 0xFFFFFFFF))
+            buffer->Size = (size_t)entry.DataBufferSize;
+    }
+
+    //  Forward replay (@8AABD0): the native compares against the current
+    //  node's end clock (0xFFFFFFFF at the sentinel).
+    while (true)
+    {
+        const uint32_t compareMs = (current == sentinel)
+            ? 0xFFFFFFFFu : (uint32_t)current->RealTimeMs;
+        if ((uint32_t)targetMs < compareMs)
+            break;
+        if (current == sentinel)
+            break;
+
+        const auto& entry = *current;
+        //  NOTE: the native retries the same node when _8AA770 fails (the
+        //  failure flushes the list in the port, which would invalidate the
+        //  iterator), so the port stops instead.
+        if (!buffer->_8AA770(entry._f4 + entry.DataBufferSize,
+                             entry.TransactionBufferSize, 0xFFFFFFFF))
+            break;
+        buffer->Size = (size_t)(entry.TransactionBufferSize + entry._f4 + entry.DataBufferSize);
+        current = nextOf(current);
+    }
+
+    if (interpolate && current != sentinel)
+    {
+        //  @8AAC36: advance once and blend the landed node at full weight.
+        current = nextOf(current);
+        if (current != sentinel)
+        {
+            const auto& entry = *current;
+            InterpolateTransactionSegment(buffer, entry._f4,
+                                          entry.TransactionBufferSize, 1.f);
+        }
+
+        //  @8AAC56: advance again; the fractional blend is computed from
+        //  the node just left (its own end/start clocks).
+        const EntryList::iterator blended = current;
+        current = nextOf(current);
+
+        float blend = 1.f;
+        {
+            const uint32_t prevEnd = (blended == sentinel)
+                ? (uint32_t)tailOf().RealTimeMs : (uint32_t)blended->RealTimeMs;
+            const uint32_t nextStart = (blended == sentinel)
+                ? (uint32_t)tailOf().RealTimeMs : (uint32_t)blended->GameTimeMs;
+            if (prevEnd != nextStart)
+            {
+                const float numerator = (float)(uint32_t)((uint32_t)targetMs - prevEnd);
+                const float denominator = (float)(uint32_t)(nextStart - prevEnd);
+                blend = 1.f - numerator / denominator;
+            }
+        }
+
+        InterpolateTransactionSegment(buffer, blended->_f4,
+                                      blended->TransactionBufferSize, blend);
+    }
+
+    buffer->ListHeadPtr = current;
+    if (current == sentinel)
+        return tailOf().RealTimeMs;
+    return current->GameTimeMs;
+}
+
+//  Purpose: run-or-pop one registry thread the way both native thread
+//  drivers do (@8962B1 / @893C69 tails): run the thread's handler
+//  (@48E390), restart and reset it (@48EDA0) when it gained a saved
+//  callstack or a suspend depth signal, then clear the suspend bit
+//  and pop/adjust the stack (@48E630). Operates on the node's live
+//  script thread; no-ops for thread-less nodes.
+static void RunRegistryThread(Node* node)
+{
+    if (!node || !node->m_ScriptData || !node->m_ScriptData->m_ScriptThread)
+        return;
+
+    ScriptThread* const thread = node->m_ScriptData->m_ScriptThread;
+    thread->RunActiveThreadFunction();
+    if (thread->HasCallStackRef() ||
+        (thread->IsMarkedForSuspend() || thread->CallStackDepth() > 1))
+        thread->RunRestAndReset();
+
+    //  Native @8962FD: re-read the thread, test the HasScriptNode flag
+    //  word bit, clear it and pop/adjust the stack.
+    if (node->m_ScriptData && node->m_ScriptData->m_ScriptThread &&
+        node->m_ScriptData->m_ScriptThread->HasScriptNodeFlag())
+    {
+        node->m_ScriptData->m_ScriptThread->ClearHasScriptNodeFlag();
+        node->m_ScriptData->m_ScriptThread->AdjustAndPopStack();
+    }
+}
+
+//  Purpose: the forged-callback thread pump (@0x893BC0, stored as the
+//  GfxInternal scene callback at [@A35E04]+0x3C by the @896180 tick).
+//  Called by the frame pacer (CallSceneCallback, phase 2) to advance
+//  the script threads in 256-entry pages while the frame waits: it
+//  runs one due registry thread of the active category (@A3DC24,
+//  entry flags bits 22-23) per call, advancing the per-category
+//  cursor (@A3DC38), and reports done (1) when every category has
+//  been pumped. Phase 0 resets the pump to category 2.
+static char ThreadPump893BC0(const int phase)
+{
+    if (phase == 0)
+    {
+        Scene::_A3DC28 = Scene::_A3DC40;
+        Scene::_A3DC24 = 2;
+        return 0;
+    }
+    if (phase == 2)
+        return 1;
+
+    const int total = Scene::SceneInstance
+        ? Scene::SceneInstance->m_NodesWithUpdateOrBlockingScripts : 0;
+    if (total <= 0 || Node::NodesWithUpdateOrBlockingScripts.empty())
+        return 1;
+
+    int& cursor = Scene::_A3DC38[Scene::_A3DC24];
+    if (total <= cursor)
+        cursor = 0;
+    int index = cursor;
+    const int page = index >> 8;
+    Scene::_A3DC1C = page;
+
+    while (index < total)
+    {
+        if ((page + 1) * 0x100 <= index)
+            break;
+        ++index;
+        Node::NodeInfo& info = Node::NodesWithUpdateOrBlockingScripts[index - 1];
+        const uint32_t raw = *reinterpret_cast<uint32_t*>(&info.m_Flags);
+        if (((raw >> 0x16) & 3) == (uint32_t)Scene::_A3DC24)
+        {
+            RunRegistryThread(info.m_Node);
+            break;
+        }
+        if (index == Scene::_A3DC28)
+            break;
+    }
+    if (index >= total)
+        index = 0;
+    Scene::_A3DC38[Scene::_A3DC24] = index;
+    if (index == Scene::_A3DC28)
+    {
+        if (++Scene::_A3DC24 > 3)
+            return 1;
+        Scene::_A3DC28 = Scene::_A3DC38[Scene::_A3DC24];
+    }
+    return 0;
+}
+
+//  Purpose: install or clear the forged scene callback on the
+//  [@A35E04] input object (the GfxInternal singleton in the port).
+//  enable=true (@896348 tick tail): callback @893BC0 at +0x3C and
+//  gain 2.0f at +0x38 (m_Time_1). enable=false (@8975DB Update tail):
+//  callback cleared and gain 0. Runs every supported frame / once
+//  per Update respectively.
+static void SetForgedSceneCallback(const bool enable)
+{
+    if (!g_GfxInternal)
+        return;
+    g_GfxInternal->m_SceneCallback = enable ? &ThreadPump893BC0 : nullptr;
+    g_GfxInternal->m_Time_1 = enable ? 2.f : 0.f;
+}
+
+//  Purpose: script-thread tick driver (@0x896180, __thiscall; the
+//  second of the two native thread drivers, called every frame from
+//  Scene::Update's game tick when the scaled time is positive and
+//  the play mode is not stop). Runs the due threads of the
+//  update/blocking registry (@A11CC0) in round-robin slices: each
+//  frame bucket (@A3DCE0 & 0xF, 16 slices) runs its threads'
+//  handlers (@48E390), restarts them (@48EDA0) when they gained a
+//  saved callstack or a suspend signal, and pops them (@48E630)
+//  when flagged; entries whose quad-tree LOD distance is far read
+//  clear their priority bit. Category-1 entries (flags bits 18-19
+//  == 01) dispatch straight (the node Update + thread run at
+//  @8962F2). With no registry the driver recounts (@895480) and
+//  pumps with the category driver (@893BC0). Closes by forging the
+//  input-callback pair at [0xA35E04]+0x38/0x3C (see Update's
+//  time-scaling tail for the reverse reset).
+static void RunThreadTick896180(Scene* scene)
+{
+    if (Node::NodesWithUpdateOrBlockingScripts.empty())
+    {
+        if (!Scene::MainQuadTree)
+        {
+            //  Native @89619D: no registry and no main quad tree --
+            //  walk the scene's first children with the realtime
+            //  service (@88E1E0 recursion).
+            for (Node* node = scene->m_FirstChild; node; node = node->m_NextSibling)
+                node->_88E1E0();
+        }
+        else
+        {
+            //  Native @895480 recounts the registry, then falls into
+            //  the (now re-entered) thread loop; with no entries left it
+            //  just forges the callback below.
+            scene->CountBlockingScriptNodes();
+        }
+        SetForgedSceneCallback(true);
+        return;
+    }
+
+    int bucket = (int)(Scene::NextUpdateTime & 0xF);
+    if (bucket < 0)
+        bucket = (bucket - 1 | ~0xF) + 1;
+
+    const int total = scene->m_NodesWithUpdateOrBlockingScripts;
+    for (int index = 0; index < total; ++index)
+    {
+        Node::NodeInfo& info = Node::NodesWithUpdateOrBlockingScripts[index];
+        Node* const node = info.m_Node;
+        if (!node || !node->m_ScriptData || !node->m_ScriptData->m_ScriptThread)
+            continue;
+
+        const uint32_t raw = *reinterpret_cast<uint32_t*>(&info.m_Flags);
+        if (raw & 1)
+            continue;
+        const bool category1 = (raw & 0x20000) && (raw & 0xC00000) == 0x400000;
+        if (!(raw & 0x10000) && !category1)
+            continue;
+
+        const int priorityBit = (raw >> 0x15) & 1;
+        bool runThread = false;
+        if (!(raw & 0x1000000))
+        {
+            if ((index & 0xF) == bucket && (raw & 0x100000))
+            {
+                if (node->m_QuadTree)
+                {
+                    const int traverse = node->m_QuadTree->m_TraverseDistance;
+                    const int lod = node->m_QuadTree->m_LodDistance;
+                    const bool far = (uint32_t)(traverse * traverse) < (uint32_t)lod &&
+                                     !(node->m_QuadTree->field_4D & 0x20);
+                    if (far)
+                    {
+                        if (priorityBit)
+                            *reinterpret_cast<uint32_t*>(&info.m_Flags) &= ~0x200000u;
+                    }
+                    else
+                    {
+                        if (!priorityBit)
+                            *reinterpret_cast<uint32_t*>(&info.m_Flags) |= 0x200000u;
+                        runThread = true;
+                    }
+                }
+                else
+                {
+                    runThread = priorityBit != 0;
+                }
+            }
+        }
+        else
+        {
+            runThread = priorityBit != 0;
+        }
+
+        if (!runThread)
+            continue;
+        if (category1)
+            RunRegistryThread(node);
+        //  Native @896324 calls the node Update whenever entry flag bit
+        //  16 is set, both for category-1 entries (after their thread)
+        //  and for the plain registry entries.
+        if (raw & 0x10000)
+            node->Update();
+    }
+
+    SetForgedSceneCallback(true);
+}
+
 void Scene::Update()
 {
-    //  @897450. Frame timing and time scaling are recovered from the dump; the
-    //  parts of the reference body that depend on subsystems still unported in
-    //  this project are marked below and in the native tick at the end.
+    //  @897450. Frame timing, time scaling, the save/load state machine,
+    //  the rewind recording walk and the thread tick driver below are all
+    //  ported from the TOD-GOG.exe plaintext bodies.
 
     //  ---- frame timing (@897459..@8974D2) ----
     const int64_t nowMs = (int32_t)Timer::GetMilliseconds();
@@ -410,6 +796,11 @@ void Scene::Update()
         RealtimeFolder::Instance->_892B10();
     }
 
+    //  @8975DB: clear the forged scene-callback pair on [@A35E04]
+    //  (+0x3C callback = 0, +0x38 gain = 0) -- the reverse of the
+    //  tick driver's tail store. The tick re-forges it each frame.
+    SetForgedSceneCallback(false);
+
     //  ---- time scaling (@8975E8..@89764A) ----
     if (m_PlayMode == MODE_REWIND || m_RewindResumeTimeMs > 0)
         TimePassed = (m_RewindTimeMultiplier * field_118) * RealTimePassed;
@@ -426,10 +817,167 @@ void Scene::Update()
             TimePassed = 0.f;
     }
 
-    //  @89764B..@897A56: save/load state machine (STATE_LOAD/STATE_SAVE) and
-    //  rewind-buffer bookkeeping. The transaction-buffer segment helpers
-    //  (@8AAE20/@8AAD20, TransactionBuffer.cpp) are now ported; the
-    //  recording/collect walk (@897B1A..@897E2E) and @8AAB70 remain.
+    //  ---- save/load state machine (@89764B..@897A56) ----
+    //  Purpose: execute a pending savepoint operation synchronously,
+    //  once, on the frame after CreateSavePoint (@895B80) /
+    //  RestoreSavePoint (@895C00) recorded it (m_SaveLoadState
+    //  STATE_SAVE=1 / STATE_LOAD=2; LoadSavePointSummary is handled
+    //  eagerly by its caller and never reaches here). Shows the
+    //  loading progress screen, performs the whole transaction, then
+    //  stamps the outcome into m_SavePointOperationError (+0x170:
+    //  0 ok, 1 cant-open, 2 checksum, 3 savedir-not-ready, 4 read-fail)
+    //  and returns the scene to STATE_DONE so it runs only once.
+    //  Load: frees the rewind buffers (@896CD0), verifies the file
+    //  checksum (@874230), opens it (@43B240 Open(0)), and loads the
+    //  save data (@874F40); failure at any stage maps to the error
+    //  above, with the memory-card directory check (@A35E84) able to
+    //  downgrade a checksum failure to savedir-not-ready.
+    //  Save: opens the slot (size gate m_SaveGameSize*0x400 vs the
+    //  file size @86C720), compresses and writes the save data
+    //  (@874A00), pads it to size (@8743F0), and writes the trailing
+    //  CRC (@874310); on success logs "created save point!".
+    if (m_SaveLoadState == STATE_LOAD)
+    {
+        if (g_Progress)
+        {
+            g_Progress->Enable();                                  //  @87B5F0
+            g_ProgressBase->Reset();                               //  @40E8C0
+            g_Progress->AddLoadbarPhase("loading game",
+                                        (UINT64)Timer::ClockGetCycles() * 8, true); //  @40E970
+            g_Progress->BeginPhase(1, __rdtsc());                  //  @40E7F0
+        }
+        FreeRewindBuffer();                                        //  @896CD0
+
+        SaveOperationStatus result = STATUS_OK;
+        char savedir[64] = {};
+        std::snprintf(savedir, sizeof(savedir), "Slot%02d", m_SaveSlotIndex);
+        SavePoint savepoint(MemoryCardInfo[m_MemoryCardIndex], m_SaveDir.m_Str,
+                            savedir, SAVEPOINT_SAVE_SIZE);
+        if (!SavePoint::VerifyFileChecksum(&savepoint))            //  @874230
+        {
+            LogDump::LogA("Save point checksum is wrong or file cannot be opened ('%s')!\n",
+                          savepoint.GetSaveSlotDir());
+            result = STATUS_CHECKSUM_MISMATCH;
+        }
+        else if (!savepoint.Open(STATUS_SUCCESS))                  //  @43B240
+        {
+            result = STATUS_CANT_OPEN_FILE;
+        }
+        else if (!g_SceneSaveLoad->LoadSavePointData(               //  @874F40
+                     &savepoint, (EntityType*)m_SaveData, m_MemoryCards))
+        {
+            result = STATUS_CANT_READ_SAVE_DATA;
+        }
+
+        if (result != STATUS_OK)
+        {
+            MemoryCard* const card = MemoryCardInfo[m_MemoryCardIndex];
+            if (!card || !card->m_SaveFolderPath.m_Length)
+            {
+                LogDump::LogA("Warning: Emulation dir not set. All operations will be ignored.\n");
+                result = STATUS_SAVEDIR_NOT_READY;
+            }
+            else if (!card->m_Formatted ||
+                     !FileBuffer::IsDirectoryValid(card->m_SaveFolderPath.m_Str))
+            {
+                result = STATUS_SAVEDIR_NOT_READY;
+            }
+        }
+
+        m_SavePointOperationError = result;
+        m_SaveLoadState = STATE_DONE;
+        AllocateRewindBuffer();                                    //  @894C50
+        if (g_Progress)
+        {
+            g_Progress->Complete();                                //  @40E790
+            g_Progress->Disable();                                 //  @87B690
+        }
+        savepoint.CloseFile();                                     //  @86BF20 dtor tail
+    }
+    else if (m_SaveLoadState == STATE_SAVE)
+    {
+        if (g_Progress)
+        {
+            g_Progress->Enable();
+            g_ProgressBase->Reset();
+            g_Progress->AddLoadbarPhase("loading game",
+                                        (UINT64)Timer::ClockGetCycles() * 8, true);
+            g_Progress->BeginPhase(1, __rdtsc());
+        }
+
+        SaveOperationStatus result = STATUS_OK;
+        char savedir[64] = {};
+        std::snprintf(savedir, sizeof(savedir), "Slot%02d", m_SaveSlotIndex);
+        SavePoint savepoint(MemoryCardInfo[m_MemoryCardIndex], m_SaveDir.m_Str,
+                            savedir, SAVEPOINT_SAVE_SIZE);
+
+        //  @8978DD: the open mode depends on the existing file size --
+        //  an exact-size slot opens for append (STATUS_2) and flushes the
+        //  save buffers first; any other size opens STATUS_1 (truncate).
+        bool proceeded = true;
+        if ((int)savepoint.GetSize() != m_SaveGameSize * 0x400)
+        {
+            if (!savepoint.Open(STATUS_1))
+            {
+                result = STATUS_CANT_OPEN_FILE;
+                proceeded = false;
+            }
+        }
+        else if (!savepoint.Open(STATUS_2))
+        {
+            result = STATUS_CANT_OPEN_FILE;
+            proceeded = false;
+        }
+        else if (savepoint.SaveBuffersDataToFile() == -1)          //  vtable @+0x30
+        {
+            result = STATUS_CANT_READ_SAVE_DATA;
+            proceeded = false;
+        }
+        if (proceeded && result == STATUS_OK)
+        {
+            if (!g_SceneSaveLoad->CompressAndWriteSaveData(        //  @874A00
+                    &savepoint, (EntityType*)m_SaveData))
+            {
+                result = STATUS_CANT_READ_SAVE_DATA;
+            }
+            else if (!SceneSaveLoad::WriteDummySavePointData(      //  @8743F0
+                         &savepoint, m_SaveGameSize * 0x400 - 4))
+            {
+                result = STATUS_CANT_READ_SAVE_DATA;
+            }
+            else if (!SavePoint::GenerateAndWriteCRC(              //  @874310
+                         &savepoint, m_SaveGameSize * 0x400 - 4))
+            {
+                result = STATUS_CANT_READ_SAVE_DATA;
+            }
+        }
+
+        if (result != STATUS_OK)
+        {
+            MemoryCard* const card = MemoryCardInfo[m_MemoryCardIndex];
+            if (!card || !card->m_SaveFolderPath.m_Length)
+            {
+                LogDump::LogA("Warning: Emulation dir not set. All operations will be ignored.\n");
+                result = STATUS_SAVEDIR_NOT_READY;
+            }
+            else if (!card->m_Formatted ||
+                     !FileBuffer::IsDirectoryValid(card->m_SaveFolderPath.m_Str))
+            {
+                result = STATUS_SAVEDIR_NOT_READY;
+            }
+        }
+
+        m_SavePointOperationError = result;
+        m_SaveLoadState = STATE_DONE;
+        if (result == STATUS_OK)
+            LogDump::LogA("created save point!\n");
+        if (g_Progress)
+        {
+            g_Progress->Complete();
+            g_Progress->Disable();
+        }
+        savepoint.CloseFile();
+    }
 
     //  ---- wind/rewind request flags (@897A56..@897AF6) ----
     if (field_1AA)
@@ -482,6 +1030,181 @@ void Scene::Update()
     //  only a SecuROM thunk in the old dump): clears ModelsList
     //  tag bits, running Model::_884960 on tag-1 entries.
     _893B30();
+
+    //  ---- rewind recording/seek walk (@897B1A..@897E2E) ----
+    //  Purpose: advance or rewind the recorded history while the
+    //  rewind buffers are in use (@A1207C). In MODE_REWIND the game
+    //  clock steps backwards through both buffers (@8AAB70 seeks with
+    //  interpolation), the bone snapshot (@A3D894, sized by
+    //  Bone::BonesList @A3D8C0) is captured once for the resume blend,
+    //  particle effects newer than the target are killed (@8E7280),
+    //  and the resume time (m_RewindResumeTimeMs, +0xC4) is stamped
+    //  with the segment end the seek lands on. While a resume is in
+    //  flight the clock steps forwards to that target; on arrival the
+    //  script state is reset (@893A50), both buffers are truncated
+    //  (@8AAD20), decals are re-instantiated (@8D2A90), collision
+    //  probe caches are dropped (@8B6130), the bone snapshot is freed,
+    //  and "rewind_or_retry_finished" is broadcast. Each completed
+    //  walk skips the rest of the frame (game clock, character and
+    //  thread ticks) and lands at the scene-id flag handling.
+    if (IsRewindBufferInUse)
+    {
+        if (m_PlayMode == MODE_REWIND)
+        {
+            if (!Bone::BonePositionData && !Bone::BonesList.empty())
+            {
+                Bone::BonePositionData = MemoryManager::Released
+                    ? nullptr
+                    : (BoneRewindData*)MemoryManager::AllocatorsList[TEMP]->Allocate(
+                          (size_t)Bone::BonesList.size() * sizeof(BoneRewindData),
+                          __FILE__, __LINE__);
+                if (Bone::BonePositionData)
+                {
+                    for (const auto& entry : Bone::BonesList)
+                    {
+                        Node* const bone = (Node*)g_AssetManager->FindEntityById(entry.first);
+                        if (!bone)
+                            continue;
+                        Vector4f pos;
+                        bone->GetPos(pos);
+                        BoneRewindData& record = Bone::BonePositionData[entry.second];
+                        record.m_Position = pos;
+                        if (bone->m_Position)
+                            record.m_Orientation = bone->m_Position->m_Orientation;
+                    }
+                }
+            }
+
+            GameTimeMs += (int)(-TimePassed * 1000.f);
+            //  @897C44: lower bound = first recorded node's start clock of
+            //  buffer 1 (0 when it holds no sealed segment).
+            int lowerBound = 0;
+            if (m_RewindBuffer1 && m_RewindBuffer1->List_1.size() > 1)
+                lowerBound = std::next(m_RewindBuffer1->List_1.begin())->GameTimeMs;
+            //  @897C5D: clamp the game clock to buffer 2's first node whose
+            //  start clock reaches the lower bound.
+            if (m_RewindBuffer2)
+            {
+                const auto& entries = m_RewindBuffer2->List_1;
+                for (auto it = std::next(entries.begin()); it != entries.end(); ++it)
+                {
+                    if ((uint32_t)it->GameTimeMs >= (uint32_t)lowerBound)
+                    {
+                        if ((uint32_t)GameTimeMs < (uint32_t)it->GameTimeMs)
+                            GameTimeMs = it->GameTimeMs;
+                        break;
+                    }
+                }
+            }
+            if (m_RewindBuffer1)
+                SeekRewindBuffer(m_RewindBuffer1, GameTimeMs, true);
+            if (m_RewindBuffer2)
+                m_RewindResumeTimeMs = SeekRewindBuffer(m_RewindBuffer2, GameTimeMs, false);
+            ParticleSystem::KillNewEffects((float)GameTimeMs);     //  @8E7280
+
+            //  Skip the rest of the frame (native jmp @89805D).
+            if (m_Id._3 & 4)
+            {
+                if (m_ScriptEntity)
+                {
+                    for (EntityType* type = m_ScriptEntity; type; type = type->Parent)
+                    {
+                        if (type == tCollisionProbe)
+                        {
+                            reinterpret_cast<CollisionProbe*>(this)->ClearCache_Impl();
+                            break;
+                        }
+                    }
+                }
+                for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
+                    ClearCollisionProbeCaches(child);
+                m_Id._3 &= ~4u;
+            }
+            return;
+        }
+
+        if (m_RewindResumeTimeMs != 0)
+        {
+            if (m_RewindResumeTimeMs < GameTimeMs)
+            {
+                GameTimeMs += (int)(TimePassed * 1000.f);
+                if (GameTimeMs < m_RewindResumeTimeMs)
+                    GameTimeMs = m_RewindResumeTimeMs;
+            }
+            if (m_RewindBuffer1)
+                SeekRewindBuffer(m_RewindBuffer1, GameTimeMs, true);
+
+            if (GameTimeMs == m_RewindResumeTimeMs)
+            {
+                _893A50(true);                                     //  @893A50
+                if (m_RewindBuffer1)
+                    m_RewindBuffer1->_8AAD20();                    //  @8AAD20
+                if (m_RewindBuffer2)
+                    m_RewindBuffer2->_8AAD20();
+                field_BC = GameTimeMs;
+                field_B4 = GameTimeMs + RewindResumeDelay;
+                field_C0 = GameTimeMs;
+                m_NextRewindUpdateTime = GameTimeMs + RewindCollectInterval;
+                ParticleSystem::KillNewEffects((float)GameTimeMs); //  @8E7280
+
+                //  @8D2A90: re-instantiate every DecalManager entity.
+                for (Node* node = (Node*)g_AssetManager->FindFirstEntity();
+                     node; node = (Node*)g_AssetManager->FindNextEntity(node))
+                {
+                    EntityType* scriptEntity = node->m_ScriptEntity;
+                    while (scriptEntity && scriptEntity != tDecalManager)
+                        scriptEntity = scriptEntity->Parent;
+                    if (scriptEntity)
+                        node->Instantiate();
+                }
+
+                for (CollisionProbe* probe : CollisionProbe::ProbesList)
+                {
+                    if (!probe)
+                        continue;
+                    char* const bytes = reinterpret_cast<char*>(probe);
+                    bytes[0xFC] = 0;
+                    *reinterpret_cast<int*>(bytes + 0x118) = 0;
+                    *reinterpret_cast<int*>(bytes + 0x84) = 0;
+                    *reinterpret_cast<int*>(bytes + 0x80) = 0;
+                    *reinterpret_cast<int*>(bytes + 0x88) = 0;
+                    probe->ClearCache_Impl();                      //  @8B6130
+                }
+
+                m_RewindResumeTimeMs = 0;
+                if (Bone::BonePositionData)
+                {
+                    MemoryManager::ReleaseMemory(Bone::BonePositionData, false);
+                    Bone::BonePositionData = nullptr;
+                }
+                if (RewindOrRetryFinishedCommand >= 0)
+                {
+                    int finishedArgs = 1;
+                    TriggerScriptForAllChildren(RewindOrRetryFinishedCommand,
+                                                this, &finishedArgs); //  @892F10
+                }
+            }
+
+            if (m_Id._3 & 4)
+            {
+                if (m_ScriptEntity)
+                {
+                    for (EntityType* type = m_ScriptEntity; type; type = type->Parent)
+                    {
+                        if (type == tCollisionProbe)
+                        {
+                            reinterpret_cast<CollisionProbe*>(this)->ClearCache_Impl();
+                            break;
+                        }
+                    }
+                }
+                for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
+                    ClearCollisionProbeCaches(child);
+                m_Id._3 &= ~4u;
+            }
+            return;
+        }
+    }
 
     //  ---- game clock (@897E30..@897E6C) ----
     GameTimeMs += (int)(TimePassed * 1000.f);
@@ -1874,17 +2597,24 @@ void Scene::Update()
     }
 #endif
 
-    //  Script-thread pump (native @893BED/@8961D0 drivers): run every
-    //  registered node's thread; RunActiveThreadFunction's own
-    //  sleep/frame-wait gates decide which are due. Without this,
-    //  threads only run during the dispatch that created them and
-    //  frame-wait threads (e.g. IntroMain's @7235F0) never resume.
-    for (size_t i = 0; i < Node::NodesWithUpdateOrBlockingScripts.size(); ++i)
+    //  Script-thread tick (@897E7D..@897EA7): native drives the
+    //  registry threads through @896180 when the scaled time is
+    //  positive (and the realtime walk @88E1E0 when stopped). The
+    //  per-node Update walk below remains the Linux bridge's scene
+    //  traversal; the registry pump itself is the tick driver.
+    if (TimePassed > 0.f)
     {
-        Node* scriptNode = Node::NodesWithUpdateOrBlockingScripts[i].m_Node;
-        if (scriptNode && scriptNode->m_ScriptData && scriptNode->m_ScriptData->m_ScriptThread)
-            scriptNode->m_ScriptData->m_ScriptThread->RunActiveThreadFunction();
+        if (m_PlayMode == MODE_STOP)
+        {
+            for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
+                child->_88E1E0();
+        }
+        else
+        {
+            RunThreadTick896180(this);
+        }
     }
+    StoreGameCamera();
 
 
     if (SceneInstance)
@@ -3041,18 +3771,22 @@ void Scene::Start()
     if (startCommandId >= 0)
         TriggerScriptForAllChildren(startCommandId, this, nullptr);
 
-    //  Scene-init broadcast bridge (native IntroMain init @7221F0 /
+    //  Scene-init broadcast (native IntroMain init @7221F0 /
     //  load_ctrl Helper_745A30): natively the init walks the whole
     //  node tree sending TriggerGlobalScript 0x13A, 0x13B and 0x161
     //  (null args) to every node -- 5,755 0x13B dispatches captured
     //  2026-12-12 (dbg_tod8). Those calls are the per-node init
     //  states (e.g. master_mission_ctrl's 0x13B installing its
-    //  thread); the port's IntroMain/load_ctrl broadcast callers are
-    //  not ported, so no node ever received them. Replay the three
-    //  walks here once per scene activation, in native order;
-    //  remove once the native callers are ported.
-    // init_IntroCommon already owns the intro walks. Replaying them here
-    // starts a second IntroMain thread on the same scene.
+    //  thread). The native callers themselves are ported and own
+    //  the intro walks: init_cache's CacheWalk (Handler_713440
+    //  cases 1-3) and load_ctrl's Helper_745DA0/WalkDescendants,
+    //  each gated on the thread callstack ref. This replay covers
+    //  scenes those callers never activate (no StartScreen node):
+    //  it runs the same three walks once per scene activation, in
+    //  native order, so every node still receives its init states.
+    //  Intro scenes are skipped here because init_IntroCommon
+    //  already owns their walks (a second replay would start a
+    //  duplicate IntroMain thread).
     if (!FindNode("StartScreen"))
     {
         BroadcastInitMethod(m_FirstChild, 0x13A);
@@ -3306,12 +4040,12 @@ void Scene::AllocateRewindBuffer()
     }
 
     m_RewindBuffer1->List_1.resize(1);
-    m_RewindBuffer1->ListHeadPtr = &m_RewindBuffer1->List_1.begin();
+    m_RewindBuffer1->ListHeadPtr = m_RewindBuffer1->List_1.begin();
     m_RewindBuffer1->Size = NULL;
     m_RewindBuffer1->_f20 = NULL;
 
     m_RewindBuffer2->List_1.resize(1);
-    m_RewindBuffer2->ListHeadPtr = &m_RewindBuffer2->List_1.begin();
+    m_RewindBuffer2->ListHeadPtr = m_RewindBuffer2->List_1.begin();
     m_RewindBuffer2->Size = NULL;
     m_RewindBuffer2->_f20 = NULL;
 }
