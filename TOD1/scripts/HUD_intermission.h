@@ -2741,7 +2741,74 @@ public:
 		p[0x37C / 4] = p[0x374 / 4];
 	}
 
-	static void Helper_6AEBA0(ScriptThread*, int*) {}
+	// Purpose: @6AEBA0: debug cursor placement. Sends -5 to the
+	// Cache+0x274 node, runs @6AE870, positions the menu prop-0xC3C
+	// node at params+0x378/0x37C, and when the menu is in its captured
+	// state toggles the cursor scale/position between the params+0x34C
+	// and params+0x340 sets (timed by params+0x358/0x35C, journals
+	// 0xC0/0xC1), decrementing the timer by Scene::RealTimePassed.
+	static void Helper_6AEBA0(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		Node* const menu98 = WordNode(p[0x98 / 4]);
+		Send869E60(WordNode(CacheWord(0x274)), -5, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6AE870(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+
+		uint32_t cursorWord = 0;
+		PollSelf86A6A0(menu98, 0xC3C, cursorWord);
+		Node* const cursor = WordNode(cursorWord);
+		if (cursor)
+			cursor->SetPos(Vector4f(*(const float*)&p[0x378 / 4], *(const float*)&p[0x37C / 4], 0.f, 0.f));
+
+		if (p[0x414 / 4] == 1 && p[0x360 / 4] == 1 && p[0x11C / 4] != p[0x120 / 4])
+		{
+			float& timer = *(float*)&p[0x358 / 4];
+			uint32_t dummy = 0;
+			if (p[0x35C / 4] == 1)
+			{
+				if (!(0.f < timer))
+				{
+					PollSelf86A6A0(menu98, 0xE74, dummy);
+					Vector4f scale(*(const float*)&p[0x340 / 4], *(const float*)&p[0x344 / 4],
+					               *(const float*)&p[0x348 / 4], 0.f);
+					if (cursor && EntityType::IsParentOf(tTextBox, cursor))
+						static_cast<TextBox*>(cursor)->SetTextScale((const float*)&scale);
+					PollSelf86A6A0(menu98, 0xE74, dummy);
+					if (cursor)
+						cursor->SetPos(Vector4f(88.f, 451.f, 0.f, 0.f)); // 0x42B00000/0x43E18000
+					hud->_86B4B0(0xC0);
+					timer = 0.2f; // 0x3E4CCCCD
+					hud->_86B4B0(0xC1);
+					p[0x35C / 4] = 0;
+				}
+			}
+			else if (timer <= 0.f && timer != 0.f)
+			{
+				PollSelf86A6A0(menu98, 0xE74, dummy);
+				Vector4f scale(*(const float*)&p[0x34C / 4], *(const float*)&p[0x350 / 4],
+				               *(const float*)&p[0x354 / 4], 0.f);
+				if (cursor && EntityType::IsParentOf(tTextBox, cursor))
+					static_cast<TextBox*>(cursor)->SetTextScale((const float*)&scale);
+				PollSelf86A6A0(menu98, 0xE74, dummy);
+				if (cursor)
+					cursor->SetPos(Vector4f(87.f, 450.f, 0.f, 0.f)); // 0x42AE0000/0x43E10000
+				hud->_86B4B0(0xC0);
+				timer = 0.2f; // 0x3E4CCCCD
+				hud->_86B4B0(0xC1);
+				p[0x35C / 4] = 1;
+			}
+			hud->_86B4B0(0xC0);
+			timer -= Scene::RealTimePassed;
+		}
+	}
 	static void Helper_6CC920(ScriptThread*, int*) {}
 
 	// Purpose: @6B9DA0: one pass over the params+0xB0 script list
