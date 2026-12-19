@@ -374,14 +374,409 @@ public:
 		thread->SetSleepTime(-1.0f, false);
 	}
 
+	//  Purpose: script-local helper @0x797F50 (cdecl (thread, out)),
+	//  called by Handler_7982F0. Compares the node reached through the
+	//  current node's parent property 7 against the Cache chain: reads
+	//  the 216-type list entry of the parent-7 target's property 0x17,
+	//  subtracts the entry from the +0x10 list field when the index is
+	//  0xB/0x12/0x13, and writes 1 to *out when the +0x8 list entry is
+	//  below that delta (or the index is 0xE), or when the target's
+	//  0xA77 counter is below the 0xA76 counter of the Cache 0x3BC
+	//  target's list(entity) entry. Otherwise writes 0.
+	static void Helper_797F50(ScriptThread*, uint32_t* out)
+	{
+		if (!out)
+			return;
+		Node* const current = ScriptThread::CurrentScriptNode;
+		Node* const parent = current ? current->m_Parent : nullptr;
+
+		uint32_t node7 = 0;
+		PollWord_869E80(parent, 7, node7);
+		uint32_t index = 0;
+		PollWord_869E80((Node*)(uintptr_t)node7, 1, index);
+		uint32_t node7b = 0;
+		PollWord_869E80(parent, 7, node7b);
+		uint32_t word6bb = 0;
+		PollWord_86A6A0((Node*)(uintptr_t)node7b, 0x6bb, word6bb);
+		uint32_t node17 = 0;
+		PollWord_869E80((Node*)(uintptr_t)word6bb, 0x17, node17);
+		Node* const n17 = (Node*)(uintptr_t)node17;
+
+		uint32_t list14 = 0;
+		PollWord_869E80(n17, 2, list14);
+		if (n17)
+			n17->_86B4B0(2);
+
+		DataType* const type216 = (DataType*)GlobalScriptsArray[216];
+		const int32_t scale216 = type216 ? *(const int32_t*)((const char*)type216 + 0x24) : 0;
+		//  Native element read: *(*(*(listWord + field) + 4) + 4 + scale*index*4).
+		auto elemAt = [scale216](uint32_t listWord, uint32_t fieldOffset, int idx) -> int
+		{
+			if (!listWord)
+				return 0;
+			const uint32_t holder = *(const uint32_t*)(uintptr_t)(listWord + fieldOffset);
+			if (!holder)
+				return 0;
+			const uint32_t base = *(const uint32_t*)(uintptr_t)(holder + 4);
+			if (!base)
+				return 0;
+			return *(const int*)(uintptr_t)(base + (uint32_t)(scale216 * idx) * 4);
+		};
+
+		int delta = elemAt(list14, 0xc, (int)index);
+		if (index == 0xb || index == 0x12 || index == 0x13)
+		{
+			PollWord_869E80(n17, 2, list14);
+			if (n17)
+				n17->_86B4B0(2);
+			delta -= elemAt(list14, 0x10, (int)index);
+		}
+
+		PollWord_869E80(n17, 2, list14);
+		if (n17)
+			n17->_86B4B0(2);
+		if (elemAt(list14, 8, (int)index) < delta || index == 0xe)
+		{
+			*out = 1;
+			return;
+		}
+
+		uint32_t node7c = 0;
+		PollWord_869E80(n17, 7, node7c);
+		if (node7c == 0)
+		{
+			*out = 0;
+			return;
+		}
+		uint32_t node5 = 0;
+		PollWord_869E80(n17, 5, node5);
+		uint32_t indexAt5 = 0;
+		PollWord_869E80((Node*)(uintptr_t)node5, 1, indexAt5);
+		if (indexAt5 != index)
+		{
+			*out = 0;
+			return;
+		}
+		PollWord_869E80(n17, 5, node5);
+		uint32_t counterA77 = 0;
+		PollWord_86A6A0((Node*)(uintptr_t)node7c, 0xa77, counterA77);
+
+		Node* const cache = CacheScriptNode;
+		Node* const target3bc = (cache && cache->m_Parameters)
+			? (Node*)(uintptr_t)cache->m_Parameters[0x3bc / sizeof(uint32_t)] : nullptr;
+		if (target3bc)
+			target3bc->_86B4B0(0xcf);
+
+		uint32_t counterA76 = 0;
+		{
+			//  Native element read: *(*(*(target + 4) + 4) + scale*index*4).
+			const uint32_t holder = target3bc ? *(const uint32_t*)(uintptr_t)((uintptr_t)target3bc + 4) : 0;
+			const uint32_t base = holder ? *(const uint32_t*)(uintptr_t)(holder + 4) : 0;
+			DataType* const type65 = (DataType*)GlobalScriptsArray[65];
+			const int32_t scale65 = type65 ? *(const int32_t*)((const char*)type65 + 0x24) : 0;
+			const uint32_t element = base
+				? *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale65 * (int)index) * 4) : 0;
+			PollWord_86A6A0((Node*)(uintptr_t)element, 0xa76, counterA76);
+		}
+		*out = (counterA77 < counterA76) ? 1u : 0u;
+	}
+
+	//  Purpose: script-local helper @0x798180 (cdecl (thread, out)),
+	//  called by Handler_7982F0 after Helper_797F50 declines. Sends script
+	//  -8 with {out, index} to the Cache 0x2B0 target; when the sent script
+	//  yields a nonzero result it journals the Cache 0x3BC target (0xCF),
+	//  reads its 0x1F0 property on the list(entity) entry, then polls the
+	//  parent-7 target's property 2 and writes 1 to *out when the
+	//  334-type list entry at the 0x1F0 index is zero.
+	static void Helper_798180(ScriptThread*, uint32_t* out)
+	{
+		if (!out)
+			return;
+		Node* const current = ScriptThread::CurrentScriptNode;
+		Node* const parent = current ? current->m_Parent : nullptr;
+
+		uint32_t node7 = 0;
+		PollWord_869E80(parent, 7, node7);
+		uint32_t index = 0;
+		PollWord_869E80((Node*)(uintptr_t)node7, 1, index);
+		uint32_t node7b = 0;
+		PollWord_869E80(parent, 7, node7b);
+		uint32_t word6bb = 0;
+		PollWord_86A6A0((Node*)(uintptr_t)node7b, 0x6bb, word6bb);
+		uint32_t node17 = 0;
+		PollWord_869E80((Node*)(uintptr_t)word6bb, 0x17, node17);
+		Node* const n17 = (Node*)(uintptr_t)node17;
+
+		Node* const cache = CacheScriptNode;
+		Node* const node2b0 = (cache && cache->m_Parameters)
+			? (Node*)(uintptr_t)cache->m_Parameters[0x2b0 / sizeof(uint32_t)] : nullptr;
+		uint32_t pair[2] = { 0, index };
+		SendScript(node2b0, -8, pair);
+		if (pair[0] == 0)
+		{
+			*out = 0;
+			return;
+		}
+
+		Node* const target3bc = (cache && cache->m_Parameters)
+			? (Node*)(uintptr_t)cache->m_Parameters[0x3bc / sizeof(uint32_t)] : nullptr;
+		if (target3bc)
+			target3bc->_86B4B0(0xcf);
+
+		uint32_t prop1f0 = 0;
+		{
+			const uint32_t holder = target3bc ? *(const uint32_t*)(uintptr_t)((uintptr_t)target3bc + 4) : 0;
+			const uint32_t base = holder ? *(const uint32_t*)(uintptr_t)(holder + 4) : 0;
+			DataType* const type65 = (DataType*)GlobalScriptsArray[65];
+			const int32_t scale65 = type65 ? *(const int32_t*)((const char*)type65 + 0x24) : 0;
+			const uint32_t element = base
+				? *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale65 * (int)index) * 4) : 0;
+			PollWord_86A6A0((Node*)(uintptr_t)element, 0x1f0, prop1f0);
+		}
+
+		uint32_t list = 0;
+		PollWord_869E80(n17, 2, list);
+		if (n17)
+			n17->_86B4B0(2);
+
+		//  Native element read: *(*(*(list + 4) + 4) + 4 + scale334*prop1f0*4).
+		const uint32_t holder = list ? *(const uint32_t*)(uintptr_t)(list + 4) : 0;
+		const uint32_t base = holder ? *(const uint32_t*)(uintptr_t)(holder + 4) : 0;
+		const uint32_t arrayBase = base ? *(const uint32_t*)(uintptr_t)(base + 4) : 0;
+		DataType* const type334 = (DataType*)GlobalScriptsArray[334];
+		const int32_t scale334 = type334 ? *(const int32_t*)((const char*)type334 + 0x24) : 0;
+		const uint32_t element = arrayBase
+			? *(const uint32_t*)(uintptr_t)(arrayBase + (uint32_t)(scale334 * (int)prop1f0) * 4) : 0;
+		*out = (element == 0) ? 1u : 0u;
+	}
+
 	//  Purpose: thread handler @0x7982F0 (methods 0x19F/0x2FC/0x2FD;
 	//  objdump, 543 lines): 16-state AI behaviour machine (states
-	//  0x0..0xF, jump table @0x7989C0). NOT park-shaped: it AdjustStackSize's,
-	//  polls parent/child properties, triggers many sub-scripts and
-	//  manipulates list locals across its states. LEFT OPEN - delegating
-	//  to the park handler keeps the thread quiescent but does not
-	//  reproduce it; a faithful port needs the full state decode.
-	static void Handler_7982F0(ScriptThread* thread) { Handler_796DE0(thread); }
+	//  0x0..0xF, jump table @0x7989C0, each case a pop gate that falls
+	//  into the next block). It AdjustStackSize's on entry, polls
+	//  parent/child properties, runs the two selection helpers above,
+	//  triggers sub-scripts 0x2F3/0x2F6/0x2F7/0x2F8/0x2E4/0x2ED/0x2F9/
+	//  0x2F7, dispatches message 0x45 on the Common 0x84 chain's 0x50
+	//  node, and re-arms itself through StoreMethodInformation
+	//  (Handler_7960F0 / Handler_7961E0 continuations). Unresolvable
+	//  states park the thread at state 0xE.
+	static void Handler_7982F0(ScriptThread* thread)
+	{
+		auto* const elem = thread->GetCurrentStackElement();
+		if (!elem)
+			return;
+		Node* const node = elem->m_NodePtr;
+		Node* parent = node ? node->m_Parent : nullptr;
+		int* const localSlot = &thread->CurrentLocalSlot(0);
+
+		uint32_t local2c = 0, local28 = 0, local24 = 0, local30 = 0;
+		uint32_t localC = 0;
+		uint32_t args20[3] = { 0, 0, 0 };
+
+		//  Native pop gate: returns true when the handler must return.
+		auto gate = [&](int state) -> bool
+		{
+			if (!thread->HasCallStackRef())
+				return false;
+			const int r = thread->PopFromStackAndSetCurrent(state);
+			if (r == -1) { thread->PopFromCallstack(); return true; }
+			return r == 1;
+		};
+
+		//  Resolve a word from a Cache parameter slot.
+		auto cacheParam = [](int offset) -> Node*
+		{
+			return (CacheScriptNode && CacheScriptNode->m_Parameters)
+				? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[offset / sizeof(uint32_t)]
+				: nullptr;
+		};
+
+		switch ((int)elem->m_Current)
+		{
+		case 0: goto L_common;
+		case 1: goto L_1;
+		case 2: goto L_2;
+		case 3: goto L_3;
+		case 4: goto L_4;
+		case 5: goto L_5;
+		case 6: goto L_6;
+		case 7: goto L_7;
+		case 8: goto L_8;
+		case 9: goto L_9;
+		case 10: goto L_a;
+		case 11: goto L_b;
+		case 12: goto L_c;
+		case 13: goto L_d;
+		default: goto L_ef;
+		}
+
+	L_common:
+		thread->AdjustStackSize(1);
+		parent = node ? node->m_Parent : nullptr;
+		PollWord_869E80(parent, 1, local2c);
+		if (local2c == 0) goto L_703;
+		PollWord_869E80(parent, 1, local2c);
+		if (local2c == 2) goto L_5d0;
+		PollWord_869E80(parent, 1, local2c);
+		if (local2c != 1) goto L_park;
+		{
+			//  0x798386: arm the parent-7 target and trigger 0x2F9.
+			PollWord_869E80(parent, 7, local30);
+			Node* const n7 = (Node*)(uintptr_t)local30;
+			*localSlot = (int)local30;
+			PollWord_869E80(n7, 1, local24);
+			if (local24 != 0) goto L_park;
+			PollWord_86A6A0(n7, 0x6bb, local30);
+			const uint32_t common84 = (CommonScriptNode && CommonScriptNode->m_Parameters)
+				? CommonScriptNode->m_Parameters[0x84 / sizeof(uint32_t)] : 0;
+			if (local30 != common84) goto L_park;
+			args20[0] = 0;
+			Trig_86A340(n7, 0x2f9, args20);
+			if (args20[0] == 0) goto L_park;
+
+			Node* const n84 = (Node*)(uintptr_t)common84;
+			Node* const rcvr = (n84 && n84->m_Parameters)
+				? (Node*)(uintptr_t)n84->m_Parameters[0x50 / sizeof(uint32_t)] : nullptr;
+			uint32_t msg45[4] = { 2, (uint32_t)(uintptr_t)parent, 0x9b3356u, 0x9bf188u };
+			if (rcvr) rcvr->_86A250(0x45, msg45);
+		}
+	L_a:
+		if (gate(0xa)) return;
+		args20[0] = 0x14;
+		Trig_86A340(parent, 0x2e4, args20);
+	L_b:
+		if (gate(0xb)) return;
+		{
+			Node* const n84 = (Node*)(uintptr_t)((CommonScriptNode && CommonScriptNode->m_Parameters)
+				? CommonScriptNode->m_Parameters[0x84 / sizeof(uint32_t)] : 0);
+			const uint32_t wordD8 = (n84 && n84->m_Parameters)
+				? n84->m_Parameters[0xd8 / sizeof(uint32_t)] : 0;
+			if (n84) n84->_86B4B0(0x30);
+			DataType* const listType = (DataType*)GlobalScriptsArray[65];
+			uint32_t listArgs[2] = { (uint32_t)(uintptr_t)parent, wordD8 };
+			int* pp[2] = { (int*)&listArgs[0], (int*)&listArgs[1] };
+			if (listType) listType->PerformOperation(9, pp);
+			PollWord_86A6A0(parent, 0xf5, local30);
+			const float twenty = 20.0f; //  @0x9B3BA0
+			AddProp_869EA0((Node*)(uintptr_t)local30, 0x23, (const uint32_t*)&twenty);
+			PollWord_86A6A0(parent, 0xf5, local30);
+			Trig_86A340((Node*)(uintptr_t)local30, 0x2ed, nullptr);
+		}
+	L_c:
+		if (gate(0xc)) return;
+		thread->StoreMethodInformation(&Handler_7982F0, -1, &Handler_7960F0,
+		                               node, Scriptbaked::GetGlobalScriptByName("prop_ai_ctrl"));
+	L_d:
+		if (gate(0xd)) return;
+		goto L_park;
+
+	L_703:
+		{
+			PollWord_869E80(parent, 7, local28);
+			uint32_t word6bb = 0;
+			PollWord_86A6A0((Node*)(uintptr_t)local28, 0x6bb, word6bb);
+			PollWord_869E80((Node*)(uintptr_t)word6bb, 1, local24);
+			if (local24 != 7) goto L_park;
+			ScriptThread::CurrentScriptNode = node;
+			Helper_797F50(thread, &args20[0]);
+			if (args20[0] == 0)
+			{
+				ScriptThread::CurrentScriptNode = node;
+				Helper_798180(thread, &args20[0]);
+				if (args20[0] == 0) goto L_878;
+			}
+		}
+	L_785:
+		{
+			Node* const cache264 = cacheParam(0x264);
+			Node* const n10 = (cache264 && cache264->m_Parameters)
+				? (Node*)(uintptr_t)cache264->m_Parameters[0x10 / sizeof(uint32_t)] : nullptr;
+			PollWord_869E80(n10, 6, args20[0]);
+			PollWord_869E80(parent, 7, local30);
+			uint32_t trigArgs[1] = { local30 };
+			Trig_86A340((Node*)(uintptr_t)local30, 0x2f6, trigArgs);
+		}
+	L_1:
+		if (gate(1)) return;
+		{
+			PollWord_869E80(parent, 7, local30);
+			PollWord_86A6A0((Node*)(uintptr_t)local30, 0x6bb, local28);
+			PollWord_869E80((Node*)(uintptr_t)local28, 0x17, localC);
+			PollWord_869E80(parent, 7, local30);
+			uint32_t trigArgs[1] = { local30 };
+			Trig_86A340((Node*)(uintptr_t)localC, 0x2f7, trigArgs);
+		}
+	L_2:
+		if (gate(2)) return;
+		goto L_park;
+
+	L_878:
+		{
+			PollWord_86A6A0(parent, 0xf5, local30);
+			uint32_t half = 0x3f000000; //  0.5f @0x9B37C8
+			Trig_86A340((Node*)(uintptr_t)local30, 0x2f3, &half);
+		}
+	L_3:
+		if (gate(3)) return;
+		thread->StoreMethodInformation(&Handler_7982F0, -1, &Handler_7961E0,
+		                               node, Scriptbaked::GetGlobalScriptByName("prop_ai_ctrl"));
+	L_4:
+		if (gate(4)) return;
+		goto L_park;
+
+	L_5d0:
+		PollWord_869E80(parent, 7, local30);
+		Trig_86A340((Node*)(uintptr_t)local30, 0x2f8, nullptr);
+	L_5:
+		if (gate(5)) return;
+		PollWord_869E80(parent, 7, local30);
+		PollWord_86A6A0((Node*)(uintptr_t)local30, 0xa13, local2c);
+		if (local2c != 0) goto L_644;
+		PollWord_86A6A0(parent, 0xf5, local30);
+		{
+			uint32_t half = 0x3f000000; //  0.5f @0x9B37C8
+			Trig_86A340((Node*)(uintptr_t)local30, 0x2f3, &half);
+		}
+	L_8:
+		if (gate(8)) return;
+		thread->StoreMethodInformation(&Handler_7982F0, -1, &Handler_7961E0,
+		                               node, Scriptbaked::GetGlobalScriptByName("prop_ai_ctrl"));
+	L_9:
+		if (gate(9)) return;
+		goto L_park;
+
+	L_644:
+		{
+			Node* const cache264 = cacheParam(0x264);
+			Node* const n10 = (cache264 && cache264->m_Parameters)
+				? (Node*)(uintptr_t)cache264->m_Parameters[0x10 / sizeof(uint32_t)] : nullptr;
+			PollWord_869E80(n10, 6, args20[0]);
+			PollWord_869E80(parent, 7, local30);
+			uint32_t trigArgs[1] = { local30 };
+			Trig_86A340((Node*)(uintptr_t)local30, 0x2f6, trigArgs);
+		}
+	L_6:
+		if (gate(6)) return;
+		{
+			Node* const cache254 = cacheParam(0x254);
+			Node* const target = (cache254 && cache254->m_Parameters)
+				? (Node*)(uintptr_t)cache254->m_Parameters[0x40 / sizeof(uint32_t)] : nullptr;
+			uint32_t sendArgs[1] = { (uint32_t)(uintptr_t)parent };
+			SendScript(target, -5, sendArgs);
+		}
+	L_7:
+		if (gate(7)) return;
+		goto L_park;
+
+	L_ef:
+		if (gate(0xf)) return;
+		thread->PopFromCallstack();
+		return;
+
+	L_park:
+		elem->m_Current = 0xe;
+		thread->SetSleepTime(-1.f, false);
+	}
 
 	//  Purpose: thread handler @0x796500 (methods 0x19F/0x2FC/0x2FD;
 	//  objdump, 227 lines): 5-state sequential AI machine. State 0 polls
