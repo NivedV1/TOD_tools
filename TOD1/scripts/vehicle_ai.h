@@ -4541,23 +4541,103 @@ public:
 			buf[0] = result;
 	}
 
-	//  Purpose: documented no-op stub for the real-bodied
-	//  helper @0x62F090 (cdecl (thread, buf), buf={nodeWord,
-	//  probeWord}; traffic_vehicle_placeholder precedent):
-	//  the native body writes buf[0]=1 and returns when
-	//  buf[1] is null; otherwise it polls properties 1 and
-	//  0x12 on the buf[1] node (@0x869E80), converts a zero
-	//  vector via ConvertDirectionToWorldSpace (@0x88C9C0),
-	//  distance-tests via @0x62E230, and leaves the verdict
-	//  in buf[0]. Callers here additionally gate on buf[0] as
-	//  below.
-	//  LEFT OPEN: Helper_62F090 itself. Its @0x62E230 / @0x62BFF0
-	//  callees are ported below as Helper_62E230 / Helper_62BFF0,
-	//  but the 0x869E80 polls, the @0x88C9C0 direction conversion
-	//  and the property chain of this body are not modelled yet,
-	//  so the distance verdict cannot be reproduced.
-	static void Helper_62F090(ScriptThread*, uint32_t*)
+	//  Purpose: vehicle_ai script-local helper @0x62F090 (cdecl
+	//  (thread, buf); called by the 0x80... paired states): buf[1]
+	//  is a probe node and buf[0] the verdict. Null probe writes 1.
+	//  Otherwise polls property 1 on it (@0x869E80): when that is 2
+	//  and property 0x12 is 0 it writes 0 and returns. Else it takes
+	//  the world-space forward direction of the probe via
+	//  ConvertDirectionToWorldSpace (@0x88C9C0, input {0,1,0} at
+	//  args[3..5]) and bails with 0 unless the world y is > 0.01
+	//  (@0x9B342C). It then restores CurrentScriptNode and runs
+	//  Helper_62E230(thread, pair) with pair[1] = probe; the running
+	//  verdict starts as (pair[0] == 0) and is cleared by any of the
+	//  following 0x122/0x123 triggers that leaves its buffer word
+	//  nonzero. When poll(1) is 2 and poll(0x34) is 0 and poll(3) is
+	//  set, it triggers 0x122 on the probe-3 node's 0x372 property,
+	//  then (when poll(1) of probe-3 is 2 or 0x19) triggers 0x123 on
+	//  the same chain. Finally buf[0] = verdict. Null-chain guards
+	//  are port-side (native dereferences unchecked).
+	static void Helper_62F090(ScriptThread* thread, uint32_t* buf)
 	{
+		if (!thread || !buf)
+			return;
+		Node* const saved = ScriptThread::CurrentScriptNode;
+		uint32_t verdict = 1;
+		if (buf[1] == 0)
+		{
+			buf[0] = verdict;
+			return;
+		}
+		Node* const probe = (Node*)(uintptr_t)buf[1];
+		uint32_t poll = 0;
+		PollWord_869E80(probe, 1, poll);
+		if (poll == 2)
+		{
+			PollWord_869E80(probe, 0x12, poll);
+			if (poll == 0)
+			{
+				buf[0] = 0;
+				return;
+			}
+		}
+
+		const float one = 1.0f;
+		int dirArgs[6] = {0, 0, 0, 0, *(int*)&one, 0};
+		if (probe && (uintptr_t)probe >= 0x1000000 && ((uintptr_t)probe & 3) == 0)
+			probe->ConvertDirectionToWorldSpace(dirArgs);
+		if (!(0.01f < *(const float*)&dirArgs[1]))
+		{
+			buf[0] = 0;
+			return;
+		}
+
+		uint32_t pair[4] = { (uint32_t)dirArgs[0], buf[1], (uint32_t)dirArgs[2], 0 };
+		ScriptThread::CurrentScriptNode = saved;
+		Helper_62E230(thread, pair);
+		bool ok = (pair[0] == 0);
+
+		PollWord_869E80(probe, 1, poll);
+		if (poll == 2)
+		{
+			PollWord_869E80(probe, 0x34, poll);
+			if (poll == 0)
+			{
+				uint32_t probe3 = 0;
+				PollWord_869E80(probe, 3, probe3);
+				if (probe3 != 0)
+				{
+					PollWord_869E80(probe, 3, probe3);
+					uint32_t prop372 = 0;
+					PollProp_86A6A0((Node*)(uintptr_t)probe3, 0x372, prop372);
+					Trig86A340((Node*)(uintptr_t)prop372, 0x122, &pair[0]);
+					if (pair[0] != 0)
+						ok = false;
+
+					uint32_t probe3b = 0;
+					PollWord_869E80(probe, 3, probe3b);
+					uint32_t poll1 = 0;
+					PollWord_869E80((Node*)(uintptr_t)probe3b, 1, poll1);
+					bool proceed = (poll1 == 2);
+					if (!proceed)
+					{
+						PollWord_869E80(probe, 3, probe3b);
+						PollWord_869E80((Node*)(uintptr_t)probe3b, 1, poll1);
+						proceed = (poll1 == 0x19);
+					}
+					if (proceed)
+					{
+						PollWord_869E80(probe, 3, probe3b);
+						uint32_t prop372b = 0;
+						PollProp_86A6A0((Node*)(uintptr_t)probe3b, 0x372, prop372b);
+						Trig86A340((Node*)(uintptr_t)prop372b, 0x123, &pair[0]);
+						if (pair[0] != 0)
+							ok = false;
+					}
+				}
+			}
+		}
+		buf[0] = ok ? 1u : 0u;
 	}
 
 	//  Purpose: genericres (GlobalScriptsArray[251], two
