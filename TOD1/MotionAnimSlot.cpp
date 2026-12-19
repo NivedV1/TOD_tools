@@ -10,10 +10,10 @@ MotionAnimSlot::~MotionAnimSlot()
 {
     MESSAGE_CLASS_DESTROYED(MotionAnimSlot);
 
-    if (m_CurrAnimListIndex >= NULL &&
-        m_ActionAnimList[m_CurrAnimListIndex].m_WeaponClass &&
-        strcmp(m_ActionAnimList[m_CurrAnimListIndex].m_WeaponClass, nullptr))
-        delete m_ActionAnimList[m_CurrAnimListIndex].m_WeaponClass;
+    if (m_CurrAnimListIndex >= 0 &&
+        (size_t)m_CurrAnimListIndex < m_ActionAnimList.size() &&
+        m_ActionAnimList[m_CurrAnimListIndex].m_WeaponClass)
+        delete[] m_ActionAnimList[m_CurrAnimListIndex].m_WeaponClass;
 }
 
 void MotionAnimSlot::ActionAnimListPushBackElement(int* args)
@@ -372,6 +372,76 @@ void MotionAnimSlot::Register()
     tMotionAnimSlot->RegisterProperty(tEntity, "ActionAnimList_ShootHigh", (EntityGetterFunction)&GetActionAnimListShootHigh, (EntitySetterFunction)&SetActionAnimListShootHigh, nullptr);*/
 
     tMotionAnimSlot->PropagateProperties();
+}
+
+//  Purpose: @631770 - weapon-class name of the current ActionAnimList entry
+//  ("" when the index is unset/negative or out of range).
+const char* MotionAnimSlot::GetActionAnimListWeaponClass() const
+{
+    if (m_CurrAnimListIndex < 0 || (size_t)m_CurrAnimListIndex >= m_ActionAnimList.size())
+        return "";
+    const char* const name = m_ActionAnimList[m_CurrAnimListIndex].m_WeaponClass;
+    return name ? name : "";
+}
+
+//  Purpose: @6317A0 - replace the current entry's weapon-class name. Native
+//  frees the old string (@4778D0) unless it is the shared "" literal, then
+//  strdups the new one (@488290) or stores "". The port owns heap copies and
+//  represents "" as nullptr so the destructor never frees a literal.
+void MotionAnimSlot::SetActionAnimListWeaponClass(const char* name)
+{
+    if (m_CurrAnimListIndex < 0 || (size_t)m_CurrAnimListIndex >= m_ActionAnimList.size())
+        return;
+    char*& slot = m_ActionAnimList[m_CurrAnimListIndex].m_WeaponClass;
+    const bool empty = (!name || name[0] == '\0');
+    delete[] slot;
+    slot = nullptr;
+    if (!empty)
+    {
+        const size_t len = std::strlen(name) + 1;
+        slot = new char[len];
+        std::memcpy(slot, name, len);
+    }
+}
+
+//  Purpose: @631850 - current entry's passive entity (+0x04).
+void MotionAnimSlot::SetActionAnimListPassive(Entity* entity)
+{
+    if (m_CurrAnimListIndex < 0 || (size_t)m_CurrAnimListIndex >= m_ActionAnimList.size())
+        return;
+    m_ActionAnimList[m_CurrAnimListIndex].m_PassiveEntity = entity;
+}
+
+//  Purpose: @631880 - current entry's aim-low entity (+0x08).
+void MotionAnimSlot::SetActionAnimListAimLow(Entity* entity)
+{
+    if (m_CurrAnimListIndex < 0 || (size_t)m_CurrAnimListIndex >= m_ActionAnimList.size())
+        return;
+    m_ActionAnimList[m_CurrAnimListIndex].m_AimLowEntity = entity;
+}
+
+//  Purpose: @6318B0 - current entry's aim-high entity (+0x0C).
+void MotionAnimSlot::SetActionAnimListAimHigh(Entity* entity)
+{
+    if (m_CurrAnimListIndex < 0 || (size_t)m_CurrAnimListIndex >= m_ActionAnimList.size())
+        return;
+    m_ActionAnimList[m_CurrAnimListIndex].m_AimHighEntity = entity;
+}
+
+//  Purpose: @6318E0 - current entry's shoot-low entity (+0x10).
+void MotionAnimSlot::SetActionAnimListShootLow(Entity* entity)
+{
+    if (m_CurrAnimListIndex < 0 || (size_t)m_CurrAnimListIndex >= m_ActionAnimList.size())
+        return;
+    m_ActionAnimList[m_CurrAnimListIndex].m_ShootLowEntity = entity;
+}
+
+//  Purpose: @631910 - current entry's shoot-high entity (+0x14).
+void MotionAnimSlot::SetActionAnimListShootHigh(Entity* entity)
+{
+    if (m_CurrAnimListIndex < 0 || (size_t)m_CurrAnimListIndex >= m_ActionAnimList.size())
+        return;
+    m_ActionAnimList[m_CurrAnimListIndex].m_ShootHighEntity = entity;
 }
 
 MotionAnimSlot* MotionAnimSlot::Create(AllocatorIndex)

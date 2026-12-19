@@ -245,6 +245,17 @@ public:
     const bool              ActionAnimInfoListAimHighLow() const;   //  @50B3F0
     void                    SetActionAnimInfoListAimHighLow(const bool allowed);    //  @631740
 
+    //  ActionAnimList entry accessors (entry stride 0x18; native reads
+    //  m_CurrAnimListIndex as a signed byte at +0x8D and the list data at
+    //  +0xA0). GetWeaponClass returns "" for an unset/negative index.
+    const char*             GetActionAnimListWeaponClass() const;   //  @631770
+    void                    SetActionAnimListWeaponClass(const char* name); //  @6317A0
+    void                    SetActionAnimListPassive(Entity* entity);   //  @631850
+    void                    SetActionAnimListAimLow(Entity* entity);    //  @631880
+    void                    SetActionAnimListAimHigh(Entity* entity);   //  @6318B0
+    void                    SetActionAnimListShootLow(Entity* entity);  //  @6318E0
+    void                    SetActionAnimListShootHigh(Entity* entity); //  @631910
+
 private:
 
 public:
