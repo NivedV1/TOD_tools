@@ -1589,7 +1589,90 @@ public:
 	static void Helper_6B02A0(ScriptThread*, int*) {}
 	static void Helper_6B1820(ScriptThread*, int*) {}
 	static void Helper_6C9B20(ScriptThread*, int*) {}
-	static void Helper_6C58F0(ScriptThread*, int*) {}
+	// Purpose: @6C58F0: refreshes the params+0xB4 page rows. For each
+	// row (journal 0x1D) polls prop 6; unless it is 0x14, copies prop
+	// 0x12 into prop 0x11 and, depending on prop 0x10, either installs
+	// the row's prop-0x14 list text into the params+0xBC text box or
+	// formats prop 0x11 as "%i" into the params+0x88 text box (journals
+	// 0x1F/0x14 or 0x20 on the HUD). Then re-polls props 6/0x11 and runs
+	// @6BA420 with them. Finally refreshes the list page (@6BAC70) and
+	// clears params+0x2AC (journal 0x9B) when no callstack ref remains.
+	static void Helper_6C58F0(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		hud->_86B4B0(0x1D);
+		while ((int32_t)p[0x43C / 4] <= ListCount65(p[0xB4 / 4]) - 1)
+		{
+			hud->_86B4B0(0x1D);
+			Node* const row = WordNode(ListElem65(p[0xB4 / 4], (int)p[0x43C / 4]));
+			uint32_t prop6 = 0;
+			PollWord869E80(row, 6, prop6);
+			if (prop6 != 0x14)
+			{
+				uint32_t prop12 = 0;
+				hud->_86B4B0(0x1D);
+				hud->_86B4B0(0x1D);
+				PollWord869E80(row, 0x12, prop12);
+				AddProp869EA0(row, 0x11, prop12);
+				hud->_86B4B0(0x1D);
+				uint32_t prop10 = 0;
+				PollWord869E80(row, 0x10, prop10);
+				if (prop10 == 0)
+				{
+					hud->_86B4B0(0x1F);
+					hud->_86B4B0(0x1D);
+					uint32_t listWord = 0;
+					PollWord869E80(row, 0x14, listWord);
+					row->_86B4B0(0x14);
+					hud->_86B4B0(0x1D);
+					uint32_t index = 0;
+					PollWord869E80(row, 0x11, index);
+					const uint32_t text = ListElem65(listWord, (int)index);
+					Node* const box = WordNode(ListElem65(p[0xBC / 4], (int)p[0x43C / 4]));
+					if (box && EntityType::IsParentOf(tTextBox, box))
+						static_cast<TextBox*>(box)->SetTextSlotIndex((int)text);
+				}
+				else
+				{
+					hud->_86B4B0(0x20);
+					hud->_86B4B0(0x1D);
+					uint32_t prop11 = 0;
+					PollWord869E80(row, 0x11, prop11);
+					const uint32_t formatted = FormatIntName_485E20("%i", (int)prop11);
+					Node* const box88 = WordNode(p[0x88 / 4]);
+					if (box88 && EntityType::IsParentOf(tTextBox, box88))
+						static_cast<TextBox*>(box88)->SetText((const char*)(uintptr_t)formatted);
+					ReleaseFormatted_4778D0(formatted);
+				}
+				hud->_86B4B0(0x1D);
+				uint32_t word6 = 0;
+				PollWord869E80(row, 6, word6);
+				hud->_86B4B0(0x1D);
+				uint32_t word11 = 0;
+				PollWord869E80(row, 0x11, word11);
+				int args[2] = { (int)word6, (int)word11 };
+				ScriptThread::CurrentScriptNode = hud;
+				Helper_6BA420(thread, args);
+				if (thread->HasCallStackRef())
+					return;
+			}
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] += 1;
+			hud->_86B4B0(0x1D);
+		}
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6BAC70(thread, nullptr);
+		if (!thread->HasCallStackRef())
+		{
+			hud->_86B4B0(0x9B);
+			p[0x2AC / 4] = 0;
+		}
+	}
 	static void Helper_6B2610(ScriptThread*, int*) {}
 	static void Helper_6C43E0(ScriptThread*, int*) {}
 	static void Helper_6C0C50(ScriptThread*, int*) {}
@@ -6164,7 +6247,7 @@ public:
 	}
 
 	// Purpose: state for method 0x211 (@6C5CC0): runs helper
-	// @6C58F0 (stub), then the Decrease tail.
+	// @6C58F0, then the Decrease tail.
 	static void State_211(ScriptThread* thread, void*)
 	{
 		Helper_6C58F0(thread, nullptr);
