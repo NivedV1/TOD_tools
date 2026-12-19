@@ -3173,7 +3173,209 @@ public:
 			timer -= Scene::RealTimePassed;
 		}
 	}
-	static void Helper_6CC920(ScriptThread*, int*) {}
+	// Purpose: @6CC920: menu selection/colour updater driven by
+	// params+0x380. Modes 4/5 re-colour the selected node (from the
+	// second argument word) through the text_color property or the
+	// sprite RGB slots; mode 2 reselects the active page/list index and
+	// sends -0x13 to the Cache+0x254 params+0x3C node. Every path ends
+	// by clearing params+0x388 when params+0x384 is a valid index.
+	static void Helper_6CC920(ScriptThread* thread, int* arg)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters || !arg)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		if (p[0x398 / 4] == 0)
+			return;
+		const uint32_t mode = p[0x380 / 4];
+		if (mode == 0 || mode == 1)
+			return;
+		if (mode == 3)
+		{
+			hud->_86B4B0(0xCB);
+			p[0x384 / 4] = 0xFFFFFFFF;
+			return;
+		}
+
+		Node* const selected = WordNode((uint32_t)*arg);
+		auto pollVec = [&](Node* node, uint32_t property, Vector4f& out) {
+			out = Vector4f();
+			if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
+			    node->m_ScriptEntity && node->m_ScriptEntity->Script)
+				node->m_ScriptEntity->Script->GetEntityPropertyValue(node, property, (int*)&out);
+		};
+		auto hasTextColor = [&](Node* node) -> bool {
+			uint32_t args[2] = { 0, (uint32_t)(uintptr_t)"text_color" };
+			if (node)
+				node->HasProperty((int*)args);
+			return args[0] != 0;
+		};
+		auto applyColor = [&](uint32_t property) {
+			if (!selected)
+				return;
+			Vector4f color;
+			pollVec(selected, property, color);
+			if (hasTextColor(selected))
+			{
+				auto* const sprite = static_cast<Sprite*>(selected);
+				sprite->SetColorRGB1(ColorRGB(color.x, color.y, color.z, color.a));
+				sprite->SetColorRGB2(ColorRGB(color.x, color.y, color.z, color.a));
+				sprite->SetColorRGB3(ColorRGB(color.x, color.y, color.z, color.a));
+				sprite->SetColorRGB4(ColorRGB(color.x, color.y, color.z, color.a));
+			}
+			else
+			{
+				static_cast<TextBox*>(selected)->SetTextColor(
+					ColorRGB(color.x, color.y, color.z, color.a));
+			}
+		};
+		auto listIndex65 = [&](uint32_t listWord, uint32_t value) -> int {
+			DataType* const type = (DataType*)GlobalScriptsArray[65];
+			if (!type || !listWord)
+				return -1;
+			int out = -1;
+			int* pp[3] = { &out, (int*)&value, (int*)&listWord };
+			type->PerformOperation(7, pp);
+			return out;
+		};
+		auto sendClose = [&](uint32_t nodeWord, uint32_t code, float value) {
+			uint32_t buf[2] = { code, FloatWord(value) };
+			Send869E60(WordNode(nodeWord), -0x13, buf);
+		};
+
+		if (mode == 4)
+		{
+			hud->_86B4B0(0xCB);
+			p[0x384 / 4] = 0xFFFFFFFF;
+			hud->_86B4B0(0xCE);
+			p[0x390 / 4] = (uint32_t)*arg;
+			uint32_t polled = 0;
+			PollWord869E80(selected, 3, polled);
+			hud->_86B4B0(0xCD);
+			p[0x38C / 4] = polled;
+			sendClose(ParamWord(Cache254Node(), 0x3C), 0x5A, 0.5f);
+			if (thread->HasCallStackRef())
+				return;
+			applyColor(4);
+			uint32_t prop6 = 0;
+			PollWord869E80(selected, 6, prop6);
+			if (prop6 != 0)
+				applyColor(6);
+			hud->_86B4B0(0xCC);
+			p[0x388 / 4] = 1;
+			return;
+		}
+
+		if (mode == 5)
+		{
+			if (p[0x390 / 4] != 0 && (uint32_t)*arg == p[0x390 / 4])
+			{
+				hud->_86B4B0(0xCB);
+				p[0x384 / 4] = 0xFFFFFFFF;
+				hud->_86B4B0(0xCD);
+				p[0x38C / 4] = 0;
+				hud->_86B4B0(0xCC);
+				p[0x388 / 4] = 0;
+			}
+			applyColor(5);
+			uint32_t prop6 = 0;
+			PollWord869E80(selected, 6, prop6);
+			if (prop6 != 0)
+				applyColor(6);
+			return;
+		}
+
+		if (mode != 2)
+			return;
+
+		hud->_86B4B0(0xCB);
+		int resultIndex = -1;
+		p[0x384 / 4] = 0xFFFFFFFF;
+		if ((p[0x280 / 4] == 0 && p[0x284 / 4] == 0) || p[0x28C / 4] == 0)
+		{
+			if (p[0x280 / 4] == 0 && p[0x284 / 4] == 0)
+			{
+				if (p[0x330 / 4] != 0 || p[0x294 / 4] != 0 ||
+				    p[0x29C / 4] != 0 || p[0x2A4 / 4] != 0)
+					goto mode2_done;
+				hud->_86B4B0(0x80);
+				resultIndex = listIndex65(p[0x240 / 4], (uint32_t)*arg);
+				hud->_86B4B0(0x80);
+				if (resultIndex < 0 || resultIndex >= ListCount65(p[0x240 / 4]))
+					goto mode2_done;
+				hud->_86B4B0(0x83);
+				p[0x24C / 4] = resultIndex;
+			}
+			else
+			{
+				hud->_86B4B0(0xF5);
+				p[0x43C / 4] = 0;
+				hud->_86B4B0(0x4E);
+				auto* const pages = (std::vector<char>*)(uintptr_t)p[0x178 / 4];
+				const int pageCount = pages ? (int)(pages->size() / 16) : 0;
+				while ((int32_t)p[0x43C / 4] <= pageCount - 1)
+				{
+					hud->_86B4B0(0x4E);
+					if ((uint32_t)*arg == RecordWord(pages, p[0x43C / 4], 4))
+						resultIndex = (int)p[0x43C / 4];
+					hud->_86B4B0(0xF5);
+					p[0x43C / 4] += 1;
+					hud->_86B4B0(0x4E);
+				}
+				hud->_86B4B0(0x4E);
+				if (resultIndex < 0 || resultIndex >= pageCount)
+					goto mode2_done;
+				hud->_86B4B0(0x4F);
+				p[0x17C / 4] = resultIndex;
+			}
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C5FE0(thread, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			if (p[0x280 / 4] == 0)
+			{
+				sendClose(ParamWord(Cache254Node(), 0x3C), 0x5A, 0.5f);
+			}
+			else
+			{
+				sendClose(ParamWord(Cache254Node(), 0x3C), 0x60, 1.0f);
+			}
+			hud->_86B4B0(0xCB);
+			p[0x384 / 4] = (uint32_t)resultIndex;
+		}
+		else
+		{
+			hud->_86B4B0(0x1C);
+			resultIndex = listIndex65(p[0xB0 / 4], (uint32_t)*arg);
+			hud->_86B4B0(0x1C);
+			if (resultIndex < 0 || resultIndex >= ListCount65(p[0xB0 / 4]))
+				goto mode2_done;
+			hud->_86B4B0(0x23);
+			p[0xCC / 4] = resultIndex;
+			if ((int32_t)p[0xC8 / 4] <= resultIndex)
+			{
+				hud->_86B4B0(0x23);
+				p[0xCC / 4] = p[0xC8 / 4] - 1;
+			}
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C5FE0(thread, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			if (p[0x280 / 4] == 0)
+				sendClose(ParamWord(Cache254Node(), 0x3C), 0x5A, 1.0f);
+			else
+				sendClose(ParamWord(Cache254Node(), 0x3C), 0x60, -1.0f);
+			hud->_86B4B0(0xCB);
+			p[0x384 / 4] = (uint32_t)resultIndex;
+		}
+
+	mode2_done:
+		if ((int32_t)p[0x384 / 4] > -1)
+		{
+			hud->_86B4B0(0xCC);
+			p[0x388 / 4] = 0;
+		}
+	}
 
 	// Purpose: @6B9DA0: one pass over the params+0xB0 script list
 	// (called by Helper_6C5CE0 while a page is open). For every element
