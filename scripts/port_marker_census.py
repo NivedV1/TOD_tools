@@ -64,6 +64,7 @@ def files() -> list[Path]:
 
 def main() -> int:
     counts = {name: 0 for name in MARKERS}
+    marker_totals = {"open": 0, "blocked": 0, "guard": 0}
     open_files: list[tuple[Path, list[str], list[str]]] = []
     blocked_files: list[tuple[Path, list[str], list[str]]] = []
     documented_files: list[tuple[Path, list[str], list[str]]] = []
@@ -100,12 +101,15 @@ def main() -> int:
                 if not any(MARKERS[name].search(line) for name in OPEN_MARKERS):
                     continue
                 if "port guard" in line.lower():
+                    marker_totals["guard"] += 1
                     continue
                 window = comment_block(lines, number)
                 if any(phrase in window for phrase in BLOCKER_PHRASES):
                     is_blocked = True
+                    marker_totals["blocked"] += 1
                 else:
                     is_open = True
+                    marker_totals["open"] += 1
                     break
             if is_open:
                 open_files.append(entry)
@@ -118,6 +122,8 @@ def main() -> int:
 
     print(f"scanned {len(files())} source files under {SOURCE_DIR.relative_to(ROOT)}")
     print("marker files:", ", ".join(f"{name}={count}" for name, count in counts.items() if count))
+    print(f"open-marker instances: {marker_totals['open']} "
+          f"(guards resolved: {marker_totals['guard']}, blocked: {marker_totals['blocked']})")
     print(f"open-marker files: {len(open_files)}")
     print(f"blocked (unrecoverable native body) files: {len(blocked_files)}")
     print(f"documented-only files: {len(documented_files)}")
