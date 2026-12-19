@@ -1,5 +1,15 @@
 # TODO progress — TOD_tools
 
+> **2026-12-19 (port-marker census)**:
+> `scripts/port_marker_census.py` classifies every port/stub marker under
+> `TOD1` as open (`not ported` / `unported` / `LEFT OPEN`) or documented-only
+> (deviation or verified native no-op). Initial run: 43 open files, 65
+> documented-only. First open item fixed: `AnimationAsset::MarkList1Entries`
+> (`@900B60`, marks each `m_List_1` record at +0x14) is now called by
+> `AnimLayer::BlendTo_Impl` after selecting a slot. The census now reports 42
+> open files.
+>
+
 > **2026-12-19 (fourth movie call)**:
 > `Handler_635FA0` (the `uk_mm010_025_mc_player` pipeline) runs states 0→5 then
 > parks at stage 9/10 waiting for `params+0x34/+0x38`. Publishing both and

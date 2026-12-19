@@ -1112,9 +1112,10 @@ void AnimLayer::BlendTo_Impl(AnimSlot* animSlot, const uint32_t event)
 
     SetTargetAnim(targetIndex);
 
-    //  NOTE: the native code finishes with a call to an unported
-    //  AnimationAsset method (@900B60) on the newly selected slot's asset; its
-    //  behaviour is not recoverable from the available dumps, so it is omitted.
+    //  Native @900B60 on the newly selected slot's asset: mark the
+    //  animation's m_List_1 records.
+    if (AnimationAsset* const asset = animSlot->TargetAnimation.GetAsset<AnimationAsset>())
+        asset->MarkList1Entries();
 }
 
 const float AnimLayer::GetWeight() const

@@ -390,6 +390,14 @@ const float AnimationAsset::GetFOVForFrame(const float frame) const
     return 0.f;
 }
 
+void AnimationAsset::MarkList1Entries()
+{
+    //  Native @900B60: for each of the m_List_1 records (stride 0x18),
+    //  store 1 at +0x14.
+    for (List1Struct& entry : m_List_1)
+        entry.field_14 = 1;
+}
+
 void AnimationAsset::GetPivotInformation(const uint32_t pivotIndex, const float playPos, Orientation& pivotOrientation, const bool looped, const uint32_t a5, const uint32_t a6) const
 {
     const uint32_t endFrame = GetPivotEndFrame(pivotIndex);

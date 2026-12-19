@@ -87,6 +87,9 @@ public:
     void                    GetPivotPos(Vector4f& pos, const uint32_t pivotIndex, const uint32_t frameNumber) const;    //  @904C30
     const float           GetFOVForFrame(const float frame) const;  //  @8FFF80 //  NOTE: unused.
     void                    GetPivotInformation(const uint32_t pivotIndex, const float playPos, Orientation& pivotOrientation, const bool looped, const uint32_t a5, const uint32_t a6) const; //  @905040
+    //  @900B60: mark every m_List_1 entry's field_14. AnimLayer::SetTargetAnim
+    //  runs this on the newly selected slot's animation.
+    void                    MarkList1Entries();
 
     static void             CreateInstance(); // @900980
     static AnimationAsset*  Create(); // @900EF0

@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Classify port/stub markers in the TOD1 sources.
+
+The repository's p0_census.py checks script headers for stub bodies and TODO
+markers. This census is broader: it lists every file whose comments mention a
+port or stub marker and separates files that still describe open work
+("not ported", "unported", "LEFT OPEN") from files that only document a
+deliberate deviation or a verified native no-op.
+
+Exit code is 0 when no open marker remains, 1 otherwise, so it can be used as
+a checklist gate while the remaining ports are completed.
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE_DIR = ROOT / "TOD1"
+SUFFIXES = (".h", ".cpp")
+
+MARKERS = {
+    "todo": re.compile(r"\bTODO\b", re.IGNORECASE),
+    "not_ported": re.compile(r"\bnot ported\b", re.IGNORECASE),
+    "unported": re.compile(r"\bunported\b", re.IGNORECASE),
+    "left_open": re.compile(r"\bLEFT OPEN\b", re.IGNORECASE),
+    "stub": re.compile(r"\bstub(?:bed)?\b", re.IGNORECASE),
+    "deviation": re.compile(r"\bDEVIATION\b", re.IGNORECASE),
+    "documented_noop": re.compile(r"\bdocumented no-op\b", re.IGNORECASE),
+}
+OPEN_MARKERS = ("not_ported", "unported", "left_open")
+
+
+def files() -> list[Path]:
+    return sorted(p for p in SOURCE_DIR.rglob("*") if p.suffix in SUFFIXES)
+
+
+def main() -> int:
+    counts = {name: 0 for name in MARKERS}
+    open_files: list[tuple[Path, list[str]]] = []
+    documented_files: list[tuple[Path, list[str]]] = []
+
+    for path in files():
+        try:
+            text = path.read_text(errors="replace")
+        except OSError:
+            continue
+        found = [name for name, pattern in MARKERS.items() if pattern.search(text)]
+        if not found:
+            continue
+        for name in found:
+            counts[name] += 1
+        entry = (path.relative_to(ROOT), found)
+        if any(name in OPEN_MARKERS for name in found):
+            open_files.append(entry)
+        else:
+            documented_files.append(entry)
+
+    print(f"scanned {len(files())} source files under {SOURCE_DIR.relative_to(ROOT)}")
+    print("marker files:", ", ".join(f"{name}={count}" for name, count in counts.items() if count))
+    print(f"open-marker files: {len(open_files)}")
+    print(f"documented-only files: {len(documented_files)}")
+
+    print("\nOPEN (needs a port or a verified correction):")
+    for path, found in open_files:
+        print(f"  {path}: {', '.join(found)}")
+
+    print("\nDOCUMENTED (deviation or verified native no-op):")
+    for path, found in documented_files:
+        print(f"  {path}: {', '.join(found)}")
+
+    return 1 if open_files else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
