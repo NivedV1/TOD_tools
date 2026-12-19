@@ -211,7 +211,17 @@ const bool MotionAnimSlot::ThrowableAimHighLow() const { return m_Flags_1.Throwa
 const ePassiveActionAnimType MotionAnimSlot::GetShieldPassiveAnimType() const { return m_Flags_1.ShieldPassiveActionAnimType; }
 const eAimActionAnimType MotionAnimSlot::GetShieldAimAnimType() const { return m_Flags_1.ShieldAimActionAnimType; }
 const eShootActionAnimType MotionAnimSlot::GetShieldShootAnimType() const { return m_Flags_2.ShieldShootActionAnimType; }
+const eDefaultAnimDictType MotionAnimSlot::GetShieldDefaultAnimDict() const { return m_Flags_2.ShieldDefaultAnimDict; }
+const eDefaultAnimDictType MotionAnimSlot::GetShieldShootAndAimDict() const { return m_Flags_2.ShieldShootAndAimDict; }
+const bool MotionAnimSlot::ShieldAimAllowed() const { return m_Flags_2.ShieldAimAllowed; }
+const bool MotionAnimSlot::ShieldAimHighLow() const { return m_Flags_2.ShieldAimHighLow; }
+const ePassiveActionAnimType MotionAnimSlot::GetGuitarPassiveAnimType() const { return m_Flags_2.GuitarPassiveActionAnimType; }
+const eAimActionAnimType MotionAnimSlot::GetGuitarAimAnimType() const { return m_Flags_2.GuitarAimActionAnimType; }
+const eShootActionAnimType MotionAnimSlot::GetGuitarShootAnimType() const { return m_Flags_2.GuitarShootActionAnimType; }
+const eDefaultAnimDictType MotionAnimSlot::GetGuitarDefaultAnimDict() const { return m_Flags_2.GuitarDefaultAnimDict; }
 const eDefaultAnimDictType MotionAnimSlot::GetGuitarShootAndAimDict() const { return m_Flags_2.GuitarShootAndAimDict; }
+const bool MotionAnimSlot::GuitarAimAllowed() const { return m_Flags_2.GuitarAimAllowed; }
+const bool MotionAnimSlot::GuitarAimHighLow() const { return m_Flags_2.GuitarAimHighLow; }
 
 const int MotionAnimSlot::GetCurrAnimInfoListIndex() const
 {

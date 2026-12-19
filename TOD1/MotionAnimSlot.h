@@ -253,7 +253,17 @@ public:
     const ePassiveActionAnimType GetShieldPassiveAnimType() const;    //  @6304B0
     const eAimActionAnimType GetShieldAimAnimType() const;    //  @6304C0
     const eShootActionAnimType GetShieldShootAnimType() const;    //  @6304D0
+    const eDefaultAnimDictType GetShieldDefaultAnimDict() const;    //  @6304E0
+    const eDefaultAnimDictType GetShieldShootAndAimDict() const;    //  @6304F0
+    const bool              ShieldAimAllowed() const;    //  @630500
+    const bool              ShieldAimHighLow() const;    //  @630510
+    const ePassiveActionAnimType GetGuitarPassiveAnimType() const;    //  @630520
+    const eAimActionAnimType GetGuitarAimAnimType() const;    //  @630530
+    const eShootActionAnimType GetGuitarShootAnimType() const;    //  @630540
+    const eDefaultAnimDictType GetGuitarDefaultAnimDict() const;    //  @630550
     const eDefaultAnimDictType GetGuitarShootAndAimDict() const;    //  @630560
+    const bool              GuitarAimAllowed() const;    //  @630570
+    const bool              GuitarAimHighLow() const;    //  @630580
 
     const int               GetCurrAnimInfoListIndex() const;   //  @918430
     void                    SetCurrAnimInfoListIndex(const char index);  //  @5011D0
