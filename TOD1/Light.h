@@ -83,7 +83,7 @@ class Light : public Node
 {
     friend class GfxInternal_Dx9;
 
-    //  Native light quad tree (not yet ported): tree object @A3D83C, node pool
+    //  Native light quad tree (modelled by LightQuadTree, see LightQuadTree.h): tree object @A3D83C, node pool
     //  @A3D838 (0x20-byte nodes, allocated once), node count @A3D840.
     //  @882370 constructs the tree from a cell size, @882500 computes the
     //  light's cell coordinates and range, @882100 recursively inserts the

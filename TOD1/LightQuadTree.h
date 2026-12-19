@@ -3,6 +3,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+#include <map>
+#include <cmath>
+#include <algorithm>
 
 // Standalone model of the native light quad tree storage and node helpers
 // (@881CF0 pool init, @881D60 release, @881DA0 allocate, @881E00 node init,
@@ -116,6 +119,77 @@ public:
             if (node.m_Entries[i] != 0 || node.m_Children[i] != NoNode)
                 return false;
         return true;
+    }
+
+    //  Behavioural model of @882100/@882500: a light is registered in every
+    //  cell its position +/- range touches. The iterator then serves the
+    //  owners of one cell. This keeps the observable light set per cell while
+    //  the native octree recursion is still being ported.
+    static uint32_t CellKey(const int x, const int y, const int z)
+    {
+        return ((uint32_t)(x & 0x3FF) << 20) | ((uint32_t)(y & 0x3FF) << 10) | (uint32_t)(z & 0x3FF);
+    }
+
+    uint32_t CellKeyForPoint(const float x, const float y, const float z) const
+    {
+        const float size = m_CellSize > 0.f ? m_CellSize : 64.f;
+        return CellKey((int)std::floor(x / size), (int)std::floor(y / size), (int)std::floor(z / size));
+    }
+
+    void Insert(char* const owner, const float* const pos, const float range)
+    {
+        if (!owner || !pos || m_OwnerCells.count(owner))
+            return;
+        const float size = m_CellSize > 0.f ? m_CellSize : 64.f;
+        const int minX = (int)std::floor((pos[0] - range) / size);
+        const int maxX = (int)std::floor((pos[0] + range) / size);
+        const int minY = (int)std::floor((pos[1] - range) / size);
+        const int maxY = (int)std::floor((pos[1] + range) / size);
+        const int minZ = (int)std::floor((pos[2] - range) / size);
+        const int maxZ = (int)std::floor((pos[2] + range) / size);
+        std::vector<uint32_t>& keys = m_OwnerCells[owner];
+        for (int x = minX; x <= maxX; ++x)
+            for (int y = minY; y <= maxY; ++y)
+                for (int z = minZ; z <= maxZ; ++z)
+                {
+                    const uint32_t key = CellKey(x, y, z);
+                    m_Cells[key].push_back(owner);
+                    keys.push_back(key);
+                }
+    }
+
+    void RemoveOwner(char* const owner)
+    {
+        const auto found = m_OwnerCells.find(owner);
+        if (found == m_OwnerCells.end())
+            return;
+        for (const uint32_t key : found->second)
+        {
+            auto cell = m_Cells.find(key);
+            if (cell == m_Cells.end())
+                continue;
+            auto& owners = cell->second;
+            owners.erase(std::remove(owners.begin(), owners.end(), owner), owners.end());
+            if (owners.empty())
+                m_Cells.erase(cell);
+        }
+        m_OwnerCells.erase(found);
+    }
+
+    //  Seed the @882010 iterator with one cell's owners.
+    void BeginQueryKey(const uint32_t key, const int filterMask = -1)
+    {
+        m_PackedEntries.clear();
+        const auto cell = m_Cells.find(key);
+        if (cell != m_Cells.end())
+            for (char* const owner : cell->second)
+            {
+                //  The owner belongs to this cell; the iterator compares the
+                //  stored key with the query key before returning it.
+                *reinterpret_cast<int*>(owner + 0xC4) = (int)key;
+                m_PackedEntries.push_back((uint32_t)(uintptr_t)owner);
+            }
+        BeginQuery((int)key, filterMask);
     }
 
     //  @881EC0: unlink 'owner' from each of its four node entry chains and
@@ -262,6 +336,10 @@ public:
     int         m_CurrentKey = 0;
     int         m_FilterMask = -1;
     int         m_CurrentSlot = 0;
+    //  Cell model of the insert/range entry (@882100/@882500).
+    float       m_CellSize = 64.f;
+    std::map<uint32_t, std::vector<char*>> m_Cells;
+    std::map<char*, std::vector<uint32_t>> m_OwnerCells;
 };
 
 static_assert(sizeof(LightQuadTree::Node) == 0x20, "light quad-tree node must match the native 0x20-byte layout");

@@ -8,9 +8,22 @@
 #include "Scene.h"
 #include "AuxQuadTree.h"
 #include "FrameBuffer.h"
+#include "LightQuadTree.h"
 
 Light* Light::AmbientLight;
 Light* Light::DirectionalLight;
+
+//  Standalone model of the native light quad tree (see LightQuadTree.h).
+//  The cell grid is the ported insert/range layer; the native octree
+//  recursion is still being completed.
+static LightQuadTree* g_LightTree = nullptr;
+
+static LightQuadTree& LightTree()
+{
+    if (!g_LightTree)
+        g_LightTree = new LightQuadTree(1024);
+    return *g_LightTree;
+}
 unsigned int Light::TotalLights;
 Light::LightsList* Light::GlobalList;
 int Light::StaticLights;
@@ -143,8 +156,10 @@ void Light::LightsList::AddLightToList(Light* light)
         Vector4f lightPos;
         light->GetWorldPos(lightPos);
 
-        //  @882500 (the light-specific quad tree insertion) is not ported, so the
-        //  light is only registered for range-based scene marking here.
+        //  @882500: register the light in the light quad tree. The
+        //  LightQuadTree model currently implements the cell range layer
+        //  (@882100's recursive octree insert is still being ported).
+        LightTree().Insert((char*)light, &lightPos.x, light->m_LightProperties.m_Range);
         SetRange(lightPos, light->m_LightProperties.m_Range);
     }
 }
@@ -358,6 +373,8 @@ void Light::LightsList::RemoveLight(Light* light)
     //  Ambient and directional lights are permanent list members.
     if (light == AmbientLight || light == DirectionalLight)
         return;
+    if (g_LightTree)
+        g_LightTree->RemoveOwner((char*)light);
 }
 
 void Light::LightsList::_880D90(Node* node)

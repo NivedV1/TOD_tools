@@ -126,6 +126,23 @@ namespace
               iterator.Next((char*)&a) == (char*)&b &&
               iterator.Next((char*)&b) == nullptr,
               "LightQuadTree iterator walks all matching owners");
+
+        Owner la = {}, lb = {};
+        const float p0[3] = {0.f, 0.f, 0.f};
+        const float p1[3] = {100.f, 0.f, 0.f};
+        tree.Insert((char*)&la, p0, 10.f);
+        tree.Insert((char*)&lb, p1, 1.f);
+        tree.BeginQueryKey(LightQuadTree::CellKey(0, 0, 0));
+        check(tree.Next(nullptr) == (char*)&la &&
+              tree.Next((char*)&la) == nullptr,
+              "LightQuadTree registers a light in its range cells");
+        tree.BeginQueryKey(LightQuadTree::CellKey(1, 0, 0));
+        check(tree.Next(nullptr) == (char*)&lb,
+              "LightQuadTree keeps distant lights in separate cells");
+        tree.RemoveOwner((char*)&la);
+        tree.BeginQueryKey(LightQuadTree::CellKey(0, 0, 0));
+        check(tree.Next(nullptr) == nullptr,
+              "LightQuadTree removes a light from all cells");
     }
 
     ScriptThread* nestedContextThread = nullptr;
