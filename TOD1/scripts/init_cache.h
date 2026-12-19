@@ -1384,6 +1384,90 @@ public:
 			if (entityListType)
 				entityListType->Delete((char*)&tempList);
 		}
+		{
+			//  @71EABD: Cache+0x400 <- the Music combo entries, indexed
+			//  0..4 (ComboMusic1..4, ComboFinish), all found under "Music".
+			cacheNode->_86B4B0(0xE0);
+			ListResize70F360(cacheList(0x400), (int)commonParams[0x238 / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			Node* const music = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "Music");
+			if (thread->HasCallStackRef()) return;
+			static const char* const musicNames[] = {
+				"ComboMusic1", "ComboMusic2", "ComboMusic3", "ComboMusic4", "ComboFinish"
+			};
+			for (int k = 0; k < 5; ++k)
+			{
+				cacheNode->_86B4B0(0xE0);
+				Node* const entry = findOn(music, musicNames[k]);
+				op11Assign(0x400, k, entry);
+				if (thread->HasCallStackRef()) return;
+			}
+		}
+		{
+			//  @71ED45: clear Cache+0x408 (list(list(entity))), build one
+			//  list(entity) per Common params+0x244 entry from the temp list
+			//  (Common params+0x248) and op9-append it, then @713FA0 on
+			//  "Objects".
+			ListType* const listListType = (ListType*)GlobalScriptsArray[203];
+			DataType* const entityListType = ListEntityTypeForCache();
+			if (!listListType || !entityListType)
+				return;
+			void* const outerList = cacheList(0x408);
+			void* tempList = nullptr;
+			entityListType->ReturnNew(&tempList);
+
+			cacheNode->_86B4B0(0xE2);
+			{
+				int* pp[1] = {(int*)&outerList};
+				((DataType*)listListType)->PerformOperation(3, pp);
+			}
+			const int appends = (int)commonParams[0x244 / sizeof(uint32_t)];
+			for (int n = 0; n < appends; ++n)
+			{
+				ListResize70F360(tempList, (int)commonParams[0x248 / sizeof(uint32_t)]);
+				if (thread->HasCallStackRef()) return;
+				cacheNode->_86B4B0(0xE2);
+				{
+					int* pp[2] = {(int*)tempList, (int*)&outerList};
+					((DataType*)listListType)->PerformOperation(9, pp);
+				}
+			}
+			Node* const objects = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "Objects");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xE2);
+			Fill713FA0(thread, outerList, objects);
+			if (thread->HasCallStackRef()) return;
+			entityListType->Delete((char*)&tempList);
+		}
+		{
+			//  @71EEAF: three Pu models found under "Marco_squeels" stored
+			//  into Cache+0x830/0x834/0x838 (notifies 0x1EC/0x1ED/0x1EE).
+			Node* const marco = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "Marco_squeels");
+			if (thread->HasCallStackRef()) return;
+			struct { const char* name; int notify; uint32_t off; } const rows[] = {
+				{"uk_mm020_900_pu_022_mar", 0x1EC, 0x830},
+				{"uk_mm020_900_pu_023_mar", 0x1ED, 0x834},
+				{"uk_mm020_900_pu_026_mar", 0x1EE, 0x838},
+			};
+			for (const auto& row : rows)
+			{
+				Node* const pu = findOn(marco, row.name);
+				cacheNode->_86B4B0(row.notify);
+				cacheParams[row.off / sizeof(uint32_t)] = (uint32_t)(uintptr_t)pu;
+				if (thread->HasCallStackRef()) return;
+			}
+		}
+		{
+			//  @71EF9E: Cache+0x47C <- "PowerTaunts".
+			cacheNode->_86B4B0(0xFF);
+			ListResize70F360(cacheList(0x47C), (int)commonParams[0x22C / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			Node* const powerTaunts = findOn((Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "PowerTaunts");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xFF);
+			ListFill70F150(thread, cacheList(0x47C), powerTaunts);
+			if (thread->HasCallStackRef()) return;
+		}
 
 		cacheNode->_86B4B0(0xE8);
 		ListResize70F360((void*)(uintptr_t)cacheParams[0x420 / sizeof(uint32_t)],
