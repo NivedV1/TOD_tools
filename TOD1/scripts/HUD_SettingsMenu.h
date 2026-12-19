@@ -134,6 +134,10 @@ public:
 				settings->_86B4B0(0x23);
 				settings->m_Parameters[0xA0/4] = (uint32_t)(uintptr_t)background;
 				Show(background, true);
+#ifdef PLATFORM_LINUX
+				if (background)
+					LoadScreenInfo::WaitingForStartupMenu = false;
+#endif
 				hud->TriggerGlobalScript(0x465, nullptr);
 			}
 		}

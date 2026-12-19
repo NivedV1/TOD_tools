@@ -31,6 +31,7 @@
 #include "BuiltinType.h" // tBuiltin for IntroMain MenuBuilder_723E70 GetSystemLanguage
 #include "Sprite.h" // Sprite::SetSpriteSize for IntroMain MenuBuilder_723E70
 #include "LoadScreenNode.h"
+#include "LoadScreenInfo.h" // LoadScreenInfo::WaitingForStartupMenu for HUD_SettingsMenu (Linux)
 #include "TextBox.h" // TextBox::SetText for IntroMain MenuBuilder_723E70
 #include "TextSlot.h" // tTextSlot and TextSlot::GetNumberOfTextIndicies for the startup menu pages
 #include "Control.h" // Control::GetKeyStr/SetKeyStr for HUD_SettingsMenu 0x477/0x478

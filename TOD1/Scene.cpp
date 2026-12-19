@@ -828,6 +828,10 @@ void Scene::Update()
                         uint32_t selectArgs[2] = { (uint32_t)missionIndex15, 0 };
                         openingFolder = folder;
                         NewGameRequested = false;
+                        // The mission bridge bypasses the native load-screen
+                        // activation script. Present loading before any mission
+                        // assets are fetched and retain it through stage 7.
+                        g_LoadScreenInfo->Enable(SceneInstance->FindNode("LoadingTB"));
                         missionNode->TriggerGlobalScript(0x208, selectArgs);
                     }
                 }
@@ -1374,6 +1378,7 @@ void Scene::Update()
                             //  master_control_load_ctrl.h.
                         }
                         missionBridgeStage7Done = true;
+                        g_LoadScreenInfo->Deactivate();
                     }
                 }
                 //  Bridge watchdog (2026-12-13): one line every 300

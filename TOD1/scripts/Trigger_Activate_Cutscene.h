@@ -1169,6 +1169,15 @@ public:
 			if (doGate(1, popped))
 				return;
 			const float value = *(const float*)&parameters[0x34 / sizeof(uint32_t)];
+			// GOG @7E217F branches directly to execution (@7E2212)
+			// for zero delay. Only scheduled delays park for a timer wake.
+			if (value <= 0.0f)
+			{
+				thread->GetCurrentStackElement()->m_Current = 5;
+				thread->PushToCallStack(&Handler_7E1690, 0, node,
+				                        (void*)GlobalScriptsArray[362]);
+				return;
+			}
 			if (value > 0.0f)
 			{
 				Node* target = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x50);
@@ -1189,6 +1198,13 @@ public:
 			if (doGate(1, popped))
 				return;
 			const float value = *(const float*)&parameters[0x34 / sizeof(uint32_t)];
+			if (value <= 0.0f)
+			{
+				thread->GetCurrentStackElement()->m_Current = 5;
+				thread->PushToCallStack(&Handler_7E1690, 0, node,
+				                        (void*)GlobalScriptsArray[362]);
+				return;
+			}
 			if (value > 0.0f)
 			{
 				Node* target = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x50);

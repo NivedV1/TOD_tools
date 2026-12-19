@@ -49,6 +49,10 @@ void LoadScreenInfo::SetTexturePath(const char* _path)
 
 void LoadScreenInfo::Enable(Node* topNode)
 {
+#ifdef PLATFORM_LINUX
+    // A new load owns presentation even if startup menu setup was pending.
+    WaitingForStartupMenu = false;
+#endif
     if (m_Enabled)
         return;
 
@@ -127,10 +131,20 @@ void LoadScreenInfo::Show(Node* topNode)
     LogDump::LogA("LoadScreen::Show (%s) took %ims\n", m_TexturePath.m_Str, Timer::GetMilliseconds() - timestart);
 }
 
+#ifdef PLATFORM_LINUX
+bool LoadScreenInfo::WaitingForStartupMenu = false;
+#endif
+
 void LoadScreenInfo::Deactivate()
 {
     if (!m_Enabled)
         return;
+
+#ifdef PLATFORM_LINUX
+    Scene* scene = Scene::SceneInstance;
+    WaitingForStartupMenu = scene && !scene->m_LoadedBlocks[2] &&
+        scene->FindNode("StartMap");
+#endif
 
     LogDump::LogA("Disabling load screen (%0.1f sec)\n", (Timer::GetMilliseconds() - m_StartTime) * 0.001f);
     m_Enabled = false;

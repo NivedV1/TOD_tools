@@ -12,6 +12,7 @@
 
 #include "Texture_OGL.h"
 #include "VirtualHud.h"
+#include "LoadScreenInfo.h"
 
 GfxInternal_OGL* g_GfxInternal_OGL = nullptr;
 
@@ -523,6 +524,12 @@ bool GfxInternal_OGL::BeginScene()
 
 void GfxInternal_OGL::Present()
 {
+#ifdef PLATFORM_LINUX
+    // Keep the loading image on the front buffer until startup menu setup
+    // enables its artwork. Rendering must continue to advance script frames.
+    if (LoadScreenInfo::WaitingForStartupMenu)
+        return;
+#endif
     if (MapViewerHud::visible)
     {
         glPushAttrib(GL_ALL_ATTRIB_BITS);

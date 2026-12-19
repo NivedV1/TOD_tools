@@ -25,6 +25,10 @@ public:
 
     static unsigned int AllocatorIdForTextureResourceLoading; // @A3BE18
     static bool         IsLoadingLoadScreenTexture; // @A3BE2D
+#ifdef PLATFORM_LINUX
+    // Holds the startup loading image until the menu artwork is activated.
+    static bool WaitingForStartupMenu;
+#endif
 };
 
 extern LoadScreenInfo* g_LoadScreenInfo;
