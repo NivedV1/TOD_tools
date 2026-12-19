@@ -32,6 +32,11 @@
 //    origin, then calls @882100(tree, root, light, 0, 4).
 //  - @882100: recursive insert (implemented as InsertRange/InsertRecursive);
 //    @882720: setup.
+//  - @8816EE (the light collector that loops over @882010) has no static
+//    reference in TOD-GOG.exe: no direct call, no pushed address, and no
+//    pointer in .text/.rdata/.data. It is unreachable in this image, so it
+//    is not ported; its decoded body (range cull, attenuation, top-N
+//    accumulator of {Light*, intensity}) is recorded here for completeness.
 //  - External callers: Light methods at 0x880F64 (@882720),
 //    0x880FE4/0x881433 (@881EC0), 0x881033/0x88136B (@882500),
 //    0x881869 (@882690) and 0x8819EC (@882010).
