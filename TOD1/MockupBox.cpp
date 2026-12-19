@@ -10,6 +10,9 @@
 #include "MeshBuffer_Dx9.h"
 #include "CollisionList.h"
 #include "CollisionBox.h"
+#include "CollisionProbe.h"
+#include "Probes.h"
+#include <cstring>
 
 unsigned int MockupBox::TotalCreated;
 MeshBuffer* MockupBox::MeshBufferPtr;
@@ -273,49 +276,199 @@ void MockupBox::Render()
     m_FrameBuffer->_436040(2, 0.f);
 }
 
+namespace
+{
+    //  ---------------------------------------------------------------------
+    //  Collision-shape world bounds query, native @883400 (@883400-@883C7C,
+    //  ret 0x10, no branches). It is the shared core of the four
+    //  ProcessCollision bodies (MockupBox @8CF6A0, CollisionBox @8AEA60,
+    //  CollisionSphere @8C4600 and the node form at @888890) through
+    //  @88AA00 -> @88A3C0.
+    //
+    //  ECX is one tagged collision shape (the tag is stripped by @88AA00;
+    //  the object's vtable slot 3, +0x0C, is the hull support function --
+    //  confirmed by SphereProbe's slot 3 @8C8C40 reading the IProbe fields
+    //  +0x14 direction, +0x28 centre and +0x34 radius). Stack arguments are
+    //  the world matrix, the transposed world matrix and two Vector4f
+    //  outputs.
+    //
+    //  The body issues six support queries along the +/- of each column of
+    //  the transposed matrix plus its row 3, transforms every support point
+    //  through the world matrix and keeps, per axis, the negative-direction
+    //  result as the minimum corner component and the positive-direction
+    //  result as the maximum corner component. Reconstructed from the
+    //  instruction stream (the Ghidra pseudocode loses the six calls'
+    //  argument/result pairing).
+    //  ---------------------------------------------------------------------
+    Vector4f TransformPoint(const Vector4f& point, const float* matrix)
+    {
+        //  Row-vector form used natively: out = point * matrix.
+        return Vector4f(
+            matrix[0] * point.x + matrix[4] * point.y + matrix[8] * point.z + matrix[12],
+            matrix[1] * point.x + matrix[5] * point.y + matrix[9] * point.z + matrix[13],
+            matrix[2] * point.x + matrix[6] * point.y + matrix[10] * point.z + matrix[14],
+            point.a);
+    }
+
+    float GetComponent(const Vector4f& vec, const int index)
+    {
+        return index == 0 ? vec.x : (index == 1 ? vec.y : vec.z);
+    }
+
+    void SetComponent(Vector4f& vec, const int index, const float value)
+    {
+        if (index == 0)
+            vec.x = value;
+        else if (index == 1)
+            vec.y = value;
+        else
+            vec.z = value;
+    }
+
+    void QueryShapeWorldBounds(IProbe* shape, const float* worldMatrix, const float* transposedMatrix,
+                               Vector4f& outMinCorner, Vector4f& outMaxCorner)
+    {
+        outMinCorner = Vector4f();
+        outMaxCorner = Vector4f();
+
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            //  Direction = transposed column `axis` + transposed row 3.
+            Vector4f direction;
+            direction.x = transposedMatrix[axis * 4 + 0] + transposedMatrix[12];
+            direction.y = transposedMatrix[axis * 4 + 1] + transposedMatrix[13];
+            direction.z = transposedMatrix[axis * 4 + 2] + transposedMatrix[14];
+            direction.a = 0.f;
+
+            //  +axis: maximum corner. The out buffer is seeded with the
+            //  direction because the port's IProbe support overrides are
+            //  still base stubs (a stub returns its out buffer untouched).
+            Vector4f support = direction;
+            if (shape) //  port guard: the native dispatch would fault on a null entry
+                shape->stub4(&support, &direction);
+            SetComponent(outMaxCorner, axis, GetComponent(TransformPoint(support, worldMatrix), axis));
+
+            //  -axis: minimum corner.
+            direction.x = -direction.x;
+            direction.y = -direction.y;
+            direction.z = -direction.z;
+            support = direction;
+            if (shape)
+                shape->stub4(&support, &direction);
+            SetComponent(outMinCorner, axis, GetComponent(TransformPoint(support, worldMatrix), axis));
+        }
+    }
+
+    //  ---------------------------------------------------------------------
+    //  Per-shape corner expansion, native @88A3C0 (@88A3C0-@88AA37, ret 0xC).
+    //  Calls @883400 for the shape's two opposite world-space AABB corners,
+    //  derives the centre and half extents and appends all eight corners to
+    //  the output descriptor.
+    //
+    //  The output descriptor is the native {data, count, capacity, flags}
+    //  container. The port uses std::vector<Vector4f>; the native growth
+    //  (@8FC8C0, capacity = newCount + newCount/2, allocator id from the
+    //  flags low byte) only affects allocation, not the stored contents, so
+    //  the observable result is identical.
+    //
+    //  Corner order and w: the native order below is reproduced exactly.
+    //  Every corner copies w from the minimum corner, which @883400 never
+    //  writes -- natively it is indeterminate stack content. The port
+    //  zero-initialises both corners, so w is 0 here; ProcessCollision only
+    //  reads xyz.
+    //  ---------------------------------------------------------------------
+    void AppendShapeCorners(IProbe* shape, const float* worldMatrix, const float* transposedMatrix,
+                            std::vector<Vector4f>& out)
+    {
+        Vector4f minCorner;
+        Vector4f maxCorner;
+        QueryShapeWorldBounds(shape, worldMatrix, transposedMatrix, minCorner, maxCorner);
+
+        const float w = minCorner.a;
+
+        const float centreX = (maxCorner.x + minCorner.x) * 0.5f;
+        const float centreY = (minCorner.y + maxCorner.y) * 0.5f;
+        const float centreZ = (maxCorner.z + minCorner.z) * 0.5f;
+
+        const float halfX = (maxCorner.x - minCorner.x) * 0.5f;
+        const float halfY = (maxCorner.y - minCorner.y) * 0.5f;
+        const float halfZ = (maxCorner.z - minCorner.z) * 0.5f;
+
+        out.push_back(Vector4f(centreX + halfX, centreY + halfY, centreZ + halfZ, w));
+        out.push_back(Vector4f(centreX - halfX, centreY - halfY, centreZ - halfZ, w));
+        out.push_back(Vector4f(centreX + halfX, centreY + halfY, centreZ - halfZ, w));
+        out.push_back(Vector4f(centreX - halfX, centreY - halfY, centreZ + halfZ, w));
+        out.push_back(Vector4f(centreX - halfX, centreY + halfY, centreZ + halfZ, w));
+        out.push_back(Vector4f(centreX + halfX, centreY - halfY, centreZ - halfZ, w));
+        out.push_back(Vector4f(centreX - halfX, centreY + halfY, centreZ - halfZ, w));
+        out.push_back(Vector4f(centreX + halfX, centreY - halfY, centreZ + halfZ, w));
+    }
+}
+
 char MockupBox::ProcessCollision(int minBoundsPtr, int maxBoundsPtr)
 {
-    //  REA: 0x8CF6A0 (MockupBox::ProcessCollision). Observed: bail when the node
-    //  has no aux quad tree; otherwise build the world matrix (@4842C0), run the
-    //  8-entry query @88AA00 (the caller prepares an output list with capacity 8)
-    //  and expand both passed accumulators with every 16-byte entry: the first
-    //  keeps the component-wise minimum, the second the maximum (x/y/z only).
-    //  Returns 1 when the query produced entries, 0 otherwise.
+    //  REA: 0x8CF6A0 (MockupBox::ProcessCollision). The node's aux quad tree
+    //  owns a shape list at +0x38 (CollBoxList, installed by the ctor through
+    //  @8A3810). The world matrix is built (@4842C0), a transposed copy with
+    //  row 3 xyz cleared is made (@4687D0 + the @9B7084 zero vector), and the
+    //  shape list is queried (@88AA00) into an eight-entry output buffer.
+    //  Every produced corner expands the first accumulator with the
+    //  component-wise minimum and the second with the maximum (xyz only,
+    //  native comiss/ternary order preserved below). Returns 1 when the query
+    //  produced at least one entry, 0 otherwise.
     if (!m_QuadTree)
         return 0;
 
-    DirectX::XMMATRIX world;
-    GetWorldMatrix(world);
+    DirectX::XMMATRIX worldMatrix;
+    GetWorldMatrix(worldMatrix);
+
+    float world[16];
+    memcpy(world, &worldMatrix, sizeof(world));
+
+    //  @4687D0: transpose the world matrix (@4684E0) into a local basis
+    //  matrix, then overwrite row 3 xyz with BuiltinType::ZeroVector (@9B7084)
+    //  while keeping the transposed w = 1.
+    BasisMatrix34 transposed;
+    memcpy(&transposed, world, sizeof(world));
+    TransposeBasisMatrix34(transposed);
+    transposed.m_Rows[3].x = 0.f;
+    transposed.m_Rows[3].y = 0.f;
+    transposed.m_Rows[3].z = 0.f;
 
     float* const minBounds = (float*)minBoundsPtr;
     float* const maxBounds = (float*)maxBoundsPtr;
     if (!minBounds || !maxBounds)
         return 0;
 
-    //  @88AA00 transforms the eight corners of the box (built from the five
-    //  extents kept by the quad-tree collision data) into world space. That
-    //  helper is not ported, so the corners are rebuilt from the box extents:
-    //  x in [m_Left, m_Right], y in [0, m_Height], z in [m_Front, m_Back].
-    const float xs[2] = { m_Left, m_Right };
-    const float ys[2] = { 0.f, m_Height };
-    const float zs[2] = { m_Front, m_Back };
+    //  @88AA00: walk the tagged shape entries of CollBoxList::field_0 and
+    //  append each shape's eight world-space corners.
+    std::vector<Vector4f> entries;
+    entries.reserve(8); //  the native caller's stack buffer holds eight vec4s
 
-    for (int i = 0; i < 8; ++i)
+    CollBoxList* const shapeList = (CollBoxList*)m_QuadTree->field_38;
+    if (!shapeList)
+        return 0; //  port guard: the native body dereferences the list unchecked
+
+    for (size_t i = 0; i < shapeList->field_0.size(); ++i)
     {
-        const DirectX::XMVECTOR corner = DirectX::XMVectorSet(xs[i & 1], ys[(i >> 1) & 1], zs[(i >> 2) & 1], 1.f);
-        const DirectX::XMVECTOR worldCorner = DirectX::XMVector3TransformCoord(corner, world);
+        IProbe* const shape = (IProbe*)(shapeList->field_0[i] & ~3);
+        AppendShapeCorners(shape, world, &transposed.m_Rows[0].x, entries);
+    }
 
-        const float x = DirectX::XMVectorGetX(worldCorner);
-        const float y = DirectX::XMVectorGetY(worldCorner);
-        const float z = DirectX::XMVectorGetZ(worldCorner);
+    if (entries.empty())
+        return 0;
 
-        if (x < minBounds[0]) minBounds[0] = x;
-        if (y < minBounds[1]) minBounds[1] = y;
-        if (z < minBounds[2]) minBounds[2] = z;
+    for (size_t i = 0; i < entries.size(); ++i)
+    {
+        const Vector4f& corner = entries[i];
 
-        if (x > maxBounds[0]) maxBounds[0] = x;
-        if (y > maxBounds[1]) maxBounds[1] = y;
-        if (z > maxBounds[2]) maxBounds[2] = z;
+        minBounds[0] = (corner.x > minBounds[0]) ? minBounds[0] : corner.x;
+        minBounds[1] = (corner.y > minBounds[1]) ? minBounds[1] : corner.y;
+        minBounds[2] = (corner.z > minBounds[2]) ? minBounds[2] : corner.z;
+
+        maxBounds[0] = (maxBounds[0] > corner.x) ? maxBounds[0] : corner.x;
+        maxBounds[1] = (maxBounds[1] > corner.y) ? maxBounds[1] : corner.y;
+        maxBounds[2] = (maxBounds[2] > corner.z) ? maxBounds[2] : corner.z;
     }
 
     return 1;
