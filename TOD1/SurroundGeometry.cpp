@@ -7,6 +7,7 @@
 #include "Random.h"
 #include "StringType.h"
 #include "Scene.h"
+#include "ModelAsset.h"
 
 EntityType* tSurroundGeometry;
 
@@ -22,9 +23,8 @@ SurroundGeometry::SurroundGeometry() : Node(NODE_MASK_QUADTREE)
     //  containers are 16-byte custom vectors (three pointers plus flags at
     //  0x60/0x590/0x5A0); in the port they are std::vectors and start empty.
     m_List_1.clear();
-    m_LightingInformation.Enabled = 0;
-    m_LightingInformation.field_24 = 1;
-    m_LightingInformation.field_28 = -1;
+    m_RenderLights = RenderLightsList();
+    field_560 = 0;
 
     for (int i = 0; i < 8; ++i)
         m_FrameBuffers[i] = nullptr;
@@ -239,13 +239,22 @@ bool SurroundGeometry::SubmitMeshForRender(const uint32_t frameBufferIndex)
         return false;
     }
 
-    //  @8F9D5E..@8F9DB9 registers both frame buffers with the light lists
-    //  (@880D80/@880E70) and submits the opacity command for the first one.
-    //  The lights-list methods are not ported yet, the opacity command is.
+    //  @8F9D7C..@8F9DB9: hand the shared light list to both frame buffers,
+    //  then submit the full-opacity command on each.
+    if (auto* const lights = Light::GetGlobalList())
+    {
+        lights->_880E70(&m_RenderLights, first);
+        lights->_880E70(&m_RenderLights, second);
+    }
     first->SubmitSetOpacityCommand(1.f, nullptr);
+    second->SubmitSetOpacityCommand(1.f, nullptr);
 
-    //  @8F9DC0..@8F9E13 then binds the model's texture to both buffers through
-    //  @856EC0/@431660; @856EC0 (model -> texture) is not ported yet.
+    //  @8F9DCC..@8F9E09: bind the model's texture (pivot 0, mesh 0,
+    //  texture set 0) to both buffers through @856EC0/@431660.
+    ModelAsset* const model = (ModelAsset*)(uintptr_t)m_Model[frameBufferIndex].m_AssetPtr;
+    Texture* const texture = model ? model->GetPivotMeshTexture(0, 0, 0) : nullptr;
+    first->SubmitSetCurrentTextureCommand(texture, 1);
+    second->SubmitSetCurrentTextureCommand(texture, 1);
     return true;
 }
 

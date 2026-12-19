@@ -1,28 +1,23 @@
 #pragma once
 #include "Node.h"
+#include "Light.h"
 #include <vector>
 
 class FrameBuffer;
 
 class SurroundGeometry : public Node
 {
-    struct MeshLightingInformation
-    {
-        std::vector<int32_t>       List1;
-        std::vector<int32_t>       List2;
-        int32_t                     Enabled;
-        int32_t                     field_24;
-        int32_t                     field_28;
-    };
-
 protected:
     int m_Category;
     std::vector<int>    m_List_1;
 
     int m_QuadTransforms[320];  //  NOTE: 20 randomly oriented quads, each a column-major 4x4 transform (20*16 ints). Built in Instantiate (@8F94D5..@8F9CA1, see SurroundGeometry.cpp) and copied into the transient render mesh by Render (@8FB9F8).
 
+    //  Unmodelled native word at +0x560; keeps the arrays below at their
+    //  observed offsets (frame buffers +0x564, light list +0x584).
+    int field_560;
     FrameBuffer* m_FrameBuffers[8];
-    MeshLightingInformation    m_LightingInformation;
+    RenderLightsList    m_RenderLights;
     AssetLoader m_Model[4];
     float m_Properbility1;
     float m_Properbility2;
