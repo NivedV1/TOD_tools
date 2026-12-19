@@ -204,6 +204,48 @@ public:
 		}
 	}
 
+	//  Purpose: matrix-to-quaternion conversion @0x46BB10 (per-file
+	//  copy; native __thiscall(out, matrix), helper takes (m, out)):
+	//  reads the 3x3 rotation part of a row-major 4x4 float matrix and
+	//  writes (x,y,z,w) to out4 (vehicle_placeholder Helper_46BB10
+	//  precedent).
+	static void Helper_46BB10(const float* m, float* out4)
+	{
+		const float trace = m[0] + m[5] + m[10];
+		if (trace > 0.0f)
+		{
+			const float s = sqrtf(trace + 1.0f) * 2.0f;
+			out4[3] = 0.25f * s;
+			out4[0] = (m[9] - m[6]) / s;
+			out4[1] = (m[2] - m[8]) / s;
+			out4[2] = (m[7] - m[1]) / s;
+		}
+		else if (m[0] > m[5] && m[0] > m[10])
+		{
+			const float s = sqrtf(1.0f + m[0] - m[5] - m[10]) * 2.0f;
+			out4[3] = (m[9] - m[6]) / s;
+			out4[0] = 0.25f * s;
+			out4[1] = (m[1] + m[4]) / s;
+			out4[2] = (m[2] + m[8]) / s;
+		}
+		else if (m[5] > m[10])
+		{
+			const float s = sqrtf(1.0f + m[5] - m[0] - m[10]) * 2.0f;
+			out4[3] = (m[2] - m[8]) / s;
+			out4[0] = (m[1] + m[4]) / s;
+			out4[1] = 0.25f * s;
+			out4[2] = (m[6] + m[9]) / s;
+		}
+		else
+		{
+			const float s = sqrtf(1.0f + m[10] - m[0] - m[5]) * 2.0f;
+			out4[3] = (m[7] - m[1]) / s;
+			out4[0] = (m[2] + m[8]) / s;
+			out4[1] = (m[6] + m[9]) / s;
+			out4[2] = 0.25f * s;
+		}
+	}
+
 	//  Purpose: native 0x62E140 disable helper (bird_root
 	//  Helper_62E140 precedent): node = CurrentScriptNode; bail
 	//  when target == node params[0x84], node params[0x88] != 0,
@@ -2301,15 +2343,465 @@ tail:
 			sectionType->Delete((char*)&section);
 	}
 
-	//  LEFT OPEN: helper @0x7CA770 (real GOG body
-	//  0x7CA770-0x7CC974, ~0x2205 bytes; called by
-	//  Helper_7D0FE0): property-0x626 reads (journal 8),
-	//  GetWorldPos/GetWorldOrient pairs, poll 0xA, journals
-	//  0x25, and Helper_7CA3B0/@7CA460 result-code reads.
-	//  Not ported: the body is a long interleaved pipeline whose
-	//  call receivers need a per-instruction pass.
-	static void Helper_7CA770(ScriptThread*, int*)
+	//  Purpose: route/section update helper @0x7CA770 (cdecl
+	//  (thread, buf); called by Helper_7D0FE0): reads property
+	//  0x626 of buf[1] into this node's params+0x2C, clones the
+	//  matching s_traffic_section and rebuilds its world transform
+	//  from the section params+0x4/+0x8 nodes, interpolates the
+	//  section position, derives a normalized heading/up basis, and
+	//  applies it with FastSetPos/FastSetOrient before the
+	//  Helper_7CA3B0/@7CA460 tail. Frame slots are
+	//  reused between word and float bit patterns, so every slot below
+	//  keeps the type its instruction gives it; each call receiver was
+	//  resolved from the assembly.
+	static void Helper_7CA770(ScriptThread* thread, int* buf)
 	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+		if (!thread || !buf || !node || !node->m_Parameters)
+			return;
+		uint32_t* const params = node->m_Parameters;
+		DataType* const sectionType = (DataType*)GlobalScriptsArray[152];
+		DataType* const sectionListType = (DataType*)GlobalScriptsArray[159];
+		DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
+		Node* const savedCurrent = node;
+		Node* const bufNode = (Node*)(uintptr_t)(uint32_t)buf[1];
+
+		int secE0 = 0;
+		if (sectionType)
+			sectionType->ReturnNew(&secE0);
+		auto cleanup = [&]() {
+			if (sectionType)
+				sectionType->Delete((char*)&secE0);
+		};
+		auto f32 = [](uint32_t u) {
+			union { uint32_t u; float f; } v;
+			v.u = u;
+			return v.f;
+		};
+		auto u32 = [](float f) {
+			union { uint32_t u; float f; } v;
+			v.f = f;
+			return v.u;
+		};
+		auto gate = [&]() { return thread->HasCallStackRef(); };
+
+		auto body = [&]() {
+			float v130 = 0.0f;
+			uint32_t w12c = 0, w128 = 0;
+			float v124 = 0.0f;
+			float v120 = 0.0f, v11c = 0.0f, v118 = 0.0f;
+			uint32_t w114 = 0;
+			uint32_t w110 = 0;
+			float v10c = 0.0f, v108 = 0.0f, v104 = 0.0f, v100 = 0.0f;
+			uint32_t wfc = 0;
+			float vf8 = 0.0f, vf4 = 0.0f, vf0 = 0.0f;
+			uint32_t wec = 0;
+			uint32_t we8 = 0;              //  property-0x626 node
+			uint32_t we4 = 0;
+			float vdc = 0.0f, vd8 = 0.0f, vd4 = 0.0f;
+			uint32_t wd4 = 0;
+			float vd0 = 0.0f, vcc = 0.0f, vc8 = 0.0f, vc4 = 0.0f;
+			float vc0 = 0.0f, vbc = 0.0f, vb8 = 0.0f, vb4 = 0.0f, vb0 = 0.0f;
+			uint32_t wac = 0, wa8 = 0, wa4[2] = {0, 0};
+			float v9c = 0.0f, v98 = 0.0f, v94 = 0.0f, v90 = 0.0f;
+			float v8c = 0.0f, v88 = 0.0f, v84 = 0.0f, v80 = 0.0f, v7c = 0.0f;
+			uint32_t w78 = 0, w74 = 0, w70 = 0;
+			float v6c = 1.0f;
+			uint32_t w68 = 0;
+			float v64 = 0.0f;
+			uint32_t w60 = 0;
+			uint32_t w5c = 0;
+			float v58 = 0.0f, v54 = 0.0f, v50 = 0.0f;
+			uint32_t w4c = 0, w48 = 0;
+			float v44 = 0.0f, v40 = 0.0f;
+			float v3c = 0.0f;
+			uint32_t w38 = 0, w34 = 0, w30 = 0, w2c = 0, w28 = 0;
+			uint32_t w24 = 0, w20 = 0;
+			uint32_t w1c = 0, w18 = 0, w14 = 0, w10 = 0;
+			float vc = 0.0f;
+			uint32_t w8 = 0, w4 = 0;
+			uint32_t poll = 0;
+			float f160 = 0.0f, f15c = 0.0f, f158 = 0.0f, f154 = 0.0f;
+			float f150 = 0.0f, f14c = 0.0f, f148 = 0.0f, f144 = 0.0f;
+			float f140 = 0.0f, f13c = 0.0f, f138 = 0.0f, f134 = 0.0f;
+			float f130 = 0.0f, f12c = 0.0f, f128 = 0.0f, f124 = 0.0f;
+			float f120 = 0.0f, f11c = 0.0f, f118 = 0.0f, f114 = 0.0f;
+			float f110 = 0.0f, f10c = 0.0f, f108 = 0.0f, f104 = 0.0f;
+			float f100 = 0.0f, ffc = 0.0f, ff8 = 0.0f, ff4 = 0.0f, ff0 = 0.0f;
+			float fec = 0.0f;
+			float fe0 = 0.0f;
+			float fc0 = 0.0f, fbc = 0.0f, fb8 = 0.0f;
+			float fb4 = 0.0f, fb0 = 0.0f, fac = 0.0f;
+			float f68 = 0.0f, f64 = 0.0f, f60 = 0.0f;
+			float f9c = 0.0f, f98 = 0.0f, f94 = 0.0f, f90 = 0.0f;
+			float f8c = 0.0f, f88 = 0.0f, f84 = 0.0f, f80 = 0.0f;
+			float f78 = 0.0f, f74 = 0.0f, f70 = 0.0f;
+
+			Node* propNode = nullptr;
+			auto propStatus = [&]() -> uint32_t {
+				return ParamWord(propNode, 0x18);
+			};
+			auto propProgress = [&]() -> float {
+				return f32(ParamWord(propNode, 0xC));
+			};
+			auto propLength = [&]() -> float {
+				return f32(ParamWord(propNode, 0x20));
+			};
+			auto writeStatus = [&](uint32_t st) {
+				if (!PlausibleNode(propNode))
+					return;
+				propNode->_86B4B0(5);
+				if (propNode->m_Parameters)
+					propNode->m_Parameters[0x18 / sizeof(uint32_t)] = st;
+			};
+
+			//  @7CA90B: property 0x626 of buf[1] into params+0x2C.
+			we8 = (uint32_t)(uintptr_t)GetPropWord_86A6A0(bufNode, 0x626);
+			node->_86B4B0(8);
+			params[0x2C / sizeof(uint32_t)] = we8;
+			propNode = (Node*)(uintptr_t)params[0x2C / sizeof(uint32_t)];
+			we8 = ParamWord(propNode, 0x28);
+			const uint32_t list24 = ParamWord(propNode, 0x24);
+			node->_86B4B0(8);
+			{
+				uint32_t* const elem = RawListElemPtr(
+					list24, (int)ParamWord(propNode, 4), sectionListType);
+				w5c = elem ? *elem : 0;
+			}
+			if (sectionType)
+				sectionType->Clone((const int*)&w5c, (int*)&w5c);
+			if (sectionType)
+				sectionType->Delete((char*)&secE0);
+			secE0 = (int)w5c;
+			vdc = propProgress();
+			{
+				Node* const n4 = (Node*)(uintptr_t)ParamWord((Node*)(uintptr_t)secE0, 4);
+				if (PlausibleNode(n4))
+					n4->GetWorldPos(*(Vector4f*)&f110);
+			}
+			vd8 = f110;
+			wd4 = u32(f10c);
+			vd4 = f10c;
+			vd0 = f108;
+			if (gate())
+				return;
+			{
+				Node* const n8 = (Node*)(uintptr_t)ParamWord((Node*)(uintptr_t)secE0, 8);
+				if (PlausibleNode(n8))
+					n8->GetWorldPos(*(Vector4f*)&ff4);
+			}
+			f110 = ff4;
+			vcc = ff4;
+			f10c = ff0;
+			f108 = fec;
+			vc8 = ff0;
+			vc4 = fec;
+			if (gate())
+				return;
+			{
+				Node* const n4 = (Node*)(uintptr_t)ParamWord((Node*)(uintptr_t)secE0, 4);
+				if (PlausibleNode(n4))
+					n4->GetWorldOrient((int*)&f160);
+			}
+			f150 = f160;
+			f14c = f15c;
+			f148 = f158;
+			f144 = f154;
+			f120 = f160;
+			f114 = f154;
+			f118 = f158;
+			f11c = f15c;
+			{
+				float fv9 = 1.0f / sqrtf(f160 * f160 + f15c * f15c +
+					f158 * f158 + f154 * f154);
+				const float fv10 = fv9 * f154;
+				const float fv7 = 0.0f - f160 * fv9;
+				const float fv8 = 0.0f - f15c * fv9;
+				fv9 = 0.0f - f158 * fv9;
+				f130 = fv10 * 0.0f + fv7 * 0.0f + (fv8 * 1.0f - fv9 * 0.0f);
+				f124 = fv10 * 0.0f - (fv9 * 1.0f + fv8 * 0.0f + fv7 * 0.0f);
+				f12c = fv10 * 0.0f + (fv9 * 0.0f - fv7 * 1.0f) + fv8 * 0.0f;
+				f128 = fv10 * 1.0f + (fv7 * 0.0f - fv8 * 0.0f) + fv9 * 0.0f;
+				ff4 = f128 * f158 + f12c * f15c + f130 * f160;
+				f104 = f160 * f124;
+				f100 = f124 * f15c;
+				ffc = f124 * f158;
+				ff8 = f154;
+				f134 = f124 * f154 - ff4;
+				fv9 = fe0;
+				f140 = (f104 + f130 * f154 + (f12c * f158 - f128 * f15c)) * fv9;
+				f138 = fv9 * (ffc + (f130 * f15c - f160 * f12c) + f128 * f154);
+				f13c = fv9 * (f100 + (f160 * f128 - f130 * f158) + f12c * f154);
+				f160 = f140 + vd8;
+				f15c = f13c + vd4;
+				f158 = f138 + vd0;
+				f154 = 0.0f;
+				fc0 = f160;
+				fbc = f15c;
+				fb8 = f158;
+			}
+			if (gate())
+				return;
+			{
+				Node* const n8 = (Node*)(uintptr_t)ParamWord((Node*)(uintptr_t)secE0, 8);
+				if (PlausibleNode(n8))
+					n8->GetWorldOrient((int*)&f160);
+			}
+			f120 = f160;
+			f114 = f154;
+			f118 = f158;
+			f11c = f15c;
+			f140 = vcc;
+			f13c = vc8;
+			f138 = vc4;
+			f134 = 0.0f;
+			{
+				float fv9 = 1.0f / sqrtf(f160 * f160 + f15c * f15c +
+					f158 * f158 + f154 * f154);
+				const float fv10 = fv9 * f154;
+				const float fv7 = 0.0f - f160 * fv9;
+				const float fv8 = 0.0f - f15c * fv9;
+				fv9 = 0.0f - f158 * fv9;
+				f130 = fv10 * 0.0f + fv7 * 0.0f + (fv8 * 1.0f - fv9 * 0.0f);
+				f12c = fv10 * 0.0f + (fv9 * 0.0f - fv7 * 1.0f) + fv8 * 0.0f;
+				f128 = fv10 * 1.0f + (fv7 * 0.0f - fv8 * 0.0f) + fv9 * 0.0f;
+				f124 = fv10 * 0.0f - (fv9 * 1.0f + fv8 * 0.0f + fv7 * 0.0f);
+				ff4 = f128 * f158 + f12c * f15c + f130 * f160;
+				const float fv7b = f130 * f154;
+				const float fv8b = f12c * f154;
+				const float fv11 = f128 * f154;
+				f104 = f160 * f124;
+				f100 = f124 * f15c;
+				ffc = f124 * f158;
+				ff8 = f154;
+				const float fv10b = f160 * f128;
+				f154 = f124 * f154 - ff4;
+				const float fv12 = f130 * f158;
+				const float fv13 = f160 * f12c;
+				fv9 = fe0;
+				f160 = (f104 + fv7b + (f12c * f158 - f128 * f15c)) * fv9;
+				f158 = fv9 * (ffc + (f130 * f15c - fv13) + fv11);
+				f15c = fv9 * (f100 + (fv10b - fv12) + fv8b);
+			}
+			f150 = vcc - f160;
+			f14c = vc8 - f15c;
+			f148 = vc4 - f158;
+			f144 = 0.0f;
+			fb4 = f150;
+			fb0 = f14c;
+			fac = f148;
+			if (gate())
+				return;
+			if (1.0f < vdc)
+			{
+				we4 = 1;
+				vdc = 1.0f;
+			}
+			{
+				const float fa8 = 1.0f - vdc;
+				const float fa4 = vdc * vdc;
+				f9c = fa8 * fa8;
+				f98 = f9c * fa8;
+				f140 = vd8 * f98;
+				f13c = f32(wd4) * f98;
+				const float fa0 = fa4 * vdc;
+				f138 = vd0 * f98;
+				f100 = vdc * 3.0f * f9c;
+				f104 = f100 * fc0;
+				ffc = f100 * fb8;
+				f100 = f100 * fbc;
+				float fv9 = fa4 * 3.0f * fa8;
+				f134 = 0.0f;
+				ff8 = 0.0f;
+				f160 = f140 + f104 + fv9 * f150 + vcc * fa0;
+				f15c = f13c + f100 + fv9 * f14c + vc8 * fa0;
+				f158 = f138 + ffc + fv9 * f148 + vc4 * fa0;
+				f154 = 0.0f;
+				f94 = f160;
+				f90 = f15c;
+				f8c = f158;
+				PollWord_869E80(bufNode, 10, poll);
+				v58 = f32(poll);
+				f160 = v58 + f94;
+				f15c = v54 + f90;
+				f158 = v50 + f8c;
+				const float f7c = fa8 * vdc;
+				f154 = 0.0f;
+				f88 = f160;
+				f84 = f15c;
+				f80 = f158;
+				node->_86B4B0(0x25);
+				f138 = fa4 * 3.0f;
+				f130 = f138 * vcc;
+				f128 = f138 * vc4;
+				f12c = f138 * vc8;
+				f124 = 0.0f;
+				f140 = f138 * fb4;
+				f13c = f138 * fb0;
+				fv9 = f7c * 6.0f;
+				f138 = f138 * fac;
+				f104 = fv9 * fc0;
+				f100 = fv9 * fbc;
+				const float fv10 = f9c * 3.0f;
+				f134 = 0.0f;
+				ffc = fv9 * fb8;
+				ff8 = 0.0f;
+				float* const pfVar1 = (float*)((char*)node->m_Parameters + 0xB4);
+				pfVar1[0] = f130 +
+					((fv9 * fb4 + ((fv10 * fc0 + (0.0f - fv10 * vd8)) - f104)) - f140);
+				*(float*)((char*)node->m_Parameters + 0xB8) =
+					f12c +
+					((fv9 * fb0 + ((fv10 * fbc + (0.0f - fv10 * (float)wd4)) - f100)) - f13c);
+				*(float*)((char*)node->m_Parameters + 0xBC) =
+					f128 +
+					((fv9 * fac + ((fv10 * fb8 + (0.0f - fv10 * vd0)) - ffc)) - f138);
+				f150 = pfVar1[0];
+				f14c = *(float*)((char*)node->m_Parameters + 0xB8);
+				f148 = *(float*)((char*)node->m_Parameters + 0xBC);
+				if (pfVar1[0] * pfVar1[0] +
+				    *(float*)((char*)node->m_Parameters + 0xBC) *
+				    *(float*)((char*)node->m_Parameters + 0xBC) +
+				    *(float*)((char*)node->m_Parameters + 0xB8) *
+				    *(float*)((char*)node->m_Parameters + 0xB8) == 0.0f)
+				{
+					f160 = f150;
+					f15c = f14c;
+					f158 = f148;
+					f150 = fv9 * fb4;
+					f14c = fv9 * fb0;
+					f148 = fv9 * fac;
+				}
+				else
+				{
+					f158 = 1.0f / sqrtf(f150 * f150 + f14c * f14c + f148 * f148);
+					f160 = f150 * f158;
+					f15c = f14c * f158;
+					f158 = f158 * f148;
+				}
+				f144 = 0.0f;
+				f154 = 0.0f;
+				f110 = f160;
+				f10c = f15c;
+				f108 = f158;
+				node->_86B4B0(0x25);
+				pfVar1[0] = f110;
+				*(float*)((char*)node->m_Parameters + 0xB8) = f10c;
+				*(float*)((char*)node->m_Parameters + 0xBC) = f108;
+				f160 = pfVar1[0];
+				f15c = *(float*)((char*)node->m_Parameters + 0xB8);
+				f158 = *(float*)((char*)node->m_Parameters + 0xBC);
+				f154 = 0.0f;
+				float fv6[4] = {0, 0, 0, 0};
+				if (tBuiltin)
+					tBuiltin->GetUpVector(*(Vector4f*)fv6);
+				fv9 = f158 * fv6[1] - f15c * fv6[2];
+				f158 = fv6[0] * f15c - f160 * fv6[1];
+				if (f158 * f158 + 0.0f + fv9 * fv9 == 0.0f)
+				{
+					f15c = 0.0f;
+					f160 = fv9;
+				}
+				else
+				{
+					const float fv10b = 1.0f / sqrtf(fv9 * fv9 + f158 * f158 + 0.0f);
+					f160 = fv9 * fv10b;
+					f15c = fv10b * 0.0f;
+					f158 = f158 * fv10b;
+				}
+				f110 = f160;
+				f10c = f15c;
+				f108 = f158;
+				f68 = f160;
+				f64 = f15c;
+				f60 = f158;
+				f140 = pfVar1[0];
+				f13c = *(float*)((char*)node->m_Parameters + 0xB8);
+				f138 = *(float*)((char*)node->m_Parameters + 0xBC);
+				f134 = 0.0f;
+				f154 = 0.0f;
+				f150 = f158 * *(float*)((char*)node->m_Parameters + 0xB8) -
+					f15c * *(float*)((char*)node->m_Parameters + 0xBC);
+				f148 = f15c * pfVar1[0] -
+					*(float*)((char*)node->m_Parameters + 0xB8) * f160;
+				f14c = *(float*)((char*)node->m_Parameters + 0xBC) * f160 -
+					f158 * pfVar1[0];
+				f144 = 0.0f;
+				float mat[16] = {0};
+				mat[0] = f160; mat[1] = f15c; mat[2] = f158;
+				mat[4] = f150; mat[5] = f14c; mat[6] = f148;
+				mat[8] = f140; mat[9] = f13c; mat[10] = f138;
+				mat[15] = 1.0f;
+				float quat[4] = {0, 0, 0, 0};
+				Helper_46BB10(mat, quat);
+				f150 = quat[0];
+				f14c = quat[1];
+				f148 = quat[2];
+				f144 = quat[3];
+				v6c = 1.0f / sqrtf(f14c * f14c + f148 * f148 +
+					f144 * f144 + f150 * f150);
+				f78 = f150 * v6c;
+				f74 = f14c * v6c;
+				f70 = f148 * v6c;
+				v6c = f144 * v6c;
+				int posArgs[4] = {(int)f88, (int)f84, (int)f80, 0};
+				bufNode->FastSetPos(posArgs);
+				if (gate())
+					return;
+				{
+					//  Native memory order is {w,x,y,z}
+					//  (Quaternion layout), filled from
+					//  local_160/15C/158/154.
+					Orientation orient;
+					orient.w = f78;
+					orient.x = f74;
+					orient.y = f70;
+					orient.z = v6c;
+					bufNode->FastSetOrient(orient);
+				}
+				if (gate())
+					return;
+				bufNode->TriggerScript(0x41, 0x41, nullptr);
+				if (gate())
+					return;
+				{
+					const float half = f32(ParamWord(propNode, 0x1C)) * 0.5f;
+					Vector4f moveArgs(0.0f, 0.0f, 0.0f, half);
+					bufNode->MoveLocal(moveArgs);
+				}
+				if (gate())
+					return;
+				bufNode->SetFadeThreshold(0.11f);
+				bufNode->SetFadeThreshold(0.11f);
+				{
+					int h3b0 = 0;
+					int h460 = 0;
+					ScriptThread::CurrentScriptNode = savedCurrent;
+					Helper_7CA3B0(thread, &h3b0);
+					if (PlausibleNode((Node*)(uintptr_t)secE0))
+						*(uint32_t*)((char*)(uintptr_t)secE0 + 0x10) = (uint32_t)h3b0;
+					if (gate())
+						return;
+					ScriptThread::CurrentScriptNode = savedCurrent;
+					Helper_7CA460(thread, &h460);
+					if (PlausibleNode((Node*)(uintptr_t)secE0))
+						*(uint32_t*)((char*)(uintptr_t)secE0 + 0x14) = (uint32_t)h460;
+				}
+				if (gate())
+					return;
+				{
+					const uint32_t sectIndex = ParamWord(propNode, 0x28);
+					const uint32_t listWord = ParamWord((Node*)(uintptr_t)sectIndex, 0x24);
+					node->_86B4B0(8);
+					int opArgs[3] = {(int)(uintptr_t)secE0, (int)ParamWord(propNode, 4), (int)listWord};
+					int* pp[1] = {opArgs};
+					if (sectionListType)
+						sectionListType->PerformOperation(0xB, pp);
+					*buf = (int)we4;
+				}
+			}
+		};
+		body();
+		cleanup();
 	}
 
 	//  LEFT OPEN: helper @0x7CC980 (real GOG body
