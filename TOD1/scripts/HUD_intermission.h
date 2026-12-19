@@ -6068,11 +6068,13 @@ public:
 	// The params+0x2D8 sub-switch (10/0xB load paths) and the
 	// params+0x29C!=0 second-press path are preserved; the
 	// params+0x28C==0 page dispatch on the params+0x178 list word
-	// sets +0x250/+0x130 page slots. Tails Trig(0x49D). DEVIATION
-	// (documented): for action 0xD on menu type 1 the proven
-	// direct Trig(0x403) load send is kept after the native close
-	// sends (native delegates the load to the @86A2B0(0x4A,0x10C)/
-	// -5 sends whose receivers are unported SettingsMenu pages).
+	// sets +0x250/+0x130 page slots. Tails Trig(0x49D). Action 0xD
+	// follows the native delegation exactly: @6CBEBE polls 0xB62/
+	// 0xB61 on Cache254->0x5C->0x48, sends @86A2B0(0x4A,0x10C) to
+	// the 0xB62 node, then the -5 page send to Cache+0x25C (a
+	// HUD_SettingsMenu page: -5 maps to method index 3 = 0x46B,
+	// ported as State_6FE7E0) and the -19 cursor send to
+	// Cache254->0x3C.
 	static void Helper_6CA2D0(ScriptThread* thread)
 	{
 		Node* const hud = thread->CurrentCallStackNode();
@@ -6392,11 +6394,17 @@ public:
 							Trig86A340(ParamNode(hud, 0x80), 0x469, nullptr);
 							if (bailed())
 								return;
+							// @6CBEBE: the 0xB62/0xB61 property source is the
+							// page node Cache254->0x5C->0x48 (not the HUD), and
+							// @86A2B0(0x4A, 0x10C) is sent to the 0xB62 value
+							// with the 0xB61 word as buf[0] (@6CBF12).
+							Node* const pageNode = Cache254Child(0x5C);
+							Node* const propNode = ParamNode(pageNode, 0x48);
 							uint32_t v62 = 0, v61 = 0;
-							PollSelf86A6A0(hud, 0xB62, v62);
-							PollSelf86A6A0(hud, 0xB61, v61);
-							uint32_t sbuf[3] = { poll, v61, 0 };
-							hud->TriggerScript(0x4A, 0x10C, (const uint8_t*)sbuf);
+							PollSelf86A6A0(propNode, 0xB62, v62);
+							PollSelf86A6A0(propNode, 0xB61, v61);
+							uint32_t sbuf[2] = { v61, 0 };
+							TrigScript86A2B0(WordNode(v62), 0x4A, 0x10C, (const uint8_t*)sbuf);
 							if (bailed())
 								return;
 							bool loaded = false;
@@ -6442,16 +6450,6 @@ public:
 										return;
 									break;
 								}
-							}
-							// Proven-load fallback (see header comment).
-							if (p[0x174 / 4] == 1 && p[0x32C / 4] != 0)
-							{
-								// The first pass only arms the action. Request the first
-								// mission when the start page actually executes New Game.
-								Scene::NewGameRequested = true;
-								Node* const receiver = ParamNode(Cache254Node(), 0x4C);
-								uint32_t zero = 0;
-								Trig86A340(receiver, 0x403, &zero);
 							}
 							break;
 						}
