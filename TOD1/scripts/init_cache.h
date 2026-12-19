@@ -2331,12 +2331,12 @@ public:
 		if (!target)
 			return;
 
-		//  Port-side validity check: some call sites pass a params slot
-		//  reinterpreted as Node* whose producer script is not ported
-		//  yet (e.g. MasterControl params[0x40] before its entry handler
-		//  runs), leaving garbage that passes a plain null check and
-		//  crashes on m_ScriptEntity. Only dispatch to targets that are
-		//  live registered entities.
+		//  Port-side validity check: a call site can pass a params slot
+		//  reinterpreted as Node* while it is still zero or stale (e.g.
+		//  MasterControl params[0x40] before State_72C580/Helper_72B530
+		//  fills the controller slots), leaving garbage that passes a
+		//  plain null check and crashes on m_ScriptEntity. Only dispatch
+		//  to targets that are live registered entities.
 		bool registered = false;
 		for (int b = 0; b < 6 && !registered; ++b)
 			for (Entity* e : g_AssetManager->m_NodesList[b])
