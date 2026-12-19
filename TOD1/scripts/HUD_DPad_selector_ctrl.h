@@ -5,7 +5,8 @@
 //    State_6A37F0 @0x6A37F0, State_6A5AF0 @0x6A5AF0,
 //    Local_6A3810 @0x6A3810, Local_6A3DB0 @0x6A3DB0,
 //    Helper_6A33E0 @0x6A33E0, Helper_6A3570 @0x6A3570,
-//    Helper_6A409E @0x6A409E (partial, see NOTE).
+//    Helper_6A409E @0x6A40B0 (old-dump thunk 0x6A409E),
+//    Helper_6A4320 @0x6A4320.
 //
 //  The D-pad selector is the four-way cursor the HUD draws over the
 //  combo grid: Local_6A3810 stages the selector's own overlay thread
@@ -135,6 +136,125 @@ public:
 			widget->CallPropertySetter(0x28, &value);
 	}
 
+	//  Purpose: element struct of a GlobalScriptsArray[118]
+	//  (list(s_powerupsprite) @0xA3B97C) list value. The port stores a
+	//  list as std::vector<char>*, so the element is data() +
+	//  index * (type->+0x24 dwords) * 4; nullptr when the type, the
+	//  list word or the index is out of range (native dereferences the
+	//  complete {field0, P, sizeWords} chain unchecked).
+	static uint32_t* List118Element(uint32_t listWord, int index)
+	{
+		DataType* const listType = (DataType*)GlobalScriptsArray[118];
+
+		if (!listWord || listWord < 0x1000000 || !listType || index < 0)
+			return nullptr;
+
+		const size_t stride = (size_t)*(const int*)((const char*)listType + 0x24) * sizeof(uint32_t);
+
+		if (!stride)
+			return nullptr;
+
+		std::vector<char>* const list = (std::vector<char>*)(uintptr_t)listWord;
+
+		if (((size_t)index + 1) * stride > list->size())
+			return nullptr;
+
+		return (uint32_t*)(list->data() + (size_t)index * stride);
+	}
+
+	//  Purpose: the widget-tree seeding half of the selector (native
+	//  @0x6A40B0, the body an old-dump 0x6A409E thunk reached). Sets the
+	//  direction widgets params[1]/[4]/[5] to alpha 1.0, then, when the
+	//  LocoMove icon list element is reported disabled, raises the
+	//  LocoMove pair params[2]/[3] to 1.0 (0.0 when it is enabled).
+	//  Finally it queries the selector record twice (-0x13 with 1 and 5)
+	//  and sets the icon/background pairs params[8]/[9] and params[6]/[7]
+	//  to 1.0 on a hit or 0.5 on a miss. Both arguments (thread, flag)
+	//  are unused in the native body; the chain is read from
+	//  CommonScriptNode, and the list/parent walks run under
+	//  CurrentScriptNode.
+	static void Helper_6A409E(ScriptThread*, int)
+	{
+		Node* const node = ScriptThread::CurrentScriptNode;
+
+		if (!node || !node->m_Parameters)
+			return;
+
+		uint32_t* const parameters = node->m_Parameters;
+
+		SetWidgetAlpha((Node*)(uintptr_t)parameters[0x04 / sizeof(uint32_t)], 1.0f); //  @0x9B33EC
+		SetWidgetAlpha((Node*)(uintptr_t)parameters[0x10 / sizeof(uint32_t)], 1.0f);
+		SetWidgetAlpha((Node*)(uintptr_t)parameters[0x14 / sizeof(uint32_t)], 1.0f);
+
+		Node* source = nullptr;
+
+		if (CommonScriptNode && CommonScriptNode->m_Parameters)
+			if (Node* const icon = (Node*)(uintptr_t)CommonScriptNode->m_Parameters[0x84 / sizeof(uint32_t)])
+				if (icon->m_Parameters)
+					source = (Node*)(uintptr_t)icon->m_Parameters[0x8C / sizeof(uint32_t)];
+
+		bool disabled = false;
+
+		if (source && source->m_Parameters && source->m_Parameters[0x1C / sizeof(uint32_t)] != 0)
+		{
+			Node* const parent = node->m_Parent;
+			uint32_t listWord = 0;
+
+			if (parent)
+			{
+				PollWord_869E80(parent, 4, listWord);
+				parent->_86B4B0(4);
+
+				if (uint32_t* const element = List118Element(listWord, 1))
+				{
+					Node* const sub = (Node*)(uintptr_t)element[0x04 / sizeof(uint32_t)];
+
+					if (Node::IsLiveRegisteredNode(sub))
+						sub->IsDisabled(&disabled);
+				}
+			}
+		}
+
+		if (disabled)
+		{
+			SetWidgetAlpha((Node*)(uintptr_t)parameters[0x08 / sizeof(uint32_t)], 1.0f);
+			SetWidgetAlpha((Node*)(uintptr_t)parameters[0x0C / sizeof(uint32_t)], 1.0f);
+		}
+		else
+		{
+			SetWidgetAlpha((Node*)(uintptr_t)parameters[0x08 / sizeof(uint32_t)], 0.0f);
+			SetWidgetAlpha((Node*)(uintptr_t)parameters[0x0C / sizeof(uint32_t)], 0.0f);
+		}
+
+		uint32_t first = 1;
+		DirectSend_869E60(source, -0x13, first);
+
+		if (first)
+		{
+			SetWidgetAlpha((Node*)(uintptr_t)parameters[0x20 / sizeof(uint32_t)], 1.0f);
+			SetWidgetAlpha((Node*)(uintptr_t)parameters[0x24 / sizeof(uint32_t)], 1.0f);
+		}
+		else
+		{
+			SetWidgetAlpha((Node*)(uintptr_t)parameters[0x20 / sizeof(uint32_t)], 0.5f); //  @0x9B37C8
+			SetWidgetAlpha((Node*)(uintptr_t)parameters[0x24 / sizeof(uint32_t)], 0.5f);
+		}
+
+		uint32_t second = 5;
+		DirectSend_869E60(source, -0x13, second);
+
+		if (second)
+		{
+			SetWidgetAlpha((Node*)(uintptr_t)parameters[0x18 / sizeof(uint32_t)], 1.0f);
+			SetWidgetAlpha((Node*)(uintptr_t)parameters[0x1C / sizeof(uint32_t)], 1.0f);
+		}
+		else
+		{
+			SetWidgetAlpha((Node*)(uintptr_t)parameters[0x18 / sizeof(uint32_t)], 0.5f);
+			SetWidgetAlpha((Node*)(uintptr_t)parameters[0x1C / sizeof(uint32_t)], 0.5f);
+		}
+	}
+
 	//  Purpose: walk the four direction-widget handles an overlay thread
 	//  was baked with (params words 0x04..0x24, native @0x6A33E0). The
 	//  walk bails as soon as the thread's callstack-ref flag at +0x3C
@@ -255,59 +375,499 @@ public:
 		thread->SetSleepTime(-1.0f, false);
 	}
 
-	//  Purpose: first resume point of method 0x13B — nothing but the
-	//  gated pop, so a caller that comes back here falls into the tail.
+	//  Purpose: build and lay out the D-pad selector's widget tree (native
+	//  @0x6A4320, the walk State_6A59E0 runs before installing the fade
+	//  thread). Resolves the nine HUD sprites by name into params 1..9,
+	//  then re-polls the selector list property (4) on the current node's
+	//  parent and sizes/positions each sprite from the list elements'
+	//  sprite bounds, zeroing every widget alpha it touches and finishing
+	//  with marker 9 and params[10] = 4.0. *outFlag is 1 on success and 0
+	//  when a name lookup comes back empty; a pending callstack ref aborts
+	//  the walk silently. Element indices 0/1/2 and field offsets follow
+	//  the native list accesses (GlobalScriptsArray[118] stride).
+	static void Helper_6A4320(ScriptThread* thread, int* outFlag)
+	{
+		if (!outFlag)
+			return;
+
+		Node* const node = ScriptThread::CurrentScriptNode;
+
+		if (!node || !node->m_Parameters)
+			return;
+
+		uint32_t* const parameters = node->m_Parameters;
+
+		auto hasRef = [&]() { return thread && thread->HasCallStackRef(); };
+		auto findNode = [&](const char* name) -> Node* {
+			int args[2] = { 0, (int)(uintptr_t)name };
+			node->FindNode_Impl(args);
+			return (Node*)(uintptr_t)args[0];
+		};
+		//  Polls property 4 on CurrentScriptNode's parent and journals the
+		//  slot, the pair every list read below is preceded by.
+		auto pollParent = [&](uint32_t& out) {
+			out = 0;
+			Node* const parent = node->m_Parent;
+			if (parent)
+			{
+				PollWord_869E80(parent, 4, out);
+				parent->_86B4B0(4);
+			}
+		};
+		auto listElemNode = [&](uint32_t listWord, int index, int fieldOffset) -> Node* {
+			uint32_t* const element = List118Element(listWord, index);
+			return element ? (Node*)(uintptr_t)*(const uint32_t*)((const char*)element + fieldOffset) : nullptr;
+		};
+		auto vec = [](const float* v) -> Vector4f& { return *(Vector4f*)const_cast<float*>(v); };
+		auto getPos = [&](Node* n, float* v) {
+			if (n)
+				n->GetPos(vec(v));
+			else
+				v[0] = v[1] = v[2] = v[3] = 0.0f;
+		};
+		auto getSize = [&](Node* n, float* v) {
+			if (n)
+				((Sprite*)n)->GetSpriteSize(vec(v));
+			else
+				v[0] = v[1] = v[2] = v[3] = 0.0f;
+		};
+		auto setPos = [&](Node* n, const float* v) { if (n) n->SetPos(vec(v)); };
+		auto setSize = [&](Node* n, const float* v) { if (n) ((Sprite*)n)->SetSpriteSize(vec(v)); };
+
+		Node* found = findNode("DPad_Sprite");
+		node->_86B4B0(0);
+		parameters[0x04 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)found;
+		if (hasRef())
+			return;
+		if (!found)
+		{
+			*outFlag = 0;
+			return;
+		}
+
+		found = findNode("Pause_Icon");
+		node->_86B4B0(3);
+		parameters[0x10 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)found;
+		if (hasRef())
+			return;
+		if (!found)
+		{
+			*outFlag = 0;
+			return;
+		}
+
+		found = findNode("Pause_Icon_BG");
+		node->_86B4B0(4);
+		parameters[0x14 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)found;
+		if (hasRef())
+			return;
+		if (!found)
+		{
+			*outFlag = 0;
+			return;
+		}
+
+		found = findNode("Medkit_Icon");
+		node->_86B4B0(5);
+		parameters[0x18 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)found;
+		if (hasRef())
+			return;
+		if (!found)
+		{
+			*outFlag = 0;
+			return;
+		}
+
+		found = findNode("Medkit_Icon_BG");
+		node->_86B4B0(6);
+		parameters[0x1C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)found;
+		if (hasRef())
+			return;
+		if (!found)
+		{
+			*outFlag = 0;
+			return;
+		}
+
+		found = findNode("Rewind_Icon");
+		node->_86B4B0(7);
+		parameters[0x20 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)found;
+		if (hasRef())
+			return;
+		if (!found)
+		{
+			*outFlag = 0;
+			return;
+		}
+
+		found = findNode("Rewind_Icon_BG");
+		node->_86B4B0(8);
+		parameters[0x24 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)found;
+		if (hasRef())
+			return;
+		if (!found)
+		{
+			*outFlag = 0;
+			return;
+		}
+
+		found = findNode("LocoMove_Icon");
+		node->_86B4B0(1);
+		parameters[0x08 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)found;
+		if (hasRef())
+			return;
+		if (!found)
+		{
+			*outFlag = 0;
+			return;
+		}
+
+		found = findNode("LocoMove_Icon_BG");
+		node->_86B4B0(2);
+		parameters[0x0C / sizeof(uint32_t)] = (uint32_t)(uintptr_t)found;
+		if (hasRef())
+			return;
+		if (!found)
+		{
+			*outFlag = 0;
+			return;
+		}
+
+		float vA[4], vB[4], vC[4], vD[4], vE[4], vF[4], vG[4], vH[4];
+		uint32_t pollOut = 0;
+
+		pollParent(pollOut);
+		getPos(listElemNode(pollOut, 1, 4), vA);
+		vC[0] = vA[0]; vC[1] = vA[1]; vC[2] = vA[2];
+
+		pollParent(pollOut);
+		getPos(listElemNode(pollOut, 1, 8), vA);
+		vF[0] = vC[0];
+		vG[0] = vC[0] - vA[0];
+		vF[1] = vC[1];
+		vG[1] = vC[1] - vA[1];
+		vF[2] = vC[2];
+		vF[3] = 0.0f;
+		vG[2] = vC[2] - vA[2];
+		vH[3] = 0.0f;
+		vG[3] = 0.0f;
+		vH[0] = vG[0]; vH[1] = vG[1]; vH[2] = vG[2];
+
+		pollParent(pollOut);
+		getPos(listElemNode(pollOut, 1, 4), vA);
+		vC[0] = vA[0]; vC[1] = vA[1]; vC[2] = vA[2];
+
+		pollParent(pollOut);
+		getSize(listElemNode(pollOut, 1, 4), vA);
+		vH[0] = vA[0]; vH[1] = vA[1]; vH[2] = vA[2];
+
+		getSize((Node*)(uintptr_t)parameters[0x04 / sizeof(uint32_t)], vA);
+		vF[0] = vA[0]; vF[1] = vA[1]; vF[2] = vA[2];
+
+		pollParent(pollOut);
+		getSize(listElemNode(pollOut, 1, 4), vA);
+		vC[3] = vA[0];
+		vD[0] = vA[1];
+		vD[1] = vA[2];
+		vD[2] = 0.0f;
+		vE[0] = vC[0];
+		vB[0] = vC[0] + (vH[0] - vF[0]) * 0.5f;
+		vE[1] = vC[1];
+		vE[2] = vC[2];
+		vE[3] = 0.0f;
+		vB[1] = vC[1] + vD[0] + 3.0f;
+		vF[2] = vC[2];
+		vF[3] = 0.0f;
+		vB[2] = vC[2];
+		vB[3] = 0.0f;
+		vF[0] = vB[0];
+		vF[1] = vB[1];
+		setPos((Node*)(uintptr_t)parameters[0x04 / sizeof(uint32_t)], vB);
+
+		pollParent(pollOut);
+		getPos(listElemNode(pollOut, 1, 4), vA);
+		vB[0] = vA[0]; vB[1] = vA[1]; vB[2] = vA[2]; vB[3] = 0.0f;
+		setPos((Node*)(uintptr_t)parameters[0x08 / sizeof(uint32_t)], vB);
+
+		pollParent(pollOut);
+		getSize(listElemNode(pollOut, 1, 4), vA);
+		vB[0] = vA[0]; vB[1] = vA[1]; vB[2] = vA[2]; vB[3] = 0.0f;
+		setSize((Node*)(uintptr_t)parameters[0x08 / sizeof(uint32_t)], vB);
+		SetWidgetAlpha((Node*)(uintptr_t)parameters[0x08 / sizeof(uint32_t)], 0.0f);
+
+		pollParent(pollOut);
+		getPos(listElemNode(pollOut, 1, 8), vA);
+		vB[0] = vA[0]; vB[1] = vA[1]; vB[2] = vA[2]; vB[3] = 0.0f;
+		setPos((Node*)(uintptr_t)parameters[0x0C / sizeof(uint32_t)], vB);
+
+		pollParent(pollOut);
+		getSize(listElemNode(pollOut, 1, 8), vA);
+		vB[0] = vA[0]; vB[1] = vA[1]; vB[2] = vA[2]; vB[3] = 0.0f;
+		setSize((Node*)(uintptr_t)parameters[0x0C / sizeof(uint32_t)], vB);
+		SetWidgetAlpha((Node*)(uintptr_t)parameters[0x0C / sizeof(uint32_t)], 0.0f);
+
+		pollParent(pollOut);
+		getSize(listElemNode(pollOut, 2, 4), vA);
+		vB[0] = vA[0]; vB[1] = vA[1]; vB[2] = vA[2]; vB[3] = 0.0f;
+		setSize((Node*)(uintptr_t)parameters[0x10 / sizeof(uint32_t)], vB);
+
+		getPos((Node*)(uintptr_t)parameters[0x10 / sizeof(uint32_t)], vA);
+		vC[1] = vA[1];
+		vC[2] = vA[2];
+
+		pollParent(pollOut);
+		getPos(listElemNode(pollOut, 2, 4), vA);
+		vB[0] = vA[0];
+		vF[1] = vA[1];
+		vF[2] = vA[2];
+		vF[3] = 0.0f;
+		vE[1] = vC[1];
+		vE[2] = vC[2];
+		vB[1] = vC[1];
+		vB[2] = vC[2];
+		vB[3] = 0.0f;
+		vC[0] = vB[0];
+		vE[0] = vB[0];
+		vF[0] = vB[0];
+		setPos((Node*)(uintptr_t)parameters[0x10 / sizeof(uint32_t)], vB);
+
+		getPos((Node*)(uintptr_t)parameters[0x10 / sizeof(uint32_t)], vA);
+		vC[0] = vA[0];
+		vC[2] = vA[2];
+
+		getPos((Node*)(uintptr_t)parameters[0x04 / sizeof(uint32_t)], vA);
+		vF[0] = vA[0]; vF[1] = vA[1]; vF[2] = vA[2];
+
+		getSize((Node*)(uintptr_t)parameters[0x04 / sizeof(uint32_t)], vA);
+		vH[0] = vA[0]; vH[1] = vA[1]; vH[2] = vA[2];
+
+		getSize((Node*)(uintptr_t)parameters[0x10 / sizeof(uint32_t)], vA);
+		vD[0] = vA[0]; vD[1] = vA[1]; vD[2] = vA[2];
+
+		vB[0] = vH[0]; vB[1] = vH[1]; vB[2] = vH[2]; vB[3] = 0.0f;
+		vA[1] = (vH[1] - vD[1]) * 0.5f + vF[1];
+		vD[2] = 0.0f;
+		vE[0] = vC[0];
+		vA[0] = vC[0];
+		vE[2] = vC[2];
+		vA[2] = vC[2];
+		vA[3] = 0.0f;
+		vC[1] = vA[1];
+		vE[1] = vA[1];
+		setPos((Node*)(uintptr_t)parameters[0x10 / sizeof(uint32_t)], vA);
+		SetWidgetAlpha((Node*)(uintptr_t)parameters[0x10 / sizeof(uint32_t)], 0.0f);
+
+		pollParent(pollOut);
+		getSize(listElemNode(pollOut, 2, 8), vB);
+		vA[0] = vB[0]; vA[1] = vB[1]; vA[2] = vB[2];
+		vA[3] = 0.0f;
+		setSize((Node*)(uintptr_t)parameters[0x14 / sizeof(uint32_t)], vA);
+
+		getPos((Node*)(uintptr_t)parameters[0x10 / sizeof(uint32_t)], vA);
+		vA[0] = vA[0] - vG[0];
+		vA[1] = vA[1] - vG[1];
+		vA[2] = vA[2] - vG[2];
+		vD[2] = 0.0f;
+		vB[3] = 0.0f;
+		vA[3] = 0.0f;
+		vB[0] = vA[0];
+		vB[1] = vA[1];
+		vB[2] = vA[2];
+		vC[3] = vA[0];
+		vD[0] = vA[1];
+		vD[1] = vA[2];
+		setPos((Node*)(uintptr_t)parameters[0x14 / sizeof(uint32_t)], vA);
+		SetWidgetAlpha((Node*)(uintptr_t)parameters[0x14 / sizeof(uint32_t)], 0.0f);
+
+		getSize((Node*)(uintptr_t)parameters[0x10 / sizeof(uint32_t)], vB);
+		vA[0] = vB[0]; vA[1] = vB[1]; vA[2] = vB[2];
+		vA[3] = 0.0f;
+		setSize((Node*)(uintptr_t)parameters[0x18 / sizeof(uint32_t)], vA);
+
+		getPos((Node*)(uintptr_t)parameters[0x18 / sizeof(uint32_t)], vA);
+		vC[1] = vA[1];
+		vC[2] = vA[2];
+
+		pollParent(pollOut);
+		getPos(listElemNode(pollOut, 0, 4), vA);
+		vE[1] = vC[1];
+		vE[2] = vC[2];
+		vA[1] = vC[1];
+		vA[2] = vC[2];
+		vA[3] = 0.0f;
+		vC[0] = vA[0];
+		vE[0] = vA[0];
+		setPos((Node*)(uintptr_t)parameters[0x18 / sizeof(uint32_t)], vA);
+
+		getPos((Node*)(uintptr_t)parameters[0x18 / sizeof(uint32_t)], vA);
+		vC[0] = vA[0];
+		vC[2] = vA[2];
+
+		getPos((Node*)(uintptr_t)parameters[0x10 / sizeof(uint32_t)], vA);
+		vE[0] = vC[0];
+		vA[0] = vC[0];
+		vE[2] = vC[2];
+		vA[2] = vC[2];
+		vA[3] = 0.0f;
+		vC[1] = vA[1];
+		vE[1] = vA[1];
+		setPos((Node*)(uintptr_t)parameters[0x18 / sizeof(uint32_t)], vA);
+		SetWidgetAlpha((Node*)(uintptr_t)parameters[0x18 / sizeof(uint32_t)], 0.0f);
+
+		getSize((Node*)(uintptr_t)parameters[0x14 / sizeof(uint32_t)], vB);
+		vA[0] = vB[0]; vA[1] = vB[1]; vA[2] = vB[2];
+		vA[3] = 0.0f;
+		setSize((Node*)(uintptr_t)parameters[0x1C / sizeof(uint32_t)], vA);
+
+		getPos((Node*)(uintptr_t)parameters[0x18 / sizeof(uint32_t)], vA);
+		vC[3] = vA[0];
+		vD[0] = vA[1];
+		vD[1] = vA[2];
+		vD[2] = 0.0f;
+		vA[0] = vC[3] - vG[0];
+		vA[1] = vD[0] - vG[1];
+		vA[2] = vD[1] - vG[2];
+		vB[3] = 0.0f;
+		vA[3] = 0.0f;
+		vB[0] = vA[0];
+		vB[1] = vA[1];
+		vB[2] = vA[2];
+		setPos((Node*)(uintptr_t)parameters[0x1C / sizeof(uint32_t)], vA);
+		SetWidgetAlpha((Node*)(uintptr_t)parameters[0x1C / sizeof(uint32_t)], 0.0f);
+
+		getSize((Node*)(uintptr_t)parameters[0x10 / sizeof(uint32_t)], vB);
+		vA[0] = vB[0]; vA[1] = vB[1]; vA[2] = vB[2];
+		vA[3] = 0.0f;
+		setSize((Node*)(uintptr_t)parameters[0x20 / sizeof(uint32_t)], vA);
+
+		pollParent(pollOut);
+		getPos(listElemNode(pollOut, 1, 4), vB);
+		vA[0] = vB[0]; vA[1] = vB[1]; vA[2] = vB[2];
+		vA[3] = 0.0f;
+		setPos((Node*)(uintptr_t)parameters[0x20 / sizeof(uint32_t)], vA);
+
+		getPos((Node*)(uintptr_t)parameters[0x20 / sizeof(uint32_t)], vA);
+		vC[0] = vA[0];
+		vC[2] = vA[2];
+
+		getPos((Node*)(uintptr_t)parameters[0x20 / sizeof(uint32_t)], vA);
+		vF[0] = vA[0]; vF[1] = vA[1]; vF[2] = vA[2];
+
+		getSize((Node*)(uintptr_t)parameters[0x20 / sizeof(uint32_t)], vA);
+		vH[0] = vA[0]; vH[1] = vA[1]; vH[2] = vA[2];
+
+		getSize((Node*)(uintptr_t)parameters[0x04 / sizeof(uint32_t)], vA);
+		vC[3] = vF[0];
+		vD[0] = vF[1];
+		vD[1] = vF[2];
+		vD[2] = 0.0f;
+		vB[0] = vH[0]; vB[1] = vH[1]; vB[2] = vH[2]; vB[3] = 0.0f;
+		vA[1] = vA[1] + vH[1] + 6.0f + vF[1];
+		vE[0] = vC[0];
+		vA[0] = vC[0];
+		vE[2] = vC[2];
+		vA[2] = vC[2];
+		vA[3] = 0.0f;
+		vC[1] = vA[1];
+		vE[1] = vA[1];
+		setPos((Node*)(uintptr_t)parameters[0x20 / sizeof(uint32_t)], vA);
+		SetWidgetAlpha((Node*)(uintptr_t)parameters[0x20 / sizeof(uint32_t)], 0.0f);
+
+		getSize((Node*)(uintptr_t)parameters[0x14 / sizeof(uint32_t)], vB);
+		vA[0] = vB[0]; vA[1] = vB[1]; vA[2] = vB[2];
+		vA[3] = 0.0f;
+		setSize((Node*)(uintptr_t)parameters[0x24 / sizeof(uint32_t)], vA);
+
+		getPos((Node*)(uintptr_t)parameters[0x20 / sizeof(uint32_t)], vA);
+		vC[3] = vA[0];
+		vD[0] = vA[1];
+		vD[1] = vA[2];
+		vD[2] = 0.0f;
+		vA[0] = vC[3] - vG[0];
+		vA[1] = vD[0] - vG[1];
+		vA[2] = vD[1] - vG[2];
+		vB[3] = 0.0f;
+		vA[3] = 0.0f;
+		vB[0] = vA[0];
+		vB[1] = vA[1];
+		vB[2] = vA[2];
+		setPos((Node*)(uintptr_t)parameters[0x24 / sizeof(uint32_t)], vA);
+		SetWidgetAlpha((Node*)(uintptr_t)parameters[0x24 / sizeof(uint32_t)], 0.0f);
+
+		node->_86B4B0(9);
+		parameters[0x28 / sizeof(uint32_t)] = 0x40800000; // 4.0f
+		*outFlag = 1;
+
+		//  The native also fills the E-0x40 stack vector on the way through
+		//  but never reads it back; keep the writes above, mark it used.
+		(void)vE;
+	}
+
+	//  Purpose: first resume point of method 0x13B. Runs the widget-tree
+	//  builder (Helper_6A4320) against the current node; when it reports
+	//  success, records the selector's two handlers on the callstack
+	//  (0x48CE10 -> StoreMethodInformation with field_4 = 0 and the
+	//  GlobalScriptsArray[60] script), then parks by dropping one message
+	//  count.
 	static void State_6A59E0(ScriptThread* thread)
 	{
-		if (thread->HasCallStackRef())
-		{
-			const int resumed = thread->PopFromStackAndSetCurrent(1);
+		Node* const node = ScriptThread::CurrentScriptNode;
+		int flag = 0;
 
-			if (resumed == -1)
-			{
-				thread->PopFromCallstack();
-				return;
-			}
+		Helper_6A4320(thread, &flag);
 
-			if (resumed == 1)
-				return;
-		}
+		if (flag)
+			thread->StoreMethodInformation(&Handler_6A3320, 0, &Handler_6A3390,
+			                                node, (Scriptbaked*)GlobalScriptsArray[60]);
+
+		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: rebuild the selector overlay thread (method 0x4B1). Polls
-	//  the selector record's words 0 and 0xD off the cached node and, when
-	//  the flag node three hops down the record (+0x264 -> +0x18 ->
-	//  +0x10) does not report itself disabled, arms the widget walk and
-	//  the fade install.
+	//  property 0 on the selector record node (Cache params[0x264] ->
+	//  params[0x18] -> params[0x10]), polls property 0xD on the node that
+	//  returned, and when that node does not report itself disabled runs
+	//  the widget seeding (Helper_6A409E) and then the widget walk, each
+	//  under the saved CurrentScriptNode. Always drops one message count
+	//  (native @0x48CD50).
 	static void State_6A5A30(ScriptThread* thread)
 	{
+		Node* const saved = ScriptThread::CurrentScriptNode;
 		Node* const cache = CacheScriptNode;
 
-		if (!cache)
-			return;
-
 		uint32_t word = 0;
-		PollWord_869E80(cache, 0x0, word);
-
 		uint32_t disabledWord = 0;
-		PollWord_869E80(cache, 0xD, disabledWord);
+
+		if (cache && cache->m_Parameters)
+			if (Node* const record = (Node*)(uintptr_t)cache->m_Parameters[0x264 / sizeof(uint32_t)])
+				if (Node* const holder = (Node*)(uintptr_t)record->m_Parameters[0x18 / sizeof(uint32_t)])
+					if (Node* const flag = (Node*)(uintptr_t)holder->m_Parameters[0x10 / sizeof(uint32_t)])
+					{
+						PollWord_869E80(flag, 0x0, word);
+
+						if (Node* const polled = (Node*)(uintptr_t)word)
+							PollWord_869E80(polled, 0xD, disabledWord);
+					}
 
 		bool isDisabled = false;
 
-		if (Node* const record = (Node*)(uintptr_t)cache->m_Parameters[0x264 / sizeof(uint32_t)])
-			if (Node* const holder = (Node*)(uintptr_t)record->m_Parameters[0x18 / sizeof(uint32_t)])
-				if (Node* const flag = (Node*)(uintptr_t)holder->m_Parameters[0x10 / sizeof(uint32_t)])
-					if (Node::IsLiveRegisteredNode(flag))
-						flag->IsDisabled(&isDisabled);
+		if (Node* const flag = (Node*)(uintptr_t)disabledWord)
+			if (Node::IsLiveRegisteredNode(flag))
+				flag->IsDisabled(&isDisabled);
 
-		if (isDisabled)
-			return;
-
-		if (Node* const node = ScriptThread::CurrentScriptNode)
+		if (!isDisabled)
 		{
-			ClearWidgets(thread, node);
-			ResolveWidgets(thread, node);
+			ScriptThread::CurrentScriptNode = saved;
+			Helper_6A409E(thread, 0);
+
+			if (!thread->HasCallStackRef())
+			{
+				ScriptThread::CurrentScriptNode = saved;
+				ResolveWidgets(thread, saved);
+			}
 		}
+
+		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: method 0x4B2 — install the selector thread on the cached
@@ -635,12 +1195,10 @@ public:
 			thread->SetFrameWait(Scene::NewFrameNumber + 1);
 	}
 
-	//  NOTE: Helper_6A409E (@0x6A409E) is not ported yet — it is the
-	//  widget-tree builder the selector runs before the fade thread is
-	//  installed (0x6A409E .. 0x6A4320, with its sub-walks at 0x6A4320
-	//  .. 0x6A59E0). Its body walks baked members 0x1080..0x1086 into a
-	//  TOMB-style subtree; the port is deferred until that walk is
-	//  decoded against the TOMB API rather than guessed here.
+	//  Helper_6A409E (@0x6A40B0) and Helper_6A4320 (@0x6A4320) are the
+	//  widget seeding/tree walk the selector runs from State_6A5A30 and
+	//  State_6A59E0 before the fade thread is installed; both are ported
+	//  above against the native list accesses (GlobalScriptsArray[118]).
 };
 
 HUD_DPad_selector_ctrl::Create();
