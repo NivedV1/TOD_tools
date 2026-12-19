@@ -77,7 +77,7 @@ public:
     float           m_RewindTimeMultiplier;
     bool            m_FixedFramerate;
     float           m_FixedFramerateVal;
-    int             field_128;
+    int             field_128;  //  0x128: one-shot pause-resume flag (@897630)
     std::vector<int>    m_List_5;
     std::vector<int>    m_List_6;
     std::vector<int>    m_List_7;

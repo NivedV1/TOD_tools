@@ -366,7 +366,14 @@ void Scene::Update()
         TimePassed = (field_118 * m_TimeMultiplier) * RealTimePassed;
 
     if (m_PlayMode == MODE_PAUSED)
-        TimePassed = 0.f;   //  one-shot resume flag @0x128 is not ported.
+    {
+        //  @897630: a pending one-shot resume flag lets one frame of time
+        //  through and is cleared; otherwise time is frozen.
+        if (field_128 != 0)
+            field_128 = 0;
+        else
+            TimePassed = 0.f;
+    }
 
     //  @89764B..@897A56: save/load state machine (STATE_LOAD/STATE_SAVE) and
     //  rewind-buffer bookkeeping. The transaction-buffer segment helpers
