@@ -1,5 +1,6 @@
 #include "Bullet.h"
 #include "Scene.h"
+#include "AssetManager.h"
 #include "NumberType.h"
 #include "IntegerType.h"
 #include "Random.h"
@@ -55,27 +56,20 @@ Bullet::Bullet()
 
 void Bullet::ClearBullets()
 {
-    //  REA: @8C99F0 is a SecuROM slot thunk in the dump (jmp [0x12B0884] ->
-    //  the empty stub FUN_01311C00 -> dispatcher FUN_CB86D0); the bytes after
-    //  the slot jump are VM bytecode, so the native body is not recoverable
-    //  from the image. Called from the rewind entry in Scene::Update, where
-    //  it must invalidate every live bullet. Port equivalent: walk
-    //  Scene::ModelsList (@A3DD2C, every tModel-derived node) for tBullet
-    //  instances and clear their shells via the ported ClearShells (@8CB130).
-    for (Model* taggedModel : Scene::ModelsList)
+    //  Native @8C99F0 (TOD-GOG.exe plaintext body, 0x8C99F0-0x8C9A37): walk
+    //  every live entity from the asset manager; for each, follow the script
+    //  type chain ([entity+4], parent at +0x24) and, when it reaches tBullet
+    //  (@0xA3DFB4), clear that bullet's shells (@8CB130). The old port walked
+    //  Scene::ModelsList because the reference dump had a SecuROM thunk here;
+    //  the GOG image has the real body.
+    for (Node* node = (Node*)g_AssetManager->FindFirstEntity(); node;
+         node = (Node*)g_AssetManager->FindNextEntity((Entity*)node))
     {
-        //  Native entries are tagged Model* words (_894850 sets
-        //  the low bits); untag before use. _893B30 clears the
-        //  tags every frame, but the rewind entry can run first.
-        Model* const model = reinterpret_cast<Model*>(reinterpret_cast<uintptr_t>(taggedModel) & ~uintptr_t(3));
-        for (EntityType* type = ((Node*)model)->m_ScriptEntity; type; type = type->Parent)
-        {
-            if (type == tBullet)
-            {
-                ((Bullet*)model)->ClearShells();
-                break;
-            }
-        }
+        EntityType* type = node->m_ScriptEntity;
+        while (type && type != tBullet)
+            type = type->Parent;
+        if (type)
+            ((Bullet*)node)->ClearShells();
     }
 }
 

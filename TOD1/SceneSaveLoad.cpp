@@ -371,7 +371,7 @@ bool SceneSaveLoad::ResetGame(Node** loadedBlocksArray)
             node->Instantiate();
     }
 
-    //  @8C99F0 Bullet::ClearBullets is declared but not ported yet.
+    //  @8C99F0 Bullet::ClearBullets is ported (Bullet.cpp, GOG plaintext body).
     //  @874100 is a SecuROM thunk, called once per block (indices 0..5).
 
     m_SavedPlayMode = m_CurrentPlayMode;
