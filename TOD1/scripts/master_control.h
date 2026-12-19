@@ -37,14 +37,13 @@
 // State_72DFE0, State_72E020, State_72D4D0, State_72E070,
 // State_72DD20, State_72D580 (helper 0x72AA80), State_72BEC0,
 // State_72D5D0, State_72D540, State_72D500, State_72D520,
-// State_72D560. The only remaining stubs are State_72EE10 /
-// State_72EE40 (helpers 0x72E350 / 0x72E0A0): their comments keep
-// the blockers -- 72E350's nested list(list) loop and
-// AddScriptProperty copies, and 72E0A0's op9 struct push plus
-// VM-mediated StringType::Clone self-clone -- that current repo
-// precedents cannot model. Those two remain env-gated
-// (TOD_SCRIPT_TRACE) stubs preserving native registration order and
-// dispatch shape (they run the native DecreaseStateMessageCount
+// State_72D560. State_72EE40 is now ported (helper 0x72E0A0, via the
+// dedicated s_blockload push helper). The only remaining stub is
+// State_72EE10 (helper 0x72E350): its comment keeps the blockers --
+// the nested list(list) loop and AddScriptProperty copies -- that
+// current repo precedents cannot model. It remains env-gated
+// (TOD_SCRIPT_TRACE) preserving native registration order and
+// dispatch shape (it runs the native DecreaseStateMessageCount
 // (0x48CD50) tail), so a dispatched thread deterministically unwinds
 // instead of executing unported gameplay logic. Note that the old
 // "SecuROM VM thunk" census for 72ADB0/72AE10/72A690/72A780/72BB70
@@ -2649,67 +2648,236 @@ public:
 		t->DecreaseStateMessageCount();
 	}
 
-	// Native 0x72EE40-0x72EE60 (thr jmp tail; method id 0x44B,
-	// thread Proc_72C650): SKIPPED (struct/string ops beyond
-	// repo support). Wrapper only: calls helper 0x72E0A0
-	// (thread, &{*(uint32_t*)args}) then tails to
-	// DecreaseStateMessageCount (0x48CD50). Helper census:
-	// 0x72E0A0-0x72E34E ret, int3 pad to 0x72E350 (~0x2AE).
-	// s_blockload struct local via Global[95] ReturnNew
-	// @0x72E0C8 / Delete @0x72E344 ({Entity pBlock, string
-	// sTeleportName}); poll property 5 (869E80) on the *args
-	// node (zero -> exit); GetScene TriggerScript(0x49, 0x4E,
-	// buf) with buf[1] = 4 (@0x72E105) and a saved-callstack
-	// bail ([thread+0x3C]); polls
-	// 0xA9F / 0x2AF (86A6A0); then a raw Cache params[0x468]
-	// list(entity) (Global[65]) walk -- [[list+4]+4] buffer
-	// with [type+0x24] Size*idx at @0x72E1A4 / @0x72E204 /
-	// @0x72E267 / @0x72E2B5, _86B4B0(0xFA) x5, HasPropertyId
-	// (86A130) against Cache params[0x140], Folder::GetBlockId
-	// (87E630) on the element (zero -> exit). Reassessment:
-	// GetBlockId now has a ported precedent -- load_ctrl's
-	// BlockIdOf (Folder_::GetBlockId @87E630 is plaintext:
-	// sign-extended 28-bit [node+0x50]) -- and the walk's
-	// Size*idx loads map onto load_ctrl's EntityListIndexWord
-	// (Global[65] op10), with BlockLoadNew/Delete modelling
-	// available there for the Global[95] struct. Two blockers
-	// remain, so no half-port (below).
-	// The element is stored to struct field 0, field 1 is
-	// released via 4014B0 (ReleaseMemory wrapper over
-	// 0x4778D0), then a mid-body jmp *[0x12AEC58] =
-	// 0x012F8110 (.securom VM block) with plaintext
-	// continuation @0x72E2E1 (mov eax,[esp+0x38]; mov
-	// ecx,[0xA3CEB0] tSTRING; add esp,4; add eax,4; push eax
-	// x2; call 0x5145F0 StringType::Clone) -- i.e.
-	// Clone(&field1, &field1) on the just-released,
-	// ReturnNew-nulled string field, StringType::Clone's own
-	// entry being jmp *[0x12AFA4C] = 0x01312880 (dword read
-	// from the image) with a computed-pointer trampoline
-	// @0x5145F6 (mov ecx,[0x12AE4D0]; xor ecx,0x7C7A91;
-	// mov ecx,[ecx]) to block 0x640B29 -- an unrelated
-	// plaintext function, so the VM-resolved Clone body is
-	// not statically decodable, and the repo StringType::
-	// Clone body (StringType.cpp:83) is a placeholder
-	// (allocates 45 uninitialised chars / assigns to the
-	// local parameter). Finally PerformOperation(9) pushes
-	// the struct into the Cache params[0x25C] node
-	// params[0xA8] list via Global[83] list(s_blockload)
-	// @0x72E336. Blockers: (1) that op9 struct push has no
-	// repo precedent -- the repo ListType op9 complex clone
-	// copies from the params array itself (Clone(p, dest))
-	// while p[1] must also hold &listWord, so {field0,
-	// field1} + &listWord cannot be encoded simultaneously;
-	// load_ctrl's Proc_74A8F0 census explicitly stubs for
-	// the same op9-into-Global[83] semantics. (2) the
-	// release + Clone-self sequence above is VM-mediated
-	// and only inferable for the provably-null field.
-	// Skipped. Stub runs the native DecreaseStateMessageCount
-	// tail.
-	static void State_72EE40(ScriptThread* t, void*)
+	// ---- s_blockload helpers for Helper_72E0A0 (cutscene_load_ctrl
+	// copies, with owned string copies instead of the pool helper) ----
+
+	//  Purpose: release an owned char[] copy (@4014B0 ReleaseMemory
+	//  wrapper over @4778D0; HUD_combo_root copy).
+	static void ReleaseFormatted_4014B0(uint32_t word)
 	{
-		Trace("[master_control] state 0x72EE40 stub\n");
-		if (t)
-			t->DecreaseStateMessageCount();
+		if (word)
+			delete[] (char*)(uintptr_t)word;
+	}
+
+	//  Purpose: s_blockload ReturnNew @87AE70 model on Global[95]
+	//  ("s_blockload"): allocate a zeroed Size-word buffer
+	//  (pBlock, sTeleportName) and store its pointer in the slot.
+	static void BlockLoadReturnNew(int& slot)
+	{
+		DataType* const type = (DataType*)GlobalScriptsArray[95];
+		unsigned int size = type ? type->Size : 0;
+		if (size == 0)
+			size = 2;
+		uint32_t* const buf = new uint32_t[size]();
+		slot = (int)(uintptr_t)buf;
+	}
+
+	//  Purpose: s_blockload Delete @87AE10 model: free the string
+	//  field (word 1) then the buffer; the slot is left dangling
+	//  as native (callers pop immediately).
+	static void BlockLoadDelete(int& slot)
+	{
+		uint32_t* const buf = (uint32_t*)(uintptr_t)(uint32_t)slot;
+		if (!buf)
+			return;
+		DataType* const type = (DataType*)GlobalScriptsArray[95];
+		const unsigned int size = type ? type->Size : 0;
+		if (size > 1 && buf[1])
+			delete[] (char*)(uintptr_t)buf[1];
+		delete[] buf;
+	}
+
+	//  Purpose: deep-copy an s_blockload word pair with an owned
+	//  string copy.
+	static uint32_t* BlockLoadCloneWords(const uint32_t* src)
+	{
+		DataType* const type = (DataType*)GlobalScriptsArray[95];
+		unsigned int size = type ? type->Size : 0;
+		if (size == 0)
+			size = 2;
+		uint32_t* const buf = new uint32_t[size]();
+		if (src)
+		{
+			for (unsigned int i = 0; i < size; ++i)
+				buf[i] = src[i];
+			if (size > 1 && src[1])
+			{
+				const char* const str = (const char*)(uintptr_t)src[1];
+				char* const copy = new char[std::strlen(str) + 1];
+				std::strcpy(copy, str);
+				buf[1] = (uint32_t)(uintptr_t)copy;
+			}
+		}
+		return buf;
+	}
+
+	//  Purpose: op9 push_back of an s_blockload entry onto the
+	//  Global[83] list with a deep clone (master_control_load_ctrl
+	//  BlockLoadListPushClone model: op9 placeholder, then op11
+	//  assign of the clone).
+	static void BlockLoadListPushClone83(const uint32_t listWord, const uint32_t* srcWords)
+	{
+		if (!listWord || !srcWords)
+			return;
+		DataType* const listType = (DataType*)GlobalScriptsArray[83];
+		if (!listType)
+			return;
+		uint32_t* const clone = BlockLoadCloneWords(srcWords);
+		uint32_t word = listWord;
+		int* pp[2] = { (int*)(uintptr_t)clone[0], (int*)&word };
+		listType->PerformOperation(9, pp);
+		int count = 0;
+		int* ppCount[2] = { &count, (int*)&word };
+		listType->PerformOperation(5, ppCount);
+		const int index = count - 1;
+		if (index >= 0)
+		{
+			int idx = index;
+			uint32_t w = listWord;
+			int* pp11[3] = { &idx, (int*)clone, (int*)&w };
+			listType->PerformOperation(11, pp11);
+		}
+		delete[] clone;
+	}
+
+	//  Purpose: Global[65] list element word via op10
+	//  (master_control_load_ctrl EntityListIndexWord copy).
+	static uint32_t EntityListIndexWord65(const uint32_t listWord, const int index)
+	{
+		uint32_t word = listWord;
+		uint32_t out = 0;
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listType || !word)
+			return 0;
+		int idx = index;
+		int* pp[3] = { (int*)&out, &idx, (int*)&word };
+		listType->PerformOperation(10, pp);
+		return out;
+	}
+
+	//  Purpose: Folder block id @87E630 (sign-extended 28-bit id at
+	//  node+0x50; master_control_load_ctrl BlockIdOf copy).
+	static int BlockIdOf87E630(Node* node)
+	{
+		if (!node || !IsRegisteredNode(node))
+			return 0;
+		return static_cast<Folder_*>(node)->GetBlockId();
+	}
+
+	//  Purpose: native @0x72E0A0 (helper of State_72EE40, method
+	//  0x44B): stages an s_blockload from the target node's 0x2AF
+	//  entry of the Cache 0x468 list, then pushes it onto the Cache
+	//  0x25C node's 0xA8 list(s_blockload). It first bumps the scene
+	//  through TriggerScript(0x49,0x4E,{0,4}) and compares the target's
+	//  0xA9F/0x2AF words to decide whether the entry is ready.
+	static void Helper_72E0A0(ScriptThread* thread, uint32_t* arg)
+	{
+		uint32_t local4 = 0;
+		BlockLoadReturnNew((int&)local4);
+
+		Node* const target = arg ? (Node*)(uintptr_t)*arg : nullptr;
+		uint32_t local28 = 0;
+		if (target)
+			target->GetScriptEntityPropertyValue(5, (uint8_t*)&local28);
+		if (local28 == 0)
+		{
+			BlockLoadDelete((int&)local4);
+			return;
+		}
+
+		int localC = 0;
+		Node* const current = ScriptThread::CurrentScriptNode;
+		Entity* const scene = current ? current->GetScene() : nullptr;
+		uint32_t trig[2] = { 0, 4 };
+		if (scene)
+			((Node*)scene)->TriggerScript(0x49, 0x4e, (const uint8_t*)trig);
+		local28 = trig[0];
+		if (thread->HasCallStackRef())
+		{
+			BlockLoadDelete((int&)local4);
+			return;
+		}
+
+		uint32_t local30 = 0, local2c = 0;
+		if (local28 == 0)
+			localC = 1;
+		else
+		{
+			if (target) target->GetScriptEntityPropertyValue(0xa9f, (uint8_t*)&local30);
+			if (target) target->GetScriptEntityPropertyValue(0x2af, (uint8_t*)&local2c);
+			if (local30 != local2c)
+				localC = 1;
+			else if (localC == 0)
+			{
+				BlockLoadDelete((int&)local4);
+				return;
+			}
+		}
+
+		Node* const list468 = (CacheScriptNode && CacheScriptNode->m_Parameters)
+			? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x468 / sizeof(uint32_t)] : nullptr;
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0xfa);
+		if (target) target->GetScriptEntityPropertyValue(0x2af, (uint8_t*)&local30);
+		if (EntityListIndexWord65((uint32_t)(uintptr_t)list468, (int)local30) == 0)
+		{
+			BlockLoadDelete((int&)local4);
+			return;
+		}
+
+		if (CacheScriptNode) CacheScriptNode->_86B4B0(0xfa);
+		if (target) target->GetScriptEntityPropertyValue(0x2af, (uint8_t*)&local30);
+		Node* const n140 = (CacheScriptNode && CacheScriptNode->m_Parameters)
+			? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x140 / sizeof(uint32_t)] : nullptr;
+		uint32_t local20 = 0;
+		{
+			int ga[2] = { 0, (int)(uintptr_t)n140 };
+			if (n140) n140->HasPropertyId(ga);
+			local20 = (uint32_t)ga[0];
+		}
+		if (local20 != 0)
+		{
+			if (CacheScriptNode) CacheScriptNode->_86B4B0(0xfa);
+			uint32_t local2c2 = 0;
+			if (target) target->GetScriptEntityPropertyValue(0x2af, (uint8_t*)&local2c2);
+			if (BlockIdOf87E630((Node*)(uintptr_t)EntityListIndexWord65((uint32_t)(uintptr_t)list468, (int)local2c2)) != 0)
+			{
+				if (CacheScriptNode) CacheScriptNode->_86B4B0(0xfa);
+				uint32_t local24 = 0;
+				if (target) target->GetScriptEntityPropertyValue(0x2af, (uint8_t*)&local24);
+				uint32_t* const st = (uint32_t*)(uintptr_t)local4;
+				st[0] = EntityListIndexWord65((uint32_t)(uintptr_t)list468, (int)local24);
+				if (st[1]) ReleaseFormatted_4014B0(st[1]);
+				//  Native: st[1] = "" (0x9B3356); StringType::Clone(&st[1],&st[1])
+				//  on the released field. In the port Clone(null) is a no-op.
+				st[1] = 0;
+				const uint32_t n25cWord = (CacheScriptNode && CacheScriptNode->m_Parameters)
+					? CacheScriptNode->m_Parameters[0x25c / sizeof(uint32_t)] : 0;
+				uint32_t listA8 = 0;
+				{
+					Node* const n25c = (Node*)(uintptr_t)n25cWord;
+					listA8 = (n25c && n25c->m_Parameters)
+						? n25c->m_Parameters[0xa8 / sizeof(uint32_t)] : 0;
+				}
+				if (CacheScriptNode) CacheScriptNode->_86B4B0(0x27);
+				BlockLoadListPushClone83(listA8, st);
+			}
+		}
+		BlockLoadDelete((int&)local4);
+	}
+
+	// Native 0x72EE40-0x72EE60 (thr jmp tail; method id 0x44B,
+	// thread Proc_72C650): wrapper for helper 0x72E0A0 (thread,
+	// &{*(uint32_t*)args}) then tails to DecreaseStateMessageCount
+	// (0x48CD50). The helper is ported as Helper_72E0A0 above.
+	static void State_72EE40(ScriptThread* t, void* args)
+	{
+		Trace("[master_control] state 0x72EE40\n");
+		if (!t)
+			return;
+		uint32_t arg = args ? *(const uint32_t*)args : 0;
+		Helper_72E0A0(t, &arg);
+		t->DecreaseStateMessageCount();
 	}
 
 	// Native 0x72D730-0x72D762 (thr jmp tail; method id 0x44C,
