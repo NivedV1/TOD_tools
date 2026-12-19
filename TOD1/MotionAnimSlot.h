@@ -265,6 +265,9 @@ public:
     const bool              GuitarAimAllowed() const;    //  @630570
     const bool              GuitarAimHighLow() const;    //  @630580
 
+    //  Port-side bound for the animslot VmCall loops over the info list.
+    const int               GetActionAnimInfoListCount() const;
+
     const int               GetCurrAnimInfoListIndex() const;   //  @918430
     void                    SetCurrAnimInfoListIndex(const char index);  //  @5011D0
     const int               GetCurrAnimListIndex() const;   //  @918440

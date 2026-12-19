@@ -223,6 +223,11 @@ const eDefaultAnimDictType MotionAnimSlot::GetGuitarShootAndAimDict() const { re
 const bool MotionAnimSlot::GuitarAimAllowed() const { return m_Flags_2.GuitarAimAllowed; }
 const bool MotionAnimSlot::GuitarAimHighLow() const { return m_Flags_2.GuitarAimHighLow; }
 
+const int MotionAnimSlot::GetActionAnimInfoListCount() const
+{
+    return (int)m_ActionAnimInfoList.size();
+}
+
 const int MotionAnimSlot::GetCurrAnimInfoListIndex() const
 {
     return m_CurrAnimInfoListIndex;
