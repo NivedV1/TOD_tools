@@ -242,7 +242,8 @@ bool CollisionProbe::_8B6050(AuxQuadTree* entry)
 //  AuxQuadTree-local contact queries (@8BD890 sphere / @8BD9C0 line) to fill
 //  the probe's hull list, then drops the stale CachedProbes, installs the new
 //  list and sets m_Updated. The rdtsc accumulators (@A3DE20/@A3DE24/@A3DE3C/
-//  @A3DE40) stay unported, as in the previous prologue-only body.
+//  @A3DE40) only feed native timing statistics, so they are a documented
+//  no-op here (the port measures its own durations).
 void CollisionProbe::Update_Impl(const bool updateForLine, const Vector4f& vec1, const Vector4f& vec2)
 {
     if (!Scene::MainQuadTree)
@@ -536,7 +537,8 @@ void CollisionProbe::IsLineColliding(int* args)
 //  hull test _8BEDC0, whose direction word is the offset from the segment
 //  to the sphere centre (or the segment direction for a near-zero offset).
 //  m_MinDistance receives the segment length up front. The native rdtsc
-//  accumulation in @A3DE28/@A3DE2C is not ported (Update_Impl convention).
+//  accumulation in @A3DE28/@A3DE2C only feeds timing statistics, so it is a
+//  documented no-op (Update_Impl convention).
 bool CollisionProbe::IsLineColliding_Impl(const int, const Vector4f& vec1, const Vector4f& vec2)
 {
     if (!m_Updated)
@@ -861,7 +863,8 @@ struct ProbeSegmentHit
 //  +0x04 pair count, +0x10/+0x14 single-mode hull array/count, +0x20 owner
 //  node, +0x24/+0x25 mask bytes, +0x28 next): the port CachedProbe vectors do
 //  not yet carry that layout, so the splicer must remap these with the
-//  @8B5FB0 batch. rdtsc counters (@A3DE30) are native-only, not ported.
+//  @8B5FB0 batch. rdtsc counters (@A3DE30) are native-only timing stats, so
+//  they are a documented no-op here.
 bool CollisionProbe::GetClosestNode_Impl(const int, const Vector4f& vec1, const Vector4f& vec2)
 {
 	if (!m_Updated)

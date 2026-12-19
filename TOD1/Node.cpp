@@ -587,7 +587,7 @@ void Node::_86B4B0(const uint32_t propertyId)
 {
     //  Port-side live-node guard: loader/mission states journal
     //  markers on node words read from not-yet-initialized param
-    //  slots (their VM setups are unported), which can hold
+    //  slots (their VM setup has not run yet), which can hold
     //  garbage pointers instead of null (observed SIGSEGV at
     //  this=0xbe178d50 on the New Game loader path). Native
     //  slots are initialized by the VM setups upstream.
@@ -2251,8 +2251,9 @@ void Node::ResolveObject_Impl(const Node* node, const int a2)
 	//  model pivot list @884860, or placeholder collision pivot @891180),
 	//  and for every surface whose bounding sphere overlaps the query
 	//  sphere builds a contact record through @8C6170.  The rdtsc timing
-	//  accumulation (@A3DF90/@A3DF94) is native-only and not ported, per
-	//  the Update_Impl convention in CollisionProbe.cpp.
+	//  accumulation (@A3DF90/@A3DF94) only feeds native performance
+	//  counters, so it is a documented no-op here, per the Update_Impl
+	//  convention in CollisionProbe.cpp.
 	if (!node->m_Collision)
 	{
 		LogDump::LogA("ResolveObject() can only be used on dynamic nodes");
