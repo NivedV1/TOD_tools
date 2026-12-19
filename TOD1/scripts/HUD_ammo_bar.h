@@ -23,8 +23,8 @@
 //    Handler_6955B0 @0x6955B0 are ported below (REA pseudocode
 //    cross-checked with objdump).
 //    NOTE-stubbed (too large / depends on unported helpers):
-//      the local helpers Local_692B90 / Local_691A10 / Local_690020 /
-//      Local_695640. State_68D450 @0x68D450 is ported below.
+//      the local helpers Local_692B90 / Local_691A10 / Local_695640.
+//      State_68D450 @0x68D450 and Local_690020 @0x690020 are ported below.
 //    Native @0x695500 (byte-identical to State_695590) is referenced
 //    by no method or local in the ctor table and is not registered.
 //
@@ -336,12 +336,470 @@ public:
 			SetPropFloat(ParamNode(holder, setterOffsets[i]), 0x28, 0.0f);
 	}
 
-	//  Purpose: native @0x690020 local (NOTE: not fully decoded —
-	//  class-specific refresh walker invoked with a null second
-	//  argument by State_695520).
+	//  Native 0x690020 (objdump + REA). Purpose: ammo-bar widget
+	//  relayout. Sizes/positions the ammo, weapon and text widgets
+	//  (params 0x1C..0x54) relative to each other and to the cached HUD
+	//  screen params, then walks the bullet-row entity lists at params
+	//  0x34/0x38 (GlobalScriptsArray[65] element stride) placing each row
+	//  entry, and finally re-anchors the weapon-description widgets.
+	//  Every call receiver resolved from the assembly.
 	static void Local_690020(ScriptThread* thread, void*)
 	{
 		(void)thread;
+		Node* const cur = ScriptThread::CurrentScriptNode;
+		if (!cur || !cur->m_Parameters)
+			return;
+		uint32_t* const P = cur->m_Parameters;
+		uint32_t* const C = CacheScriptNode ? CacheScriptNode->m_Parameters : nullptr;
+		const uint32_t stride65 = GlobalScriptsArray[65]
+			? *(const uint32_t*)((char*)GlobalScriptsArray[65] + 0x24) : 0;
+
+		auto N = [P](const int off) { return (Node*)(uintptr_t)P[off / 4]; };
+		auto PF = [P](const int off) -> float& { return *(float*)&P[off / 4]; };
+		auto CF = [C](const int off) { return C ? *(float*)&C[off / 4] : 0.0f; };
+		auto ListSize = [](const uint32_t list) { return list ? *(const int*)(uintptr_t)(list + 8) : 0; };
+		auto ListElem = [](const uint32_t list, const uint32_t stride, const int idx) -> uint32_t
+		{
+			if (!list || !stride) return 0;
+			const uint32_t p = *(const uint32_t*)(uintptr_t)(list + 4);
+			if (!p) return 0;
+			const uint32_t d = *(const uint32_t*)(uintptr_t)(p + 4);
+			return d ? *(const uint32_t*)(uintptr_t)(d + stride * idx * 4) : 0;
+		};
+		auto LN = [&](const int listOff, const int idx) { return (Node*)(uintptr_t)ListElem(P[listOff / 4], stride65, idx); };
+		auto getPos = [](Node* n, Vector4f& v) { v = Vector4f(); if (n) n->GetPos(v); };
+		auto setPos = [](Node* n, const Vector4f& v) { if (n) n->SetPos(v); };
+		auto getSize = [](Node* n, Vector4f& v) { v = Vector4f(); if (n) ((Sprite*)n)->GetSpriteSize(v); };
+		auto getPosG = [](Node* n, float& x, float& y, float& z, float& w) { Vector4f v; if (n) n->GetPos(v); x = v.x; y = v.y; z = v.z; w = v.a; };
+		auto getSizeG = [](Node* n, float& x, float& y, float& z, float& w) { Vector4f v; if (n) ((Sprite*)n)->GetSpriteSize(v); x = v.x; y = v.y; z = v.z; w = v.a; };
+
+		float local_1cc = 0, local_1c8 = 0, local_1c4 = 0, local_1c0 = 0;
+		float local_1bc = 0, local_1b8 = 0, local_1b4 = 0, local_1b0 = 0;
+		float local_1ac = 0, local_1a8 = 0, local_1a4 = 0, local_1a0 = 0;
+		float local_19c = 0, local_198 = 0, local_194 = 0, local_190 = 0;
+		float local_18c = 0, local_188 = 0, local_184 = 0, local_180 = 0;
+		float local_17c = 0, local_178 = 0, local_174 = 0, local_170 = 0;
+		float local_16c = 0, local_168 = 0, local_164 = 0, local_160 = 0;
+		float local_15c = 0, local_158 = 0, local_154 = 0, local_150 = 0;
+		float local_14c = 0, local_148 = 0, local_144 = 0, local_140 = 0;
+		float local_13c = 0, local_138 = 0, local_134 = 0, local_130 = 0;
+		float local_12c = 0, local_128 = 0, local_124 = 0, local_120 = 0;
+		float local_11c = 0, local_118 = 0, local_114 = 0, local_110 = 0;
+		float local_10c = 0, local_108 = 0, local_104 = 0, local_100 = 0;
+		float local_fc = 0, local_f8 = 0, local_f4 = 0, local_f0 = 0;
+		float local_ec = 0, local_e8 = 0, local_e4 = 0, local_e0 = 0;
+		float local_dc = 0, local_d8 = 0, local_d4 = 0, local_d0 = 0;
+		float local_cc = 0, local_c8 = 0, local_c4 = 0, local_c0 = 0;
+		float local_bc = 0, local_b8 = 0, local_b4 = 0, local_b0 = 0;
+		float local_ac = 0, local_a8 = 0, local_a4 = 0, local_a0 = 0;
+		float local_9c = 0, local_98 = 0, local_94 = 0, local_90 = 0;
+		float local_8c = 0, local_88 = 0, local_84 = 0, local_80 = 0;
+		float local_7c = 0, local_78 = 0, local_74 = 0;
+		Vector4f local_70, local_60, local_50, local_40, local_30, local_20, local_10;
+
+		local_13c = CF(0x80);
+		local_138 = CF(0x94);
+		getSizeG(N(0x1C), local_190, local_18c, local_188, local_184);
+		local_180 = local_190;
+		local_17c = local_18c;
+		local_178 = local_188;
+		local_1cc = (local_13c - local_138) - local_180;
+		local_174 = 0;
+		local_1c8 = CF(0x98);
+		local_1c4 = 0.0f;
+		local_1c0 = 0;
+		setPos(N(0x1C), Vector4f(local_1cc, local_1c8, local_1c4, local_1c0));
+
+		getPosG(N(0x1C), local_190, local_18c, local_188, local_184);
+		local_19c = local_190;
+		local_198 = local_18c;
+		local_194 = local_188;
+		getSizeG(N(0x20), local_190, local_18c, local_188, local_184);
+		local_160 = local_190;
+		local_15c = local_18c;
+		local_158 = local_188;
+		getSizeG(N(0x1C), local_190, local_18c, local_188, local_184);
+		local_148 = local_190;
+		local_144 = local_18c;
+		local_140 = local_188;
+		getPosG(N(0x1C), local_190, local_18c, local_188, local_184);
+		local_154 = local_190;
+		local_150 = local_18c;
+		local_14c = local_188;
+		getSizeG(N(0x20), local_190, local_18c, local_188, local_184);
+		local_180 = local_190;
+		local_17c = local_18c;
+		local_178 = local_188;
+		getSizeG(N(0x1C), local_190, local_18c, local_188, local_184);
+		local_124 = local_190;
+		local_120 = local_18c;
+		local_11c = local_188;
+		local_114 = local_154;
+		local_110 = local_150;
+		local_10c = local_14c;
+		local_108 = 0;
+		local_134 = local_180;
+		local_130 = local_17c;
+		local_12c = local_178;
+		local_128 = 0;
+		local_118 = 0;
+		local_170 = local_19c;
+		local_16c = local_198;
+		local_168 = local_194;
+		local_164 = 0;
+		local_1bc = local_148;
+		local_1b8 = local_144;
+		local_1b4 = local_140;
+		local_1ac = local_148;
+		local_1cc = local_19c - (local_160 * 0.5f - local_148 * 0.5f);
+		local_1a8 = local_144;
+		local_1b0 = 0;
+		local_1a4 = local_140;
+		local_1c8 = local_150 - (local_17c * 0.5f - local_120 * 0.5f);
+		local_1a0 = 0;
+		local_1c4 = 0.0f;
+		local_1c0 = 0;
+		setPos(N(0x20), Vector4f(local_1cc, local_1c8, local_1c4, local_1c0));
+
+		local_13c = CF(0x80);
+		local_138 = CF(0x94);
+		getSizeG(N(0x3C), local_190, local_18c, local_188, local_184);
+		local_19c = local_190;
+		local_198 = local_18c;
+		local_194 = local_188;
+		local_f4 = CF(0x98);
+		getSizeG(N(0x1C), local_190, local_18c, local_188, local_184);
+		local_1ac = local_190;
+		local_1a8 = local_18c;
+		local_1a4 = local_188;
+		local_1bc = local_19c;
+		local_1b8 = local_198;
+		local_1b4 = local_194;
+		local_1cc = (local_13c - local_138) - local_19c;
+		local_1c8 = local_1a8 + local_f4 + 45.0f;
+		local_1b0 = 0;
+		local_1a0 = 0;
+		local_1c4 = 0.0f;
+		local_1c0 = 0;
+		setPos(N(0x3C), Vector4f(local_1cc, local_1c8, local_1c4, local_1c0));
+
+		getPosG(N(0x3C), local_190, local_18c, local_188, local_184);
+		local_1bc = local_190;
+		local_1b8 = local_18c;
+		local_1b4 = local_188;
+		cur->_86B4B0(0x13);
+		PF(0x58) = local_1bc;
+		PF(0x5C) = local_1b8;
+		PF(0x60) = local_1b4;
+
+		local_13c = CF(0x80);
+		local_138 = CF(0x94);
+		getSizeG(N(0x40), local_190, local_18c, local_188, local_184);
+		local_19c = local_190;
+		local_198 = local_18c;
+		local_194 = local_188;
+		getPosG(N(0x3C), local_190, local_18c, local_188, local_184);
+		local_160 = local_190;
+		local_15c = local_18c;
+		local_158 = local_188;
+		getSizeG(N(0x3C), local_190, local_18c, local_188, local_184);
+		local_1ac = local_190;
+		local_1a8 = local_18c;
+		local_1a4 = local_188;
+		local_170 = local_160;
+		local_16c = local_15c;
+		local_168 = local_158;
+		local_164 = 0;
+		local_1cc = (local_13c - local_138) - local_19c;
+		local_1c8 = (local_1a8 + local_15c) - 24.0f;
+		local_1a0 = 0;
+		local_1c4 = 0.0f;
+		local_1c0 = 0;
+		setPos(N(0x40), Vector4f(local_1cc, local_1c8, local_1c4, local_1c0));
+
+		getPosG(N(0x40), local_190, local_18c, local_188, local_184);
+		local_1bc = local_190;
+		local_1b8 = local_18c;
+		local_1b4 = local_188;
+		cur->_86B4B0(0x14);
+		PF(0x64) = local_1bc;
+		PF(0x68) = local_1b8;
+		PF(0x6C) = local_1b4;
+
+		local_13c = CF(0x80);
+		local_138 = CF(0x94);
+		getSizeG(N(0x44), local_190, local_18c, local_188, local_184);
+		local_19c = local_190;
+		local_198 = local_18c;
+		local_194 = local_188;
+		getPosG(N(0x40), local_190, local_18c, local_188, local_184);
+		local_160 = local_190;
+		local_15c = local_18c;
+		local_158 = local_188;
+		getSizeG(N(0x40), local_190, local_18c, local_188, local_184);
+		local_1ac = local_190;
+		local_1a8 = local_18c;
+		local_1a4 = local_188;
+		local_170 = local_160;
+		local_16c = local_15c;
+		local_168 = local_158;
+		local_164 = 0;
+		local_1a0 = 0;
+		local_1cc = (local_13c - local_138) - local_19c;
+		local_1c8 = (local_1a8 + local_15c) - 24.0f;
+		local_1c4 = 0.0f;
+		local_1c0 = 0;
+		setPos(N(0x44), Vector4f(local_1cc, local_1c8, local_1c4, local_1c0));
+
+		getPosG(N(0x44), local_190, local_18c, local_188, local_184);
+		local_1bc = local_190;
+		local_1b8 = local_18c;
+		local_1b4 = local_188;
+		cur->_86B4B0(0x15);
+		PF(0x70) = local_1bc;
+		PF(0x74) = local_1b8;
+		PF(0x78) = local_1b4;
+
+		getPosG(N(0x44), local_190, local_18c, local_188, local_184);
+		local_19c = local_190;
+		local_198 = local_18c;
+		local_194 = local_188;
+		getSizeG(N(0x48), local_190, local_18c, local_188, local_184);
+		local_148 = local_190;
+		local_144 = local_18c;
+		local_140 = local_188;
+		getSizeG(N(0x44), local_190, local_18c, local_188, local_184);
+		local_154 = local_190;
+		local_150 = local_18c;
+		local_14c = local_188;
+		getSizeG(N(0x48), local_190, local_18c, local_188, local_184);
+		local_180 = local_190;
+		local_17c = local_18c;
+		local_178 = local_188;
+		getSizeG(N(0x44), local_190, local_18c, local_188, local_184);
+		local_134 = local_190;
+		local_130 = local_18c;
+		local_12c = local_188;
+		local_16c = local_17c;
+		local_170 = local_180;
+		local_168 = local_178;
+		local_164 = 0;
+		local_128 = 0;
+		local_180 = local_19c;
+		local_17c = local_198;
+		local_178 = local_194;
+		local_174 = 0;
+		local_1cc = local_19c - (local_148 - local_154) * 0.5f;
+		local_1c8 = local_198 - (local_17c - local_130) * 0.5f;
+		local_1c4 = local_194 - 1.0f;
+		local_1a0 = 0;
+		local_1c0 = 0;
+		local_1ac = local_1cc;
+		local_1a8 = local_1c8;
+		local_1a4 = local_1c4;
+		setPos(N(0x48), Vector4f(local_1cc, local_1c8, local_1c4, local_1c0));
+
+		getPosG(N(0x48), local_190, local_18c, local_188, local_184);
+		local_19c = local_190;
+		local_198 = local_18c;
+		local_194 = local_188;
+		getSizeG(N(0x50), local_190, local_18c, local_188, local_184);
+		local_160 = local_190;
+		local_15c = local_18c;
+		local_158 = local_188;
+		getPosG(N(0x50), local_190, local_18c, local_188, local_184);
+		local_148 = local_190;
+		local_144 = local_18c;
+		local_140 = local_188;
+		getSizeG(N(0x50), local_190, local_18c, local_188, local_184);
+		local_154 = local_190;
+		local_150 = local_18c;
+		local_14c = local_188;
+		getSizeG(N(0x48), local_190, local_18c, local_188, local_184);
+		local_124 = local_190;
+		local_120 = local_18c;
+		local_11c = local_188;
+		local_134 = local_148;
+		local_130 = local_144;
+		local_12c = local_140;
+		local_128 = 0;
+		local_170 = local_154;
+		local_16c = local_150;
+		local_168 = local_14c;
+		local_164 = 0;
+		local_118 = 0;
+		local_1ac = local_160;
+		local_1cc = local_19c - local_160;
+		local_1a8 = local_15c;
+		local_1a4 = local_158;
+		local_1a0 = 0;
+		local_1c8 = (local_150 * 0.5f + local_144) - local_120 * 0.5f;
+		local_1c4 = 0.0f;
+		local_1c0 = 0;
+		setPos(N(0x50), Vector4f(local_1cc, local_1c8, local_1c4, local_1c0));
+
+		getPosG(N(0x50), local_190, local_18c, local_188, local_184);
+		local_180 = local_190;
+		local_17c = local_18c;
+		local_1c4 = local_188;
+		local_1cc = local_180 + 1.0f;
+		local_1c8 = local_17c + 1.0f;
+		local_174 = 0;
+		local_1a0 = 0;
+		local_1c0 = 0;
+		local_1ac = local_1cc;
+		local_1a8 = local_1c8;
+		local_1a4 = local_1c4;
+		local_178 = local_1c4;
+		setPos(N(0x54), Vector4f(local_1cc, local_1c8, local_1c4, local_1c0));
+
+		int iVar5 = 0;
+		cur->_86B4B0(10);
+		int listEnd = stride65 ? ListSize(P[0x34]) / (int)stride65 - 1 : -1;
+		if (listEnd >= 0)
+		{
+			local_174 = 0;
+			local_e4 = 0;
+			local_f8 = 0;
+			local_108 = 0;
+			local_118 = 0;
+			local_128 = 0;
+			do
+			{
+				cur->_86B4B0(10);
+				getPos(N(0x1C), local_60);
+				local_19c = local_60.x;
+				local_198 = local_60.y;
+				local_194 = local_60.z;
+				cur->_86B4B0(10);
+				getSize(LN(0x34, iVar5), local_10);
+				local_160 = local_10.x;
+				local_15c = local_10.y;
+				local_158 = local_10.z;
+				getPos(N(0x1C), local_40);
+				local_148 = local_40.x;
+				local_144 = local_40.y;
+				local_140 = local_40.z;
+				getSize(N(0x1C), local_20);
+				local_154 = local_20.x;
+				local_150 = local_20.y;
+				local_14c = local_20.z;
+				cur->_86B4B0(10);
+				getSize(LN(0x34, iVar5), local_50);
+				local_f0 = local_50.x;
+				local_ec = local_50.y;
+				local_e8 = local_50.z;
+				local_c0 = local_148;
+				local_bc = local_144;
+				local_b8 = local_140;
+				local_104 = local_19c;
+				local_100 = local_198;
+				local_180 = local_154;
+				local_b0 = local_154;
+				local_fc = local_194;
+				local_a4 = local_174;
+				local_114 = local_160;
+				local_b4 = 0;
+				local_110 = local_15c;
+				local_17c = local_150;
+				local_10c = local_158;
+				local_178 = local_14c;
+				local_a8 = local_14c;
+				local_7c = local_198;
+				local_ac = local_150;
+				local_e0 = local_160;
+				local_80 = local_19c;
+				local_cc = (local_150 + local_144) - local_ec;
+				local_d0 = (local_19c - (local_160 - 2.0f) * (float)(iVar5 + 1)) - 5.0f;
+				local_84 = local_e4;
+				local_74 = local_f8;
+				local_78 = local_194;
+				local_d8 = local_158;
+				local_c8 = 0;
+				local_c4 = 0;
+				local_d4 = local_108;
+				local_dc = local_15c;
+				local_90 = local_f0;
+				local_8c = local_ec;
+				local_88 = local_e8;
+				setPos(LN(0x34, iVar5), Vector4f(local_d0, local_cc, local_c8, local_c4));
+				cur->_86B4B0(0xB);
+				cur->_86B4B0(10);
+				getPos(LN(0x34, iVar5), local_30);
+				local_19c = local_30.x;
+				local_198 = local_30.y;
+				local_194 = local_30.z;
+				cur->_86B4B0(0xB);
+				getSize(LN(0x34, iVar5), local_70);
+				local_124 = local_70.x;
+				local_120 = local_70.y;
+				local_11c = local_70.z;
+				local_134 = local_19c;
+				local_130 = local_198;
+				local_12c = local_194;
+				local_170 = local_19c;
+				local_94 = local_118;
+				local_16c = local_198;
+				local_1ac = local_19c;
+				local_1c8 = local_198 - (local_120 + 1.0f);
+				local_168 = local_194;
+				local_164 = local_128;
+				local_1a4 = local_194;
+				local_1a0 = local_128;
+				local_1cc = local_19c;
+				local_1c4 = local_194;
+				local_1c0 = local_128;
+				local_190 = local_19c;
+				local_188 = local_194;
+				local_184 = 0;
+				local_1a8 = local_1c8;
+				local_18c = local_1c8;
+				local_a0 = local_124;
+				local_9c = local_120;
+				local_98 = local_11c;
+				setPos(LN(0x38, iVar5), Vector4f(local_190, local_18c, local_188, local_184));
+				cur->_86B4B0(10);
+				++iVar5;
+			} while (iVar5 <= listEnd);
+		}
+
+		getPos(N(0x24), local_70);
+		local_19c = local_70.x;
+		local_194 = local_70.z;
+		cur->_86B4B0(10);
+		getPos(N(0x3C), local_70);
+		local_1a8 = local_70.y;
+		local_1ac = local_70.x;
+		local_1a4 = local_70.z;
+		local_1b8 = local_1a8 + 1.0f;
+		local_1a0 = 0;
+		local_1bc = local_19c;
+		local_190 = local_19c;
+		local_1b4 = local_194;
+		local_188 = local_194;
+		local_184 = 0;
+		local_198 = local_1b8;
+		local_18c = local_1b8;
+		setPos(N(0x24), Vector4f(local_190, local_18c, local_188, local_184));
+
+		getPos(N(0x24), local_70);
+		local_170 = local_70.x;
+		local_16c = local_70.y;
+		local_1c4 = local_70.z;
+		local_1cc = local_170 + 1.0f;
+		local_1c8 = local_16c + 1.0f;
+		local_164 = 0;
+		local_1a0 = 0;
+		local_1c0 = 0;
+		local_184 = 0;
+		local_1ac = local_1cc;
+		local_1a8 = local_1c8;
+		local_1a4 = local_1c4;
+		local_190 = local_1cc;
+		local_18c = local_1c8;
+		local_188 = local_1c4;
+		local_168 = local_1c4;
+		setPos(N(0x28), Vector4f(local_190, local_18c, local_188, local_184));
 	}
 
 	//  Purpose: float-vector base of the current script frame's local
