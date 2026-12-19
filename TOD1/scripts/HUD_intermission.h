@@ -1438,6 +1438,262 @@ public:
 		}
 	}
 
+	// Purpose: @6C3A10: page-body refresh for the intermission menu.
+	// Selects the page word from params+0x28C/0x294/0x280/0x284 (or the
+	// params+0x23C list(s_taxizapoptions) element at params+0x24C), runs
+	// the @6B1320 teardown for menu types 2/7, then dispatches the page:
+	// 0/6 disable params+0x58/0x78; 4/7/8 position and fill the params+0x78
+	// box; 5 re-runs @6BAC70; 9 re-runs @6BA120.  Page 2 drives the box from
+	// the page node and re-runs @6B6230.  The colour/flag tail styles the
+	// params+0x80 caption pair.
+	static void Helper_6C3A10(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		Node* const menu78 = WordNode(p[0x78 / 4]);
+		Node* const settings = WordNode(p[0x80 / 4]);
+
+		// @6C3A1F: page word, page node and page text slot.
+		int pageWord = 0;
+		uint32_t pageTextSlot = 0;
+		int pageNodeWord = 0;
+		if (p[0x28C / 4] == 0)
+		{
+			if (p[0x294 / 4] == 0)
+			{
+				hud->_86B4B0(0x7F);
+				pageNodeWord = (int)ListElemField(47, p[0x23C / 4], (int)p[0x24C / 4], 0);
+				hud->_86B4B0(0x7F);
+				pageWord = (int)ListElemField(47, p[0x23C / 4], (int)p[0x24C / 4], 0x14);
+				hud->_86B4B0(0x7F);
+				pageTextSlot = ListElemField(47, p[0x23C / 4], (int)p[0x24C / 4], 0x18);
+			}
+			else
+			{
+				pageWord = -1;
+			}
+		}
+		else if (p[0x280 / 4] == 0)
+		{
+			pageWord = (p[0x284 / 4] == 0) ? 0 : (((int)p[0x130 / 4] > 2 ? 4 : 0) + 5);
+		}
+		else
+		{
+			pageWord = 2;
+			hud->_86B4B0(0x1D);
+			// @6C3A64: prop 0x81C is polled on the params+0xB4 list entry
+			// at index params+0xD0 + params+0xCC, not on the HUD.
+			Node* const entry = WordNode(ListElem65(p[0xB4 / 4], (int)(p[0xD0 / 4] + p[0xCC / 4])));
+			uint32_t word = 0;
+			PollSelf86A6A0(entry, 0x81C, word);
+			pageNodeWord = (int)word;
+		}
+		Node* const pageNode = WordNode((uint32_t)pageNodeWord);
+
+		// @6C3B55: menu-type teardown.
+		if (p[0x174 / 4] == 2 || p[0x174 / 4] == 7)
+		{
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6B1320(thread, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		// @6C3BD0: empty pages.
+		if (pageWord == 0 || pageWord == 6)
+		{
+			DisableWord(thread, hud, p[0x58 / 4]);
+			if (thread->HasCallStackRef())
+				return;
+			DisableWord(thread, hud, p[0x78 / 4]);
+			return;
+		}
+
+		if (pageWord != 2)
+		{
+			if (pageWord == 3)
+				return;
+			if (pageWord == 4)
+			{
+				// @6C3C8C: objectives page.
+				const uint32_t cacheWord = CacheWord(0x2E4);
+				TrigScript86A2B0(menu78, 0x48, 0xD3, (const uint8_t*)&cacheWord);
+				if (thread->HasCallStackRef())
+					return;
+				if (menu78)
+				{
+					menu78->SetPos(Vector4f(336.f, 184.f, 0.f, 0.f));
+					((Sprite*)menu78)->SetSpriteSize(Vector4f(669.f, 380.f, 1.f, 0.f));
+					uint32_t text[2] = { 0, (uint32_t)(uintptr_t)"" };
+					menu78->TriggerScript(0x46, 0xD1, (const uint8_t*)text);
+				}
+				if (thread->HasCallStackRef())
+					return;
+				if (menu78 && EntityType::IsParentOf(tTextBox, menu78))
+					static_cast<TextBox*>(menu78)->SetTextSlotIndex(0x11E);
+				EnableWord(thread, hud, p[0x78 / 4]);
+				return;
+			}
+			if (pageWord == 5)
+			{
+				ScriptThread::CurrentScriptNode = hud;
+				Helper_6BAC70(thread, nullptr);
+				return;
+			}
+			int slotValue = 0;
+			if (pageWord == 7)
+			{
+				// @6C3D6B: stats page.
+				const uint32_t cacheWord = CacheWord(0x2EC);
+				TrigScript86A2B0(menu78, 0x48, 0xD3, (const uint8_t*)&cacheWord);
+				if (thread->HasCallStackRef())
+					return;
+				if (menu78)
+				{
+					menu78->SetPos(Vector4f(336.f, 184.f, 0.f, 0.f));
+					((Sprite*)menu78)->SetSpriteSize(Vector4f(400.f, 380.f, 1.f, 0.f));
+					uint32_t text[2] = { 0, (uint32_t)(uintptr_t)"" };
+					menu78->TriggerScript(0x46, 0xD1, (const uint8_t*)text);
+				}
+				if (thread->HasCallStackRef())
+					return;
+				uint32_t word = 0;
+				PollWord869E80(pageNode, 2, word);
+				slotValue = (int)word;
+			}
+			else if (pageWord == 8)
+			{
+				// @6C3E7A: mission page.
+				hud->_86B4B0(0x7F);
+				const uint32_t cacheWord = (ListElemField(47, p[0x23C / 4], (int)p[0x24C / 4], 0x10) == 3)
+					? CacheWord(0x2E4) : CacheWord(0x2D4);
+				TrigScript86A2B0(menu78, 0x48, 0xD3, (const uint8_t*)&cacheWord);
+				if (thread->HasCallStackRef())
+					return;
+				if (menu78)
+				{
+					menu78->SetPos(Vector4f(336.f, 184.f, 0.f, 0.f));
+					((Sprite*)menu78)->SetSpriteSize(Vector4f(400.f, 380.f, 1.f, 0.f));
+					uint32_t text[2] = { 0, (uint32_t)(uintptr_t)"" };
+					menu78->TriggerScript(0x46, 0xD1, (const uint8_t*)text);
+				}
+				if (thread->HasCallStackRef())
+					return;
+				slotValue = (int)pageTextSlot;
+			}
+			else if (pageWord == 9)
+			{
+				ScriptThread::CurrentScriptNode = hud;
+				Helper_6BA120(thread, nullptr);
+				return;
+			}
+			else
+			{
+				return;
+			}
+			// @6C3F4C: shared 7/8 tail.
+			if (menu78 && EntityType::IsParentOf(tTextBox, menu78))
+				static_cast<TextBox*>(menu78)->SetTextSlotIndex(slotValue);
+			EnableWord(thread, hud, p[0x78 / 4]);
+			return;
+		}
+
+		// @6C3F7C: page 2 - the selected entry drives the box.
+		if (pageNodeWord == 0)
+			return;
+		{
+			const uint32_t cacheWord = CacheWord(0x2E4);
+			TrigScript86A2B0(menu78, 0x48, 0xD3, (const uint8_t*)&cacheWord);
+		}
+		if (thread->HasCallStackRef())
+			return;
+		if (menu78)
+		{
+			menu78->SetPos(Vector4f(336.f, 184.f, 0.f, 0.f));
+			((Sprite*)menu78)->SetSpriteSize(Vector4f(400.f, 380.f, 1.f, 0.f));
+		}
+		uint32_t prop8 = 0;
+		PollWord869E80(pageNode, 8, prop8);
+		if (prop8 == 0 || (PollWord869E80(pageNode, 8, prop8), prop8 == 2))
+		{
+			uint32_t text[2] = { 0, (uint32_t)(uintptr_t)"" };
+			TrigScript86A2B0(menu78, 0x46, 0xD1, (const uint8_t*)text);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t prop5 = 0;
+			PollWord869E80(pageNode, 5, prop5);
+			if (menu78 && EntityType::IsParentOf(tTextBox, menu78))
+				static_cast<TextBox*>(menu78)->SetTextSlotIndex((int)prop5);
+		}
+		else
+		{
+			uint32_t prop16 = 0;
+			PollWord869E80(pageNode, 0x16, prop16);
+			uint32_t text[2] = { 0, FormatIntName_485E20("%i", (int)prop16) };
+			TrigScript86A2B0(menu78, 0x46, 0xD1, (const uint8_t*)text);
+			ReleaseFormatted_4014B0(text[1]);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t prop6 = 0;
+			PollWord869E80(pageNode, 6, prop6);
+			if (menu78 && EntityType::IsParentOf(tTextBox, menu78))
+				static_cast<TextBox*>(menu78)->SetTextSlotIndex((int)prop6);
+			ScriptThread::CurrentScriptNode = hud;
+			int pageArg = pageNodeWord;
+			Helper_6B6230(thread, &pageArg);
+			if (thread->HasCallStackRef())
+				return;
+		}
+
+		// @6C4159: caption colour/flag tail (params+0xF4 == 0 only).
+		const auto enableCaption = [&]() {
+			EnableWord(thread, hud, p[0x78 / 4]);
+		};
+		if (p[0xF4 / 4] == 0)
+		{
+			Node* const cache25C = Cache25CNode();
+			if (cache25C)
+				cache25C->_86B4B0(4);
+			uint32_t index = 0;
+			PollSelf86A6A0(pageNode, 0xB43, index);
+			if (ListElemField(290, ParamWord(cache25C, 0x1C), (int)index, 0x14) == 0)
+			{
+				if (cache25C)
+					cache25C->_86B4B0(4);
+				uint32_t index2 = 0;
+				PollSelf86A6A0(pageNode, 0xB43, index2);
+				if (ListElemField(290, ParamWord(cache25C, 0x1C), (int)index2, 0x18) == 0)
+				{
+					SetBoxTextColor(menu78, 0.48f, 0.28f, 0.16f, 0.f);
+					uint32_t word14 = 0;
+					PollWord869E80(settings, 0x14, word14);
+					EnableWord(thread, hud, word14);
+					if (thread->HasCallStackRef())
+						return;
+					uint32_t word15 = 0;
+					PollWord869E80(settings, 0x15, word15);
+					EnableWord(thread, hud, word15);
+					enableCaption();
+					return;
+				}
+			}
+		}
+		SetBoxTextColor(menu78, 0.f, 0.f, 0.f, 0.f);
+		{
+			uint32_t word14 = 0;
+			PollWord869E80(settings, 0x14, word14);
+			DisableWord(thread, hud, word14);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t word15 = 0;
+			PollWord869E80(settings, 0x15, word15);
+			DisableWord(thread, hud, word15);
+		}
+		enableCaption();
+	}
+
 	static void Helper_6AEBA0(ScriptThread*, int*) {}
 	static void Helper_6CC920(ScriptThread*, int*) {}
 
