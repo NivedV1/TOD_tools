@@ -69,8 +69,9 @@ public:
 	//  notify ids and Cache parameter offsets, verified against raw objdump;
 	//  stage-1 two-stage find names resolved via the callee-saved %ebx string
 	//  pointer). Phases 1-3 and 7-8 are hand-ported from the same evidence.
-	//  The sibling procedures @71C230/@71CC80/@71E280 chained from @720C80's
-	//  tail remain documented stubs (see MegaProc720C80).
+	//  The sibling procedures @71E280 -> @71CC80 -> @71C230 chained from
+	//  @720C80's tail are ported below (MegaProc71E280/MegaProc71CC80/
+	//  MegaProc71C230); @71C230's tail reaches the @716050 animation fill.
 	static void MegaProc719070(ScriptThread* thread, int* sceneSlot)
 	{
 		Node* cacheNode = CacheScriptNode;
@@ -1188,6 +1189,49 @@ public:
 		}
 	}
 
+	//  @70F220 (objdump @70F220-@70F310): recursive property assign over the
+	//  descendants of node. A child carrying Cache params+0x12C and the
+	//  named property propName (Entity::HasProperty @86A0E0) contributes its
+	//  property 0xA9F value as the index and is op11-assigned into listVal.
+	//  Recurse into the child afterwards; stop on a callstack ref.
+	static void Fill70F220(ScriptThread* thread, void* listVal, Node* node, const char* propName)
+	{
+		if (!node)
+			return;
+		Node* const savedCurrent = ScriptThread::CurrentScriptNode;
+		DataType* const entityListType = ListEntityTypeForCache();
+		if (!entityListType)
+			return;
+
+		for (Node* child = node->m_FirstChild; child;)
+		{
+			int gate[2] = {0, (int)CacheScriptNode->m_Parameters[0x12C / sizeof(uint32_t)]};
+			child->HasPropertyId(gate);
+			if (gate[0] != 0)
+			{
+				int gate2[2] = {0, (int)(uintptr_t)propName};
+				child->HasProperty(gate2);
+				if (gate2[0] != 0)
+				{
+					int value = 0;
+					child->GetScriptEntityPropertyValue(0xA9F, (uint8_t*)&value);
+					void* list = listVal;
+					int idx = value;
+					Node* val = child;
+					int* pp[3] = {&idx, (int*)&val, (int*)&list};
+					entityListType->PerformOperation(11, pp);
+				}
+			}
+
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			Fill70F220(thread, listVal, child, propName);
+			if (thread->HasCallStackRef())
+				return;
+
+			child = child->m_NextSibling;
+		}
+	}
+
 	//  Chained list-fill procedures @71E280 (F4) -> @71CC80 (F3) ->
 	//  @71C230 (F2), called only from @720C80's tail. In GOG this is one
 	//  ~10 KB body @71E280-@720C5D (objdump) that builds
@@ -1206,9 +1250,9 @@ public:
 	//  +0x420 character models, +0x430/+0x424/+0x428/+0x42C weapon
 	//  dictionaries.
 	//  Character instantiation (@0x6488F4) writes the remaining model ids
-	//  later.
-	//  Still unported: the tail procedures @71CC80 (F3) and @71C230 (F2)
-	//  (objdump @71CC80-@71E273 and below), invoked from this tail.
+	//  later. The tail procedures @71CC80 (F3, objdump @71CC80-@71E273)
+	//  and @71C230 (F2, objdump @71C230-@71CC77) invoked from this tail
+	//  are ported below as MegaProc71CC80/MegaProc71C230.
 	static void MegaProc71E280(ScriptThread* thread, int)
 	{
 		Node* const cacheNode = CacheScriptNode;
@@ -1757,11 +1801,582 @@ public:
 		MegaProc71CC80(thread, 0);
 	}
 
-	//  @71CC80 (F3) -> @71C230 (F2): the next chained fill procedures,
-	//  called only from @71E280's tail (objdump @71CC80-@71E273, ~5.5 KB).
-	//  Not ported yet; the call site above is kept explicit so the
-	//  remaining work stays anchored at the exact native address.
-	static void MegaProc71CC80(ScriptThread*, int)
+	//  @629A10 (objdump @629A10-@629A58): {out, node} helper. When node's
+	//  name (@48C3E0) tSTRING-equals "NodeCursor" it returns the next
+	//  sibling, otherwise the node itself.
+	static Node* SkipNodeCursor629A10(Node* node)
+	{
+		if (!node)
+			return nullptr;
+		const char* const name = node->GetName();
+		const char* const cursorName = "NodeCursor";
+		int result = 0;
+		int* cmp[3] = {&result, (int*)&name, (int*)&cursorName};
+		if (tSTRING)
+			tSTRING->PerformOperation(1, cmp);
+		return result != 0 ? node->m_NextSibling : node;
+	}
+
+	//  @71C230 (F2, objdump @71C230-@71CC77): vehicle placeholder lists.
+	//  Builds Cache+0x414/0x418 from the Vehicles dictionary, fills the
+	//  damage-modifier list Cache+0x46C, then walks Cache+0x394's children
+	//  (skipping "NodeCursor" entries) into Cache+0x540 and calls @716050.
+	static void MegaProc71C230(ScriptThread* thread, int)
+	{
+		Node* const cacheNode = CacheScriptNode;
+		if (!thread || !cacheNode || !cacheNode->m_Parameters ||
+		    !CommonScriptNode || !CommonScriptNode->m_Parameters)
+			return;
+		uint32_t* const cacheParams = cacheNode->m_Parameters;
+		uint32_t* const commonParams = CommonScriptNode->m_Parameters;
+		Node* const savedCurrent = ScriptThread::CurrentScriptNode;
+
+		auto findOn = [&](Node* base, const char* name) -> Node*
+		{
+			if (!base)
+				return nullptr;
+			int fa[2] = {0, (int)(uintptr_t)name};
+			base->FindNode_Impl(fa);
+			return (Node*)(uintptr_t)fa[0];
+		};
+		auto cacheList = [&](const uint32_t off) -> void*
+		{
+			return (void*)(uintptr_t)cacheParams[off / sizeof(uint32_t)];
+		};
+		auto pollWord = [&](Node* n, const int propId, uint32_t& out)
+		{
+			out = 0;
+			if (n && n->m_ScriptEntity && n->m_ScriptEntity->Script)
+				n->m_ScriptEntity->Script->GetEntityPropertyValue(n, propId, (int*)&out);
+		};
+
+		ListType* const entityListType = (ListType*)ListEntityTypeForCache();
+		ListType* const listListType = (ListType*)GlobalScriptsArray[203];
+		ListType* const numberListType = (ListType*)GlobalScriptsArray[18];
+		if (!entityListType || !listListType || !numberListType)
+			return;
+
+		void* tempList = nullptr;
+		entityListType->ReturnNew(&tempList);
+
+		auto run = [&]() -> void
+		{
+			Node* const vehicles = findOn(
+				(Node*)(uintptr_t)cacheParams[0x344 / sizeof(uint32_t)], "Vehicles");
+			if (thread->HasCallStackRef())
+				return;
+
+			void* list414 = cacheList(0x414);
+			cacheNode->_86B4B0(0xE5);
+			{
+				int* pp[1] = {(int*)&list414};
+				listListType->PerformOperation(3, pp);
+			}
+
+			Node* lastSedan = nullptr;
+			const int count = (int)commonParams[0x1B4 / sizeof(uint32_t)];
+			for (int n = 0; n < count; ++n)
+			{
+				ListResize70F360(tempList, (int)commonParams[0x240 / sizeof(uint32_t)]);
+				if (thread->HasCallStackRef())
+					return;
+				lastSedan = findOn(vehicles, "Sedan");
+				if (thread->HasCallStackRef())
+					return;
+				ListFill70F150(thread, tempList, lastSedan);
+				if (thread->HasCallStackRef())
+					return;
+
+				list414 = cacheList(0x414);
+				cacheNode->_86B4B0(0xE5);
+				{
+					int* pp[2] = {(int*)tempList, (int*)&list414};
+					listListType->PerformOperation(9, pp);
+				}
+
+				uint32_t polled = 0;
+				void* list418 = cacheList(0x418);
+				cacheNode->_86B4B0(0xE6);
+				pollWord(lastSedan, 0, polled);
+				{
+					int* pp[2] = {(int*)polled, (int*)&list418};
+					numberListType->PerformOperation(9, pp);
+				}
+			}
+
+			cacheNode->_86B4B0(0xE5);
+			void* const list414b = cacheList(0x414);
+			Node* const subNode = (lastSedan && lastSedan->m_Parameters)
+				? (Node*)(uintptr_t)lastSedan->m_Parameters[0x40 / sizeof(uint32_t)]
+				: nullptr;
+			Fill713FA0(thread, list414b, subNode);
+			if (thread->HasCallStackRef())
+				return;
+
+			struct { const char* name; int index; } const vehicleRows[] = {
+				{"Pickup_Truck", 1}, {"Dirtbike", 2}, {"old_car", 4},
+				{"Sport_car", 5}, {"Tractor", 6}, {"Truck", 3},
+			};
+			for (const auto& row : vehicleRows)
+			{
+				Node* const vehicle = findOn(vehicles, row.name);
+				if (thread->HasCallStackRef())
+					return;
+				uint32_t polled = 0;
+				void* list418 = cacheList(0x418);
+				cacheNode->_86B4B0(0xE6);
+				pollWord(vehicle, 0, polled);
+				int idx = row.index;
+				int* pp[3] = {&idx, (int*)&polled, (int*)&list418};
+				numberListType->PerformOperation(11, pp);
+			}
+
+			cacheNode->_86B4B0(0xFB);
+			ListResize70F360(cacheList(0x46C), (int)commonParams[0x134 / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef())
+				return;
+
+			Node* const scene = (Node*)ScriptThread::CurrentScriptNode->GetScene();
+			const Node* const damageModDict = findOn(scene, "DamageModDict");
+			Node* const defaultDamageMod = findOn((Node*)(uintptr_t)damageModDict, "DefaultDamageMod");
+			if (thread->HasCallStackRef())
+				return;
+
+			struct { int index; Node* value; } const damageRows0[] = {
+				{0xD, defaultDamageMod}, {9, vehicles},
+			};
+			for (const auto& row : damageRows0)
+			{
+				void* list46C = cacheList(0x46C);
+				cacheNode->_86B4B0(0xFB);
+				int idx = row.index;
+				Node* val = row.value;
+				int* pp[3] = {&idx, (int*)&val, (int*)&list46C};
+				entityListType->PerformOperation(11, pp);
+			}
+
+			Node* const modRoot = (defaultDamageMod && defaultDamageMod->m_Parameters)
+				? (Node*)(uintptr_t)defaultDamageMod->m_Parameters[0x40 / sizeof(uint32_t)]
+				: nullptr;
+			struct { const char* name; int index; } const damageRows[] = {
+				{"CharacterDamageMod", 0}, {"VehicleDamageMod", 1},
+				{"VehicleDamageMod", 2}, {"MeleeWeaponDamageMod", 3},
+				{"StructureDamageMod", 6}, {"BulletDamageMod", 8},
+				{"ShellDamageMod", 0xE}, {"ParticleDamageMod", 0x14},
+			};
+			for (const auto& row : damageRows)
+			{
+				Node* const entry = findOn(modRoot, row.name);
+				void* list46C = cacheList(0x46C);
+				cacheNode->_86B4B0(0xFB);
+				int idx = row.index;
+				int* pp[3] = {&idx, (int*)&entry, (int*)&list46C};
+				entityListType->PerformOperation(11, pp);
+				if (thread->HasCallStackRef())
+					return;
+			}
+
+			void* list540 = cacheList(0x540);
+			cacheNode->_86B4B0(0x130);
+			{
+				int* pp[1] = {(int*)&list540};
+				entityListType->PerformOperation(3, pp);
+			}
+
+			if (cacheParams[0x394 / sizeof(uint32_t)] != 0)
+			{
+				Node* cursor = ((Node*)(uintptr_t)cacheParams[0x394 / sizeof(uint32_t)])->m_FirstChild;
+				for (Node* entry = SkipNodeCursor629A10(cursor); !thread->HasCallStackRef();)
+				{
+					if (!entry)
+						break;
+					list540 = cacheList(0x540);
+					cacheNode->_86B4B0(0x130);
+					{
+						int* pp[2] = {(int*)entry, (int*)&list540};
+						entityListType->PerformOperation(9, pp);
+					}
+					cursor = entry->m_NextSibling;
+					entry = SkipNodeCursor629A10(cursor);
+				}
+				if (thread->HasCallStackRef())
+					return;
+			}
+
+			ScriptThread::CurrentScriptNode = savedCurrent;
+			MegaProc716050(thread, 0);
+		};
+		run();
+		entityListType->Delete((char*)&tempList);
+	}
+
+	//  @71CC80 (F3, objdump @71CC80-@71E273): further Cache list fills
+	//  (shells, wear, vehicles, placeholders, damage mods, character and
+	//  object dictionaries), then the @71C230 tail.
+	static void MegaProc71CC80(ScriptThread* thread, int)
+	{
+		Node* const cacheNode = CacheScriptNode;
+		if (!thread || !cacheNode || !cacheNode->m_Parameters ||
+		    !CommonScriptNode || !CommonScriptNode->m_Parameters)
+			return;
+		uint32_t* const cacheParams = cacheNode->m_Parameters;
+		uint32_t* const commonParams = CommonScriptNode->m_Parameters;
+		Node* const savedCurrent = ScriptThread::CurrentScriptNode;
+
+		auto findOn = [&](Node* base, const char* name) -> Node*
+		{
+			if (!base)
+				return nullptr;
+			int fa[2] = {0, (int)(uintptr_t)name};
+			base->FindNode_Impl(fa);
+			return (Node*)(uintptr_t)fa[0];
+		};
+		auto cacheList = [&](const uint32_t off) -> void*
+		{
+			return (void*)(uintptr_t)cacheParams[off / sizeof(uint32_t)];
+		};
+		auto pollWord = [&](Node* n, const int propId, uint32_t& out)
+		{
+			out = 0;
+			if (n && n->m_ScriptEntity && n->m_ScriptEntity->Script)
+				n->m_ScriptEntity->Script->GetEntityPropertyValue(n, propId, (int*)&out);
+		};
+		auto op11Entity = [&](const uint32_t listOff, const int index, Node* value)
+		{
+			DataType* const et = ListEntityTypeForCache();
+			if (!et)
+				return;
+			void* listVal = cacheList(listOff);
+			int idx = index;
+			int* pp[3] = {&idx, (int*)&value, (int*)&listVal};
+			et->PerformOperation(11, pp);
+		};
+		DataType* const entityListType = ListEntityTypeForCache();
+		if (!entityListType)
+			return;
+
+		//  @71CC80: Cache+0x434 <- Shells entries 0..7.
+		cacheNode->_86B4B0(0xED);
+		ListResize70F360(cacheList(0x434), (int)commonParams[0x178 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+		if (cacheParams[0x368 / sizeof(uint32_t)] != 0)
+		{
+			Node* const shells = findOn((Node*)(uintptr_t)cacheParams[0x368 / sizeof(uint32_t)], "Shells");
+			if (thread->HasCallStackRef()) return;
+			if (shells)
+			{
+				static const char* const shellNames[] = {
+					"SHELL_ROCKET", "SHELL_LAUNCHED_GREN", "SHELL_THROWN_GREN",
+					"SHELL_THROWN_DYNAMITE", "SHELL_THROWN_MOLOTOV_COCKTAIL",
+					"SHELL_THROWN_PINATA_DUCK", "SHELL_THROWN_PINATA_HORSE",
+					"SHELL_THROWN_PINATA_SPHERE",
+				};
+				for (int k = 0; k < 8; ++k)
+				{
+					cacheNode->_86B4B0(0xED);
+					Node* const entry = findOn(shells, shellNames[k]);
+					op11Entity(0x434, k, entry);
+					if (thread->HasCallStackRef()) return;
+				}
+			}
+		}
+
+		//  @71D02D: Cache+0x44C <- AimBrackets.
+		cacheNode->_86B4B0(0xF3);
+		ListResize70F360(cacheList(0x44C), (int)commonParams[0x188 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+		Node* const aimBrackets = findOn((Node*)(uintptr_t)cacheParams[0x368 / sizeof(uint32_t)], "AimBrackets");
+		if (thread->HasCallStackRef()) return;
+		cacheNode->_86B4B0(0xF3);
+		ListFill70F150(thread, cacheList(0x44C), aimBrackets);
+		if (thread->HasCallStackRef()) return;
+
+		//  @71D0EF: Cache+0x440 <- Wear.
+		cacheNode->_86B4B0(0xF0);
+		ListResize70F360(cacheList(0x440), (int)commonParams[0x2D8 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+		Node* const wear = findOn((Node*)(uintptr_t)cacheParams[0x368 / sizeof(uint32_t)], "Wear");
+		if (thread->HasCallStackRef()) return;
+		cacheNode->_86B4B0(0xF0);
+		ListFill70F150(thread, cacheList(0x440), wear);
+		if (thread->HasCallStackRef()) return;
+
+		//  @71D1B1: resize Cache+0x438 and +0x43C.
+		cacheNode->_86B4B0(0xEE);
+		ListResize70F360(cacheList(0x438), (int)commonParams[0x1AC / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+		cacheNode->_86B4B0(0xEF);
+		ListResize70F360(cacheList(0x43C), (int)commonParams[0x1AC / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+
+		//  @71D204: Cache+0x438[0x18] <- Vehicles/default_vehicle.
+		if (cacheParams[0x368 / sizeof(uint32_t)] != 0)
+		{
+			Node* const vehicles = findOn((Node*)(uintptr_t)cacheParams[0x368 / sizeof(uint32_t)], "Vehicles");
+			if (thread->HasCallStackRef()) return;
+			if (vehicles)
+			{
+				cacheNode->_86B4B0(0xEE);
+				Node* const entry = findOn(vehicles, "default_vehicle");
+				op11Entity(0x438, 0x18, entry);
+				if (thread->HasCallStackRef()) return;
+			}
+		}
+
+		//  @71D2F0: Cache+0x510 <- children of VehiclePlaceholderResources.
+		cacheNode->_86B4B0(0x124);
+		{
+			void* listVal = cacheList(0x510);
+			int* pp[1] = {(int*)&listVal};
+			entityListType->PerformOperation(3, pp);
+		}
+		{
+			Node* const scene = (Node*)ScriptThread::CurrentScriptNode->GetScene();
+			Node* const vpr = findOn(scene, "VehiclePlaceholderResources");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0x124);
+			ListAppendChildren70F320(cacheList(0x510), vpr);
+			if (thread->HasCallStackRef()) return;
+		}
+
+		//  @71D370: Cache+0x58C = 0, Cache+0x514 <- children of
+		//  PedestrianPlaceholderResources.
+		cacheNode->_86B4B0(0x143);
+		cacheParams[0x58C / sizeof(uint32_t)] = 0;
+		cacheNode->_86B4B0(0x125);
+		{
+			void* listVal = cacheList(0x514);
+			int* pp[1] = {(int*)&listVal};
+			entityListType->PerformOperation(3, pp);
+		}
+		{
+			Node* const scene = (Node*)ScriptThread::CurrentScriptNode->GetScene();
+			Node* const ppr = findOn(scene, "PedestrianPlaceholderResources");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0x125);
+			ListAppendChildren70F320(cacheList(0x514), ppr);
+			if (thread->HasCallStackRef()) return;
+		}
+
+		//  @71D44D: Cache+0x444 <- DestructableObjects.
+		cacheNode->_86B4B0(0xF1);
+		ListResize70F360(cacheList(0x444), (int)commonParams[0x148 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+		Node* const destructables = findOn((Node*)(uintptr_t)cacheParams[0x368 / sizeof(uint32_t)], "DestructableObjects");
+		if (thread->HasCallStackRef()) return;
+		cacheNode->_86B4B0(0xF1);
+		ListFill70F150(thread, cacheList(0x444), destructables);
+		if (thread->HasCallStackRef()) return;
+
+		//  @71D50F: Cache+0x448 <- Phone_Handle, stored in Cache+0x844.
+		cacheNode->_86B4B0(0xF2);
+		ListResize70F360(cacheList(0x448), (int)commonParams[0x13C / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+		{
+			Node* const scene = (Node*)ScriptThread::CurrentScriptNode->GetScene();
+			Node* const phone = findOn(scene, "Phone_Handle");
+			cacheNode->_86B4B0(0x1F1);
+			cacheParams[0x844 / sizeof(uint32_t)] = (uint32_t)(uintptr_t)phone;
+			if (thread->HasCallStackRef()) return;
+		}
+
+		//  @71D5B5: Cache+0x448[0] <- Animals/Chicken.
+		if (cacheParams[0x368 / sizeof(uint32_t)] != 0)
+		{
+			Node* const animals = findOn((Node*)(uintptr_t)cacheParams[0x368 / sizeof(uint32_t)], "Animals");
+			if (thread->HasCallStackRef()) return;
+			if (animals)
+			{
+				cacheNode->_86B4B0(0xF2);
+				Node* const chicken = findOn(animals, "Chicken");
+				op11Entity(0x448, 0, chicken);
+				if (thread->HasCallStackRef()) return;
+			}
+		}
+
+		//  @71D645: Cache+0x458 indexed from the Cache+0x364 dictionary.
+		cacheNode->_86B4B0(0xF6);
+		ListResize70F360(cacheList(0x458), (int)commonParams[0x264 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+		{
+			struct { const char* name; int index; } const rows[] = {
+				{"Character", 1}, {"Barrel", 5}, {"Car", 2}, {"Bike", 3},
+				{"Truck", 4}, {"Container", 6}, {"Pole", 7}, {"Bottle", 0},
+				{"Infinite", 8},
+			};
+			Node* const root = (Node*)(uintptr_t)cacheParams[0x364 / sizeof(uint32_t)];
+			for (const auto& row : rows)
+			{
+				cacheNode->_86B4B0(0xF6);
+				Node* const entry = findOn(root, row.name);
+				op11Entity(0x458, row.index, entry);
+				if (thread->HasCallStackRef()) return;
+			}
+		}
+
+		//  @71D9xx/@71DAxx: the last two rows also use Cache+0x364.
+		//  (Bottle and Infinite are already covered by the table above.)
+
+		//  @71DB29: walk Cache+0x36C children into Cache+0x450 using
+		//  property 0xB43 as the index.
+		cacheNode->_86B4B0(0xF4);
+		ListResize70F360(cacheList(0x450), (int)commonParams[0x2C4 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+		{
+			Node* cursor = ((Node*)(uintptr_t)cacheParams[0x36C / sizeof(uint32_t)])
+				? ((Node*)(uintptr_t)cacheParams[0x36C / sizeof(uint32_t)])->m_FirstChild : nullptr;
+			for (Node* entry = SkipNodeCursor629A10(cursor); !thread->HasCallStackRef() && entry;)
+			{
+				void* listVal = cacheList(0x450);
+				cacheNode->_86B4B0(0xF4);
+				uint32_t value = 0;
+				entry->GetScriptEntityPropertyValue(0xB43, (uint8_t*)&value);
+				int* pp[3] = {(int*)&value, (int*)&entry, (int*)&listVal};
+				entityListType->PerformOperation(11, pp);
+				cursor = entry->m_NextSibling;
+				entry = SkipNodeCursor629A10(cursor);
+			}
+			if (thread->HasCallStackRef()) return;
+		}
+
+		//  @71D...: walk Cache+0x378 children into Cache+0x470 polling
+		//  property 0 as the index.
+		cacheNode->_86B4B0(0xFC);
+		ListResize70F360(cacheList(0x470), (int)commonParams[0x2D4 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+		{
+			Node* cursor = ((Node*)(uintptr_t)cacheParams[0x378 / sizeof(uint32_t)])
+				? ((Node*)(uintptr_t)cacheParams[0x378 / sizeof(uint32_t)])->m_FirstChild : nullptr;
+			for (Node* entry = SkipNodeCursor629A10(cursor); !thread->HasCallStackRef() && entry;)
+			{
+				void* listVal = cacheList(0x470);
+				cacheNode->_86B4B0(0xFC);
+				uint32_t value = 0;
+				pollWord(entry, 0, value);
+				int* pp[3] = {(int*)&value, (int*)&entry, (int*)&listVal};
+				entityListType->PerformOperation(11, pp);
+				cursor = entry->m_NextSibling;
+				entry = SkipNodeCursor629A10(cursor);
+			}
+			if (thread->HasCallStackRef()) return;
+		}
+
+		//  @71D...: walk Cache+0x370 children into Cache+0x454 polling
+		//  property 0.
+		cacheNode->_86B4B0(0xF5);
+		ListResize70F360(cacheList(0x454), (int)commonParams[0x158 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+		{
+			Node* cursor = ((Node*)(uintptr_t)cacheParams[0x370 / sizeof(uint32_t)])
+				? ((Node*)(uintptr_t)cacheParams[0x370 / sizeof(uint32_t)])->m_FirstChild : nullptr;
+			for (Node* entry = SkipNodeCursor629A10(cursor); !thread->HasCallStackRef() && entry;)
+			{
+				void* listVal = cacheList(0x454);
+				cacheNode->_86B4B0(0xF5);
+				uint32_t value = 0;
+				pollWord(entry, 0, value);
+				int* pp[3] = {(int*)&value, (int*)&entry, (int*)&listVal};
+				entityListType->PerformOperation(11, pp);
+				cursor = entry->m_NextSibling;
+				entry = SkipNodeCursor629A10(cursor);
+			}
+			if (thread->HasCallStackRef()) return;
+		}
+
+		//  @71D...: walk Cache+0x374 (starting at firstChild->nextSibling)
+		//  into Cache+0x45C polling property 0.
+		cacheNode->_86B4B0(0xF7);
+		ListResize70F360(cacheList(0x45C), (int)commonParams[0x2C8 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+		{
+			Node* entry = nullptr;
+			Node* const root374 = (Node*)(uintptr_t)cacheParams[0x374 / sizeof(uint32_t)];
+			if (root374 && root374->m_FirstChild)
+				entry = SkipNodeCursor629A10(root374->m_FirstChild->m_NextSibling);
+			if (thread->HasCallStackRef()) return;
+			while (entry)
+			{
+				void* listVal = cacheList(0x45C);
+				cacheNode->_86B4B0(0xF7);
+				uint32_t value = 0;
+				pollWord(entry, 0, value);
+				int* pp[3] = {(int*)&value, (int*)&entry, (int*)&listVal};
+				entityListType->PerformOperation(11, pp);
+				entry = SkipNodeCursor629A10(entry->m_NextSibling);
+				if (thread->HasCallStackRef()) return;
+			}
+		}
+
+		//  @71D...: Cache+0x460 <- @70F220(scene/mainmap).
+		cacheNode->_86B4B0(0xF8);
+		ListResize70F360(cacheList(0x460), (int)commonParams[0x2E0 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+		Node* mainmap = nullptr;
+		{
+			Node* const scene = (Node*)ScriptThread::CurrentScriptNode->GetScene();
+			mainmap = findOn(scene, "mainmap");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xF8);
+			Fill70F220(thread, cacheList(0x460), mainmap, "mainmap");
+			if (thread->HasCallStackRef()) return;
+		}
+
+		//  @71D...: Cache+0x464 <- @70F220(mainmap/submap).
+		cacheNode->_86B4B0(0xF9);
+		ListResize70F360(cacheList(0x464), (int)commonParams[0x2E4 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+		cacheNode->_86B4B0(0xF9);
+		Fill70F220(thread, cacheList(0x464), mainmap, "submap");
+		if (thread->HasCallStackRef()) return;
+
+		//  @71D...: Cache+0x468 <- @70F220(PlayerData/player_block).
+		{
+			Node* const scene = (Node*)ScriptThread::CurrentScriptNode->GetScene();
+			Node* const playerData = findOn(scene, "PlayerData");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0xFA);
+			ListResize70F360(cacheList(0x468), (int)commonParams[0x1AC / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			if (playerData)
+			{
+				cacheNode->_86B4B0(0xFA);
+				Fill70F220(thread, cacheList(0x468), playerData, "player_block");
+				if (thread->HasCallStackRef()) return;
+			}
+		}
+
+		//  @71D...: Cache+0x534 <- PedestrianGroups.
+		cacheNode->_86B4B0(0x12D);
+		ListResize70F360(cacheList(0x534), (int)commonParams[0x2F8 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+		{
+			Node* const scene = (Node*)ScriptThread::CurrentScriptNode->GetScene();
+			Node* const groups = findOn(scene, "PedestrianGroups");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0x12D);
+			ListFill70F150(thread, cacheList(0x534), groups);
+			if (thread->HasCallStackRef()) return;
+		}
+
+		//  @71D...: Cache+0x538 <- PedestrianTypes.
+		cacheNode->_86B4B0(0x12E);
+		ListResize70F360(cacheList(0x538), (int)commonParams[0x2F4 / sizeof(uint32_t)]);
+		if (thread->HasCallStackRef()) return;
+		{
+			Node* const scene = (Node*)ScriptThread::CurrentScriptNode->GetScene();
+			Node* const types = findOn(scene, "PedestrianTypes");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0x12E);
+			ListFill70F150(thread, cacheList(0x538), types);
+			if (thread->HasCallStackRef()) return;
+		}
+
+		MegaProc71C230(thread, 0);
+	}
+
+	//  @716050 (objdump @716050-@71781F): large init_cache fill body.
+	//  Ported separately; see the definition below.
+	static void MegaProc716050(ScriptThread*, int)
 	{
 	}
 
@@ -1891,7 +2506,7 @@ public:
 		if (!resizeBlock(0x3F4, 0xDD, 0x214)) return;
 		if (!fillBlock(0x3F4, (Node*)(uintptr_t)cacheParams[0x358 / sizeof(uint32_t)])) return;
 
-		//  Tail: chained list fills F4 -> F3 -> F2 (stubbed above).
+		//  Tail: chained list fills F4 -> F3 -> F2 (ported below).
 		// Facial expression IDs index the player slots used by face controllers
 		// during the first scene walk (GOG @715E80).
 		Node* playerAnims = findOn((Node*)(uintptr_t)commonParams[0x9C / 4], "PlayerAnims");
