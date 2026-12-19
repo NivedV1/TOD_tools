@@ -655,9 +655,58 @@ public:
 	static void Local_699D60(ScriptThread* thread, void* arg, int step = 0)
 	{
 		(void)thread;
-		(void)arg;
 		(void)step;
-		//  unported: engine position refresh — see NOTE above.
+		Node* const owner = ScriptThread::CurrentScriptNode;
+		if (!owner || !owner->m_Parameters)
+			return;
+		uint32_t* const params = owner->m_Parameters;
+
+		if (arg && *(const uint32_t*)arg != 0)
+		{
+			Node* const chain = (CacheScriptNode && CacheScriptNode->m_Parameters)
+				? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x264 / sizeof(uint32_t)] : nullptr;
+			Node* const target = (chain && chain->m_Parameters)
+				? (Node*)(uintptr_t)chain->m_Parameters[0x2c / sizeof(uint32_t)] : nullptr;
+
+			uint32_t node8 = 0;
+			if (target)
+				target->GetScriptEntityPropertyValue(8, (uint8_t*)&node8);
+			Vector4f firstPos;
+			if (node8)
+				((Node*)(uintptr_t)node8)->GetPos(firstPos);
+
+			uint32_t word3 = 0;
+			if (target)
+				target->GetScriptEntityPropertyValue(3, (uint8_t*)&word3);
+			uint32_t node8b = 0;
+			if (target)
+				target->GetScriptEntityPropertyValue(8, (uint8_t*)&node8b);
+			Vector4f secondPos;
+			if (node8b)
+				((Node*)(uintptr_t)node8b)->GetPos(secondPos);
+			uint32_t word4 = 0;
+			if (target)
+				target->GetScriptEntityPropertyValue(4, (uint8_t*)&word4);
+
+			Vector4f targetPos;
+			targetPos.x = (firstPos.x + *(const float*)&word3) - 1.0f;
+			targetPos.y = (secondPos.y + *(const float*)&word4) - 1.0f;
+			targetPos.z = 5.0f; //  @0x9BBEC8
+			targetPos.a = 0.0f;
+			if (Node* const own1c = (Node*)(uintptr_t)params[0x1c / sizeof(uint32_t)])
+				own1c->SetPos(targetPos);
+
+			Vector4f refreshed;
+			if (Node* const own1c = (Node*)(uintptr_t)params[0x1c / sizeof(uint32_t)])
+				own1c->GetPos(refreshed);
+			if (Node* const own20 = (Node*)(uintptr_t)params[0x20 / sizeof(uint32_t)])
+				own20->SetPos(refreshed);
+		}
+
+		//  Mirror the Cache 0x268 chain's +0x24 word into the 0x1C node's
+		//  +0x104 word and into +0x80 of the node its +0x44 field points
+		//  to (raw offsets, as native).
+		MirrorCache268Word((Node*)(uintptr_t)params[0x1c / sizeof(uint32_t)]);
 	}
 
 	//  NOTE: not fully decoded (native @0x6999B0). Engine walker that
@@ -772,14 +821,42 @@ public:
 		Helper_62E110(thread, (int*)&params[0x14 / sizeof(uint32_t)]);
 	}
 
-	//  NOTE: not fully decoded (native @0x698EF0). Engine step walker
-	//  used by methods 0x4BD/0x4BC to advance the meter's staged
-	//  refresh by one chain link (argument slot holds the step flag).
+	//  Purpose: native @0x698EF0 (engine step walker), used by methods
+	//  0x4BD/0x4BC to advance the meter's staged refresh by one chain
+	//  link (argument slot holds the step flag).
+	//  Purpose: mirror the Cache 0x268 chain's +0x24 word into the given
+	//  node's +0x104 word and into +0x80 of the node its +0x44 field
+	//  points to (raw offsets, as in the native meter walkers).
+	static void MirrorCache268Word(Node* x)
+	{
+		if (!x)
+			return;
+		const uint32_t y = *(const uint32_t*)((char*)x + 0x44);
+		const uint32_t z = y ? *(const uint32_t*)(uintptr_t)(y + 0x34) : 0;
+		Node* const cache268 = (CacheScriptNode && CacheScriptNode->m_Parameters)
+			? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x268 / sizeof(uint32_t)] : nullptr;
+		const uint32_t value = (cache268 && cache268->m_Parameters)
+			? cache268->m_Parameters[0x24 / sizeof(uint32_t)] : 0;
+		*(uint32_t*)((char*)x + 0x104) = value;
+		if (z)
+			*(uint32_t*)(uintptr_t)(z + 0x80) = value;
+	}
+
+	//  Purpose: native @0x698EF0 (engine step walker). Writes the boolean
+	//  step flag into property 0x2D of the widget's 0x1C node, then
+	//  mirrors the Cache 0x268 word through MirrorCache268Word.
 	static void Local_698EF0(ScriptThread* thread, void* arg)
 	{
 		(void)thread;
-		(void)arg;
-		//  unported: engine step walker — see NOTE above.
+		Node* const owner = ScriptThread::CurrentScriptNode;
+		if (!owner || !owner->m_Parameters)
+			return;
+		uint32_t* const params = owner->m_Parameters;
+		uint32_t value = (arg && *(const uint32_t*)arg != 0) ? 1u : 0u;
+		Node* const n1c = (Node*)(uintptr_t)params[0x1c / sizeof(uint32_t)];
+		if (n1c)
+			n1c->CallPropertySetter(0x2d, &value);
+		MirrorCache268Word(n1c);
 	}
 
 	//  NOTE: not fully decoded (native @0x698F70). Engine chain walker:
@@ -792,14 +869,72 @@ public:
 		//  unported: engine chain walker — see NOTE above.
 	}
 
-	//  NOTE: not fully decoded (native @0x699870). Engine walker that
-	//  iterates the cached node's property list (+0x28) with an
-	//  IntegerType cursor and applies each entry.
+	//  Purpose: format an integer with the native "%i" formatter
+	//  (@485E20, HUD_combo_root copy). Returns an owned char[] copy.
+	static uint32_t FormatInt_485E20(int value)
+	{
+		char tmp[32] = {};
+		std::snprintf(tmp, sizeof(tmp), "%i", value);
+		char* const copy = new char[std::strlen(tmp) + 1];
+		std::strcpy(copy, tmp);
+		return (uint32_t)(uintptr_t)copy;
+	}
+
+	//  Purpose: release a FormatInt_485E20 owned string (native
+	//  @4014B0 / @4778D0 delete model, HUD_combo_root copy).
+	static void ReleaseFormatted_4014B0(uint32_t word)
+	{
+		if (word)
+			delete[] (char*)(uintptr_t)word;
+	}
+
+	//  Purpose: native @0x699870 (engine meter text refresh). Writes the
+	//  widget's +0x28 count as text into its 0xC text box (@8FD8F0,
+	//  formatted through @485E20, or the empty string at 0x9B3356 when
+	//  the count is not positive); when the widget's +0x38 word is set it
+	//  sends script 0x460 with {0xC word, 0, 0.05f, +0x44, +0x48} to the
+	//  Cache 0x264 chain's 0x40 node.
 	static void Local_699870(ScriptThread* thread, void* arg)
 	{
 		(void)thread;
 		(void)arg;
-		//  unported: engine property-list walker — see NOTE above.
+		Node* const owner = ScriptThread::CurrentScriptNode;
+		if (!owner || !owner->m_Parameters)
+			return;
+		uint32_t* const params = owner->m_Parameters;
+		Node* const n0c = (Node*)(uintptr_t)params[0xc / sizeof(uint32_t)];
+
+		if (TextBox* const t = (TextBox*)n0c)
+		{
+			if ((int)params[0x28 / sizeof(uint32_t)] > 0)
+			{
+				const uint32_t formatted = FormatInt_485E20((int)params[0x28 / sizeof(uint32_t)]);
+				t->SetText((const char*)(uintptr_t)formatted);
+				ReleaseFormatted_4014B0(formatted);
+			}
+			else
+				t->SetText("");
+		}
+
+		if (params[0x38 / sizeof(uint32_t)] != 0)
+		{
+			uint32_t args[5] =
+			{
+				params[0xc / sizeof(uint32_t)],
+				0,
+				0x3d4ccccd, //  0.05f @0x9B3BE8
+				params[0x44 / sizeof(uint32_t)],
+				params[0x48 / sizeof(uint32_t)]
+			};
+			Node* const rcvr = (CacheScriptNode && CacheScriptNode->m_Parameters)
+				? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x264 / sizeof(uint32_t)]
+				: nullptr;
+			Node* const target = (rcvr && rcvr->m_Parameters)
+				? (Node*)(uintptr_t)rcvr->m_Parameters[0x40 / sizeof(uint32_t)]
+				: nullptr;
+			if (target)
+				target->TriggerGlobalScript(0x460, args);
+		}
 	}
 
 	//  NOTE: not fully decoded (native @0x699930). Engine walker that
