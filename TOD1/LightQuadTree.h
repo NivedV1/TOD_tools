@@ -25,7 +25,11 @@
 //  - @882010: filtered iterator over owner chains; tree +0x20 is the filter
 //    mask, +0x28 the current key, +0x2C..+0x38 the page cursor, +0x34 the
 //    current slot. Owners carry a key at +0xC4 and flags at +0xC8.
-//  - @882100: recursive insert; @882500: range entry; @882720: setup.
+//  - @882500: range entry. It fills tree +0x3C/+0x40 with the min/max X cell,
+//    +0x48/+0x44 with the min/max Z cell (Y is unused: the light tree is a 2D
+//    X/Z quad tree), +0x50 with the level, +0x54/+0x58 with the current
+//    origin, then calls @882100(tree, root, light, 0, 4).
+//  - @882100: recursive insert; @882720: setup.
 //  - External callers: Light methods at 0x880F64 (@882720),
 //    0x880FE4/0x881433 (@881EC0), 0x881033/0x88136B (@882500),
 //    0x881869 (@882690) and 0x8819EC (@882010).
