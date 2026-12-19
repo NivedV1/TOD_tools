@@ -251,6 +251,83 @@ AuxQuadTree* QuadTree::GetNextNode(const AuxQuadTree* entry) const
         info->field_50++;
     }
 
+    //  @8FC980 (body 0x8FC980-0x8FCBE0): CollectNodes @488A88 with a
+    //  depth cutoff. Identical cell walk/emission, but a cell only
+    //  descends into its children while the query depth span
+    //  (QuadTreeInfo::field_24, set to 10 by @8FCBE0) still fits in
+    //  the cell's world size (LeafsTotal >> (depth + 1)). Used only by
+    //  the dynamic-surround radius query @8FCBE0.
+    void QuadTree::CollectNodesWithinDepth(QuadTreeInfo* info, const int16_t cellIndex) const
+    {
+        Scene::QuadTreeNode& cell = Scene::MainQuadTreeNodes[cellIndex];
+        info->field_50--;
+
+        const int midX = info->field_58 + (1 << info->field_50);
+        const int midY = info->field_54 + (1 << info->field_50);
+
+        int quadrantBits = 0;
+        if (info->field_48 < midX) quadrantBits |= 8;
+        if (info->field_44 >= midX) quadrantBits |= 4;
+        if (info->field_40 >= midY) quadrantBits |= 2;
+        if (info->field_3C < midY) quadrantBits |= 1;
+
+        const int scratchUsed = (int)(info->field_0 - info->field_4) & ~3;
+        if (scratchUsed < 0xF0)
+        {
+            for (int bucket = 0; bucket < 4; ++bucket)
+            {
+                const uint32_t head = (uint32_t)cell.field_8[bucket];
+                if (!head)
+                    continue;
+                *(uint32_t*)info->field_0 = head | (uint32_t)bucket;
+                info->field_0 += 4;
+            }
+        }
+        else
+        {
+            for (int bucket = 0; bucket < 4; ++bucket)
+            {
+                uint32_t head = (uint32_t)cell.field_8[bucket];
+                if (!head)
+                    continue;
+                head |= (uint32_t)bucket;
+                if ((int)(info->field_0 - info->field_4) >= 0x100)
+                {
+                    memcpy(info->field_8 + info->field_30 * 4, info->field_4, 0x100);
+                    info->field_0 = info->field_4;
+                    info->field_30 += 0x40;
+                }
+                *(uint32_t*)info->field_0 = head;
+                info->field_0 += 4;
+            }
+        }
+
+        const int16_t childMask = cell.field_0[3] & cell.field_0[2] & cell.field_0[1] & cell.field_0[0];
+        if (childMask != -1 && info->field_24 <= (LeafsTotal >> ((cell.field_1A + 1) & 0x1F)))
+        {
+            for (int childSlot = 0; childSlot < 4; ++childSlot)
+            {
+                const int16_t childIndex = cell.field_0[childSlot];
+                if (childIndex == -1)
+                    continue;
+
+                const int required = (0xA965 >> (childSlot * 4)) & 0xF;
+                if ((quadrantBits & required) != required)
+                    continue;
+
+                const int savedOriginY = info->field_54;
+                const int savedOriginX = info->field_58;
+                info->field_54 |= (childSlot & 1) << info->field_50;
+                info->field_58 |= (1 - (childSlot >> 1)) << info->field_50;
+                CollectNodesWithinDepth(info, childIndex);
+                info->field_54 = savedOriginY;
+                info->field_58 = savedOriginX;
+            }
+        }
+
+        info->field_50++;
+    }
+
 void QuadTree::SeedBox(const Vector4f& center, const Vector4f& extents, const int mask)
 {
     //  @488D30 (observed): quantize the query box (center +/- extents,
@@ -276,6 +353,48 @@ void QuadTree::SeedBox(const Vector4f& center, const Vector4f& extents, const in
     info->field_30 = 0;
 
     CollectNodes(info, field_0);
+
+    const int collected = (int)(info->field_0 - info->field_4) >> 2;
+    if (!info->field_30)
+    {
+        info->field_30 = collected;
+        return;
+    }
+
+    if (collected)
+    {
+        memcpy(info->field_8 + info->field_30 * sizeof(uint32_t), info->field_4, collected * sizeof(uint32_t));
+        info->field_30 += collected;
+    }
+}
+
+//  @8FCBE0 (body 0x8FCBE0-0x8FCD0A, home TU QuadTree.cpp): radius-box
+//  query seed used by DynamicSurroundGeometry::_8FA270. `this` is
+//  Scene::MainQuadTree and the descriptor is QuadTreeInfo::Instance
+//  (@A3B57C). Same quantization as SeedBox @488D30 (centre +/- extent
+//  on the X/Z plane, shifted by half the tree and divided by the cell
+//  size) but it stores the requested depth span (third argument) in
+//  field_24 for the depth-limited collector @8FC980, and does not
+//  touch the traversal mask (the caller pre-sets field_20 = -1). The
+//  tail flush is the SeedBox one at the same descriptor offsets.
+void QuadTree::_8FCBE0(const Vector4f& center, const float extent, const float depthSpan)
+{
+    QuadTreeInfo* const info = QuadTreeInfo::Instance;
+
+    info->field_24 = (int)(depthSpan + 0.5f);
+
+    const float halfTree = (float)(LeafsTotal >> 1);
+    info->field_3C = (int)(halfTree + (center.x - extent)) >> field_C;
+    info->field_40 = (int)(halfTree + (center.x + extent)) >> field_C;
+    info->field_48 = (int)(halfTree + (center.z - extent)) >> field_C;
+    info->field_44 = (int)(halfTree + (center.z + extent)) >> field_C;
+    info->field_50 = field_10;
+    info->field_54 = 0;
+    info->field_58 = 0;
+    info->field_0 = info->field_4;
+    info->field_30 = 0;
+
+    CollectNodesWithinDepth(info, field_0);
 
     const int collected = (int)(info->field_0 - info->field_4) >> 2;
     if (!info->field_30)
@@ -1117,6 +1236,18 @@ void QuadTree::_8BD890(const Vector4f& vec1, const Vector4f& vec2)
 		info->field_28 += collected;
 	}
 }
+
+	//  @8F1B10 (body 0x8F1B10-0x8F1C1E): aux-tree twin of @8FCBE0, used by
+	//  DynamicSurroundGeometry::_8FA270 against a model's collision aux
+	//  tree. Exactly _8BD890 @8BD890 with the two extents collapsed to one
+	//  radius (the caller only has a scalar surround radius): quantize
+	//  centre +/- radius into the @A3BE40 descriptor, reset the traversal
+	//  counters, collect via _8BC7F0, then flush the scratch tail the same
+	//  way. Delegating keeps the two copies of that tail in sync.
+	void QuadTree::_8F1B10(const Vector4f& center, const float extent)
+	{
+		_8BD890(center, Vector4f(extent, extent, extent, 0.f));
+	}
 
 	//  Purpose: capsule/segment contact-cell query over a collision
 	//  surface's auxiliary QuadTree (@8BD9C0, body 0x8BD9C0-0x8BDACF;

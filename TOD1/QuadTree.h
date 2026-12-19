@@ -40,6 +40,11 @@ protected:
 public:
     QuadTreeInfo(); //  @470DE0
 
+    //  Native callers write the traversal mask word at +0x20 directly
+    //  (SeedBox @488D30, CollisionProbe::Update_Impl, DynamicSurroundGeometry
+    //  @8FA5DF which clears it to -1 before @8FCBE0).
+    void SetTraversalMask(const int mask) { field_20 = mask; }
+
     static QuadTreeInfo* Instance;  //  @A3B57C
 };
 
@@ -125,6 +130,7 @@ private:
     bool        NoFreeNodes;
 
     static void CollectNodes(QuadTreeInfo* info, int16_t cellIndex); //  @488A88
+    void         CollectNodesWithinDepth(QuadTreeInfo* info, int16_t cellIndex) const; //  @8FC980
     void         InsertDescend(AuxQuadTree* entry, int16_t cellIndex, int bucket, int budget); //  @8A67F0
     void         GetCellCenter(int16_t cellIndex, float* centerXY) const; //  @8A6500
 
@@ -134,6 +140,8 @@ public:
     AuxQuadTree* GetFirstNode() const; //  @488880
     AuxQuadTree* GetNextNode(const AuxQuadTree* entry) const; //  @488360
     void         SeedBox(const Vector4f& center, const Vector4f& extents, const int mask); //  @488D30
+    void         _8FCBE0(const Vector4f& center, const float extent, const float depthSpan); //  @8FCBE0 (main-tree radius-box collect)
+    void         _8F1B10(const Vector4f& center, const float extent); //  @8F1B10 (aux-tree radius-box collect)
     void         InsertEntryChecked(AuxQuadTree* entry, const Vector4f& minBounds, const Vector4f& maxBounds); //  @8A6B20
     void         InsertEntry(AuxQuadTree* entry, const Vector4f& minBounds, const Vector4f& maxBounds); //  @8A6A30
     void         UnlinkEntry(AuxQuadTree* entry); //  thunk @13188B0 equivalent

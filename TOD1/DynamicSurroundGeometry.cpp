@@ -1,7 +1,13 @@
 #include "DynamicSurroundGeometry.h"
+#include "BuiltinType.h"
+#include "Camera.h"
 #include "FrameBuffer.h"
 #include "IntegerType.h"
+#include "Model.h"
 #include "NumberType.h"
+#include "Probes.h"
+#include "QuadTree.h"
+#include "Scene.h"
 #include "StringType.h"
 
 EntityType* tDynamicSurroundGeometry;
@@ -330,18 +336,218 @@ void DynamicSurroundGeometry::SetForceRotate(const float rotate)
     m_ForceRotate = rotate;
 }
 
+namespace
+{
+    //  Saved camera-relative spawn origin and refresh state. Natively these
+    //  are the globals @A3E0E4..@A3E0F0 (a Vector4) and @A3E0F4 (an int whose
+    //  bit 3 forces a rebuild); they are shared static state, not part of the
+    //  spawn list pointed to by @A3E0DC.
+    Vector4f    s_SpawnOrigin;      //  @A3E0E4
+    int         s_SpawnRefreshState; // @A3E0F4
+
+    //  Native @8FA6BC/@8FA8FF: the surface's vtable slot 9 must return the
+    //  _A3DE14 probe, then its triangle-flag bit 7 must be set. Port-built
+    //  surfaces have no native vtable (same deviation as @854130 in
+    //  AuxQuadTree.cpp), so only the flag half is applied for them.
+    bool SurfacePassesSpawnGate(CollisionVolumeInfo* const surface)
+    {
+        void* vptr = nullptr;
+        std::memcpy(&vptr, surface->_pad00, sizeof(vptr));
+        if (vptr)
+        {
+            typedef void* (__attribute__((thiscall)) *Slot9Fn)(void*);
+            const Slot9Fn slot9 = reinterpret_cast<Slot9Fn>(reinterpret_cast<void**>(vptr)[9]);
+            if (slot9(surface) != (void*)_A3DE14)
+                return false;
+        }
+
+        return ((surface->m_TriangleFlags >> 7) & 1) != 0;
+    }
+}
+
+//  @8FA270 (body 0x8FA270-0x8FAAB6): per-frame rebuild of the shared spawn
+//  list behind @A3E0DC. The list layout is {buffer, count, capacity, flags,
+//  radius, needs-refresh}: [0..3] is the native 8-byte-element container,
+//  [4] is the largest surround radius (set by SurroundGeometry::Instantiate),
+//  [5] is the low byte of a rebuild flag. The function derives a spawn origin
+//  from the active camera (position + normalized forward * radius), and when
+//  the camera moved more than 10 units (squared distance >= 100, unless the
+//  forced-refresh bit @A3E0F4 bit 3 is set) it re-queries the scene main quad
+//  tree (@8FCBE0 collector, @488880/@488360 walk), collects nearby collision
+//  surfaces into the list, and repeats that for each model's aux collision
+//  tree (@8F1B10, @8BC640/@8BB260). Each list entry is {surface, owner node}.
 void DynamicSurroundGeometry::_8FA270(int32_t* _this)
 {
-    //  @8FA270: per-frame update of the shared spawn list behind _A3E0DC
-    //  ({buffer, count, capacity, flags, placement offset, needs refresh}).
-    //  It tracks the camera position, refreshes the list of nearby nodes from
-    //  the scene quad tree (@488880/@488360) and randomises the spawned
-    //  geometry entries.
-    //
-    //  Not implemented: the body also depends on engine subsystems that are
-    //  not ported yet (@88F1E0, @854130, @8BC640, @8BB260, @8FCBE0, @8FC8C0,
-    //  @8F1B10, @477CB0, @477D40), so porting it from this file alone would
-    //  mean inventing their behaviour.
+    int32_t* const spawnList = _this;
+    const float listRadius = *reinterpret_cast<float*>(&spawnList[4]);
+    uint8_t& listValid = *reinterpret_cast<uint8_t*>(&spawnList[5]);
+
+    //  Native @8FA28C/@8FA3FE fetch the active camera matrix twice; the
+    //  second fetch reloads the translation row used below.
+    DirectX::XMMATRIX cameraMatrix;
+    Scene::SceneInstance->m_ActiveCamera->GetMatrix(cameraMatrix);
+
+    //  forward = normalize(camera row 2 + identity orientation). The native
+    //  adds @9B70D4..E0 to the four components; only the fourth (1.0) is
+    //  non-zero and it lands in the discarded w slot, so this is exactly the
+    //  SurroundGeometry::Instantiate idiom.
+    const DirectX::XMVECTOR forward = DirectX::XMVector3Normalize(
+        DirectX::XMVectorAdd(cameraMatrix.r[2], DirectX::XMVectorSet(0.f, 0.f, 0.f, 1.f)));
+
+    Vector4f origin;
+    origin.x = DirectX::XMVectorGetX(cameraMatrix.r[3]) + DirectX::XMVectorGetX(forward) * listRadius;
+    origin.y = DirectX::XMVectorGetY(cameraMatrix.r[3]) + DirectX::XMVectorGetY(forward) * listRadius;
+    origin.z = DirectX::XMVectorGetZ(cameraMatrix.r[3]) + DirectX::XMVectorGetZ(forward) * listRadius;
+    origin.a = 0.f; //  native leaves the fourth slot uninitialised; never read
+
+    const float dx = s_SpawnOrigin.x - origin.x;
+    const float dy = s_SpawnOrigin.y - origin.y;
+    const float dz = s_SpawnOrigin.z - origin.z;
+    if (!(s_SpawnRefreshState & 8) && (dx * dx + dy * dy + dz * dz) < 100.f) // @9B39C0
+    {
+        listValid = 0;
+        ++s_SpawnRefreshState;
+        return;
+    }
+
+    s_SpawnOrigin = Vector4f(origin.x, origin.y, origin.z, 0.f);
+    listValid = 1;
+    spawnList[1] = 0;
+    QuadTreeInfo::Instance->SetTraversalMask(-1);
+    s_SpawnRefreshState = 0;
+
+    Scene::MainQuadTree->_8FCBE0(origin, listRadius, 10.f); // @8FCBE0
+
+    //  Pair list for Node::_88F1E0, a native {buffer,count,capacity,flags}
+    //  container of 8-byte pairs. Capacity 0xC8, allocator id 5 (TEMP),
+    //  unowned until it first grows (then @477CB0 releases it at the end).
+    int32_t pairStorage[0xC8 * 2];
+    int32_t pairList[4] =
+    {
+        (int32_t)(uintptr_t)pairStorage,
+        0,
+        0xC8,
+        0x21A05
+    };
+
+    AuxQuadTree* entry = Scene::MainQuadTree->GetFirstNode(); // @488880
+    while (entry)
+    {
+        if ((entry->m_UserType & 0x8000000) == 0)
+        {
+            pairList[1] = 0;
+            entry->m_Owner->_88F1E0(pairList); // @88F1E0
+
+            const int pairCount = pairList[1];
+            for (int i = 0; i < pairCount; ++i)
+            {
+                int32_t* const pair = (int32_t*)(uintptr_t)pairList[0] + i * 2;
+                int* const holder = (int*)(uintptr_t)pair[0];
+                if (!holder)
+                    continue;
+                if ((*(uint8_t*)((uint8_t*)holder + 0x12) & 1) == 0)
+                    continue;
+
+                const int surfaceCount = holder[1];
+                if (surfaceCount <= 0)
+                    continue;
+
+                Node* const owner = (Node*)(uintptr_t)pair[1];
+                for (int s = 0; s < surfaceCount; ++s)
+                {
+                    CollisionVolumeInfo* const surface = (CollisionVolumeInfo*)(uintptr_t)
+                        (*(const uint32_t*)((uintptr_t)holder[0] + s * 4) & ~3u);
+                    if (!SurfacePassesSpawnGate(surface))
+                        continue;
+
+                    Vector4f sphere;
+                    surface->GetBoundingSphere(sphere); // @854130
+
+                    Vector4f worldSphere;
+                    owner->ConvertToWorldSpace(worldSphere, sphere); // @88BDE0
+
+                    const float sx = origin.x - worldSphere.x;
+                    const float sy = origin.y - worldSphere.y;
+                    const float sz = origin.z - worldSphere.z;
+                    const float range = sphere.a + listRadius;
+                    if (sx * sx + sy * sy + sz * sz <= range * range)
+                    {
+                        const int32_t spawn[2] = { (int32_t)(uintptr_t)surface, pair[1] };
+                        _892080(spawnList, spawn); // 8-byte container append/grow (@45EF60)
+                    }
+                }
+            }
+
+            //  Native @8FA856: for models, also query the model's aux
+            //  collision tree. [owner+0x50] is Model::m_ModelRes and
+            //  [asset+0x54] is the tagged aux-tree holder. The port never
+            //  fixes field_54 up into a live pointer (ModelAsset::_856E60),
+            //  so this branch stays dormant until that pool exists.
+            Node* const owner = entry->m_Owner;
+            bool isModel = false;
+            if (owner)
+            {
+                for (EntityType* type = owner->m_ScriptEntity; type; type = type->Parent)
+                {
+                    if (type == tModel) // @A3D848
+                    {
+                        isModel = true;
+                        break;
+                    }
+                }
+            }
+
+            if (isModel)
+            {
+                void* const modelRes = *(void**)((char*)owner + 0x50);
+                if (modelRes)
+                {
+                    const uint32_t taggedTree = *(const uint32_t*)((const char*)modelRes + 0x54);
+                    if ((taggedTree & ~3u) != 0)
+                    {
+                        void* const auxHeader = *(void**)(uintptr_t)((taggedTree & ~3u) + 0x10);
+                        if (auxHeader)
+                        {
+                            Vector4f localOrigin;
+                            owner->ConvertFromWorldSpace(localOrigin, origin); // @88BC90
+
+                            QuadTree* const tree = (QuadTree*)auxHeader;
+                            tree->_8F1B10(localOrigin, listRadius); // @8F1B10
+
+                            for (AuxQuadTree* walk = tree->_8BC640(); walk; walk = tree->_8BB260(walk))
+                            {
+                                CollisionVolumeInfo* const surface =
+                                    (CollisionVolumeInfo*)(uintptr_t)(*(const uint32_t*)walk);
+                                if (!SurfacePassesSpawnGate(surface))
+                                    continue;
+
+                                Vector4f sphere;
+                                surface->GetBoundingSphere(sphere); // @854130
+
+                                Vector4f worldSphere;
+                                owner->ConvertToWorldSpace(worldSphere, sphere); // @88BDE0
+
+                                const float sx = origin.x - worldSphere.x;
+                                const float sy = origin.y - worldSphere.y;
+                                const float sz = origin.z - worldSphere.z;
+                                const float range = sphere.a + listRadius;
+                                if (sx * sx + sy * sy + sz * sz <= range * range)
+                                {
+                                    const int32_t spawn[2] = { (int32_t)(uintptr_t)surface, (int32_t)(uintptr_t)owner };
+                                    _892080(spawnList, spawn);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        entry = Scene::MainQuadTree->GetNextNode(entry); // @488360
+    }
+
+    if (pairList[0] != 0 && (pairList[3] & 0x100))
+        MemoryManager::ReleaseMemory((void*)(uintptr_t)pairList[0], false); // @477CB0
 }
 
 void DynamicSurroundGeometry::Register()
