@@ -521,3 +521,27 @@ documented, not less. Static porting alone cannot close it.
 - [ ] Verify Enter on each row once confirmation is ported.
 - [ ] Note any newly found helpers/callees back into this file with
   their VAs so the next session does not re-dump them.
+
+## Remaining large script bodies — receiver dump needed
+
+These bodies have all their callees ported, but the `ecx` receiver at a
+few call sites is a heap list/struct value that static disassembly
+cannot prove. A runtime dump of `ecx` at the listed call address
+settles each item. Tick an item once its receivers are recorded here.
+
+### `@72E350` (`master_control.h`, `State_72EE10`)
+
+- [ ] `0x72E72E` `TriggerGlobalScript(0x30D)` — `ecx` = selected Cache-0x510 element, or another node?
+- [ ] `0x72E752` `CallPropertySetter(0x280, 2)` and `0x72E76E` `CallPropertySetter(0x282, 1)` — is the second receiver the same element? (the `s_genericres` slot reads 0 there)
+- [ ] `0x72E781`/`0x72E794` property `0xA89`, `0x72E7AB` property `0xA8A`, `0x72E7C1` `AddScriptProperty(3)` — receiver node in each.
+- [ ] Nested loop `0x72E800`/`0x72E90F` `_86B4B0(4)` and `0x72E828`/`0x72E863`/`0x72E938` outer-list index (element 0 vs 1).
+
+### `@846580` (`weapon_shell.h`, `State_848AA0`/`State_848C40`)
+
+- [ ] `0x846xxx` `@869E80`/`@86A6A0`/`@86B4B0` receivers (tracker: `scripts/ecx_stack_tracker.py 0x846580 0x846f1a`).
+- [ ] Shape of the `0xD7` message record passed at the end (11-word `{node, params[0x24], node2, element, dir.xyz, pos.xyz, flag}` layout is the current read).
+
+### `@8086B0` (`vehicle_ai.h`)
+
+- [ ] `0x808878` `GetWorldPos` receiver — resolves to `[[arg[1]+4] + elemSize*8]`; record the element index and whether `arg[1]` is a `list(entity)`.
+- [ ] `0x808959`/`0x808B00` vtable `+0x14` call and `params[0x38]`/`params[0x39]` field writes (`piVar2[0x16]`) — confirm the object type.
