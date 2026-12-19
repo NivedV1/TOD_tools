@@ -2648,6 +2648,19 @@ public:
 		t->DecreaseStateMessageCount();
 	}
 
+	//  Purpose: native @0x869E80 thunk (per-file copy): poll one entity
+	//  property word through the node's baked script
+	//  (m_ScriptEntity->Script->GetEntityPropertyValue), out zeroed
+	//  first. Distinct from Node::GetScriptEntityPropertyValue
+	//  (@86A6A0), which routes through m_ScriptEntity->GetPropertyValue.
+	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
+		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+	}
+
 	// ---- s_blockload helpers for Helper_72E0A0 (cutscene_load_ctrl
 	// copies, with owned string copies instead of the pool helper) ----
 
@@ -2778,7 +2791,7 @@ public:
 		Node* const target = arg ? (Node*)(uintptr_t)*arg : nullptr;
 		uint32_t local28 = 0;
 		if (target)
-			target->GetScriptEntityPropertyValue(5, (uint8_t*)&local28);
+			PollWord_869E80(target, 5, local28);
 		if (local28 == 0)
 		{
 			BlockLoadDelete((int&)local4);
@@ -2803,8 +2816,8 @@ public:
 			localC = 1;
 		else
 		{
-			if (target) target->GetScriptEntityPropertyValue(0xa9f, (uint8_t*)&local30);
-			if (target) target->GetScriptEntityPropertyValue(0x2af, (uint8_t*)&local2c);
+			PollWord_869E80(target, 0xa9f, local30);
+			PollWord_869E80(target, 0x2af, local2c);
 			if (local30 != local2c)
 				localC = 1;
 			else if (localC == 0)
@@ -2818,7 +2831,7 @@ public:
 			? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x468 / sizeof(uint32_t)] : nullptr;
 		if (CacheScriptNode)
 			CacheScriptNode->_86B4B0(0xfa);
-		if (target) target->GetScriptEntityPropertyValue(0x2af, (uint8_t*)&local30);
+		PollWord_869E80(target, 0x2af, local30);
 		if (EntityListIndexWord65((uint32_t)(uintptr_t)list468, (int)local30) == 0)
 		{
 			BlockLoadDelete((int&)local4);
@@ -2826,7 +2839,7 @@ public:
 		}
 
 		if (CacheScriptNode) CacheScriptNode->_86B4B0(0xfa);
-		if (target) target->GetScriptEntityPropertyValue(0x2af, (uint8_t*)&local30);
+		PollWord_869E80(target, 0x2af, local30);
 		Node* const n140 = (CacheScriptNode && CacheScriptNode->m_Parameters)
 			? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x140 / sizeof(uint32_t)] : nullptr;
 		uint32_t local20 = 0;
@@ -2839,12 +2852,12 @@ public:
 		{
 			if (CacheScriptNode) CacheScriptNode->_86B4B0(0xfa);
 			uint32_t local2c2 = 0;
-			if (target) target->GetScriptEntityPropertyValue(0x2af, (uint8_t*)&local2c2);
+			PollWord_869E80(target, 0x2af, local2c2);
 			if (BlockIdOf87E630((Node*)(uintptr_t)EntityListIndexWord65((uint32_t)(uintptr_t)list468, (int)local2c2)) != 0)
 			{
 				if (CacheScriptNode) CacheScriptNode->_86B4B0(0xfa);
 				uint32_t local24 = 0;
-				if (target) target->GetScriptEntityPropertyValue(0x2af, (uint8_t*)&local24);
+				PollWord_869E80(target, 0x2af, local24);
 				uint32_t* const st = (uint32_t*)(uintptr_t)local4;
 				st[0] = EntityListIndexWord65((uint32_t)(uintptr_t)list468, (int)local24);
 				if (st[1]) ReleaseFormatted_4014B0(st[1]);
