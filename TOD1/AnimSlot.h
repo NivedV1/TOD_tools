@@ -50,6 +50,11 @@ public:
 
     const char* const   GetTarget1() const; //  @9058A0
     void                SetTarget1(const char* const target1);  //  @906380
+    //  Port: bind the animation's "GamePivot" pivot so MotionLayer can derive
+    //  root motion (the native slot data carries this index; the port never
+    //  assigned it, leaving it at -1).
+    void                ResolveGamePivotIndex();
+    const int           GetGamePivotIndex() const { return Flags.GamePivotIndex; }
     const float         GetSpeedReal() const;   //  @9058C0
     LoopMode_t          GetLoopmode1() const;   //  @900F90
     void                SetLoopmode1(const LoopMode_t loopmode); //  @9057D0

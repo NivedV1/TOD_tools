@@ -80,9 +80,18 @@ public:
 				LogDump::LogA("WIREBIND layer=%p dict=%p slot=null\n", (void*)layer, (void*)animDict);
 			return;
 		}
+		slot->ResolveGamePivotIndex();
 		if (std::getenv("TOD_WIRE_TRACE"))
-			LogDump::LogA("WIREBIND layer=%p slot=%p name=%s\n", (void*)layer, (void*)slot,
-			              slot->GetName() ? slot->GetName() : "(null)");
+		{
+			int startArgs[4] = {}, endArgs[4] = {};
+			slot->GetGamePivotStartPos(startArgs);
+			slot->GetGamePivotEndPos(endArgs);
+			LogDump::LogA("WIREBIND layer=%p slot=%p name=%s pivot=%d start=(%.2f,%.2f,%.2f) end=(%.2f,%.2f,%.2f)\n",
+			              (void*)layer, (void*)slot, slot->GetName() ? slot->GetName() : "(null)",
+			              slot->GetGamePivotIndex(),
+			              *(float*)&startArgs[0], *(float*)&startArgs[1], *(float*)&startArgs[2],
+			              *(float*)&endArgs[0], *(float*)&endArgs[1], *(float*)&endArgs[2]);
+		}
 		layer->SetCrossTarget1(slot);
 		layer->SetCrossBlendSpeed(0.0f);
 		layer->SetTargetCrossBlendFactor(1.0f);

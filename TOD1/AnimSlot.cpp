@@ -57,6 +57,30 @@ void AnimSlot::SetTarget1(const char* const target1)
         LoopMode = (LoopMode_t)TargetAnimation.GetAsset<AnimationAsset>()->LoopMode;
         Speed = GetSpeed();
     }
+    ResolveGamePivotIndex();
+}
+
+void AnimSlot::ResolveGamePivotIndex()
+{
+    if (Flags.GamePivotIndex >= 0)
+        return;
+
+    AnimationAsset* const asset = TargetAnimation.GetAsset<AnimationAsset>();
+    if (!asset)
+        return;
+
+    //  Pivot names are the track table's bone names; the engine's root
+    //  motion pivot is authored as "GamePivot".
+    const uint32_t* const tracks = asset->TrackData();
+    for (uint32_t index = 0; tracks && index < tracks[0]; ++index)
+    {
+        const char* const boneName = asset->GetBoneName(index);
+        if (boneName && std::strcmp(boneName, "GamePivot") == 0)
+        {
+            Flags.GamePivotIndex = (int)index;
+            return;
+        }
+    }
 }
 
 AnimSlot::LoopMode_t AnimSlot::GetLoopmode1() const
