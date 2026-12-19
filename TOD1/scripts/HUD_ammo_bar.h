@@ -22,9 +22,15 @@
 //    Handler_68D220 @0x68D220, Handler_68EE90 @0x68EE90 and
 //    Handler_6955B0 @0x6955B0 are ported below (REA pseudocode
 //    cross-checked with objdump).
-//    NOTE-stubbed (too large / depends on unported helpers):
-//      the local helpers Local_692B90 / Local_691A10 / Local_695640.
-//      State_68D450 @0x68D450 and Local_690020 @0x690020 are ported below.
+//    Local_692B90 @0x692B90 (widget resolution + first layout),
+//    Local_691A10 @0x691A10 (visibility/alpha refresh + relayout
+//    dispatch), Local_695640 @0x695640 (weapon-select text refresh)
+//    and their inventory/ammo helpers Helper_68C800 @0x68C800,
+//    Helper_68FF80 @0x68FF80, Helper_68FC60 @0x68FC60,
+//    Helper_68FDE0 @0x68FDE0, Helper_692510 @0x692510,
+//    Helper_692860 @0x692860, Helper_68F0D0 @0x68F0D0 are ported
+//    below (REA pseudocode cross-checked with objdump).
+//    State_68D450 @0x68D450 and Local_690020 @0x690020 are below.
 //    Native @0x695500 (byte-identical to State_695590) is referenced
 //    by no method or local in the ctor table and is not registered.
 //
@@ -289,22 +295,1022 @@ public:
 		ParkThreadStage(thread);
 	}
 
-	//  Purpose: native @0x692B90 local (NOTE: not fully decoded —
-	//  class-specific walker invoked by State_695490; writes one
-	//  uint32_t through its out-parameter and consumes the thread's
-	//  callstack-ref gate).
-	static void Local_692B90(ScriptThread* thread, uint32_t* outValue)
+	//  Purpose: VM container layout shared by the inventory/ammo
+	//  helpers below (the same raw-layout idiom HUD_bracket_ctrl's
+	//  ListElemWord/ListStride and this file's StrideValue already
+	//  use): a list word is a handle whose element array lives at
+	//  [[list+4]+4], the per-type stride (words) is the [0x24] word
+	//  of the type object in GlobalScriptsArray (65 = list(entity)
+	//  @0xA3B8A8, 216 = list(integer) @0xA3BB04, 334 = list(truth)
+	//  @0xA3BCDC), and the byte size is at [list+8]. Null-guarded
+	//  port-side (native dereferences directly).
+	static uint32_t ListStrideOf(const int typeIndex)
 	{
-		(void)thread;
-		(void)outValue;
+		return GlobalScriptsArray[typeIndex]
+			? *(const uint32_t*)((const char*)GlobalScriptsArray[typeIndex] + 0x24) : 0;
 	}
 
-	//  Purpose: native @0x691A10 local (NOTE: not fully decoded —
-	//  class-specific refresh walker invoked with a null second
-	//  argument by State_6954E0 / State_695590 / State_695520).
+	static uint32_t ListWordAt(const uint32_t listWord, const uint32_t stride, const int index)
+	{
+		if (!listWord || !stride)
+			return 0;
+		const uint32_t* const row = *(const uint32_t* const*)((const char*)(uintptr_t)listWord + 0x04);
+		const uint32_t* const array = row ? *(const uint32_t* const*)((const char*)row + 0x04) : nullptr;
+		return array ? array[stride * (uint32_t)index] : 0;
+	}
+
+	static int ListByteSize(const uint32_t listWord)
+	{
+		return listWord ? (int)*(const uint32_t*)((const char*)(uintptr_t)listWord + 0x08) : 0;
+	}
+
+	//  Purpose: Common+0x16C inventory capacity minus one (the scan
+	//  bound of Helper_692510 / Helper_692860 / Helper_68FF80 /
+	//  Helper_68C800; native reads the word directly per iteration).
+	static int InventoryLastIndex(Node* commonParams)
+	{
+		return commonParams && commonParams->m_Parameters
+			? (int)commonParams->m_Parameters[0x16C / sizeof(uint32_t)] - 1 : -1;
+	}
+
+	//  Purpose: the Common inventory holder word (Common
+	//  params+0x84 -> +0x6C -> +0x14): a raw struct pointer whose
+	//  own word (+0) is the list(truth) occupancy row and whose
+	//  +8/+0x10/+0x14 words are the list(integer) ammo rows
+	//  (GlobalScriptsArray[216] stride). The native reads these
+	//  words directly off the holder pointer.
+	static uint32_t InventoryWord(Node* commonParams)
+	{
+		Node* const holder6c = ParamNode(ParamNode(commonParams, 0x84), 0x6C);
+		return holder6c && holder6c->m_Parameters
+			? holder6c->m_Parameters[0x14 / sizeof(uint32_t)] : 0;
+	}
+
+	static uint32_t InventoryListWord(Node* commonParams, const int holderOffset)
+	{
+		const uint32_t holder = InventoryWord(commonParams);
+		return holder ? *(const uint32_t*)((const char*)(uintptr_t)holder + holderOffset) : 0;
+	}
+
+	//  Purpose: native @0x68C800 (objdump + REA). Purpose: build the
+	//  current node's params+0xAC list(integer) (the ammo table):
+	//  push_back one zero per inventory slot (journal 0x1C, op 9),
+	//  then assign fixed entries through op 0xB ({index, value,
+	//  list} pointer array on GlobalScriptsArray[216]): [0xE]=0,
+	//  [0]=1, [1]=1, [2]=3, [3]=3, [4]=2, [5]=2, [6]=1, [7]=1,
+	//  [8]=3, [9]=3, [0xA]=4, [0xB]=11, [0x11]=11, [0x12]=7,
+	//  [0x13]=8, [0xC]=5, [0xD]=6, [0xF]=9, [0x10]=0xA. Runs during
+	//  Local_692B90's first-layout pass; the native journals 0x1C
+	//  before every op call and never reads the callstack gate.
+	static void Helper_68C800(ScriptThread* thread, void*)
+	{
+		Node* const cur = ScriptThread::CurrentScriptNode;
+		if (!cur || !cur->m_Parameters)
+			return;
+
+		DataType* const listType = (DataType*)GlobalScriptsArray[216];
+		uint32_t* const P = cur->m_Parameters;
+		const uint32_t listWord = P[0xAC / sizeof(uint32_t)];
+
+		const int lastIndex = InventoryLastIndex(CommonScriptNode);
+		for (int i = 0; i <= lastIndex; ++i)
+		{
+			cur->_86B4B0(0x1C);
+			if (listType)
+			{
+				uint32_t zero = 0;
+				int* pp[2] = { (int*)&zero, (int*)&listWord };
+				listType->PerformOperation(9, pp);
+			}
+		}
+
+		static const int assignPairs[20][2] = {
+			{ 0xE, 0 }, { 0, 1 }, { 1, 1 }, { 2, 3 }, { 3, 3 },
+			{ 4, 2 }, { 5, 2 }, { 6, 1 }, { 7, 1 }, { 8, 3 },
+			{ 9, 3 }, { 0xA, 4 }, { 0xB, 0xB }, { 0x11, 0xB },
+			{ 0x12, 7 }, { 0x13, 8 }, { 0xC, 5 }, { 0xD, 6 },
+			{ 0xF, 9 }, { 0x10, 0xA },
+		};
+		for (const auto& pair : assignPairs)
+		{
+			cur->_86B4B0(0x1C);
+			if (listType)
+			{
+				int idx = pair[0];
+				int val = pair[1];
+				int* pp[3] = { &idx, &val, (int*)&listWord };
+				listType->PerformOperation(0xB, pp);
+			}
+		}
+	}
+
+	//  Purpose: native @0x68FF80 (objdump + REA). Purpose: resolve
+	//  an inventory index to its row: pair[1] is the wanted
+	//  index; scan 0..Common+0x16C-1 journalling 0xCF and polling
+	//  property 0x1F0 on the Cache params+0x3BC node; the first
+	//  slot whose poll equals pair[1] stores its index into
+	//  pair[0]. Falls back to 0 when no slot matches or the
+	//  capacity is empty.
+	static void Helper_68FF80(ScriptThread*, uint32_t pair[2])
+	{
+		if (!pair)
+			return;
+
+		Node* const source = ParamNode(CacheScriptNode, 0x3BC);
+		const int lastIndex = InventoryLastIndex(CommonScriptNode);
+		for (int i = 0; i <= lastIndex; ++i)
+		{
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(0xCF);
+			uint32_t polled = 0;
+			if (source)
+				source->GetScriptEntityPropertyValue(0x1F0, (uint8_t*)&polled);
+			if (polled == pair[1])
+			{
+				pair[0] = (uint32_t)i;
+				return;
+			}
+		}
+
+		pair[0] = 0;
+	}
+
+	//  Purpose: native @0x68FC60 (objdump + REA). Purpose: map a
+	//  weapon/inventory index (pair[1]) to the Cache+0x2B0 holder's
+	//  per-weapon text-property word: journals 0xCF on the Cache
+	//  node, polls property 0x1F0 on its params+0x3BC node, then
+	//  only when the GlobalScriptsArray[334] list(truth) occupancy
+	//  row of the Common inventory holder ([+0x14] -> [0]) is set
+	//  for that slot, writes the +0x190/+0x194/+0x19C/+0x1A0/+0x198
+	//  word (index 0/1/5-or-4/3/6) of Cache+0x2B0's params into
+	//  pair[0]; otherwise (or for other indices) writes 0.
+	static void Helper_68FC60(ScriptThread*, uint32_t pair[2])
+	{
+		if (!pair)
+			return;
+
+		pair[0] = 0;
+
+		Node* const source = CacheScriptNode ? ParamNode(CacheScriptNode, 0x3BC) : nullptr;
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0xCF);
+
+		uint32_t polled = 0;
+		if (source)
+			source->GetScriptEntityPropertyValue(0x1F0, (uint8_t*)&polled);
+
+		const uint32_t truthStride = ListStrideOf(334);
+		const uint32_t truthList = InventoryListWord(CommonScriptNode, 0);
+		if (!truthList || ListWordAt(truthList, truthStride, (int)polled) == 0)
+			return;
+
+		Node* const cache2B0 = ParamNode(CacheScriptNode, 0x2B0);
+		uint32_t* const cacheParams = cache2B0 ? cache2B0->m_Parameters : nullptr;
+		if (!cacheParams)
+			return;
+
+		switch ((int)pair[1])
+		{
+		case 0: pair[0] = cacheParams[0x190 / sizeof(uint32_t)]; break;
+		case 1: pair[0] = cacheParams[0x194 / sizeof(uint32_t)]; break;
+		case 3: pair[0] = cacheParams[0x1A0 / sizeof(uint32_t)]; break;
+		case 5: pair[0] = cacheParams[0x19C / sizeof(uint32_t)]; break;
+		case 4: pair[0] = cacheParams[0x19C / sizeof(uint32_t)]; break;
+		case 6: pair[0] = cacheParams[0x198 / sizeof(uint32_t)]; break;
+		default: break;
+		}
+	}
+
+	//  Purpose: native @0x68FDE0 (objdump + REA). Purpose: resolve
+	//  whether the current weapon slot is "available" for the
+	//  ammo-bar refresh: poll property 4 on the Common+0x58 node;
+	//  zero yields 1, and a pair[1] of -1 yields 0. Otherwise poll
+	//  property 1 on the same node up to three times (the native
+	//  tests 1, then 2, then 0x19): 1 selects Cache property 0xD5B,
+	//  2 or 0x19 selects 0xD5A, anything else property 0x10FA;
+	//  journal 0xCF on the Cache node and poll the selected
+	//  property on its params+0x3BC node with the
+	//  GlobalScriptsArray[65] element indexed by pair[1], storing
+	//  (word != 0) into pair[0].
+	static void Helper_68FDE0(ScriptThread*, uint32_t pair[2])
+	{
+		if (!pair)
+			return;
+
+		Node* const holder84 = ParamNode(CommonScriptNode, 0x84);
+		Node* const source = ParamNode(holder84, 0x58);
+
+		uint32_t word = 0;
+		PollWord_869E80(source, 4, word);
+		if (word == 0)
+		{
+			pair[0] = 1;
+			return;
+		}
+
+		if (pair[1] == 0xFFFFFFFFu)
+		{
+			pair[0] = 0;
+			return;
+		}
+
+		uint32_t property = 0x10FA;
+		for (int attempt = 0; attempt < 3; ++attempt)
+		{
+			PollWord_869E80(source, 4, word);
+			uint32_t mode = 0;
+			PollWord_869E80(source, 1, mode);
+			if (mode == 1)
+			{
+				property = 0xD5B;
+				break;
+			}
+			if (mode == 2 || mode == 0x19)
+			{
+				property = 0xD5A;
+				break;
+			}
+		}
+
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0xCF);
+
+		uint32_t result = 0;
+		Node* const listNode = ParamNode(CacheScriptNode, 0x3BC);
+		const uint32_t listWord = listNode && listNode->m_Parameters
+			? listNode->m_Parameters[0] : 0;
+		const uint32_t element = ListWordAt(listWord, ListStrideOf(65), (int)pair[1]);
+		if (element)
+			((Node*)(uintptr_t)element)->GetScriptEntityPropertyValue((int)property, (uint8_t*)&result);
+
+		pair[0] = result != 0 ? 1 : 0;
+	}
+
+	//  Purpose: native @0x692510 (objdump + REA). Purpose: forward
+	//  weapon scan: starting from Cache property 0x1F0 (polled on
+	//  the Cache params+0x3BC node after journalling 0xCF), walk
+	//  inventory slots current+1..capacity-1; for each slot whose
+	//  GlobalScriptsArray[334] occupancy word is set, resolve it
+	//  through Helper_68FF80 and accept the first whose
+	//  GlobalScriptsArray[216] ammo rows (+8/+0x10/+0x14 of the
+	//  Common inventory holder) read > 0. When none qualify, scan
+	//  backwards 0..current-1 the same way; otherwise fall back to
+	//  the current node's params+0xBC word. Bails (leaving *out
+	//  untouched) when a step leaves a saved callstack ref.
+	static void Helper_692510(ScriptThread* thread, uint32_t* outIndex)
+	{
+		Node* const cur = ScriptThread::CurrentScriptNode;
+		if (!cur || !cur->m_Parameters || !outIndex)
+			return;
+
+		Node* const source = ParamNode(CacheScriptNode, 0x3BC);
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0xCF);
+		uint32_t current = 0;
+		if (source)
+			source->GetScriptEntityPropertyValue(0x1F0, (uint8_t*)&current);
+
+		const uint32_t truthStride = ListStrideOf(334);
+		const uint32_t intStride = ListStrideOf(216);
+		const int lastIndex = InventoryLastIndex(CommonScriptNode);
+
+		auto trySlot = [&](const int slot, uint32_t& resolved) -> bool
+		{
+			if (CommonScriptNode)
+				CommonScriptNode->_86B4B0(2);
+			const uint32_t truthList = InventoryListWord(CommonScriptNode, 0);
+			if (ListWordAt(truthList, truthStride, slot) == 0)
+				return false;
+
+			ScriptThread::CurrentScriptNode = cur;
+			uint32_t pair[2] = { 0, (uint32_t)slot };
+			Helper_68FF80(thread, pair);
+			resolved = pair[0];
+			if (thread->HasCallStackRef())
+				return true;
+
+			if (CommonScriptNode)
+				CommonScriptNode->_86B4B0(2);
+			if ((int)ListWordAt(InventoryListWord(CommonScriptNode, 0x08), intStride, (int)resolved) > 0)
+				return true;
+			if (CommonScriptNode)
+				CommonScriptNode->_86B4B0(2);
+			if ((int)ListWordAt(InventoryListWord(CommonScriptNode, 0x10), intStride, (int)resolved) > 0)
+				return true;
+			if (CommonScriptNode)
+				CommonScriptNode->_86B4B0(2);
+			if ((int)ListWordAt(InventoryListWord(CommonScriptNode, 0x14), intStride, (int)resolved) > 0)
+				return true;
+			return false;
+		};
+
+		for (int slot = (int)current + 1; slot <= lastIndex; ++slot)
+		{
+			uint32_t resolved = 0;
+			if (trySlot(slot, resolved))
+			{
+				if (!thread->HasCallStackRef())
+					*outIndex = resolved;
+				return;
+			}
+		}
+
+		for (int slot = 0; slot <= (int)current - 1; ++slot)
+		{
+			uint32_t resolved = 0;
+			if (trySlot(slot, resolved))
+			{
+				if (!thread->HasCallStackRef())
+					*outIndex = resolved;
+				return;
+			}
+		}
+
+		*outIndex = cur->m_Parameters[0xBC / sizeof(uint32_t)];
+	}
+
+	//  Purpose: native @0x692860 (objdump + REA). Purpose: reverse
+	//  weapon scan, the mirror of Helper_692510: starting from
+	//  Cache property 0x1F0, walk slots current-1 down to 0, then
+	//  capacity-1 down to current+1, accepting the first occupied
+	//  slot (Helper_68FF80-resolved) whose GlobalScriptsArray[216]
+	//  ammo rows read > 0; otherwise fall back to the current
+	//  node's params+0xBC word. Bails (leaving *out untouched) when
+	//  a step leaves a saved callstack ref.
+	static void Helper_692860(ScriptThread* thread, uint32_t* outIndex)
+	{
+		Node* const cur = ScriptThread::CurrentScriptNode;
+		if (!cur || !cur->m_Parameters || !outIndex)
+			return;
+
+		Node* const source = ParamNode(CacheScriptNode, 0x3BC);
+		if (CacheScriptNode)
+			CacheScriptNode->_86B4B0(0xCF);
+		uint32_t current = 0;
+		if (source)
+			source->GetScriptEntityPropertyValue(0x1F0, (uint8_t*)&current);
+
+		const uint32_t truthStride = ListStrideOf(334);
+		const uint32_t intStride = ListStrideOf(216);
+		const int lastIndex = InventoryLastIndex(CommonScriptNode);
+
+		auto trySlot = [&](const int slot, uint32_t& resolved) -> bool
+		{
+			if (CommonScriptNode)
+				CommonScriptNode->_86B4B0(2);
+			const uint32_t truthList = InventoryListWord(CommonScriptNode, 0);
+			if (ListWordAt(truthList, truthStride, slot) == 0)
+				return false;
+
+			ScriptThread::CurrentScriptNode = cur;
+			uint32_t pair[2] = { 0, (uint32_t)slot };
+			Helper_68FF80(thread, pair);
+			resolved = pair[0];
+			if (thread->HasCallStackRef())
+				return true;
+
+			if (CommonScriptNode)
+				CommonScriptNode->_86B4B0(2);
+			if ((int)ListWordAt(InventoryListWord(CommonScriptNode, 0x08), intStride, (int)resolved) > 0)
+				return true;
+			if (CommonScriptNode)
+				CommonScriptNode->_86B4B0(2);
+			if ((int)ListWordAt(InventoryListWord(CommonScriptNode, 0x10), intStride, (int)resolved) > 0)
+				return true;
+			if (CommonScriptNode)
+				CommonScriptNode->_86B4B0(2);
+			if ((int)ListWordAt(InventoryListWord(CommonScriptNode, 0x14), intStride, (int)resolved) > 0)
+				return true;
+			return false;
+		};
+
+		for (int slot = (int)current - 1; slot >= 0; --slot)
+		{
+			uint32_t resolved = 0;
+			if (trySlot(slot, resolved))
+			{
+				if (!thread->HasCallStackRef())
+					*outIndex = resolved;
+				return;
+			}
+		}
+
+		for (int slot = lastIndex; slot > (int)current; --slot)
+		{
+			uint32_t resolved = 0;
+			if (trySlot(slot, resolved))
+			{
+				if (!thread->HasCallStackRef())
+					*outIndex = resolved;
+				return;
+			}
+		}
+
+		*outIndex = cur->m_Parameters[0xBC / sizeof(uint32_t)];
+	}
+
+	//  Purpose: native @0x68F0D0 (objdump + REA). Purpose: bullet-row
+	//  visibility/alpha refresh tail run by Local_691A10: when the
+	//  Common+0x20 node's property 1 is < 0xB (or == 0xF) it resets
+	//  the params+0x34 bullet row to alpha 1.0 (journal 0xA,
+	//  property 0x28) over the property-0xA76 counted range,
+	//  starting the walk at property 0xA77, clearing each entry's
+	//  flag through Helper_62E110; entries from the 0xA77 start on
+	//  get alpha 0.25. The params+0x38 row repeats this (journal
+	//  0xB) only when Common+0x24's flags bit 0 is clear. Then,
+	//  per the Cache+0x2B0 property-0x50 slot's list(truth)
+	//  occupancy for the current weapon (property 1 of the
+	//  Common inventory holder's +0x14 node): when the
+	//  list(integer) ammo count there is < 1 and the slot is
+	//  unoccupied it flags params+0x24/0x28/0x2C/0x30 on; when
+	//  occupied it flags only 0x2C/0x30 on; otherwise it flags
+	//  0x24/0x28 on, formats the ammo count ("%i", @0x9C27E4)
+	//  into the params+0x24 text box, re-anchors 0x24/0x28 by the
+	//  last bullet row entry (x - size.x - 5, then x + 1),
+	//  copies the 0x24 text into 0x28, and flags 0x24/0x28 off.
+	//  Any step leaving a saved callstack ref returns early.
+	static void Helper_68F0D0(ScriptThread* thread, void*)
+	{
+		Node* const cur = ScriptThread::CurrentScriptNode;
+		if (!cur || !cur->m_Parameters)
+			return;
+		uint32_t* const P = cur->m_Parameters;
+
+		auto listNode = [&](const int listOff, const int idx) -> Node*
+		{
+			return (Node*)(uintptr_t)ListWordAt(P[listOff / sizeof(uint32_t)], ListStrideOf(65), idx);
+		};
+		auto flagClear = [&](const int off) -> bool
+		{
+			int target = (int)P[off / sizeof(uint32_t)];
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110(thread, &target);
+			return thread->HasCallStackRef();
+		};
+		auto flagSet = [&](const int off) -> bool
+		{
+			int target = (int)P[off / sizeof(uint32_t)];
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, &target);
+			return thread->HasCallStackRef();
+		};
+		auto getPosOf = [](Node* n, Vector4f& v) { v = Vector4f(); if (n) n->GetPos(v); };
+		auto getSizeOf = [](Node* n, Vector4f& v) { v = Vector4f(); if (n) ((Sprite*)n)->GetSpriteSize(v); };
+
+		Node* const common20 = ParamNode(ParamNode(CommonScriptNode, 0x84), 0x6C);
+		Node* const commonPoint = common20 ? ParamNode(common20, 0x20) : nullptr;
+		Node* const slot24 = ParamNode(common20, 0x24);
+
+		uint32_t mode = 0;
+		PollWord_869E80(commonPoint, 1, mode);
+		bool active = (int)mode < 0xB;
+		if (!active)
+		{
+			PollWord_869E80(commonPoint, 1, mode);
+			active = mode == 0xF;
+		}
+
+		if (active)
+		{
+			uint32_t count = 0;
+			PollWord_86A6A0(commonPoint, 0xA76, count);
+			for (int i = 0; i < (int)count; ++i)
+			{
+				cur->_86B4B0(0xA);
+				SetPropFloat(listNode(0x34, i), 0x28, 1.0f);
+				cur->_86B4B0(0xA);
+				if (flagClear(0x34))
+					return;
+			}
+
+			uint32_t start = 0;
+			PollWord_86A6A0(commonPoint, 0xA77, start);
+			for (int i = (int)start; i < (int)count; ++i)
+			{
+				cur->_86B4B0(0xA);
+				SetPropFloat(listNode(0x34, i), 0x28, 0.25f);
+			}
+		}
+
+		const bool secondRow = !slot24 || (ParamWord(slot24, 0x28) & 1) == 0;
+		if (secondRow)
+		{
+			uint32_t count = 0;
+			PollWord_86A6A0(commonPoint, 0xA76, count);
+			for (int i = 0; i < (int)count; ++i)
+			{
+				cur->_86B4B0(0xB);
+				SetPropFloat(listNode(0x38, i), 0x28, 1.0f);
+				cur->_86B4B0(0xB);
+				if (flagClear(0x38))
+					return;
+			}
+
+			uint32_t start = 0;
+			PollWord_86A6A0(commonPoint, 0xA77, start);
+			for (int i = (int)start; i < (int)count; ++i)
+			{
+				cur->_86B4B0(0xB);
+				SetPropFloat(listNode(0x38, i), 0x28, 0.25f);
+			}
+		}
+
+		Node* const cache2B0 = ParamNode(CacheScriptNode, 0x2B0);
+		const uint32_t truthList = cache2B0 && cache2B0->m_Parameters
+			? cache2B0->m_Parameters[0x50 / sizeof(uint32_t)] : 0;
+
+		Node* const holder14Node = ParamNode(ParamNode(CommonScriptNode, 0x84), 0x6C);
+		const uint32_t holderWord = holder14Node && holder14Node->m_Parameters
+			? holder14Node->m_Parameters[0x14 / sizeof(uint32_t)] : 0;
+		const uint32_t ammoList = holderWord
+			? *(const uint32_t*)((const char*)(uintptr_t)holderWord + 0x08) : 0;
+
+		uint32_t ammoIndex = 0;
+		const uint32_t holderNode14 = holderWord
+			? *(const uint32_t*)((const char*)(uintptr_t)holderWord + 0x14) : 0;
+		PollWord_869E80((Node*)(uintptr_t)holderNode14, 1, ammoIndex);
+		const int ammoCount = (int)ListWordAt(ammoList, ListStrideOf(216), (int)ammoIndex);
+		const bool occupied = ListWordAt(truthList, ListStrideOf(334), (int)ammoIndex) != 0;
+
+		if (ammoCount < 1 && !occupied)
+		{
+			if (flagSet(0x24))
+				return;
+			if (flagSet(0x28))
+				return;
+			if (flagSet(0x2C))
+				return;
+			flagSet(0x30);
+			return;
+		}
+
+		if (occupied)
+		{
+			if (flagSet(0x2C))
+				return;
+			if (flagSet(0x30))
+				return;
+			return;
+		}
+
+		if (flagSet(0x24))
+			return;
+		if (flagSet(0x28))
+			return;
+
+		Node* const box24 = (Node*)(uintptr_t)P[0x24 / sizeof(uint32_t)];
+		Node* const box28 = (Node*)(uintptr_t)P[0x28 / sizeof(uint32_t)];
+
+		if (box24)
+		{
+			char buffer[32];
+			std::snprintf(buffer, sizeof(buffer), "%i", ammoCount);
+			((TextBox*)box24)->SetText(buffer);
+		}
+
+		Vector4f anchorPos, rowPos, rowSize;
+		getPosOf(box24, anchorPos);
+		uint32_t bulletCount = 0;
+		PollWord_86A6A0(commonPoint, 0xA76, bulletCount);
+		Node* const lastRow = listNode(0x34, (int)bulletCount - 1);
+		getPosOf(lastRow, rowPos);
+		getSizeOf(lastRow, rowSize);
+		if (box24)
+			box24->SetPos(Vector4f(rowPos.x - rowSize.x - 5.0f, anchorPos.y, anchorPos.z, 0.0f));
+
+		Vector4f pos28;
+		getPosOf(box28, pos28);
+		if (box28)
+			box28->SetPos(Vector4f(pos28.x + 1.0f, pos28.y - 1.0f, pos28.z, 0.0f));
+
+		if (box24 && box28)
+		{
+			const char* const boxText = ((TextBox*)box24)->GetText();
+			if (boxText)
+				((TextBox*)box28)->SetText(boxText);
+		}
+
+		if (flagClear(0x24))
+			return;
+		flagClear(0x28);
+	}
+
+	//  Purpose: native @0x691A10 local (objdump + REA). Purpose:
+	//  ammo-bar visibility/refresh walker, run by methods
+	//  0x22D/0x2BE (State_6954E0), 0x13D (State_695590), 0x461
+	//  (State_695520) and Handler_6955B0 (method 0x4D6): clear the
+	//  flags of every bullet-row entry (params+0x34/0x38 lists,
+	//  journal 0xA/0xB before each entry) through Helper_62E140
+	//  under Common. Then, unless Common+0x48's property word
+	//  (+0x6C->+0x28) is 0x2B with params+0xD0 clear, resolve
+	//  availability through Helper_68FDE0 (pair[1] = Common+0x20's
+	//  property 1): when unavailable, flag params+0x1C/0x20 off
+	//  (Helper_62E110), clear params+0xD0 (journal 0x25), read
+	//  Common+0x20's flags word (+0x28: bit 0 and & 0xFFF), and
+	//  unless bit 0 is set and property 0x10F2 != 7, flag
+	//  0x24/0x28 on, re-anchor 0x2C/0x30 by the first bullet entry
+	//  (x - size.x - 5, then +1 in x) and flag them off; when
+	//  property 0x10F2 == 8, send the Cache+0x578 element (indexed
+	//  by the AmmoList value at the property-1 poll) via script
+	//  0xD0 to params+0x1C first, then (property 1 == 0x10) the
+	//  same re-anchor with off flags, else on flags for 0x2C/0x30,
+	//  and run Helper_68F0D0 when property 1 reads 0xF or after
+	//  the mode-8 send. In the 0x2B/clear case it runs
+	//  Local_68C670 and flags params+0x1C..0x30 on. Every flag
+	//  step bails on a saved callstack ref.
 	static void Local_691A10(ScriptThread* thread, void*)
 	{
-		(void)thread;
+		Node* const cur = ScriptThread::CurrentScriptNode;
+		if (!cur || !cur->m_Parameters)
+			return;
+		uint32_t* const P = cur->m_Parameters;
+
+		auto flagEntry140 = [&](const int listOff, const int idx) -> bool
+		{
+			int target = (int)ListWordAt(P[listOff / sizeof(uint32_t)], ListStrideOf(65), idx);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, &target);
+			return thread->HasCallStackRef();
+		};
+		auto flagPair140 = [&](const int off) -> bool
+		{
+			int target = (int)P[off / sizeof(uint32_t)];
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, &target);
+			return thread->HasCallStackRef();
+		};
+		auto flagPair110 = [&](const int off) -> bool
+		{
+			int target = (int)P[off / sizeof(uint32_t)];
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110(thread, &target);
+			return thread->HasCallStackRef();
+		};
+
+		const int bulletCount = P[0x34 / sizeof(uint32_t)]
+			? ListByteSize(P[0x34 / sizeof(uint32_t)]) / (int)ListStrideOf(65) : 0;
+		for (int i = 0; i < bulletCount; ++i)
+		{
+			cur->_86B4B0(0xA);
+			if (flagEntry140(0x34, i))
+				return;
+			cur->_86B4B0(0xB);
+			if (flagEntry140(0x38, i))
+				return;
+		}
+
+		Node* const common48 = ParamNode(ParamNode(CommonScriptNode, 0x84), 0x48);
+		Node* const common6c = ParamNode(common48, 0x6C);
+		const uint32_t availWord = common6c && common6c->m_Parameters
+			? common6c->m_Parameters[0x28 / sizeof(uint32_t)] : 0;
+
+		if ((int)availWord != 0x2B || P[0xD0 / sizeof(uint32_t)] != 0)
+		{
+			Node* const common20 = ParamNode(ParamNode(CommonScriptNode, 0x84), 0x6C);
+			Node* const commonPoint = common20 ? ParamNode(common20, 0x20) : nullptr;
+
+			uint32_t mode = 0;
+			PollWord_869E80(commonPoint, 1, mode);
+			uint32_t pair[2] = { 0, mode };
+			ScriptThread::CurrentScriptNode = cur;
+			Helper_68FDE0(thread, pair);
+
+			if (pair[0] == 0)
+			{
+				if (flagPair110(0x1C))
+					return;
+				if (flagPair110(0x20))
+					return;
+
+				cur->_86B4B0(0x25);
+				P[0xD0 / sizeof(uint32_t)] = 0;
+
+				const uint32_t flagsWord = commonPoint && commonPoint->m_Parameters
+					? commonPoint->m_Parameters[0x28 / sizeof(uint32_t)] : 0;
+				const uint32_t flagBit = flagsWord & 1;
+
+				bool runTail = false;
+				if ((flagBit & 1) != 0)
+				{
+					if (flagPair140(0x24))
+						return;
+					if (flagPair140(0x28))
+						return;
+				}
+				else
+				{
+					uint32_t propResult = flagsWord & 0xFFF;
+					if (commonPoint)
+						commonPoint->GetScriptEntityPropertyValue(0x10F2, (uint8_t*)&propResult);
+
+					if ((int)propResult != 7)
+					{
+						uint32_t propResult2 = flagsWord & 0xFFF;
+						if (commonPoint)
+							commonPoint->GetScriptEntityPropertyValue(0x10F2, (uint8_t*)&propResult2);
+
+						if ((int)propResult2 == 8)
+						{
+							Node* const cache578 = ParamNode(CacheScriptNode, 0x578);
+							if (CacheScriptNode)
+								CacheScriptNode->_86B4B0(0x13E);
+							cur->_86B4B0(0x1C);
+
+							uint32_t ammoIdx = 0;
+							PollWord_869E80(commonPoint, 1, ammoIdx);
+							const uint32_t ammoVal = ListWordAt(
+								P[0xAC / sizeof(uint32_t)], ListStrideOf(216), (int)ammoIdx);
+							const uint32_t element = ListWordAt(
+								cache578 && cache578->m_Parameters ? cache578->m_Parameters[0] : 0,
+								ListStrideOf(65), (int)ammoVal);
+							uint32_t elementWord = element;
+							if (Node* const dest1c = ParamNode(cur, 0x1C))
+								dest1c->TriggerGlobalScript(0xD0, &elementWord);
+							if (thread->HasCallStackRef())
+								return;
+
+							if (flagPair140(0x24))
+								return;
+							if (flagPair140(0x28))
+								return;
+
+							uint32_t mode1 = 0;
+							PollWord_869E80(commonPoint, 1, mode1);
+							if ((int)mode1 == 0x10)
+							{
+								Vector4f pos2c, sizeRow, posRow;
+								Node* const row0 = (Node*)(uintptr_t)ListWordAt(
+									P[0x34 / sizeof(uint32_t)], ListStrideOf(65), 0);
+								Node* const node2c = (Node*)(uintptr_t)P[0x2C / sizeof(uint32_t)];
+								Node* const node30 = (Node*)(uintptr_t)P[0x30 / sizeof(uint32_t)];
+								if (node2c)
+									node2c->GetPos(pos2c);
+								if (row0)
+									row0->GetPos(posRow);
+								if (row0)
+									((Sprite*)row0)->GetSpriteSize(sizeRow);
+								if (node2c)
+									node2c->SetPos(Vector4f(posRow.x - sizeRow.x - 5.0f, pos2c.y, pos2c.z, 0.0f));
+								Vector4f pos30b, size30b;
+								if (node30)
+									node30->GetPos(pos30b);
+								if (node2c)
+									node2c->GetPos(size30b);
+								if (node30)
+									node30->SetPos(Vector4f(size30b.x + 1.0f, pos30b.y, pos30b.z, 0.0f));
+
+								if (flagPair110(0x2C))
+									return;
+								if (flagPair110(0x30))
+									return;
+							}
+							else
+							{
+								if (flagPair140(0x2C))
+									return;
+								if (flagPair140(0x30))
+									return;
+							}
+
+							uint32_t modeF = 0;
+							PollWord_869E80(commonPoint, 1, modeF);
+							runTail = (int)modeF == 0xF;
+						}
+						else
+						{
+							Node* const cache578 = ParamNode(CacheScriptNode, 0x578);
+							if (CacheScriptNode)
+								CacheScriptNode->_86B4B0(0x13E);
+							cur->_86B4B0(0x1C);
+
+							uint32_t ammoIdx = 0;
+							PollWord_869E80(commonPoint, 1, ammoIdx);
+							const uint32_t ammoVal = ListWordAt(
+								P[0xAC / sizeof(uint32_t)], ListStrideOf(216), (int)ammoIdx);
+							const uint32_t element = ListWordAt(
+								cache578 && cache578->m_Parameters ? cache578->m_Parameters[0] : 0,
+								ListStrideOf(65), (int)ammoVal);
+							uint32_t elementWord = element;
+							if (Node* const dest1c = ParamNode(cur, 0x1C))
+								dest1c->TriggerGlobalScript(0xD0, &elementWord);
+
+							runTail = !thread->HasCallStackRef();
+						}
+					}
+					else
+					{
+						if (flagPair140(0x24))
+							return;
+						if (flagPair140(0x28))
+							return;
+
+						Vector4f pos2c, sizeRow, posRow;
+						Node* const row0 = (Node*)(uintptr_t)ListWordAt(
+							P[0x34 / sizeof(uint32_t)], ListStrideOf(65), 0);
+						Node* const node2c = (Node*)(uintptr_t)P[0x2C / sizeof(uint32_t)];
+						Node* const node30 = (Node*)(uintptr_t)P[0x30 / sizeof(uint32_t)];
+						if (node2c)
+							node2c->GetPos(pos2c);
+						if (row0)
+							row0->GetPos(posRow);
+						if (row0)
+							((Sprite*)row0)->GetSpriteSize(sizeRow);
+						if (node2c)
+							node2c->SetPos(Vector4f(posRow.x - sizeRow.x - 5.0f, pos2c.y, pos2c.z, 0.0f));
+						Vector4f pos30b, size30b;
+						if (node30)
+							node30->GetPos(pos30b);
+						if (node2c)
+							node2c->GetPos(size30b);
+						if (node30)
+							node30->SetPos(Vector4f(size30b.x + 1.0f, pos30b.y, pos30b.z, 0.0f));
+
+						if (flagPair110(0x2C))
+							return;
+						if (flagPair110(0x30))
+							return;
+
+						Node* const cache578 = ParamNode(CacheScriptNode, 0x578);
+						if (CacheScriptNode)
+							CacheScriptNode->_86B4B0(0x13E);
+						uint32_t firstElem = 0;
+						if (cache578 && cache578->m_Parameters)
+						{
+							const uint32_t listWord = cache578->m_Parameters[0];
+							firstElem = ListWordAt(listWord, ListStrideOf(65), 0);
+						}
+						uint32_t elementWord = firstElem;
+						if (Node* const dest1c = ParamNode(cur, 0x1C))
+							dest1c->TriggerGlobalScript(0xD0, &elementWord);
+						return;
+					}
+				}
+
+				if (runTail)
+				{
+					ScriptThread::CurrentScriptNode = cur;
+					Helper_68F0D0(thread, nullptr);
+				}
+				return;
+			}
+		}
+
+		ScriptThread::CurrentScriptNode = cur;
+		Local_68C670(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+
+		if (flagPair140(0x1C))
+			return;
+		if (flagPair140(0x20))
+			return;
+		if (flagPair140(0x24))
+			return;
+		if (flagPair140(0x28))
+			return;
+		if (flagPair140(0x2C))
+			return;
+		flagPair140(0x30);
+	}
+
+	//  Purpose: native @0x629A10 pair advance (per-file copy of the
+	//  database_player_status helper): pair[0] = pair[1], or its
+	//  next sibling when pair[1] is named "NodeCursor"; null
+	//  input yields 0.
+	static void Helper_629A10(ScriptThread*, uint32_t pair[2])
+	{
+		if (!pair)
+			return;
+		Node* const input = (Node*)(uintptr_t)pair[1];
+		if (!input)
+		{
+			pair[0] = 0;
+			return;
+		}
+		const char* const name = input->GetName();
+		if (name && std::strcmp(name, "NodeCursor") == 0)
+			pair[0] = (uint32_t)(uintptr_t)input->m_NextSibling;
+		else
+			pair[0] = pair[1];
+	}
+
+	//  Purpose: native @0x695640 local (objdump + REA). Purpose:
+	//  weapon-select text refresh, run by State_695CC0/State_695D40
+	//  (methods 0x4D4/0x4D5): the branch mirror is selected by
+	//  params+0xC0. Forward (clear): Helper_692510 scan -> its
+	//  Helper_68FC60 availability -> 0xD0 send to params+0x40,
+	//  then Helper_692860 scan, the text-slot block (property
+	//  0x55 of the Cache params+0x3BC row into params+0x50's slot,
+	//  then its +0xD8 word masked ((w << 5) >> 21)), a
+	//  Helper_68FC60 for params+0xBC -> 0xD0 send to +0x3C, and a
+	//  Helper_68FC60 for the second scan -> 0xD0 send to +0x44.
+	//  Reverse (set): Helper_692860 scan -> 0x40 send, then
+	//  Helper_692510 scan, the same slot block, the +0xBC send
+	//  to +0x3C and the second-scan send to +0x44. Sends pick
+	//  the Cache+0x56C (journal 0x13B, indexed by the slot),
+	//  +0x574 (0x13D, indexed by the Common tag word when the
+	//  slot is 0xE) or +0x570 (0x13C) element by availability.
+	//  Every step bails on a saved callstack ref.
+	static void Local_695640(ScriptThread* thread, void*)
+	{
+		Node* const cur = ScriptThread::CurrentScriptNode;
+		if (!cur || !cur->m_Parameters)
+			return;
+		uint32_t* const P = cur->m_Parameters;
+
+		const uint32_t initialTag = InventoryListWord(CommonScriptNode, 0x74);
+
+		auto listElem65 = [&](const int cacheOff, const int idx) -> uint32_t
+		{
+			Node* const holder = ParamNode(CacheScriptNode, cacheOff);
+			const uint32_t listWord = holder && holder->m_Parameters ? holder->m_Parameters[0] : 0;
+			return ListWordAt(listWord, ListStrideOf(65), idx);
+		};
+		auto availabilityFor = [&](const uint32_t index) -> uint32_t
+		{
+			uint32_t pair[2] = { index, 0 };
+			ScriptThread::CurrentScriptNode = cur;
+			Helper_68FC60(thread, pair);
+			return pair[0];
+		};
+		auto sendElement = [&](const uint32_t avail, const uint32_t index, const int destOff) -> void
+		{
+			uint32_t element = 0;
+			if (avail == 0)
+			{
+				if (index != 0xE)
+				{
+					if (CacheScriptNode)
+						CacheScriptNode->_86B4B0(0x13B);
+					element = listElem65(0x56C, (int)index);
+				}
+				else
+				{
+					if (CacheScriptNode)
+						CacheScriptNode->_86B4B0(0x13D);
+					element = listElem65(0x574, (int)initialTag);
+				}
+			}
+			else
+			{
+				if (CacheScriptNode)
+					CacheScriptNode->_86B4B0(0x13C);
+				element = listElem65(0x570, (int)index);
+			}
+			uint32_t elementWord = element;
+			if (Node* const dest = (Node*)(uintptr_t)P[destOff / sizeof(uint32_t)])
+				dest->TriggerGlobalScript(0xD0, &elementWord);
+		};
+		auto scanResolve = [&](const bool forward, uint32_t& resolved) -> bool
+		{
+			ScriptThread::CurrentScriptNode = cur;
+			if (forward)
+				Helper_692510(thread, &resolved);
+			else
+				Helper_692860(thread, &resolved);
+			return !thread->HasCallStackRef();
+		};
+		auto slotBlock = [&]() -> void
+		{
+			Node* const source = ParamNode(CacheScriptNode, 0x3BC);
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(0xCF);
+			uint32_t slotWord = 0;
+			if (source)
+				source->GetScriptEntityPropertyValue(0x55, (uint8_t*)&slotWord);
+			Node* const descr = (Node*)(uintptr_t)P[0x50 / sizeof(uint32_t)];
+			if (descr)
+				((TextBox*)descr)->SetTextSlotIndex((int)slotWord);
+			const uint32_t slotRaw = descr ? *(const uint32_t*)((const char*)descr + 0xD8) : 0;
+			if (descr)
+				((TextBox*)descr)->SetTextSlotIndex((int)(((int32_t)(slotRaw << 5)) >> 21));
+		};
+
+		const bool forward = P[0xC0 / sizeof(uint32_t)] == 0;
+
+		//  First scan (forward Helper_692510 / reverse Helper_692860) -> +0x40.
+		uint32_t firstScan = 0;
+		if (!scanResolve(forward, firstScan))
+			return;
+		sendElement(availabilityFor(firstScan), firstScan, 0x40);
+		if (thread->HasCallStackRef())
+			return;
+
+		//  Second scan (opposite direction); its result is held
+		//  for the final +0x44 send. Then the slot block.
+		uint32_t secondScan = 0;
+		if (!scanResolve(!forward, secondScan))
+			return;
+
+		slotBlock();
+
+		//  params+0xBC send to +0x3C.
+		sendElement(availabilityFor(P[0xBC / sizeof(uint32_t)]), P[0xBC / sizeof(uint32_t)], 0x3C);
+		if (thread->HasCallStackRef())
+			return;
+
+		//  Second-scan send to +0x44.
+		sendElement(availabilityFor(secondScan), secondScan, 0x44);
 	}
 
 	//  Native 0x68C670 (objdump + REA). Purpose: refresh walker invoked
@@ -860,13 +1866,569 @@ public:
 		}
 	}
 
-	//  Purpose: native @0x695640 local (NOTE: not fully decoded —
-	//  class-specific refresh walker invoked with a null second
-	//  argument by State_695CC0 / State_695D40).
-	static void Local_695640(ScriptThread* thread, void*)
+	//  Purpose: native @0x692B90 local (objdump + REA). Purpose:
+	//  one-time ammo-bar widget resolution + first layout, run by
+	//  State_695490 on method 0x11F/0x13A: FindNode_Impl resolves
+	//  the fourteen named widgets (Ammo Sprite/BG, Ammo TB/BG,
+	//  Ammo Unlimited TB/BG, Top/Middle/Bottom Weapon Sprite,
+	//  Focus Background Sprite, TempSprite, Weapon Descr TB/BG
+	//  into params+0x1C..0x54, journals 4,5,6,7,8,9,0xC..0x12),
+	//  then resolves "TextSlots" under GetScene and a
+	//  "HUD_TextSlot" template under it, TriggerScript(0x48, 0xD3)
+	//  on params+0x50/0x54 with the template, sizes the widgets
+	//  (32x32, 50x50, 96x48, 128x64, 170x110, 200x100), anchors them
+	//  to the Cache 0x80/0x94/0x98 screen params (top-right minus
+	//  own width; +45/+48 offsets; -24 steps), zeroes their alpha
+	//  property 0x28, snapshots positions into params+0x58..0x9C
+	//  (journals 0x13,0x14,0x15 and 0x16..0x18), styles the
+	//  description boxes (text scale 0.66, cleared text, copied
+	//  text scale/colour/alignment from BG to FG), seeds the
+	//  fade params 0xA0/0xA4/0xA8 = 0.25/1.0/0.25 (journals
+	//  0x19,0x1A,0x1B), builds the ammo table via Helper_68C800,
+	//  seeds 0xB0/0xB4/0xB8 = 2.0/0.5/0.25 (journals 0x1D,0x1E,0x1F)
+	//  and params+0xC4 = 1 (journal 0x22), then fills the bullet
+	//  rows: clear params+0x34 (op 3), walk "Bullet Row"
+	//  siblings via Helper_629A10 pushing each (op 9) and placing
+	//  8x16 bullets (journal 0xA, alpha 1.0); reset params+0x38
+	//  the same way (journal 0xB) and walk "Sec Bullet Row"
+	//  siblings, each cloned 64x16 at 0.66 text scale with the
+	//  Common+0x1C8 colour, alignment 1 and the description
+	//  styling; finally style the last bullet as the description
+	//  template (TriggerScript 0x48/0xD3 with Cache+0x2DC, text
+	//  slot index 0xF4, copied size/scale/colour/alignment/pos),
+	//  journal 0x25, clear params+0xD0 and write 1 to *outValue.
+	//  Every FindNode/layout step bails on a saved callstack ref.
+	static void Local_692B90(ScriptThread* thread, uint32_t* outValue)
 	{
-		(void)thread;
+		Node* const cur = ScriptThread::CurrentScriptNode;
+		if (!cur || !cur->m_Parameters)
+			return;
+		uint32_t* const P = cur->m_Parameters;
+
+		auto bail = [&]() { return thread->HasCallStackRef(); };
+		auto findStore = [&](Node* from, const char* name, const int journal, const int off) -> bool
+		{
+			int buf[2] = { 0, (int)(uintptr_t)name };
+			if (from)
+				from->FindNode_Impl(buf);
+			cur->_86B4B0((uint32_t)journal);
+			P[off / sizeof(uint32_t)] = (uint32_t)buf[0];
+			return buf[0] != 0;
+		};
+		auto getPosOf = [](Node* n, Vector4f& v) { v = Vector4f(); if (n) n->GetPos(v); };
+		auto getSizeOf = [](Node* n, Vector4f& v) { v = Vector4f(); if (n) ((Sprite*)n)->GetSpriteSize(v); };
+		auto setPosOf = [](Node* n, const Vector4f& v) { if (n) n->SetPos(v); };
+		auto setSizeOf = [](Node* n, const Vector4f& v) { if (n) ((Sprite*)n)->SetSpriteSize(v); };
+		auto nodeAt = [&](const int off) -> Node* { return (Node*)(uintptr_t)P[off / sizeof(uint32_t)]; };
+		auto pf = [&](const int off) -> float& { return *(float*)&P[off / sizeof(uint32_t)]; };
+		auto cacheFloat = [&](const int off) -> float
+		{
+			return CacheScriptNode && CacheScriptNode->m_Parameters
+				? *(const float*)&CacheScriptNode->m_Parameters[off / sizeof(uint32_t)] : 0.0f;
+		};
+
+		if (!findStore(cur, "Ammo Sprite", 4, 0x1C) || bail())
+			return;
+		if (!findStore(cur, "Ammo Sprite BG", 5, 0x20) || bail())
+			return;
+		if (!findStore(cur, "Ammo TB", 6, 0x24) || bail())
+			return;
+		if (!findStore(cur, "Ammo TB BG", 7, 0x28) || bail())
+			return;
+		if (!findStore(cur, "Ammo Unlimited TB", 8, 0x2C) || bail())
+			return;
+		if (!findStore(cur, "Ammo Unlimited TB BG", 9, 0x30) || bail())
+			return;
+		if (!findStore(cur, "Top Weapon Sprite", 0xC, 0x3C) || bail())
+			return;
+		if (!findStore(cur, "Middle Weapon Sprite", 0xD, 0x40) || bail())
+			return;
+		if (!findStore(cur, "Bottom Weapon Sprite", 0xE, 0x44) || bail())
+			return;
+		if (!findStore(cur, "Focus Background Sprite", 0xF, 0x48) || bail())
+			return;
+		if (!findStore(cur, "TempSprite", 0x10, 0x4C) || bail())
+			return;
+		if (!findStore(cur, "Weapon Descr TB", 0x11, 0x50) || bail())
+			return;
+		if (!findStore(cur, "Weapon Descr TB BG", 0x12, 0x54) || bail())
+			return;
+
+		Node* textSlots = nullptr;
+		{
+			Node* const scene = cur->GetScene();
+			int buf[2] = { 0, (int)(uintptr_t)"TextSlots" };
+			if (scene)
+				scene->FindNode_Impl(buf);
+			textSlots = (Node*)(uintptr_t)buf[0];
+		}
+		if (bail())
+			return;
+
+		Node* textSlotTemplate = nullptr;
+		{
+			int buf[2] = { 0, (int)(uintptr_t)"HUD_TextSlot" };
+			if (textSlots)
+				textSlots->FindNode_Impl(buf);
+			textSlotTemplate = (Node*)(uintptr_t)buf[0];
+		}
+		if (bail())
+			return;
+
+		{
+			Node* const descr = nodeAt(0x50);
+			if (descr)
+				descr->TriggerScript(0x48, 0xD3, (const uint8_t*)&textSlotTemplate);
+		}
+		if (bail())
+			return;
+		{
+			Node* const descrBg = nodeAt(0x54);
+			if (descrBg)
+				descrBg->TriggerScript(0x48, 0xD3, (const uint8_t*)&textSlotTemplate);
+		}
+		if (bail())
+			return;
+
+		//  Ammo sprite (params+0x1C): 32x32 at the top-right anchor.
+		setSizeOf(nodeAt(0x1C), Vector4f(32.0f, 32.0f, 0.0f, 0.0f));
+		{
+			Vector4f size;
+			getSizeOf(nodeAt(0x1C), size);
+			setPosOf(nodeAt(0x1C), Vector4f(cacheFloat(0x80) - cacheFloat(0x94) - size.x, cacheFloat(0x98), 0.0f, 0.0f));
+		}
+		{
+			int target = (int)P[0x1C / sizeof(uint32_t)];
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, &target);
+		}
+		if (bail())
+			return;
+
+		//  Ammo sprite BG (params+0x20): 50x50 centred over the ammo sprite.
+		setSizeOf(nodeAt(0x20), Vector4f(50.0f, 50.0f, 0.0f, 0.0f));
+		{
+			Vector4f posA, sizeBg, sizeA;
+			getPosOf(nodeAt(0x1C), posA);
+			getSizeOf(nodeAt(0x20), sizeBg);
+			getSizeOf(nodeAt(0x1C), sizeA);
+			setPosOf(nodeAt(0x20), Vector4f(
+				posA.x - (sizeBg.x * 0.5f - sizeA.x * 0.5f),
+				posA.y - (sizeBg.y * 0.5f - sizeA.y * 0.5f), 0.0f, 0.0f));
+		}
+		{
+			int target = (int)P[0x20 / sizeof(uint32_t)];
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, &target);
+		}
+		if (bail())
+			return;
+
+		//  Top weapon sprite (params+0x3C): 96x48 under the ammo sprite.
+		setSizeOf(nodeAt(0x3C), Vector4f(96.0f, 48.0f, 0.0f, 0.0f));
+		{
+			Vector4f size, sizeAmmo;
+			getSizeOf(nodeAt(0x3C), size);
+			getSizeOf(nodeAt(0x1C), sizeAmmo);
+			setPosOf(nodeAt(0x3C), Vector4f(
+				cacheFloat(0x80) - cacheFloat(0x94) - size.x,
+				cacheFloat(0x98) + sizeAmmo.y + 45.0f, 0.0f, 0.0f));
+		}
+		SetPropFloat(nodeAt(0x3C), 0x28, 0.0f);
+		{
+			Vector4f pos;
+			getPosOf(nodeAt(0x3C), pos);
+			cur->_86B4B0(0x13);
+			pf(0x58) = pos.x; pf(0x5C) = pos.y; pf(0x60) = pos.z;
+		}
+		{
+			Vector4f size;
+			getSizeOf(nodeAt(0x3C), size);
+			cur->_86B4B0(0x16);
+			pf(0x7C) = size.x; pf(0x80) = size.y; pf(0x84) = size.z;
+		}
+
+		//  Middle weapon sprite (params+0x40): 128x64, -24 below top.
+		setSizeOf(nodeAt(0x40), Vector4f(128.0f, 64.0f, 0.0f, 0.0f));
+		{
+			Vector4f size, posTop, sizeTop;
+			getSizeOf(nodeAt(0x40), size);
+			getPosOf(nodeAt(0x3C), posTop);
+			getSizeOf(nodeAt(0x3C), sizeTop);
+			setPosOf(nodeAt(0x40), Vector4f(
+				cacheFloat(0x80) - cacheFloat(0x94) - size.x,
+				sizeTop.y + posTop.y - 24.0f, 0.0f, 0.0f));
+		}
+		SetPropFloat(nodeAt(0x40), 0x28, 0.0f);
+		{
+			Vector4f pos;
+			getPosOf(nodeAt(0x40), pos);
+			cur->_86B4B0(0x14);
+			pf(0x64) = pos.x; pf(0x68) = pos.y; pf(0x6C) = pos.z;
+		}
+		{
+			Vector4f size;
+			getSizeOf(nodeAt(0x40), size);
+			cur->_86B4B0(0x17);
+			pf(0x88) = size.x; pf(0x8C) = size.y; pf(0x90) = size.z;
+		}
+
+		//  Bottom weapon sprite (params+0x44): 96x48, -24 below middle.
+		setSizeOf(nodeAt(0x44), Vector4f(96.0f, 48.0f, 0.0f, 0.0f));
+		{
+			Vector4f size, posMid, sizeMid;
+			getSizeOf(nodeAt(0x44), size);
+			getPosOf(nodeAt(0x40), posMid);
+			getSizeOf(nodeAt(0x40), sizeMid);
+			setPosOf(nodeAt(0x44), Vector4f(
+				cacheFloat(0x80) - cacheFloat(0x94) - size.x,
+				sizeMid.y + posMid.y - 24.0f, 0.0f, 0.0f));
+		}
+		SetPropFloat(nodeAt(0x44), 0x28, 0.0f);
+		{
+			Vector4f pos;
+			getPosOf(nodeAt(0x44), pos);
+			cur->_86B4B0(0x15);
+			pf(0x70) = pos.x; pf(0x74) = pos.y; pf(0x78) = pos.z;
+		}
+		{
+			Vector4f size;
+			getSizeOf(nodeAt(0x44), size);
+			cur->_86B4B0(0x18);
+			pf(0x94) = size.x; pf(0x98) = size.y; pf(0x9C) = size.z;
+		}
+
+		//  Focus background (params+0x48): 170x110 centred on the bottom sprite.
+		setSizeOf(nodeAt(0x48), Vector4f(170.0f, 110.0f, 0.0f, 0.0f));
+		{
+			Vector4f posBot, sizeFocus, sizeBot;
+			getPosOf(nodeAt(0x44), posBot);
+			getSizeOf(nodeAt(0x48), sizeFocus);
+			getSizeOf(nodeAt(0x44), sizeBot);
+			setPosOf(nodeAt(0x48), Vector4f(
+				posBot.x - (sizeFocus.x - sizeBot.x) * 0.5f,
+				posBot.y - (sizeFocus.y - sizeBot.y) * 0.5f,
+				posBot.z - 1.0f, 0.0f));
+		}
+		SetPropFloat(nodeAt(0x48), 0x28, 0.0f);
+
+		//  Weapon description (params+0x50): 200x100 left of its slot.
+		setSizeOf(nodeAt(0x50), Vector4f(200.0f, 100.0f, 0.0f, 0.0f));
+		{
+			Vector4f posDescr, posSlot, sizeSlot, sizeFocus;
+			getPosOf(nodeAt(0x50), posDescr);
+			getPosOf(nodeAt(0x44), posSlot);
+			getSizeOf(nodeAt(0x44), sizeSlot);
+			getSizeOf(nodeAt(0x48), sizeFocus);
+			setPosOf(nodeAt(0x50), Vector4f(
+				posDescr.x - sizeSlot.x,
+				(sizeSlot.y * 0.5f + posSlot.y) - sizeFocus.y * 0.5f, 0.0f, 0.0f));
+		}
+		{
+			const float scaleArr[4] = { 0.66f, 0.66f, 0.0f, 0.0f };
+			if (Node* const descr = nodeAt(0x50))
+				((TextBox*)descr)->SetTextScale(scaleArr);
+		}
+		SetPropFloat(nodeAt(0x50), 0x28, 0.0f);
+		if (Node* const descr = nodeAt(0x50))
+			((TextBox*)descr)->SetText("");
+
+		//  Description BG (params+0x54) mirrors the description sprite.
+		{
+			Vector4f sizeDescr;
+			getSizeOf(nodeAt(0x50), sizeDescr);
+			setSizeOf(nodeAt(0x54), Vector4f(sizeDescr.x, sizeDescr.y, sizeDescr.z, 0.0f));
+		}
+		{
+			Vector4f posDescr;
+			getPosOf(nodeAt(0x50), posDescr);
+			setPosOf(nodeAt(0x54), Vector4f(posDescr.x + 1.0f, posDescr.y + 1.0f, posDescr.z, 0.0f));
+		}
+		{
+			Vector4f scale;
+			if (Node* const descr = nodeAt(0x50))
+				((TextBox*)descr)->GetTextScale(scale);
+			if (Node* const descrBg = nodeAt(0x54))
+				((TextBox*)descrBg)->SetTextScale((const float*)&scale);
+		}
+		SetPropFloat(nodeAt(0x54), 0x28, 0.0f);
+		if (Node* const descrBg = nodeAt(0x54))
+			((TextBox*)descrBg)->SetText("");
+		if (Node* const descrBg = nodeAt(0x54))
+			((TextBox*)descrBg)->SetTextColor(ColorRGB(0.0f, 0.0f, 0.0f, 0.0f));
+
+		cur->_86B4B0(0x19);
+		pf(0xA0) = 0.25f;
+		cur->_86B4B0(0x1A);
+		pf(0xA4) = 1.0f;
+		cur->_86B4B0(0x1B);
+		pf(0xA8) = 0.25f;
+
+		ScriptThread::CurrentScriptNode = cur;
+		Helper_68C800(thread, nullptr);
+		if (bail())
+			return;
+
+		cur->_86B4B0(0x1D);
+		pf(0xB0) = 2.0f;
+		cur->_86B4B0(0x1E);
+		pf(0xB4) = 0.5f;
+		cur->_86B4B0(0x1F);
+		pf(0xB8) = 0.25f;
+		cur->_86B4B0(0x22);
+		P[0xC4 / sizeof(uint32_t)] = 1;
+
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+
+		//  Bullet row (params+0x34): clear, then clone "Bullet Row"
+		//  siblings as 8x16 bullets marching left from row entry 0.
+		{
+			Node* rowNode = nullptr;
+			{
+				int buf[2] = { 0, (int)(uintptr_t)"Bullet Row" };
+				cur->FindNode_Impl(buf);
+				rowNode = (Node*)(uintptr_t)buf[0];
+			}
+			if (bail())
+				return;
+
+			cur->_86B4B0(0xA);
+			if (listType)
+			{
+				uint32_t work = P[0x34 / sizeof(uint32_t)];
+				int* pp[1] = { (int*)&work };
+				listType->PerformOperation(3, pp);
+				P[0x34 / sizeof(uint32_t)] = work;
+			}
+
+			float step = 1.0f;
+			if (rowNode)
+			{
+				Vector4f anchorPos, rowPos, rowSize, size0;
+				getPosOf(nodeAt(0x1C), anchorPos);
+				getPosOf(rowNode, rowPos);
+				getSizeOf(rowNode, rowSize);
+				getSizeOf((Node*)(uintptr_t)ListWordAt(P[0x34 / sizeof(uint32_t)], ListStrideOf(65), 0), size0);
+
+				setSizeOf(rowNode, Vector4f(8.0f, 16.0f, 0.0f, 0.0f));
+				setPosOf(rowNode, Vector4f(
+					(rowPos.x - (rowSize.x - 2.0f) * step) - 5.0f,
+					(rowSize.y + anchorPos.y) - size0.x, 0.0f, 0.0f));
+				SetPropFloat(rowNode, 0x28, 1.0f);
+
+				cur->_86B4B0(0xA);
+				if (listType)
+				{
+					uint32_t elem = (uint32_t)(uintptr_t)rowNode;
+					int* pp[2] = { (int*)&elem, (int*)&P[0x34 / sizeof(uint32_t)] };
+					listType->PerformOperation(9, pp);
+				}
+
+				uint32_t cursor = (uint32_t)(uintptr_t)rowNode;
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				uint32_t pair[2] = { cursor, cursor };
+				Helper_629A10(thread, pair);
+				while (!bail() && pair[0] != 0)
+				{
+					++step;
+					cursor = pair[0];
+					pair[1] = cursor;
+					ScriptThread::CurrentScriptNode = CommonScriptNode;
+					Helper_629A10(thread, pair);
+				}
+				if (bail())
+					return;
+			}
+		}
+
+		//  Secondary bullet row (params+0x38): clone "Sec Bullet Row"
+		//  siblings as 64x16 bullets styled from the description box.
+		{
+			Node* secRow = nullptr;
+			{
+				int buf[2] = { 0, (int)(uintptr_t)"Sec Bullet Row" };
+				cur->FindNode_Impl(buf);
+				secRow = (Node*)(uintptr_t)buf[0];
+			}
+			if (bail())
+				return;
+
+			cur->_86B4B0(0xB);
+			if (listType)
+			{
+				uint32_t work = P[0x38 / sizeof(uint32_t)];
+				int* pp[1] = { (int*)&work };
+				listType->PerformOperation(3, pp);
+				P[0x38 / sizeof(uint32_t)] = work;
+			}
+
+			if (secRow)
+			{
+				int index = 0;
+				uint32_t cursor = (uint32_t)(uintptr_t)secRow;
+				for (;;)
+				{
+					setSizeOf(secRow, Vector4f(64.0f, 16.0f, 0.0f, 0.0f));
+					{
+						const float scaleArr[4] = { 0.66f, 0.66f, 0.0f, 0.0f };
+						((TextBox*)secRow)->SetTextScale(scaleArr);
+					}
+					{
+						Vector4f col;
+						if (CommonScriptNode && CommonScriptNode->m_Parameters)
+						{
+							const uint32_t* const cp = CommonScriptNode->m_Parameters;
+							col.x = *(const float*)&cp[0x1C8 / sizeof(uint32_t)];
+							col.y = *(const float*)&cp[0x1CC / sizeof(uint32_t)];
+							col.z = *(const float*)&cp[0x1D0 / sizeof(uint32_t)];
+						}
+						((TextBox*)secRow)->SetTextColor(ColorRGB(col.x, col.y, col.z, 0.0f));
+					}
+					((TextBox*)secRow)->SetHorizontalAlignment((eHorizontalAlign)1);
+
+					uint32_t pair[2] = { cursor, cursor };
+					ScriptThread::CurrentScriptNode = CommonScriptNode;
+					Helper_629A10(thread, pair);
+					if (bail())
+						return;
+
+					//  First clone consumes the found row; later
+					//  clones build on the previously pushed entry.
+					Node* const cloneNode = index == 0
+						? secRow
+						: (Node*)(uintptr_t)ListWordAt(P[0x34 / sizeof(uint32_t)], ListStrideOf(65), index - 1);
+					Vector4f clonePos, cloneSize;
+					getPosOf(cloneNode, clonePos);
+					getSizeOf(cloneNode, cloneSize);
+					setPosOf(secRow, Vector4f(clonePos.x + 1.0f, clonePos.y - cloneSize.y - 1.0f, clonePos.z, 0.0f));
+					SetPropFloat(secRow, 0x28, 1.0f);
+
+					cur->_86B4B0(0xB);
+					if (listType)
+					{
+						uint32_t elem = (uint32_t)(uintptr_t)secRow;
+						int* pp[2] = { (int*)&elem, (int*)&P[0x38 / sizeof(uint32_t)] };
+						listType->PerformOperation(9, pp);
+					}
+
+					++index;
+					cursor = pair[0];
+					if (cursor == 0)
+						break;
+					secRow = (Node*)(uintptr_t)cursor;
+				}
+			}
+		}
+
+		//  Style the last bullet row entry as the description
+		//  template: copy size/text-scale/text-colour/alignment/
+		//  position from params+0x24/0x28, TriggerScript the
+		//  Cache+0x2DC value on it, set text slot 0xF4, flag the
+		//  journal and report success.
+		{
+			Node* const box24 = nodeAt(0x24);
+			Node* const box28 = nodeAt(0x28);
+			Node* const box2c = nodeAt(0x2C);
+			Node* const box30 = nodeAt(0x30);
+			const int lastIdx = P[0x34 / sizeof(uint32_t)]
+				? ListByteSize(P[0x34 / sizeof(uint32_t)]) / (int)ListStrideOf(65) - 1 : -1;
+			Node* const lastRow = (Node*)(uintptr_t)ListWordAt(P[0x34 / sizeof(uint32_t)], ListStrideOf(65), lastIdx);
+
+			if (lastRow)
+			{
+				Vector4f size, scale, pos24, pos28;
+				getSizeOf(box24, size);
+				setSizeOf(lastRow, size);
+				getPosOf(box24, pos24);
+				setPosOf(lastRow, Vector4f(pos24.x, pos24.y - (size.y + 1.0f), pos24.z, 0.0f));
+				if (box28)
+					((TextBox*)box28)->SetText("");
+
+				if (box24)
+					((TextBox*)box24)->GetTextScale(scale);
+				if (lastRow)
+					((TextBox*)lastRow)->SetTextScale((const float*)&scale);
+
+				ColorRGB col;
+				if (box24)
+					((TextBox*)box24)->GetTextColor(col);
+				if (box28)
+					((TextBox*)box28)->SetTextColor(col);
+				if (box2c)
+				{
+					((TextBox*)box2c)->SetTextColor(ColorRGB(0.0f, 0.0f, 0.0f, 0.0f));
+					Vector4f rowSize;
+					getSizeOf(box24, rowSize);
+					setSizeOf(box2c, rowSize);
+				}
+				if (box24)
+				{
+					Vector4f bgScale;
+					((TextBox*)box24)->GetTextScale(bgScale);
+					if (box2c)
+						((TextBox*)box2c)->SetTextScale((const float*)&bgScale);
+					ColorRGB bgCol;
+					((TextBox*)box24)->GetTextColor(bgCol);
+					if (box2c)
+						((TextBox*)box2c)->SetTextColor(bgCol);
+					if (box24)
+						((TextBox*)box2c)->SetHorizontalAlignment(((TextBox*)box24)->GetHorizontalAlignment());
+				}
+				if (box28)
+					box28->GetPos(pos28);
+				if (box30)
+					box30->SetPos(Vector4f(pos28.x + 1.0f, pos28.y - 1.0f, pos28.z, 0.0f));
+				if (box28)
+					((TextBox*)box28)->SetText("");
+
+				uint32_t cache2dc = CacheScriptNode && CacheScriptNode->m_Parameters
+					? CacheScriptNode->m_Parameters[0x2DC / sizeof(uint32_t)] : 0;
+				if (box2c)
+					box2c->TriggerScript(0x48, 0xD3, (const uint8_t*)&cache2dc);
+				if (bail())
+					return;
+				if (box2c)
+					((TextBox*)box2c)->SetTextSlotIndex(0xF4);
+
+				Vector4f pos2c;
+				getPosOf(box2c, pos2c);
+				setSizeOf(box30, Vector4f(pos2c.x, pos2c.y, pos2c.z, 0.0f));
+				if (box28)
+				{
+					Vector4f s;
+					((TextBox*)box28)->GetTextScale(s);
+					if (box30)
+						((TextBox*)box30)->SetTextScale((const float*)&s);
+					ColorRGB c;
+					((TextBox*)box28)->GetTextColor(c);
+					if (box30)
+						((TextBox*)box30)->SetTextColor(c);
+					if (box30)
+						((TextBox*)box30)->SetHorizontalAlignment(((TextBox*)box28)->GetHorizontalAlignment());
+				}
+				Vector4f pos28b;
+				getPosOf(box28, pos28b);
+				if (box30)
+					box30->SetPos(pos28b);
+
+				uint32_t cache2dc2 = CacheScriptNode && CacheScriptNode->m_Parameters
+					? CacheScriptNode->m_Parameters[0x2DC / sizeof(uint32_t)] : 0;
+				if (box30)
+					box30->TriggerScript(0x48, 0xD3, (const uint8_t*)&cache2dc2);
+				if (bail())
+					return;
+				if (box30)
+					((TextBox*)box30)->SetTextSlotIndex(0xF4);
+			}
+		}
+
+		cur->_86B4B0(0x25);
+		P[0xD0 / sizeof(uint32_t)] = 0;
+		if (outValue)
+			*outValue = 1;
 	}
+
+
 
 	//  Native 0x6919B0 (objdump). Purpose: method 0x11E state —
 	//  register the staged pair (Handler_68C4F0 / Handler_68D100)
