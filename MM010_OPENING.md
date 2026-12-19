@@ -131,11 +131,19 @@ a different character's `MoveCtrl`).
 
 `PlayerAnims` (731 nodes) contains `wire`, `wire_glide`, `wire_lift`,
 `wire_lift_into`, `wire_lift_outof`, `slide` and `slide_stop`. The
-`wire_glide` `MotionAnimSlot` is now bound to the player's motion layer by
-`character_special_Move_ctrl::BindWireGlideFallback`; live state shows
-`playing=1` and `weight=1`. The port never advances `AnimLayer` play
-positions (`playpos` stays 0), so the layer cannot carry the player by
-itself.
+`wire_glide` `MotionAnimSlot` is bound to the player's motion layer by
+`character_special_Move_ctrl::BindWireGlideFallback` (`playing=1`,
+`weight=1`). The port had no animation time advance at all;
+`AnimLayer::AdvancePlayPosition` now advances the clip (`playpos` cycles).
+
+`AnimSlot::Flags.GamePivotIndex` was never assigned in the port (it stayed
+-1), so even a bound clip could not produce motion-layer pivot movement.
+`AnimSlot::ResolveGamePivotIndex` now finds the animation's `GamePivot` track
+(index 0 for `wire_glide`). Its start and end positions are identical
+`(-0.00,-1.24,-0.00)`: `wire_glide` is genuinely in-place, so animation root
+motion is ruled out as the wire travel source. Travel must come from the
+wire physics/velocity path; that path is incomplete and currently crashes on
+an invalid node word (`GetWorldMatrix(this=0x80000000)`).
 
 Until that is recovered, the Linux bridge rides the player along the
 authored markers from the wire start to `Teleport_Room`
