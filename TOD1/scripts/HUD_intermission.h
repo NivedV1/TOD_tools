@@ -1851,7 +1851,213 @@ public:
 		}
 		DisableWord(thread, hud, p[0x54 / 4]);
 	}
-	static void Helper_6C9B20(ScriptThread*, int*) {}
+	// Purpose: @6C9B20: page-change dispatch keyed on params+0x250.
+	// Modes 1/2 clear the active page latches and either run the special
+	// 0x174==7 Objective1 restart or re-arm the page and trigger
+	// 0x472/0x473. Modes 3/4 switch to the page list, modes 5/6/7 to the
+	// menu list (re-running @6C75A0/@6B1260 and the autosave gate), and
+	// modes 8..0xB clear the params+0xB0 text slots. All paths finish by
+	// disabling the polled continuation node and refreshing the trig
+	// pair on params+0x98.
+	static void Helper_6C9B20(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		Node* const menu98 = WordNode(p[0x98 / 4]);
+		Node* const menu78 = WordNode(p[0x78 / 4]);
+		Node* const selection = WordNode(p[0x70 / 4]);
+		const uint32_t mode = p[0x250 / 4];
+		uint32_t continuation = 0;
+
+		auto trigPair = [&]() {
+			uint32_t a = 0, b = 0, c = 0;
+			PollWord869E80(menu98, 0x31, a);
+			PollWord869E80(menu98, 0x3F, b);
+			PollWord869E80(menu98, 0x30, c);
+			uint32_t args[4] = { a, b, c, 0 };
+			Trig86A340(menu98, 0x472, args);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t word = 0;
+			PollSelf86A6A0(menu98, 0xC4B, word);
+			Trig86A340(menu98, 0x473, &word);
+		};
+		auto disablePolled = [&](uint32_t property) {
+			uint32_t word = 0;
+			PollWord869E80(menu98, property, word);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, (int*)&word);
+		};
+
+		if (mode == 1 || mode == 2)
+		{
+			hud->_86B4B0(0x84);
+			p[0x250 / 4] = 0;
+			hud->_86B4B0(0x90);
+			p[0x280 / 4] = 0;
+			hud->_86B4B0(0x91);
+			p[0x284 / 4] = 0;
+			hud->_86B4B0(0x4F);
+			p[0x17C / 4] = 0;
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6B1260(thread, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			if (p[0x174 / 4] == 7)
+			{
+				if (p[0x2B4 / 4] == 1)
+				{
+					hud->_86B4B0(0x9D);
+					p[0x2B4 / 4] = 0;
+					hud->_86B4B0(0x95);
+					p[0x294 / 4] = 1;
+					ScriptThread::CurrentScriptNode = hud;
+					Helper_6C1BD0(thread, nullptr);
+					return;
+				}
+				hud->_86B4B0(0x89);
+				p[0x264 / 4] = 1;
+				return;
+			}
+			hud->_86B4B0(0x4F);
+			p[0x17C / 4] = 0;
+			hud->_86B4B0(0x85);
+			p[0x254 / 4] = 1;
+			trigPair();
+			return;
+		}
+		if (mode == 3 || mode == 4)
+		{
+			hud->_86B4B0(0x84);
+			p[0x250 / 4] = 2;
+			hud->_86B4B0(0x93);
+			p[0x28C / 4] = 0;
+			hud->_86B4B0(0x23);
+			p[0xCC / 4] = 0;
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C75A0(thread, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6B1260(thread, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			Trig86A340(menu98, 0x475, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6B9B00(thread, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			AddProp869EA0(menu98, 0x26, 0x34);
+			Trig86A340(menu98, 0x474, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			if (menu78)
+				SetBoxTextColor(menu78, 0.f, 0.f, 0.f, 0.f);
+			continuation = 0x15;
+		}
+		else if (mode == 5 || mode == 6 || mode == 7)
+		{
+			hud->_86B4B0(0x84);
+			p[0x250 / 4] = 1;
+			hud->_86B4B0(0x93);
+			p[0x28C / 4] = 0;
+			hud->_86B4B0(0xEB);
+			p[0x414 / 4] = 0;
+			hud->_86B4B0(0xC2);
+			p[0x360 / 4] = 0;
+			hud->_86B4B0(0x23);
+			p[0xCC / 4] = 0;
+			hud->_86B4B0(0x4F);
+			p[0x17C / 4] = 0;
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6C75A0(thread, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			ScriptThread::CurrentScriptNode = hud;
+			Helper_6B1260(thread, nullptr);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t word = 0;
+			PollSelf86A6A0(menu98, 0xE74, word);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, (int*)&word);
+			if (thread->HasCallStackRef())
+				return;
+			uint32_t truth = 0;
+			uint32_t sessionArgs[2] = { 0, (uint32_t)(uintptr_t)"session_no_autosave" };
+			if (tBuiltin)
+				tBuiltin->GetSessionVariableTruth((int*)sessionArgs);
+			truth = sessionArgs[0];
+			if (truth == 0 && p[0x2AC / 4] == 0)
+			{
+				hud->_86B4B0(0x91);
+				p[0x284 / 4] = 0;
+				hud->_86B4B0(0x96);
+				p[0x298 / 4] = 1;
+				hud->_86B4B0(0xE5);
+				p[0x3EC / 4] = p[0x3E8 / 4];
+				hud->_86B4B0(0xEE);
+				p[0x420 / 4] = 1;
+				uint32_t target = p[0x84 / 4];
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
+				Helper_62E140(thread, (int*)&target);
+				if (thread->HasCallStackRef())
+					return;
+			}
+			else
+			{
+				hud->_86B4B0(0x8E);
+				p[0x278 / 4] = 1;
+			}
+			if (selection)
+				static_cast<Sprite*>(selection)->SetSpriteSize(Vector4f(260.f, 26.f, 1.f, 0.f));
+			continuation = 0x21;
+		}
+		else if (mode >= 8 && mode <= 0xB)
+		{
+			hud->_86B4B0(0x84);
+			p[0x250 / 4] = 5;
+			hud->_86B4B0(0x93);
+			p[0x28C / 4] = 0;
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] = 0;
+			hud->_86B4B0(0x1C);
+			while ((int32_t)p[0x43C / 4] <= ListCount65(p[0xB0 / 4]) - 1)
+			{
+				hud->_86B4B0(0x1C);
+				Node* const element = WordNode(ListElem65(p[0xB0 / 4], (int)p[0x43C / 4]));
+				if (element && EntityType::IsParentOf(tTextBox, element))
+					static_cast<TextBox*>(element)->SetTextSlotIndex(0);
+				hud->_86B4B0(0xF5);
+				p[0x43C / 4] += 1;
+				hud->_86B4B0(0x1C);
+			}
+			uint32_t target = p[0x84 / 4];
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E140(thread, (int*)&target);
+			if (thread->HasCallStackRef())
+				return;
+			hud->_86B4B0(0x8F);
+			if (selection)
+				static_cast<Sprite*>(selection)->SetSpriteSize(Vector4f(260.f, 26.f, 1.f, 0.f));
+			p[0x27C / 4] = 1;
+			hud->_86B4B0(0x3C);
+			p[0x130 / 4] = 0xFFFFFFFF;
+			return;
+		}
+		else
+		{
+			return;
+		}
+
+		disablePolled(continuation);
+		if (!thread->HasCallStackRef())
+			trigPair();
+	}
 	// Purpose: @6C58F0: refreshes the params+0xB4 page rows. For each
 	// row (journal 0x1D) polls prop 6; unless it is 0x14, copies prop
 	// 0x12 into prop 0x11 and, depending on prop 0x10, either installs
