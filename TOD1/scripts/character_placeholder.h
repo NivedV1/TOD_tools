@@ -2935,10 +2935,11 @@ public:
 		{
 			Node* const sceneNode = (Node*)node->GetScene();
 			//  Port guard: the authoring VM stores a name string pointer
-			//  in params+0x68; with the VM setup unported the word is a
-			//  serialized scalar (observed 0xffffff), which crashed
-			//  Node::FindNode as a char* during Scene::Start. Only run
-			//  the lookup when the word is a plausible string pointer.
+			//  in params+0x68, but this port has no VM setup for it, so
+			//  the word is a serialized scalar (observed 0xffffff), which
+			//  crashed Node::FindNode as a char* during Scene::Start.
+			//  Only run the lookup when the word is a plausible string
+			//  pointer.
 			const uint32_t nameWord = ParamWord(node, 0x68);
 			int args[2] = { 0, (int)nameWord };
 			//  Validate without dereferencing unmapped words: the

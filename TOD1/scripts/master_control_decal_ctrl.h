@@ -489,8 +489,8 @@ public:
 	//   direction test + rotation (0x738C22-0x73982C):
 	//     B[4] = 1, snapshot the direction vec4 temp; when
 	//     buf[7..9] is the zero vector (or ordered-equal
-	//     zero) control goes to the unported segment at
-	//     0x739831. Otherwise, with N = buf[4..6],
+	//     zero) control goes to the zero-direction segment
+	//     at 0x739831. Otherwise, with N = buf[4..6],
 	//     D = buf[7..9], A = cross(D, N), Bv = cross(A, N),
 	//     SS = buf[10] * 0.8f [0x9B3B80]: journal 1 and
 	//     params+0x08 = buf[1..3]; journal 2 and

@@ -321,15 +321,88 @@ char MockupBox::ProcessCollision(int minBoundsPtr, int maxBoundsPtr)
     return 1;
 }
 
-float MockupBox::_8F8650(int, int)
+namespace
 {
-    //  REA: 0x8CE380 (MockupBox::_8F8650). Observed: seed -1 (@9B3364), transform
-    //  the eight box corners (m_Left/m_Right/m_Front/m_Back/m_Height extents at
-    //  +0x50..+0x60) through ConvertToWorldSpace @88BDE0, then keep the smallest
-    //  @40BD00 corner distance (clamped at 0 via the fcomip @9B3490=0 tests).
-    //  The node-space box corners are not ported as locals, so the -1 seed
-    //  (matching Node::_8F8650) is returned.
-    return -1.0f;
+    //  @40BD00: ray/triangle intersection. Edges are taken from v0, the
+    //  determinant is only accepted when non-positive (the native `<= 0`
+    //  test, i.e. back-facing/degenerate cases), and barycentrics are
+    //  bounded to the triangle. Returns the ray parameter of the hit, or
+    //  -1 when the ray misses.
+    float IntersectRayTriangle(const float* point, const float* dir,
+                               const float* v0, const float* v1, const float* v2)
+    {
+        const float e1x = v1[0] - v0[0], e1y = v1[1] - v0[1], e1z = v1[2] - v0[2];
+        const float e2x = v2[0] - v0[0], e2y = v2[1] - v0[1], e2z = v2[2] - v0[2];
+
+        const float pvx = e2z * dir[1] - dir[2] * e2y;
+        const float pvy = dir[2] * e2x - dir[0] * e2z;
+        const float pvz = dir[0] * e2y - e2x * dir[1];
+
+        float det = pvz * e1z + pvy * e1y + pvx * e1x;
+        if (!(det <= 0.f))
+            return -1.f;
+        det = 1.f / det;
+
+        const float tx = point[0] - v0[0], ty = point[1] - v0[1], tz = point[2] - v0[2];
+        const float u = (tz * pvz + ty * pvy + tx * pvx) * det;
+        if (!(u >= 0.f && u <= 1.f))
+            return -1.f;
+
+        const float qx = ty * e1z - tz * e1y;
+        const float qy = tz * e1x - e1z * tx;
+        const float qz = e1y * tx - ty * e1x;
+
+        const float v = (dir[0] * qx + dir[2] * qz + qy * dir[1]) * det;
+        if (!(v >= 0.f && u + v <= 1.f))
+            return -1.f;
+
+        return (float)(((double)qx * e2x + (double)qz * e2z + (double)qy * e2y) * det);
+    }
+}
+
+float MockupBox::_8F8650(int pointPtr, int directionPtr)
+{
+    //  REA: 0x8CE380 (MockupBox::_8F8650). Purpose: ray-casts against the
+    //  box, building its eight corners from the extents at +0x50..+0x60
+    //  (x: m_Left/m_Right, y: 0/m_Height, z: m_Front/m_Back), converting
+    //  each through ConvertToWorldSpace (@88BDE0) and keeping the nearest
+    //  ray/triangle hit (@40BD00) over the twelve box triangles. Returns
+    //  -1 (the @9B3364 seed) when nothing is hit.
+    const float* const point = (const float*)pointPtr;
+    const float* const dir = (const float*)directionPtr;
+
+    const float xs[2] = { m_Left, m_Right };
+    const float ys[2] = { 0.f, m_Height };
+    const float zs[2] = { m_Front, m_Back };
+
+    Vector4f corner[8];
+    for (int i = 0; i < 8; ++i)
+    {
+        const Vector4f local = { xs[i & 1], ys[(i >> 1) & 1], zs[(i >> 2) & 1], 0.f };
+        ConvertToWorldSpace(corner[i], local);
+    }
+
+    //  Corner indices: 0=(L,0,F) 1=(R,0,F) 2=(L,H,F) 3=(R,H,F)
+    //                  4=(L,0,B) 5=(R,0,B) 6=(L,H,B) 7=(R,H,B)
+    static const int triangles[12][3] =
+    {
+        { 0, 1, 3 }, { 0, 3, 2 },     //  front (z = m_Front)
+        { 1, 5, 7 }, { 1, 7, 3 },     //  right
+        { 5, 4, 6 }, { 5, 6, 7 },     //  back
+        { 4, 0, 2 }, { 4, 2, 6 },     //  left
+        { 4, 5, 1 }, { 4, 1, 0 },     //  bottom
+        { 2, 3, 7 }, { 2, 7, 6 },     //  top
+    };
+
+    float nearest = -1.f;
+    for (int i = 0; i < 12; ++i)
+    {
+        const float t = IntersectRayTriangle(point, dir,
+            &corner[triangles[i][0]].x, &corner[triangles[i][1]].x, &corner[triangles[i][2]].x);
+        if (t >= 0.f && (t < nearest || nearest < 0.f))
+            nearest = t;
+    }
+    return nearest;
 }
 
 void MockupBox::DestroyFrameBuffers()

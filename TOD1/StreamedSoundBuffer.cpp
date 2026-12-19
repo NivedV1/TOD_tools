@@ -211,8 +211,11 @@ void StreamedSoundBuffer::_440850(int startIndex)
 
         channel->flags = (channel->flags & 0xFFFFFFFE) | 2;
 
-        //  NOTE: the original now calls the channel's @440260 method to free
-        //  its backend objects; that method belongs to the unported channel class.
+        //  The original then calls the channel's @440260 update method, which
+        //  attenuates the volume by listener distance and frees the backend
+        //  objects. No Linux backend ever appends channel objects to m_List
+        //  (the SDL mixer plays one-shot voices instead), so this loop body
+        //  cannot run and the call has no target here.
     }
 }
 
