@@ -1687,7 +1687,122 @@ public:
 	static void Helper_6C43E0(ScriptThread*, int*) {}
 	static void Helper_6C0C50(ScriptThread*, int*) {}
 	static void Helper_6C4530(ScriptThread*, int*) {}
-	static void Helper_6C14F0(ScriptThread*, int*) {}
+	// Purpose: @6C14F0: page-close position pass. After tearing down the
+	// entry list (@6B4B80) and the params+0x178 page records (@6B1260),
+	// it assigns text slots 0x13A..0x139 to four page boxes, repositions
+	// each box (and the params+0x19C menu) using the params+0x31C
+	// position list, and tags page records 0..3 with +0xC = 0xD/0xE/0xF/
+	// 0xC. It then re-arms the params+0x98 menu: prop 0x26 = 0x156,
+	// Trig(0x472) with props 0x31/0x3F/0x30, Trig(0x473) with prop
+	// 0xC4B, disables the prop-0x2A list element 0x20, resizes the
+	// params+0x19C sprite and runs the page-sprite pass (@6B9B00)
+	// before Trig(0x474).
+	static void Helper_6C14F0(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		auto* pages = (std::vector<char>*)(uintptr_t)p[0x178 / 4];
+		auto* positions = (std::vector<char>*)(uintptr_t)p[0x31C / 4];
+		Node* const menu19C = WordNode(p[0x19C / 4]);
+		Node* const menu98 = WordNode(p[0x98 / 4]);
+		auto setPosYFromList = [&](Node* node, unsigned record) {
+			if (!node)
+				return;
+			Vector4f pos;
+			node->GetPos(pos);
+			const uint32_t yBits = RecordWord(positions, record, 0);
+			float y;
+			std::memcpy(&y, &yBits, sizeof(y));
+			node->SetPos(Vector4f(pos.x, y, pos.z, 0.f));
+		};
+		auto textSlot = [&](Node* node, int slot) {
+			if (node && EntityType::IsParentOf(tTextBox, node))
+				static_cast<TextBox*>(node)->SetTextSlotIndex(slot);
+		};
+
+		Helper_6B4B80(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6B1260(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+
+		hud->_86B4B0(0x4E);
+		textSlot(menu19C, 0x13A);
+		hud->_86B4B0(0x4E);
+		hud->_86B4B0(0x4E);
+		hud->_86B4B0(0xB7);
+		setPosYFromList(menu19C, 0);
+		hud->_86B4B0(0x4E);
+		SetRecordWord(pages, 0, 0xC, 0xD);
+
+		hud->_86B4B0(0x4E);
+		Node* const page0 = WordNode(RecordWord(pages, 0, 4));
+		textSlot(page0, 0x13B);
+		hud->_86B4B0(0x4E);
+		hud->_86B4B0(0x4E);
+		hud->_86B4B0(0xB7);
+		setPosYFromList(page0, 1);
+		hud->_86B4B0(0x4E);
+		SetRecordWord(pages, 1, 0xC, 0xE);
+
+		hud->_86B4B0(0x4E);
+		Node* const page1 = WordNode(RecordWord(pages, 1, 4));
+		textSlot(page1, 0x13C);
+		hud->_86B4B0(0x4E);
+		hud->_86B4B0(0x4E);
+		hud->_86B4B0(0xB7);
+		setPosYFromList(page1, 2);
+		hud->_86B4B0(0x4E);
+		SetRecordWord(pages, 2, 0xC, 0xF);
+
+		hud->_86B4B0(0x4E);
+		Node* const page2 = WordNode(RecordWord(pages, 2, 4));
+		textSlot(page2, 0x139);
+		hud->_86B4B0(0x4E);
+		hud->_86B4B0(0x4E);
+		hud->_86B4B0(0xB7);
+		setPosYFromList(page2, 3);
+		hud->_86B4B0(0x4E);
+		SetRecordWord(pages, 3, 0xC, 0xC);
+
+		hud->_86B4B0(0x82);
+		p[0x248 / 4] = 4;
+		hud->_86B4B0(0x4F);
+		p[0x17C / 4] = 0;
+		uint32_t word31 = 0, word3F = 0, word30 = 0;
+		PollWord869E80(menu98, 0x31, word31);
+		PollWord869E80(menu98, 0x3F, word3F);
+		PollWord869E80(menu98, 0x30, word30);
+		uint32_t trigArgs[4] = { word31, word3F, word30, 0 };
+		Trig86A340(menu98, 0x472, trigArgs);
+		if (thread->HasCallStackRef())
+			return;
+		uint32_t wordC4B = 0;
+		PollSelf86A6A0(menu98, 0xC4B, wordC4B);
+		Trig86A340(menu98, 0x473, &wordC4B);
+		if (thread->HasCallStackRef())
+			return;
+		uint32_t listWord = 0;
+		PollWord869E80(menu98, 0x2A, listWord);
+		hud->_86B4B0(0x2A);
+		uint32_t target = ListElem65(listWord, 0x20);
+		ScriptThread::CurrentScriptNode = CommonScriptNode;
+		Helper_62E140(thread, (int*)&target);
+		if (thread->HasCallStackRef())
+			return;
+		if (menu19C)
+			static_cast<Sprite*>(menu19C)->SetSpriteSize(Vector4f(176.f, 26.f, 1.f, 0.f));
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6B9B00(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		AddProp869EA0(menu98, 0x26, 0x156);
+		Trig86A340(menu98, 0x474, nullptr);
+	}
 	// Purpose: @6BAC70: refresh pass for the intermission list page. It
 	// resets the params+0xBC/0xC0 entry boxes, refills the params+0xB4 rows
 	// from their prop 0x10/0x11/0x14 fields, lays out and colors the focused
@@ -6641,7 +6756,7 @@ public:
 	// Purpose: state for method 0x49D (@6D6630): consumes the
 	// page-close latches in order (+0x260/+0x264 Trig(0x47B/0x47C)
 	// + Helper_6C5FE0, +0x270 enables params+0x5C, +0x274/
-	// +0x278 Helper_6C0C50 stub, +0x27C Helper_6C14F0 stub,
+	// +0x278 Helper_6C0C50 stub, +0x27C Helper_6C14F0,
 	// +0x254 Trig(0x47F/0x46B/0x46A), +0x298 Helper_6C2210,
 	// +0x2A0 Helper_6C2670) and, when armed (+0x32C), either
 	// re-stores @6D3A30 (stub) for the load latches or sends -9
