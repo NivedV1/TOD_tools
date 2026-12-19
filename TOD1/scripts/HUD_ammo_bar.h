@@ -23,8 +23,8 @@
 //    Handler_6955B0 @0x6955B0 are ported below (REA pseudocode
 //    cross-checked with objdump).
 //    NOTE-stubbed (too large / depends on unported helpers):
-//      State_68D450 @0x68D450 and the local helpers
-//      Local_692B90 / Local_691A10 / Local_690020 / Local_695640.
+//      the local helpers Local_692B90 / Local_691A10 / Local_690020 /
+//      Local_695640. State_68D450 @0x68D450 is ported below.
 //    Native @0x695500 (byte-identical to State_695590) is referenced
 //    by no method or local in the ctor table and is not registered.
 //
@@ -342,6 +342,64 @@ public:
 	static void Local_690020(ScriptThread* thread, void*)
 	{
 		(void)thread;
+	}
+
+	//  Purpose: float-vector base of the current script frame's local
+	//  slots (native [thread+8]->data + CurrentLocalOffset*4).
+	static float* LocalVector(ScriptThread* thread)
+	{
+		return (float*)&thread->CurrentLocalSlot(0);
+	}
+
+	//  Purpose: direct script send (@869E60 thunk, per-file copy of the
+	//  database_mission_specific helper): forwards to the target node's
+	//  script _48A7E0(node, scriptId, args).
+	static void SendScript_869E60(Node* node, const int scriptId, void* args)
+	{
+		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
+			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
+	}
+
+	//  Purpose: poll one script-entity property word (@86A6A0):
+	//  Node::GetScriptEntityPropertyValue(id, &out). Out is zeroed
+	//  first (database_mission_specific PollWord_86A6A0 precedent).
+	static void PollWord_86A6A0(Node* node, const int propertyIndex, uint32_t& out)
+	{
+		out = 0;
+		if (node)
+			node->GetScriptEntityPropertyValue(propertyIndex, (uint8_t*)&out);
+	}
+
+	//  Purpose: per-file copy of the @62E110 counterpart of
+	//  Local_68C670 (native @0x68C540). Clears the flag through
+	//  Helper_62E110 on params 0x3C/0x40/0x44/0x48 and, when the Cache
+	//  0x254 chain's [0x38]->[0x18]->+4 word is set, on 0x50/0x54,
+	//  stopping as soon as a step leaves a saved callstack ref.
+	static void Local_68C540(ScriptThread* thread, void*)
+	{
+		Node* const holder = ScriptThread::CurrentScriptNode;
+		if (!holder || !holder->m_Parameters)
+			return;
+
+		static const int flagOffsets[6] = { 0x3C, 0x40, 0x44, 0x48, 0x50, 0x54 };
+		for (int i = 0; i < 6; ++i)
+		{
+			if (i == 4)
+			{
+				Node* const chain = CacheScriptNode
+					? (Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x254) : nullptr;
+				Node* const inner = chain ? (Node*)(uintptr_t)ParamWord(chain, 0x18) : nullptr;
+				Node* const target = inner ? (Node*)(uintptr_t)ParamWord(inner, 0x38) : nullptr;
+				if (!target || ParamWord(target, 0x18 + 4) == 0)
+					return;
+			}
+
+			int target = (int)ParamWord(holder, flagOffsets[i]);
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
+			Helper_62E110(thread, &target);
+			if (thread->HasCallStackRef())
+				return;
+		}
 	}
 
 	//  Purpose: native @0x695640 local (NOTE: not fully decoded —
@@ -990,11 +1048,484 @@ public:
 		thread->PopFromCallstack();
 	}
 
-	//  Native 0x68D450 (objdump). Purpose: state handler registered
-	//  for method 0x396 (NOTE: not fully decoded; 1511 lines).
+	//  Native 0x68D450 (objdump + REA). Purpose: method 0x396 state --
+	//  per-frame ammo-bar update. When params+0xCC is set it re-resolves
+	//  the cached widget handles through the Cache 0x254 chain, builds
+	//  the current/target size deltas in local-slot words 3..0xB, clears
+	//  the flags via Local_68C540 and resets the done word. Then, once
+	//  the local fill level passes params+0xB8, it hard-sets the widget
+	//  sizes/positions/alphas and stores half the polled alpha;
+	//  otherwise it interpolates every widget's size/position by the
+	//  fill ratio, rescales the alphas, and advances the local level by
+	//  Scene::RealTimePassed. Every call receiver was resolved from the
+	//  assembly (scripts/ecx_stack_tracker.py).
 	static void State_68D450(ScriptThread* thread, void*)
 	{
-		(void)thread;
+		Node* const cur = ScriptThread::CurrentScriptNode;
+		if (!cur || !cur->m_Parameters)
+			return;
+		uint32_t* const P = cur->m_Parameters;
+		float* const pf = LocalVector(thread);
+
+		float fStack_88 = 0.0f, fStack_84 = 0.0f, fStack_80 = 0.0f, uStack_7c = 0.0f;
+		float fStack_78 = 0.0f, fStack_74 = 0.0f, fStack_70 = 0.0f, uStack_6c = 0.0f;
+		float fStack_68 = 0.0f, fStack_64 = 0.0f, fStack_60 = 0.0f, fStack_5c = 0.0f;
+		float uStack_58 = 0.0f, fStack_54 = 0.0f, uStack_50 = 0.0f, uStack_4c = 0.0f;
+		float fStack_48 = 0.0f, fStack_44 = 0.0f, uStack_40 = 0.0f, uStack_3c = 0.0f;
+		float fStack_34 = 0.0f, fStack_30 = 0.0f, fStack_2c = 0.0f, uStack_28 = 0.0f;
+		float fStack_20 = 0.0f, fStack_1c = 0.0f, uStack_18 = 0.0f, uStack_14 = 0.0f;
+		float fStack_10 = 0.0f, fStack_c = 0.0f, uStack_8 = 0.0f, uStack_4 = 0.0f;
+		float uStack_24 = 0.0f;
+		uint32_t iStack_38 = 0;
+
+		auto N = [P](const int off) { return (Node*)(uintptr_t)P[off / 4]; };
+		auto PF = [P](const int off) { return *(float*)&P[off / 4]; };
+		auto PW = [P](const int off) { return P[off / 4]; };
+		auto B = [](const float f) { uint32_t w; std::memcpy(&w, &f, 4); return w; };
+
+		if (PW(0xCC) != 0)
+		{
+			Node* const cache254 = CacheScriptNode
+				? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x254 / 4] : nullptr;
+			Node* const sendTarget = cache254
+				? (Node*)(uintptr_t)cache254->m_Parameters[0x3C / 4] : nullptr;
+
+			fStack_54 = 1.38729e-43f;   //  0x63
+			uStack_50 = 1.0f;
+			uint32_t args[2] = { B(fStack_54), B(uStack_50) };
+			SendScript_869E60(sendTarget, -0x13, args);
+
+			if (thread->HasCallStackRef())
+				goto Tail;
+
+			if (PW(0xC0) == 0)
+			{
+				pf[3] = PF(0x64) - PF(0x58);
+				pf[4] = PF(0x68) - PF(0x5C);
+				pf[5] = PF(0x6C) - PF(0x60);
+				pf[6] = PF(0x70) - PF(0x64);
+				pf[7] = PF(0x74) - PF(0x68);
+				pf[8] = PF(0x78) - PF(0x6C);
+				fStack_88 = PF(0x70);
+				fStack_84 = PF(0x74);
+				fStack_70 = PF(0x78);
+				fStack_78 = PF(0x58);
+				fStack_74 = PF(0x5C);
+				fStack_5c = PF(0x60);
+			}
+			else
+			{
+				pf[3] = PF(0x70) - PF(0x58);
+				pf[4] = PF(0x74) - PF(0x5C);
+				pf[5] = PF(0x78) - PF(0x60);
+				pf[6] = PF(0x58) - PF(0x64);
+				pf[7] = PF(0x5C) - PF(0x68);
+				pf[8] = PF(0x60) - PF(0x6C);
+				fStack_88 = PF(0x70);
+				fStack_84 = PF(0x74);
+				fStack_70 = PF(0x78);
+				fStack_78 = PF(0x64);
+				fStack_74 = PF(0x68);
+				fStack_5c = PF(0x6C);
+			}
+
+			fStack_64 = fStack_78;
+			fStack_88 = fStack_78 - fStack_88;
+			fStack_60 = fStack_74;
+			fStack_84 = fStack_74 - fStack_84;
+			fStack_80 = fStack_5c - fStack_70;
+			uStack_58 = 0.0f;
+			uStack_6c = 0.0f;
+			pf[9] = fStack_88;
+			pf[10] = fStack_84;
+			pf[0xB] = fStack_80;
+			uStack_7c = 0.0f;
+
+			ScriptThread::CurrentScriptNode = cur;
+			fStack_78 = fStack_88;
+			fStack_74 = fStack_84;
+			fStack_70 = fStack_80;
+			Local_68C540(thread, nullptr);
+			if (thread->HasCallStackRef())
+				goto Tail;
+
+			pf[1] = 0.0f;
+			cur->_86B4B0(0x24);
+			P[0xCC / 4] = 0;
+		}
+
+		if (PF(0xB8) <= pf[1])
+		{
+			if (PW(0xC8) != 0)
+				goto Tail;
+
+			cur->_86B4B0(0x22);
+			P[0xC4 / 4] = 0;
+			cur->_86B4B0(0x23);
+			P[0xC8 / 4] = 1;
+
+			fStack_68 = 1.0f;
+			SetPropFloat(N(0x50), 0x28, fStack_68);
+			fStack_68 = 1.0f;
+			SetPropFloat(N(0x54), 0x28, fStack_68);
+
+			if (PW(0xC0) == 0)
+			{
+				iStack_38 = PW(0x3C);
+				if (N(0x4C)) N(0x4C)->TriggerGlobalScript(0xD0, &iStack_38);
+				if (thread->HasCallStackRef()) goto Tail;
+				iStack_38 = PW(0x44);
+				if (N(0x3C)) N(0x3C)->TriggerGlobalScript(0xD0, &iStack_38);
+				if (thread->HasCallStackRef()) goto Tail;
+
+				fStack_54 = PF(0x7C);
+				uStack_50 = PF(0x80);
+				uStack_4c = PF(0x84);
+				uStack_3c = 0.0f;
+				fStack_48 = fStack_54;
+				fStack_44 = uStack_50;
+				uStack_40 = uStack_4c;
+				if (N(0x3C)) ((Sprite*)N(0x3C))->SetSpriteSize(Vector4f(fStack_48, fStack_44, uStack_40, uStack_3c));
+
+				fStack_54 = PF(0x58);
+				uStack_50 = PF(0x5C);
+				uStack_4c = PF(0x60);
+				uStack_3c = 0.0f;
+				fStack_48 = fStack_54;
+				fStack_44 = uStack_50;
+				uStack_40 = uStack_4c;
+				if (N(0x3C)) N(0x3C)->SetPos(Vector4f(fStack_48, fStack_44, uStack_40, uStack_3c));
+
+				fStack_68 = PF(0xA0);
+				SetPropFloat(N(0x3C), 0x28, fStack_68);
+
+				iStack_38 = PW(0x40);
+				if (N(0x44)) N(0x44)->TriggerGlobalScript(0xD0, &iStack_38);
+				if (thread->HasCallStackRef()) goto Tail;
+
+				fStack_54 = PF(0x94);
+				uStack_50 = PF(0x98);
+				uStack_4c = PF(0x9C);
+				uStack_3c = 0.0f;
+				fStack_48 = fStack_54;
+				fStack_44 = uStack_50;
+				uStack_40 = uStack_4c;
+				if (N(0x44)) ((Sprite*)N(0x44))->SetSpriteSize(Vector4f(fStack_48, fStack_44, uStack_40, uStack_3c));
+
+				fStack_54 = PF(0x70);
+				uStack_50 = PF(0x74);
+				uStack_4c = PF(0x78);
+				uStack_3c = 0.0f;
+				fStack_48 = fStack_54;
+				fStack_44 = uStack_50;
+				uStack_40 = uStack_4c;
+				if (N(0x44)) N(0x44)->SetPos(Vector4f(fStack_48, fStack_44, uStack_40, uStack_3c));
+
+				fStack_68 = PF(0xA8);
+				SetPropFloat(N(0x44), 0x28, fStack_68);
+
+				iStack_38 = PW(0x4C);
+				if (N(0x40)) N(0x40)->TriggerGlobalScript(0xD0, &iStack_38);
+				if (thread->HasCallStackRef()) goto Tail;
+
+				fStack_54 = PF(0x88);
+				uStack_50 = PF(0x8C);
+				uStack_4c = PF(0x90);
+				uStack_3c = 0.0f;
+				fStack_48 = fStack_54;
+				fStack_44 = uStack_50;
+				uStack_40 = uStack_4c;
+				if (N(0x40)) ((Sprite*)N(0x40))->SetSpriteSize(Vector4f(fStack_48, fStack_44, uStack_40, uStack_3c));
+
+				fStack_54 = PF(0x64);
+				uStack_50 = PF(0x68);
+				uStack_4c = PF(0x6C);
+				uStack_3c = 0.0f;
+				fStack_48 = fStack_54;
+				fStack_44 = uStack_50;
+				uStack_40 = uStack_4c;
+				if (N(0x40)) N(0x40)->SetPos(Vector4f(fStack_48, fStack_44, uStack_40, uStack_3c));
+
+				fStack_68 = PF(0xA4);
+				SetPropFloat(N(0x40), 0x28, fStack_68);
+				GetPropFloat(N(0x40), 0x28, fStack_34);
+			}
+			else
+			{
+				iStack_38 = PW(0x44);
+				if (N(0x44)) N(0x44)->TriggerGlobalScript(0xD0, &iStack_38);
+				if (thread->HasCallStackRef()) goto Tail;
+				iStack_38 = PW(0x3C);
+				if (N(0x3C)) N(0x3C)->TriggerGlobalScript(0xD0, &iStack_38);
+				if (thread->HasCallStackRef()) goto Tail;
+
+				fStack_54 = PF(0x94);
+				uStack_50 = PF(0x98);
+				uStack_4c = PF(0x9C);
+				uStack_3c = 0.0f;
+				fStack_48 = fStack_54;
+				fStack_44 = uStack_50;
+				uStack_40 = uStack_4c;
+				if (N(0x44)) ((Sprite*)N(0x44))->SetSpriteSize(Vector4f(fStack_48, fStack_44, uStack_40, uStack_3c));
+
+				fStack_54 = PF(0x70);
+				uStack_50 = PF(0x74);
+				uStack_4c = PF(0x78);
+				uStack_3c = 0.0f;
+				fStack_48 = fStack_54;
+				fStack_44 = uStack_50;
+				uStack_40 = uStack_4c;
+				if (N(0x44)) N(0x44)->SetPos(Vector4f(fStack_48, fStack_44, uStack_40, uStack_3c));
+
+				fStack_68 = PF(0xA8);
+				SetPropFloat(N(0x44), 0x28, fStack_68);
+
+				iStack_38 = PW(0x40);
+				if (N(0x40)) N(0x40)->TriggerGlobalScript(0xD0, &iStack_38);
+				if (thread->HasCallStackRef()) goto Tail;
+
+				fStack_54 = PF(0x7C);
+				uStack_50 = PF(0x80);
+				uStack_4c = PF(0x84);
+				uStack_3c = 0.0f;
+				fStack_48 = fStack_54;
+				fStack_44 = uStack_50;
+				uStack_40 = uStack_4c;
+				if (N(0x3C)) ((Sprite*)N(0x3C))->SetSpriteSize(Vector4f(fStack_48, fStack_44, uStack_40, uStack_3c));
+
+				fStack_54 = PF(0x58);
+				uStack_50 = PF(0x5C);
+				uStack_4c = PF(0x60);
+				uStack_3c = 0.0f;
+				fStack_48 = fStack_54;
+				fStack_44 = uStack_50;
+				uStack_40 = uStack_4c;
+				if (N(0x3C)) N(0x3C)->SetPos(Vector4f(fStack_48, fStack_44, uStack_40, uStack_3c));
+
+				fStack_68 = PF(0xA0);
+				SetPropFloat(N(0x3C), 0x28, fStack_68);
+
+				iStack_38 = PW(0x4C);
+				if (N(0x44)) N(0x44)->TriggerGlobalScript(0xD0, &iStack_38);
+				if (thread->HasCallStackRef()) goto Tail;
+
+				fStack_54 = PF(0x88);
+				uStack_50 = PF(0x8C);
+				uStack_4c = PF(0x90);
+				uStack_3c = 0.0f;
+				fStack_48 = fStack_54;
+				fStack_44 = uStack_50;
+				uStack_40 = uStack_4c;
+				if (N(0x40)) ((Sprite*)N(0x40))->SetSpriteSize(Vector4f(fStack_48, fStack_44, uStack_40, uStack_3c));
+
+				fStack_54 = PF(0x64);
+				uStack_50 = PF(0x68);
+				uStack_4c = PF(0x6C);
+				uStack_3c = 0.0f;
+				fStack_48 = fStack_54;
+				fStack_44 = uStack_50;
+				uStack_40 = uStack_4c;
+				if (N(0x40)) N(0x40)->SetPos(Vector4f(fStack_48, fStack_44, uStack_40, uStack_3c));
+
+				fStack_68 = PF(0xA4);
+				SetPropFloat(N(0x40), 0x28, fStack_68);
+				GetPropFloat(N(0x40), 0x28, fStack_34);
+			}
+
+			fStack_68 = fStack_34 * 0.5f;
+			SetPropFloat(N(0x48), 0x28, fStack_68);
+			goto Tail;
+		}
+
+		{
+			float fVar7 = pf[1] / PF(0xB8);
+			pf[0] = fVar7;
+			if (fVar7 > 1.0f)
+				pf[0] = 1.0f;
+
+			fStack_60 = pf[0];
+			fStack_64 = pf[3] * fStack_60;
+			fStack_5c = fStack_60 * pf[5];
+			fStack_60 = fStack_60 * pf[4];
+			fStack_88 = fStack_64 + PF(0x58);
+			fStack_84 = fStack_60 + PF(0x5C);
+			fStack_80 = fStack_5c + PF(0x60);
+			uStack_58 = 0.0f;
+			uStack_7c = 0.0f;
+			uStack_6c = 0.0f;
+			fStack_78 = fStack_88;
+			fStack_74 = fStack_84;
+			fStack_70 = fStack_80;
+			if (N(0x54)) N(0x54)->SetPos(Vector4f(fStack_78, fStack_74, fStack_70, uStack_6c));
+
+			fStack_64 = PF(0x64);
+			fStack_60 = PF(0x68);
+			fStack_5c = PF(0x6C);
+			fVar7 = pf[0];
+			fStack_88 = pf[6] * fVar7 + fStack_64;
+			fStack_84 = fVar7 * pf[7] + fStack_60;
+			uStack_58 = 0.0f;
+			fStack_80 = fVar7 * pf[8] + fStack_5c;
+			uStack_6c = 0.0f;
+			uStack_7c = 0.0f;
+			fStack_78 = fStack_88;
+			fStack_74 = fStack_84;
+			fStack_70 = fStack_80;
+			if (N(0x58)) N(0x58)->SetPos(Vector4f(fStack_78, fStack_74, fStack_70, uStack_6c));
+
+			fStack_64 = PF(0x70);
+			fStack_60 = PF(0x74);
+			fStack_5c = PF(0x78);
+			fVar7 = pf[0];
+			fStack_88 = pf[9] * fVar7 + fStack_64;
+			uStack_58 = 0.0f;
+			fStack_84 = fVar7 * pf[10] + fStack_60;
+			fStack_80 = fVar7 * pf[0xB] + fStack_5c;
+			uStack_6c = 0.0f;
+			uStack_7c = 0.0f;
+			fStack_78 = fStack_88;
+			fStack_74 = fStack_84;
+			fStack_70 = fStack_80;
+			if (N(0x5C)) N(0x5C)->SetPos(Vector4f(fStack_78, fStack_74, fStack_70, uStack_6c));
+
+			fStack_20 = PF(0x88);
+			fStack_1c = PF(0x8C);
+			uStack_18 = PF(0x90);
+			fStack_30 = PF(0x7C);
+			fStack_2c = PF(0x80);
+			uStack_28 = PF(0x84);
+			fStack_10 = PF(0x88);
+			fStack_c = PF(0x8C);
+			uStack_8 = PF(0x90);
+			uStack_14 = 0.0f;
+			fStack_78 = PF(0x88);
+			fStack_74 = PF(0x8C);
+			fStack_70 = PF(0x90);
+			uStack_24 = 0.0f;
+			fStack_88 = PF(0x7C);
+			fStack_84 = PF(0x80);
+			uStack_4 = 0.0f;
+			fStack_80 = PF(0x84);
+			uStack_6c = 0.0f;
+			uStack_7c = 0.0f;
+			fStack_48 = fStack_10 - (fStack_78 - fStack_88) * pf[0];
+			uStack_58 = 0.0f;
+			fStack_44 = PF(0x8C) - (fStack_1c - fStack_2c) * pf[0];
+			uStack_40 = 0.0f;
+			uStack_3c = 0.0f;
+			fStack_64 = fStack_88;
+			fStack_60 = fStack_84;
+			fStack_5c = fStack_80;
+			if (N(0x58)) ((Sprite*)N(0x58))->SetSpriteSize(Vector4f(fStack_48, fStack_44, uStack_40, uStack_3c));
+
+			float fVar7b = 0.0f;
+			if (PW(0xC0) == 0)
+			{
+				fStack_64 = PF(0x7C);
+				fStack_60 = PF(0x80);
+				fStack_5c = PF(0x84);
+				fStack_10 = PF(0x88);
+				fStack_c = PF(0x8C);
+				uStack_8 = PF(0x90);
+				fStack_78 = PF(0x7C);
+				fStack_74 = PF(0x80);
+				fStack_70 = PF(0x84);
+				uStack_58 = 0.0f;
+				fStack_20 = PF(0x7C);
+				fStack_1c = PF(0x80);
+				uStack_18 = PF(0x84);
+				uStack_4 = 0.0f;
+				uStack_6c = 0.0f;
+				fStack_88 = PF(0x7C);
+				fStack_84 = PF(0x80);
+				uStack_14 = 0.0f;
+				fStack_80 = PF(0x84);
+				uStack_7c = 0.0f;
+				fStack_44 = (fStack_c - fStack_74) * pf[0] + fStack_60;
+				fStack_48 = (PF(0x88) - fStack_88) * pf[0] + fStack_20;
+				uStack_24 = 0.0f;
+				uStack_40 = 0.0f;
+				uStack_3c = 0.0f;
+				fStack_30 = fStack_88;
+				fStack_2c = fStack_84;
+				uStack_28 = fStack_80;
+				if (N(0x54)) ((Sprite*)N(0x54))->SetSpriteSize(Vector4f(fStack_48, fStack_44, uStack_40, uStack_3c));
+				if (PW(0xC4) == 0)
+				{
+					fStack_68 = (PF(0xA4) - PF(0xA0)) * pf[0] + PF(0xA0);
+					SetPropFloat(N(0x54), 0x28, fStack_68);
+					fVar7b = PF(0xA4) - PF(0xA0);
+					goto Lab68E6ED;
+				}
+			}
+			else
+			{
+				fStack_64 = PF(0x94);
+				fStack_60 = PF(0x98);
+				fStack_5c = PF(0x9C);
+				fStack_10 = PF(0x88);
+				fStack_c = PF(0x8C);
+				uStack_8 = PF(0x90);
+				fStack_78 = PF(0x94);
+				fStack_74 = PF(0x98);
+				fStack_70 = PF(0x9C);
+				uStack_58 = 0.0f;
+				fStack_20 = PF(0x94);
+				fStack_1c = PF(0x98);
+				uStack_18 = PF(0x9C);
+				uStack_4 = 0.0f;
+				uStack_6c = 0.0f;
+				fStack_88 = PF(0x94);
+				fStack_84 = PF(0x98);
+				uStack_14 = 0.0f;
+				fStack_80 = PF(0x9C);
+				uStack_7c = 0.0f;
+				fStack_44 = (fStack_c - fStack_74) * pf[0] + fStack_60;
+				fStack_48 = (PF(0x88) - fStack_88) * pf[0] + fStack_20;
+				uStack_24 = 0.0f;
+				uStack_40 = 0.0f;
+				uStack_3c = 0.0f;
+				fStack_30 = fStack_88;
+				fStack_2c = fStack_84;
+				uStack_28 = fStack_80;
+				if (N(0x44)) ((Sprite*)N(0x44))->SetSpriteSize(Vector4f(fStack_48, fStack_44, uStack_40, uStack_3c));
+				if (PW(0xC4) == 0)
+				{
+					fStack_68 = (PF(0xA4) - PF(0xA8)) * pf[0] + PF(0xA8);
+					SetPropFloat(N(0x44), 0x28, fStack_68);
+					fVar7b = PF(0xA4) - PF(0xA8);
+					goto Lab68E6ED;
+				}
+			}
+
+			goto Common;
+
+		Lab68E6ED:
+			fStack_68 = PF(0xA4) - fVar7b * pf[0];
+			SetPropFloat(N(0x58), 0x28, fStack_68);
+			if (PW(0xC4) == 0)
+				goto Done;
+
+		Common:
+			fStack_68 = PF(0xA0) * pf[0];
+			SetPropFloat(N(0x54), 0x28, fStack_68);
+			fStack_68 = PF(0xA4) * pf[0];
+			SetPropFloat(N(0x58), 0x28, fStack_68);
+			fStack_68 = PF(0xA8) * pf[0];
+			SetPropFloat(N(0x5C), 0x28, fStack_68);
+			GetPropFloat(N(0x58), 0x28, fStack_34);
+			fStack_68 = fStack_34 * 0.5f;
+			SetPropFloat(N(0x60), 0x28, fStack_68);
+			fStack_68 = pf[0];
+			SetPropFloat(N(0x68), 0x28, fStack_68);
+			fStack_68 = pf[0];
+			SetPropFloat(N(0x6C), 0x28, fStack_68);
+		}
+
+	Done:
+		pf[1] = Scene::RealTimePassed + pf[1];
+	Tail:
+		thread->DecreaseStateMessageCount();
 	}
 
 	static Scriptbaked* Create()
