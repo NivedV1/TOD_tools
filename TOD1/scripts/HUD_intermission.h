@@ -1597,7 +1597,99 @@ public:
 	// parameter stores and sends in the ported helpers are preserved.
 	static void Helper_6C1BD0(ScriptThread*, int*) {}
 	static void Helper_6B02A0(ScriptThread*, int*) {}
-	static void Helper_6B1820(ScriptThread*, int*) {}
+	// Purpose: @6B1820: enables the intermission entry boxes. When
+	// params+0x14C is set it enables the +0x48/+0x4C/+0x50/+0x44 nodes,
+	// enables every params+0x194 record's +4/+0xC node, then for records
+	// 8/4/0 either enables the polled +0x80 props or walks the record's
+	// +0x24/+0x28 node lists. It finally disables +0x48/+0x4C/+0x50
+	// when polls 0xD/0x11/0x14 are zero, enables +0x1AC/+0x1B0, and
+	// always disables +0x54. Every step bails on a callstack ref.
+	static void Helper_6B1820(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		auto* recs = (std::vector<char>*)(uintptr_t)p[0x194 / 4];
+		auto rec = [&](unsigned index, unsigned offset) {
+			return RecordWord(recs, index, offset);
+		};
+		auto enable = [&](uint32_t word) {
+			EnableWord(thread, hud, word);
+			return !thread->HasCallStackRef();
+		};
+		auto disable = [&](uint32_t word) {
+			DisableWord(thread, hud, word);
+			return !thread->HasCallStackRef();
+		};
+		auto journal = [&](uint32_t id) { hud->_86B4B0(id); };
+		auto recordBlock = [&](unsigned index, unsigned latchOffset, uint32_t propA, uint32_t propB) {
+			journal(0x55);
+			if (rec(index, 0) == 1 || p[latchOffset / 4] == 1)
+			{
+				uint32_t value = 0;
+				PollWord869E80(hud, propA, value);
+				if (!enable(value))
+					return false;
+				PollWord869E80(hud, propB, value);
+				if (!enable(value))
+					return false;
+			}
+			else
+			{
+				journal(0xF5);
+				p[0x43C / 4] = 0;
+				journal(0x55);
+				while ((int32_t)p[0x43C / 4] <= (int32_t)rec(index, 0x2C) - 1)
+				{
+					journal(0x55);
+					if (!enable(ListElem65(rec(index, 0x24), (int)p[0x43C / 4])))
+						return false;
+					journal(0x55);
+					if (!enable(ListElem65(rec(index, 0x28), (int)p[0x43C / 4])))
+						return false;
+					journal(0xF5);
+					p[0x43C / 4] += 1;
+					journal(0x55);
+				}
+			}
+			return true;
+		};
+
+		if ((int32_t)p[0x14C / 4] > 0)
+		{
+			if (!enable(p[0x48 / 4])) return;
+			if (!enable(p[0x4C / 4])) return;
+			if (!enable(p[0x50 / 4])) return;
+			if (!enable(p[0x44 / 4])) return;
+			journal(0xF5);
+			p[0x43C / 4] = 0;
+			const int32_t commonCount = (int32_t)ParamWord(CommonScriptNode, 0x2AC);
+			while ((int32_t)p[0x43C / 4] <= commonCount - 1)
+			{
+				journal(0x55);
+				if (!enable(rec(p[0x43C / 4], 4))) return;
+				journal(0x55);
+				if (!enable(rec(p[0x43C / 4], 0xC))) return;
+				journal(0xF5);
+				p[0x43C / 4] += 1;
+			}
+			if (!recordBlock(8, 0x1C8, 0x1B, 0x1E)) return;
+			if (!recordBlock(4, 0x1C4, 0x1A, 0x1D)) return;
+			if (!recordBlock(0, 0x1C0, 0x19, 0x1C)) return;
+
+			uint32_t value = 0;
+			PollWord869E80(hud, 0xD, value);
+			if (value == 0 && !disable(p[0x48 / 4])) return;
+			PollWord869E80(hud, 0x11, value);
+			if (value == 0 && !disable(p[0x4C / 4])) return;
+			PollWord869E80(hud, 0x14, value);
+			if (value == 0 && !disable(p[0x50 / 4])) return;
+			if (!enable(p[0x1AC / 4])) return;
+			if (!enable(p[0x1B0 / 4])) return;
+		}
+		DisableWord(thread, hud, p[0x54 / 4]);
+	}
 	static void Helper_6C9B20(ScriptThread*, int*) {}
 	// Purpose: @6C58F0: refreshes the params+0xB4 page rows. For each
 	// row (journal 0x1D) polls prop 6; unless it is 0x14, copies prop
