@@ -436,8 +436,12 @@ void Character::Instantiate()
             physAttachment->SetName(pivotName);
             m_PhysAttachments.push_back(physAttachment);
 
-            //  The original also sets node flag 4 when the name is found in the
-            //  script database (@950F60); that table lookup is not ported.
+            //  The original also sets node flag 4 when the pivot name is
+            //  found by strstr in the @A131F4 name list. That global is
+            //  initialized to the empty string (0x9B3356) and the
+            //  executable never writes it (its only code reference is
+            //  the read at @91120B), so the lookup cannot match a
+            //  non-empty pivot name: a verified native no-op.
         }
 
         for (unsigned int i = 0; i < m_PhysAttachments.size(); ++i)
@@ -1432,15 +1436,14 @@ void Character::ForceAnimationUpdate_Impl(const int lod)
         AnimCommandBuffer buffer;
         const int physCount = (int)m_PhysAttachments.size();
 
-        //  The native code reads the compact phys-attachment index
-        //  list from the lod entry of the container at +0x1BC (built
-        //  during Instantiate from the model asset's phys attachment
-        //  lists; that conversion is not ported), so the port derives
-        //  the same compact form on the fly from the model asset's
-        //  dense per-lod flag lists (ModelAsset::AddPhysAttachmentRef
-        //  marks ancestors in a 64-entry flag array). An absent model
-        //  or lod list yields an empty list, which the native loops
-        //  treat as zero-work.
+        //  DEVIATION: the native code reads the compact phys-attachment
+        //  index list from the lod entry of the container at +0x1BC
+        //  (built during Instantiate from the model asset's phys
+        //  attachment lists), so the port derives the same compact form
+        //  on the fly from the model asset's dense per-lod flag lists
+        //  (ModelAsset::AddPhysAttachmentRef marks ancestors in a
+        //  64-entry flag array). An absent model or lod list yields an
+        //  empty list, which the native loops treat as zero-work.
         std::vector<int> lodIndices;
         const ModelAsset* const modelAsset = m_ModelRes ? (const ModelAsset*)m_ModelRes.m_AssetPtr : nullptr;
         if (modelAsset && modelAsset->m_PhysAttachmentsList && lod >= 0 && lod < (int)modelAsset->m_PhysAttachmentsList->size())
@@ -1700,7 +1703,7 @@ void Character::InitPhysicsSystems()
     //   - cached bone orientations (m_Orient_1..5) are refreshed from the
     //     attachment nodes.
     //
-    //  Unported helpers used by the native body:
+    //  Native helpers used by the native body and their port equivalents:
     //   - @4687D0: SecuROM import thunk; treated as a matrix product (the same
     //     convention already used by GfxInternal_Dx9::_44E680);
     //   - @907A80: SecuROM import thunk returning a matrix for an attachment
@@ -1957,12 +1960,14 @@ void Character::UpdateAnimation()
     //     systems clamp against m_PhysTrouserXLimit/Wideness/sideways
     //     tolerance.
     //
-    //  Unported helpers used by the native body:
+    //  Native helpers used by the native body and their port equivalents
+    //  (see updateBone / TransformPoint below):
     //   - @13166b0 and @1315d30: SecuROM-wrapped matrix/global helpers - the
     //     port uses Node::GetWorldMatrix / the identity matrix directly;
-    //   - @131a430: transforms one vector by a matrix;
-    //   - @1318550: quaternion normalization/combination;
-    //   - @92FFB0: vertex placement (see SetPhysVertexPos).
+    //   - @131a430: transforms one vector by a matrix - TransformPoint;
+    //   - @1318550: quaternion normalization/combination - QuatFromTo
+    //     (@46BD70), QuatMultiply and QuatNormalize;
+    //   - @92FFB0: vertex placement - SetPhysVertexPos.
     //  The remaining matrix/clamp arithmetic is the same inline SSE seen in
     //  InitPhysicsSystems and is expressed here through TransformPoint.
 
