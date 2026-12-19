@@ -1,4 +1,5 @@
 #include "SceneSaveLoad.h"
+#include "Node.h"
 #include "TransactionBuffer.h"
 #include "StreamedSoundBuffers.h"
 #include "SavePoint.h"
@@ -475,7 +476,9 @@ int* SceneSaveLoad::GetEntityDataBuffer(const unsigned int nodeid)
         case 2:
             return ((nodeid >> 20) & 7) == 1 ? field_0 : nullptr;
         case 3:
-            return (int*)&m_RewindDataBuffer[m_RewindDataBufferSize];
+            //  @873BDA: m_RewindDataBufferSize is a DWORD count, so the
+            //  native indexes the buffer as ints (lea eax,[eax+edx*4]).
+            return (int*)m_RewindDataBuffer + m_RewindDataBufferSize;
         case 4:
             return (int*)&m_SaveInfo_1.m_TransactionBuffer->BufferData[m_SaveInfo_1.m_TransactionBuffer->Size + m_TransactionBufferSize];
         }
@@ -707,6 +710,144 @@ bool SceneSaveLoad::WriteSavePointFileData(class SavePoint* savepoint, SaveInfo*
     }
 
     return false;
+}
+
+//  Purpose: finish a save into a savepoint (@0x874A00, __thiscall(
+//  SavePoint*, EntityType*)). With a savepoint it stages the loaded-block
+//  summary in m_SaveInfo, writes the save header, then walks the asset
+//  manager's entities once (Node::SaveData) while each entity's property and
+//  script records are deflated from the 0xC000 rewind staging buffer into the
+//  file; the two header words reserved for the compressed sizes are patched
+//  afterwards with the deflate input/output totals in dwords. Without a
+//  savepoint it carries the loaded-block records over to the read-side
+//  SaveInfo and seals the pending read-side transaction segment instead.
+//  Returns m_RewindDataBufferFull (false once a file write comes up short).
+bool SceneSaveLoad::CompressAndWriteSaveData(SavePoint* savepoint, EntityType* summaryEntity)
+{
+    g_StreamedSoundBuffers->WaitForSoftPause();    //  @43E800
+
+    m_RewindDataBufferFull = true;
+    m_SavedPlayMode = Scene::MODE_4;
+    if (savepoint)
+        m_SavedPlayMode = Scene::MODE_REWIND;
+
+    int savedFilePosition = 0;
+
+    if (m_SavedPlayMode == Scene::MODE_4)
+    {
+        //  @874A34..@874A9A: no savepoint. Copy the loaded-block records to
+        //  the read-side SaveInfo, drop the staged transaction list and
+        //  restart the segment size counter.
+        for (int i = 1; i < 6; ++i)
+            m_SaveInfo_1.m_LoadedFolders[i] = m_SaveInfo.m_LoadedFolders[i];
+
+        m_SaveInfo_1.m_TransactionBuffer->FlushList();
+        m_TransactionBufferSize = 0;
+    }
+    else
+    {
+        //  @874A9F..@874B73: stage the save in the rewind buffer and write
+        //  the file header. The 0xC000 buffer comes from the TEMP allocator
+        //  (skipped while MemoryManager::Released, @A3AFBC).
+        m_RewindDataBuffer = MemoryManager::Released
+            ? nullptr
+            : (char*)MemoryManager::AllocatorsList[TEMP]->Allocate(0xC000, __FILE__, __LINE__);
+        m_SaveInfo.m_MemorySummaryNode = (Node*)summaryEntity;
+        m_RewindDataBufferSize = 0;
+        m_SaveInfo.m_SavedGameTimeMs = Scene::GameTimeMs;
+        m_SaveInfo.m_SavedFrameNumber = Scene::NewFrameNumber;
+
+        if (!WriteSavePointFileData(savepoint, &m_SaveInfo))
+        {
+            m_SavedPlayMode = Scene::MODE_PAUSED;
+            return false;
+        }
+
+        //  Two placeholder words; the tail below patches them with the
+        //  deflate input/output sizes in dwords.
+        int placeholderIn = 0;
+        int placeholderOut = 0;
+        if (savepoint->WriteBufferWithSize((const char*)&placeholderIn, sizeof(placeholderIn)) != sizeof(placeholderIn) ||
+            savepoint->WriteBufferWithSize((const char*)&placeholderOut, sizeof(placeholderOut)) != sizeof(placeholderOut))
+        {
+            m_SavedPlayMode = Scene::MODE_PAUSED;
+            return false;
+        }
+
+        m_SavePoint = savepoint;
+        savedFilePosition = savepoint->GetPosition();   //  vtable+0x3C
+
+        g_AssetManager->DestroySceneNodesFrameBuffers(1);    //  @875390
+
+        //  @874B46: start the deflate stream (@A3D748 is BufferStream;
+        //  deflateInit installs zcalloc/zfree when they are null).
+        deflateInit(&BufferStream, Z_DEFAULT_COMPRESSION);
+    }
+
+    //  @874B76..@874BC8: one walk over the asset manager's entities. Every
+    //  entity whose script type chain reaches tNode saves its property and
+    //  script records (Node::SaveData, vtable+0x30 = @88C610), which land in
+    //  the rewind staging buffer or the transaction buffer depending on
+    //  m_SavedPlayMode.
+    for (Entity* entity = g_AssetManager->FindFirstEntity(); entity; entity = g_AssetManager->FindNextEntity(entity))
+    {
+        for (EntityType* type = entity->m_ScriptEntity; type; type = type->Parent)
+        {
+            if (type == tNode)
+            {
+                static_cast<Node*>(entity)->SaveData();
+                break;
+            }
+        }
+
+        g_Progress->UpdateProgressTime(0, __rdtsc());
+    }
+
+    if (m_SavedPlayMode == Scene::MODE_4)
+    {
+        //  @874BCA..@874BF9: seal the read-side segment [0, size) and return.
+        m_SaveInfo_1.m_TransactionBuffer->_8AAE20(0, m_TransactionBufferSize, Scene::GameTimeMs, Scene::RealTimeMs);
+        m_SavedPlayMode = Scene::MODE_PAUSED;
+        return m_RewindDataBufferFull;
+    }
+
+    //  @874BFC..@874CF4: finish the deflate stream, flushing 2KB chunks to
+    //  the file until zlib reports Z_STREAM_END.
+    int deflateStatus;
+    do
+    {
+        BufferStream.avail_out = 2048;
+        BufferStream.next_out = (Bytef*)CompressedRewindData;
+        deflateStatus = deflate(&BufferStream, Z_FINISH);
+
+        const int written = 2048 - BufferStream.avail_out;
+        if (m_SavePoint->WriteBufferWithSize(CompressedRewindData, written) != written)
+            m_RewindDataBufferFull = false;
+
+        if (deflateStatus != Z_STREAM_END)
+            g_Progress->UpdateProgressTime(0, __rdtsc());
+    } while (deflateStatus != Z_STREAM_END);
+
+    const int inputDwords = (int)(BufferStream.total_in >> 2);
+    const int outputDwords = (int)(BufferStream.total_out >> 2);
+    deflateEnd(&BufferStream);
+
+    //  Patch the two placeholder words with the dword counts.
+    m_SavePoint->RewindFileToBeginning();
+    m_SavePoint->Seek(savedFilePosition - 8);
+
+    if (m_SavePoint->WriteBufferWithSize((const char*)&inputDwords, sizeof(inputDwords)) != sizeof(inputDwords))
+        m_RewindDataBufferFull = false;
+    if (m_SavePoint->WriteBufferWithSize((const char*)&outputDwords, sizeof(outputDwords)) != sizeof(outputDwords))
+        m_RewindDataBufferFull = false;
+
+    m_SavePoint = nullptr;
+    MemoryManager::ReleaseMemory(m_RewindDataBuffer, false);
+    m_RewindDataBuffer = nullptr;
+    m_RewindDataBufferSize = 0;
+    m_SavedPlayMode = Scene::MODE_PAUSED;
+
+    return m_RewindDataBufferFull;
 }
 
 void SceneSaveLoad::Create()
