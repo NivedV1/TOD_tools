@@ -3516,7 +3516,7 @@ public:
 			Vector4f inVec2;
 			if (tBuiltin)
 				tBuiltin->GetInVector(inVec2);
-			HelperStub62B3A0(thread);
+			Helper_62B3A0(thread);
 			SendScript869E60(node40, 0, nullptr);
 			int hasBuf[2] = {0, (int)ParamWord(CacheScriptNode, 0xCC)};
 			((Entity*)node)->HasPropertyId(hasBuf);
@@ -5767,15 +5767,38 @@ public:
 		word |= 0x800000u;
 	}
 
-	//  Purpose: documented no-op stub for the @0x62B3A0
-	//  distance helper (cdecl (thread, &buf); native
-	//  body not decoded in-session).
-	//  LEFT OPEN: 0x62B3A0-0x62BFF0 is ~0xC50 bytes of vec4
-	//  math (dot products against constants @0x9B3364/@0x9B33EC,
-	//  matrix/plane folds) feeding the caller's steering block;
-	//  not ported.
-	static void HelperStub62B3A0(ScriptThread*)
+	//  Purpose: signed-angle helper @0x62B3A0 (cdecl (thread, float*
+	//  buf); buf = {out, v1.xyz, v2.xyz} at buf[1..6]). Computes
+	//  dot = v1.v2, clamps it to [-1,1] (@0x9B3364 = -1.0,
+	//  @0x9B33EC = 1.0), takes acos (@0x465C80, libm acosf
+	//  substituted) and negates it when cross(v1,v2).y
+	//  (v1.z*v2.x - v2.z*v1.x) is negative, storing the result in
+	//  buf[0]. The native copies v2/v1 into the same stack slots
+	//  first for the dot product and again for the cross-product
+	//  sign test; the port keeps named locals instead.
+	//  The State_80D750 call site still passes no buffer: the native
+	//  words there (a transformed direction and a normalised vector)
+	//  are part of that handler's documented reconstruction, which
+	//  does not model them yet.
+	static void Helper_62B3A0(ScriptThread*, float* p = nullptr)
 	{
+		if (!p)
+			return;
+		const float v1x = p[1];
+		const float v1y = p[2];
+		const float v1z = p[3];
+		const float v2x = p[4];
+		const float v2y = p[5];
+		const float v2z = p[6];
+		float dot = v1x * v2x + v1y * v2y + v1z * v2z;
+		if (dot < -1.0f)
+			dot = -1.0f;
+		else if (dot > 1.0f)
+			dot = 1.0f;
+		float angle = acosf(dot);
+		if (v1z * v2x - v2z * v1x < 0.0f)
+			angle = -angle;
+		p[0] = angle;
 	}
 
 	static void Helper_62E140AI(ScriptThread*, int* targetSlot)
