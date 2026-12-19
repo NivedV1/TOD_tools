@@ -2451,6 +2451,57 @@ public:
 		AddProp869EA0(menu98, 0x26, 0x156);
 		Trig86A340(menu98, 0x474, nullptr);
 	}
+	// Purpose: @6C75A0: page teardown. It disables the params+0xA0/A4/
+	// A8/AC nodes under CommonScriptNode (journals 0x1C around the
+	// params+0xB0 list), clears each params+0xB0 element's text slot and
+	// disables it, then runs @6B1320, disables params+0x78 (and +0x8C
+	// when params+0x284 is set), journals 0x32, clears params+0x108 and
+	// re-runs @6C5FE0. Every step bails on a callstack ref.
+	static void Helper_6C75A0(ScriptThread* thread, int*)
+	{
+		Node* const hud = ScriptThread::CurrentScriptNode;
+		if (!hud || !hud->m_Parameters)
+			return;
+		uint32_t* const p = hud->m_Parameters;
+		auto disable = [&](uint32_t word) -> bool {
+			DisableWord(thread, hud, word);
+			return !thread->HasCallStackRef();
+		};
+		if (!disable(p[0xA0 / 4])) return;
+		if (!disable(p[0xA4 / 4])) return;
+		if (!disable(p[0xA8 / 4])) return;
+		if (!disable(p[0xAC / 4])) return;
+
+		hud->_86B4B0(0xF5);
+		p[0x43C / 4] = 0;
+		hud->_86B4B0(0x1C);
+		while ((int32_t)p[0x43C / 4] <= ListCount65(p[0xB0 / 4]) - 1)
+		{
+			hud->_86B4B0(0x1C);
+			Node* const element = WordNode(ListElem65(p[0xB0 / 4], (int)p[0x43C / 4]));
+			if (element && EntityType::IsParentOf(tTextBox, element))
+				static_cast<TextBox*>(element)->SetTextSlotIndex(0);
+			hud->_86B4B0(0x1C);
+			if (!disable(ListElem65(p[0xB0 / 4], (int)p[0x43C / 4]))) return;
+			hud->_86B4B0(0xF5);
+			p[0x43C / 4] += 1;
+			hud->_86B4B0(0x1C);
+		}
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6B1320(thread, nullptr);
+		if (thread->HasCallStackRef())
+			return;
+		if (!disable(p[0x78 / 4])) return;
+		if (p[0x284 / 4] != 0)
+		{
+			if (!disable(p[0x8C / 4])) return;
+		}
+		hud->_86B4B0(0x32);
+		p[0x108 / 4] = 0;
+		ScriptThread::CurrentScriptNode = hud;
+		Helper_6C5FE0(thread, nullptr);
+	}
+
 	// Purpose: @6BAC70: refresh pass for the intermission list page. It
 	// resets the params+0xBC/0xC0 entry boxes, refills the params+0xB4 rows
 	// from their prop 0x10/0x11/0x14 fields, lays out and colors the focused
