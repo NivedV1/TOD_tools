@@ -299,6 +299,35 @@ static void AimFollowCamera(Camera* camera, float yaw, float pitch)
 #include "../platform/linux/MapViewer.inl"
 #endif
 
+//  @892F50: recursive scene-subtree walk used by the scene-id flag
+//  handling at the end of Scene::Update (@89805F). For every node in the
+//  subtree (the node, then its children and their siblings) whose script
+//  type derives from CollisionProbe, drop its cached collision query data
+//  via CollisionProbe::ClearCache_Impl (@8B6130). The native body compares
+//  the type chain (EntityType::Parent, native +0x24) against
+//  tCollisionProbe (@A3DE38) and recurses through m_FirstChild (+0x44) /
+//  m_NextSibling (+0x34).
+static void ClearCollisionProbeCaches(Node* node)
+{
+    if (!node)
+        return;
+
+    if (node->m_ScriptEntity)
+    {
+        for (EntityType* type = node->m_ScriptEntity; type; type = type->Parent)
+        {
+            if (type == tCollisionProbe)
+            {
+                static_cast<CollisionProbe*>(node)->ClearCache_Impl();
+                break;
+            }
+        }
+    }
+
+    for (Node* child = node->m_FirstChild; child; child = child->m_NextSibling)
+        ClearCollisionProbeCaches(child);
+}
+
 void Scene::Update()
 {
     //  @897450. Frame timing and time scaling are recovered from the dump; the
@@ -311,8 +340,16 @@ void Scene::Update()
     CreationTime = (UINT64)nowMs;
     RealTimePassed = (float)elapsedMs * 0.001f;
 
-    //  The reference clamps RealTimePassed between two bounds kept in .rdata
-    //  (@8974AD); that section is not present in the truncated image or dumps.
+    //  @89749D..@8974D2: clamp the frame time. The reference compares
+    //  against the maximum first, then the minimum, with both bounds in
+    //  .rdata of the full GOG image: @9B38F4 = 0.1f and @9B7288 = 0.0001f.
+    //  A long stall therefore advances at most 0.1s, and a sub-0.1ms
+    //  frame at least 0.0001s.
+    if (RealTimePassed > 0.1f)            //  fcomip RealTimePassed, @9B38F4
+        RealTimePassed = 0.1f;
+    else if (RealTimePassed < 0.0001f)    //  comiss @9B7288, RealTimePassed
+        RealTimePassed = 0.0001f;
+
     if (m_FixedFramerate)
         RealTimePassed = m_FixedFramerateVal;
 
@@ -486,7 +523,10 @@ void Scene::Update()
     //  (@A12084) has also elapsed the same happens for buffer 2, and the
     //  segment clocks are advanced (field_BC/field_C0 = now, field_B4 =
     //  now + resume delay, m_NextRewindUpdateTime = now + collect interval).
-    if (RewindBuffer1DataPtr && m_RewindBuffer1 && GameTimeMs >= field_B4)
+    //  Native @897F38 skips the whole block unless the play mode is
+    //  MODE_INGAME (0), so paused/stopped/rewinding frames never seal.
+    if (m_PlayMode == MODE_INGAME &&
+        RewindBuffer1DataPtr && m_RewindBuffer1 && GameTimeMs >= field_B4)
     {
         const bool sealSecond = GameTimeMs >= m_NextRewindUpdateTime;
         _893A50(sealSecond);
@@ -1841,11 +1881,32 @@ void Scene::Update()
 #endif
 
     //  ---- scene-id flag (@89805F..@8980A4) ----
-    //  Bit 0x20 of the Entity id word marks a subtree whose collision caches
-    //  must be dropped; @892F50 does that walk in the reference but is not
-    //  ported, so only the bit itself is cleared.
+    //  Bit 0x20 of the id byte ([entity+0x14], m_Id._3 bit 2) marks a
+    //  subtree whose collision caches must be dropped: clear this node's
+    //  CollisionProbe cache when it is one, run the recursive @892F50 walk
+    //  over every child, and clear the bit.
     if (m_Id._3 & 4)
+    {
+        if (m_ScriptEntity)
+        {
+            for (EntityType* type = m_ScriptEntity; type; type = type->Parent)
+            {
+                if (type == tCollisionProbe)
+                {
+                    //  The type check above proves the object really is a
+                    //  CollisionProbe; Scene and CollisionProbe are unrelated
+                    //  classes, so this is the native ecx reinterpretation.
+                    reinterpret_cast<CollisionProbe*>(this)->ClearCache_Impl();
+                    break;
+                }
+            }
+        }
+
+        for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
+            ClearCollisionProbeCaches(child);
+
         m_Id._3 &= ~4u;
+    }
 }
 
 void Scene::Render()
