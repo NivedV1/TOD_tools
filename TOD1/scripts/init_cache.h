@@ -1562,6 +1562,72 @@ public:
 				if (thread->HasCallStackRef()) return;
 			}
 		}
+		{
+			//  @71F96A: weapon/melee sprite lists. Cache+0x570 and +0x574
+			//  are filled by index from "Weapon Sprites" entries, and
+			//  Cache+0x56C gets the plain descendant fill.
+			cacheNode->_86B4B0(0x13C);
+			ListResize70F360(cacheList(0x570), (int)commonParams[0x16C / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0x13D);
+			ListResize70F360(cacheList(0x574), (int)commonParams[0x170 / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0x13B);
+			ListResize70F360(cacheList(0x56C), (int)commonParams[0x16C / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			Node* const weaponSprites = findOn((Node*)(uintptr_t)cacheParams[0x34C / sizeof(uint32_t)], "Weapon Sprites");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0x13B);
+			ListFill70F150(thread, cacheList(0x56C), weaponSprites);
+			if (thread->HasCallStackRef()) return;
+
+			struct { const char* name; uint32_t listOff; int notify; int index; } const spriteRows[] = {
+				{"Gun_Light_Double", 0x570, 0x13C, 0},
+				{"Gun_Heavy_Double", 0x570, 0x13C, 1},
+				{"Rifle_Light_Double", 0x570, 0x13C, 3},
+				{"Shotgun_Combat_Double", 0x570, 0x13C, 4},
+				{"Shotgun_SawedOff_Double", 0x570, 0x13C, 5},
+				{"Sub_Automatic_Light_Double", 0x570, 0x13C, 6},
+				{"Melee_Machete", 0x574, 0x13D, 0},
+				{"Melee_Bat", 0x574, 0x13D, 1},
+				{"Melee_Rake", 0x574, 0x13D, 2},
+				{"Melee_Iron_Bar", 0x574, 0x13D, 3},
+				{"Melee_Shovel", 0x574, 0x13D, 4},
+			};
+			for (const auto& row : spriteRows)
+			{
+				cacheNode->_86B4B0(row.notify);
+				Node* const entry = findOn(weaponSprites, row.name);
+				op11Assign(row.listOff, row.index, entry);
+				if (thread->HasCallStackRef()) return;
+			}
+		}
+		{
+			//  @71FF47: Cache+0x578 <- "Ammo Sprites".
+			cacheNode->_86B4B0(0x13E);
+			ListResize70F360(cacheList(0x578), (int)commonParams[0x17C / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			Node* const ammoSprites = findOn((Node*)(uintptr_t)cacheParams[0x34C / sizeof(uint32_t)], "Ammo Sprites");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0x13E);
+			ListFill70F150(thread, cacheList(0x578), ammoSprites);
+			if (thread->HasCallStackRef()) return;
+		}
+		{
+			//  @72001C: Cache+0x580 (Common+0x1A4) and Cache+0x57C
+			//  (Common+0x1A0) resized, then 0x57C filled from "Goodies".
+			cacheNode->_86B4B0(0x140);
+			ListResize70F360(cacheList(0x580), (int)commonParams[0x1A4 / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0x13F);
+			ListResize70F360(cacheList(0x57C), (int)commonParams[0x1A0 / sizeof(uint32_t)]);
+			if (thread->HasCallStackRef()) return;
+			Node* const goodies = findOn((Node*)(uintptr_t)cacheParams[0x34C / sizeof(uint32_t)], "Goodies");
+			if (thread->HasCallStackRef()) return;
+			cacheNode->_86B4B0(0x13F);
+			ListFill70F150(thread, cacheList(0x57C), goodies);
+			if (thread->HasCallStackRef()) return;
+		}
 
 		cacheNode->_86B4B0(0xE8);
 		ListResize70F360((void*)(uintptr_t)cacheParams[0x420 / sizeof(uint32_t)],
