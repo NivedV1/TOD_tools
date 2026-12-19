@@ -226,6 +226,35 @@ public:
     const bool              GunAimHighLow() const;  //  @630350
     void                    SetGunAimHighLow(const bool allowed);   //  @917FA0
 
+    //  Auto-long / dual / throwable / shield getters used by the shared
+    //  animslot VmCall_6306D0; bit positions verified against the native
+    //  shift/mask at each address.
+    const ePassiveActionAnimType GetAutoLongPassiveAnimType() const;    //  @630360
+    const eAimActionAnimType GetAutoLongAimAnimType() const;    //  @630370
+    const eShootActionAnimType GetAutoLongShootAnimType() const;    //  @630380
+    const eDefaultAnimDictType GetAutoLongDefaultAnimDict() const;    //  @630390
+    const eDefaultAnimDictType GetAutoLongShootAndAimDict() const;    //  @6303A0
+    const bool              AutoLongAimAllowed() const;    //  @6303B0
+    const bool              AutoLongAimHighLow() const;    //  @6303C0
+    const ePassiveActionAnimType GetDualPassiveAnimType() const;    //  @6303D0
+    const eAimActionAnimType GetDualAimAnimType() const;    //  @6303E0
+    const eShootActionAnimType GetDualShootAnimType() const;    //  @6303F0
+    const eDefaultAnimDictType GetDualDefaultAnimDict() const;    //  @630400
+    const eDefaultAnimDictType GetDualShootAndAimDict() const;    //  @630410
+    const bool              DualAimAllowed() const;    //  @630420
+    const bool              DualAimHighLow() const;    //  @630430
+    const ePassiveActionAnimType GetThrowablePassiveAnimType() const;    //  @630440
+    const eAimActionAnimType GetThrowableAimAnimType() const;    //  @630450
+    const eShootActionAnimType GetThrowableShootAnimType() const;    //  @630460
+    const eDefaultAnimDictType GetThrowableDefaultAnimDict() const;    //  @630470
+    const eDefaultAnimDictType GetThrowableShootAndAimDict() const;    //  @630480
+    const bool              ThrowableAimAllowed() const;    //  @630490
+    const bool              ThrowableAimHighLow() const;    //  @6304A0
+    const ePassiveActionAnimType GetShieldPassiveAnimType() const;    //  @6304B0
+    const eAimActionAnimType GetShieldAimAnimType() const;    //  @6304C0
+    const eShootActionAnimType GetShieldShootAnimType() const;    //  @6304D0
+    const eDefaultAnimDictType GetGuitarShootAndAimDict() const;    //  @630560
+
     const int               GetCurrAnimInfoListIndex() const;   //  @918430
     void                    SetCurrAnimInfoListIndex(const char index);  //  @5011D0
     const int               GetCurrAnimListIndex() const;   //  @918440

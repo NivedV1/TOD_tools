@@ -185,6 +185,34 @@ void MotionAnimSlot::SetGunAimHighLow(const bool allowed)
     m_Flags.GunAimHighLow = allowed;
 }
 
+//  Auto-long / dual / throwable / shield getters (@630360..@630560), each a
+//  bitfield read with the shift/mask verified from the native body.
+const ePassiveActionAnimType MotionAnimSlot::GetAutoLongPassiveAnimType() const { return m_Flags.AutoLongPassiveActionAnimType; }
+const eAimActionAnimType MotionAnimSlot::GetAutoLongAimAnimType() const { return m_Flags.AutoLongAimActionAnimType; }
+const eShootActionAnimType MotionAnimSlot::GetAutoLongShootAnimType() const { return m_Flags.AutoLongShootActionAnimType; }
+const eDefaultAnimDictType MotionAnimSlot::GetAutoLongDefaultAnimDict() const { return m_Flags.AutoLongDefaultAnimDict; }
+const eDefaultAnimDictType MotionAnimSlot::GetAutoLongShootAndAimDict() const { return m_Flags_1.AutoLongShootAndAimDict; }
+const bool MotionAnimSlot::AutoLongAimAllowed() const { return m_Flags_1.AutoLongAimAllowed; }
+const bool MotionAnimSlot::AutoLongAimHighLow() const { return m_Flags_1.AutoLongAimHighLow; }
+const ePassiveActionAnimType MotionAnimSlot::GetDualPassiveAnimType() const { return m_Flags_1.DualActionPassiveActionAnimType; }
+const eAimActionAnimType MotionAnimSlot::GetDualAimAnimType() const { return m_Flags_1.DualActionAimActionAnimType; }
+const eShootActionAnimType MotionAnimSlot::GetDualShootAnimType() const { return m_Flags_1.DualActionShootActionAnimType; }
+const eDefaultAnimDictType MotionAnimSlot::GetDualDefaultAnimDict() const { return m_Flags_1.DualActionDefaultAnimDict; }
+const eDefaultAnimDictType MotionAnimSlot::GetDualShootAndAimDict() const { return m_Flags_1.DualActionShootAndAimDict; }
+const bool MotionAnimSlot::DualAimAllowed() const { return m_Flags_1.DualActionAimAllowed; }
+const bool MotionAnimSlot::DualAimHighLow() const { return m_Flags_1.DualActionAimHighLow; }
+const ePassiveActionAnimType MotionAnimSlot::GetThrowablePassiveAnimType() const { return m_Flags_1.ThrowablePassiveActionAnimType; }
+const eAimActionAnimType MotionAnimSlot::GetThrowableAimAnimType() const { return m_Flags_1.ThrowableAimActionAnimType; }
+const eShootActionAnimType MotionAnimSlot::GetThrowableShootAnimType() const { return m_Flags_1.ThrowableShootActionAnimType; }
+const eDefaultAnimDictType MotionAnimSlot::GetThrowableDefaultAnimDict() const { return m_Flags_1.ThrowableDefaultAnimDict; }
+const eDefaultAnimDictType MotionAnimSlot::GetThrowableShootAndAimDict() const { return m_Flags_1.ThrowableShootAndAimDict; }
+const bool MotionAnimSlot::ThrowableAimAllowed() const { return m_Flags_1.ThrowableAimAllowed; }
+const bool MotionAnimSlot::ThrowableAimHighLow() const { return m_Flags_1.ThrowableAimHighLow; }
+const ePassiveActionAnimType MotionAnimSlot::GetShieldPassiveAnimType() const { return m_Flags_1.ShieldPassiveActionAnimType; }
+const eAimActionAnimType MotionAnimSlot::GetShieldAimAnimType() const { return m_Flags_1.ShieldAimActionAnimType; }
+const eShootActionAnimType MotionAnimSlot::GetShieldShootAnimType() const { return m_Flags_2.ShieldShootActionAnimType; }
+const eDefaultAnimDictType MotionAnimSlot::GetGuitarShootAndAimDict() const { return m_Flags_2.GuitarShootAndAimDict; }
+
 const int MotionAnimSlot::GetCurrAnimInfoListIndex() const
 {
     return m_CurrAnimInfoListIndex;
