@@ -1458,15 +1458,379 @@ public:
 			n->CallPropertySetter(0x28, &params[0x30 / sizeof(uint32_t)]);
 	}
 
-	//  NOTE: not fully decoded (native @0x699FE0). Engine layout walker
-	//  that rebuilds the meter widget's on-screen node chain (13 chained
-	//  journal calls at 0x86B4B0) and writes the resulting handle into
-	//  the argument slot.
+	//  Purpose: native @0x699FE0 (HUD combo-meter widget setup). Resolves
+	//  the meter's text boxes and sub-widgets from the current node's
+	//  parameter tree and the Cache 0x264 chain, sizes and places them
+	//  (sprite size, text scale/colour/alignment) and stores the resolved
+	//  handles back into the parameters; finally runs Local_6999B0 and
+	//  reports 1. Every nested call receiver is taken from the assembly.
 	static void Local_699FE0(ScriptThread* thread, void* arg)
 	{
-		(void)thread;
-		(void)arg;
-		//  unported: engine layout walker — see NOTE above.
+		Node* const saved = ScriptThread::CurrentScriptNode;
+		if (!thread || !saved || !saved->m_Parameters || !arg)
+			return;
+		uint32_t* const params = saved->m_Parameters;
+		uint32_t* const out = (uint32_t*)arg;
+		Node* const n0c = (Node*)(uintptr_t)params[0xc / sizeof(uint32_t)];
+		Node* const n10 = (Node*)(uintptr_t)params[0x10 / sizeof(uint32_t)];
+		Node* const n14 = (Node*)(uintptr_t)params[0x14 / sizeof(uint32_t)];
+		Node* const n2C = (CacheScriptNode && CacheScriptNode->m_Parameters)
+			? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x2c / sizeof(uint32_t)] : nullptr;
+
+		//  The native reuses stack slots for floats and node pointers, so
+		//  shared slots stay uint32_t words and are reinterpreted on read.
+		auto F = [](const uint32_t w) { float f; std::memcpy(&f, &w, 4); return f; };
+		auto B = [](const float f) { uint32_t w; std::memcpy(&w, &f, 4); return w; };
+		auto N = [](const uint32_t w) { return (Node*)(uintptr_t)w; };
+		auto W = [](const Node* p) { return (uint32_t)(uintptr_t)p; };
+		auto poll = [](Node* n, const int id, uint32_t& word)
+		{
+			word = 0;
+			if (n)
+				n->GetScriptEntityPropertyValue(id, (uint8_t*)&word);
+		};
+		auto findChild = [](Node* n, const char* name) -> Node*
+		{
+			return n ? n->FindNode(name) : nullptr;
+		};
+
+		uint32_t l58[4] = { 0, 0, 0, 0 };
+		uint32_t l4c = 0, l48 = 0, l44 = 0, l3c = 0;
+		float l40 = 0, l38 = 0, l34 = 0, l30 = 0, l2c = 0, l28 = 0, l24 = 0;
+		float l20 = 0, l1c = 0, l18 = 0, l14 = 0, l10 = 0, lc = 0, l8 = 0, l4 = 0;
+
+		saved->_86B4B0(0xd);
+		*(uint32_t*)((char*)params + 0x3c) = 0x3f28f5c3u; //  0.66f
+		saved->_86B4B0(0xe);
+		*(uint32_t*)((char*)params + 0x40) = 0x3f400000u; //  0.75f
+		saved->_86B4B0(0xf);
+		*(uint32_t*)((char*)params + 0x44) = 0x3f000000u; //  0.5f
+		saved->_86B4B0(0x10);
+		*(uint32_t*)((char*)params + 0x48) = 0x3f400000u; //  0.75f
+
+		l58[2] = W(saved->FindNode("CurrentScore_TB"));
+		saved->_86B4B0(1);
+		*(uint32_t*)((char*)params + 0xc) = l58[2];
+		if (thread->HasCallStackRef())
+			return;
+		if (l58[2] == 0) { *out = 0; return; }
+
+		l58[2] = W(saved->FindNode("CurrentMultiplier_TB"));
+		saved->_86B4B0(2);
+		*(uint32_t*)((char*)params + 0x10) = l58[2];
+		if (thread->HasCallStackRef())
+			return;
+		if (l58[2] == 0) { *out = 0; return; }
+
+		l58[2] = W(saved->FindNode("CurrentMultiplier_X_TB"));
+		saved->_86B4B0(3);
+		*(uint32_t*)((char*)params + 0x14) = l58[2];
+		if (thread->HasCallStackRef())
+			return;
+		if (l58[2] == 0) { *out = 0; return; }
+
+		poll(n2C, 8, l58[0]);
+		if (const Sprite* const sp = (Sprite*)N(l58[0]))
+		{
+			Vector4f size;
+			sp->GetSpriteSize(size);
+			l40 = size.x;
+			l3c = B(size.y);
+			l38 = size.z;
+		}
+		l20 = l40 * 0.5f - 12.0f;
+		l34 = 0;
+		l1c = 16.0f;
+		l18 = 0.0f;
+		l14 = 0;
+		{
+			const Vector4f size = { l20, l1c, l18, l14 };
+			if (Sprite* const sp = (Sprite*)n10)
+				sp->SetSpriteSize(size);
+		}
+
+		poll(n2C, 8, l58[0]);
+		if (Node* const n8 = N(l58[0]))
+		{
+			Vector4f p;
+			n8->GetPos(p);
+			l40 = p.x;
+			l3c = B(p.y);
+			l38 = p.z;
+		}
+		if (const Sprite* const sp = (Sprite*)n10)
+		{
+			Vector4f sz;
+			sp->GetSpriteSize(sz);
+			l58[2] = B(l40 + 10.0f);
+			l4c = B(F(l3c) - (sz.y + 10.0f));
+		}
+		l48 = B(l38);
+		l44 = 0;
+		l18 = l38;
+		l14 = 0;
+		l28 = l38;
+		l24 = 0;
+		l30 = F(l58[2]);
+		l2c = F(l4c);
+		l20 = F(l58[2]);
+		l1c = F(l4c);
+		{
+			const Vector4f v = { l30, l2c, l28, l24 };
+			if (n10)
+				n10->SetPos(v);
+		}
+		if (n10)
+		{
+			Vector4f p;
+			n10->GetPos(p);
+			l58[2] = B(p.x);
+			l4c = B(p.y);
+			l48 = B(p.z);
+		}
+		saved->_86B4B0(0x11);
+		*(uint32_t*)((char*)params + 0x4c) = l58[2];
+		*(uint32_t*)((char*)params + 0x50) = l4c;
+		*(uint32_t*)((char*)params + 0x54) = l48;
+		saved->_86B4B0(0x12);
+		l2c = F(*(const uint32_t*)((char*)params + 0x50));
+		l28 = F(*(const uint32_t*)((char*)params + 0x54));
+		l30 = F(*(const uint32_t*)((char*)params + 0x4c)) + 10.0f;
+		l24 = 0;
+		*(uint32_t*)((char*)params + 0x58) = B(l30);
+		*(uint32_t*)((char*)params + 0x5c) = B(l2c);
+		*(uint32_t*)((char*)params + 0x60) = B(l28);
+		l14 = 0;
+		l20 = l30;
+		l1c = l2c;
+		l18 = l28;
+		if (TextBox* const t = (TextBox*)n10)
+			t->SetHorizontalAlignment((eHorizontalAlign)1);
+		l20 = 1.0f;
+		l1c = 1.0f;
+		l18 = 1.0f;
+		l14 = 0;
+		if (TextBox* const t = (TextBox*)n10)
+			t->SetTextColor(ColorRGB(l20, l1c, l18, l14));
+		l20 = F(*(const uint32_t*)((char*)params + 0x3c));
+		l18 = 0.0f;
+		l14 = 0;
+		l1c = l20;
+		if (TextBox* const t = (TextBox*)n10)
+		{
+			const float scale[4] = { l20, l1c, l18, l14 };
+			t->SetTextScale(scale);
+		}
+		l58[1] = B(1.0f);
+		if (n10)
+			n10->CallPropertySetter(0x28, &l58[1]);
+		l20 = 16.0f;
+		l1c = 16.0f;
+		l18 = 0.0f;
+		l14 = 0;
+		if (Sprite* const sp = (Sprite*)n14)
+		{
+			const Vector4f size = { l20, l1c, l18, l14 };
+			sp->SetSpriteSize(size);
+		}
+		if (n10)
+		{
+			Vector4f p;
+			n10->GetPos(p);
+			l40 = p.x;
+			l3c = B(p.y);
+			l38 = p.z;
+		}
+		if (const Sprite* const sp = (Sprite*)n10)
+		{
+			Vector4f sz;
+			sp->GetSpriteSize(sz);
+			l30 = l40 + sz.x + 3.0f;
+			l2c = F(l3c) + 4.0f;
+		}
+		l18 = l38;
+		l14 = 0;
+		l28 = l38;
+		l24 = 0;
+		l8 = l38;
+		l4 = 0;
+		l20 = l30;
+		l1c = l2c;
+		l10 = l30;
+		lc = l2c;
+		{
+			const Vector4f v = { l10, lc, l8, l4 };
+			if (n14)
+				n14->SetPos(v);
+		}
+		if (n14)
+		{
+			Vector4f p;
+			n14->GetPos(p);
+			l20 = p.x;
+			l1c = p.y;
+			l18 = p.z;
+			l14 = 0;
+		}
+		*(uint32_t*)((char*)params + 0x5c) = B(l1c);
+		l58[2] = *(const uint32_t*)((char*)params + 0x58);
+		l4 = 0;
+		l4c = *(const uint32_t*)((char*)params + 0x5c);
+		l48 = *(const uint32_t*)((char*)params + 0x60);
+		l10 = l20;
+		lc = l1c;
+		l8 = l18;
+		saved->_86B4B0(0x12);
+		*(uint32_t*)((char*)params + 0x58) = l58[2];
+		*(uint32_t*)((char*)params + 0x5c) = l4c;
+		*(uint32_t*)((char*)params + 0x60) = l48;
+		if (TextBox* const t = (TextBox*)n14)
+			t->SetHorizontalAlignment((eHorizontalAlign)2);
+		if (TextBox* const t = (TextBox*)n14)
+			t->SetText("x"); //  @0x9B3370
+		{
+			ColorRGB color;
+			if (TextBox* const t = (TextBox*)n10)
+				t->GetTextColor(color);
+			l10 = color.r;
+			lc = color.g;
+			l8 = color.b;
+			l4 = 0;
+		}
+		if (TextBox* const t = (TextBox*)n14)
+			t->SetTextColor(ColorRGB(l10, lc, l8, l4));
+		l10 = F(*(const uint32_t*)((char*)params + 0x44));
+		l8 = 0.0f;
+		l4 = 0;
+		lc = l10;
+		if (TextBox* const t = (TextBox*)n14)
+		{
+			const float scale[4] = { l10, lc, l8, l4 };
+			t->SetTextScale(scale);
+		}
+		l58[1] = B(1.0f);
+		if (n14)
+			n14->CallPropertySetter(0x28, &l58[1]);
+		if (const Sprite* const sp = (Sprite*)n14)
+		{
+			Vector4f sz;
+			sp->GetSpriteSize(sz);
+			l2c = sz.y;
+			l28 = sz.z;
+			l30 = sz.x + 112.0f;
+		}
+		l14 = 0;
+		l24 = 0;
+		l4 = 0;
+		l20 = l30;
+		l1c = l2c;
+		l18 = l28;
+		l10 = l30;
+		lc = l2c;
+		l8 = l28;
+		if (Sprite* const sp = (Sprite*)n0c)
+		{
+			const Vector4f size = { l10, lc, l8, l4 };
+			sp->SetSpriteSize(size);
+		}
+		if (n14)
+		{
+			Vector4f p;
+			n14->GetPos(p);
+			l40 = p.x;
+			l3c = B(p.y);
+			l38 = p.z;
+		}
+		if (const Sprite* const sp = (Sprite*)n14)
+		{
+			Vector4f sz;
+			sp->GetSpriteSize(sz);
+			l30 = l40 + sz.x + 3.0f;
+			l2c = F(l3c) - 1.0f;
+		}
+		l18 = l38;
+		l14 = 0;
+		l28 = l38;
+		l24 = 0;
+		l8 = l38;
+		l4 = 0;
+		l20 = l30;
+		l1c = l2c;
+		l10 = l30;
+		lc = l2c;
+		{
+			const Vector4f v = { l10, lc, l8, l4 };
+			if (n0c)
+				n0c->SetPos(v);
+		}
+		if (TextBox* const t = (TextBox*)n0c)
+			t->SetHorizontalAlignment((eHorizontalAlign)0);
+		{
+			Node* const common = CommonScriptNode;
+			uint32_t* const cp = (common && common->m_Parameters) ? common->m_Parameters : nullptr;
+			l58[2] = cp ? cp[0x1ec / sizeof(uint32_t)] : 0;
+			l4c = cp ? cp[0x1f0 / sizeof(uint32_t)] : 0;
+			l48 = cp ? cp[0x1f4 / sizeof(uint32_t)] : 0;
+		}
+		l4 = 0;
+		l10 = F(l58[2]);
+		lc = F(l4c);
+		l8 = F(l48);
+		if (TextBox* const t = (TextBox*)n0c)
+			t->SetTextColor(ColorRGB(l10, lc, l8, l4));
+		l10 = F(*(const uint32_t*)((char*)params + 0x44));
+		l8 = 0.0f;
+		l4 = 0;
+		lc = l10;
+		if (TextBox* const t = (TextBox*)n0c)
+		{
+			const float scale[4] = { l10, lc, l8, l4 };
+			t->SetTextScale(scale);
+		}
+		l58[1] = B(1.0f);
+		if (n0c)
+			n0c->CallPropertySetter(0x28, &l58[1]);
+
+		saved->_86B4B0(7);
+		*(uint32_t*)((char*)params + 0x24) = 0;
+		saved->_86B4B0(8);
+		*(uint32_t*)((char*)params + 0x28) = 0;
+
+		auto findCommon = [](const char* name) -> Node*
+		{
+			Node* const root = (CommonScriptNode && CommonScriptNode->m_Parameters)
+				? (Node*)(uintptr_t)CommonScriptNode->m_Parameters[0x354 / sizeof(uint32_t)] : nullptr;
+			return root ? root->FindNode(name) : nullptr;
+		};
+
+		l58[2] = W(findChild(findCommon("HUD Elements"), "HUD_Elements_Disable_Node"));
+		saved->_86B4B0(4);
+		*(uint32_t*)((char*)params + 0x18) = l58[2];
+		if (thread->HasCallStackRef())
+			return;
+
+		l58[2] = W(findCommon("HUD Elements"));
+		l40 = F(W(findChild(N(l58[2]), "HUD_Elements_Disable_Node")));
+		l58[0] = B(l40);
+		l40 = F(W(findChild(N(l58[0]), "hud_element_combotimer")));
+		saved->_86B4B0(5);
+		*(uint32_t*)((char*)params + 0x1c) = B(l40);
+		if (thread->HasCallStackRef())
+			return;
+
+		l40 = F(W(findCommon("HUD Elements")));
+		l58[2] = W(findChild(N(B(l40)), "HUD_Elements_Disable_Node"));
+		l58[0] = l58[2];
+		l40 = F(W(findChild(N(l58[0]), "Combo_Restart_Flash")));
+		saved->_86B4B0(6);
+		*(uint32_t*)((char*)params + 0x20) = B(l40);
+		if (thread->HasCallStackRef())
+			return;
+
+		ScriptThread::CurrentScriptNode = saved;
+		Local_6999B0(thread, nullptr);
+		if (!thread->HasCallStackRef())
+			*out = 1;
 	}
 };
 
