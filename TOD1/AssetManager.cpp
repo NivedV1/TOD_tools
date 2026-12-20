@@ -1062,7 +1062,7 @@ void AssetManager::MakeSpaceForAssetsList()
 //  instances: locate the GfxTexture record via the struct+0x28
 //  relative offset and decode the blob with CreateFromGfxRecord (the
 //  same decoder block-allocated textures use), storing the result in
-//  m_Texture_1. Other asset types keep the previous stub behaviour.
+//  m_Texture_1. Other asset types keep the previous behaviour.
 bool AssetManager::LoadOriginalVersion(Asset * asset)
 {
 #ifdef PLATFORM_LINUX
@@ -1583,174 +1583,31 @@ void CompiledAssetInfo::ParseInfo(const uint8_t** assetPtr, CompiledAssetInfo** 
     }
 }
 
-// @406AB0 (not ported; census 2026-12-10): CompiledAssetInfo
-// thiscall (this, uint32_t* srcSlot, uint32_t* dstSlot, flags,
-// filter), ret 0x10, bounds 0x406AB0-0x406CF7, switch table
-// @0x406CFC cases 0..4 -> 406B5C/406BD3/406CAD/406CC1/406CDB
-// (dwords read from the image). Entry calls the empty stub
-// 0x40CB80(0,4) (ret 8), then the gate: _f30 == -1 or
-// _f30 == filter -> switch; else the move path @0x406AD8
-// (0x4069F0-free the tagged dest when the aligned slot words
-// differ, *dstSlot = *srcSlot, *srcSlot &= ~3; equal slots
-// return at once). Switch zero path @0x406B13: *srcSlot
-// aligned == 0 -> clear *dstSlot (0x4069F0-free if tagged).
-// Case 0: temp ZERO via 0x40CCD0 (flags =
-// (_f35?2:0)|(_f34?1:0), -1), 0x4063C0(*srcSlot&~3, &temp),
-// Instance/DataSize += temp sizes (0x40CB00/0x40CB10),
-// 0x406A50(dstSlot, srcSlot), 0x406300(&temp). Case 1:
-// *dstSlot &= ~3, temp0 ZERO + temp1 ONE (this's
-// AssetInstanceDataPtr/AssetDataPtr, flags = _f35?2:0),
-// 0x4063C0 x2, GetDataPtr (0x4062E0, flags) stored via
-// 0x406A80(dstSlot, ...), ptr/size accumulate into
-// +0x20/+0x24, 0x406300 x2. Case 2: RememberBufferPosition
-// (0x40CDA0) then common. Case 3: OffsetToPtr (0x40CB20),
-// *srcSlot = (*srcSlot&~2)|2, then common. Case 4/common
-// @0x406CDB: 0x4063C0(*srcSlot&~3, this),
-// 0x406A50(dstSlot, srcSlot). Callees with repo ports:
-// 0x4069F0/0x4069C0 (FragmentInfo tagged-tree free), 0x406300
-// (temp vector-buffer free; repo temp dtor equivalent),
-// 0x4062E0/0x40CB00/0x40CB10/0x40CDA0/0x40CB20/0x40CCD0 above.
-// Blockers -- three SecuROM VM thunks whose bodies do not
-// decode:
-// 0x4063C0 (jmp *[0x12B0258] = 0x0131A190; sole callers are
-// the four @0x406AB0 sites) -- its plaintext continuation
-// @0x4063D0 DOES decode as a tail: [this+0x94] bit 0x200
-// (Has2DEmitter in the m_Flags dword at ParticleSystemInfo+
-// 0x34) := stack-arg byte bit 0 (movzbl [esp+4], xor/and
-// 0x200 idiom), ecx += 0x60, push fake ret 0x406406
-// (ret 4), tail-jmp 0x4250C0. Cf. the plaintext twin
-// @0x8E6CC0 (bit 0x100 idiom, ecx += 0x60, call 0x4250C0,
-// ret 4) among the ParticleSystem flag setters: `this` is a
-// record with ParticleSystemInfo embedded at +0x60
-// (ParticleSystem::m_Properties; normal 0x4250C0 calls do
-// lea ecx,[esi+0x60]), so *srcSlot points at a
-// ParticleSystem-shaped instance. But @0x406AB0 passes a
-// CompiledAssetInfo* (&temp / this) as the stack arg, so the
-// bool at [esp+4] on resume is a transform of that pointer
-// computed inside the encrypted VM body -- not determinable.
-// 0x406A50 (jmp *[0x12AFB40] = 0x013156B0): continuation
-// @0x406A56 is an anti-tamper stub (edx = ~[0x12AE2E0] ^
-// *[0x8730F4], deref, jmp to mid-Proc_74B760 @0x74B854 --
-// that block runs on Proc_74B760's frame/registers, a
-// shared-fragment decoy). 0x406A80 (jmp *[0x12B018C] =
-// 0x01317790): continuation @0x406A86 (ror edi by a byte from
-// [0x8579DE], xchg with saved edi, jmp 0x96A0B1) lands in an
-// unrelated mid-function fragment -- likewise a decoy.
-// Call-site context suggests slot stores (406A50(dst, src),
-// 406A80(dst, GetDataPtr result); the only other 0x406A80
-// caller is @0x4066C2) but that is inference, not body
-// disasm, so @0x406AB0 is not ported; its only VM-free path
-// is the move path (taken iff filter == -1 && _f30 != -1),
-// and porting that alone would guess the state machine.
-// External callers: the @0x8FFC10 continuation tail-jmp
-// (@0x8FFC93) and Helper_745DA0's callback (see
-// master_control_load_ctrl.h for the this-binding census).
-// 0x4250C0 (ParticleSystemInfo::CalculateEmitterLength;
-// empty repo stub in ParticleSystem.cpp) DOES decode
-// standalone: bounds 0x4250C0-0x425124 (ret; int3 pad to
-// 0x425130), entry jmp *[0x12AE8EC] = 0x012F9F00, plaintext
-// body from @0x4250CD -- if ((*(uint32_t*)(this+0x10) &
-// 0xFFF00) == 0 || !m_Flags.Is3D (bit 0x100 at +0x34) ||
-// m_Flags.Has2DEmitter (bit 0x200)) then
-// m_EmitterLength (+0x2C) = FLT_MAX bits [0x9B3B78] =
-// 0x7F7FFFFF; else m_EmitterLength = ratio^2 with
-// ratio = CharToFloatLimited(m_EmitterRadius /*char +0x2B*/,
-// 100.f) / ((float)m_EmitterFadeThreshold /*char +0x2A*/ *
-// [0x9B3B7C] = 0x3B4D9A67 = 0.8f/255). Its port belongs in
-// ParticleSystem.cpp, outside this file's slice.
-
-// Second census (2026-12-10, call-site pass): all four
-// 0x4063C0 sites in @406AB0 push exactly one stack arg, a
-// CompiledAssetInfo* -- case0 @406B92: lea edx,[esp+0x10]
-// (&temp0, post-ctor) pushed @406B8E; case1 @406C08: lea
-// edx,[esp+0x14] (&temp0) pushed @406C04; case1 @406C53: lea
-// ecx,[esp+0x4C] (&temp1) pushed @406C4D; common @406CDF:
-// push esi (this) @406CDE -- with ecx = *srcSlot & ~3 at every
-// site (@406B88/@406BFE/@406C4E, common via @406B1B/@406CBD/
-// @406CD1). No immediate, no _f34/_f35 field byte, and no
-// flags/filter arg of @406AB0 is pushed. The bool consumed
-// at @4063D0 (byte [esp+4] bit0 -> [ecx+0x94] bit0x200) thus
-// comes from the encrypted VM body (slot [0x12B0258] =
-// 0x0131A190; entry jmp @4063C0, resume @4063D0), which must
-// dereference that pointer: it also fills the temp's
-// Instance/DataSize (+0x04/+0x08), since case0 (@406B97/
-// @406BAC) and case1 (@406C0D onward) accumulate
-// GetAssetSize/GetDataSize (0x40CB00/0x40CB10) from a temp
-// whose ctor zeroed +0x04/+0x08 (@40CCDE/@40CCE1) with no
-// other writer between ctor and query. Stack neutrality
-// forces the resume frame shape (the fragment's ret 4
-// @406406 must land on the caller's retaddr with no caller
-// esp cleanup at any site, so resume esp == entry esp, as
-// with @8FFC10's identity frame), but not the arg-slot
-// content VM-side: which field (or computed local) becomes
-// the bool, and the size fill, live in that VM body and are
-// not statically decodable. @4063C0 therefore stays blocked;
-// no tail-only helper is ported (it would guess the
-// transform and omit the fill). Layout: native
-// CompiledAssetInfo is 0x38 bytes per the ctor @40CCD0 store
-// map (AssetType +0x00, sizes +0x04/+0x08 zeroed, AlignmentIndex
-// +0x0C, DataPositionBuffer at +0x10 -- ctor zeroes
-// +0x10/+0x14/+0x18 and stores 0x8B00 at +0x1C -- ptrs
-// +0x20/+0x24/+0x28/+0x2C, _f30 +0x30, _f34 +0x34, _f35
-// +0x35), so [ecx+0x94] is no CompiledAssetInfo field; with
-// ecx += 0x60 before the @4250C0 tail-jmp it is
-// ParticleSystem::m_Properties (ParticleSystemInfo at +0x60;
-// m_Flags dword at +0x34 of it, bit0x200 = Has2DEmitter --
-// cf. the plaintext SetIs3D twin @8E6CC0: bit0x100 stored to
-// [ecx+0x34] after ecx += 0x60, call @4250C0, ret 4).
-// Helper_745DA0 second pass: the continuation prologue
-// @745DB0-@745DDE has no 0x40CCD0 call (sub/push/mov, the
-// ParseInfo arg pushes, mov esi,ecx, then the jmp to
-// @85AE90), so no temp CompiledAssetInfo is built there.
-// Frames recomputed from both callers (@74B4CD: ecx =
-// *(*esi) = pBlock, lea edx,&buf, push edx, push edi =
-// thread, [esp+0x28] = ecx, call @74B4E1, add esp,8; @74BAB8
-// in Proc_74B760: ecx = *(edi_elem), lea edx,&buf, push edx,
-// push esi = thread, call @74BACA, add esp,8) plus the ret-4
-// epilogue @745E23 force resume esp = entry-4 with
-// edi = [resume+4] from the VM-built frame (contrast
-// @8FFC10: one pushed arg, no caller cleanup, identity
-// frame, edi = that arg). Thread, &buf, pBlock and the
-// retaddr all start with a vtable/pointer/code word > 4, so
-// none is a valid CompiledAssetInfo* for ParseInfo (its
-// default would leave the output slot 0 and @406AB0 would
-// deref a null dstSlot on the move path); the inserted
-// slot's content stays VM-only (slot [0x12B07F8] =
-// 0x013152C0) -- Helper_745DA0's binding remains blocked.
-
-//  Modelled SecuROM VM callees of _406AB0 (runtime captures
-//  dbg_tod15/tod16, 2026-12-12; see the census above):
-//  _4063C0's VM body parses the source asset data into the
-//  target CompiledAssetInfo, filling its Instance/DataSize
-//  exactly as ParseAssetData accumulates them (case0 temp:
-//  DataSize filled 868/11116/... from ctor-zero, Instance
-//  stayed 0; common-path this sizes unchanged). The @4063D0
-//  continuation (ParticleSystem flag toggle +
-//  CalculateEmitterLength) never fires for CompiledAssetInfo
-//  args (0 hits at 4063D0 in tod16 vs 1172 ParticleSystem
-//  hits in tod15), so no toggle is modelled here.
-//  _406A50 has no observable slot effect (18 tod16
-//  entry/post pairs: *dstSlot/*srcSlot identical), modelled
-//  as a no-op. _406A80 is the dst slot store (case 1 only;
-//  unexercised in captures, modelled from its call site).
+//  @406AB0: CompiledAssetInfo thiscall (this, srcSlot, dstSlot, flags,
+//  filter), ret 0x10. Purpose: copy/convert the tagged asset word at
+//  *srcSlot into *dstSlot according to this info's AssetType,
+//  accumulating the parsed sizes into this. Runs from Helper_745DA0's
+//  callback (load_ctrl blockload) and the AssetManager parse loop
+//  (@8FFC9C). Gate: _f30 == -1 or _f30 == filter selects the switch;
+//  otherwise the move path copies the slot and clears the source tag
+//  bits. The switch's zero-source path clears *dstSlot (tagged-tree
+//  free when the aligned word is nonzero). Cases: 0 parses a ZERO temp
+//  and accumulates its sizes; 1 parses ZERO + ONE temps, stores
+//  GetDataPtr through the tagged slot and accumulates into
+//  AssetInstanceDataPtr/AssetDataPtr; 2 RememberBufferPosition then
+//  common; 3 OffsetToPtr, retag *srcSlot, then common; 4/common parse
+//  into this and move the slot. Temp vector buffers are RAII-freed
+//  here (native @406300).
+//  Ported from TOD-GOG.exe 0x406AB0-0x406CF7, switch table @0x406CFC
+//  (cases 0..4 -> 406B5C/406BD3/406CAD/406CC1/406CDB). Its three former
+//  VM callees are plaintext in this image: 0x4063C0
+//  (ParseAssetRecord4063C0), 0x406A50 (MoveTaggedSlot406A50) and
+//  0x406A80 (StoreTaggedSlot406A80).
 namespace
 {
-    void Vm4063C0Parse(const uint32_t srcWord, CompiledAssetInfo& cai)
-    {
-        const uint8_t* dp = (const uint8_t*)(uintptr_t)(srcWord & ~3u);
-        int dummy = 0;
-        const int flags = (cai._f35 ? 2 : 0) | (cai._f34 ? 1 : 0);
-        cai.ParseAssetData(&dp, &dummy, flags, -1);
-    }
-
-    void Vm406A50(uint32_t*, uint32_t*)
-    {
-    }
-
-    //  FragmentInfo::_4069F0/_4069C0 tagged-tree free on a raw
-    //  slot word (FragmentInfo is private to FragmentAsset;
-    //  field_0 is the slot's first word, as at the native
-    //  ecx = dstSlot call sites).
+    //  FragmentInfo::_4069F0/_4069C0 tagged-tree free on a raw slot word
+    //  (FragmentInfo is private to FragmentAsset; field_0 is the slot's
+    //  first word, as at the native ecx = dstSlot call sites).
     void FreeTaggedTree4069F0(uint32_t* slot)
     {
         const uint32_t field0 = *slot;
@@ -1777,29 +1634,144 @@ namespace
             MemoryManager::ReleaseMemory(fi, false);
         }
     }
+
+    //  @406A50: move a tagged slot word from src to dst. When the aligned
+    //  payloads differ, dst's tagged tree is released first; src keeps its
+    //  aligned value with the tag bits cleared.
+    void MoveTaggedSlot406A50(uint32_t* dst, uint32_t* src)
+    {
+        if (dst == src)
+            return;
+        if (((*src ^ *dst) & ~3u) != 0)
+            FreeTaggedTree4069F0(dst);
+        *dst = *src;
+        *src &= ~3u;
+    }
+
+    //  @406A80: store a tagged word into dst, releasing dst's current node
+    //  when its aligned payload differs. Zero clears the slot; anything
+    //  else is stored with tag bit 0 set.
+    void StoreTaggedSlot406A80(uint32_t* dst, uint32_t value)
+    {
+        if (value != (*dst & ~3u))
+            FreeTaggedTree4069F0(dst);
+        *dst = value ? (value | 1u) : 0u;
+    }
+
+    //  @8598C0: the shallow variant of the tagged move used by @406820.
+    //  Only a nonzero odd destination node is released (single node via
+    //  @4778D0, not the recursive tree free), then the word is copied and
+    //  the source tag bits are cleared.
+    void MoveTaggedSlot8598C0(uint32_t* dst, uint32_t* src)
+    {
+        if (dst == src)
+            return;
+        const uint32_t old = *dst;
+        if (((*src ^ old) & ~3u) != 0 && (old & 1u) != 0)
+            MemoryManager::ReleaseMemory((void*)(uintptr_t)(old & ~3u), false);
+        *dst = *src;
+        *src &= ~3u;
+    }
+
+    //  @85BA40: the shallow variant of the tagged store used by @406820:
+    //  release a differing nonzero odd destination node, then store the
+    //  value with tag bit 0 (or clear it for zero).
+    void StoreTaggedSlot85BA40(uint32_t* dst, uint32_t value)
+    {
+        const uint32_t old = *dst;
+        if (value != (old & ~3u) && (old & 1u) != 0)
+            MemoryManager::ReleaseMemory((void*)(uintptr_t)(old & ~3u), false);
+        *dst = value ? (value | 1u) : 0u;
+    }
+
+    //  @406820: ParseInfo variant that writes its output slot with the
+    //  tagged assign/store helpers above. ecx = target info; stack args are
+    //  (assetPtr, assetBufferPtr, assetClassSize, a4, a5). The gate, the
+    //  zero-source clear and the per-AssetType work match ParseInfo, except
+    //  that case ONE copies from the aligned source word and the output slot
+    //  is freed/tagged instead of being overwritten raw.
+    void ParseInfoTagged(CompiledAssetInfo& self, uint32_t* assetPtr,
+                         uint32_t* bufferPtr, const size_t assetClassSize,
+                         const int32_t a4, const int32_t a5)
+    {
+        if (self._f30 == -1 || a5 != -1 && self._f30 == a5)
+        {
+            if ((*assetPtr & ~3u) == 0)
+            {
+                const uint32_t old = *bufferPtr;
+                if ((old & ~3u) != 0 && (old & 1u) != 0)
+                    MemoryManager::ReleaseMemory((void*)(uintptr_t)(old & ~3u), false);
+                *bufferPtr = 0;
+                return;
+            }
+            switch (self.AssetType)
+            {
+            case CompiledAssetInfo::ZERO:
+                self.IncreaseSize(assetClassSize, (int8_t)a4, -1);
+                MoveTaggedSlot8598C0(bufferPtr, assetPtr);
+                break;
+            case CompiledAssetInfo::ONE:
+            {
+                *bufferPtr &= ~3u;
+                const uint32_t src = *assetPtr & ~3u;
+                memcpy(self.GetDataPtr(a4), (const void*)(uintptr_t)src, assetClassSize);
+                *bufferPtr &= ~3u;
+                StoreTaggedSlot85BA40(bufferPtr, (uint32_t)(uintptr_t)self.GetDataPtr(a4));
+                *bufferPtr &= ~3u;
+                self.IncreaseBufferPtr(assetClassSize, (int8_t)a4, -1);
+                break;
+            }
+            case CompiledAssetInfo::TWO:
+                MoveTaggedSlot8598C0(bufferPtr, assetPtr);
+                self.RememberBufferPosition((const uint8_t**)assetPtr, a4);
+                break;
+            case CompiledAssetInfo::THREE:
+                self.OffsetToPtr((const uint8_t**)assetPtr, (CompiledAssetInfo::tOffsetType)a4);
+                *assetPtr = (*assetPtr & ~1u) | 2u;
+                MoveTaggedSlot8598C0(bufferPtr, assetPtr);
+                break;
+            case CompiledAssetInfo::FOUR:
+                MoveTaggedSlot8598C0(bufferPtr, assetPtr);
+                break;
+            default:
+                break;
+            }
+            return;
+        }
+
+        if (bufferPtr == assetPtr)
+            return;
+        const uint32_t old = *bufferPtr;
+        if (((*assetPtr ^ old) & ~3u) != 0 && (old & 1u) != 0)
+            MemoryManager::ReleaseMemory((void*)(uintptr_t)(old & ~3u), false);
+        *bufferPtr = *assetPtr;
+        *assetPtr &= ~3u;
+    }
+
+    //  @4063C0: parse one compiled asset record. ecx = source record (a slot
+    //  word, a size, then a second slot); stack arg = target info. The
+    //  0xc-byte header is read through target.ParseInfo, the record's second
+    //  slot is parsed by ParseInfoTagged, then the first slot is applied
+    //  with target._406AB0. The header cursor is a local copy: ParseInfo may
+    //  rebase it, but the record pointer used afterwards is the original.
+    void ParseAssetRecord4063C0(uint32_t* source, CompiledAssetInfo& target)
+    {
+        const uint8_t* headerCursor = (const uint8_t*)source;
+        uint32_t* output = nullptr;
+        target.ParseInfo(&headerCursor,
+                         reinterpret_cast<CompiledAssetInfo**>(&output),
+                         0xc, 7, -1);
+        ParseInfoTagged(target, source + 2, output + 2, source[1], 6, -1);
+        target._406AB0(source, output, 6, -1);
+    }
 }
 
-//  @406AB0: CompiledAssetInfo thiscall (this, srcSlot, dstSlot,
-//  flags, filter), ret 0x10. Purpose: copy/convert the tagged
-//  asset word at *srcSlot into *dstSlot according to this
-//  info's AssetType, accumulating parsed sizes into this.
-//  Runs from Helper_745DA0's callback (load_ctrl blockload)
-//  and the AssetManager parse loop (@8FFC9C). Entry calls the
-//  empty stub 40CB80(4,0) (omitted). Gate: _f30 == -1 or
-//  _f30 == filter -> switch; else the move path. Switch zero
-//  path (*srcSlot aligned == 0) clears *dstSlot (tagged-tree
-//  free when nonzero). Cases: 0 temp ZERO parse + accumulate
-//  + 406A50; 1 temp0 ZERO + temp1 ONE parses, GetDataPtr
-//  stored via 406A80, temp0 sizes added to this ptrs; 2
-//  RememberBufferPosition then common; 3 OffsetToPtr,
-//  *srcSlot = (*srcSlot & ~2) | 2, then common; 4/common:
-//  4063C0 parse into this + 406A50. Temp vector buffers are
-//  RAII-freed here (native 406300).
 void CompiledAssetInfo::_406AB0(uint32_t* srcSlot, uint32_t* dstSlot, int flags, int filter)
 {
     if (_f30 == -1 || filter != -1 && _f30 == filter)
     {
-        if ((*srcSlot & ~3u) == 0)
+        uint32_t* const src = srcSlot;
+        if ((*src & ~3u) == 0)
         {
             if ((*dstSlot & ~3u) != 0)
                 FreeTaggedTree4069F0(dstSlot);
@@ -1812,44 +1784,48 @@ void CompiledAssetInfo::_406AB0(uint32_t* srcSlot, uint32_t* dstSlot, int flags,
         {
             CompiledAssetInfo temp(ZERO, nullptr, nullptr, AlignmentIndex,
                                    (_f35 ? 2 : 0) | (_f34 ? 1 : 0), -1);
-            Vm4063C0Parse(*srcSlot, temp);
+            ParseAssetRecord4063C0((uint32_t*)(uintptr_t)(*src & ~3u), temp);
             InstanceDataSize += temp.GetAssetSize();
             DataSize += (int)temp.GetDataSize();
-            Vm406A50(dstSlot, srcSlot);
+            MoveTaggedSlot406A50(dstSlot, src);
             break;
         }
         case ONE:
         {
-            *dstSlot &= ~3u;
+            uint32_t* const dst = dstSlot;
+            *dst &= ~3u;
             CompiledAssetInfo temp0(ZERO, nullptr, nullptr, AlignmentIndex,
-                                    (_f35 ? 2 : 0) | (_f34 ? 1 : 0), -1);
-            Vm4063C0Parse(*srcSlot, temp0);
-            const int instSize = temp0.GetAssetSize();
-            const size_t dataSize = temp0.GetDataSize();
-            CompiledAssetInfo temp1(ONE, AssetInstanceDataPtr, AssetDataPtr, AlignmentIndex,
-                                    (_f35 ? 2 : 0), -1);
-            Vm4063C0Parse(*srcSlot, temp1);
-            *dstSlot &= ~3u;
-            *dstSlot = (uint32_t)(uintptr_t)GetDataPtr(flags); // 406A80 slot store
-            *dstSlot &= ~3u;
+                                    _f35 ? 2 : 0, -1);
+            ParseAssetRecord4063C0((uint32_t*)(uintptr_t)(*src & ~3u), temp0);
+            const int instanceSize = temp0.GetAssetSize();
+            const int dataSize = (int)temp0.GetDataSize();
+            CompiledAssetInfo temp1(ONE, AssetInstanceDataPtr, AssetDataPtr,
+                                    AlignmentIndex, _f35 ? 2 : 0, -1);
+            ParseAssetRecord4063C0((uint32_t*)(uintptr_t)(*src & ~3u), temp1);
+            *dst &= ~3u;
+            StoreTaggedSlot406A80(dst, (uint32_t)(uintptr_t)GetDataPtr(flags));
+            *dst &= ~3u;
             AssetDataPtr += dataSize;
-            AssetInstanceDataPtr += instSize;
+            AssetInstanceDataPtr += instanceSize;
             break;
         }
         case TWO:
-            RememberBufferPosition((const uint8_t**)srcSlot, flags);
-            goto common;
+            RememberBufferPosition((const uint8_t**)src, flags);
+            ParseAssetRecord4063C0((uint32_t*)(uintptr_t)(*src & ~3u), *this);
+            MoveTaggedSlot406A50(dstSlot, src);
+            break;
         case THREE:
-            OffsetToPtr((const uint8_t**)srcSlot, (tOffsetType)flags);
-            *srcSlot = (*srcSlot & ~2u) | 2u;
-            goto common;
+            OffsetToPtr((const uint8_t**)src, (tOffsetType)flags);
+            *src = (*src & ~1u) | 2u;
+            ParseAssetRecord4063C0((uint32_t*)(uintptr_t)(*src & ~3u), *this);
+            MoveTaggedSlot406A50(dstSlot, src);
+            break;
         case FOUR:
-            goto common;
+            ParseAssetRecord4063C0((uint32_t*)(uintptr_t)(*src & ~3u), *this);
+            MoveTaggedSlot406A50(dstSlot, src);
+            break;
         default:
             return;
-        common:
-            Vm4063C0Parse(*srcSlot, *this);
-            Vm406A50(dstSlot, srcSlot);
         }
     }
     else if (dstSlot != srcSlot)
