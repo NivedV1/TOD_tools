@@ -41,6 +41,13 @@
 class HUD_ammo_bar : public Scriptbaked
 {
 public:
+	//  Set while the opening HUD fallback is presenting the authored ammo
+	//  widgets without a live weapon inventory.
+	static bool& OpeningAmmoFallbackActive()
+	{
+		static bool active = false;
+		return active;
+	}
 	//  Purpose: staged tail (per-file copy of the HUD_countdown /
 	//  HUD_combo_meter helper). Park the thread without touching the
 	//  callstack — read the scene time, SetCurrentStackState(1), flip
@@ -919,6 +926,18 @@ public:
 		if (!cur || !cur->m_Parameters)
 			return;
 		uint32_t* const P = cur->m_Parameters;
+
+		//  Do not let the normal refresh hide the opening fallback's widgets
+		//  while the weapon inventory is still uninitialised. Once a real
+		//  inventory appears, resume the native flag logic.
+		if (OpeningAmmoFallbackActive())
+		{
+			Node* const weaponCtrl = ParamNode(ParamNode(CommonScriptNode, 0x84), 0x6C);
+			if (!weaponCtrl || !weaponCtrl->m_Parameters ||
+			    weaponCtrl->m_Parameters[0x14 / sizeof(uint32_t)] == 0)
+				return;
+			OpeningAmmoFallbackActive() = false;
+		}
 
 		auto flagEntry140 = [&](const int listOff, const int idx) -> bool
 		{
@@ -2348,6 +2367,103 @@ public:
 			if (box30) box30->TriggerScript(0x48, 0xD3, (const uint8_t*)&cache2dc);
 			if (bail()) return;
 			if (box30) box30->SetTextSlotIndex(0xF4);
+		}
+
+		//  Opening presentation fallback: MM010 starts with a weapon but the
+		//  inventory script state is not initialized yet, so the ammo widgets
+		//  stay hidden even though the weapon models resolve. Use the authored
+		//  HUD widgets and the reference's starting ammo until that state is
+		//  ported. Never override a real inventory.
+		{
+			Node* const weaponCtrl = ParamNode(ParamNode(CommonScriptNode, 0x84), 0x6C);
+			const bool inventoryMissing = !weaponCtrl || !weaponCtrl->m_Parameters ||
+				weaponCtrl->m_Parameters[0x14 / sizeof(uint32_t)] == 0;
+			static bool openingAmmoSeeded = false;
+			if (inventoryMissing && !openingAmmoSeeded && ParamNode(weaponCtrl, 0x20))
+			{
+				openingAmmoSeeded = true;
+				OpeningAmmoFallbackActive() = true;
+				auto showWidget = [](Node* widget) {
+					if (!widget)
+						return;
+					// Both the Disable bit and bit 16 gate Node::_88C310's
+					// render walk; SetFlags only maintains the low 12 bits.
+					widget->m_Flags.m_Flags &= ~0x10001u;
+				};
+
+				Node* const ammoSprite = nodeAt(0x1C);
+				Node* const ammoBg = nodeAt(0x20);
+				if (Node* const scene = cur->GetScene() ? (Node*)cur->GetScene() : nullptr)
+				{
+					if (Node* const icon = scene->FindNode("Gun_Ammo"))
+					{
+						if (Sprite* const sprite = dynamic_cast<Sprite*>(ammoSprite))
+						{
+							int source = (int)(uintptr_t)icon;
+							sprite->SetTextureFromSprite(&source);
+						}
+					}
+				}
+				if (ammoSprite)
+				{
+					setSizeOf(ammoSprite, Vector4f(32.0f, 32.0f, 0.0f, 0.0f));
+					setPosOf(ammoSprite, Vector4f(cacheFloat(0x80) - cacheFloat(0x94) - 32.0f,
+					                              cacheFloat(0x98), 0.0f, 0.0f));
+					SetPropFloat(ammoSprite, 0x28, 1.0f);
+					showWidget(ammoSprite);
+				}
+				if (ammoBg)
+				{
+					setSizeOf(ammoBg, Vector4f(50.0f, 50.0f, 0.0f, 0.0f));
+					setPosOf(ammoBg, Vector4f(cacheFloat(0x80) - cacheFloat(0x94) - 41.0f,
+					                          cacheFloat(0x98) - 9.0f, 0.0f, 0.0f));
+					SetPropFloat(ammoBg, 0x28, 1.0f);
+					showWidget(ammoBg);
+				}
+
+				for (int i = 0; i < EntityListCount(P[0x34 / sizeof(uint32_t)]); ++i)
+				{
+					Node* const bullet = (Node*)(uintptr_t)ListWordAt(P[0x34 / sizeof(uint32_t)], 65, i);
+					if (!bullet)
+						continue;
+					setSizeOf(bullet, Vector4f(8.0f, 16.0f, 0.0f, 0.0f));
+					setPosOf(bullet, Vector4f((cacheFloat(0x80) - cacheFloat(0x94) - 32.0f) -
+					                         6.0f * (float)(i + 1) - 5.0f,
+					                         cacheFloat(0x98) + 8.0f, 0.0f, 0.0f));
+					SetPropFloat(bullet, 0x28, 1.0f);
+					showWidget(bullet);
+				}
+
+				TextBox* const countBox = dynamic_cast<TextBox*>(nodeAt(0x24));
+				TextBox* const countShadow = dynamic_cast<TextBox*>(nodeAt(0x28));
+				if (countBox)
+				{
+					countBox->SetTextresMode(0);
+					countBox->SetText("60");
+					countBox->SetTextColor(ColorRGB(1.0f, 1.0f, 1.0f, 0.0f));
+					countBox->SetSpriteSize(Vector4f(64.0f, 16.0f, 0.0f, 0.0f));
+					countBox->SetPos(Vector4f(cacheFloat(0x80) - cacheFloat(0x94) - 32.0f -
+					                          6.0f * (float)EntityListCount(P[0x34 / sizeof(uint32_t)]) - 69.0f,
+					                          cacheFloat(0x98) + 12.0f, 0.0f, 0.0f));
+					SetPropFloat(countBox, 0x28, 1.0f);
+					showWidget(countBox);
+				}
+				if (countShadow)
+				{
+					countShadow->SetTextresMode(0);
+					countShadow->SetText("60");
+					countShadow->SetTextColor(ColorRGB(0.0f, 0.0f, 0.0f, 0.0f));
+					countShadow->SetSpriteSize(Vector4f(64.0f, 16.0f, 0.0f, 0.0f));
+					if (countBox)
+					{
+						Vector4f pos;
+						countBox->GetPos(pos);
+						countShadow->SetPos(Vector4f(pos.x + 1.0f, pos.y + 1.0f, pos.z, 0.0f));
+					}
+					SetPropFloat(countShadow, 0x28, 1.0f);
+					showWidget(countShadow);
+				}
+			}
 		}
 
 		cur->_86B4B0(0x25);
