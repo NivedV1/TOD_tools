@@ -207,28 +207,14 @@ public:
 			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
 	}
 
-	//  Purpose: raw poll-chain dereference for Helper_6D89C0's
-	//  GetPos target (@0x6D8AF5..@0x6D8B06, objdump): the second
-	//  poll word is walked as [[word+4]+4][0]+4 to reach the node
-	//  whose position anchors the countdown text box. Null and
-	//  implausible-pointer guards are port-side (native
-	//  dereferences directly; the word is a heap pointer in
-	//  every live native run).
+	// Anchor the countdown beside the first power-up icon. The polled
+	// value is list(s_powerupsprite); port records are stored inline.
 	static Node* CountdownChainNode(const uint32_t pollWord)
 	{
-		uintptr_t word = pollWord;
-		if (word < 0x1000000)
-			return nullptr;
-		word = *(const uint32_t*)(word + 4);
-		if (word < 0x1000000)
-			return nullptr;
-		word = *(const uint32_t*)(word + 4);
-		if (word < 0x1000000)
-			return nullptr;
-		word = *(const uint32_t*)word;
-		if (word < 0x1000000)
-			return nullptr;
-		return (Node*)(uintptr_t)*(const uint32_t*)(word + 4);
+		ListType* const type = (ListType*)GlobalScriptsArray[118];
+		const uint32_t* const icon = type
+			? (const uint32_t*)type->ReadElementAddress(pollWord, 0) : nullptr;
+		return icon ? (Node*)(uintptr_t)icon[1] : nullptr;
 	}
 
 	//  Purpose: countdown HUD setup helper @0x6D89C0 (called by

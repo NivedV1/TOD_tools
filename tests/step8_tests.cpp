@@ -1,6 +1,7 @@
 // Step 8 regression tests for engine fixes in TOD1/.
 // Each test covers a function whose decompiled body was corrected against REA evidence.
 #include "AnimLayer.h"
+#include "AssetManager.h"
 #include "BestFitAllocator.h"
 #include "DataType.h"
 #include "DictType.h"
@@ -14,6 +15,7 @@
 #include "MemoryCard.h"
 #include "MoviePlayer.h"
 #include "ParticleSystem.h"
+#include "PoolSubAllocator.h"
 #include "AuxQuadTree.h"
 #include "CollisionProbe.h"
 #include "Folder.h"
@@ -30,6 +32,7 @@
 #include "StreamedSoundBuffer.h"
 #include "ScriptDatabase.h"
 #include "StringType.h"
+#include "StructType.h"
 #include "ScriptThread.h"
 #include "VectorType.h"
 #include "TruthType.h"
@@ -38,6 +41,8 @@
 #include "LocomotionClip.h"
 #include "StackBasedSubAllocator.h"
 #include "SystemSubAllocator.h"
+#include "TextBox.h"
+#include "VirtualHud.h"
 
 #include <cmath>
 #include <cstdint>
@@ -61,6 +66,65 @@ namespace
     bool close(float a, float b, float eps = 1e-4f)
     {
         return std::fabs(a - b) <= eps;
+    }
+
+    // A moving player root must invalidate the cached body transform. The
+    // opening ride previously changed the root's position storage directly,
+    // letting the camera leave its rendered character behind at the start.
+    void PlayerTransformTests()
+    {
+        AssetManager assets(false);
+        Node* root = new Node(NODE_MASK_POSITION);
+        Node* body = new Node(NODE_MASK_POSITION);
+        root->m_FirstChild = body;
+        body->m_Parent = root;
+        root->m_Position->m_Orientation = body->m_Position->m_Orientation = {0, 0, 0, 1};
+        body->m_Position->m_Position = {0, 1.095839f, 0, 0};
+        root->SetPos({-515.7f, -83.6f, -2380.5f, 0});
+        Vector4f before, after;
+        body->GetWorldPos(before); // Populate the same cache used by rendering.
+        root->SetPos({-515.8f, -92.3f, -2355.3f, 0});
+        body->GetWorldPos(after);
+        check(close(after.x, -515.8f) && close(after.y, -92.3f + 1.095839f) &&
+              close(after.z, -2355.3f) && !close(after.z, before.z),
+              "Moving a player root updates its cached body world transform during a wire ride");
+        root->m_FirstChild = nullptr;
+        body->m_Parent = nullptr;
+        body->Destroy();
+        root->Destroy();
+    }
+
+    // Unassigned HUD labels must stay blank instead of selecting a real
+    // string, and logical HUD edges must follow physical window resizing.
+    void HudPresentationTests()
+    {
+        VirtualHud hud;
+        hud.SetVirtualHudScreenSize(640.f, 480.f, 4.f / 3.f, 1.f);
+        hud.SetHudProperties({800.f, 600.f}, 4.f / 3.f, 1.f);
+        Vector2f edge, origin;
+        hud._420280(edge, 640.f, 480.f);
+        hud._420280(origin, 0.f, 0.f);
+        check(close(edge.x, 800.f) && close(edge.y, 600.f) &&
+              close(origin.x, 0.f) && close(origin.y, 0.f),
+              "Gameplay HUD canvas maps its corners to the physical viewport");
+        hud.SetHudProperties({1280.f, 960.f}, 4.f / 3.f, 1.f);
+        hud._420280(edge, 640.f, 480.f);
+        check(close(edge.x, 1280.f) && close(edge.y, 960.f),
+              "Changing physical resolution preserves the logical HUD canvas");
+
+        // Exercise index storage without creating a spatial sprite: the
+        // unrelated collision-pool tests below own their global free lists.
+        alignas(TextBox) unsigned char storage[sizeof(TextBox)] = {};
+        TextBox* box = reinterpret_cast<TextBox*>(storage);
+        box->SetTextSlotIndex(-1);
+        check(box->GetTextSlotIndex() == -1,
+              "An unset HUD text box has no selected string");
+        box->SetTextSlotIndex(17);
+        check(box->GetTextSlotIndex() == 17,
+              "A HUD text box retains an assigned string index");
+        box->SetTextSlotIndex(-1);
+        check(box->GetTextSlotIndex() == -1,
+              "The packed HUD text index preserves the unset sentinel");
     }
 
     //  Light-tree storage/allocator layer (@881CF0..@881E70).
@@ -383,6 +447,26 @@ namespace
 int main()
 {
     ScriptContextTests();
+    PlayerTransformTests();
+    HudPresentationTests();
+    {
+        alignas(8) uint8_t slots[3 * 48] = {};
+        PoolSubAllocator pool(48, 4);
+        pool.SetNameAndAllocatedSpaceParams(slots, "collision pool regression", sizeof(slots));
+        void* first = pool.Allocate_A(40, __FILE__, __LINE__);
+        void* second = pool.Allocate_A(40, __FILE__, __LINE__);
+        void* third = pool.Allocate_A(40, __FILE__, __LINE__);
+        check(first == slots && second == slots + 48 && third == slots + 96,
+              "Collision pool follows complete pointer links across consecutive allocations");
+        check(pool.Allocate_A(40, __FILE__, __LINE__) == nullptr,
+              "Collision pool terminates at the last complete slot");
+        pool.Free(second);
+        check(pool.Allocate_A(40, __FILE__, __LINE__) == second,
+              "Collision pool reuses a released slot");
+        check(pool.Allocate_A(49, __FILE__, __LINE__) == nullptr,
+              "Collision pool rejects objects larger than its slots");
+    }
+
     {
         StreamedSoundBuffer inactive(nullptr, 0, 0, 0, 0, 0);
         check(!inactive.IsCreated() && inactive.Play(0, false, 0) == -1,
@@ -896,6 +980,37 @@ int main()
 
     //  ListType / DictType: script container operations.
     DataType::InitScriptTypes();
+
+
+    // HUD icon caches must retain complete records after their temporary
+    // source buffer changes; pointer-array op9 calls previously copied stack
+    // addresses into widget slots and crashed the initialization walk.
+    {
+        StructType::ScriptFieldsList fields;
+        for (int i = 0; i < 20; ++i)
+            fields.Add("word", tINTEGER, 0);
+        StructType iconType("step8_hud_icon_record", fields);
+        ListType icons(&iconType);
+        void* storage = nullptr;
+        icons.ReturnNew(&storage);
+        const uint32_t handle = (uint32_t)(uintptr_t)storage;
+        int words[20];
+        for (int i = 0; i < 20; ++i)
+            words[i] = 100 + i;
+        icons.AppendElementWords(handle, words);
+        for (int i = 0; i < 20; ++i)
+            words[i] = 200 + i;
+        icons.AppendElementWords(handle, words);
+        words[19] = -1;
+        const int* first = (const int*)icons.ReadElementAddress(handle, 0);
+        const int* second = (const int*)icons.ReadElementAddress(handle, 1);
+        bool intact = first && second;
+        for (int i = 0; intact && i < 20; ++i)
+            intact = first[i] == 100 + i && second[i] == 200 + i;
+        check(intact && icons.ReadElementAddress(handle, 2) == nullptr,
+              "HUD icon list retains complete independent 20-word records");
+        icons.Delete((char*)&storage);
+    }
 
     {
         ListType listInt(tINTEGER);
@@ -1522,6 +1637,18 @@ int main()
         tree->SeedBox({0.f, 0.f, 0.f, 0.f}, {10.f, 10.f, 10.f, 10.f}, -1);
         check(tree->GetFirstNode() == entry,
               "Seeded collector finds the inserted entry (@488A88)");
+
+        QuadTree* const savedMainTree = Scene::MainQuadTree;
+        Scene::MainQuadTree = tree;
+        entry->field_4D = 0x10;
+        entry->UnlinkSpatialTree();
+        check((entry->field_4D & 0x10) == 0 && cells[2].field_8[0] == 0,
+              "Scene teardown unlinks spatial membership before freeing cell pools (@8A24C0)");
+        const int freeHead = Scene::_A120E8;
+        entry->UnlinkSpatialTree();
+        check(Scene::_A120E8 == freeHead,
+              "Repeated spatial teardown does not free a cell twice");
+        Scene::MainQuadTree = savedMainTree;
 
         delete[] cells;
         Scene::MainQuadTreeNodes = nullptr;

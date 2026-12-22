@@ -1091,21 +1091,22 @@ public:
 
 	//  Purpose: paired states for methods 0x13D (@0x6DB250) and
 	//  0x3C4/0x496 below share the 0x22D trigger shape; this state
-	//  (@0x6DB250, objdump) triggers script 0x22D on the current node
-	//  twice, the second gated on no saved callstack ref; Decrease tail.
+	//  (@0x6DB250) hides the child HUD nodes at params+0x0C/+0x10,
+	//  yielding between calls when a child schedules a continuation.
 	static void State_6DB250(ScriptThread* thread, void*)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
-		if (node)
-			node->TriggerGlobalScript(0x22D, nullptr);
-		if (!thread->HasCallStackRef() && node)
-			node->TriggerGlobalScript(0x22D, nullptr);
+		if (Node* target = ParamNode(node, 0x0C))
+			target->TriggerGlobalScript(0x22D, nullptr);
+		if (!thread->HasCallStackRef())
+			if (Node* target = ParamNode(node, 0x10))
+				target->TriggerGlobalScript(0x22D, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x11F (@0x6DB350, objdump):
 	//  trigger 0x3E4 on the current node once; when no callstack ref
-	//  remains, trigger 0x11F three times (gated between each);
+	//  remains, hide the HUD children at params+0x08/+0x0C/+0x10;
 	//  Helper_62E140 on params+0x24 under CommonScriptNode; when no
 	//  ref remains, install the Handler_6DB2E0 -> Handler_6DB290 pair
 	//  in phase -1 against GlobalScriptsArray[257]; Decrease tail.
@@ -1120,13 +1121,16 @@ public:
 		node->TriggerGlobalScript(0x3E4, nullptr);
 		if (!thread->HasCallStackRef())
 		{
-			node->TriggerGlobalScript(0x11F, nullptr);
+			if (Node* target = ParamNode(node, 0x08))
+				target->TriggerGlobalScript(0x11F, nullptr);
 			if (!thread->HasCallStackRef())
 			{
-				node->TriggerGlobalScript(0x11F, nullptr);
+				if (Node* target = ParamNode(node, 0x0C))
+					target->TriggerGlobalScript(0x11F, nullptr);
 				if (!thread->HasCallStackRef())
 				{
-					node->TriggerGlobalScript(0x11F, nullptr);
+					if (Node* target = ParamNode(node, 0x10))
+						target->TriggerGlobalScript(0x11F, nullptr);
 					if (!thread->HasCallStackRef())
 					{
 						int target = (int)node->m_Parameters[0x24 / sizeof(uint32_t)];
@@ -1187,8 +1191,8 @@ public:
 
 	//  Purpose: paired state for method 0x461 (@0x6DC090, objdump):
 	//  run Helper_6DB600(thread, nullptr); then trigger script 0x461
-	//  on the current node seven times, each gated on no saved
-	//  callstack ref; Decrease tail.
+	//  on the seven child HUD nodes at params+0x08..+0x20,
+	//  yielding when a child schedules a continuation.
 	static void State_6DC090(ScriptThread* thread, void*)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
@@ -1197,24 +1201,27 @@ public:
 		{
 			if (thread->HasCallStackRef() || !node)
 				break;
-			node->TriggerGlobalScript(0x461, nullptr);
+			if (Node* target = ParamNode(node, 0x08 + i * 4))
+				target->TriggerGlobalScript(0x461, nullptr);
 		}
 		thread->DecreaseStateMessageCount();
 	}
 
 	//  Purpose: paired state for method 0x11E (@0x6DC150, objdump):
-	//  trigger script 0x11E on the current node four times (gated on
-	//  no saved callstack ref between each); when clean, install the
+	//  initialize the HUD children at params+0x08/+0x0C/+0x10/+0x18
+	//  through script 0x11E, yielding between children; then install the
 	//  Handler_6DB290 -> Handler_6DB2E0 pair in phase -1 against
 	//  GlobalScriptsArray[257] on the current node; Decrease tail.
 	static void State_6DC150(ScriptThread* thread, void*)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
-		for (int i = 0; i < 4; ++i)
+		static const int offsets[] = {0x08, 0x0C, 0x10, 0x18};
+		for (int offset : offsets)
 		{
 			if (thread->HasCallStackRef() || !node)
 				break;
-			node->TriggerGlobalScript(0x11E, nullptr);
+			if (Node* target = ParamNode(node, offset))
+				target->TriggerGlobalScript(0x11E, nullptr);
 		}
 		if (!thread->HasCallStackRef())
 			thread->StoreMethodInformation(&Handler_6DB290, -1, &Handler_6DB2E0,
@@ -1248,7 +1255,7 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x3E4 (@0x6DDD10, objdump):
-	//  trigger 0x48D on the current node twice (gated); journal 0xF
+	//  reset both bracket sprites (params+0x30/+0x34); journal 0xF
 	//  and zero params+0x44, journal 0x11 and copy it to
 	//  params+0x4C, journal 0x10 and zero params+0x48, journal 0x12
 	//  and zero params+0x50; install Handler_6DDC90 with a null
@@ -1263,10 +1270,12 @@ public:
 			return;
 		}
 		uint32_t* const params = node->m_Parameters;
-		node->TriggerGlobalScript(0x48D, nullptr);
+		if (Node* target = ParamNode(node, 0x30))
+			target->TriggerGlobalScript(0x48D, nullptr);
 		if (!thread->HasCallStackRef())
 		{
-			node->TriggerGlobalScript(0x48D, nullptr);
+			if (Node* target = ParamNode(node, 0x34))
+				target->TriggerGlobalScript(0x48D, nullptr);
 			if (!thread->HasCallStackRef())
 			{
 				node->_86B4B0(0xF);
@@ -1288,7 +1297,7 @@ public:
 	//  params+0x3C = params+0x54 - params+0x54*0.15, journal 0x11,
 	//  params+0x4C = params+0x44, journal 0xF, params+0x44 = *args,
 	//  and when the new value equals params+0x48 trigger script
-	//  0x48D on the current node; Decrease tail.
+	//  0x48D on the secondary bracket sprite; Decrease tail.
 	static void State_6DDDB0(ScriptThread* thread, void* args)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
@@ -1309,7 +1318,8 @@ public:
 			node->_86B4B0(0xF);
 			params[0x44 / sizeof(uint32_t)] = (uint32_t)argWord;
 			if (argWord == (int)params[0x48 / sizeof(uint32_t)])
-				node->TriggerGlobalScript(0x48D, nullptr);
+				if (Node* target = ParamNode(node, 0x34))
+					target->TriggerGlobalScript(0x48D, nullptr);
 		}
 		thread->DecreaseStateMessageCount();
 	}
@@ -1317,7 +1327,7 @@ public:
 	//  Purpose: paired state for method 0x499 (@0x6DDE30, objdump):
 	//  bracket-target update from *args (thread local 0 gates the
 	//  placement helper): when *args equals params+0x44 or
-	//  params+0x34, trigger 0x48D on the current node (bail to
+	//  params+0x34, trigger 0x48D on that bracket sprite (bail to
 	//  Decrease on a saved ref). When *args == params+0x48: a
 	//  non-zero word decreases immediately, zero falls through to
 	//  the 0x48D trigger. Otherwise journal 0x10, store *args to
@@ -1338,7 +1348,8 @@ public:
 		if (argWord == (int)params[0x44 / sizeof(uint32_t)] ||
 		    argWord == (int)params[0x34 / sizeof(uint32_t)])
 		{
-			node->TriggerGlobalScript(0x48D, nullptr);
+			if (Node* target = ParamNode(node, 0x34))
+				target->TriggerGlobalScript(0x48D, nullptr);
 			if (thread->HasCallStackRef())
 			{
 				thread->DecreaseStateMessageCount();
@@ -1377,7 +1388,8 @@ public:
 				scriptId = 0x495;
 			}
 		}
-		node->TriggerGlobalScript(scriptId, nullptr);
+		if (Node* target = ParamNode(node, 0x34))
+			target->TriggerGlobalScript(scriptId, nullptr);
 		thread->DecreaseStateMessageCount();
 	}
 
@@ -1391,17 +1403,19 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x497 (@0x6DDF30, objdump):
-	//  trigger script 0x495 on the current node twice (gated on no
+	//  show both bracket sprites through script 0x495 (gated on no
 	//  saved callstack ref); when clean, install the Handler_6DB2E0
 	//  -> Handler_6DDC90 pair in phase 0 against
 	//  GlobalScriptsArray[257] on the current node; Decrease tail.
 	static void State_6DDF30(ScriptThread* thread, void*)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
-		node->TriggerGlobalScript(0x495, nullptr);
+		if (Node* target = ParamNode(node, 0x30))
+			target->TriggerGlobalScript(0x495, nullptr);
 		if (!thread->HasCallStackRef())
 		{
-			node->TriggerGlobalScript(0x495, nullptr);
+			if (Node* target = ParamNode(node, 0x34))
+				target->TriggerGlobalScript(0x495, nullptr);
 			if (!thread->HasCallStackRef())
 				thread->StoreMethodInformation(&Handler_6DB2E0, 0, &Handler_6DDC90,
 				                               node, (Scriptbaked*)GlobalScriptsArray[257]);

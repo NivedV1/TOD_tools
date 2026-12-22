@@ -236,42 +236,27 @@ public:
 			thread->SetFrameWait(Scene::NewFrameNumber + 1);
 	}
 
-	//  Purpose: element-size word of a list type ([type+0x24],
-	//  signed); zero when the type is missing (port guard).
-	static int32_t ListElemSize(DataType* listType)
-	{
-		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 0;
-	}
-
-	//  Purpose: element count of a params list word:
-	//  [listWord+8] / elemSize ([type+0x24]) (Trigger_Activate_
-	//  Tutorial Helper_7F1880 count idiom); zero on a missing
-	//  list or type (port guard).
+	// Count queued tutorial records through the port's list storage API.
 	static int ListCount(uint32_t listWord, DataType* listType)
 	{
-		const int32_t elemSize = ListElemSize(listType);
-		if (!listWord || !elemSize)
-			return 0;
-		return (int)(*(const uint32_t*)(uintptr_t)(listWord + 8) / (uint32_t)elemSize);
+		int count = 0;
+		int* args[2] = {&count, (int*)&listWord};
+		if (listType)
+			listType->PerformOperation(5, args);
+		return count;
 	}
 
-	//  Purpose: first word of a list element (native idiom
-	//  shared by the Root helpers): base = *(*(listWord+4)+4),
-	//  element = *(base + (*(int32*)(listType+0x24) * index) * 4).
-	//  Null chain links return 0 (port guard; native
-	//  dereferences directly).
+	// Resolve a tutorial list entry: structs are inline records in the
+	// port, while integer/string/entity lists return their scalar word.
 	static uint32_t ListElemWord(uint32_t listWord, int index, DataType* listType)
 	{
-		if (!listWord || !listType)
+		ListType* const type = (ListType*)listType;
+		if (!type)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return 0;
-		const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-		return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+		if (listType == (DataType*)GlobalScriptsArray[105] ||
+		    listType == (DataType*)GlobalScriptsArray[36])
+			return (uint32_t)(uintptr_t)type->ReadElementAddress(listWord, index);
+		return type->ReadElementWord(listWord, index);
 	}
 
 	//  Purpose: native @0x62DAB0 property poll dispatch (shared
@@ -1713,9 +1698,8 @@ public:
 			}
 			node->_86B4B0(0x1B);
 			uint32_t listCopy = listWord;
-			int* pp[2] = {(int*)(uintptr_t)thread->CurrentLocalSlot(2), (int*)&listCopy};
 			if (type105)
-				type105->PerformOperation(9, pp);
+				((ListType*)type105)->AppendElementWords(listCopy, (const int*)slotBuf);
 		}
 		thread->DecreaseStateMessageCount();
 	}
@@ -1832,9 +1816,9 @@ public:
 		node->_86B4B0(0x12);
 		{
 			uint32_t listCopy = params[0x58 / sizeof(uint32_t)];
-			int* pp[2] = {(int*)(uintptr_t)thread->CurrentLocalSlot(1), (int*)&listCopy};
 			if (type36)
-				type36->PerformOperation(9, pp);
+				((ListType*)type36)->AppendElementWords(listCopy,
+					(const int*)(uintptr_t)thread->CurrentLocalSlot(1));
 		}
 
 		bool disabled = false;

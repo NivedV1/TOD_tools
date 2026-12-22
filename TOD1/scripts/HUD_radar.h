@@ -895,6 +895,7 @@ public:
 	//  *outFlag = 1, buffer deleted.
 	static void Helper_6F1CA0(ScriptThread* thread, int* outFlag)
 	{
+		const ScriptExecutionContext callerContext;
 		Node* const node = ScriptThread::CurrentScriptNode;
 		if (!node || !node->m_Parameters)
 			return;
@@ -975,8 +976,11 @@ public:
 				if (Node* face = ParamNode(node, 0x28))
 				{
 					((Sprite*)face)->SetSpriteSize(Vector4f(128.0f, 128.0f, 0.0f, 0.0f));
-					face->SetPos(Vector4f((ParamFloat(CacheScriptNode, 0x84) - ParamFloat(CacheScriptNode, 0x98)) - 125.0f,
-					                      ParamFloat(CacheScriptNode, 0x94) - 5.0f, 0.0f, 0.0f));
+					// Anchor to the left margin and bottom edge. The old
+					// coordinate order placed the radar near the top center.
+					face->SetPos(Vector4f(ParamFloat(CacheScriptNode, 0x94) - 5.0f,
+					                      (ParamFloat(CacheScriptNode, 0x84) - ParamFloat(CacheScriptNode, 0x98)) - 125.0f,
+					                      0.0f, 0.0f));
 				}
 				uint32_t bgWord = ParamWord(node, 0x28);
 				node->TriggerGlobalScript(0xD0, &bgWord);
@@ -1099,6 +1103,11 @@ public:
 					}
 				}
 			}
+
+			// Pool exhaustion finishes setup; it must not append null
+			// blip records and rebuild the radar another 4096 times.
+			if (!blipPool)
+				break;
 
 			//  Per-blip tail (native break-out segment).
 			{

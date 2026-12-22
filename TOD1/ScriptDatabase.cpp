@@ -3,6 +3,7 @@
 #include <functional>
 #include "ScriptDatabase.h"
 #include "ScriptExecutionContext.h"
+#include "VirtualHud.h"
 #include "Platform.h"
 #include "GfxInternal.h"
 #include "MemoryCards.h"
@@ -2939,8 +2940,16 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
 
     const short propertyBlockId = m_MethodsList[scriptId].m_PropertyBlockId;
     bool scriptDataStored = false;
+    bool invoked = false;
+    //  Native-parity dispatch (see the return at the end): off by default
+    //  until the TriggerGlobalScript fallback handles every send.
+    static const bool nativeDispatch = std::getenv("TOD_NATIVE_DISPATCH") != nullptr;
 
-    for (size_t i = 0; i < scriptThread->m_CallStack.size(); ++i)
+    //  Native @48A7E0 walks the call stack from its top (index 0 is the
+    //  currently executing frame, higher indices are its callers - it resumes
+    //  scanning at the matched index + 1). The port's vector stores the oldest
+    //  frame first, so iterate it in reverse to keep the same order.
+    for (size_t i = scriptThread->m_CallStack.size(); i-- > 0;)
     {
         Scriptbaked::Method::ScriptMethodType foundMethodPtr = nullptr;
         uint32_t parameterOffset = 0;
@@ -2958,7 +2967,13 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
         }
 
         if (!foundMethodPtr)
+        {
+            //  Native stops at the first frame whose handler is not one of
+            //  this method's thread handlers.
+            if (nativeDispatch)
+                break;
             continue;
+        }
 
         if (!scriptDataStored)
         {
@@ -2986,6 +3001,7 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
             scriptThread->m_CallStackRef = nullptr;
         }
         foundMethodPtr(scriptThread, args);
+        invoked = true;
         if (callMarker && !scriptThread->m_CallStackRef)
         {
             //  The nested call already executed: mark it consumed so the
@@ -3002,11 +3018,41 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
             break;
     }
 
-    if (!ScriptThread::IsThreadExists(scriptThread) &&
+    //  Native-parity diagnostic: when a send finds no matching call-stack
+    //  frame, dump the frames the thread does hold and the handlers the method
+    //  expects. A missing continuation frame shows up here as an expected
+    //  handler with no frame.
+    if (nativeDispatch && !invoked && scriptThread)
+    {
+        static int loggedStacks = 0;
+        if (loggedStacks < 5)
+        {
+            ++loggedStacks;
+            LogDump::LogA((char*)"DISPATCHSTACK id=%d depth=%zu",
+                          m_MethodsList[scriptId].m_Id, scriptThread->m_CallStack.size());
+            for (const auto& frame : scriptThread->m_CallStack)
+                LogDump::LogA((char*)" frame=%p state=%u", (void*)frame.m_FuncPtr,
+                              (unsigned)frame.m_Current);
+            LogDump::LogA((char*)"\n");
+            for (short j = 0; j < propertyBlockId; ++j)
+                LogDump::LogA((char*)"DISPATCHMETHOD id=%d handler=%p state=%p\n",
+                              m_MethodsList[scriptId + j].m_Id,
+                              (void*)m_MethodsList[scriptId + j].m_ThreadHandler,
+                              (void*)m_MethodsList[scriptId + j].m_MethodPtr);
+        }
+    }
+
+    //  Native @48A7E0 returns 0 when no call-stack frame matched, so
+    //  Node::TriggerGlobalScript falls back to the entity type's ScriptsList
+    //  invocation. Enabling that exact behaviour (TOD_NATIVE_DISPATCH=1)
+    //  stopped the mission-entry chain: the port's fallback path is not ready
+    //  for every send. The default keeps reporting the send handled until the
+    //  fallback is fixed.
+    if (invoked && !ScriptThread::IsThreadExists(scriptThread) &&
         (scriptThread->m_CallStackRef || scriptThread->m_ThreadFlags.MarkedForSuspend || scriptThread->m_CallStack.size() <= 1))
         scriptThread->RunRestAndReset();
 
-    return true;
+    return nativeDispatch ? invoked : true;
 }
 
 void Scriptbaked::ClearEntityProperties(Entity* ent)

@@ -44,6 +44,9 @@ TextBox::TextBox() : Sprite()
 {
     MESSAGE_CLASS_CREATED(TextBox);
 
+    m_Flags = {};
+    m_Flags.TextSlotIndex = 0x7ff; // Unassigned 11-bit index (-1).
+
     m_TextColor.ColorDword = -1;
     m_TextColor2.ColorDword = -1;
     m_ScaleX = 1.f;
@@ -185,9 +188,9 @@ void TextBox::Render()
                     {
                         if (m_Flags.UseSlotIndex)
                             m_TextSlot->GetCurrentLoadedText(raw, 1024);
-                        else if ((int)m_Flags.TextSlotIndex != -1)
+                        else if (GetTextSlotIndex() >= 0)
                             m_TextSlot->GetTextByIndex(
-                                (int)m_Flags.TextSlotIndex, raw, 1024);
+                                GetTextSlotIndex(), raw, 1024);
                     }
                     unsigned short parsed[2048] = {};
                     ParseFormattedText(rawPtr, parsed, 2048);
@@ -232,6 +235,7 @@ void TextBox::Render()
                     corner.y *= (float)res.y * 0.0016666667f;
                 }
                 Vector2f pen(corner.x, corner.y);
+                Vector2f hudScale(1.f, 1.f);
                 if (m_SpriteFlags.UseVirtualHud && g_GfxInternal)
                 {
                     if (!VirtualHud::VirtualHudInstance.IsInitialized())
@@ -245,8 +249,15 @@ void TextBox::Render()
                     Vector2f out;
                     VirtualHud::VirtualHudInstance._420280(out, pen.x, pen.y);
                     pen = out;
+                    VirtualHud::VirtualHudInstance._4202D0(hudScale, 1.f, 1.f);
                 }
-                const Vector2f box(m_SpriteSize_X, m_SpriteSize_Y);
+                // Glyphs and their wrap box must use the same logical-to-
+                // physical scale as the pen and the surrounding HUD sprites.
+                font->ScaleX = m_ScaleX * hudScale.x;
+                font->ScaleY = m_ScaleY * hudScale.y;
+                font->HorizontalSpacing = m_HorizontalSpacing * hudScale.x;
+                font->VerticalSpacing = m_VerticalSpacing * hudScale.y;
+                const Vector2f box(m_SpriteSize_X * hudScale.x, m_SpriteSize_Y * hudScale.y);
                 if (viewAll)
                 {
                     TextAsset* const slotText =
@@ -374,8 +385,8 @@ Vector4f* TextBox::GetActualBoxSize(Vector4f& outSize) const
         {
             if (m_Flags.UseSlotIndex)
                 m_TextSlot->GetCurrentLoadedText(textBuffer, 1024);
-            else if (m_Flags.TextSlotIndex != -1)
-                m_TextSlot->GetTextByIndex(m_Flags.TextSlotIndex, textBuffer, 1024);
+            else if (GetTextSlotIndex() >= 0)
+                m_TextSlot->GetTextByIndex(GetTextSlotIndex(), textBuffer, 1024);
         }
         uint16_t finalText[1024];
         ParseFormattedText(m_TextSlotIndexList ? m_TextSlotIndexList : textBuffer, finalText, 1024);
@@ -579,7 +590,7 @@ void TextBox::SetUseSlotIndex(const bool use)
     m_TextSlotIndexList = nullptr;
 
     m_Flags.UseSlotIndex = use;
-    if (use && m_Flags.TextSlotIndex == 2048)
+    if (use && GetTextSlotIndex() < 0)
         m_Flags.TextSlotIndex = 0;
 }
 
@@ -595,7 +606,9 @@ void TextBox::SetViewAllSlotIndicies(const bool view)
 
 const int TextBox::GetTextSlotIndex() const
 {
-    return m_Flags.TextSlotIndex;
+    // The packed field is unsigned, but all-one bits mean no selected text.
+    // Returning 2047 rendered a stray string in idle HUD templates.
+    return m_Flags.TextSlotIndex == 0x7ff ? -1 : (int)m_Flags.TextSlotIndex;
 }
 
 //  Purpose: returns m_TextSlot (set by SetTextSlot @8FFCC0 via the
@@ -615,7 +628,7 @@ void TextBox::SetTextSlotIndex(const int index)
     if (m_TextSlot && m_TextSlot->m_TextAsset)
     {
         TextAsset* txtAsset = (TextAsset*)(m_TextSlot->m_TextAsset.m_AssetPtr);
-        if ((size_t)index >= txtAsset->m_TextIndicies.size())
+        if (index >= 0 && (size_t)index >= txtAsset->m_TextIndicies.size())
             m_Flags.TextSlotIndex = txtAsset->m_TextIndicies.size() - 1;
     }
 
@@ -834,10 +847,10 @@ const int TextBox::GetStringWidth() const
         if (m_Flags.UseSlotIndex)
             m_TextSlot->GetCurrentLoadedText(textBuffer, 1024);
         else
-            if (m_Flags.TextSlotIndex == -1)
+            if (GetTextSlotIndex() < 0)
                 textBuffer[0] = 0;
             else
-                m_TextSlot->GetTextByIndex(m_Flags.TextSlotIndex, textBuffer, 1024);
+                m_TextSlot->GetTextByIndex(GetTextSlotIndex(), textBuffer, 1024);
     }
     else
     {

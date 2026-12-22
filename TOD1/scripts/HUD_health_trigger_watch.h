@@ -82,44 +82,42 @@ public:
 		target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFE) | 1));
 	}
 
-	//  Purpose: element word scale of the list(s_healthwatchedentity)
-	//  type (@0xA3B918 = GlobalScriptsArray[93], scale word at +0x24).
-	static int List93Scale()
+	// Own a health-watch record separately from its single VM handle slot.
+	// StructType uses inline words in the port, so ReturnNew needs Size words.
+	static uint32_t* NewHealthRecord(const uint32_t* source = nullptr)
 	{
-		DataType* const type = (DataType*)GlobalScriptsArray[93];
-		return type ? *(const int*)((const char*)type + 0x24) : 0;
+		DataType* const type = (DataType*)GlobalScriptsArray[188];
+		if (!type) return nullptr;
+		uint32_t* const record = new uint32_t[type->Size]();
+		if (source) type->Clone((const int*)source, (int*)record);
+		else type->ReturnNew(record);
+		return record;
 	}
 
-	//  Purpose: element count of the node's params+0x30 list:
-	//  byteSize ([list+8]) / element scale.
+	// Release the owned temporary record retained by the watcher thread.
+	static void DeleteHealthRecord(uint32_t* record)
+	{
+		if (!record) return;
+		if (GlobalScriptsArray[188])
+			((DataType*)GlobalScriptsArray[188])->Delete((char*)record);
+		delete[] record;
+	}
+
+	// Count and locate inline watched-health records using port list storage.
 	static int List93Count(Node* node)
 	{
-		const uint32_t listWord = ParamWord(node, 0x30);
-		const int scale = List93Scale();
-		if (!listWord || listWord < 0x1000000 || scale == 0)
-			return 0;
-		return *(const int*)(uintptr_t)(listWord + 8) / scale;
+		uint32_t handle = ParamWord(node, 0x30);
+		int count = 0;
+		int* args[2] = {&count, (int*)&handle};
+		if (GlobalScriptsArray[93])
+			((ListType*)GlobalScriptsArray[93])->PerformOperation(5, args);
+		return count;
 	}
 
-	//  Purpose: pointer to element `index`'s struct words in the
-	//  params+0x30 list: [[list+4]+4] + index*scale words (the native
-	//  repeated walk verbatim, null-guarded port-side).
 	static uint32_t* List93Elem(Node* node, const int index)
 	{
-		const uint32_t listWord = ParamWord(node, 0x30);
-		const int scale = List93Scale();
-		if (!listWord || listWord < 0x1000000 || scale == 0 || index < 0)
-			return nullptr;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid || mid < 0x1000000)
-			return nullptr;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base || base < 0x1000000)
-			return nullptr;
-		const uint32_t elemWord = *(const uint32_t*)(uintptr_t)(base + 4 * index * scale);
-		if (!elemWord || elemWord < 0x1000000)
-			return nullptr;
-		return (uint32_t*)(uintptr_t)elemWord;
+		ListType* const type = (ListType*)GlobalScriptsArray[93];
+		return type ? (uint32_t*)type->ReadElementAddress(ParamWord(node, 0x30), index) : nullptr;
 	}
 
 	//  Purpose: park epilogue shared by Handler_6AB3E0/Handler_6AB7A0
@@ -238,9 +236,7 @@ public:
 			return;
 		DataType* const elemType = (DataType*)GlobalScriptsArray[188];
 		DataType* const listType = (DataType*)GlobalScriptsArray[93];
-		uint32_t elemWord = 0;
-		if (elemType)
-			elemType->ReturnNew(&elemWord);
+		uint32_t elemWord = (uint32_t)(uintptr_t)NewHealthRecord();
 		if (argWords[0] != 0)
 		{
 			bool found = false;
@@ -263,13 +259,11 @@ public:
 				elem[2] = argWords[1];
 				elem[3] = 0;
 				node->_86B4B0(0xB);
-				uint32_t buf[2] = {elemWord, node->m_Parameters[0x30 / sizeof(uint32_t)]};
 				if (listType)
-					listType->PerformOperation(9, buf);
+					static_cast<ListType*>(listType)->AppendElementWords(node->m_Parameters[0x30 / sizeof(uint32_t)], (const int*)(uintptr_t)elemWord);
 			}
 		}
-		if (elemType)
-			elemType->Delete((char*)&elemWord);
+		DeleteHealthRecord((uint32_t*)(uintptr_t)elemWord);
 	}
 
 	//  Purpose: watched-entity erase helper @0x6ABC00 (called by
@@ -647,12 +641,12 @@ public:
 		if (!thread || !thread->GetCurrentStackElement())
 			return;
 		const unsigned int localOffset = (unsigned int)thread->GetCurrentStackElement()->m_LocalOffset;
-		auto& local2 = thread->StackSlotAt(localOffset + 2);
+		auto local2 = [&]() -> int& { return thread->StackSlotAt(localOffset + 2); };
 		DataType* const elemType = (DataType*)GlobalScriptsArray[188];
 		auto release = [&]()
 		{
-			if (elemType)
-				elemType->Delete((char*)&local2);
+			DeleteHealthRecord((uint32_t*)(uintptr_t)(uint32_t)local2());
+			local2() = 0;
 			for (int i = 0; i < 3; ++i)
 				thread->DecrementStackSize();
 			thread->PopFromCallstack();
@@ -662,8 +656,7 @@ public:
 		{
 		case 0:
 			thread->AdjustStackSize(3);
-			if (elemType)
-				elemType->ReturnNew(&thread->StackSlotAt(localOffset + 2));
+			local2() = (int)(uintptr_t)NewHealthRecord();
 			break;
 		case 1:
 		case 2:
@@ -1061,11 +1054,8 @@ public:
 		{
 			node->_86B4B0(0xB);
 			uint32_t* const elem = List93Elem(node, local(0));
-			uint32_t tmp = elem ? (uint32_t)(uintptr_t)elem : 0;
-			if (elemType)
-				elemType->Clone((const int*)&tmp, (int*)&tmp);
-			if (elemType)
-				elemType->Delete((char*)&local(2));
+			uint32_t tmp = (uint32_t)(uintptr_t)NewHealthRecord(elem);
+			DeleteHealthRecord((uint32_t*)(uintptr_t)(uint32_t)local(2));
 			local(2) = (int)tmp;
 			uint32_t* const cloneElem = (uint32_t*)(uintptr_t)tmp;
 			if (!cloneElem || cloneElem[0] == 0)

@@ -317,7 +317,10 @@
 	// Route main-page actions whose native page bodies are not reconstructed.
 	static bool StartupOpen(Node* hud, int action)
 	{
-		if (action == 9) StartupShowPage(hud, START_OPTIONS);
+		// New Game hands the confirmed start-page selection to the Linux
+		// mission loader. Its existing stage-7 transition closes this menu.
+		if (action == 13) Scene::NewGameRequested = true;
+		else if (action == 9) StartupShowPage(hud, START_OPTIONS);
 		else if (action == 15) StartupShowPage(hud, START_LOAD);
 		else if (action == 16) StartupShowPage(hud, START_CREDITS);
 		else if (action == 14) StartupShowPage(hud, START_QUIT);

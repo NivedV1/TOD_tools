@@ -2725,9 +2725,13 @@ public:
 		}
 		else
 		{
+			// Native @0x615F40 searches the parent (the player character)
+			// for the weapon models; they are siblings of this controller
+			// under Animation, not descendants of WeaponCtrl.
+			Node* const weaponOwner = ParentNode(node);
 			int found[2] = { 0, (int)(const char*)"PrimWeapon" };
-			if (node)
-				node->FindNode_Impl(found);
+			if (weaponOwner)
+				weaponOwner->FindNode_Impl(found);
 			if (node)
 				node->_86B4B0(5);
 			SetParamWord(node, 0x20, (uint32_t)found[0]);
@@ -2739,8 +2743,8 @@ public:
 				return;
 			}
 			int found2[2] = { 0, (int)(const char*)"SecWeapon" };
-			if (node)
-				node->FindNode_Impl(found2);
+			if (weaponOwner)
+				weaponOwner->FindNode_Impl(found2);
 			if (node)
 				node->_86B4B0(6);
 			SetParamWord(node, 0x24, (uint32_t)found2[0]);
@@ -2755,9 +2759,13 @@ public:
 		Node* const parent = ParentNode(node);
 		if ((uint32_t)(uintptr_t)parent == ParamWord(CommonScriptNode, 0x84))
 		{
+			// Native @0x6160D2 resolves it under the HUD root's
+			// params+0x10 node, not under the weapon controller.
+			Node* const hudRoot = ParamNode(CacheScriptNode, 0x264);
+			Node* const bracketOwner = ParamNode(hudRoot, 0x10);
 			int found[2] = { 0, (int)(const char*)"Head_Shot_Bracket" };
-			if (node)
-				node->FindNode_Impl(found);
+			if (bracketOwner)
+				bracketOwner->FindNode_Impl(found);
 			if (node)
 				node->_86B4B0(0x11);
 			SetParamWord(node, 0x50, (uint32_t)found[0]);

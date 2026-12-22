@@ -177,7 +177,7 @@ public:
 	//  clamped Cache params+0x258 health fraction -- when
 	//  params+0x08 is set, max(0, p38-p3C)/p38, else
 	//  max(0, p1C-p20)/p1C. Resize the params+0x24 sprite to
-	//  {atan(params+0x40 * ratio) (CRT atan @0x951150 on the
+	//  {floor(params+0x40 * ratio) (CRT floor @0x951150 on the
 	//  double), size.y, size.z}, then position it at
 	//  {params+0x1C pos.x - newSize.x + 2, own pos.y, own pos.z}.
 	//  Finally fire script 0x4AE on the params+0x14 node when
@@ -217,7 +217,7 @@ public:
 			return;
 		Vector4f size;
 		((Sprite*)sprite)->GetSpriteSize(size);
-		const float scaled = atanf(PF(0x40) * ratio);
+		const float scaled = floorf(PF(0x40) * std::clamp(ratio, 0.0f, 1.0f));
 		((Sprite*)sprite)->SetSpriteSize(Vector4f(scaled, size.y, size.z, 0.0f));
 
 		Vector4f spritePos;
@@ -246,8 +246,8 @@ public:
 	//  the Cache anchor points (params+0x80/+0x94 = x anchors,
 	//  +0x84/+0x98 = y anchors) -- both branches (params+0x08 set
 	//  or clear, at @0x6A7378) run the same steps:
-	//  SetPos(params+0x1C, {0, cache80-cache94-size.x+2,
-	//  cache84-cache98-size.y-20}); copy that position to
+	//  SetPos(params+0x1C, {cache80-cache94-size.x+2,
+	//  cache84-cache98-size.y-20, 0}); copy that position to
 	//  params+0x18; shift params+0x18 left by params+0x40+5;
 	//  place params+0x20 at params+0x1C pos - its own width;
 	//  place params+0x24 at params+0x18 pos + {7, 4 (params+0x08
@@ -278,7 +278,9 @@ public:
 		((Sprite*)left)->GetSpriteSize(leftSize);
 		const float xCalc = CPF(0x80) - CPF(0x94) - leftSize.x + 2.0f;
 		const float yCalc = CPF(0x84) - CPF(0x98) - leftSize.y - 20.0f;
-		left->SetPos(Vector4f(0.0f, xCalc, yCalc, 0.0f));
+		// The output belongs in screen X/Y, not Y/Z. The shifted
+		// components put the entire health bar below the viewport.
+		left->SetPos(Vector4f(xCalc, yCalc, 0.0f, 0.0f));
 
 		Vector4f leftPos;
 		left->GetPos(leftPos);
@@ -414,7 +416,7 @@ public:
 			((Sprite*)rightBracket)->GetSpriteSize(size2);
 			const float xCalc = CPF(0x80) - CPF(0x94) - size2.x + 2.0f;
 			const float yCalc = CPF(0x84) - CPF(0x98) - size2.y - 20.0f;
-			rightBracket->SetPos(Vector4f(0.0f, xCalc, yCalc, 0.0f));
+			rightBracket->SetPos(Vector4f(xCalc, yCalc, 0.0f, 0.0f));
 
 			Vector4f pos;
 			rightBracket->GetPos(pos);
@@ -953,7 +955,7 @@ public:
 	//  (gate pop(8) for state 8), journal 2, clear params+0x10,
 	//  release (stack size -= 2). When the width exceeds the
 	//  params+0x20 sprite size (moving branch @0x6A935C): local 1
-	//  = local 0 * RealTimePassed; params+0x18 x = atan(pos.x -
+	//  = local 0 * RealTimePassed; params+0x18 x = floor(pos.x -
 	//  local 1); params+0x20 width = pos1C.x - pos18.x -
 	//  size18.x, placed at pos18.x + size18.x; params+0x24 width
 	//  = size20.x + params+0x4C, placed at pos18.x + params+0x50;
@@ -1249,7 +1251,7 @@ public:
 				spr18->GetPos(pos18a);
 			if (spr18)
 				spr18->GetPos(pos18b);
-			const float atanVal = atanf(pos18b.x - localF(1));
+			const float atanVal = floorf(pos18b.x - localF(1));
 			if (spr18)
 				spr18->SetPos(Vector4f(atanVal, pos18a.y, pos18a.z, 0.0f));
 

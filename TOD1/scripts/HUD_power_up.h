@@ -172,61 +172,28 @@ public:
 		return buf;
 	}
 
-	//  Purpose: stride word of GlobalScriptsArray[118]
-	//  (@0xA3B97C+0x24) scaling the icon list at params+0x18.
-	static uint32_t List118Stride()
-	{
-		if (!GlobalScriptsArray[118])
-			return 0;
-		const uint32_t* const listObject = (const uint32_t*)GlobalScriptsArray[118];
-		return listObject[0x24 / sizeof(uint32_t)];
-	}
-
-	//  Purpose: element count of the list118 list at listWord
-	//  (native *(list+8) / stride idiv pattern).
+	// Count cached power-up icons through the port's list API.
 	static int List118Count(uint32_t listWord)
 	{
-		const uint32_t stride = List118Stride();
-		if (stride == 0 || listWord < 0x1000000)
-			return 0;
-		const uint32_t sizeBytes = *(const uint32_t*)((const char*)(uintptr_t)listWord + 8);
-		return (int)(sizeBytes / stride);
+		int count = 0;
+		int* args[2] = {&count, (int*)&listWord};
+		if (GlobalScriptsArray[118])
+			((ListType*)GlobalScriptsArray[118])->PerformOperation(5, args);
+		return count;
 	}
 
-	//  Purpose: element struct pointer of the list118 list at
-	//  listWord for index (native [[list+4]+4][stride*index]
-	//  pattern, HUD_reward_power_up List65PtrElement precedent
-	//  with global 118).
+	// Locate a complete inline power-up icon record for widget updates.
 	static uint32_t* List118Element(uint32_t listWord, int index)
 	{
-		if (listWord < 0x1000000)
-			return nullptr;
-		const uint32_t stride = List118Stride();
-		const uint32_t* const p1 = (const uint32_t*)(uintptr_t)*(const uint32_t*)((const char*)(uintptr_t)listWord + 4);
-		if (!p1)
-			return nullptr;
-		const uint32_t* const base = (const uint32_t*)(uintptr_t)p1[0x4 / sizeof(uint32_t)];
-		if (!base)
-			return nullptr;
-		return (uint32_t*)(uintptr_t)base[stride * (uint32_t)index];
+		ListType* const type = (ListType*)GlobalScriptsArray[118];
+		return type ? (uint32_t*)type->ReadElementAddress(listWord, index) : nullptr;
 	}
 
-	//  Purpose: indexed word of a pointer list reached through
-	//  two [x+4] indirections from src, stride from the given
-	//  global list object's +0x24 word (HUD_pickup_effect
-	//  ListPtrWord copy, used with GlobalScriptsArray[216] in
-	//  State_6EC9D0).
+	// Read a scalar inventory list word without native-header indirections.
 	static uint32_t ListPtrWord(Node* src, int index, int globalIndex)
 	{
-		if (!src || !GlobalScriptsArray[globalIndex])
-			return 0;
-		const uint32_t* const listObject = (const uint32_t*)GlobalScriptsArray[globalIndex];
-		const uint32_t stride = listObject[0x24 / sizeof(uint32_t)];
-		const uint32_t* const p1 = (const uint32_t*)(uintptr_t)*(const uint32_t*)((const char*)src + 4);
-		if (!p1)
-			return 0;
-		const uint32_t* const base = (const uint32_t*)(uintptr_t)p1[0x4 / sizeof(uint32_t)];
-		return base ? base[stride * (uint32_t)index] : 0;
+		ListType* const type = (ListType*)GlobalScriptsArray[globalIndex];
+		return type ? type->ReadElementWord((uint32_t)(uintptr_t)src, index) : 0;
 	}
 
 	//  Purpose: clear a list216 list word (native
@@ -695,12 +662,10 @@ public:
 			{
 				DataType* const listType = (DataType*)GlobalScriptsArray[118];
 				uint32_t listWord = parameters[0x18 / sizeof(uint32_t)];
-				uint32_t structWord = (uint32_t)(uintptr_t)icon;
+				// The VM list stores all 20 icon words inline. The scalar op9
+				// argument array would copy its own pointers and stack garbage.
 				if (listType)
-				{
-					int* pp[2] = { (int*)(uintptr_t)structWord, (int*)&listWord };
-					listType->PerformOperation(9, pp);
-				}
+					((ListType*)listType)->AppendElementWords(listWord, (const int*)icon);
 			}
 			counter += 1.0f;
 			childWord = rawNode34((Node*)(uintptr_t)icon[0x13]);

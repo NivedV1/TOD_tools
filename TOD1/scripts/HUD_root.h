@@ -324,6 +324,20 @@ public:
 			return;
 		}
 		uint32_t* const params = node->m_Parameters;
+		// Gameplay widgets use the Cache's logical canvas, not the physical
+		// window size. Configure it before opening/layout of the HUD children.
+		if (CacheScriptNode && CacheScriptNode->m_Parameters && g_GfxInternal)
+		{
+			const float width = *(float*)&CacheScriptNode->m_Parameters[0x80 / 4];
+			const float height = *(float*)&CacheScriptNode->m_Parameters[0x84 / 4];
+			const ScreenResolution screen = g_GfxInternal->GetViewportResolution();
+			if (width > 0.f && height > 0.f && screen.x && screen.y)
+			{
+				VirtualHud::VirtualHudInstance.SetVirtualHudScreenSize(width, height, width / height, 1.f);
+				VirtualHud::VirtualHudInstance.SetHudProperties(
+					Vector2f((float)screen.x, (float)screen.y), (float)screen.x / screen.y, 1.f);
+			}
+		}
 		static const int offsets[] = {0x0C, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x2C, 0x3C};
 		for (int i = 0; i < 8; ++i)
 		{

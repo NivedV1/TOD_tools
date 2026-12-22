@@ -462,8 +462,10 @@ bool GfxInternal_OGL::SetScreenResolution(unsigned int width, unsigned int heigh
     m_ViewportResolution.x = width;
     m_ViewportResolution.y = height;
     SetViewport(0, 0, static_cast<int>(width), static_cast<int>(height));
-    VirtualHud::VirtualHudInstance.InitializeFromScreen(
-        static_cast<float>(width), static_cast<float>(height));
+    // Preserve the script-selected logical HUD canvas across a physical
+    // resize. Resetting it to pixels moves gameplay widgets off their edges.
+    VirtualHud::VirtualHudInstance.SetHudProperties(
+        Vector2f((float)width, (float)height), (float)width / height, 1.f);
     return true;
 }
 
