@@ -284,15 +284,50 @@ static void BroadcastInitMethod(Node* node, const int scriptId);
 #ifdef PLATFORM_LINUX
 static FollowCamera missionCamera;
 
-//  Temporary slide-wire ride: the native wire animation binds but the port
-//  never advances AnimLayer play positions, so the motion layer cannot carry
-//  the player. Drive the player along the authored start -> room markers
-//  until the animation system does. Gated on the MM010 slide-wire teleport.
+// Temporary slide-wire travel while the native wire velocity path remains
+// incomplete. The authored hang clip now advances and renders, but is in
+// place; carry the actor from the start to the authored cutscene-entry gate.
 static bool wireRideActive = false;
 static float wireRideT = 0.f;
+static float wireRideElapsed = 0.f;
+static float wireRideDuration = 1.f;
+static float wireRideSpeed = 4.f;
+static float wireRideAccel = 0.f;
+static float wireRideDistance = 0.f;
 static Vector4f wireRideFrom;
 static Vector4f wireRideTo;
+static Vector4f wireRideDelta;
 static Node* wireRideOwner = nullptr;
+static Node* wireRideEndMarker = nullptr;
+static Node* wireRideCable = nullptr;
+
+//  Mark a node subtree for transform refresh without walking a freed sibling.
+//  Node::_88D230 trusts the live registry, which can still contain a chunk
+//  freed through a path that bypassed Destroy (the opening ride exposed this).
+//  Validate the vptr before touching the node, and stop at the first stale
+//  link exactly like the render walk does.
+static void MarkSubtreeForRefreshSafe(Node* node, int depth = 0, int budget = 8192)
+{
+    if (!node || depth > 64 || budget <= 0 || !Node::IsLiveRegisteredNode(node))
+        return;
+    const uintptr_t vptr = *reinterpret_cast<const uintptr_t*>(node);
+    if (vptr < 0x1000000 || (vptr & 3) != 0)
+        return;
+
+    node->_484CC0(0);
+
+    for (Node* child = node->m_FirstChild; child && budget > 0;)
+    {
+        if (!Node::IsLiveRegisteredNode(child))
+            break;
+        const uintptr_t childVptr = *reinterpret_cast<const uintptr_t*>(child);
+        if (childVptr < 0x1000000 || (childVptr & 3) != 0)
+            break;
+        Node* const next = child->m_NextSibling;
+        MarkSubtreeForRefreshSafe(child, depth + 1, --budget);
+        child = next;
+    }
+}
 
 // Aim the fallback camera along the spawn heading or a mouse-adjusted
 // direction. NodeMatrix transposes stored rotations, so use the view basis.
@@ -2265,21 +2300,90 @@ void Scene::Update()
                 Node* owner = charOwned ? playerNode : playerRoot;
                 if (wireRideActive && wireRideOwner)
                 {
+                    //  Experiment (`TOD_FORCE_WIRE_STATE`): enter the native
+                    //  wire-travel state that the authored sequence never
+                    //  dispatches in the port. Method 0x313 runs
+                    //  State_5FA340, which installs Handler_5F0680 with
+                    //  Handler_5F8FB0 as next - the handler that follows the
+                    //  wire attach node. Dispatched here, outside the wire
+                    //  handler's own call stack.
+                    static bool forcedNativeTravel = false;
+                    if (!forcedNativeTravel && std::getenv("TOD_FORCE_WIRE_STATE") && WireTravelCtrlNode)
+                    {
+                        forcedNativeTravel = true;
+                        ScriptThread* const ctrlThread = (WireTravelCtrlNode->m_ScriptData)
+                            ? WireTravelCtrlNode->m_ScriptData->m_ScriptThread : nullptr;
+                        LogDump::LogA((char*)"BRIDGE forcing wire travel state 0x313 on %p thread=%p depth=%d state=%d\n",
+                                      (void*)WireTravelCtrlNode, (void*)ctrlThread,
+                                      ctrlThread ? ctrlThread->CallStackDepth() : -1,
+                                      ctrlThread ? ctrlThread->CurrentStackState() : -1);
+                        WireTravelCtrlNode->TriggerGlobalScript(0x313, nullptr);
+                        //  The queued state message only runs when the ctrl thread is
+                        //  resumed; wake it past a parked wait so the native travel
+                        //  handler (5EF680 -> ... -> 5F0680/5F8FB0) can start.
+                        if (ctrlThread)
+                            ctrlThread->WakeWithRef();
+                    }
                     //  Temporary authored-marker ride (see the statics above).
+                    //  The position follows the gravity-driven speed profile
+                    //  along the wire and the camera is aimed down the wire, so
+                    //  the ride reads as a slide instead of a sideways flyby.
                     //  Write the position directly: SetPos' subtree refresh can
                     //  hit a stale child in the player chain.
-                    wireRideT = std::min(1.f, wireRideT + dt / 2.5f);
+                    wireRideElapsed += dt;
+                    const float travelled = wireRideSpeed * wireRideElapsed +
+                        0.5f * wireRideAccel * wireRideElapsed * wireRideElapsed;
+                    wireRideT = wireRideDistance > 0.f
+                        ? std::min(1.f, travelled / wireRideDistance) : 1.f;
                     const Vector4f target{
-                        wireRideFrom.x + (wireRideTo.x - wireRideFrom.x) * wireRideT,
-                        wireRideFrom.y + (wireRideTo.y - wireRideFrom.y) * wireRideT,
-                        wireRideFrom.z + (wireRideTo.z - wireRideFrom.z) * wireRideT, 0.f};
-                    if (wireRideOwner->m_Position)
-                        wireRideOwner->m_Position->m_Position = target;
-                    //  Keep the player's collision entry in sync: the trigger
-                    //  condition queries the quad tree, and the direct write
-                    //  above bypasses SetPos' marking. Mark only this node and
-                    //  refresh its tree (the recursive walk can hit a stale
-                    //  child).
+                        wireRideFrom.x + wireRideDelta.x * wireRideT,
+                        wireRideFrom.y + wireRideDelta.y * wireRideT,
+                        wireRideFrom.z + wireRideDelta.z * wireRideT, 0.f};
+                    if (wireRideDistance > 0.f)
+                    {
+                        const float yaw = std::atan2(wireRideDelta.x, wireRideDelta.z);
+                        const float pitch = std::asin(std::clamp(-wireRideDelta.y / wireRideDistance, -1.f, 1.f));
+                        AimFollowCamera(m_GameCamera, yaw, pitch);
+                    }
+                    // Move the actor and mark its subtree for transform rebuild.
+                    // SetPos' recursive refresh can dereference a freed player
+                    // child during the ride; the guarded mark updates the body
+                    // and bones without that walk.
+                    if (wireRideOwner->m_Position &&
+                        wireRideOwner->m_Position->m_Owner == wireRideOwner)
+                    {
+                        wireRideOwner->SetPosFast_Impl(target);
+                        MarkSubtreeForRefreshSafe(wireRideOwner);
+                    }
+                    if (std::getenv("TOD_WIRE_TRACE"))
+                    {
+                        //  Where the ride actually puts things: the ride owner,
+                        //  the player character and the camera. A camera far
+                        //  from the owner explains a ride without a visible
+                        //  hanging character.
+                        static int rideTraceTick = 0;
+                        if ((rideTraceTick++ % 30) == 0)
+                        {
+                            Vector4f ownerPos{}, playerPos{}, cameraPos{};
+                            wireRideOwner->GetWorldPos(ownerPos);
+                            playerNode->GetWorldPos(playerPos);
+                            if (m_GameCamera)
+                            {
+                                DirectX::XMMATRIX cameraMatrix;
+                                m_GameCamera->GetWorldMatrix(cameraMatrix);
+                                cameraPos = Vector4f(DirectX::XMVectorGetX(cameraMatrix.r[3]),
+                                                      DirectX::XMVectorGetY(cameraMatrix.r[3]),
+                                                      DirectX::XMVectorGetZ(cameraMatrix.r[3]), 0.f);
+                            }
+                            LogDump::LogA((char*)"WIRETRACE t=%.2f owner=(%.1f,%.1f,%.1f) player=(%.1f,%.1f,%.1f) cam=(%.1f,%.1f,%.1f)\n",
+                                          wireRideT,
+                                          ownerPos.x, ownerPos.y, ownerPos.z,
+                                          playerPos.x, playerPos.y, playerPos.z,
+                                          cameraPos.x, cameraPos.y, cameraPos.z);
+                        }
+                    }
+                    // Keep the player's collision entry in sync for the
+                    // authored player-entry trigger at the end of the ride.
                     if (playerNode->m_QuadTree)
                     {
                         playerNode->_484CC0(0);

@@ -2441,10 +2441,12 @@ public:
 					countBox->SetTextresMode(0);
 					countBox->SetText("60");
 					countBox->SetTextColor(ColorRGB(1.0f, 1.0f, 1.0f, 0.0f));
-					countBox->SetSpriteSize(Vector4f(64.0f, 16.0f, 0.0f, 0.0f));
+					const float countScale[4] = { 0.9f, 0.9f, 0.0f, 0.0f };
+					countBox->SetTextScale(countScale);
+					countBox->SetSpriteSize(Vector4f(64.0f, 20.0f, 0.0f, 0.0f));
 					countBox->SetPos(Vector4f(cacheFloat(0x80) - cacheFloat(0x94) - 32.0f -
 					                          6.0f * (float)EntityListCount(P[0x34 / sizeof(uint32_t)]) - 69.0f,
-					                          cacheFloat(0x98) + 12.0f, 0.0f, 0.0f));
+					                          cacheFloat(0x98) + 10.0f, 0.0f, 0.0f));
 					SetPropFloat(countBox, 0x28, 1.0f);
 					showWidget(countBox);
 				}
@@ -2453,7 +2455,9 @@ public:
 					countShadow->SetTextresMode(0);
 					countShadow->SetText("60");
 					countShadow->SetTextColor(ColorRGB(0.0f, 0.0f, 0.0f, 0.0f));
-					countShadow->SetSpriteSize(Vector4f(64.0f, 16.0f, 0.0f, 0.0f));
+					const float shadowScale[4] = { 0.9f, 0.9f, 0.0f, 0.0f };
+					countShadow->SetTextScale(shadowScale);
+					countShadow->SetSpriteSize(Vector4f(64.0f, 20.0f, 0.0f, 0.0f));
 					if (countBox)
 					{
 						Vector4f pos;
