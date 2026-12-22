@@ -2399,8 +2399,18 @@ public:
 					{
 						if (Sprite* const sprite = dynamic_cast<Sprite*>(ammoSprite))
 						{
+							Sprite* const iconSprite = dynamic_cast<Sprite*>(icon);
 							int source = (int)(uintptr_t)icon;
 							sprite->SetTextureFromSprite(&source);
+							// The ammo icons share one atlas; the texture alone
+							// samples the wrong cell without the source UVs.
+							if (iconSprite)
+							{
+								sprite->SetV1U(iconSprite->GetV1U()); sprite->SetV1V(iconSprite->GetV1V());
+								sprite->SetV2U(iconSprite->GetV2U()); sprite->SetV2V(iconSprite->GetV2V());
+								sprite->SetV3U(iconSprite->GetV3U()); sprite->SetV3V(iconSprite->GetV3V());
+								sprite->SetV4U(iconSprite->GetV4U()); sprite->SetV4V(iconSprite->GetV4V());
+							}
 						}
 					}
 				}
