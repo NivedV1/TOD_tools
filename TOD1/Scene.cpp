@@ -2750,6 +2750,15 @@ void Scene::Render()
             DirectX::XMMATRIX pivot;
             m_GameCamera->GetWorldMatrix(pivot);
             arm.focus = pivot.r[3];
+            //  During the slide-wire ride the arm sits inside the wire,
+            //  the hangar walls and the hanging player, so the collision
+            //  resolve collapses it onto the player and the ride becomes
+            //  invisible. Keep the authored third-person distance for the
+            //  ride (ignore collision); normal play keeps the resolve.
+            arm.ignoreCollision = wireRideActive;
+            // The temporary ride is a wide cinematic view of the slide, not
+            // the normal over-the-shoulder gameplay arm.
+            arm.distanceLimit = wireRideActive ? 5.5f : FollowCamera::Distance;
             FollowCamera::current = &arm;
         }
 #endif

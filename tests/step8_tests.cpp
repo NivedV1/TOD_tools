@@ -804,6 +804,14 @@ int main()
         check(!arm.InRange(XMMatrixTranslation(0, 0, 10), {0, 0, 0, 1}) &&
                   arm.InRange(XMMatrixIdentity(), {0, 0, 2, 1}),
               "Camera checks bounds in world space");
+        // The opening wire ride uses a wider cinematic arm; keep that
+        // configurable without changing normal gameplay framing.
+        arm.ignoreCollision = true;
+        arm.distanceLimit = 5.5f;
+        check(close(arm.Clearance(XMMatrixIdentity()), 5.5f),
+              "Camera honors the widened ride arm");
+        arm.distanceLimit = FollowCamera::Distance;
+        arm.ignoreCollision = false;
     }
 
     // Mission movement and camera use the same two-sided world geometry.

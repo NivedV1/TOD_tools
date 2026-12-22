@@ -12,6 +12,12 @@ struct FollowCamera
     static constexpr float Distance = 4.f;
     DirectX::XMVECTOR focus;
     float distance = Distance;
+    //  The opening wire ride uses a wider cinematic arm than normal play.
+    float distanceLimit = Distance;
+    //  Slide-wire ride: the arm passes through the wire and the hanging
+    //  character, so the collision clamp would collapse the eye onto the
+    //  player. Keep the authored third-person distance instead.
+    bool ignoreCollision = false;
     FollowCollision geometry;
     static inline thread_local FollowCamera* current = nullptr;
 
@@ -22,7 +28,7 @@ struct FollowCamera
         const XMVECTOR center = XMVector3TransformCoord(XMVectorSet(sphere.x, sphere.y, sphere.z, 1), world);
         const float scale = std::sqrt(std::max({XMVectorGetX(XMVector3LengthSq(world.r[0])),
             XMVectorGetX(XMVector3LengthSq(world.r[1])), XMVectorGetX(XMVector3LengthSq(world.r[2]))}));
-        const float reach = Distance + .4f + sphere.a * scale;
+        const float reach = distanceLimit + .4f + sphere.a * scale;
         return sphere.a <= 0 || XMVectorGetX(XMVector3LengthSq(center - focus)) <= reach * reach;
     }
 
@@ -39,7 +45,9 @@ struct FollowCamera
     float Clearance(const DirectX::XMMATRIX& basis)
     {
         using namespace DirectX;
-        distance = Distance;
+        distance = distanceLimit;
+        if (ignoreCollision)
+            return distance;
         const auto direction = -basis.r[2];
         const auto right = basis.r[0] * .12f, up = basis.r[1] * .08f;
         const XMVECTOR origins[] = {focus, focus + right + up, focus + right - up,

@@ -60,9 +60,10 @@ public:
 		return nullptr;
 	}
 
-	//  Bind "wire_glide" to the motion layer when the native wire state left
-	//  it without a target. The slot's animation asset is already loaded from
-	//  the player animation dictionary.
+	//  Bind the authored slide clip to the motion layer when the native wire
+	//  state left it without a target. MM010 opens on a descending slide; the
+	//  wire_glide clip is an in-place hang with straight legs. The slot's
+	//  animation asset is already loaded from the player animation dictionary.
 	static void BindWireGlideFallback(Node* motionLayer)
 	{
 		if (!motionLayer || !motionLayer->m_ScriptEntity)
@@ -73,7 +74,7 @@ public:
 		//  AnimationDict/CommonAnimDict/BaseAnimDict are parameters of the
 		//  motion layer itself (0x10/0x18/0x1C), not of its parent.
 		Node* const animDict = ParamNode(motionLayer, 0x1c);
-		AnimSlot* const slot = FindAnimSlotByName(animDict, "wire_glide");
+		AnimSlot* const slot = FindAnimSlotByName(animDict, "slide");
 		if (!slot)
 		{
 			if (std::getenv("TOD_WIRE_TRACE"))
