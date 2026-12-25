@@ -44,6 +44,7 @@
 #include "DynamicSurroundGeometry.h"
 #include "SoundSlot.h"
 #include "Model.h"
+#include "OverdoseVehicle.h"
 #include "Character.h"
 #include "MotionLayer.h"
 #include "AnimSlot.h"
@@ -355,6 +356,181 @@ static void AimFollowCamera(Camera* camera, float yaw, float pitch)
     const XMVECTOR q = XMQuaternionRotationMatrix(view);
     camera->SetOrient({ XMVectorGetW(q), XMVectorGetX(q), XMVectorGetY(q), XMVectorGetZ(q) });
 }
+
+//  Simple bridge-driven car for the open-world sandbox. The native
+//  car_move_ctrl/vehicle_ai pipeline is not driven by the Linux startup bridge,
+//  so this places a real vehicle_root model near the player and integrates it
+//  kinematically while the player is "inside" (the player subtree is hidden and
+//  follows the car so the follow camera stays on it).
+struct BridgeDriveCar
+{
+    Node* vehicle = nullptr;
+    bool driving = false;
+    float yaw = 0.f;
+    float speed = 0.f;
+    Vector4f groundPos;
+    std::vector<std::pair<Node*, uint32_t>> hiddenPlayerFlags;
+
+    static void ApplyTransform(Node* car, const Vector4f& pos, const float heading)
+    {
+        if (!car)
+            return;
+        car->SetPosFast_Impl(Vector4f(pos.x, pos.y + 0.92f, pos.z, 0.f));
+        car->SetOrient(Orientation(std::cos(heading * .5f), 0.f, -std::sin(heading * .5f), 0.f));
+        MarkSubtreeForRefreshSafe(car);
+    }
+
+    Node* FindVehicle(Node* scene)
+    {
+        for (int i = 1; i <= 5; ++i)
+        {
+            char name[16];
+            std::snprintf(name, sizeof(name), "Vehicle%02d", i);
+            Node* const candidate = scene ? scene->FindNode(name) : nullptr;
+            if (!candidate)
+                continue;
+            if ((EntityType::IsParentOf(tOverdoseVehicle, candidate) ||
+                 (candidate->m_ScriptEntity && candidate->m_ScriptEntity->TypeName.m_Str &&
+                  std::strstr(candidate->m_ScriptEntity->TypeName.m_Str, "vehicle_root"))) &&
+                candidate->m_FirstChild)
+                return candidate;
+        }
+        return nullptr;
+    }
+
+    void SpawnNear(Node* scene, const Vector4f& playerPos, const float heading)
+    {
+        vehicle = FindVehicle(scene);
+        if (!vehicle)
+        {
+            LogDump::LogA((char*)"BRIDGE car: no vehicle_root found in scene\n");
+            return;
+        }
+        yaw = heading;
+        speed = 0.f;
+        const float forwardX = std::sin(yaw), forwardZ = std::cos(yaw);
+        const float leftX = -std::cos(yaw), leftZ = std::sin(yaw);
+        groundPos = Vector4f(playerPos.x + forwardX * 1.5f + leftX * 2.6f,
+                              playerPos.y,
+                              playerPos.z + forwardZ * 1.5f + leftZ * 2.6f, 0.f);
+        // Vehicle pool roots start Disabled/Invisible until a traffic or
+        // mission system activates them; reveal the car subtree for our driver.
+        std::function<void(Node*, int)> reveal = [&](Node* n, int depth) {
+            if (!n || depth > 64)
+                return;
+            n->m_Flags.m_Flags &= ~(1u | 4u | 0x10000u);
+            for (Node* c = n->m_FirstChild; c; c = c->m_NextSibling)
+                reveal(c, depth + 1);
+        };
+        reveal(vehicle, 0);
+        const bool posOwned = vehicle->m_Position && vehicle->m_Position->m_Owner == vehicle;
+        ApplyTransform(vehicle, groundPos, yaw);
+        LogDump::LogA((char*)"BRIDGE car: %s parked at (%.1f,%.1f,%.1f) (posOwned=%d); press F to enter/exit, W/S throttle, A/D steer\n",
+                      vehicle->GetName() ? vehicle->GetName() : "?",
+                      groundPos.x, groundPos.y, groundPos.z, posOwned ? 1 : 0);
+    }
+
+    void HidePlayerSubtree(Node* player, const bool hide)
+    {
+        if (!player)
+            return;
+        if (hide)
+        {
+            hiddenPlayerFlags.clear();
+            std::function<void(Node*, int)> walk = [&](Node* n, int depth) {
+                if (!n || depth > 64)
+                    return;
+                hiddenPlayerFlags.emplace_back(n, n->m_Flags.m_Flags);
+                n->m_Flags.m_Flags |= 4u; // Invisible
+                for (Node* c = n->m_FirstChild; c; c = c->m_NextSibling)
+                    walk(c, depth + 1);
+            };
+            walk(player, 0);
+        }
+        else
+        {
+            for (auto& entry : hiddenPlayerFlags)
+                if (Node::IsLiveRegisteredNode(entry.first))
+                    entry.first->m_Flags.m_Flags = entry.second;
+            hiddenPlayerFlags.clear();
+        }
+    }
+
+    void Toggle(Node* player)
+    {
+        if (!vehicle || !Node::IsLiveRegisteredNode(vehicle) || !player)
+            return;
+        driving = !driving;
+        speed = 0.f;
+        if (driving)
+        {
+            HidePlayerSubtree(player, true);
+            LogDump::LogA((char*)"BRIDGE car: entered %s at (%.1f,%.1f,%.1f)\n",
+                          vehicle->GetName() ? vehicle->GetName() : "?",
+                          groundPos.x, groundPos.y, groundPos.z);
+        }
+        else
+        {
+            HidePlayerSubtree(player, false);
+            // Step the player out to the driver side of the parked car.
+            const float leftX = -std::cos(yaw), leftZ = std::sin(yaw);
+            player->SetPosFast_Impl(Vector4f(groundPos.x + leftX * 2.0f,
+                                              groundPos.y,
+                                              groundPos.z + leftZ * 2.0f, 0.f));
+            MarkSubtreeForRefreshSafe(player);
+            LogDump::LogA((char*)"BRIDGE car: exited at (%.1f,%.1f,%.1f)\n",
+                          groundPos.x, groundPos.y, groundPos.z);
+        }
+    }
+
+    void Update(Node* player, const Uint8* keys, const float dt, const int mouseX, const int mouseY, const bool orbit)
+    {
+        const bool fDown = keys[SDL_SCANCODE_F] || Platform_Linux::KeyWentDown(SDL_SCANCODE_F);
+        static bool fHeld = false;
+        if (fDown && !fHeld && vehicle)
+            Toggle(player);
+        fHeld = fDown;
+
+        if (!driving || !vehicle)
+            return;
+
+        const float throttle = (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP] ? 1.f : 0.f)
+            - (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN] ? 1.f : 0.f);
+        const float steer = (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT] ? 1.f : 0.f)
+            - (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT] ? 1.f : 0.f);
+        const float step = std::clamp(dt, 0.f, .3f);
+
+        if (throttle > 0.f)
+            speed += 14.f * step;
+        else if (throttle < 0.f)
+            speed -= 18.f * step;
+        else
+        {
+            const float decel = 6.f * step;
+            speed = std::fabs(speed) <= decel ? 0.f : speed - (speed > 0.f ? decel : -decel);
+        }
+        speed = std::clamp(speed, -7.f, 22.f);
+
+        if (std::fabs(speed) > .05f)
+        {
+            const float turnRate = 1.8f * std::min(1.f, std::fabs(speed) / 6.f);
+            yaw += steer * turnRate * step * (speed >= 0.f ? 1.f : -1.f);
+        }
+        if (orbit)
+            yaw += mouseX * .005f;
+
+        const float forwardX = std::sin(yaw), forwardZ = std::cos(yaw);
+        groundPos.x += forwardX * speed * step;
+        groundPos.z += forwardZ * speed * step;
+
+        ApplyTransform(vehicle, groundPos, yaw);
+        missionCameraYaw = yaw;
+        if (Scene::SceneInstance && Scene::SceneInstance->m_GameCamera)
+            AimFollowCamera(Scene::SceneInstance->m_GameCamera, missionCameraYaw, missionCameraPitch);
+    }
+};
+
+static BridgeDriveCar bridgeCar;
 #include "../platform/linux/MapViewer.inl"
 #endif
 
@@ -1982,6 +2158,10 @@ void Scene::Update()
                         if (subMapNode7)
                             LoadMap(1, subMapNode7);
                         LoadMap(2, mmNode7);
+                        //  Register the PlayerData block so the player's vehicle model
+                        //  asset (/Models/Vehicles_Player_Specific/...) is available.
+                        if (Node* const playerDataSedan = FindNode("PlayerData_Sedan"))
+                            LoadMap(4, playerDataSedan);
                         UpdateLoadedBlocks_Impl(1, nullptr);
                         //  Refresh the fast-find vector for the
                         //  enlarged tree, as Scene::Start does.
@@ -1990,7 +2170,6 @@ void Scene::Update()
                         g_AssetManager->FillFastFindNodeVector(this, &ffi);
                         g_AssetManager->m_FastFindNodeVector.push_back(ffi);
                         g_AssetManager->m_FastFindNodeVectorSorted = false;
-
                         //  Loop5 emulation (native Proc_74A8F0
                         //  @74B261, objdump 2026-12-13): per staged
                         //  s_blockload entry, find the teleport node
@@ -2325,6 +2504,18 @@ void Scene::Update()
                                                       teleportNodeB->GetName() ? teleportNodeB->GetName() : "?",
                                                       spawnPos.x, spawnPos.y, spawnPos.z);
                                     }
+                                    if (!bridgeCar.vehicle)
+                                    {
+                                        bridgeCar.SpawnNear(this, spawnPos, missionCameraYaw);
+                                        if (bridgeCar.vehicle && EntityType::IsParentOf(tModel, bridgeCar.vehicle))
+                                        {
+                                            // The vehicle pool root starts with the empty
+                                            // DEFAULT_VEHICLE placeholder model (72 pivots,
+                                            // 0 meshes). Assign the real player sedan model.
+                                            ((Model*)bridgeCar.vehicle)->SetModelRes(
+                                                "/Models/Vehicles_Player_Specific/Sedan_74_Standard/Vehicle.model");
+                                        }
+                                    }
                                 }
                             }
 
@@ -2452,7 +2643,11 @@ void Scene::Update()
         {
             int mouseX = 0, mouseY = 0;
             const Uint32 buttons = SDL_GetRelativeMouseState(&mouseX, &mouseY);
-            if ((buttons & SDL_BUTTON_RMASK) && (mouseX || mouseY))
+            const bool mouseOrbit = (buttons & SDL_BUTTON_RMASK) && (mouseX || mouseY);
+            bridgeCar.Update(playerNode, keys, RealTimePassed, mouseX, mouseY, mouseOrbit);
+            if (!bridgeCar.driving)
+            {
+            if (mouseOrbit)
             {
                 missionCameraYaw += mouseX * .005f;
                 missionCameraPitch = std::clamp(missionCameraPitch + mouseY * .005f, -.23f, .95f);
@@ -2636,6 +2831,7 @@ void Scene::Update()
                                            pos.z + (next.z - feet.z), 0.f));
                 }
                 }
+            }
             }
 
             //  Drive the player character's native animation pass directly.
@@ -2833,13 +3029,18 @@ void Scene::Update()
                     m_GameCamera->GetMatrix(cameraMatrix);
                     const auto camFwd = DirectX::XMVector3Normalize(
                         DirectX::XMVectorSetY(cameraMatrix.r[2], 0));
+                    const float traceFwd = (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP] ? 1.0f : 0.0f)
+                        - (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN] ? 1.0f : 0.0f);
+                    const float traceStrafe = (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT] ? 1.0f : 0.0f)
+                        - (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT] ? 1.0f : 0.0f);
+                    const float traceDt = std::clamp(RealTimePassed, 0.f, .3f);
                     LogDump::LogA((char*)"P0TRACE pos=(%.2f,%.2f,%.2f) fwd=%.0f strafe=%.0f "
                                         "walk=%d crouch=%d airborne=%d vel=%.2f dt=%.3f jump=%d camf=(%.2f,%.2f)\n",
-                                  pos.x, pos.y, pos.z, fwdIn, strafeIn,
+                                  pos.x, pos.y, pos.z, traceFwd, traceStrafe,
                                   missionMotion.walking ? 1 : 0,
                                   missionMotion.crouched ? 1 : 0,
                                   missionMotion.airborne ? 1 : 0,
-                                  missionMotion.velocity, dt,
+                                  missionMotion.velocity, traceDt,
                                   missionMotion.jumpHeld ? 1 : 0,
                                   DirectX::XMVectorGetX(camFwd), DirectX::XMVectorGetZ(camFwd));
                     // One-shot vertex dump when the player first enters
@@ -2874,8 +3075,14 @@ void Scene::Update()
             // Camera::GetMatrix backs the eye away from this focus point
             // along the current look direction by the configured offset.
             Vector4f focus;
-            playerNode->GetWorldPos(focus);
-            focus.y += missionMotion.crouched ? .9f : 1.25f;
+            if (bridgeCar.driving)
+                focus = Vector4f(bridgeCar.groundPos.x, bridgeCar.groundPos.y + 1.25f,
+                                  bridgeCar.groundPos.z, 0.f);
+            else
+            {
+                playerNode->GetWorldPos(focus);
+                focus.y += missionMotion.crouched ? .9f : 1.25f;
+            }
             m_GameCamera->SetPos(focus);
         }
     }
@@ -3091,10 +3298,12 @@ void Scene::Render()
             //  resolve collapses it onto the player and the ride becomes
             //  invisible. Keep the authored third-person distance for the
             //  ride (ignore collision); normal play keeps the resolve.
-            arm.ignoreCollision = wireRideActive;
+            arm.ignoreCollision = wireRideActive || bridgeCar.driving;
             // The temporary ride is a wide cinematic view of the slide, not
-            // the normal over-the-shoulder gameplay arm.
-            arm.distanceLimit = wireRideActive ? 5.5f : FollowCamera::Distance;
+            // the normal over-the-shoulder gameplay arm. Driving keeps the
+            // camera out of the car's own body.
+            arm.distanceLimit = bridgeCar.driving ? 10.0f
+                : (wireRideActive ? 5.5f : FollowCamera::Distance);
             FollowCamera::current = &arm;
         }
 #endif
