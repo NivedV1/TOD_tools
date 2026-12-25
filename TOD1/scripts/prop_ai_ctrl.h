@@ -415,12 +415,10 @@ public:
 			if (!listWord)
 				return 0;
 			const uint32_t holder = *(const uint32_t*)(uintptr_t)(listWord + fieldOffset);
-			if (!holder)
+			DataType* const type216 = (DataType*)GlobalScriptsArray[216];
+			if (!holder || !type216 || type216->TypeId != DataType::TYPE_LIST)
 				return 0;
-			const uint32_t base = *(const uint32_t*)(uintptr_t)(holder + 4);
-			if (!base)
-				return 0;
-			return *(const int*)(uintptr_t)(base + (uint32_t)(scale216 * idx) * 4);
+			return (int)static_cast<ListType*>(type216)->ReadElementWord(holder, idx);
 		};
 
 		int delta = elemAt(list14, 0xc, (int)index);
@@ -471,11 +469,9 @@ public:
 		{
 			//  Native element read: *(*(*(target + 4) + 4) + scale*index*4).
 			const uint32_t holder = target3bc ? *(const uint32_t*)(uintptr_t)((uintptr_t)target3bc + 4) : 0;
-			const uint32_t base = holder ? *(const uint32_t*)(uintptr_t)(holder + 4) : 0;
 			DataType* const type65 = (DataType*)GlobalScriptsArray[65];
-			const int32_t scale65 = type65 ? *(const int32_t*)((const char*)type65 + 0x24) : 0;
-			const uint32_t element = base
-				? *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale65 * (int)index) * 4) : 0;
+			const uint32_t element = (holder && type65 && type65->TypeId == DataType::TYPE_LIST)
+				? static_cast<ListType*>(type65)->ReadElementWord(holder, (int)index) : 0;
 			PollWord_86A6A0((Node*)(uintptr_t)element, 0xa76, counterA76);
 		}
 		*out = (counterA77 < counterA76) ? 1u : 0u;
@@ -526,11 +522,9 @@ public:
 		uint32_t prop1f0 = 0;
 		{
 			const uint32_t holder = target3bc ? *(const uint32_t*)(uintptr_t)((uintptr_t)target3bc + 4) : 0;
-			const uint32_t base = holder ? *(const uint32_t*)(uintptr_t)(holder + 4) : 0;
 			DataType* const type65 = (DataType*)GlobalScriptsArray[65];
-			const int32_t scale65 = type65 ? *(const int32_t*)((const char*)type65 + 0x24) : 0;
-			const uint32_t element = base
-				? *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale65 * (int)index) * 4) : 0;
+			const uint32_t element = (holder && type65 && type65->TypeId == DataType::TYPE_LIST)
+				? static_cast<ListType*>(type65)->ReadElementWord(holder, (int)index) : 0;
 			PollWord_86A6A0((Node*)(uintptr_t)element, 0x1f0, prop1f0);
 		}
 
@@ -541,12 +535,9 @@ public:
 
 		//  Native element read: *(*(*(list + 4) + 4) + 4 + scale334*prop1f0*4).
 		const uint32_t holder = list ? *(const uint32_t*)(uintptr_t)(list + 4) : 0;
-		const uint32_t base = holder ? *(const uint32_t*)(uintptr_t)(holder + 4) : 0;
-		const uint32_t arrayBase = base ? *(const uint32_t*)(uintptr_t)(base + 4) : 0;
 		DataType* const type334 = (DataType*)GlobalScriptsArray[334];
-		const int32_t scale334 = type334 ? *(const int32_t*)((const char*)type334 + 0x24) : 0;
-		const uint32_t element = arrayBase
-			? *(const uint32_t*)(uintptr_t)(arrayBase + (uint32_t)(scale334 * (int)prop1f0) * 4) : 0;
+		const uint32_t element = (holder && type334 && type334->TypeId == DataType::TYPE_LIST)
+			? static_cast<ListType*>(type334)->ReadElementWord(holder, (int)prop1f0) : 0;
 		*out = (element == 0) ? 1u : 0u;
 	}
 

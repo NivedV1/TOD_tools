@@ -191,22 +191,12 @@ public:
 		auto listCount = [&](const uint32_t listWord) -> int {
 			if (!listWord || !listType)
 				return 0;
-			const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-			if (scale <= 0)
-				return 0;
-			return (int)(*(const int32_t*)(uintptr_t)(listWord + 8) / scale);
+			return listType->TypeId == DataType::TYPE_LIST ? static_cast<ListType*>(listType)->ElementCount(listWord) : 0;
 		};
 		auto listElem = [&](const uint32_t listWord, const int index) -> uint32_t {
 			if (!listWord || !listType)
 				return 0;
-			const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-			if (!mid)
-				return 0;
-			const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-			if (!base)
-				return 0;
-			const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-			return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+			return listType->TypeId == DataType::TYPE_LIST ? static_cast<ListType*>(listType)->ReadElementWord(listWord, index) : 0;
 		};
 		CacheScriptNode->_86B4B0(0xD4);
 		for (int index = 0;; ++index)
@@ -341,14 +331,7 @@ public:
 		auto listElem = [&](const uint32_t listWord, const int index) -> uint32_t {
 			if (!listWord || !listType)
 				return 0;
-			const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-			if (!mid)
-				return 0;
-			const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-			if (!base)
-				return 0;
-			const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-			return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+			return listType->TypeId == DataType::TYPE_LIST ? static_cast<ListType*>(listType)->ReadElementWord(listWord, index) : 0;
 		};
 		Node* const node50 = ParamNode(node, 0x50);
 		if (ParamWord(node50, 0x28) != 0)
@@ -412,22 +395,12 @@ public:
 		auto listCount = [&](const uint32_t listWord) -> int {
 			if (!listWord || !listType)
 				return 0;
-			const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-			if (scale <= 0)
-				return 0;
-			return (int)(*(const int32_t*)(uintptr_t)(listWord + 8) / scale);
+			return listType->TypeId == DataType::TYPE_LIST ? static_cast<ListType*>(listType)->ElementCount(listWord) : 0;
 		};
 		auto listElem = [&](const uint32_t listWord, const int index) -> uint32_t {
 			if (!listWord || !listType)
 				return 0;
-			const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-			if (!mid)
-				return 0;
-			const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-			if (!base)
-				return 0;
-			const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-			return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+			return listType->TypeId == DataType::TYPE_LIST ? static_cast<ListType*>(listType)->ReadElementWord(listWord, index) : 0;
 		};
 		Node* const node48 = ParamNode(node, 0x48);
 		node->_86B4B0(3);

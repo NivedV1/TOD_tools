@@ -86,14 +86,10 @@ public:
 	//  stride word.
 	static int List158Count(uint32_t listWord)
 	{
-		if (!GlobalScriptsArray[158] || listWord < 0x1000000)
+		DataType* const listType = (DataType*)GlobalScriptsArray[158];
+		if (!listType || listType->TypeId != DataType::TYPE_LIST || listWord < 0x1000000)
 			return 0;
-		const uint32_t* const listObject = (const uint32_t*)GlobalScriptsArray[158];
-		const uint32_t stride = listObject[0x24 / sizeof(uint32_t)];
-		if (stride == 0)
-			return 0;
-		const uint32_t sizeBytes = *(const uint32_t*)((const char*)(uintptr_t)listWord + 8);
-		return (int)(sizeBytes / stride);
+		return static_cast<ListType*>(listType)->ElementCount(listWord);
 	}
 
 	//  Purpose: element struct pointer of the GlobalScriptsArray
@@ -102,17 +98,10 @@ public:
 	//  List65PtrElement precedent with global 158).
 	static uint32_t* List158Element(uint32_t listWord, int index)
 	{
-		if (!GlobalScriptsArray[158] || listWord < 0x1000000)
+		DataType* const listType = (DataType*)GlobalScriptsArray[158];
+		if (!listType || listType->TypeId != DataType::TYPE_LIST || listWord < 0x1000000)
 			return nullptr;
-		const uint32_t* const listObject = (const uint32_t*)GlobalScriptsArray[158];
-		const uint32_t stride = listObject[0x24 / sizeof(uint32_t)];
-		const uint32_t* const p1 = (const uint32_t*)(uintptr_t)*(const uint32_t*)((const char*)(uintptr_t)listWord + 4);
-		if (!p1)
-			return nullptr;
-		const uint32_t* const base = (const uint32_t*)(uintptr_t)p1[0x4 / sizeof(uint32_t)];
-		if (!base)
-			return nullptr;
-		return (uint32_t*)(uintptr_t)base[stride * (uint32_t)index];
+		return const_cast<uint32_t*>(static_cast<const uint32_t*>(static_cast<ListType*>(listType)->ReadElementAddress(listWord, index)));
 	}
 
 	//  Purpose: clear the GlobalScriptsArray[158] list at

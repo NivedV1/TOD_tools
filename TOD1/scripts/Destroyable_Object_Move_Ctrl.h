@@ -161,32 +161,18 @@ public:
 	//  null chain links return 0, port guard).
 	static uint32_t ListElemFromWord(const uint32_t listWord, DataType* type, const uint32_t imm)
 	{
-		if (!type || listWord < 0x1000000)
+		if (!type || type->TypeId != DataType::TYPE_LIST || listWord < 0x1000000)
 			return 0;
-		const uint32_t index = ((const uint32_t*)type)[0x24 / sizeof(uint32_t)] * imm;
-		const uint32_t* const p1 = (const uint32_t*)(uintptr_t)*(const uint32_t*)(uintptr_t)(listWord + 4);
-		if ((uintptr_t)p1 < 0x1000000)
-			return 0;
-		const uint32_t* const p2 = (const uint32_t*)(uintptr_t)p1[0x4 / sizeof(uint32_t)];
-		if ((uintptr_t)p2 < 0x1000000)
-			return 0;
-		return p2[index];
+		return static_cast<ListType*>(type)->ReadElementWord(listWord, (int)imm);
 	}
 
 	//  Purpose: pointer to the list element slot at scaled index imm
 	//  (native @0x4938F0 shape: [[list+4]+4] + scale*imm words).
 	static uint32_t* ListElemPtr(const uint32_t listWord, DataType* type, const uint32_t imm)
 	{
-		if (!type || listWord < 0x1000000)
+		if (!type || type->TypeId != DataType::TYPE_LIST || listWord < 0x1000000)
 			return nullptr;
-		const uint32_t index = ((const uint32_t*)type)[0x24 / sizeof(uint32_t)] * imm;
-		uint32_t* const p1 = (uint32_t*)(uintptr_t)*(const uint32_t*)(uintptr_t)(listWord + 4);
-		if ((uintptr_t)p1 < 0x1000000)
-			return nullptr;
-		uint32_t* const p2 = (uint32_t*)(uintptr_t)p1[0x4 / sizeof(uint32_t)];
-		if ((uintptr_t)p2 < 0x1000000)
-			return nullptr;
-		return p2 + index;
+		return const_cast<uint32_t*>(static_cast<const uint32_t*>(static_cast<ListType*>(type)->ReadElementAddress(listWord, (int)imm)));
 	}
 
 	//  Purpose: native @0x48CE10 phase-0 StoreMethodInformation install
@@ -588,10 +574,8 @@ public:
 		}
 		DataType* const type369 = (DataType*)GlobalScriptsArray[369];
 		const uint32_t listWord = node->m_Parameters[0x38 / sizeof(uint32_t)];
-		const uint32_t scale = type369
-			? ((const uint32_t*)type369)[0x24 / sizeof(uint32_t)] : 0;
-		const uint32_t count = (listWord >= 0x1000000 && scale != 0)
-			? *(const uint32_t*)(uintptr_t)(listWord + 8) / scale : 0;
+		const uint32_t count = (listWord >= 0x1000000 && type369 && type369->TypeId == DataType::TYPE_LIST)
+			? (uint32_t)static_cast<ListType*>(type369)->ElementCount(listWord) : 0;
 		FrameWord(thread, 0x0C) = 0;
 		FrameWord(thread, 0x10) = count;
 		const uint32_t* const argsW = (const uint32_t*)args;

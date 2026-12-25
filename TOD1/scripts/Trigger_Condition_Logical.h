@@ -997,19 +997,10 @@ public:
 				const uint32_t word1C = ParamWord(cache25C, 0x1C);
 				if (cache25C)
 					cache25C->_86B4B0(4);
-				uint32_t elemA = 0;
-				{
-					const int32_t scale = ListElemSize(list290);
-					const uint32_t mid = word1C
-						? *(const uint32_t*)(uintptr_t)(word1C + 4) : 0;
-					const uint32_t base = mid
-						? *(const uint32_t*)(uintptr_t)(mid + 4) : 0;
-					if (base)
-						elemA = *(const uint32_t*)(uintptr_t)(
-							base + (uint32_t)(scale * word38) * 4);
-				}
-				if (elemA == 0 ||
-				    *(const uint32_t*)(uintptr_t)(elemA + 8) == 0)
+				const uint32_t* elemA = nullptr;
+				if (word1C && list290 && list290->TypeId == DataType::TYPE_LIST)
+					elemA = static_cast<const uint32_t*>(static_cast<ListType*>(list290)->ReadElementAddress(word1C, (int)word38));
+				if (elemA == nullptr || elemA[2] == 0)
 				{
 					result = 1;
 				}
@@ -1017,18 +1008,10 @@ public:
 				{
 					if (cache25C)
 						cache25C->_86B4B0(4);
-					uint32_t elemB = 0;
-					{
-						const int32_t scale = ListElemSize(list290);
-						const uint32_t mid = word1C
-							? *(const uint32_t*)(uintptr_t)(word1C + 4) : 0;
-						const uint32_t base = mid
-							? *(const uint32_t*)(uintptr_t)(mid + 4) : 0;
-						if (base)
-							elemB = *(const uint32_t*)(uintptr_t)(
-								base + (uint32_t)(scale * word38) * 4);
-					}
-					if (elemB && *(const uint32_t*)(uintptr_t)(elemB + 8) == 1)
+					const uint32_t* elemB = nullptr;
+					if (word1C && list290 && list290->TypeId == DataType::TYPE_LIST)
+						elemB = static_cast<const uint32_t*>(static_cast<ListType*>(list290)->ReadElementAddress(word1C, (int)word38));
+					if (elemB && elemB[2] == 1)
 						result = 1;
 				}
 			}

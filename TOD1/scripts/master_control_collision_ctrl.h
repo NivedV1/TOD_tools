@@ -164,16 +164,11 @@ public:
 	// [[list+4]+4]); null-guarded port-side (native unchecked).
 	static uint32_t RawListFirstWord372(const uint32_t listWord)
 	{
-		if (!listWord)
+		DataType* const listType = (DataType*)GlobalScriptsArray[372];
+		if (!listWord || !listType || listType->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return 0;
-		const uint32_t elem = *(const uint32_t*)(uintptr_t)base;
-		return elem ? *(const uint32_t*)(uintptr_t)elem : 0;
+		const uint32_t elem = static_cast<ListType*>(listType)->ReadElementWord(listWord, 0);
+		return (elem >= 0x1000000 && (elem & 3) == 0) ? *(const uint32_t*)(uintptr_t)elem : 0;
 	}
 
 	// Purpose: Global[65] list(entity) element word at an

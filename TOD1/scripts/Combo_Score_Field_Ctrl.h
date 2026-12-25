@@ -86,21 +86,6 @@ public:
 		return (Node*)(uintptr_t)static_cast<ListType*>(listType)->ReadElementWord(listWord, index);
 	}
 
-	//  Purpose: raw list-chain word at a byte offset in the
-	//  element buffer (native (*(*(word+4)+4))[offset] walk).
-	static uint32_t RawFieldWord(const uint32_t listWord, const int byteOffset)
-	{
-		if (!listWord)
-			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return 0;
-		return *(const uint32_t*)(uintptr_t)(base + (uint32_t)byteOffset);
-	}
-
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
 	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
 	//  first (HUD_mission PollWord_869E80 precedent).

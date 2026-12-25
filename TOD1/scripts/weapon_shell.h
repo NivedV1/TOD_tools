@@ -497,16 +497,9 @@ public:
 		auto listElem = [](Node* listNode, int index) -> Node*
 		{
 			DataType* const type = (DataType*)GlobalScriptsArray[65];
-			if (!listNode || !type)
+			if (!listNode || !type || type->TypeId != DataType::TYPE_LIST)
 				return nullptr;
-			const uint32_t holder = *(const uint32_t*)(uintptr_t)((uintptr_t)listNode + 4);
-			if (!holder)
-				return nullptr;
-			const uint32_t base = *(const uint32_t*)(uintptr_t)(holder + 4);
-			if (!base)
-				return nullptr;
-			const int32_t scale = *(const int32_t*)((const char*)type + 0x24);
-			return (Node*)(uintptr_t)*(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+			return (Node*)(uintptr_t)static_cast<ListType*>(type)->ReadElementWord((uint32_t)(uintptr_t)listNode, index);
 		};
 		auto cacheElem = [&]() -> Node*
 		{
@@ -652,7 +645,9 @@ public:
 		auto bits = [](float f) { uint32_t w; std::memcpy(&w, &f, 4); return w; };
 		auto asFloat = [](uint32_t w) { float f; std::memcpy(&f, &w, 4); return f; };
 		auto listCount = [](uint32_t list) {
-			return list ? (int)(*(const uint32_t*)(uintptr_t)(list + 8)) : 0; };
+			DataType* const type65 = (DataType*)GlobalScriptsArray[65];
+			return (list && type65 && type65->TypeId == DataType::TYPE_LIST)
+				? (int)static_cast<ListType*>(type65)->ElementByteSize(list) : 0; };
 		auto elemSize = [&]() { return ListElemSize(list65); };
 		auto listElem = [&](uint32_t list, int index) {
 			return ElemAt(list, index, list65); };
@@ -1226,16 +1221,9 @@ public:
 		auto listElem = [](uint32_t listWord, int index) -> uint32_t
 		{
 			DataType* const type = (DataType*)GlobalScriptsArray[65];
-			if (!listWord || !type)
+			if (!listWord || !type || type->TypeId != DataType::TYPE_LIST)
 				return 0;
-			const uint32_t holder = *(const uint32_t*)(uintptr_t)((uintptr_t)listWord + 4);
-			if (!holder)
-				return 0;
-			const uint32_t base = *(const uint32_t*)(uintptr_t)(holder + 4);
-			if (!base)
-				return 0;
-			const int32_t scale = *(const int32_t*)((const char*)type + 0x24);
-			return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+			return static_cast<ListType*>(type)->ReadElementWord(listWord, index);
 		};
 		auto trigger = [&](int index)
 		{

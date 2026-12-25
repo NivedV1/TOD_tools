@@ -4458,10 +4458,9 @@ public:
 				Node* parent = node->m_Parent;
 				if (parent)
 				{
-					auto listScale = []() -> int
+					auto listType65 = []() -> DataType*
 					{
-						DataType* listType = (DataType*)GlobalScriptsArray[65];
-						return listType ? *(const int32_t*)((const char*)listType + 0x24) : 0;
+						return (DataType*)GlobalScriptsArray[65];
 					};
 					auto listWordNow = [&]() -> uint32_t
 					{
@@ -4470,24 +4469,18 @@ public:
 					auto listCountMinus1 = [&]() -> int
 					{
 						const uint32_t listWord = listWordNow();
-						const int scale = listScale();
-						if (!listWord || scale == 0)
+						DataType* const listType = listType65();
+						if (!listWord || !listType || listType->TypeId != DataType::TYPE_LIST)
 							return -1;
-						return *(const int32_t*)(uintptr_t)(listWord + 8) / scale - 1;
+						return static_cast<ListType*>(listType)->ElementCount(listWord) - 1;
 					};
 					auto listElemAt = [&](int index) -> uint32_t
 					{
 						const uint32_t listWord = listWordNow();
-						const int scale = listScale();
-						if (!listWord || scale == 0)
+						DataType* const listType = listType65();
+						if (!listWord || !listType || listType->TypeId != DataType::TYPE_LIST)
 							return 0;
-						const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-						if (!mid)
-							return 0;
-						const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-						if (!base)
-							return 0;
-						return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+						return static_cast<ListType*>(listType)->ReadElementWord(listWord, index);
 					};
 					parent->_86B4B0(0x30);
 					int elemIndex = 0;
@@ -4598,38 +4591,30 @@ public:
 		Node* node = ScriptThread::CurrentScriptNode;
 		uint32_t* parameters = node->m_Parameters;
 		int result = 0;
-		auto listStride = [&]() -> int
+		auto listType380 = [&]() -> DataType*
 		{
-			DataType* list380 = (DataType*)GlobalScriptsArray[380];
-			return list380 ? *(const int*)((const char*)list380 + 0x24) : 0;
+			return (DataType*)GlobalScriptsArray[380];
 		};
 		auto listCount = [&]() -> int
 		{
-			Node* listObj = ParamNode(node, 0x1F4);
-			if (!listObj)
+			const uint32_t listWord = (node && node->m_Parameters) ? node->m_Parameters[0x1F4 / sizeof(uint32_t)] : 0;
+			DataType* const listType = listType380();
+			if (!listWord || !listType || listType->TypeId != DataType::TYPE_LIST)
 				return 0;
-			const int strideNow = listStride();
-			if (strideNow == 0)
-				return 0;
-			const int total = *(const int*)((const char*)listObj + 8);
-			return total / strideNow;
+			return static_cast<ListType*>(listType)->ElementCount(listWord);
 		};
 		auto loadEntry = [&](int index, float entry[3])
 		{
 			entry[0] = 0.0f;
 			entry[1] = 0.0f;
 			entry[2] = 0.0f;
-			Node* listObj = ParamNode(node, 0x1F4);
-			if (!listObj)
+			const uint32_t listWord = (node && node->m_Parameters) ? node->m_Parameters[0x1F4 / sizeof(uint32_t)] : 0;
+			DataType* const listType = listType380();
+			if (!listWord || !listType || listType->TypeId != DataType::TYPE_LIST)
 				return;
-			const char* inner = *(const char* const*)((const char*)listObj + 4);
-			if (!inner)
+			const float* e = static_cast<const float*>(static_cast<ListType*>(listType)->ReadElementAddress(listWord, index));
+			if (!e)
 				return;
-			const float* base = *(const float* const*)(inner + 4);
-			if (!base)
-				return;
-			const int strideNow = listStride();
-			const float* e = base + strideNow * index;
 			entry[0] = e[0];
 			entry[1] = e[1];
 			entry[2] = e[2];
@@ -4901,14 +4886,11 @@ public:
 			node->_86B4B0(0x0C);
 			const uint32_t listWord = paramW(0x6C);
 			DataType* list380 = (DataType*)GlobalScriptsArray[380];
-			if (list380 && listWord)
+			if (list380 && list380->TypeId == DataType::TYPE_LIST && listWord)
 			{
-				const int scale = *(const int32_t*)((const char*)list380 + 0x24);
-				const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-				const uint32_t base = mid ? *(const uint32_t*)(uintptr_t)(mid + 4) : 0;
-				if (base)
+				const float* elem = static_cast<const float*>(static_cast<ListType*>(list380)->ReadElementAddress(listWord, contactIndex));
+				if (elem)
 				{
-					const float* elem = (const float*)(uintptr_t)(base + (uint32_t)(scale * contactIndex) * 4);
 					contactX = elem[0];
 					contactY = elem[1];
 					contactZ = elem[2];
@@ -5175,24 +5157,18 @@ public:
 			if (parent)
 				parent->_86B4B0(0x30);
 			DataType* const list65 = (DataType*)GlobalScriptsArray[65];
-			const int elemSize = list65
-				? *(const int*)((const char*)list65 + 0x24) : 0;
 			const uint32_t storageWord = (parent && parent->m_Parameters)
 				? parent->m_Parameters[0xD8 / sizeof(uint32_t)] : 0;
-			if (storageWord && elemSize != 0)
+			if (storageWord && list65 && list65->TypeId == DataType::TYPE_LIST)
 			{
-				const char* storage = (const char*)(uintptr_t)storageWord;
-				const int count = *(const int*)(storage + 8) / elemSize - 1;
+				const int count = static_cast<ListType*>(list65)->ElementCount(storageWord) - 1;
 				if (count >= 0)
 				{
 					for (int idx = 0; idx <= count; ++idx)
 					{
 						if (parent)
 							parent->_86B4B0(0x30);
-						const char* inner = *(const char* const*)(storage + 4);
-						const uint32_t* data = inner
-							? *(const uint32_t* const*)(inner + 4) : nullptr;
-						const uint32_t elemWord = data ? data[idx * elemSize] : 0;
+						const uint32_t elemWord = static_cast<ListType*>(list65)->ReadElementWord(storageWord, idx);
 						if (elemWord != 0)
 						{
 							if (parent)
@@ -7579,16 +7555,9 @@ public:
 			if (!listWord)
 				return nullptr;
 			DataType* const listType = (DataType*)GlobalScriptsArray[typeIndex];
-			if (!listType)
+			if (!listType || listType->TypeId != DataType::TYPE_LIST)
 				return nullptr;
-			const int scale = *(const int32_t*)((const char*)listType + 0x24);
-			const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-			if (!mid)
-				return nullptr;
-			const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-			if (!base)
-				return nullptr;
-			return (const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+			return static_cast<const uint32_t*>(static_cast<ListType*>(listType)->ReadElementAddress(listWord, index));
 		};
 
 		float normal[3] = {0.0f, 0.0f, 0.0f};
@@ -8379,33 +8348,26 @@ public:
 
 		DataType* list380 = (DataType*)GlobalScriptsArray[380];
 		DataType* list65 = (DataType*)GlobalScriptsArray[65];
-		const int elem380 = list380 ? *(const int*)((const char*)list380 + 0x24) : 0;
-		const int elem65 = list65 ? *(const int*)((const char*)list65 + 0x24) : 0;
-		auto listBase = [](uint32_t listWord) -> uint32_t
+		auto listCount = [](uint32_t listWord, DataType* type) -> int
 		{
-			if (!listWord)
+			if (!listWord || !type || type->TypeId != DataType::TYPE_LIST)
 				return 0;
-			const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-			return mid ? *(const uint32_t*)(uintptr_t)(mid + 4) : 0;
+			return static_cast<ListType*>(type)->ElementCount(listWord);
 		};
-		auto listCount = [](uint32_t listWord, int elemSize) -> int
+		auto listElemWord = [](uint32_t listWord, int index, DataType* type) -> uint32_t
 		{
-			if (!listWord || elemSize == 0)
+			if (!listWord || !type || type->TypeId != DataType::TYPE_LIST)
 				return 0;
-			return (int)(*(const int*)(uintptr_t)(listWord + 8)) / elemSize;
+			return static_cast<ListType*>(type)->ReadElementWord(listWord, index);
 		};
-		auto listElemWord = [&](uint32_t listWord, int index, int elemSize) -> uint32_t
+		auto listElemVec = [](uint32_t listWord, int index, DataType* type, float outVec[3])
 		{
-			const uint32_t base = listBase(listWord);
-			return base ? *(const uint32_t*)(uintptr_t)(base + (uint32_t)(elemSize * index) * 4) : 0;
-		};
-		auto listElemVec = [&](uint32_t listWord, int index, int elemSize, float outVec[3])
-		{
-			const uint32_t base = listBase(listWord);
 			outVec[0] = outVec[1] = outVec[2] = 0.0f;
-			if (base)
+			if (!listWord || !type || type->TypeId != DataType::TYPE_LIST)
+				return;
+			const float* p = static_cast<const float*>(static_cast<ListType*>(type)->ReadElementAddress(listWord, index));
+			if (p)
 			{
-				const float* p = (const float*)(uintptr_t)(base + (uint32_t)(elemSize * index) * 4);
 				outVec[0] = p[0];
 				outVec[1] = p[1];
 				outVec[2] = p[2];
@@ -8478,7 +8440,7 @@ public:
 		else
 		{
 			node->_86B4B0(0xC);
-			contacts = listCount(paramW(0x6C), elem380);
+			contacts = listCount(paramW(0x6C), list380);
 		}
 
 		if (contacts > 0)
@@ -8506,7 +8468,7 @@ public:
 					{
 						node->_86B4B0(0xD);
 						float nvec[3];
-						listElemVec(paramW(0x70), 0, elem380, nvec);
+						listElemVec(paramW(0x70), 0, list380, nvec);
 						normalX = -nvec[0];
 						normalY = -nvec[1];
 						normalZ = -nvec[2];
@@ -8582,7 +8544,7 @@ public:
 					node->_86B4B0(0xC);
 					{
 						float pvec[3];
-						listElemVec(paramW(0x6C), 0, elem380, pvec);
+						listElemVec(paramW(0x6C), 0, list380, pvec);
 						point0X = pvec[0];
 						point0Z = pvec[2];
 					}
@@ -8590,7 +8552,7 @@ public:
 					node->_86B4B0(0xC);
 					{
 						float pvec[3];
-						listElemVec(paramW(0x6C), 1, elem380, pvec);
+						listElemVec(paramW(0x6C), 1, list380, pvec);
 						point1X = pvec[0];
 						point1Z = pvec[2];
 					}
@@ -8599,8 +8561,8 @@ public:
 					node->_86B4B0(0xD);
 					{
 						float nvec0[3], nvec1[3];
-						listElemVec(paramW(0x70), 0, elem380, nvec0);
-						listElemVec(paramW(0x70), 1, elem380, nvec1);
+						listElemVec(paramW(0x70), 0, list380, nvec0);
+						listElemVec(paramW(0x70), 1, list380, nvec1);
 						normalX = -(nvec0[0] + nvec1[0]) * 0.5f;
 						normalY = -(nvec0[1] + nvec1[1]) * 0.5f;
 						normalZ = -(nvec0[2] + nvec1[2]) * 0.5f;
@@ -8740,19 +8702,19 @@ LAB_594C11:
 					{
 						node->_86B4B0(0xF);
 						node->_86B4B0(5);
-						paramW(0x38) = listElemWord(paramW(0x78), selIndex, elem65);
+						paramW(0x38) = listElemWord(paramW(0x78), selIndex, list65);
 						node->_86B4B0(0xC);
 						node->_86B4B0(6);
 						{
 							float pvec[3];
-							listElemVec(paramW(0x6C), selIndex, elem380, pvec);
+							listElemVec(paramW(0x6C), selIndex, list380, pvec);
 							paramW(0x3C) = floatBits(pvec[0]);
 							paramW(0x40) = floatBits(pvec[1]);
 							paramW(0x44) = floatBits(pvec[2]);
 						}
 						node->_86B4B0(0xE);
 						node->_86B4B0(8);
-						paramW(0x54) = listElemWord(paramW(0x74), selIndex, elem65);
+						paramW(0x54) = listElemWord(paramW(0x74), selIndex, list65);
 					}
 					found79c = 1;
 					node->_86B4B0(7);
@@ -8789,19 +8751,19 @@ LAB_594C11:
 					{
 						node->_86B4B0(0xF);
 						node->_86B4B0(5);
-						paramW(0x38) = listElemWord(paramW(0x78), selIndex, elem65);
+						paramW(0x38) = listElemWord(paramW(0x78), selIndex, list65);
 						node->_86B4B0(0xC);
 						node->_86B4B0(6);
 						{
 							float pvec[3];
-							listElemVec(paramW(0x6C), selIndex, elem380, pvec);
+							listElemVec(paramW(0x6C), selIndex, list380, pvec);
 							paramW(0x3C) = floatBits(pvec[0]);
 							paramW(0x40) = floatBits(pvec[1]);
 							paramW(0x44) = floatBits(pvec[2]);
 						}
 						node->_86B4B0(0xE);
 						node->_86B4B0(8);
-						paramW(0x54) = listElemWord(paramW(0x74), selIndex, elem65);
+						paramW(0x54) = listElemWord(paramW(0x74), selIndex, list65);
 					}
 					node->_86B4B0(7);
 					paramF(0x48) = normalX;
@@ -8886,7 +8848,7 @@ LAB_594C11:
 				node->_86B4B0(0x3C);
 				node->_86B4B0(0x3C);
 				{
-					int eraseIdx = listCount(paramW(0x1F4), elem380) - 1;
+					int eraseIdx = listCount(paramW(0x1F4), list380) - 1;
 					int* pp4[2] = {&eraseIdx, (int*)&paramW(0x1F4)};
 					if (list380)
 						list380->PerformOperation(4, pp4);
@@ -8913,7 +8875,7 @@ LAB_594C11:
 				paramW(0x130) = 0;
 				paramW(0x134) = 0;
 				node->_86B4B0(0x3C);
-				if (listCount(paramW(0x1F4), elem380) > 2)
+				if (listCount(paramW(0x1F4), list380) > 2)
 				{
 					if (paramW(0x294) != 0 ||
 					    (int)paramW(0x354) < (int)paramW(0x358))
@@ -8962,7 +8924,7 @@ LAB_594C11:
 				else
 				{
 					node->_86B4B0(0xC);
-					contacts = listCount(paramW(0x6C), elem380);
+					contacts = listCount(paramW(0x6C), list380);
 				}
 				if (contacts < 1)
 					goto LAB_595EE0;
@@ -11622,17 +11584,10 @@ LAB_595EE0:
 												{
 													if (!listWord)
 														return 0;
-													void* typeObj = GlobalScriptsArray[typeIndex];
-													if (!typeObj)
+													DataType* const typeObj = (DataType*)GlobalScriptsArray[typeIndex];
+													if (!typeObj || typeObj->TypeId != DataType::TYPE_LIST)
 														return 0;
-													const int32_t scale = *(const int32_t*)((const char*)typeObj + 0x24);
-													const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-													if (!mid)
-														return 0;
-													const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-													if (!base)
-														return 0;
-													return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+													return static_cast<ListType*>(typeObj)->ReadElementWord(listWord, index);
 												};
 												const uint32_t innerList = listElemWord(58, poll0b, parent18Word);
 												const uint32_t firstInt = listElemWord(216, innerList, prop2A8);

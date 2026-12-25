@@ -571,11 +571,10 @@ public:
 		node->_86B4B0(0xF);
 		bool entered = false;
 		{
-			const int32_t elemSize = ListElemSize(list216);
 			uint32_t count = 0;
 			const uint32_t listObj = params[0x44 / sizeof(uint32_t)];
-			if (listObj && elemSize != 0)
-				count = *(const uint32_t*)(uintptr_t)(listObj + 8) / (uint32_t)elemSize;
+			if (listObj && list216 && list216->TypeId == DataType::TYPE_LIST)
+				count = (uint32_t)static_cast<ListType*>(list216)->ElementCount(listObj);
 			if ((int32_t)count > 0)
 			{
 				int buf[1] = { (int)(uintptr_t)node };

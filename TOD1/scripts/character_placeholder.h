@@ -2409,7 +2409,6 @@ public:
 					holder6c->_86B4B0(2);
 				uint32_t listWord = ParamWord(holder6c, 0x14);
 				int opBuf[3] = { i, 0, (int)listWord };
-				listWord = *(const uint32_t*)(uintptr_t)(listWord + 4);
 				DataType* const listType = (DataType*)GlobalScriptsArray[216];
 				if (listType)
 				{

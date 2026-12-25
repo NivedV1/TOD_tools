@@ -933,10 +933,8 @@ public:
 		}
 		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
 		const uint32_t listWord = FrameWord(thread, 0x18);
-		const uint32_t elemSize = list65
-			? ((const uint32_t*)list65)[0x24 / sizeof(uint32_t)] : 0;
-		const int count = (listWord >= 0x1000000 && elemSize != 0)
-			? (int)(*(const uint32_t*)(uintptr_t)(listWord + 8) / elemSize) : 0;
+		const int count = (listWord >= 0x1000000 && list65 && list65->TypeId == DataType::TYPE_LIST)
+			? static_cast<ListType*>(list65)->ElementCount(listWord) : 0;
 		FrameWord(thread, 0x3C) = (uint32_t)-1;
 		while (true)
 		{
@@ -1486,10 +1484,8 @@ public:
 		}
 		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
 		const uint32_t listWord = node->m_Parameters[0x1C / sizeof(uint32_t)];
-		const uint32_t elemSize = list65
-			? ((const uint32_t*)list65)[0x24 / sizeof(uint32_t)] : 0;
-		const int count = (listWord >= 0x1000000 && elemSize != 0)
-			? (int)(*(const uint32_t*)(uintptr_t)(listWord + 8) / elemSize) : 0;
+		const int count = (listWord >= 0x1000000 && list65 && list65->TypeId == DataType::TYPE_LIST)
+			? static_cast<ListType*>(list65)->ElementCount(listWord) : 0;
 		node->_86B4B0(4);
 		FrameWord(thread, 0x08) = (uint32_t)-1;
 		while (true)
@@ -1540,10 +1536,8 @@ public:
 		}
 		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
 		const uint32_t listWord = node->m_Parameters[0x1C / sizeof(uint32_t)];
-		const uint32_t elemSize = list65
-			? ((const uint32_t*)list65)[0x24 / sizeof(uint32_t)] : 0;
-		const int count = (listWord >= 0x1000000 && elemSize != 0)
-			? (int)(*(const uint32_t*)(uintptr_t)(listWord + 8) / elemSize) : 0;
+		const int count = (listWord >= 0x1000000 && list65 && list65->TypeId == DataType::TYPE_LIST)
+			? static_cast<ListType*>(list65)->ElementCount(listWord) : 0;
 		node->_86B4B0(4);
 		FrameWord(thread, 0x0C) = (uint32_t)-1;
 		while (true)

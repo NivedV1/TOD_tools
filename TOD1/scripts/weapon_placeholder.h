@@ -949,14 +949,14 @@ public:
 		self->SetUserType(self->GetUserType() | 0x100);
 		self->_86B4B0(5);
 		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
-		const int32_t elemSize = ListElemSize(list65);
+		const bool list65Ok = list65 && list65->TypeId == DataType::TYPE_LIST;
 		for (int index = 0;;)
 		{
 			self->_86B4B0(4);
 			++index;
 			const uint32_t listWord = params[0x1C / sizeof(uint32_t)];
-			const int32_t count = (elemSize != 0 && listWord)
-				? *(const int32_t*)(uintptr_t)(listWord + 8) / elemSize : 0;
+			const int32_t count = (list65Ok && listWord)
+				? static_cast<ListType*>(list65)->ElementCount(listWord) : 0;
 			if (index >= count)
 				break;
 			Node* const elem = ElemAt(listWord, index, list65);

@@ -193,19 +193,15 @@ public:
 		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 0;
 	}
 
-	//  Purpose: raw list-chain word at a byte offset in the
-	//  element buffer (native (*(*(word+4)+4))[offset] walk).
-	static uint32_t RawFieldWord(const uint32_t listWord, const int byteOffset)
+	//  Purpose: word0 of element `index` of a list through the checked
+	//  ListType accessor (native (*(*(word+4)+4))[index*elemSize] walk;
+	//  the sole caller reads element 16 of a list(integer)).
+	static uint32_t RawFieldWord(const uint32_t listWord, const int index)
 	{
-		if (!listWord)
+		DataType* const type = Type216();
+		if (!listWord || !type || type->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return 0;
-		return *(const uint32_t*)(uintptr_t)(base + (uint32_t)byteOffset);
+		return static_cast<ListType*>(type)->ReadElementWord(listWord, index);
 	}
 
 	//  Purpose: data-manager list type (GlobalScriptsArray[216]
@@ -640,7 +636,7 @@ public:
 			PollWord_869E80(elem, 8, poll8);
 			if (elem)
 				elem->_86B4B0(8);
-			buf[0] = (int)RawFieldWord(poll8, ListElemSize(Type216()) << 4);
+			buf[0] = (int)RawFieldWord(poll8, 16);
 		}
 		else
 		{
@@ -680,8 +676,8 @@ public:
 		int foundIndex = -1;
 		{
 			const int32_t elemSize = ListElemSize(Type216());
-			const uint32_t holderEnd = listWord
-				? *(const uint32_t*)(uintptr_t)(listWord + 8) : 0;
+			const uint32_t holderEnd = (listWord && Type216() && Type216()->TypeId == DataType::TYPE_LIST)
+				? static_cast<ListType*>(Type216())->ElementByteSize(listWord) : 0;
 			const int count = elemSize ? (int)(holderEnd / (uint32_t)elemSize) - 1 : -1;
 			for (int i = 0; i <= count; ++i)
 			{

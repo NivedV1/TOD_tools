@@ -75,30 +75,14 @@ public:
 		}
 	}
 
-	//  Purpose: element size (dwords) of a GlobalScriptsArray list
-	//  type: *(type + 0x24) ([0xA3B8A8]=65, [0xA3BB04]=216).
-	static int32_t ListTypeScale(const int typeIndex)
-	{
-		DataType* const type = (DataType*)GlobalScriptsArray[typeIndex];
-		if (!type)
-			return 0;
-		return *(const int32_t*)((const char*)type + 0x24);
-	}
-
 	//  Purpose: element word of a list at index for the given type:
 	//  buffer = *(*(list+4)+4), element = *(buffer + scale*index*4).
 	static uint32_t ListElemByType(const int typeIndex, const uint32_t listWord, const int index)
 	{
-		if (!listWord)
+		DataType* const type = (DataType*)GlobalScriptsArray[typeIndex];
+		if (!listWord || !type || type->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return 0;
-		const int32_t scale = ListTypeScale(typeIndex);
-		return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+		return static_cast<ListType*>(type)->ReadElementWord(listWord, index);
 	}
 
 	//  Purpose: property/pair resolve helper @0x631940 (cdecl

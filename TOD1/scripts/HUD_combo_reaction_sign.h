@@ -398,37 +398,23 @@ public:
 			pair[0] = pair[1];
 	}
 
-	//  Purpose: element scale (word count) of a list type: its
-	//  m_ListElementSize at +0x24 (AA_chain_gun ListElemScale copy).
-	static int ListElemScale(DataType* type)
-	{
-		return type ? *(const int*)((const char*)type + 0x24) : 0;
-	}
-
 	//  Purpose: element word of a list handle: [[list+4]+4] plus
 	//  index*elemSize words, the native list addressing idiom
 	//  (AA_chain_gun ListWordAt copy). Null guards are port-side.
 	static uint32_t ListElemWord(const uint32_t listHandle, DataType* type, const int index)
 	{
-		if (!listHandle || listHandle < 0x1000000)
+		if (!listHandle || !type || type->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listHandle + 4);
-		if (!mid || mid < 0x1000000)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base || base < 0x1000000)
-			return 0;
-		return *(const uint32_t*)(uintptr_t)(base + 4 * index * ListElemScale(type));
+		return static_cast<ListType*>(type)->ReadElementWord(listHandle, index);
 	}
 
 	//  Purpose: element count of a list handle: the length word at
 	//  +8 divided by the type's element scale (native idivl +0x24).
 	static int ListCount(const uint32_t listHandle, DataType* type)
 	{
-		const int scale = ListElemScale(type);
-		if (!listHandle || !scale)
+		if (!listHandle || !type || type->TypeId != DataType::TYPE_LIST)
 			return 0;
-		return *(const int*)(uintptr_t)(listHandle + 8) / scale;
+		return static_cast<ListType*>(type)->ElementCount(listHandle);
 	}
 
 	//  Purpose: model a StructType self-clone (@0x87AD80, called with

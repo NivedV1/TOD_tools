@@ -471,17 +471,10 @@ public:
 	static uint32_t Cache3D8ElemWord(const int scaleBytes)
 	{
 		const uint32_t word = ParamWord(CacheScriptNode, 0x3D8);
-		if (word < 0x1000000)
-			return 0;
-		const uint32_t inner = *(const uint32_t*)(uintptr_t)(word + 4);
-		if (inner < 0x1000000)
-			return 0;
-		const uint32_t buffer = *(const uint32_t*)(uintptr_t)(inner + 4);
-		if (buffer < 0x1000000)
-			return 0;
 		DataType* const listType = List65Type();
-		const int elemSize = listType ? *(const int*)((const char*)listType + 0x24) : 1;
-		return *(const uint32_t*)(uintptr_t)(buffer + (uint32_t)(elemSize * scaleBytes));
+		if (word < 0x1000000 || !listType || listType->TypeId != DataType::TYPE_LIST)
+			return 0;
+		return static_cast<ListType*>(listType)->ReadElementWord(word, scaleBytes / (int)sizeof(uint32_t));
 	}
 
 	//  Purpose: paired state for method 0x25E (@0x65DEE0,

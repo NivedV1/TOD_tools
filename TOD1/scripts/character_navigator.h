@@ -95,12 +95,9 @@ public:
 		if (!listWord)
 			return 0;
 		DataType* const listType = (DataType*)GlobalScriptsArray[65];
-		if (!listType)
+		if (!listType || listType->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const int scale = *(const int32_t*)((const char*)listType + 0x24);
-		if (scale == 0)
-			return 0;
-		return *(const int32_t*)((const char*)(uintptr_t)listWord + 8) / scale;
+		return static_cast<ListType*>(listType)->ElementCount(listWord);
 	}
 
 	//  Purpose: element word of that list at index, as the native
@@ -113,14 +110,7 @@ public:
 		DataType* const listType = (DataType*)GlobalScriptsArray[65];
 		if (!listType)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return 0;
-		const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-		return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+		return listType->TypeId == DataType::TYPE_LIST ? static_cast<ListType*>(listType)->ReadElementWord(listWord, index) : 0;
 	}
 
 	//  Purpose: world position of list element index (native

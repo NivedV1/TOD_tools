@@ -170,16 +170,9 @@ public:
 	//  Null chain links return 0 (port guard; native dereferences).
 	static uint32_t ListElemWord(const uint32_t listHandle, DataType* type, const int index)
 	{
-		if (!listHandle || listHandle < 0x1000000 || !type)
+		if (!listHandle || listHandle < 0x1000000 || !type || type->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listHandle + 4);
-		if (!mid || mid < 0x1000000)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base || base < 0x1000000)
-			return 0;
-		const int scale = *(const int*)((const char*)type + 0x24);
-		return *(const uint32_t*)(uintptr_t)(base + 4 * index * scale);
+		return static_cast<ListType*>(type)->ReadElementWord(listHandle, index);
 	}
 
 	//  Purpose: score-text helper @0x6A0870 (cdecl (thread, &value);

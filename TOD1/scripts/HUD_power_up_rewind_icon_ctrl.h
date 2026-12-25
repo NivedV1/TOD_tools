@@ -503,11 +503,8 @@ public:
 				if (listWord)
 				{
 					DataType* const list216 = (DataType*)GlobalScriptsArray[216];
-					const int scale = list216 ? *(const int*)((const char*)list216 + 0x24) : 0;
-					const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-					const uint32_t base = mid ? *(const uint32_t*)(uintptr_t)(mid + 4) : 0;
-					if (base)
-						countValue = *(const uint32_t*)(uintptr_t)(base + (uint32_t)scale * 4);
+					if (list216 && list216->TypeId == DataType::TYPE_LIST)
+						countValue = static_cast<ListType*>(list216)->ReadElementWord(listWord, 1);
 				}
 			}
 			char* const text = FormatCountX_485E20((int)countValue);
@@ -648,11 +645,8 @@ public:
 			if (listWord)
 			{
 				DataType* const list216 = (DataType*)GlobalScriptsArray[216];
-				const int scale = list216 ? *(const int*)((const char*)list216 + 0x24) : 0;
-				const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-				const uint32_t base = mid ? *(const uint32_t*)(uintptr_t)(mid + 4) : 0;
-				if (base)
-					countValue = *(const uint32_t*)(uintptr_t)(base + (uint32_t)scale * 4);
+				if (list216 && list216->TypeId == DataType::TYPE_LIST)
+					countValue = static_cast<ListType*>(list216)->ReadElementWord(listWord, 1);
 			}
 		}
 		thread->CurrentLocalSlot(0) = (int32_t)countValue;

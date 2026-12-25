@@ -617,29 +617,19 @@ public:
 			++slotAt(slotOffset + 21);
 			DataType* const list372 = (DataType*)GlobalScriptsArray[372];
 			int32_t count = 0;
-			if (listObjF4 && list372)
-			{
-				const int32_t elemSize = ListElemSize(list372);
-				if (elemSize != 0)
-					count = (int32_t)*(const uint32_t*)(uintptr_t)(listObjF4 + 8) / elemSize;
-			}
+			if (listObjF4 && list372 && list372->TypeId == DataType::TYPE_LIST)
+				count = static_cast<ListType*>(list372)->ElementCount(listObjF4);
 			if (slotAt(slotOffset + 21) >= count)
 				goto SWEEP_EXIT;
 			GenericResDelete(slotAt(slotOffset + 20));
 			{
-				const int32_t elemSize = ListElemSize(list372);
 				uint32_t* const buf =
 					(uint32_t*)(uintptr_t)(uint32_t)slotAt(slotOffset + 20);
-				if (buf && listObjF4 && elemSize != 0)
+				if (buf && listObjF4 && list372 && list372->TypeId == DataType::TYPE_LIST)
 				{
-					const uint32_t mid =
-						*(const uint32_t*)(uintptr_t)(listObjF4 + 4);
-					const uint32_t base = mid
-						? *(const uint32_t*)(uintptr_t)(mid + 4) : 0;
-					if (base)
+					const uint32_t* const src = static_cast<const uint32_t*>(static_cast<ListType*>(list372)->ReadElementAddress(listObjF4, slotAt(slotOffset + 21)));
+					if (src)
 					{
-						const uint32_t* const src = (const uint32_t*)(uintptr_t)(
-							base + (uint32_t)(elemSize * slotAt(slotOffset + 21)) * 4);
 						buf[0] = src[0];
 						buf[1] = src[1];
 					}
@@ -1464,12 +1454,8 @@ public:
 			++slotAt(slotOffset + 3);
 			{
 				int32_t count = 0;
-				if (listObjF4 && list372)
-				{
-					const int32_t elemSize = ListElemSize(list372);
-					if (elemSize != 0)
-						count = (int32_t)*(const uint32_t*)(uintptr_t)(listObjF4 + 8) / elemSize;
-				}
+				if (listObjF4 && list372 && list372->TypeId == DataType::TYPE_LIST)
+					count = static_cast<ListType*>(list372)->ElementCount(listObjF4);
 				if (slotAt(slotOffset + 3) >= count)
 					goto SWEEP_BODY;
 			}
@@ -1478,19 +1464,13 @@ public:
 				//  Clone the chain element struct (2 words)
 				//  at slot3 from the list372 chain storage
 				//  into the slot2 heap struct.
-				const int32_t elemSize = ListElemSize(list372);
 				uint32_t* const buf =
 					(uint32_t*)(uintptr_t)(uint32_t)slotAt(slotOffset + 2);
-				if (buf && listObjF4 && elemSize != 0)
+				if (buf && listObjF4 && list372 && list372->TypeId == DataType::TYPE_LIST)
 				{
-					const uint32_t mid =
-						*(const uint32_t*)(uintptr_t)(listObjF4 + 4);
-					const uint32_t base = mid
-						? *(const uint32_t*)(uintptr_t)(mid + 4) : 0;
-					if (base)
+					const uint32_t* const src = static_cast<const uint32_t*>(static_cast<ListType*>(list372)->ReadElementAddress(listObjF4, slotAt(slotOffset + 3)));
+					if (src)
 					{
-						const uint32_t* const src = (const uint32_t*)(uintptr_t)(
-							base + (uint32_t)(elemSize * slotAt(slotOffset + 3)) * 4);
 						buf[0] = src[0];
 						buf[1] = src[1];
 					}

@@ -40,43 +40,25 @@ public:
 			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
 	}
 
-	//  Purpose: element size (dwords) of a GlobalScriptsArray list
-	//  type: *(type + 0x24) ([0xA3B8A8]=65, [0xA3BB04]=216,
-	//  [0xA3BCDC]=334 in this script).
-	static int32_t ListTypeScale(const int typeIndex)
-	{
-		DataType* const type = (DataType*)GlobalScriptsArray[typeIndex];
-		if (!type)
-			return 0;
-		return *(const int32_t*)((const char*)type + 0x24);
-	}
-
-	//  Purpose: count of a list word for the given type, as the
-	//  native code computes it inline: *(list+8) / elemSize.
+	//  Purpose: count of a list word for the given type through the
+	//  checked ListType accessor (native *(list+8) / elemSize read;
+	//  port lists are ListStorage, not the native header).
 	static int ListCountByType(const int typeIndex, const uint32_t listWord)
 	{
-		if (!listWord)
+		DataType* const type = (DataType*)GlobalScriptsArray[typeIndex];
+		if (!listWord || !type || type->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const int32_t scale = ListTypeScale(typeIndex);
-		if (scale == 0)
-			return 0;
-		return *(const int32_t*)((const char*)(uintptr_t)listWord + 8) / scale;
+		return static_cast<ListType*>(type)->ElementCount(listWord);
 	}
 
 	//  Purpose: element word of a list at index for the given type:
 	//  buffer = *(*(list+4)+4), element = *(buffer + scale*index*4).
 	static uint32_t ListElemByType(const int typeIndex, const uint32_t listWord, const int index)
 	{
-		if (!listWord)
+		DataType* const type = (DataType*)GlobalScriptsArray[typeIndex];
+		if (!listWord || !type || type->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return 0;
-		const int32_t scale = ListTypeScale(typeIndex);
-		return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+		return static_cast<ListType*>(type)->ReadElementWord(listWord, index);
 	}
 
 	//  Purpose: word0/word1 of the struct pointed to by

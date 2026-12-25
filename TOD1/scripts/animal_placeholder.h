@@ -584,17 +584,10 @@ public:
 		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
 		if (!list65)
 			return 0;
-		const uint32_t index = ((const uint32_t*)list65)[0x24 / sizeof(uint32_t)] * indexWord;
 		const uint32_t listWord = CacheScriptNode->m_Parameters[0x448 / sizeof(uint32_t)];
-		if (listWord < 0x1000000)
+		if (listWord < 0x1000000 || list65->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const uint32_t* const p1 = (const uint32_t*)(uintptr_t)*(const uint32_t*)(uintptr_t)(listWord + 4);
-		if ((uintptr_t)p1 < 0x1000000)
-			return 0;
-		const uint32_t* const p2 = (const uint32_t*)(uintptr_t)p1[0x4 / sizeof(uint32_t)];
-		if ((uintptr_t)p2 < 0x1000000)
-			return 0;
-		return p2[index];
+		return static_cast<ListType*>(list65)->ReadElementWord(listWord, (int)indexWord);
 	}
 
 	//  Purpose: placement helper @0x495650 (objdump; called by

@@ -1243,15 +1243,11 @@ public:
 					{
 						DataType* const list65 = (DataType*)GlobalScriptsArray[65];
 						const uint32_t handle = params[0x190 / sizeof(uint32_t)];
-						if (handle >= 0x1000000)
+						if (handle >= 0x1000000 && list65 && list65->TypeId == DataType::TYPE_LIST)
 						{
-							const uint32_t mid = *(const uint32_t*)(uintptr_t)(handle + 4);
-							if (mid >= 0x1000000)
-							{
-								const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-								if (base >= 0x1000000)
-									std::memcpy(q3, (const void*)(uintptr_t)(base + 4 * ListElemScale(list65)), 16);
-							}
+							const void* elem1 = static_cast<ListType*>(list65)->ReadElementAddress(handle, 1);
+							if (elem1)
+								std::memcpy(q3, elem1, 16);
 						}
 					}
 					node->SetOrient(*(Orientation*)q3);
@@ -1943,7 +1939,8 @@ public:
 			//  Native runs tBuiltin QuadTreeQuery (@486950) over
 			//  {result, worldPos, 5.0f, 0, 0x100000, 1}; modelled
 			//  as an always-empty result (query list stays empty).
-			const uint32_t emptyList = *(const uint32_t*)(uintptr_t)(listWord + 8);
+			const uint32_t emptyList = (list65 && list65->TypeId == DataType::TYPE_LIST)
+				? static_cast<ListType*>(list65)->ElementByteSize(listWord) : 0;
 			(void)emptyList;
 			if (ListCountOf(listWord, list65) != 0)
 				result = 0;
@@ -2074,12 +2071,9 @@ public:
 		auto normalsBase = [&]() -> const float* {
 			void* list = VehicleOf(node)->GetNormalList_500EC0();
 			uint32_t handle = (uint32_t)(uintptr_t)list;
-			if (handle < 0x1000000)
+			if (handle < 0x1000000 || !type369 || type369->TypeId != DataType::TYPE_LIST)
 				return nullptr;
-			const uint32_t mid = *(const uint32_t*)(uintptr_t)(handle + 4);
-			if (mid < 0x1000000)
-				return nullptr;
-			return (const float*)(uintptr_t)*(const uint32_t*)(uintptr_t)(mid + 4);
+			return static_cast<const float*>(static_cast<ListType*>(type369)->ReadElementAddress(handle, 0));
 		};
 		const int scale369 = ListElemScale(type369);
 		const int probeIdx[3] = {2, 0, 3};
@@ -3203,12 +3197,8 @@ public:
 		void* normalList = VehicleOf(node)->GetNormalList_500EC0();
 		const uint32_t nHandle = (uint32_t)(uintptr_t)normalList;
 		const float* normals = nullptr;
-		if (nHandle >= 0x1000000)
-		{
-			const uint32_t mid = *(const uint32_t*)(uintptr_t)(nHandle + 4);
-			if (mid >= 0x1000000)
-				normals = (const float*)(uintptr_t)*(const uint32_t*)(uintptr_t)(mid + 4);
-		}
+		if (nHandle >= 0x1000000 && type369 && type369->TypeId == DataType::TYPE_LIST)
+			normals = static_cast<const float*>(static_cast<ListType*>(type369)->ReadElementAddress(nHandle, 0));
 
 		int chosen = 0;
 		auto groundedAbove = [&](int elemIdx, int bandElem) -> bool {

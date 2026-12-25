@@ -702,20 +702,12 @@ public:
 		auto listElemWord216 = [&](const uint32_t listWord, const int index) -> uint32_t {
 			if (!listWord || !type216)
 				return 0;
-			const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-			if (!mid)
-				return 0;
-			const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-			if (!base)
-				return 0;
-			const int32_t scale = *(const int32_t*)((const char*)type216 + 0x24);
-			return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+			return type216->TypeId == DataType::TYPE_LIST ? static_cast<ListType*>(type216)->ReadElementWord(listWord, index) : 0;
 		};
 		auto count216 = [&](const uint32_t listWord) -> int {
 			if (!listWord || !type216)
 				return 0;
-			const int32_t scale = *(const int32_t*)((const char*)type216 + 0x24);
-			return scale ? *(const int*)(uintptr_t)(listWord + 8) / scale : 0;
+			return type216->TypeId == DataType::TYPE_LIST ? static_cast<ListType*>(type216)->ElementCount(listWord) : 0;
 		};
 		node->_86B4B0(2);
 		int i = 0;

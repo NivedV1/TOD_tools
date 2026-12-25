@@ -210,8 +210,12 @@ public:
 			Node* const outer = ElemAt(params[0xC / sizeof(uint32_t)],
 				thread->StackSlotAt(slotOffset + 0), type365);
 			uint32_t innerWord = 0;
-			if (outer)
-				innerWord = *(const uint32_t*)((const char*)outer + 4);
+			if (outer && type365 && type365->TypeId == DataType::TYPE_LIST)
+			{
+				const uint32_t* const elemWords = static_cast<const uint32_t*>(static_cast<ListType*>(type365)->ReadElementAddress(params[0xC / sizeof(uint32_t)], thread->StackSlotAt(slotOffset + 0)));
+				if (elemWords)
+					innerWord = elemWords[1];
+			}
 			Node* const inner = ElemAt(innerWord,
 				thread->StackSlotAt(slotOffset + 1), list65);
 			if ((uint32_t)(uintptr_t)inner !=
@@ -1054,7 +1058,10 @@ public:
 				(int)params[0x04 / sizeof(uint32_t)], list365);
 			if (!outer)
 				return 0;
-			Node* const inner = ElemAt(*(uint32_t*)((char*)outer + 4),
+			const uint32_t* const elemWords = (list365 && list365->TypeId == DataType::TYPE_LIST)
+				? static_cast<const uint32_t*>(static_cast<ListType*>(list365)->ReadElementAddress(params[0xC / sizeof(uint32_t)], (int)params[0x04 / sizeof(uint32_t)]))
+				: nullptr;
+			Node* const inner = ElemAt(elemWords ? elemWords[1] : 0,
 				(int)params[0x08 / sizeof(uint32_t)], list65);
 			return (uint32_t)(uintptr_t)inner;
 		};

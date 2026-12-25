@@ -57,15 +57,9 @@ public:
 		if (chainWord < 0x1000000)
 			return nullptr;
 		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
-		const uint32_t elemSize = list65 ? *(const uint32_t*)((const char*)list65 + 0x24) : 0;
-		const uint32_t step1 = *(const uint32_t*)(uintptr_t)(chainWord + 4);
-		if (step1 < 0x1000000)
+		if (!list65 || list65->TypeId != DataType::TYPE_LIST)
 			return nullptr;
-		const uint32_t step2 = *(const uint32_t*)(uintptr_t)(step1 + 4);
-		const uintptr_t addr = (uintptr_t)elemSize * multiplier + step2;
-		if (addr < 0x1000000)
-			return nullptr;
-		return (Node*)(uintptr_t)*(const uint32_t*)addr;
+		return (Node*)(uintptr_t)static_cast<ListType*>(list65)->ReadElementWord(chainWord, (int)(multiplier / sizeof(uint32_t)));
 	}
 
 	//  Purpose: field_60 thread handler @0x636F00 (thread handler

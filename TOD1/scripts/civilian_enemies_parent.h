@@ -31,16 +31,9 @@ public:
 	//  unregistered handles.
 	static uint32_t ListElemFromWord(const uint32_t listWord, DataType* type, const uint32_t imm)
 	{
-		if (!type || listWord < 0x1000000)
+		if (!type || type->TypeId != DataType::TYPE_LIST || listWord < 0x1000000)
 			return 0;
-		const uint32_t index = ((const uint32_t*)type)[0x24 / sizeof(uint32_t)] * imm;
-		const uint32_t* const p1 = (const uint32_t*)(uintptr_t)*(const uint32_t*)(uintptr_t)(listWord + 4);
-		if ((uintptr_t)p1 < 0x1000000)
-			return 0;
-		const uint32_t* const p2 = (const uint32_t*)(uintptr_t)p1[0x4 / sizeof(uint32_t)];
-		if ((uintptr_t)p2 < 0x1000000)
-			return 0;
-		return p2[index];
+		return static_cast<ListType*>(type)->ReadElementWord(listWord, (int)imm);
 	}
 
 	//  Purpose: VM helper @0x61DBF0 (GOG has the real body in place;

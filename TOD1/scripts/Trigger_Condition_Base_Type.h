@@ -237,10 +237,9 @@ public:
 		{
 			if (!listObj)
 				return 0;
-			const int32_t elemSize = ListElemSize(list65);
-			if (elemSize == 0)
+			if (!list65 || list65->TypeId != DataType::TYPE_LIST)
 				return 0;
-			return (int32_t)*(const uint32_t*)(uintptr_t)(listObj + 8) / elemSize;
+			return static_cast<ListType*>(list65)->ElementCount(listObj);
 		};
 
 		switch (thread->GetCurrentStackElement()->m_Current)

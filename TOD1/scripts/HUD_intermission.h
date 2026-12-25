@@ -4686,16 +4686,9 @@ public:
 		Node* const menu80 = WordNode(p[0x80 / 4]);
 		auto elem290 = [&](uint32_t listWord, int index) -> uint32_t {
 			DataType* const type = (DataType*)GlobalScriptsArray[290];
-			if (!listWord || !type)
+			if (!listWord || !type || type->TypeId != DataType::TYPE_LIST)
 				return 0;
-			const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-			if (!mid)
-				return 0;
-			const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-			if (!base)
-				return 0;
-			const int32_t scale = *(const int32_t*)((const char*)type + 0x24);
-			return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+			return (uint32_t)(uintptr_t)static_cast<ListType*>(type)->ReadElementAddress(listWord, index);
 		};
 
 		hud->_86B4B0(0x44);
@@ -5490,14 +5483,8 @@ public:
 			uint32_t element = 0;
 			const uint32_t handle = p[0x40C / 4];
 			auto* const listType = (DataType*)GlobalScriptsArray[216];
-			if (handle >= 0x1000000 && listType)
-			{
-				const int scale = *(const int*)((const char*)listType + 0x24);
-				const uint32_t mid = *(const uint32_t*)(uintptr_t)(handle + 4);
-				const uint32_t base = mid ? *(const uint32_t*)(uintptr_t)(mid + 4) : 0;
-				if (base && scale)
-					element = *(const uint32_t*)(uintptr_t)(base + 4 * index * scale);
-			}
+			if (handle >= 0x1000000 && listType && listType->TypeId == DataType::TYPE_LIST)
+				element = static_cast<ListType*>(listType)->ReadElementWord(handle, (int)index);
 			Node* const box = WordNode(textBox);
 			if (box && EntityType::IsParentOf(tTextBox, box))
 				static_cast<TextBox*>(box)->SetTextSlotIndex((int)element);
@@ -7546,16 +7533,9 @@ public:
 		};
 		auto elem290 = [&](uint32_t listWord, int index) -> uint32_t {
 			DataType* const type = (DataType*)GlobalScriptsArray[290];
-			if (!listWord || !type)
+			if (!listWord || !type || type->TypeId != DataType::TYPE_LIST)
 				return 0;
-			const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-			if (!mid)
-				return 0;
-			const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-			if (!base)
-				return 0;
-			const int32_t scale = *(const int32_t*)((const char*)type + 0x24);
-			return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+			return (uint32_t)(uintptr_t)static_cast<ListType*>(type)->ReadElementAddress(listWord, index);
 		};
 
 		switch (thread->CurrentStackState())

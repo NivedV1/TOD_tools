@@ -3065,18 +3065,7 @@ public:
 				goto SLEEP_TAIL;
 			CacheScriptNode->_86B4B0(0xDC);
 			{
-				Node* const cache3F0 =
-					(Node*)(uintptr_t)ParamWord(CacheScriptNode, 0x3F0);
-				const uint32_t mid = cache3F0
-					? *(const uint32_t*)(uintptr_t)((const char*)cache3F0 + 0x44)
-					: 0;
-				const uint32_t base = mid
-					? *(const uint32_t*)(uintptr_t)(mid + 4) : 0;
-				const int32_t elemSize = ListElemSize(list65);
-				Node* const elemNode = base
-					? (Node*)(uintptr_t)*(const uint32_t*)(uintptr_t)(
-						base + (uint32_t)(elemSize * 40) * 4)
-					: nullptr;
+				Node* const elemNode = ElemAt(ParamWord(CacheScriptNode, 0x3F0), 40, list65);
 				int trigBuf[1] = { (int)params[0x58 / sizeof(uint32_t)] };
 				if (elemNode)
 					elemNode->TriggerScript(0x49, 0xFB, (const uint8_t*)trigBuf);

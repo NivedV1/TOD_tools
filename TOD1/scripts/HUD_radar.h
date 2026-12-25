@@ -173,33 +173,19 @@ public:
 	//  @0xA3BB40) helpers: stride word at +0x24 scales raw
 	//  elements; element struct words {node0, node1, id,
 	//  type, data} at byte offsets 0/+4/+8/+0xC/+0x10.
-	static uint32_t List169Stride()
-	{
-		if (!GlobalScriptsArray[169])
-			return 0;
-		const uint32_t* const listObject = (const uint32_t*)GlobalScriptsArray[169];
-		return listObject[0x24 / sizeof(uint32_t)];
-	}
 	static int List169Count(uint32_t listWord)
 	{
-		const uint32_t stride = List169Stride();
-		if (stride == 0 || listWord < 0x1000000)
+		DataType* const listType = (DataType*)GlobalScriptsArray[169];
+		if (!listType || listType->TypeId != DataType::TYPE_LIST || listWord < 0x1000000)
 			return 0;
-		const uint32_t sizeBytes = *(const uint32_t*)((const char*)(uintptr_t)listWord + 8);
-		return (int)(sizeBytes / stride);
+		return static_cast<ListType*>(listType)->ElementCount(listWord);
 	}
 	static uint32_t* List169Element(uint32_t listWord, int index)
 	{
-		if (listWord < 0x1000000)
+		DataType* const listType = (DataType*)GlobalScriptsArray[169];
+		if (!listType || listType->TypeId != DataType::TYPE_LIST || listWord < 0x1000000)
 			return nullptr;
-		const uint32_t stride = List169Stride();
-		const uint32_t* const p1 = (const uint32_t*)(uintptr_t)*(const uint32_t*)((const char*)(uintptr_t)listWord + 4);
-		if (!p1)
-			return nullptr;
-		const uint32_t* const base = (const uint32_t*)(uintptr_t)p1[0x4 / sizeof(uint32_t)];
-		if (!base)
-			return nullptr;
-		return (uint32_t*)(uintptr_t)base[stride * (uint32_t)index];
+		return const_cast<uint32_t*>(static_cast<const uint32_t*>(static_cast<ListType*>(listType)->ReadElementAddress(listWord, index)));
 	}
 	static void List169Clear(uint32_t listWord)
 	{

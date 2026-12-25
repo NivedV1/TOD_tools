@@ -1970,13 +1970,15 @@ void Scene::Update()
                     missionBridgeStage2Done = true;
                 }
                 //  Stage 4: Proc_78D3F0 parks at its sleep tail
-                //  (state 0x20/32) after its first cascade; natively
-                //  master_control's next timer expiry dispatches
-                //  0x369 (State_78E8B0), which installs Proc_78A540
-                //  above it. That timer never expires in the port,
-                //  so dispatch 0x369 once when the park state is
-                //  observed (depth 2 with state 32 is unique to the
-                //  Proc_78D3F0 sleep tail on this thread).
+                //  (state 0x20/32) after its first cascade; natively the
+                //  block-load thread's Proc_74A8F0 SendTail26 sends -26
+                //  (0x369, State_78E8B0) which installs Proc_78A540 above
+                //  it, but that thread only runs after the stage-6 wake
+                //  below (itself after the synchronous stage-7 load), so
+                //  dispatch 0x369 here once when the park state is observed
+                //  (depth 2 with state 32 is unique to the Proc_78D3F0
+                //  sleep tail on this thread). The native -26 later finds
+                //  no Proc_78D3F0 frame left and is a no-op.
                 static bool missionBridgeStage4Done = false;
                 if (missionBridgeStage2Done && !missionBridgeStage4Done && missionThread)
                 {
@@ -1987,12 +1989,10 @@ void Scene::Update()
                 }
                 //  Stage 5: Proc_78A540 parks at its sleep tail
                 //  (state 5) above Proc_78D3F0 (installing it popped
-                //  Proc_78D3F0, leaving depth 2); natively the next
-                //  master_control timer expiry dispatches 0x36A
-                //  (State_78E900), which installs Proc_78A7C0 above
-                //  it. That timer never expires in the port, so
-                //  dispatch 0x36A once when that park state (depth 2,
-                //  top state 5) is observed on the mission thread.
+                //  Proc_78D3F0, leaving depth 2); natively Proc_7478E0's
+                //  action9 sends -27 (0x36A, State_78E900), which installs
+                //  Proc_78A7C0 above it, after the same stage-6 wake.
+                //  Dispatch 0x36A once when that park state is observed.
                 static bool missionBridgeStage5Done = false;
                 if (missionBridgeStage4Done && !missionBridgeStage5Done &&
                     g_P0MissionStartParked)
@@ -2510,6 +2510,25 @@ void Scene::Update()
             hudEnteredAfterLoad = true;
             if (Node* const hudRoot = FindNode("HUD"))
             {
+                //  The HUD thread can have been recycled by RunRestAndReset
+                //  (native @48EDA0 also releases at callstack size < 2) when
+                //  a nested dispatch pumped it to its field-60 frame; a
+                //  threadless 0x284 dispatch then no-ops because 0x284's
+                //  handler is not the field-60 handler. Recreate the thread
+                //  the way startup does (0x161 InitialFrame installs the
+                //  controller frames, 0x280 installs the 0x284 frame) with
+                //  the menu-type flag cleared so 0x280 does not re-open the
+                //  startup page, then send 0x284 normally.
+                const bool hudThreadAlive = hudRoot->m_ScriptData &&
+                    hudRoot->m_ScriptData->m_ScriptThread &&
+                    hudRoot->m_ScriptData->m_ScriptThread->CallStackDepth() > 0;
+                if (!hudThreadAlive)
+                {
+                    if (hudRoot->m_Parameters)
+                        hudRoot->m_Parameters[0x50 / sizeof(uint32_t)] = 0;
+                    hudRoot->TriggerGlobalScript(0x161, nullptr);
+                    hudRoot->TriggerGlobalScript(0x280, nullptr);
+                }
                 int enterGame = 1;
                 hudRoot->TriggerGlobalScript(0x284, &enterGame);
                 LogDump::LogA((char*)"BRIDGE HUD gameplay enter after load (0x284)\n");

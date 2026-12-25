@@ -33,7 +33,7 @@ namespace
                (finish - start) < 0x4000000 && (endOfStorage - start) < 0x8000000;
     }
 
-    inline unsigned int ElementCount(const ListStorage* list, const unsigned int stride)
+    inline unsigned int StorageElementCount(const ListStorage* list, const unsigned int stride)
     {
         //  Port-side plausibility guard (same 16MB heap threshold as
         //  Node::TriggerGlobalScript): unresolved param words (small
@@ -111,9 +111,28 @@ const void* ListType::ReadElementAddress(uint32_t handle, int index) const
 {
     const auto* list = reinterpret_cast<const ListStorage*>(static_cast<uintptr_t>(handle));
     const unsigned int stride = m_ListElementSize * sizeof(uint32_t);
-    if (index < 0 || static_cast<unsigned int>(index) >= ElementCount(list, stride))
+    if (index < 0 || static_cast<unsigned int>(index) >= StorageElementCount(list, stride))
         return nullptr;
     return list->data() + index * stride;
+}
+
+//  Purpose: element count of a port list handle (native [handle+8] /
+//  element-size count read). Zero for implausible handles.
+int ListType::ElementCount(uint32_t handle) const
+{
+    const auto* list = reinterpret_cast<const ListStorage*>(static_cast<uintptr_t>(handle));
+    const unsigned int stride = m_ListElementSize * sizeof(uint32_t);
+    return static_cast<int>(StorageElementCount(list, stride));
+}
+
+//  Purpose: total element byte size of a port list handle (native
+//  [handle+8] word). Zero for implausible handles.
+uint32_t ListType::ElementByteSize(uint32_t handle) const
+{
+    const auto* list = reinterpret_cast<const ListStorage*>(static_cast<uintptr_t>(handle));
+    if (!IsPlausibleListStorage(list))
+        return 0;
+    return static_cast<uint32_t>(list->size());
 }
 
 // Read the first VM word of a live list element without cloning or
@@ -122,7 +141,7 @@ uint32_t ListType::ReadElementWord(uint32_t handle, int index) const
 {
     const auto* list = reinterpret_cast<const ListStorage*>(static_cast<uintptr_t>(handle));
     const unsigned int stride = m_ListElementSize * sizeof(uint32_t);
-    if (index < 0 || static_cast<unsigned int>(index) >= ElementCount(list, stride))
+    if (index < 0 || static_cast<unsigned int>(index) >= StorageElementCount(list, stride))
         return 0;
 
     uint32_t word;
@@ -270,7 +289,7 @@ int ListType::CopyNoAllocate(const char* const from, char* to) const
 {
     const ListStorage* list = *(const ListStorage* const*)from;
     const unsigned int stride = m_ListElementSize * 4;
-    const unsigned int count = ElementCount(list, stride);
+    const unsigned int count = StorageElementCount(list, stride);
 
     *(int*)to = static_cast<int>(count);
 
@@ -308,7 +327,7 @@ int ListType::AsString(const char* const from, String& outString, int format)
 
     const ListStorage* list = *(const ListStorage* const*)from;
     const unsigned int stride = m_ListElementSize * 4;
-    const unsigned int count = ElementCount(list, stride);
+    const unsigned int count = StorageElementCount(list, stride);
     const int elemformat = (m_ListElementsType == (DataType*)tSTRING) ? 1 : format;
 
     for (unsigned int i = 0; i < count; ++i)
@@ -538,7 +557,7 @@ void ListType::PerformOperation(int operationId, void* params) const
         if (!p[1]) //  Port guard: zero handle word.
             break;
         ListStorage* list = *(ListStorage**)p[1];
-        const int count = static_cast<int>(ElementCount(list, stride));
+        const int count = static_cast<int>(StorageElementCount(list, stride));
 
         if (index >= 0 && index < count)
         {
@@ -552,12 +571,12 @@ void ListType::PerformOperation(int operationId, void* params) const
         break;
     }
     case 5: //  size
-        *(int*)p[0] = static_cast<int>(ElementCount(*(ListStorage**)p[1], stride));
+        *(int*)p[0] = static_cast<int>(StorageElementCount(*(ListStorage**)p[1], stride));
         break;
     case 6: //  count(x)
     {
         ListStorage* list = *(ListStorage**)p[2];
-        const int count = static_cast<int>(ElementCount(list, stride));
+        const int count = static_cast<int>(StorageElementCount(list, stride));
         int found = 0;
 
         for (int i = 0; i < count; ++i)
@@ -570,7 +589,7 @@ void ListType::PerformOperation(int operationId, void* params) const
     case 7: //  index(x)
     {
         ListStorage* list = *(ListStorage**)p[2];
-        const int count = static_cast<int>(ElementCount(list, stride));
+        const int count = static_cast<int>(StorageElementCount(list, stride));
         int index = -1;
 
         for (int i = 0; i < count; ++i)
@@ -586,7 +605,7 @@ void ListType::PerformOperation(int operationId, void* params) const
     case 8: //  rindex(x)
     {
         ListStorage* list = *(ListStorage**)p[2];
-        const int count = static_cast<int>(ElementCount(list, stride));
+        const int count = static_cast<int>(StorageElementCount(list, stride));
         int index = -1;
 
         for (int i = count - 1; i >= 0; --i)
@@ -633,7 +652,7 @@ void ListType::PerformOperation(int operationId, void* params) const
         ListStorage* list = *(ListStorage**)p[2];
         const unsigned int index = *(unsigned int*)p[1];
 
-        if (index < ElementCount(list, stride))
+        if (index < StorageElementCount(list, stride))
         {
             char* element = ElementAt(list, index, stride);
             if (m_ComplexType)
@@ -650,7 +669,7 @@ void ListType::PerformOperation(int operationId, void* params) const
         ListStorage* list = *(ListStorage**)p[2];
         const unsigned int index = *(unsigned int*)p[0];
 
-        if (index < ElementCount(list, stride))
+        if (index < StorageElementCount(list, stride))
         {
             char* element = ElementAt(list, index, stride);
             if (m_ComplexType)
@@ -672,7 +691,7 @@ char ListType::IsReferenced(int* a1, int a2)
 {
     const ListStorage* list = *(const ListStorage* const*)a1;
     const unsigned int stride = m_ListElementSize * 4;
-    const unsigned int count = ElementCount(list, stride);
+    const unsigned int count = StorageElementCount(list, stride);
     char result = 1;
 
     for (unsigned int i = 0; i < count; ++i)

@@ -263,14 +263,7 @@ public:
 		auto listElemWord = [&](const uint32_t listWord, const int index) -> uint32_t {
 			if (!listWord || !listType)
 				return 0;
-			const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-			if (!mid)
-				return 0;
-			const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-			if (!base)
-				return 0;
-			const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-			return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+			return listType->TypeId == DataType::TYPE_LIST ? static_cast<ListType*>(listType)->ReadElementWord(listWord, index) : 0;
 		};
 		const uint32_t index = ParamWord(node, 0x60);
 		uint32_t mapped = 0;
@@ -346,14 +339,7 @@ public:
 		auto listElemWord = [&](const uint32_t listWord, const int index) -> uint32_t {
 			if (!listWord || !listType)
 				return 0;
-			const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-			if (!mid)
-				return 0;
-			const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-			if (!base)
-				return 0;
-			const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-			return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+			return listType->TypeId == DataType::TYPE_LIST ? static_cast<ListType*>(listType)->ReadElementWord(listWord, index) : 0;
 		};
 		(void)buf;
 		Helper_541060(thread, 0);

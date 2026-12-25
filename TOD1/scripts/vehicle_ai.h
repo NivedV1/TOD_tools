@@ -2611,9 +2611,8 @@ public:
 			int32_t count = 0;
 			if (listObj && list372)
 			{
-				const int32_t elemSize = ListElemSize(list372);
-				if (elemSize != 0)
-					count = (int32_t)*(const uint32_t*)(uintptr_t)(listObj + 8) / elemSize;
+				if (list372->TypeId == DataType::TYPE_LIST)
+					count = static_cast<ListType*>(list372)->ElementCount(listObj);
 			}
 			slotAt(slotOffset + 0) = count;
 		}
@@ -2632,9 +2631,8 @@ public:
 			int32_t last = 0;
 			if (listObj && list372)
 			{
-				const int32_t elemSize = ListElemSize(list372);
-				if (elemSize != 0)
-					last = (int32_t)*(const uint32_t*)(uintptr_t)(listObj + 8) / elemSize - 1;
+				if (list372->TypeId == DataType::TYPE_LIST)
+					last = static_cast<ListType*>(list372)->ElementCount(listObj) - 1;
 			}
 			if (slotAt(slotOffset + 0) != last)
 			{
@@ -3321,9 +3319,8 @@ public:
 				int32_t count = 0;
 				if (listObj && list372)
 				{
-					const int32_t elemSize = ListElemSize(list372);
-					if (elemSize != 0)
-						count = (int32_t)*(const uint32_t*)(uintptr_t)(listObj + 8) / elemSize;
+					if (list372->TypeId == DataType::TYPE_LIST)
+						count = static_cast<ListType*>(list372)->ElementCount(listObj);
 				}
 				if (thread->CurrentLocalSlot(0) >= count)
 					break;
@@ -3335,17 +3332,11 @@ public:
 					//  (native Clone into a stack temp, then
 					//  Delete slot1 and adopt the temp handle).
 					uint32_t cloneWords[2] = {0, 0};
-					const int32_t elemSize = ListElemSize(list372);
-					if (listObj && elemSize != 0)
+					if (listObj && list372->TypeId == DataType::TYPE_LIST)
 					{
-						const uint32_t mid =
-							*(const uint32_t*)(uintptr_t)(listObj + 4);
-						const uint32_t base = mid
-							? *(const uint32_t*)(uintptr_t)(mid + 4) : 0;
-						if (base)
+						const uint32_t* const src = static_cast<const uint32_t*>(static_cast<ListType*>(list372)->ReadElementAddress(listObj, thread->CurrentLocalSlot(0)));
+						if (src)
 						{
-							const uint32_t* const src = (const uint32_t*)(uintptr_t)(
-								base + (uint32_t)(elemSize * thread->CurrentLocalSlot(0)) * 4);
 							cloneWords[0] = src[0];
 							cloneWords[1] = src[1];
 						}
@@ -3568,10 +3559,9 @@ public:
 			const uint32_t listObj = params[0xF0 / sizeof(uint32_t)];
 			if (!listObj || !list65)
 				return 0;
-			const int32_t elemSize = ListElemSize(list65);
-			return elemSize != 0
-				? (int32_t)*(const uint32_t*)(uintptr_t)(listObj + 8) / elemSize
-				: 0;
+			if (list65->TypeId != DataType::TYPE_LIST)
+				return 0;
+			return static_cast<ListType*>(list65)->ElementCount(listObj);
 		};
 
 		node->_86B4B0(0x2F);
@@ -5304,10 +5294,9 @@ public:
 		const uint32_t listHandle = ParamWord(CommonScriptNode, 0xF4);
 		auto listCount = [&]() -> int
 		{
-			const int32_t elemSize = ListElemSize(listType);
-			if (!listHandle || elemSize == 0)
+			if (!listHandle || !listType || listType->TypeId != DataType::TYPE_LIST)
 				return 0;
-			return *(const int32_t*)(uintptr_t)(listHandle + 8) / elemSize;
+			return static_cast<ListType*>(listType)->ElementCount(listHandle);
 		};
 		GenericResReturnNew(scratch);
 		GenericResDelete(scratch);
@@ -5670,10 +5659,9 @@ public:
 		int scratch = 0;
 		auto listCount = [&]() -> int
 		{
-			const int32_t elemSize = ListElemSize(listType);
-			if (!listHandle || elemSize == 0)
+			if (!listHandle || !listType || listType->TypeId != DataType::TYPE_LIST)
 				return 0;
-			return *(const int32_t*)(uintptr_t)(listHandle + 8) / elemSize;
+			return static_cast<ListType*>(listType)->ElementCount(listHandle);
 		};
 		GenericResReturnNew(scratch);
 		GenericResDelete(scratch);

@@ -149,16 +149,9 @@ public:
 	//  list type at +0x24; GlobalScriptsArray[65] / [203] types).
 	static uint32_t ListElemWord(const uint32_t listWord, const int index, DataType* const listType)
 	{
-		if (!listWord || !listType)
+		if (!listWord || !listType || listType->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return 0;
-		const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-		return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+		return static_cast<ListType*>(listType)->ReadElementWord(listWord, index);
 	}
 
 	//  Handler native @0x53FB00 (field_60; thread handler for methods

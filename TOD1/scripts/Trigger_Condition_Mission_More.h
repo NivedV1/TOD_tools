@@ -260,12 +260,11 @@ public:
 			//  Native increments slot3 at the loop top (0x7F956D),
 			//  so the first element examined is index 0.
 			++thread->CurrentLocalSlot(3);
-			const int32_t elemSize = ListElemSize(list216);
 			int32_t count24 = 0;
 			{
 				const uint32_t listObj = params[0x24 / sizeof(uint32_t)];
-				if (listObj && elemSize != 0)
-					count24 = (int32_t)*(const uint32_t*)(uintptr_t)(listObj + 8) / elemSize;
+				if (listObj && list216 && list216->TypeId == DataType::TYPE_LIST)
+					count24 = static_cast<ListType*>(list216)->ElementCount(listObj);
 			}
 			if (thread->CurrentLocalSlot(3) >= count24)
 				break;

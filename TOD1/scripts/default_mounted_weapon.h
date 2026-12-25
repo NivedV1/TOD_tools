@@ -98,15 +98,6 @@ public:
 			return nullptr;
 		return (Node*)(uintptr_t)static_cast<ListType*>(listType)->ReadElementWord(listWord, index);
 	}
-	static uint32_t ListBase(uint32_t listWord)
-	{
-		if (!listWord || listWord < 0x1000000)
-			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid || mid < 0x1000000)
-			return 0;
-		return *(const uint32_t*)(uintptr_t)(mid + 4);
-	}
 	static uint32_t StructWord(const uint32_t structPtr, const int byteOffset)
 	{
 		return structPtr >= 0x1000000 ? *(const uint32_t*)(uintptr_t)(structPtr + byteOffset) : 0;

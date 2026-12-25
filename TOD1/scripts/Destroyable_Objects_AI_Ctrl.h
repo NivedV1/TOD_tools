@@ -110,16 +110,9 @@ public:
 	static uint32_t List65ElemFromWord(const uint32_t listWord, const uint32_t imm)
 	{
 		DataType* const list65 = (DataType*)GlobalScriptsArray[65];
-		if (!list65 || listWord < 0x1000000)
+		if (!list65 || list65->TypeId != DataType::TYPE_LIST || listWord < 0x1000000)
 			return 0;
-		const uint32_t index = ((const uint32_t*)list65)[0x24 / sizeof(uint32_t)] * imm;
-		const uint32_t* const p1 = (const uint32_t*)(uintptr_t)*(const uint32_t*)(uintptr_t)(listWord + 4);
-		if ((uintptr_t)p1 < 0x1000000)
-			return 0;
-		const uint32_t* const p2 = (const uint32_t*)(uintptr_t)p1[0x4 / sizeof(uint32_t)];
-		if ((uintptr_t)p2 < 0x1000000)
-			return 0;
-		return p2[index];
+		return static_cast<ListType*>(list65)->ReadElementWord(listWord, (int)imm);
 	}
 
 	//  Purpose: Cache params+0x3F0 list element at scaled index
@@ -756,10 +749,8 @@ public:
 
 		FrameWord(thread, 0x34) = (uint32_t)-1;
 		const uint32_t listWord = FrameWord(thread, 0x08);
-		const uint32_t elemSize = list65
-			? ((const uint32_t*)list65)[0x24 / sizeof(uint32_t)] : 0;
-		const int count = (listWord >= 0x1000000 && elemSize != 0)
-			? (int)(*(const uint32_t*)(uintptr_t)(listWord + 8) / elemSize) : 0;
+		const int count = (listWord >= 0x1000000 && list65 && list65->TypeId == DataType::TYPE_LIST)
+			? static_cast<ListType*>(list65)->ElementCount(listWord) : 0;
 
 		while (true)
 		{

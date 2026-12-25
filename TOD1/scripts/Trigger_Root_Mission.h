@@ -289,20 +289,12 @@ public:
 				if (cache25C)
 					cache25C->_86B4B0(4);
 				const uint32_t word1C = ParamWord(cache25C, 0x1C);
+				DataType* const list290 = (DataType*)GlobalScriptsArray[290];
 				const int32_t scale = *(const int32_t*)((const char*)GlobalScriptsArray[290] + 0x24);
-				const int32_t scaled = (int32_t)index * scale;
-				uint32_t obj = 0;
-				if (word1C)
-				{
-					const uint32_t mid = *(const uint32_t*)(uintptr_t)(word1C + 4);
-					if (mid)
-					{
-						const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-						if (base)
-							obj = *(const uint32_t*)(uintptr_t)(base + (uint32_t)scaled * 4);
-					}
-				}
-				if (obj && *(const uint32_t*)(uintptr_t)(obj + 8) == 2)
+				const uint32_t* obj = nullptr;
+				if (word1C && list290 && list290->TypeId == DataType::TYPE_LIST)
+					obj = static_cast<const uint32_t*>(static_cast<ListType*>(list290)->ReadElementAddress(word1C, (int)index));
+				if (obj && obj[2] == 2)
 				{
 					Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x2C);
 					if (cache25C)
@@ -652,20 +644,11 @@ public:
 				if (cache25C)
 					cache25C->_86B4B0(4);
 				const uint32_t word1C = ParamWord(cache25C, 0x1C);
-				const int32_t scale = *(const int32_t*)((const char*)GlobalScriptsArray[290] + 0x24);
-				const int32_t scaled = (int32_t)index * scale;
-				uint32_t obj = 0;
-				if (word1C)
-				{
-					const uint32_t mid = *(const uint32_t*)(uintptr_t)(word1C + 4);
-					if (mid)
-					{
-						const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-						if (base)
-							obj = *(const uint32_t*)(uintptr_t)(base + (uint32_t)scaled * 4);
-					}
-				}
-				const uint32_t objWord8 = obj ? *(const uint32_t*)(uintptr_t)(obj + 8) : 0;
+				DataType* const list290 = (DataType*)GlobalScriptsArray[290];
+				const uint32_t* obj = nullptr;
+				if (word1C && list290 && list290->TypeId == DataType::TYPE_LIST)
+					obj = static_cast<const uint32_t*>(static_cast<ListType*>(list290)->ReadElementAddress(word1C, (int)index));
+				const uint32_t objWord8 = obj ? obj[2] : 0;
 				if (objWord8 == 2)
 				{
 					sendTo25C();

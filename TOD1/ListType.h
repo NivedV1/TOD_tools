@@ -15,6 +15,12 @@ public:
     void            AppendElementWords(uint32_t handle, const int* words);
     const void*     ReadElementAddress(uint32_t handle, int index) const;
     uint32_t        ReadElementWord(uint32_t handle, int index) const;
+    //  Port-side checked equivalents of the native inline list-header
+    //  reads ([handle+8] byte size and [handle+8]/elemSize count): the
+    //  port stores lists as ListStorage (std::vector<char>*), so the
+    //  native header words do not exist at those offsets.
+    int             ElementCount(uint32_t handle) const;
+    uint32_t        ElementByteSize(uint32_t handle) const;
     virtual int     GetSize(int*, int*) const; // @870CD0
     virtual void*   ReturnNew(void*) const; // @4C8A50
     virtual void    Delete(char*); // @8718D0

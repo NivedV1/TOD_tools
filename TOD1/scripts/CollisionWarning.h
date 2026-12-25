@@ -168,12 +168,9 @@ public:
 	//  directly).
 	static int32_t List65Count(DataType* listType, uint32_t listWord)
 	{
-		if (!listType || !listWord)
+		if (!listType || !listWord || listType->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const int32_t elemSize = ListElemSize(listType);
-		if (elemSize == 0)
-			return 0;
-		return (int32_t)*(const uint32_t*)(uintptr_t)(listWord + 8) / elemSize;
+		return static_cast<ListType*>(listType)->ElementCount(listWord);
 	}
 
 	//  Purpose: indexed element of a list65 chain (base =

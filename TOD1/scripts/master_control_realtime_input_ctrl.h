@@ -218,16 +218,9 @@ public:
 	static uint32_t RawListElem188(const uint32_t listWord)
 	{
 		DataType* const listType = (DataType*)GlobalScriptsArray[65];
-		if (!listType || !listWord)
+		if (!listType || !listWord || listType->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return 0;
-		const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-		return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * 0x188));
+		return static_cast<ListType*>(listType)->ReadElementWord(listWord, 0x188);
 	}
 
 	// ControlSetup queries (thiscall asm shims, master_control /
@@ -3534,14 +3527,8 @@ public:
 			const uint32_t listWord = ParamWord(p30, 0x14);
 			int32_t elem = 0;
 			DataType* const list216 = (DataType*)GlobalScriptsArray[216];
-			if (list216 && listWord)
-			{
-				const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-				const uint32_t base = mid ? *(const uint32_t*)(uintptr_t)(mid + 4) : 0;
-				const int32_t scale = *(const int32_t*)((const char*)list216 + 0x24);
-				if (base)
-					elem = *(const int32_t*)(uintptr_t)(base + (uint32_t)(scale * 4));
-			}
+			if (list216 && list216->TypeId == DataType::TYPE_LIST && listWord)
+				elem = (int32_t)static_cast<ListType*>(list216)->ReadElementWord(listWord, 1);
 			if (elem > 0)
 			{
 				if (p30)
@@ -4363,14 +4350,8 @@ public:
 			DataType* const type216 = (DataType*)GlobalScriptsArray[216];
 			int32_t elem = 0;
 			const uint32_t listWord = ParamWord(CacheScriptNode, 0x3b8);
-			if (list50 && listWord)
-			{
-				const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-				const uint32_t base = mid ? *(const uint32_t*)(uintptr_t)(mid + 4) : 0;
-				const int32_t scale = *(const int32_t*)((const char*)list50 + 0x24);
-				if (base)
-					elem = *(const int32_t*)(uintptr_t)(base + (uint32_t)(scale * t->CurrentLocalSlot(3) * 4));
-			}
+			if (list50 && list50->TypeId == DataType::TYPE_LIST && listWord)
+				elem = (int32_t)static_cast<ListType*>(list50)->ReadElementWord(listWord, t->CurrentLocalSlot(3));
 			int buf7[2] = { (int)ParamWord(CacheScriptNode, 0x3b4), (int)elem };
 			if (type216)
 				type216->PerformOperation(7, buf7);
