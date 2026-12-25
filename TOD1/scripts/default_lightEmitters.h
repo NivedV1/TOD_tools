@@ -36,35 +36,27 @@ public:
 		return (DataType*)GlobalScriptsArray[65];
 	}
 
-	//  Purpose: native raw list decode for Global[65] list(entity)
-	//  (count = [storage+8] / [type+0x24], element words at
-	//  [[storage+4]+4] + elemSize*idx*4), modelled on the port's
-	//  std::vector<char> list storage (Neighborhood ListCount copy).
+	//  Purpose: count / element word of a Global[65] list(entity) handle.
+	//  Native reads the inline list header; the port stores lists as
+	//  ListType::ListStorage, so go through the checked ListType accessors.
 	static int RawListCount65(const uint32_t listWord)
 	{
 		DataType* const listType = List65Type();
-		if (!listType || !listWord || listWord < 0x1000000)
+		if (!listType || listType->TypeId != DataType::TYPE_LIST || !listWord)
 			return 0;
-		const int strideWords = *(const int*)((const char*)listType + 0x24);
-		if (strideWords <= 0)
-			return 0;
-		const auto* list = reinterpret_cast<const std::vector<char>*>((uintptr_t)listWord);
-		return (int)(list->size() / ((size_t)strideWords * sizeof(uint32_t)));
+		int count = 0;
+		uint32_t handle = listWord;
+		int* args[] = { &count, (int*)&handle };
+		listType->PerformOperation(5, args);
+		return count;
 	}
 
 	static uint32_t RawListElemWord65(const uint32_t listWord, const int index)
 	{
 		DataType* const listType = List65Type();
-		if (!listType || !listWord || listWord < 0x1000000 || index < 0)
+		if (!listType || listType->TypeId != DataType::TYPE_LIST || !listWord || index < 0)
 			return 0;
-		const int strideWords = *(const int*)((const char*)listType + 0x24);
-		if (strideWords <= 0)
-			return 0;
-		auto* list = reinterpret_cast<std::vector<char>*>((uintptr_t)listWord);
-		const size_t strideBytes = (size_t)strideWords * sizeof(uint32_t);
-		if (((size_t)index + 1) * strideBytes > list->size())
-			return 0;
-		return *(const uint32_t*)(list->data() + (size_t)index * strideBytes);
+		return static_cast<ListType*>(listType)->ReadElementWord(listWord, index);
 	}
 
 	//  Purpose: Global[65] list operations used throughout native
@@ -961,19 +953,20 @@ public:
 			return;
 		}
 
-		auto storageBuffer = [&]() -> uint32_t {
-			const uint32_t word = ParamWord(CacheScriptNode, 0x408);
-			if (word < 0x1000000)
+		//  Cache+0x408 is a list(list(entity)) of Global[203]; element 0 and
+		//  element [Global[203]+0x24] are inner list(entity) handles. Native
+		//  read the inline list header ([[word+4]+4] buffer), which does not
+		//  match the port's ListStorage layout; read through ListType instead.
+		auto outerElem = [&](const int index) -> uint32_t {
+			const uint32_t outerList = ParamWord(CacheScriptNode, 0x408);
+			DataType* const type203 = (DataType*)GlobalScriptsArray[203];
+			if (!outerList || !type203 || type203->TypeId != DataType::TYPE_LIST)
 				return 0;
-			const uint32_t inner = *(const uint32_t*)(uintptr_t)(word + 4);
-			if (inner < 0x1000000)
-				return 0;
-			return *(const uint32_t*)(uintptr_t)(inner + 4);
+			return static_cast<ListType*>(type203)->ReadElementWord(outerList, index);
 		};
 		auto journal408 = [&]() {
-			const uint32_t word = ParamWord(CacheScriptNode, 0x408);
-			if (word >= 0x1000000)
-				((Node*)(uintptr_t)word)->_86B4B0(0xE2);
+			if (CacheScriptNode)
+				CacheScriptNode->_86B4B0(0xE2);
 		};
 		auto installClone = [&](const uint32_t handleWord) {
 			if (!list65)
@@ -986,8 +979,7 @@ public:
 
 		journal408();
 		{
-			const uint32_t buffer = storageBuffer();
-			const uint32_t firstWord = buffer >= 0x1000000 ? *(const uint32_t*)(uintptr_t)buffer : 0;
+			const uint32_t firstWord = outerElem(0);
 			installClone(firstWord);
 		}
 		node->_86B4B0(4);
@@ -997,10 +989,7 @@ public:
 		{
 			DataType* const type203 = (DataType*)GlobalScriptsArray[203];
 			const int elemIndex = type203 ? *(const int*)((const char*)type203 + 0x24) : 0;
-			const uint32_t buffer = storageBuffer();
-			uint32_t elemWord = 0;
-			if (buffer >= 0x1000000 && elemIndex >= 0 && elemIndex < 10000)
-				elemWord = *(const uint32_t*)(uintptr_t)(buffer + (uint32_t)elemIndex * sizeof(uint32_t));
+			const uint32_t elemWord = outerElem(elemIndex);
 			installClone(elemWord);
 		}
 		node->_86B4B0(5);
