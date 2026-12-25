@@ -1147,7 +1147,10 @@ public:
 	//  a callstack ref.
 	static void Fill713FA0(ScriptThread* thread, void* listVal, Node* node)
 	{
-		if (!node)
+		//  Port guard: node can come from a stale script parameter word
+		//  (e.g. lastSedan->m_Parameters+0x40); never dereference a
+		//  destroyed or non-node pointer.
+		if (!node || !Node::IsLiveRegisteredNode(node))
 			return;
 		Node* const savedCurrent = ScriptThread::CurrentScriptNode;
 		ListType* const entityListType = (ListType*)GlobalScriptsArray[65];

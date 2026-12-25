@@ -23,7 +23,7 @@ void* PoolSubAllocator::Allocate_A(size_t size, const char* const fileName, cons
 
     void* spacePtr = ObjectSpace;
 
-    ObjectSpace = (uint8_t*)*ObjectSpace;
+    ObjectSpace = *(uint8_t**)ObjectSpace;
     ObjectsCount++;
     OccupiedSpaceSize = ObjectSizeAligned + OccupiedSpaceSize;
 

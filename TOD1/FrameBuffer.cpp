@@ -598,7 +598,10 @@ void FrameBuffer::ExecuteRenderCommand(RenderList& buf) const
                 buf.PopColor(clr[2]);
                 buf.PopColor(clr[3]);
 
-                g_GfxInternal_Dx9->RenderTexturedQuad2D_4(*tex, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], clr[0], clr[1], clr[2], clr[3]);
+                //  Sprite::Render2D stores the four corner colours as
+                //  c2,c3,c4,c1 and the native renderer applies them to
+                //  TL,BL,BR,TR; swap the last two for the TL/BL/TR/BR Dx9 call.
+                g_GfxInternal_Dx9->RenderTexturedQuad2D_4(*tex, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], clr[0], clr[1], clr[3], clr[2]);
             }
             break;
         case RenderList::RenderCommand::CMD_RENDERTEXTUREDQUAD_1:

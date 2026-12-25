@@ -300,6 +300,9 @@ static Vector4f wireRideDelta;
 static Node* wireRideOwner = nullptr;
 static Node* wireRideEndMarker = nullptr;
 static Node* wireRideCable = nullptr;
+//  Optional experiment hook used by the TOD_FORCE_WIRE_STATE block below;
+//  no scene lookup populates it yet, so the experiment stays inert.
+static Node* WireTravelCtrlNode = nullptr;
 
 //  Mark a node subtree for transform refresh without walking a freed sibling.
 //  Node::_88D230 trusts the live registry, which can still contain a chunk

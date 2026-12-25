@@ -358,7 +358,7 @@ namespace
             if (!glyph)
                 continue;
 
-            const float glyphWidth = (font->field_54 & 4 ? font->GlyphsTotalWidth : glyph->Width) * font->ScaleX;
+            const float glyphWidth = (font->field_54 & 4 ? font->GlyphsTotalWidth : glyph->Width);
 
             const float screenLeft = penX + glyph->X * font->ScaleX;
             const float screenTop = penY + glyph->Y * font->ScaleY;
@@ -408,7 +408,8 @@ namespace
                     { textureLeft, textureTop }, { textureRight, textureBottom }, usingColor);
             }
 
-            penX += glyphWidth + font->HorizontalSpacing;
+            // @41C135-@41C143: advance = (glyph width + HorizontalSpacing) * ScaleX.
+            penX += (glyphWidth + font->HorizontalSpacing) * font->ScaleX;
         }
     }
 }

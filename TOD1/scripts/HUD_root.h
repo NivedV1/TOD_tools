@@ -355,6 +355,8 @@ public:
 	}
 
 	//  Purpose: paired state for method 0x1E7 (@0x6FAEC0): Decrease tail only.
+	//  Verified faithful: native @0x6FAEC0 is the DecreaseStateMessageCount
+	//  tail with no other body.
 	static void State_6FAEC0(ScriptThread* thread, void*)
 	{
 		thread->DecreaseStateMessageCount();

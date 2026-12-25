@@ -1,5 +1,8 @@
 #include "KapowEngineClass.h"
 
+#include <cstdlib>
+#include <ctime>
+
 #include "AssetManager.h"
 #include "DataType.h"
 #include "Scratchpad.h"
@@ -933,6 +936,37 @@ bool KapowEngineClass::UpdateGame()
 {
     if (!Scene::SceneInstance)
         return true;
+
+    //  Test-only automation (OFF unless TOD_P0_AUTOENTER is set): replicate
+    //  BuiltinType::LoadScene's deferred request so headless runs can jump
+    //  from the intro/title scene to the frontend without injected HID.
+    {
+        static const int p0AutoEnter = [] {
+            const char* e = getenv("TOD_P0_AUTOENTER");
+            return (e && *e && e[0] != '0') ? 1 : 0;
+        }();
+        if (p0AutoEnter)
+        {
+            static time_t p0UgStart = time(nullptr);
+            static bool p0EnterFired = false;
+            if (!p0EnterFired)
+            {
+                long p0Delay = 120;
+                if (const char* d = getenv("TOD_P0_AUTOENTER_DELAY"))
+                {
+                    long v = atol(d);
+                    if (v > 0) p0Delay = v;
+                }
+                if ((long)(time(nullptr) - p0UgStart) >= p0Delay)
+                {
+                    p0EnterFired = true;
+                    static char p0OverdosePath[] = "/data/overdose_the_game/overdose.scene";
+                    LogDump::LogA("[P0AUTOENTER] deferred LoadScene(%s)\n", p0OverdosePath);
+                    g_KapowEngine->m_SceneName = p0OverdosePath;
+                }
+            }
+        }
+    }
 
     Scene::SceneInstance->m_FrameBuffer_1->Reset();
     Scene::SceneInstance->m_FrameBuffer_2->Reset();

@@ -164,6 +164,7 @@ public:
     void        _8A3810(void* ptr); // @8A3810
     void        _8A6000(AuxQuadTree* qdtree); // @8A6000
     void        Refresh(); // @8A2EE0;
+    void        UnlinkSpatialTree(); // teardown helper: unlink from Main/Aux spatial tree
     void        SetLodLevel(const Vector4f& pos);   //  @8A0B80
     const uint8_t _8A1310(const CameraMatrix* cammat, const int factor); //  @8A1310 (body @8A131C)
     void        CopyOwnerBounds(); //  @89F4D0

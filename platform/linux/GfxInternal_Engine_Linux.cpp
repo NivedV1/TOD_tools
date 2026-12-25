@@ -474,41 +474,25 @@ void GfxInternal::ExecuteRenderBuffer(int first, int last, int)
         }
 
         // GfxInternal::_41F8F0 links each new FrameBuffer in front of the
-        // previous one (field_58), so render the newest buffer first.
+        // previous one (field_58). The fragment loader hands children to
+        // the scene in the reverse of the native linked-list order, so the
+        // native newest-first replay ends up drawing in submission order.
+        // Collect the chain and replay it oldest-first (the same order the
+        // 2D text plane needed to draw label shadows before their letters).
         //  The cycle cap matches _41F950's: mission layer chains run
         //  to ~950 buffers (measured), so a small cap silently
         //  dropped deep-chain buffers (including the player
         //  character) from presentation.
-        //  The 2D text plane (priority 4 + 23, skipped by Sprite) has
-        //  overlapping labels and shadows: collect its buffers and
-        //  replay in submission order to draw shadows first.
-        constexpr int textPlane = 27;
-        std::vector<FrameBuffer*> labels;
+        std::vector<FrameBuffer*> buffers;
         unsigned int chainGuard = 0;
         for (FrameBuffer* buffer = layer._f10; buffer && chainGuard < 100000;
              buffer = buffer->field_58, ++chainGuard)
+            buffers.push_back(buffer);
+        while (!buffers.empty())
         {
-            if (i == textPlane)
-                labels.push_back(buffer);
-            else
-                buffer->CmdCall();
-// STEPSTART
-            static int sample=0; if(i==2 && sample++<1800){
-                static unsigned prev[4]={}; unsigned pixel;
-                int x[]={100,310,455,510},y[]={465,176,283,127};
-                for(int k=0;k<4;++k){
-                glReadPixels(x[k],y[k],1,1,GL_RGBA,GL_UNSIGNED_BYTE,&pixel);
-                if(prev[k]!=pixel)fprintf(stderr,"SPIX %d %p %08x\n",k,buffer,pixel);
-                prev[k]=pixel;}
-            }
-// STEPEND
+            buffers.back()->CmdCall();
+            buffers.pop_back();
         }
-        if (i == textPlane)
-            while (!labels.empty())
-            {
-                labels.back()->CmdCall();
-                labels.pop_back();
-            }
 
         if (layer.FrameBufferPtr)
             layer.FrameBufferPtr->ExecuteRenderCommand(layer.FrameBufferPtr->m_RenderBuffer[2]);
@@ -659,10 +643,14 @@ namespace
                     const ColorRGB colorTr = cursor.Color();
                     const ColorRGB colorBr = cursor.Color();
                     if (g_GfxInternal_OGL)
+                        //  Sprite::Render2D stores the four corner colours as
+                        //  c2,c3,c4,c1 and the native renderer applies them to
+                        //  TL,BL,BR,TR; swap the last two for the TL/BL/TR/BR
+                        //  OGL quad routine.
                         g_GfxInternal_OGL->RenderTexturedQuad2D4(
                             TextureObjectFor(texture),
                             tl, bl, tr, br, textl, texbl, textr, texbr,
-                            colorTl, colorBl, colorTr, colorBr);
+                            colorTl, colorBl, colorBr, colorTr);
                 }
                 break;
             case RenderList::CMD_RENDERTEXTUREDQUAD2D_3:

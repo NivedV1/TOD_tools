@@ -362,6 +362,20 @@ void AuxQuadTree::_8A6000(AuxQuadTree* qdtree)
     m_UserType = (int)((uint32_t)m_UserType & ~0x10000000u | 0x80000000u);
 }
 
+// Purpose: scene-teardown helper that removes this node from whichever
+// spatial quad tree (main or aux, selected by field_4D bit 6) holds it.
+// Clears the membership bit 0x10 only after an actual unlink; repeated calls
+// are no-ops so cell pool release cannot happen twice.
+void AuxQuadTree::UnlinkSpatialTree()
+{
+    if ((field_4D & 0x10) == 0)
+        return;
+    QuadTree* const target = (field_4D & 0x40) ? Scene::AuxQuadTree : Scene::MainQuadTree;
+    if (target)
+        target->UnlinkEntry(this);
+    field_4D &= (uint8_t)~0x10;
+}
+
 void AuxQuadTree::Refresh()
 {
     //  @8A2EE0 -- refresh one aux-tree node (and, recursively, its sibling

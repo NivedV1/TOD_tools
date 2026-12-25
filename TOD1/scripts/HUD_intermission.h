@@ -78,7 +78,8 @@ public:
 		pos.y = label.y;
 		selection->SetPos(pos);
 		HUD_SettingsMenu::Show(selection, true);
-		// The white selection strip uses warm focus text; other rows are black.
+		// Selected row lettering is dark red on the highlight strip; the
+		// remaining rows use black (native menu text colours).
 		auto* list = (std::vector<char>*)(uintptr_t)hud->m_Parameters[0x240/4];
 		if (!list)
 			return;
@@ -88,7 +89,7 @@ public:
 			std::memcpy(&item, list->data() + i, sizeof(item));
 			if (Node::IsLiveRegisteredNode(item) && EntityType::IsParentOf(tTextBox, item))
 				static_cast<TextBox*>(item)->SetTextColor(item == row
-					? ColorRGB(0.7f, 0.2f, 0.f, 1.f) : ColorRGB(0.f, 0.f, 0.f, 1.f));
+					? ColorRGB(0.8f, 0.14f, 0.f, 0.f) : ColorRGB(0.f, 0.f, 0.f, 0.f));
 		}
 	}
 

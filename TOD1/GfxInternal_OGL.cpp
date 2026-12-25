@@ -797,13 +797,15 @@ void GfxInternal_OGL::RenderTexturedQuad2D(void* textureObject,
 
     // Dx9 multiplies vertex alpha by the environment-map opacity
     // (SetEnvironmentMapOpacity); that is the channel the script
-    // opacity animation drives.
+    // opacity animation drives. D3D9's top-left fill rule also excludes
+    // the right/bottom edge of a quad while GL includes it; the extra 0.01
+    // px shift puts the boundary on the same side as D3D9.
     glColor4f(color.r, color.g, color.b, color.a * m_EnvironmentMapOpacity);
     glBegin(GL_QUADS);
-    glTexCoord2f(textl.x, textl.y); glVertex2f(tl.x, tl.y);
-    glTexCoord2f(texbl.x, texbl.y); glVertex2f(bl.x, bl.y);
-    glTexCoord2f(texbr.x, texbr.y); glVertex2f(br.x, br.y);
-    glTexCoord2f(textr.x, textr.y); glVertex2f(tr.x, tr.y);
+    glTexCoord2f(textl.x, textl.y); glVertex2f(tl.x - 0.51f, tl.y - 0.51f);
+    glTexCoord2f(texbl.x, texbl.y); glVertex2f(bl.x - 0.51f, bl.y - 0.51f);
+    glTexCoord2f(texbr.x, texbr.y); glVertex2f(br.x - 0.51f, br.y - 0.51f);
+    glTexCoord2f(textr.x, textr.y); glVertex2f(tr.x - 0.51f, tr.y - 0.51f);
     glEnd();
 
     glDisable(GL_TEXTURE_2D);
@@ -839,14 +841,14 @@ void GfxInternal_OGL::RenderTexturedQuad2D4(void* textureObject,
 
     glBegin(GL_QUADS);
     glColor4f(colorTl.r, colorTl.g, colorTl.b, colorTl.a * m_EnvironmentMapOpacity);
-    glTexCoord2f(textl.x, textl.y); glVertex2f(tl.x, tl.y);
+    glTexCoord2f(textl.x, textl.y); glVertex2f(tl.x - 0.51f, tl.y - 0.51f);
     glColor4f(colorBl.r, colorBl.g, colorBl.b, colorBl.a * m_EnvironmentMapOpacity);
-    glTexCoord2f(texbl.x, texbl.y); glVertex2f(bl.x, bl.y);
+    glTexCoord2f(texbl.x, texbl.y); glVertex2f(bl.x - 0.51f, bl.y - 0.51f);
     // GL_QUADS requires perimeter order, while the command stores TL/BL/TR/BR.
     glColor4f(colorBr.r, colorBr.g, colorBr.b, colorBr.a * m_EnvironmentMapOpacity);
-    glTexCoord2f(texbr.x, texbr.y); glVertex2f(br.x, br.y);
+    glTexCoord2f(texbr.x, texbr.y); glVertex2f(br.x - 0.51f, br.y - 0.51f);
     glColor4f(colorTr.r, colorTr.g, colorTr.b, colorTr.a * m_EnvironmentMapOpacity);
-    glTexCoord2f(textr.x, textr.y); glVertex2f(tr.x, tr.y);
+    glTexCoord2f(textr.x, textr.y); glVertex2f(tr.x - 0.51f, tr.y - 0.51f);
     glEnd();
 
     glDisable(GL_TEXTURE_2D);
@@ -1078,14 +1080,15 @@ void GfxInternal_OGL::RenderText(const Vector2f& topLeft, const Vector2f& bottom
     if (!m_DrawingText || !m_Context)
         return;
 
-    const ColorRGB color = usingColor ? ColorRGB(1.f, 1.f, 1.f, m_EnvironmentMapOpacity)
-                                        : ColorRGB(m_ActiveTextColor.r, m_ActiveTextColor.g, m_ActiveTextColor.b,
-                                                   m_ActiveTextColor.a * m_EnvironmentMapOpacity);
+    const ColorRGB color = usingColor ? ColorRGB(1.f, 1.f, 1.f, m_ActiveTextColor.a)
+                                        : m_ActiveTextColor;
+    // RenderTexturedQuad2D applies the -0.5 pixel offset and the
+    // environment-map opacity, so apply neither twice here.
     RenderTexturedQuad2D(m_TextTextureObject,
-                         Vector2f(topLeft.x - 0.5f, topLeft.y - 0.5f),
-                         Vector2f(topLeft.x - 0.5f, bottomRight.y - 0.5f),
-                         Vector2f(bottomRight.x - 0.5f, topLeft.y - 0.5f),
-                         Vector2f(bottomRight.x - 0.5f, bottomRight.y - 0.5f),
+                         topLeft,
+                         Vector2f(topLeft.x, bottomRight.y),
+                         Vector2f(bottomRight.x, topLeft.y),
+                         bottomRight,
                          texTopLeft,
                          Vector2f(texTopLeft.x, texBottomRight.y),
                          Vector2f(texBottomRight.x, texTopLeft.y),
@@ -1104,14 +1107,12 @@ void GfxInternal_OGL::RenderText2(const Vector2f& pos0, const Vector2f& pos1,
     if (!m_DrawingText || !m_Context)
         return;
 
-    const ColorRGB color = usingColor ? ColorRGB(1.f, 1.f, 1.f, m_EnvironmentMapOpacity)
-                                        : ColorRGB(m_ActiveTextColor.r, m_ActiveTextColor.g, m_ActiveTextColor.b,
-                                                   m_ActiveTextColor.a * m_EnvironmentMapOpacity);
+    const ColorRGB color = usingColor ? ColorRGB(1.f, 1.f, 1.f, m_ActiveTextColor.a)
+                                        : m_ActiveTextColor;
+    // RenderTexturedQuad2D applies the -0.5 pixel offset and the
+    // environment-map opacity, so apply neither twice here.
     RenderTexturedQuad2D(m_TextTextureObject,
-                         Vector2f(pos0.x - 0.5f, pos0.y - 0.5f),
-                         Vector2f(pos1.x - 0.5f, pos1.y - 0.5f),
-                         Vector2f(pos3.x - 0.5f, pos3.y - 0.5f),
-                         Vector2f(pos2.x - 0.5f, pos2.y - 0.5f),
+                         pos0, pos1, pos3, pos2,
                          uv0, uv1, uv3, uv2, color);
 }
 

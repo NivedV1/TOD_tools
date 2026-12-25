@@ -90,21 +90,19 @@ public:
 						Show(gfx->FindNode(name), true);
 					for (const char* name : {"Caption_Yellow", "Caption_Black"})
 						Label(gfx->FindNode(name), slot, Property(strings, 0x36));
-					Label(gfx->FindNode("Scroll_Tb"), slot, Property(strings, 0x30));
-					Node* select = gfx->FindNode("Select_Tb");
-					Node* enter = gfx->FindNode("Enter_KEY_Tb");
-					Label(select, slot, Property(strings, 0x31));
-					Label(enter, slot, 354);
-					// @6FBB01 positions the PC key after the localized Select label.
-					if (select && enter && EntityType::IsParentOf(tTextBox, select))
+					// The PC version label is bound by @700B70 (state 0x468).
+					// Resolve it here as well so the main page is complete
+					// even when the startup page bridge is entered directly.
+					Node* version = gfx->FindNode("PcVersionNum");
+					if (version && EntityType::IsParentOf(tTextBox, version))
 					{
-						Vector4f pos, anchor;
-						enter->GetPos(pos);
-						select->GetPos(anchor);
-						pos.x = anchor.x + static_cast<TextBox*>(select)->GetStringWidth() + 5.f;
-						enter->SetPos(pos);
+						char* versionStr = nullptr;
+						tBuiltin->GetVersionNumber(&versionStr);
+						if (versionStr)
+							static_cast<TextBox*>(version)->SetText(versionStr);
+						delete[] versionStr;
+						Show(version, true);
 					}
-					Show(gfx->FindNode("scroll_pc_spr"), true);
 					// The start page uses the authored narrow orange panel. Its
 					// border is a separate group from the shared page graphics.
 					Node* panel = gfx->FindNode("EffectBG");
@@ -242,32 +240,31 @@ public:
 	//  Credits confirm in Helper_6CA2D0 sends 0x46C first).
 	static void Helper_6FDA20(ScriptThread* thread)
 	{
-		Node* const common = CommonScriptNode;
-		if (!common || !common->m_Parameters)
-			return;
-		uint32_t* const p = common->m_Parameters;
 		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+		if (!settings || !settings->m_Parameters)
+			return;
+		uint32_t* const p = settings->m_Parameters;
 
-		common->_86B4B0(0x4E);
+		settings->_86B4B0(0x4E);
 		p[0x14C / sizeof(uint32_t)] = 0;
-		common->_86B4B0(0x2D);
+		settings->_86B4B0(0x2D);
 
 		if ((int)p[0x14C / sizeof(uint32_t)] > ListCount(p[0xC8 / sizeof(uint32_t)]) - 1)
 			return;
 
 		for (;;)
 		{
-			common->_86B4B0(0x2D);
+			settings->_86B4B0(0x2D);
 			const uint32_t elem = ListElem(p[0xC8 / sizeof(uint32_t)], (int)p[0x14C / sizeof(uint32_t)]);
-			ScriptThread::CurrentScriptNode = common;
+			ScriptThread::CurrentScriptNode = CommonScriptNode;
 			Helper_62E140(thread, elem);
 			ScriptThread::CurrentScriptNode = settings;
 			if (!thread || thread->HasCallStackRef())
 				return;
 
-			common->_86B4B0(0x4E);
+			settings->_86B4B0(0x4E);
 			p[0x14C / sizeof(uint32_t)] += 1;
-			common->_86B4B0(0x2D);
+			settings->_86B4B0(0x2D);
 			if ((int)p[0x14C / sizeof(uint32_t)] > ListCount(p[0xC8 / sizeof(uint32_t)]) - 1)
 				return;
 		}
@@ -297,40 +294,39 @@ public:
 		target->SetFlags((int)(target->m_Flags.m_Flags & 0xFFE));
 	}
 
-	//  Purpose: enable every node in the Common params+0xBC list
+	//  Purpose: enable every node in the settings params+0xBC list
 	//  (@6FD660, helper for settings state 0x469): journals
-	//  0x4E/0x2A on Common around a params+0x14C cursor walk
+	//  0x4E/0x2A on the current node around a params+0x14C cursor walk
 	//  (bound = count-4, native sub $4), running the enable helper
 	//  (@62E110) under CommonScriptNode per element. Tail sizes
 	//  the settings node's params+0x18 sprite via
 	//  GetSpriteSize/SetSpriteSize ({707, height, 1, 0}).
 	static void Helper_6FD660(ScriptThread* thread)
 	{
-		Node* const common = CommonScriptNode;
-		if (!common || !common->m_Parameters)
-			return;
-		uint32_t* const p = common->m_Parameters;
 		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+		if (!settings || !settings->m_Parameters)
+			return;
+		uint32_t* const p = settings->m_Parameters;
 
-		common->_86B4B0(0x4E);
+		settings->_86B4B0(0x4E);
 		p[0x14C / sizeof(uint32_t)] = 0;
-		common->_86B4B0(0x2A);
+		settings->_86B4B0(0x2A);
 
 		if ((int)p[0x14C / sizeof(uint32_t)] <= ListCount(p[0xBC / sizeof(uint32_t)]) - 4)
 		{
 			for (;;)
 			{
-				common->_86B4B0(0x2A);
+				settings->_86B4B0(0x2A);
 				const uint32_t elem = ListElem(p[0xBC / sizeof(uint32_t)], (int)p[0x14C / sizeof(uint32_t)]);
-				ScriptThread::CurrentScriptNode = common;
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
 				Helper_62E110(thread, elem);
 				ScriptThread::CurrentScriptNode = settings;
 				if (!thread || thread->HasCallStackRef())
 					return;
 
-				common->_86B4B0(0x4E);
+				settings->_86B4B0(0x4E);
 				p[0x14C / sizeof(uint32_t)] += 1;
-				common->_86B4B0(0x2A);
+				settings->_86B4B0(0x2A);
 				if ((int)p[0x14C / sizeof(uint32_t)] > ListCount(p[0xBC / sizeof(uint32_t)]) - 4)
 					break;
 			}
@@ -410,31 +406,30 @@ public:
 	//  at the end of the 0x46E teardown (@6FE030).
 	static void Helper_6FD7D0(ScriptThread* thread)
 	{
-		Node* const common = CommonScriptNode;
-		if (!common || !common->m_Parameters)
-			return;
-		uint32_t* const p = common->m_Parameters;
 		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+		if (!settings || !settings->m_Parameters)
+			return;
+		uint32_t* const p = settings->m_Parameters;
 
-		common->_86B4B0(0x4E);
+		settings->_86B4B0(0x4E);
 		p[0x14C / sizeof(uint32_t)] = 0;
-		common->_86B4B0(0x2A);
+		settings->_86B4B0(0x2A);
 
 		if ((int)p[0x14C / sizeof(uint32_t)] <= ListCount(p[0xBC / sizeof(uint32_t)]) - 1)
 		{
 			for (;;)
 			{
-				common->_86B4B0(0x2A);
+				settings->_86B4B0(0x2A);
 				const uint32_t elem = ListElem(p[0xBC / sizeof(uint32_t)], (int)p[0x14C / sizeof(uint32_t)]);
-				ScriptThread::CurrentScriptNode = common;
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
 				Helper_62E140(thread, elem);
 				ScriptThread::CurrentScriptNode = settings;
 				if (!thread || thread->HasCallStackRef())
 					return;
 
-				common->_86B4B0(0x4E);
+				settings->_86B4B0(0x4E);
 				p[0x14C / sizeof(uint32_t)] += 1;
-				common->_86B4B0(0x2A);
+				settings->_86B4B0(0x2A);
 				if ((int)p[0x14C / sizeof(uint32_t)] > ListCount(p[0xBC / sizeof(uint32_t)]) - 1)
 					break;
 			}
@@ -459,37 +454,36 @@ public:
 	//  @8F3AA0 set-size, preserving height).
 	static void Helper_6FD8B0(ScriptThread* thread)
 	{
-		Node* const common = CommonScriptNode;
-		if (!common || !common->m_Parameters)
-			return;
-		uint32_t* const p = common->m_Parameters;
 		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+		if (!settings || !settings->m_Parameters)
+			return;
+		uint32_t* const p = settings->m_Parameters;
 
-		common->_86B4B0(0x4E);
+		settings->_86B4B0(0x4E);
 		p[0x14C / sizeof(uint32_t)] = 0;
-		common->_86B4B0(0x2D);
+		settings->_86B4B0(0x2D);
 
 		if ((int)p[0x14C / sizeof(uint32_t)] <= ListCount(p[0xC8 / sizeof(uint32_t)]) - 1)
 		{
 			for (;;)
 			{
-				common->_86B4B0(0x2D);
+				settings->_86B4B0(0x2D);
 				const uint32_t elem = ListElem(p[0xC8 / sizeof(uint32_t)], (int)p[0x14C / sizeof(uint32_t)]);
-				ScriptThread::CurrentScriptNode = common;
+				ScriptThread::CurrentScriptNode = CommonScriptNode;
 				Helper_62E110(thread, elem);
 				ScriptThread::CurrentScriptNode = settings;
 				if (!thread || thread->HasCallStackRef())
 					return;
 
-				common->_86B4B0(0x4E);
+				settings->_86B4B0(0x4E);
 				p[0x14C / sizeof(uint32_t)] += 1;
-				common->_86B4B0(0x2D);
+				settings->_86B4B0(0x2D);
 				if ((int)p[0x14C / sizeof(uint32_t)] > ListCount(p[0xC8 / sizeof(uint32_t)]) - 1)
 					break;
 			}
 		}
 
-		Node* const bgNode = settings && settings->m_Parameters
+		Node* const bgNode = settings->m_Parameters
 			? ParamNode(settings, 0x18) : nullptr;
 		if (bgNode && EntityType::IsParentOf(tSprite, bgNode))
 		{
@@ -528,35 +522,34 @@ public:
 	//  whole of settings state 0x475 (@6FE860).
 	static void Helper_6FE470(ScriptThread* thread)
 	{
-		Node* const common = CommonScriptNode;
-		if (!common || !common->m_Parameters)
-			return;
-		uint32_t* const p = common->m_Parameters;
 		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
+		if (!settings || !settings->m_Parameters)
+			return;
+		uint32_t* const p = settings->m_Parameters;
 
 		static const unsigned listOffsets[4] = { 0xCC, 0xD0, 0xD4, 0xD8 };
 		static const unsigned journals[4] = { 0x2E, 0x2F, 0x30, 0x31 };
 		for (int w = 0; w < 4; ++w)
 		{
-			common->_86B4B0(0x4E);
+			settings->_86B4B0(0x4E);
 			p[0x14C / sizeof(uint32_t)] = 0;
-			common->_86B4B0(journals[w]);
+			settings->_86B4B0(journals[w]);
 
 			if ((int)p[0x14C / sizeof(uint32_t)] <= ListCount(p[listOffsets[w] / sizeof(uint32_t)]) - 1)
 			{
 				for (;;)
 				{
-					common->_86B4B0(journals[w]);
+					settings->_86B4B0(journals[w]);
 					const uint32_t elem = ListElem(p[listOffsets[w] / sizeof(uint32_t)], (int)p[0x14C / sizeof(uint32_t)]);
-					ScriptThread::CurrentScriptNode = common;
+					ScriptThread::CurrentScriptNode = CommonScriptNode;
 					Helper_62E140(thread, elem);
 					ScriptThread::CurrentScriptNode = settings;
 					if (!thread || thread->HasCallStackRef())
 						return;
 
-					common->_86B4B0(0x4E);
+					settings->_86B4B0(0x4E);
 					p[0x14C / sizeof(uint32_t)] += 1;
-					common->_86B4B0(journals[w]);
+					settings->_86B4B0(journals[w]);
 					if ((int)p[0x14C / sizeof(uint32_t)] > ListCount(p[listOffsets[w] / sizeof(uint32_t)]) - 1)
 						break;
 				}
@@ -997,82 +990,85 @@ public:
 	}
 
 	//  Purpose: settings state helper for method 0x472 (@700510):
-	//  four-word argument {w0,w1,w2,w3} drives three slot-index /
-	//  enable-disable branches (property polls 0xD0/0x31 gate the
-	//  first), property words 0xAF/0xB0/0xB1/0xB2 record the
-	//  branch outcomes, and the tail repositions the node to
-	//  string-width+1 three times.
+	//  four-word argument {w0,w1,w2,w3} drives the footer-hint slot /
+	//  enable-disable branches. Property polls 0xD0 (on the parent HUD)
+	//  and Cache+0x390 property 0x31 gate branch A; property words
+	//  0xAF/0xB0/0xB1/0xB2 are stored on the parent HUD. The tail sizes
+	//  the three footer text boxes (0x48 Scroll, 0x50 Back, 0x4C Select)
+	//  to their string width + 1.
 	static void Helper_700510(ScriptThread* thread, const uint32_t* buf)
 	{
 		Node* const settings = thread ? thread->CurrentCallStackNode() : nullptr;
 		if (!settings || !settings->m_Parameters || !buf)
 			return;
+		Node* const hud = settings->GetParent();
+		Node* const cache390 = ParamNode(CacheScriptNode, 0x390);
 
-		bool firstBranch = false;
+		int modeA = 0;
 		if (buf[0] != 0)
 		{
 			uint32_t pollD0 = 0, poll31 = 0;
-			PollWord_869E80(settings, 0xD0, pollD0);
-			PollWord_869E80(settings, 0x31, poll31);
+			PollWord_869E80(hud, 0xD0, pollD0);
+			PollWord_869E80(cache390, 0x31, poll31);
 			if (pollD0 != 1 || buf[0] != poll31)
-			{
-				SetSlotIndexOn(settings, (int)buf[0]);
-				if (!EnableParamWord(thread, settings, 0x4C))
-					return;
-				if (!EnableParamWord(thread, settings, 0x58))
-					return;
-				firstBranch = true;
-			}
+				modeA = 1;
 		}
-		if (!firstBranch)
+		if (modeA == 0)
 		{
-			SetSlotIndexOn(settings, 0);
+			SetSlotIndexOn(ParamNode(settings, 0x4C), 0);
 			if (!DisableParamWord(thread, settings, 0x4C))
 				return;
 			if (!DisableParamWord(thread, settings, 0x58))
 				return;
-			AddPropWord(settings, 0xAF, 0);
+			AddPropWord(hud, 0xAF, 0);
 		}
-		AddPropWord(settings, 0xAF, 1);
+		else
+		{
+			SetSlotIndexOn(ParamNode(settings, 0x4C), (int)buf[0]);
+			if (!EnableParamWord(thread, settings, 0x4C))
+				return;
+			if (!EnableParamWord(thread, settings, 0x58))
+				return;
+		}
+		AddPropWord(hud, 0xAF, 1);
 
-		uint32_t branchWord = 0;
 		if (buf[1] == 0)
 		{
-			SetSlotIndexOn(settings, 0);
+			SetSlotIndexOn(ParamNode(settings, 0x50), 0);
 			if (!DisableParamWord(thread, settings, 0x50))
 				return;
 			if (!DisableParamWord(thread, settings, 0x5C))
 				return;
-			branchWord = 0;
+			AddPropWord(hud, 0xB0, 0);
 		}
 		else
 		{
-			SetSlotIndexOn(settings, (int)buf[1]);
+			SetSlotIndexOn(ParamNode(settings, 0x50), (int)buf[1]);
 			if (!EnableParamWord(thread, settings, 0x50))
 				return;
 			if (!EnableParamWord(thread, settings, 0x5C))
 				return;
-			branchWord = 1;
+			AddPropWord(hud, 0xB0, 1);
 		}
-		AddPropWord(settings, 0xB0, branchWord);
 
 		uint32_t pollD0b = 0;
-		PollWord_869E80(settings, 0xD0, pollD0b);
+		PollWord_869E80(hud, 0xD0, pollD0b);
+		int modeC = 0;
 		if (buf[2] == 0 || (pollD0b != 0 && buf[3] == 0))
 		{
-			SetSlotIndexOn(settings, 0);
+			SetSlotIndexOn(ParamNode(settings, 0x48), 0);
 			if (!DisableParamWord(thread, settings, 0x48))
 				return;
 			if (!DisableParamWord(thread, settings, 0x54))
 				return;
 			if (!DisableParamWord(thread, settings, 0x60))
 				return;
-			AddPropWord(settings, 0xB1, 0);
-			branchWord = 0;
+			AddPropWord(hud, 0xB1, 0);
+			modeC = 0;
 		}
 		else
 		{
-			SetSlotIndexOn(settings, (int)buf[2]);
+			SetSlotIndexOn(ParamNode(settings, 0x48), (int)buf[2]);
 			if (!EnableParamWord(thread, settings, 0x48))
 				return;
 			if (buf[3] == 0)
@@ -1081,8 +1077,8 @@ public:
 					return;
 				if (!DisableParamWord(thread, settings, 0x60))
 					return;
-				AddPropWord(settings, 0xB1, 0);
-				branchWord = 1;
+				AddPropWord(hud, 0xB1, 0);
+				modeC = 1;
 			}
 			else
 			{
@@ -1090,15 +1086,25 @@ public:
 					return;
 				if (!DisableParamWord(thread, settings, 0x54))
 					return;
-				AddPropWord(settings, 0xB1, 1);
-				branchWord = 0;
+				AddPropWord(hud, 0xB1, 1);
+				modeC = 0;
 			}
 		}
-		AddPropWord(settings, 0xB2, branchWord);
+		AddPropWord(hud, 0xB2, modeC);
 
-		if (settings && EntityType::IsParentOf(tTextBox, settings))
-			for (int i = 0; i < 3; ++i)
-				SetNodePosX(settings, (float)static_cast<TextBox*>(settings)->GetStringWidth() + 1.0f);
+		for (uint32_t offset : { 0x48u, 0x50u, 0x4Cu })
+		{
+			Node* const node = ParamNode(settings, offset);
+			if (node && EntityType::IsParentOf(tTextBox, node))
+			{
+				auto* sprite = static_cast<Sprite*>(node);
+				Vector4f size;
+				sprite->GetSpriteSize(size);
+				size.x = (float)static_cast<TextBox*>(node)->GetStringWidth() + 1.0f;
+				size.a = 0.0f;
+				sprite->SetSpriteSize(size);
+			}
+		}
 	}
 
 	//  Purpose: settings state for method 0x472 (@702090): copies
