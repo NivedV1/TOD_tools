@@ -3054,11 +3054,20 @@ void Node::SetScriptData(Defragmentator* defrag, EntityScriptData* data)
     const int blockinglistid = m_GlobalIdInBlockigList;
     if (blockinglistid >= 0)
     {
-        NodesWithUpdateOrBlockingScripts[blockinglistid].m_Flags.m_GlobalId = -1;
-        NodesWithUpdateOrBlockingScripts[blockinglistid].m_Flags.m_Id = -1;
-
+        NodeInfo& entry = NodesWithUpdateOrBlockingScripts[blockinglistid];
         if (data && data->m_ScriptThread)
-            NodesWithUpdateOrBlockingScripts[blockinglistid].m_Flags.PositionInStack = data->m_ScriptThread->m_StackSize;
+        {
+            //  Keep the native registry flags in sync when a thread is
+            //  re-associated with an existing entry (see AddToBlockingList).
+            entry.m_Flags.m_Id = (short)((m_Flags.m_Flags & 0xFFF) | ((m_Flags.m_Flags >> 16) & 1));
+            entry.m_Flags.m_GlobalId = 0x22;
+            entry.m_Flags.PositionInStack = (short)(data->m_ScriptThread->m_ThreadFlags.Priority & 3);
+            entry.m_Flags.m_FlagsHigh = 1;
+        }
+        else
+        {
+            entry.m_Flags.m_RawFlags = 0;
+        }
     }
     m_ScriptData = data;
     m_Defragmentator = defrag;
@@ -3082,7 +3091,18 @@ void Node::AddToBlockingList()
     NodeInfo info = {};
     info.m_Node = this;
     info.m_Flags.m_Id = (short)((m_Flags.m_Flags & 0xFFF) | ((m_Flags.m_Flags >> 16) & 1));
-    info.m_Flags.PositionInStack = (short)m_ScriptData->m_ScriptThread->m_StackSize & 3;
+    //  Native CountBlockingScriptNodes (@0x894160) fills the high flag
+    //  bits after the low word is written. Its secured traversal is not
+    //  ported, so seed the active-script selection here:
+    //    bit 17 (m_GlobalId bit 1) + PositionInStack == 1 => category-1
+    //      script thread (RunThreadTick896180 runs RunRegistryThread);
+    //    bit 21 (m_GlobalId bit 5) = thread priority present;
+    //    bit 24 (m_FlagsHigh bit 0) bypasses the 16-frame round-robin
+    //      slice so the thread is serviced every frame, matching the
+    //      pre-@896180 port pump.
+    info.m_Flags.m_GlobalId = 0x22;
+    info.m_Flags.PositionInStack = (short)(m_ScriptData->m_ScriptThread->m_ThreadFlags.Priority & 3);
+    info.m_Flags.m_FlagsHigh = 1;
     m_GlobalIdInBlockigList = (int)NodesWithUpdateOrBlockingScripts.size();
     NodesWithUpdateOrBlockingScripts.push_back(info);
 }
@@ -3518,7 +3538,8 @@ void Node::_88E6A0(Node* node)
     if (!qdtree && node->m_Parent)
         qdtree = node->m_Parent->GetEntityQuadTreeOrParentQuadTree();
 
-    if (qdtree && node->m_GlobalIdInSceneList >= 0)
+    if (qdtree && node->m_GlobalIdInSceneList >= 0 &&
+        node->m_GlobalIdInSceneList < (int)NodesList.size())
     {
         AuxQuadTree* const nodeQdtree = AuxQuadTree::GetForNode(node);
         if (nodeQdtree && nodeQdtree != qdtree)

@@ -378,6 +378,16 @@ void AuxQuadTree::UnlinkSpatialTree()
 
 void AuxQuadTree::Refresh()
 {
+    //  Port guard: refresh each aux-tree node once per outer call so a
+    //  cyclic sibling chain cannot recurse forever.
+    static int refreshDepth = 0;
+    static std::unordered_set<AuxQuadTree*> refreshVisited;
+    if (refreshDepth == 0)
+        refreshVisited.clear();
+    if (!refreshVisited.insert(this).second)
+        return;
+    ++refreshDepth;
+
     //  @8A2EE0 -- refresh one aux-tree node (and, recursively, its sibling
     //  list): re-register the owner's collision volume, recompute the world
     //  bounds, classify the LOD in m_UserType bits 28-31, keep the spatial
@@ -511,6 +521,8 @@ void AuxQuadTree::Refresh()
 
     for (AuxQuadTree* child = m_FirstSibling; child; child = child->m_NextSibling)
         child->Refresh();
+
+    --refreshDepth;
 }
 
 void AuxQuadTree::SetLodLevel(const Vector4f& pos)

@@ -179,7 +179,10 @@ void Entity::SetScriptPriority(const unsigned char priority)
     
     const short globid = m_ScriptData->m_ScriptThread->m_ScriptNode->m_GlobalIdInBlockigList;
     if (globid >= 0)
-        Node::NodesWithUpdateOrBlockingScripts[globid].m_Flags.m_GlobalId = m_ScriptData->m_ScriptThread->m_ThreadFlags.Priority;
+        //  Native @0x8944cb/@0x894685 copies the thread priority into the
+        //  registry entry's PositionInStack (category, bits 22..23), not the
+        //  m_GlobalId bits.
+        Node::NodesWithUpdateOrBlockingScripts[globid].m_Flags.PositionInStack = priority & 3;
 }
 
 void Entity::GetPropertyId(int* args) const

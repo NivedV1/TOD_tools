@@ -108,7 +108,11 @@ void Scene::AllocateMainQuadTreeNodes(const unsigned int num, const AllocatorInd
         return;
 
     QuadTreeNodesAllocated = num;
-    MainQuadTreeNodes = new QuadTreeNode[num];
+    //  Value-initialize the pool: a recreated tree reuses the same heap block
+    //  and stale field_18 parent links from the old tree formed cycles when
+    //  GetCellCenter walked them (hit on MoviePlayer::DeallocateStream ->
+    //  _896BA0 during the intro).
+    MainQuadTreeNodes = new QuadTreeNode[num]();
 
     //  Free-list links: cell i points at i + 1, the last cell terminates.
     for (uint32_t i = 0; i < num - 1; ++i)
@@ -123,7 +127,7 @@ void Scene::AllocateAuxQuadTreeNodes(const uint32_t num, const AllocatorIndex al
     if (AuxQuadTreeNodes)
         return;
 
-    AuxQuadTreeNodes = new QuadTreeNode[num];
+    AuxQuadTreeNodes = new QuadTreeNode[num]();
     if (num - 1 > 0)
     {
         for (uint32_t i = 0; i < num - 1; ++i)
@@ -2723,6 +2727,46 @@ void Scene::Update()
     }
     StoreGameCamera();
 
+    //  Port bridge: the frontend .main VM script requests the startup menu
+    //  by sending method 0x280 to HUD_root after init_cache marks its
+    //  params+0x50 = 1 (LabA65 @713440). The port does not execute VM sends,
+    //  so on the first frontend update forward 0x280 to HUD_root; HUD_root
+    //  opens InterMission_HUD (0x482), which builds the startup page.
+    if (FindNode("StartMap") && !FindNode("StartScreen"))
+    {
+        static Scene* menuBridgeScene = nullptr;
+        static bool menuBridgeRequested = false;
+        if (menuBridgeScene != this)
+        {
+            menuBridgeScene = this;
+            menuBridgeRequested = false;
+        }
+        if (!menuBridgeRequested)
+        {
+            Node* const hudRoot = FindNode("HUD");
+            if (hudRoot && hudRoot->m_Parameters)
+            {
+                //  The native startup fade-out of UberBlackScreen is driven
+                //  from init_cache Case16; until that runs it covers the
+                //  menu. Drop it here like the mission-load bridge below
+                //  does when the fade registration does not complete.
+                Node* const uber = (CacheScriptNode && CacheScriptNode->m_Parameters)
+                    ? (Node*)(uintptr_t)CacheScriptNode->m_Parameters[0x314 / sizeof(uint32_t)] : nullptr;
+                if (uber)
+                {
+                    uber->SetFlags(uber->m_Flags.m_Flags | 1u);
+                    if (EntityType::IsParentOf(tSprite, uber))
+                    {
+                        static_cast<Sprite*>(uber)->SetOpacity(0.f);
+                        static_cast<Sprite*>(uber)->SetSpriteSize(Vector4f(0.f, 0.f, 0.f, 0.f));
+                    }
+                }
+                hudRoot->m_Parameters[0x50 / sizeof(uint32_t)] = 1;
+                hudRoot->TriggerGlobalScript(0x280, nullptr);
+                menuBridgeRequested = true;
+            }
+        }
+    }
 
     if (SceneInstance)
         NodeTick::Run(SceneInstance->m_FirstChild, 0);
@@ -3076,29 +3120,45 @@ void Scene::_895F50()
 {
     //  @895F50: release the quad tree infrastructure owned by the scene.
 
-    //  @8A24C0 (called on m_QuadTree and recursively on every child's quad
-    //  tree, @892E10) is an unresolved protected thunk in the reference image.
-    //  The port's closest recovered counterpart is AuxQuadTree::_8A3320(),
-    //  which drops the tree's internal node references.
+    //  @8A24C0 (called on m_QuadTree and on every child's quad tree via
+    //  @892E10) unlinks the aux-trail from the spatial tree and clears the
+    //  "linked" bit. The port previously called _8A3320() (a refresh) here,
+    //  which left stale field_10 cell indices pointing into the deleted
+    //  pool; the next CreateQuadTrees then read a cyclic parent chain.
     struct ReleaseQuadTrees
     {
-        static void Run(Node* node)
+        static void UnlinkTree(::AuxQuadTree* tree, std::unordered_set<::AuxQuadTree*>& seenQuad)
+        {
+            for (::AuxQuadTree* t = tree; t; t = t->m_NextSibling)
+            {
+                if (!seenQuad.insert(t).second)
+                    continue;
+                t->UnlinkSpatialTree();
+                UnlinkTree(t->m_FirstSibling, seenQuad);
+            }
+        }
+
+        static void Run(Node* node, std::unordered_set<Node*>& seenNode,
+                         std::unordered_set<::AuxQuadTree*>& seenQuad)
         {
             for (; node; node = node->m_NextSibling)
             {
+                if (!seenNode.insert(node).second)
+                    continue;
                 if (node->m_QuadTree)
-                    node->m_QuadTree->_8A3320();
-
-                Run(node->m_FirstChild);
+                    UnlinkTree(node->m_QuadTree, seenQuad);
+                Run(node->m_FirstChild, seenNode, seenQuad);
             }
         }
     };
 
+    std::unordered_set<Node*> seenNodes;
+    std::unordered_set<::AuxQuadTree*> seenQuads;
+    seenNodes.insert(this);
     if (m_QuadTree)
-        m_QuadTree->_8A3320();
-
+        ReleaseQuadTrees::UnlinkTree(m_QuadTree, seenQuads);
     for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
-        ReleaseQuadTrees::Run(child);
+        ReleaseQuadTrees::Run(child, seenNodes, seenQuads);
 
     if (MainQuadTree)
     {
@@ -4444,11 +4504,29 @@ void Scene::TriggerScriptForAllChildren(int scriptId, Node* node, int* args)
 
 void Scene::RefreshChildrenQuadTrees(Node* node)
 {
-    if (node->m_QuadTree)
-        node->m_QuadTree->Refresh();
+    //  Port guard: a malformed/cyclic sibling chain must not recurse
+    //  forever while CreateQuadTrees rebuilds the scene after a load.
+    //  Visit each node once instead (same guard idiom as NodeTick::Run
+    //  and Node::_88C310).
+    static std::unordered_set<Node*> visited;
+    visited.clear();
+    std::vector<Node*> pending;
+    for (Node* n = node; n; n = n->m_NextSibling)
+        if (visited.insert(n).second)
+            pending.push_back(n);
 
-    for (Node* node_ = node->m_FirstChild; node_; node_ = node_->m_NextSibling)
-        RefreshChildrenQuadTrees(node_);
+    while (!pending.empty())
+    {
+        Node* const current = pending.back();
+        pending.pop_back();
+
+        if (current->m_QuadTree)
+            current->m_QuadTree->Refresh();
+
+        for (Node* child = current->m_FirstChild; child; child = child->m_NextSibling)
+            if (visited.insert(child).second)
+                pending.push_back(child);
+    }
 }
 
 void Scene::Register()

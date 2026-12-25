@@ -179,17 +179,11 @@ public:
 	//  Null chain links return nullptr (port guard).
 	static Node* ElemAt(const uint32_t listWord, const int index, DataType* listType)
 	{
-		if (!listWord || !listType)
+		//  Port lists are ListType::ListStorage (std::vector<char>), not the
+		//  native list header; use the checked ListType accessor.
+		if (!listWord || !listType || listType->TypeId != DataType::TYPE_LIST)
 			return nullptr;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return nullptr;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return nullptr;
-		const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-		return (Node*)(uintptr_t)(*(const uint32_t*)(uintptr_t)(
-			base + (uint32_t)(scale * index) * 4));
+		return (Node*)(uintptr_t)static_cast<ListType*>(listType)->ReadElementWord(listWord, index);
 	}
 
 	//  Purpose: element-size word of a list type ([type+0x24],

@@ -15,6 +15,51 @@ EntityType* tCollisionProbe;
 std::vector<CollisionProbe*> CollisionProbe::ProbesList;
 unsigned int CollisionProbe::CachedProbes;
 
+namespace
+{
+    //  Native 4-word list container helpers for CachedProbe's embedded lists.
+    //  Container is {buffer, count, capacity, flags}; flags bit 0x100 means
+    //  the buffer is owned and must be returned through MemoryManager.
+    void ReleaseNativeList(int32_t* list)
+    {
+        if (list && (static_cast<uint32_t>(list[3]) & 0x100u) && list[0])
+            MemoryManager::ReleaseMemory((void*)(uintptr_t)list[0], false);
+        if (list)
+            list[0] = list[1] = list[2] = list[3] = 0;
+    }
+
+    void ReserveNativeWords(int32_t* list, const int count)
+    {
+        if (!list || count <= list[2])
+            return;
+        const int newCapacity = count;
+        uint32_t* newBuffer = (uint32_t*)MemoryManager::AllocateByType(
+            (AllocatorIndex)((uint32_t)list[3] & 0xffu), (size_t)newCapacity * 4);
+        if (!newBuffer)
+        {
+            list[3] |= 0x400;
+            return;
+        }
+        if (list[1] > 0 && list[0])
+            std::memcpy(newBuffer, (void*)(uintptr_t)list[0], (size_t)list[1] * 4);
+        if ((uint32_t)list[3] & 0x100u)
+            MemoryManager::ReleaseMemory((void*)(uintptr_t)list[0], false);
+        list[0] = (int32_t)(uintptr_t)newBuffer;
+        list[2] = newCapacity;
+        list[3] |= 0x100;
+    }
+
+    void AppendNativeWord(int32_t* list, const uint32_t value)
+    {
+        if (!list)
+            return;
+        if (list[1] >= list[2])
+            ReserveNativeWords(list, list[2] ? list[2] + (list[2] >> 1) + 1 : 4);
+        if (list[1] < list[2])
+            ((uint32_t*)(uintptr_t)list[0])[list[1]++] = value;
+    }
+}
+
 void TransposeBasisMatrix34(BasisMatrix34& matrix)
 {
     //  @4684E0 (body 0x4684E0-0x4687C5, no callees): the native SSE sequence
@@ -362,10 +407,7 @@ void CollisionProbe::Update_Impl(const bool updateForLine, const Vector4f& vec1,
                 //  Skipped candidate: native frees the probe inline (the
                 //  _8B60D0 sequence at @8B69D7-@8B6A21); index 0 ends the walk.
                 if (cached)
-                {
-                    CachedProbes--;
-                    delete cached;
-                }
+                    _8B60D0(cached);
                 if (index == 0)
                     break;
                 continue;
@@ -396,16 +438,18 @@ void CollisionProbe::Update_Impl(const bool updateForLine, const Vector4f& vec1,
             if (!cached)
             {
                 cached = _8B5FB0();
+                cached->m_Owner = ownerNode;
                 cached->m_ColSphere = (CollisionSphere*)ownerNode;
-                ownerNode->_88F1E0(reinterpret_cast<int32_t*>(cached));
+                cached->m_PairList[1] = 0;
+                ownerNode->_88F1E0(cached->m_PairList);
 
                 const uint32_t surfaceBits = collisionNode ? ((*(const uint8_t*)((const char*)collisionNode + 0x72) & 0xf) << 0x10) : 0;
                 cached->field_18 = (cached->field_18 & ~0xf0000) | (surfaceBits & 0xf0000);
             }
             else if (collisionNode && ((((cached->field_18 >> 0x10) ^ *(const uint8_t*)((const char*)collisionNode + 0x72)) & 0xf) != 0))
             {
-                cached->m_ProbesList.clear();
-                cached->m_ColSphere->_88F1E0(reinterpret_cast<int32_t*>(cached));
+                cached->m_PairList[1] = 0;
+                cached->m_ColSphere->_88F1E0(cached->m_PairList);
 
                 const uint32_t surfaceBits = (uint32_t)*(const uint16_t*)((const char*)collisionNode + 0x72) << 0x10;
                 cached->field_18 = (cached->field_18 & ~0xf0000) | (surfaceBits & 0xf0000);
@@ -413,12 +457,16 @@ void CollisionProbe::Update_Impl(const bool updateForLine, const Vector4f& vec1,
 
             if (collisionNode)
             {
-                //  Native tagged collision-volume chain through the unmodelled
-                //  +0x50/+0x54 fields of the node and its collision data.
-                void* const collisionData = *(void**)((char*)collisionNode + 0x50);
-                if (collisionData)
+                //  Native tagged collision-volume chain: Model+0x50 is
+                //  m_ModelRes.m_AssetPtr and the tagged pointer lives in
+                //  ModelAsset::field_54. Read the named member instead of
+                //  raw +0x54: the port's std::vector is 12 bytes (native
+                //  VC8 vector is 16), so ModelAsset's field offsets differ.
+                ModelAsset* const modelAsset =
+                    static_cast<ModelAsset*>(*(void**)((char*)collisionNode + 0x50));
+                if (modelAsset)
                 {
-                    const uint32_t taggedVolume = *(const uint32_t*)((const char*)collisionData + 0x54);
+                    const uint32_t taggedVolume = (uint32_t)(uintptr_t)modelAsset->field_54;
                     void* const collisionVolume = ((taggedVolume & ~3u) != 0) ? *(void**)((uintptr_t)(taggedVolume & ~3u) + 0x10) : nullptr;
                     if (collisionVolume)
                     {
@@ -452,8 +500,8 @@ void CollisionProbe::Update_Impl(const bool updateForLine, const Vector4f& vec1,
                         //  @889F70); the push_back growth below subsumes the
                         //  size part, so only the reserve is kept.
                         const int queryHullCount = AuxQuadTreeInfo::Instance->field_34;
-                        if ((int)cached->m_HullsList.capacity() < queryHullCount)
-                            cached->m_HullsList.reserve(queryHullCount);
+                        ReserveNativeWords(cached->m_HullList, queryHullCount);
+                        cached->m_HullList[1] = 0;
 
                         cached->field_18 &= ~0xff;
                         cached->field_18 |= 0xff00;
@@ -461,7 +509,7 @@ void CollisionProbe::Update_Impl(const bool updateForLine, const Vector4f& vec1,
                         for (AuxQuadTree* hull = ((QuadTree*)collisionVolume)->_8BC640(); hull; hull = ((QuadTree*)collisionVolume)->_8BB260(hull))
                         {
                             CollisionVolumeInfo* const volumeInfo = *(CollisionVolumeInfo**)(void*)hull;
-                            cached->m_HullsList.push_back((int)volumeInfo);
+                            AppendNativeWord(cached->m_HullList, (uint32_t)(uintptr_t)volumeInfo);
 
                             const uint32_t flags = volumeInfo->m_TypeMask;
                             const uint8_t packed = (uint8_t)((((flags >> 0x17) & 0xf) << 4) | ((flags >> 0xa) & 0xf));
@@ -492,8 +540,7 @@ void CollisionProbe::Update_Impl(const bool updateForLine, const Vector4f& vec1,
     {
         CachedProbe* const next = stale->m_Next;
         stale->m_ColSphere->m_QuadTree->field_30 = 0;
-        CachedProbes--;
-        delete stale;
+        _8B60D0(stale);
         stale = next;
     }
 
@@ -715,40 +762,29 @@ bool CollisionProbe::IsLineColliding_Impl(const int, const Vector4f& vec1, const
 
         for (CachedProbe* entry = m_CachedProbes; entry; entry = entry->m_Next)
         {
-            //  Native list shapes: a non-empty hulls list (+0x14 count)
-            //  makes the entry a single owner/hulls test; otherwise each
-            //  ProbeInfo pair (+0x00 array, +0x04 count) supplies a sphere
-            //  node and its tagged (+0x04 count word's) volume list.
-            const bool useHulls = !entry->m_HullsList.empty();
-            const int pairCount = useHulls ? 1 : (int)entry->m_ProbesList.size();
+            //  Hull-list entries are native-compatible (m_HullList). The
+            //  pair-list path still needs the native hull-set header that
+            //  Model::_884860/CollisionInfo do not expose in the port, so
+            //  skip entries without cached hulls rather than misreading them.
+            const int hullCount = entry->m_HullList[1];
+            const int pairCount = hullCount > 0 ? 1 : 0;
+            const uint32_t* const hullWords =
+                hullCount > 0 ? (const uint32_t*)(uintptr_t)entry->m_HullList[0] : nullptr;
 
             for (int pairIndex = 0; pairIndex < pairCount; ++pairIndex)
             {
-                Node* candidateNode = nullptr;
-                const ProbeInfo* probeInfo = nullptr;
-                if (useHulls)
-                {
-                    candidateNode = entry->m_Owner;
-                }
-                else
-                {
-                    probeInfo = &entry->m_ProbesList[pairIndex];
-                    candidateNode = probeInfo->m_HintSphere;
-                }
+                Node* const candidateNode = entry->m_Owner;
+                if (!candidateNode)
+                    continue;
 
                 if ((((candidateNode->m_Flags.m_Flags >> 0x10) | candidateNode->m_Flags.m_Flags) & 1) != 0)
                     continue;
 
-                const int volumeCount = useHulls ? (int)entry->m_HullsList.size()
-                                                  : (int)probeInfo->m_HintVolumesList->size();
+                const int volumeCount = hullCount;
 
                 for (int volumeIndex = 0; volumeIndex < volumeCount; ++volumeIndex)
                 {
-                    uint32_t volumeWord = 0;
-                    if (useHulls)
-                        volumeWord = (uint32_t)entry->m_HullsList[volumeIndex];
-                    else
-                        volumeWord = (uint32_t)(uintptr_t)(*probeInfo->m_HintVolumesList)[volumeIndex] & ~3u;
+                    const uint32_t volumeWord = hullWords[volumeIndex];
 
                     CollisionVolumeInfo* const volume = (CollisionVolumeInfo*)(uintptr_t)volumeWord;
 
@@ -1032,8 +1068,11 @@ bool CollisionProbe::GetClosestNode_Impl(const int, const Vector4f& vec1, const 
 			CachedProbe* const nextEntry = *(CachedProbe**)(entryBytes + 0x28);
 			Node* const entryOwner = *(Node**)(entryBytes + 0x20);
 
+			//  Pair-list entries point at native hull-set headers the port's
+			//  Model/CollisionInfo do not provide yet; only walk hull lists.
+			const bool hasHulls = entry->m_HullList[1] > 0;
 			entry = nextEntry;
-			if (nodeDisabled(entryOwner))
+			if (!entryOwner || nodeDisabled(entryOwner) || !hasHulls)
 				continue;
 
 			const Vector4f& bounds = entryOwner->m_QuadTree->m_Bounds;
@@ -1384,10 +1423,12 @@ void CollisionProbe::ClearCache_Impl()
         {
             currentProbe = m_CachedProbes;
             nextProbe = currentProbe->m_Next;
-            CachedProbes--;
-
-            if (currentProbe)
-                delete currentProbe;
+            //  CachedProbes are allocated by _8B5FB0 from the
+            //  COLLISION_CACHE_ENTRIES pool, so release through the same
+            //  destructor + ReleaseMemory pairing as _8B60D0 (which also
+            //  decrements the live counter). Plain delete was mismatched and
+            //  aborted in the allocator.
+            _8B60D0(currentProbe);
 
             m_CachedProbes = nextProbe;
         } while (nextProbe);
@@ -1578,6 +1619,8 @@ void CollisionProbe::_8B60D0(CachedProbe* probe)
 	if (!probe)
 		return;
 
+	ReleaseNativeList(probe->m_PairList);
+	ReleaseNativeList(probe->m_HullList);
 	probe->~CachedProbe();
 	MemoryManager::ReleaseMemory(probe, false);
 }

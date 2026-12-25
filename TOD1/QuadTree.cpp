@@ -442,6 +442,9 @@ void QuadTree::GetCellCenter(const int16_t cellIndex, float* centerXY) const
     int16_t parent = cell->field_18;
     if (parent != -1)
     {
+        //  Port guard: cap the parent walk so a malformed/recycled pool cell
+        //  cannot form an infinite loop (native trees are acyclic).
+        int steps = 0;
         do
         {
             const uint8_t bits = (uint8_t)cell->field_1B;
@@ -451,7 +454,7 @@ void QuadTree::GetCellCenter(const int16_t cellIndex, float* centerXY) const
             topCell = cell;
             cell = &Scene::MainQuadTreeNodes[parent];
             parent = cell->field_18;
-        } while (parent != -1);
+        } while (parent != -1 && ++steps < 64);
         topCell = cell;
     }
 

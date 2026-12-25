@@ -69,10 +69,16 @@ class CollisionProbe : public Node
         CollisionSphere    *m_HintSphere;
     };
 
+    //  Native CachedProbe layout (0x30 bytes): two native list containers
+    //  {buffer,count,capacity,flags} followed by owner, mask/surface word,
+    //  next link and the collision sphere. Node::_88F1E0 & 0x892080 write a
+    //  native pair list straight into this object, so the old std::vector
+    //  members here were overwritten and corrupted. Using the native container
+    //  words keeps both the raw @8B8720 accesses and _88F1E0 consistent.
     struct CachedProbe 
     {
-        std::vector<ProbeInfo>  m_ProbesList;
-        std::vector<int>    m_HullsList;
+        int32_t           m_PairList[4];
+        int32_t           m_HullList[4];
         Node               *m_Owner;
         int                 field_18;
         CachedProbe        *m_Next;

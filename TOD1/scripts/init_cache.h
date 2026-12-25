@@ -1270,7 +1270,9 @@ public:
 
 		auto findOn = [&](Node* base, const char* name) -> Node*
 		{
-			if (!base)
+			//  Port guard: a script parameter slot can hold an uninitialized
+			//  small word (observed 0x10000) instead of a node pointer.
+			if (!base || !Node::IsLiveRegisteredNode(base))
 				return nullptr;
 			int fa[2] = {0, (int)(uintptr_t)name};
 			base->FindNode_Impl(fa);
@@ -1836,7 +1838,9 @@ public:
 
 		auto findOn = [&](Node* base, const char* name) -> Node*
 		{
-			if (!base)
+			//  Port guard: a script parameter slot can hold an uninitialized
+			//  small word (observed 0x10000) instead of a node pointer.
+			if (!base || !Node::IsLiveRegisteredNode(base))
 				return nullptr;
 			int fa[2] = {0, (int)(uintptr_t)name};
 			base->FindNode_Impl(fa);
@@ -2028,7 +2032,9 @@ public:
 
 		auto findOn = [&](Node* base, const char* name) -> Node*
 		{
-			if (!base)
+			//  Port guard: a script parameter slot can hold an uninitialized
+			//  small word (observed 0x10000) instead of a node pointer.
+			if (!base || !Node::IsLiveRegisteredNode(base))
 				return nullptr;
 			int fa[2] = {0, (int)(uintptr_t)name};
 			base->FindNode_Impl(fa);
@@ -2413,7 +2419,9 @@ public:
 		};
 		auto findOn = [&](Node* base, const char* name) -> Node*
 		{
-			if (!base)
+			//  Port guard: a script parameter slot can hold an uninitialized
+			//  small word (observed 0x10000) instead of a node pointer.
+			if (!base || !Node::IsLiveRegisteredNode(base))
 				return nullptr;
 			int fa[2] = {0, (int)name};
 			base->FindNode_Impl(fa);

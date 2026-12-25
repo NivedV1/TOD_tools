@@ -78,34 +78,32 @@ public:
 		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 1;
 	}
 
-	//  Purpose: count of a list(entity) word, as native
-	//  computes it inline: *(listWord+8) / elemSize65.
+	//  Purpose: count of a list(entity) word. Native reads the list header
+	//  inline (*(listWord+8) / elemSize65), but the port stores lists in a
+	//  std::vector<char> (ListType::ListStorage), so that raw walk reads the
+	//  vector's capacity pointer. Use the checked ListType operation instead
+	//  (same port fix as default_deathPosePlaceholders).
 	static int32_t EntityListCount65(const uint32_t listWord)
 	{
-		if (!listWord)
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listWord || !listType || listType->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const int32_t scale = List65ElemSize();
-		if (scale == 0)
-			return 0;
-		return *(const int32_t*)((const char*)(uintptr_t)listWord + 8) / scale;
+		int count = 0;
+		uint32_t handle = listWord;
+		int* args[] = { &count, (int*)&handle };
+		listType->PerformOperation(5, args);
+		return count;
 	}
 
-	//  Purpose: element word of a list(entity) at index, as
-	//  native reads it inline: buffer = *(*(listWord+4)+4),
-	//  element = *(buffer + (scale*index)*4). Null chain
-	//  links return 0 (port guard; native dereferences).
+	//  Purpose: element word of a list(entity) at index through the checked
+	//  ListType accessor (see EntityListCount65 for why the raw header walk is
+	//  not valid in the port).
 	static uint32_t EntityListElem65(const uint32_t listWord, const int32_t index)
 	{
-		if (!listWord)
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listType || listType->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return 0;
-		const int32_t scale = List65ElemSize();
-		return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+		return static_cast<ListType*>(listType)->ReadElementWord(listWord, index);
 	}
 
 	//  Purpose: park thread handler @0x6645A0 (field_60; thread

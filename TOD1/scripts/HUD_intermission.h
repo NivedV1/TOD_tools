@@ -270,6 +270,7 @@ public:
 				return;
 		}
 		Node* hud = thread->CurrentCallStackNode();
+		if (!hud || !hud->m_Parameters) return;
 		auto* params = hud->m_Parameters;
 		Node* settings = (Node*)(uintptr_t)params[0x80/4];
 		if (params[0x254/4] && Node::IsLiveRegisteredNode(settings))

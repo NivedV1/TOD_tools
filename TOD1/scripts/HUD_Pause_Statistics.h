@@ -203,16 +203,12 @@ public:
 	{
 		const uint32_t listWord = ParamWord(CacheScriptNode, 0x57C);
 		DataType* const type65 = (DataType*)GlobalScriptsArray[65];
-		if (!listWord || listWord < 0x1000000 || !type65)
+		if (!listWord || !type65 || type65->TypeId != DataType::TYPE_LIST)
 			return 0.0f;
-		const int scale = *(const int*)((const char*)type65 + 0x24);
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid || mid < 0x1000000)
-			return 0.0f;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base || base < 0x1000000)
-			return 0.0f;
-		const uint32_t word = *(const uint32_t*)(uintptr_t)(base + scale * byteScaleK);
+		//  Port lists are ListType::ListStorage, not the native header. Native
+		//  @0x4938F0 indexes element K and the caller passes its dword value
+		//  through as the float argument.
+		const uint32_t word = static_cast<ListType*>(type65)->ReadElementWord(listWord, byteScaleK);
 		return *(const float*)&word;
 	}
 
@@ -293,11 +289,7 @@ public:
 		if (!node || !node->m_Parameters)
 			return;
 		uint32_t* const params = node->m_Parameters;
-		DataType* const elemType72 = (DataType*)GlobalScriptsArray[72];
 		DataType* const listType368 = (DataType*)GlobalScriptsArray[368];
-		uint32_t elemSlot = 0;
-		if (elemType72)
-			elemType72->ReturnNew(&elemSlot);
 
 		Node* const cache2B0 = ParamNode(CacheScriptNode, 0x2B0);
 		const int index = (int)ParamWord(cache2B0, 0x2C);
@@ -306,15 +298,15 @@ public:
 			cache2B0->_86B4B0(2);
 
 		int count = 0;
-		const int scale368 = listType368 ? *(const int*)((const char*)listType368 + 0x24) : 0;
-		if (listWord28 && listWord28 >= 0x1000000 && scale368 != 0)
-			count = *(const int*)(uintptr_t)(listWord28 + 8) / scale368;
-
-		auto finish = [&]()
+		if (listWord28 && listWord28 >= 0x1000000 && listType368 &&
+		    listType368->TypeId == DataType::TYPE_LIST)
 		{
-			if (elemType72)
-				elemType72->Delete((char*)&elemSlot);
-		};
+			uint32_t handle = listWord28;
+			int* args[] = { &count, (int*)&handle };
+			listType368->PerformOperation(5, args);
+		}
+
+		auto finish = [&]() {};
 
 		if (count <= index)
 		{
@@ -343,21 +335,23 @@ public:
 		if (listNode28)
 			listNode28->_86B4B0(2);
 
-		uint32_t elemWord = 0;
-		if (listWord28 && listWord28 >= 0x1000000 && scale368 != 0)
+		//  Port lists are ListType::ListStorage; read the element through the
+		//  checked accessor and copy the two words this helper consumes.
+		uint32_t elemWords[2] = {0, 0};
+		bool haveElem = false;
+		if (listWord28 && listWord28 >= 0x1000000 && listType368 &&
+		    listType368->TypeId == DataType::TYPE_LIST)
 		{
-			const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord28 + 4);
-			const uint32_t base = mid ? *(const uint32_t*)(uintptr_t)(mid + 4) : 0;
-			if (base && base >= 0x1000000)
-				elemWord = *(const uint32_t*)(uintptr_t)(base + 4 * index * scale368);
+			const uint32_t* const src = static_cast<const uint32_t*>(
+				static_cast<ListType*>(listType368)->ReadElementAddress(listWord28, index));
+			if (src)
+			{
+				elemWords[0] = src[0];
+				elemWords[1] = src[1];
+				haveElem = true;
+			}
 		}
-		uint32_t tmpWord = elemWord;
-		if (elemType72)
-			elemType72->Clone((const int*)&tmpWord, (int*)&tmpWord);
-		if (elemType72)
-			elemType72->Delete((char*)&elemSlot);
-		elemSlot = tmpWord;
-		uint32_t* const elem = (uint32_t*)(uintptr_t)elemSlot;
+		const uint32_t* const elem = haveElem ? elemWords : nullptr;
 
 		auto triggerFormatted = [&](Node* target, const int value, const bool release4778) -> bool
 		{

@@ -374,11 +374,21 @@ public:
     struct NodeInfo
     {
         Node           *m_Node;
+        //  Native record: Node* followed by one 32-bit flags word
+        //  (seen in TOD-GOG.exe @0x8961f2/0x896266/0x8945fb writing
+        //  bits 16..24 at entry+4). Field order matters: m_Id occupies
+        //  bits 0..15, m_GlobalId bits 16..21, PositionInStack bits
+        //  22..23 and the remaining byte bits 24..31.
         union
         {
-            signed      m_Id : 16;
-            signed      m_GlobalId : 6;
-            signed      PositionInStack : 2;
+            struct
+            {
+                signed      m_Id : 16;
+                signed      m_GlobalId : 6;
+                signed      PositionInStack : 2;
+                unsigned    m_FlagsHigh : 8;
+            };
+            uint32_t        m_RawFlags;
         }               m_Flags;
     };
 

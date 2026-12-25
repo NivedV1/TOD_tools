@@ -4421,25 +4421,11 @@ public:
 	//  dereferences directly).
 	static Node* ElemAt(uint32_t listWord, int index, DataType* listType)
 	{
-		if (listWord < 0x1000000 || (listWord & 3) || !listType)
+		//  Port lists are ListType::ListStorage (std::vector<char>), not the
+		//  native list header; use the checked ListType accessor.
+		if (!listWord || !listType || listType->TypeId != DataType::TYPE_LIST)
 			return nullptr;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (mid < 0x1000000 || (mid & 3))
-			return nullptr;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (base < 0x1000000 || (base & 3))
-			return nullptr;
-		const int32_t scale = *(const int32_t*)((const char*)listType + 0x24);
-		//  Port guard: bounds against the byte count at [mid+8] and the live
-		//  node registry - a non-list word previously resolved to garbage
-		//  (base = 0x2185, count = a pointer) and crashed on first use.
-		const int32_t countBytes = *(const int32_t*)(uintptr_t)(mid + 8);
-		if (scale <= 0 || countBytes < 0 || countBytes > 0x4000000 ||
-			index < 0 || (int64_t)index * scale * 4 >= countBytes)
-			return nullptr;
-		Node* const result = (Node*)(uintptr_t)(*(const uint32_t*)(uintptr_t)(
-			base + (uint32_t)(scale * index) * 4));
-		return (result && Node::IsLiveRegisteredNode(result)) ? result : nullptr;
+		return (Node*)(uintptr_t)static_cast<ListType*>(listType)->ReadElementWord(listWord, index);
 	}
 
 	//  Purpose: element-size word of a list type ([type+0x24],
