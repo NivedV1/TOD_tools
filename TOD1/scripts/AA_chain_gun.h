@@ -36,30 +36,20 @@ public:
 			? *(float*)&node->m_Parameters[byteOffset / sizeof(uint32_t)] : 0.0f;
 	}
 
-	//  Purpose: raw list-element word read ([[listWord+4]+4][byteOffset],
-	//  element index scaled by the type's +0x24 field where the native
-	//  imul is by a literal). Null guards are port-side.
-	static uint32_t ListWordAt(const uint32_t listWord, const uint32_t byteOffset)
+	//  Purpose: element word of a list handle at index. Native walks the inline
+	//  list header; the port stores lists as ListType::ListStorage, so go through
+	//  the checked ListType accessor.
+	static uint32_t ListWordAt(const uint32_t listWord, DataType* type, const int index)
 	{
-		if (!listWord || listWord < 0x1000000)
+		if (!listWord || !type || type->TypeId != DataType::TYPE_LIST || index < 0)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid || mid < 0x1000000)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base || base < 0x1000000)
-			return 0;
-		return *(const uint32_t*)(uintptr_t)(base + byteOffset);
+		return static_cast<ListType*>(type)->ReadElementWord(listWord, index);
 	}
-	static int ListElemScale(DataType* type)
-	{
-		return type ? *(const int*)((const char*)type + 0x24) : 0;
-	}
-	//  Word at [[listWord+4]+4] + scale*imm (the native imul $imm,%ecx
-	//  on the type scale form), guarded.
+	//  Word at the native scale*imm form: for list(entity)-style lists the
+	//  element scale is 1, so scale*imm is the element index.
 	static uint32_t ListWordByScaleImm(const uint32_t listWord, DataType* type, const int imm)
 	{
-		return ListWordAt(listWord, (uint32_t)(ListElemScale(type) * imm));
+		return ListWordAt(listWord, type, imm);
 	}
 
 	//  Purpose: direct script send (@0x869E60 thunk): forwards to the
@@ -1682,17 +1672,7 @@ public:
 			{
 				DataType* lt = (DataType*)GlobalScriptsArray[203];
 				const uint32_t lw = (uint32_t)(uintptr_t)listNode;
-				const uint32_t base0 = ListWordAt(lw, (uint32_t)(ListElemScale(lt) * 5));
-				if (base0 && base0 >= 0x1000000)
-				{
-					const uint32_t m1 = *(const uint32_t*)(uintptr_t)(base0 + 4);
-					if (m1 && m1 >= 0x1000000)
-					{
-						const uint32_t m2 = *(const uint32_t*)(uintptr_t)(m1 + 4);
-						if (m2 && m2 >= 0x1000000)
-							elem = *(const uint32_t*)(uintptr_t)m2;
-					}
-				}
+				elem = ListWordAt(lw, lt, 5);
 			}
 			pw(0x114) = elem;
 			{

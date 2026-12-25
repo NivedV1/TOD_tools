@@ -2450,22 +2450,12 @@ public:
 		};
 		auto chainElemWord = [&](uint32_t listWord, int32_t indexScale) -> uint32_t
 		{
-			//  Native inline chain read: base =
-			//  *(*(listWord+4)+4), word at
-			//  [base + elemSize65 * indexScale * 4]
-			//  (documented reconstruction; indexScale
-			//  is the native imul/shl byte factor).
-			if (!listWord || !list65)
+			//  Native reads the inline list header; the port stores lists as
+			//  ListType::ListStorage, so use the checked accessor.
+			if (!listWord || !list65 || list65->TypeId != DataType::TYPE_LIST)
 				return 0;
-			const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-			if (!mid)
-				return 0;
-			const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-			if (!base)
-				return 0;
-			const int32_t elemSize = ListElemSize(list65);
-			return *(const uint32_t*)(uintptr_t)(
-				base + (uint32_t)(elemSize * indexScale) * 4);
+			return static_cast<ListType*>(list65)->ReadElementWord(
+				listWord, indexScale);
 		};
 		auto trigChain = [&](int paramsWordOff, int32_t indexScale)
 		{
@@ -5270,15 +5260,10 @@ public:
 		CacheScriptNode->_86B4B0(0xE2);
 		{
 			const uint32_t chain408 = ParamWord(CacheScriptNode, 0x408);
-			uint32_t base408 = 0;
-			if (chain408)
-			{
-				const uint32_t mid = *(const uint32_t*)(uintptr_t)(chain408 + 4);
-				if (mid)
-					base408 = *(const uint32_t*)(uintptr_t)(mid + 4);
-			}
-			uint32_t working = base408
-				? *(const uint32_t*)(uintptr_t)base408 : 0;
+			DataType* const type203 = (DataType*)GlobalScriptsArray[203];
+			uint32_t working = 0;
+			if (chain408 && type203 && type203->TypeId == DataType::TYPE_LIST)
+				working = static_cast<ListType*>(type203)->ReadElementWord(chain408, 0);
 			if (list65)
 			{
 				list65->Clone((const int*)&working, (int*)&working);  //  @0x8717D0

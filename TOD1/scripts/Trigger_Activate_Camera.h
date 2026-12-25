@@ -961,14 +961,18 @@ public:
 			return;
 
 		node->_86B4B0(0x2F);
-		const uint32_t param28 = params[0x28 / sizeof(uint32_t)];
+		//  Native gate is params+0x28 (tested nonzero) and the FindNode name
+		// is params+0x2C (GOG @0x7DC2E2 then @0x7DC305); the old port passed
+		// the gate word 0x1 to FindNode as a string pointer.
+		const uint32_t gate28 = params[0x28 / sizeof(uint32_t)];
+		const uint32_t name2C = params[0x2C / sizeof(uint32_t)];
 		params[0xDC / sizeof(uint32_t)] = 1;
-		if (param28 != 0)
+		if (gate28 != 0)
 		{
 			Entity* scene = node->GetScene();
 			node->_86B4B0(7);
-			int findArgs[2] = {0, (int)param28};
-			if (scene)
+			int findArgs[2] = {0, (int)name2C};
+			if (scene && name2C)
 				((Node*)scene)->FindNode_Impl(findArgs);
 			node->_86B4B0(8);
 			const uint32_t found = (uint32_t)findArgs[0];

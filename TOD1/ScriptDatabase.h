@@ -244,7 +244,14 @@ extern void RegisterCanonicalBuiltinProperties();
 extern int32_t GetCommand(const char* const commandname, bool existingCommand); // @872590
 
 extern void ReadDatabaseFile(const char* path); // @48C400
-extern void LoadScripts(); // @7A1F60
+extern void LoadScripts();
+
+//  Linux mission bridge observables: set by master_mission_ctrl when its
+//  Proc_78D3F0 first cascade parks (state 0x20) and when Proc_78A540 parks
+//  (state 5). Scene::Update uses these instead of the transient top-of-stack
+//  state, because nested script sends can leave another frame current.
+extern bool g_P0MissionCascadeParked;
+extern bool g_P0MissionStartParked; // @7A1F60
 extern bool FindScript(const char* const scriptname, String& zipname);   //  @48C680
 
 namespace Script

@@ -40,39 +40,27 @@ public:
 		return node->m_Parameters[byteOffset / sizeof(uint32_t)];
 	}
 
-	//  Purpose: element scale (word count) of the list type at
-	//  +0x24 (GlobalScriptsArray[65] @0xA3B8A8, list(entity)).
-	static int List65ElemScale()
-	{
-		DataType* const listType = (DataType*)GlobalScriptsArray[65];
-		return listType ? *(const int*)((const char*)listType + 0x24) : 0;
-	}
-
-	//  Purpose: element count of a native list handle:
-	//  [handle+8] / elemScale (the inline count idiom).
+	//  Purpose: element count of a Global[65] list(entity) handle through the
+	//  checked ListType op 5 (port lists use ListType::ListStorage).
 	static int ListCount(const uint32_t listHandle)
 	{
-		if (!listHandle || listHandle < 0x1000000)
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listHandle || !listType || listType->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const int scale = List65ElemScale();
-		if (!scale)
-			return 0;
-		return (int)(*(const int*)(uintptr_t)(listHandle + 8) / scale);
+		int count = 0;
+		uint32_t handle = listHandle;
+		int* args[] = { &count, (int*)&handle };
+		listType->PerformOperation(5, args);
+		return count;
 	}
 
-	//  Purpose: element word of a list handle: [[list+4]+4] plus
-	//  index*elemSize words (Goodie_Default ListElemWord copy).
+	//  Purpose: element word of a Global[65] list(entity) handle at index.
 	static uint32_t ListElemWord(const uint32_t listHandle, const int index)
 	{
-		if (!listHandle || listHandle < 0x1000000)
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listHandle || !listType || listType->TypeId != DataType::TYPE_LIST || index < 0)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listHandle + 4);
-		if (!mid || mid < 0x1000000)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base || base < 0x1000000)
-			return 0;
-		return *(const uint32_t*)(uintptr_t)(base + 4 * index * List65ElemScale());
+		return static_cast<ListType*>(listType)->ReadElementWord(listHandle, index);
 	}
 
 	//  Purpose: run a list/entity PerformOperation (vtable+0x44)

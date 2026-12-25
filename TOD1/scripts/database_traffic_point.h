@@ -61,33 +61,25 @@ public:
 			node->m_ScriptEntity->Script->_48A7E0(node, scriptId, args);
 	}
 
-	//  Purpose: element word of a list handle: [[list+4]+4] plus
-	//  index*elemSize words (Goodie_Default ListElemWord shape).
-	//  Null guards are port-side.
+	//  Purpose: element word of a list handle through the checked ListType
+	//  accessor (port lists use ListType::ListStorage, not the native header).
 	static uint32_t ListElemWord(const uint32_t listHandle, DataType* type, const int index)
 	{
-		if (!listHandle || listHandle < 0x1000000)
+		if (!listHandle || !type || type->TypeId != DataType::TYPE_LIST || index < 0)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listHandle + 4);
-		if (!mid || mid < 0x1000000)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base || base < 0x1000000)
-			return 0;
-		const int scale = type ? *(const int*)((const char*)type + 0x24) : 0;
-		return *(const uint32_t*)(uintptr_t)(base + 4 * index * scale);
+		return static_cast<ListType*>(type)->ReadElementWord(listHandle, index);
 	}
 
-	//  Purpose: element count of a list handle: [list+8] / elemSize
-	//  (the native idiv at +0x24 of the list type).
+	//  Purpose: element count of a list handle through ListType op 5.
 	static int ListCount(const uint32_t listHandle, DataType* type)
 	{
-		if (!listHandle || listHandle < 0x1000000 || !type)
+		if (!listHandle || !type || type->TypeId != DataType::TYPE_LIST)
 			return 0;
-		const int scale = *(const int*)((const char*)type + 0x24);
-		if (scale == 0)
-			return 0;
-		return (int)*(const int*)(uintptr_t)(listHandle + 8) / scale;
+		int count = 0;
+		uint32_t handle = listHandle;
+		int* args[] = { &count, (int*)&handle };
+		type->PerformOperation(5, args);
+		return count;
 	}
 
 	//  Purpose: modelled advance step of the native @0x629A10 pair

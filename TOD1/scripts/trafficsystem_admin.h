@@ -4406,9 +4406,14 @@ cleanup:
 		const float fVar2 = firstElem ? *(const float*)firstElem : 0.0f;
 		Node* const elemNode = (Node*)(uintptr_t)(firstElem ? *firstElem : 0);
 
-		int h94 = 0;
-		Helper_7C94B0(thread, &h94);
-		if (h94 == 0)
+		//  Native buffer at [esp+0x50] is two words: out flag [0] and
+		//  the selected element node [1] (written by @7D3065 before the
+		//  @7C94B0 call). Helper_7C94B0 hands buf[1] to Helper_62E140 to
+		//  disable it when no section is usable; a one-word local made
+		//  that read adjacent stack garbage and call a heap pointer.
+		int h94[2] = { 0, (int)(uintptr_t)elemNode };
+		Helper_7C94B0(thread, h94);
+		if (h94[0] == 0)
 			return;
 
 		float f130 = 0.0f;

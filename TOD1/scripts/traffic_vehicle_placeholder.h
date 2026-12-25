@@ -472,7 +472,7 @@ public:
 			PollWord_869E80(probe, 0x2B, pollList);
 			probe->_86B4B0(0x2B);
 			const uint32_t pollElem = ListStorageElemWord(pollList, i, elem216);
-			uint32_t op9[2] = { pollElem, pivotWord };
+			uint32_t op9[2] = { pollElem, (uint32_t)(uintptr_t)&pivotWord };
 			type216->PerformOperation(9, op9);
 		}
 

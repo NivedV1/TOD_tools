@@ -45,12 +45,6 @@ public:
 			node->m_ScriptEntity->Script->_48A7E0(node, propertyId, out);
 	}
 
-	//  Purpose: element scale (word count) of a list type at +0x24.
-	static int ListElemScale(DataType* type)
-	{
-		return type ? *(const int*)((const char*)type + 0x24) : 0;
-	}
-
 	//  Purpose: ParticleSystem emitter setters on the Cache+0x3F0 list
 	//  entry: fade threshold (@0x8E6DB0) and radius (@0x8E6E50). Asm
 	//  shims to the repo methods (mangled names from ParticleSystem.cpp.o;
@@ -70,42 +64,15 @@ public:
 	void SetEmitterRadius_8E6E50(const float radius)
 		asm("_ZN14ParticleSystem16SetEmitterRadiusEf");
 
-	//  Purpose: element word of a list handle: [[list+4]+4] plus
-	//  index*elemSize words. Null guards are port-side.
+	//  Purpose: element word of a list handle. Native walks the inline list
+	//  header ([[list+4]+4] + index*elemSize), but the port stores lists as
+	//  ListType::ListStorage (std::vector<char>), so use the checked ListType
+	//  accessor. Null/type guards are port-side.
 	static uint32_t ListElemWord(const uint32_t listHandle, DataType* type, const int index)
 	{
-		if (listHandle < 0x1000000 || (listHandle & 3))
+		if (!listHandle || !type || type->TypeId != DataType::TYPE_LIST || index < 0)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listHandle + 4);
-		if (mid < 0x1000000 || (mid & 3))
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (base < 0x1000000 || (base & 3))
-			return 0;
-		//  Port guard: count bytes at [mid+8]; an out-of-range index or a
-		//  non-list word read garbage (observed: a vtable word as a node).
-		const int scale = ListElemScale(type);
-		const uint32_t countBytes = *(const uint32_t*)(uintptr_t)(mid + 8);
-		if (scale <= 0 || countBytes > 0x4000000 || index < 0 ||
-			(uint32_t)(index * scale) * 4 >= countBytes)
-			return 0;
-		return *(const uint32_t*)(uintptr_t)(base + 4 * index * scale);
-	}
-
-	//  Purpose: element word by byte offset (the dispatcher's second list
-	//  read uses the element size as a byte offset directly):
-	//  [[list+4]+4] + byteOffset.
-	static uint32_t ListWordAtByte(const uint32_t listHandle, const int byteOffset)
-	{
-		if (!listHandle || listHandle < 0x1000000)
-			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listHandle + 4);
-		if (!mid || mid < 0x1000000)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base || base < 0x1000000)
-			return 0;
-		return *(const uint32_t*)(uintptr_t)(base + byteOffset);
+		return static_cast<ListType*>(type)->ReadElementWord(listHandle, index);
 	}
 
 	//  Purpose: shared goodie dispatcher @0x689F50 (called by
@@ -242,8 +209,7 @@ public:
 				node->_86B4B0(0xDC);
 				node->_86B4B0(4);
 				params[0x18 / sizeof(uint32_t)] =
-					ListWordAtByte((uint32_t)(uintptr_t)listB,
-					               ListElemScale(list65) * row->byteB);
+					ListElemWord((uint32_t)(uintptr_t)listB, list65, row->byteB);
 			}
 		}
 

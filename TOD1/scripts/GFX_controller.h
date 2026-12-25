@@ -56,24 +56,14 @@ public:
 			node->GetScriptEntityPropertyValue(propertyId, (uint8_t*)&out);
 	}
 
-	//  Purpose: element word of the list(entity) at index, as native
-	//  reads it inline: buffer = *(*(listWord+4)+4), element =
-	//  *(buffer + (scale*index)*4) with scale from
-	//  GlobalScriptsArray[65] (@0xA3B8A8) +0x24. Null chain links
-	//  return 0 (port guard; native dereferences).
+	//  Purpose: element word of the Global[65] list(entity) at index through
+	//  the checked ListType accessor (port lists use ListType::ListStorage).
 	static uint32_t ListElem65(const uint32_t listWord, const int32_t index)
 	{
-		if (!listWord)
-			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return 0;
 		DataType* const listType = (DataType*)GlobalScriptsArray[65];
-		const int32_t scale = listType ? *(const int32_t*)((const char*)listType + 0x24) : 1;
-		return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+		if (!listWord || !listType || listType->TypeId != DataType::TYPE_LIST || index < 0)
+			return 0;
+		return static_cast<ListType*>(listType)->ReadElementWord(listWord, index);
 	}
 
 	//  Purpose: GFXEffect float-field setters @0x659E20/+0x64,

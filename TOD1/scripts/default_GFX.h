@@ -50,31 +50,14 @@ public:
 		return word;
 	}
 
-	//  Purpose: element-size word of the list(entity) type
-	//  ([GlobalScriptsArray[65] @A3B8A8 + 0x24]); 1 when the
-	//  type is missing (port guard; native dereferences).
-	static int32_t List65ElemSize()
-	{
-		DataType* const listType = (DataType*)GlobalScriptsArray[65];
-		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 1;
-	}
-
-	//  Purpose: element word of a list(entity) at index, as
-	//  native reads it inline: buffer = *(*(listWord+4)+4),
-	//  element = *(buffer + (scale*index)*4). Null chain
-	//  links return 0 (port guard; native dereferences).
+	//  Purpose: element word of a Global[65] list(entity) at index through the
+	//  checked ListType accessor (port lists use ListType::ListStorage).
 	static uint32_t EntityListElem65(const uint32_t listWord, const int32_t index)
 	{
-		if (!listWord)
+		DataType* const listType = (DataType*)GlobalScriptsArray[65];
+		if (!listWord || !listType || listType->TypeId != DataType::TYPE_LIST || index < 0)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listWord + 4);
-		if (!mid)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base)
-			return 0;
-		const int32_t scale = List65ElemSize();
-		return *(const uint32_t*)(uintptr_t)(base + (uint32_t)(scale * index) * 4);
+		return static_cast<ListType*>(listType)->ReadElementWord(listWord, index);
 	}
 
 	//  Purpose: run a list(entity) PerformOperation

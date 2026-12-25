@@ -68,19 +68,13 @@ public:
 		return type ? *(const int*)((const char*)type + 0x24) : 0;
 	}
 
-	//  Purpose: element word of a list handle: [[list+4]+4] plus
-	//  index*elemSize words. Null guards are port-side.
+	//  Purpose: element word of a list handle through the checked ListType
+	//  accessor (port lists use ListType::ListStorage, not the native header).
 	static uint32_t ListElemWord(const uint32_t listHandle, DataType* type, const int index)
 	{
-		if (!listHandle || listHandle < 0x1000000)
+		if (!listHandle || !type || type->TypeId != DataType::TYPE_LIST || index < 0)
 			return 0;
-		const uint32_t mid = *(const uint32_t*)(uintptr_t)(listHandle + 4);
-		if (!mid || mid < 0x1000000)
-			return 0;
-		const uint32_t base = *(const uint32_t*)(uintptr_t)(mid + 4);
-		if (!base || base < 0x1000000)
-			return 0;
-		return *(const uint32_t*)(uintptr_t)(base + 4 * index * ListElemScale(type));
+		return static_cast<ListType*>(type)->ReadElementWord(listHandle, index);
 	}
 
 	//  Purpose: raw word at [ptr+byteOffset] for the native double

@@ -14,6 +14,7 @@
 #include "Math.h"
 #include "MemoryCard.h"
 #include "MoviePlayer.h"
+#include "MissionSelect.h"
 #include "ParticleSystem.h"
 #include "PoolSubAllocator.h"
 #include "AuxQuadTree.h"
@@ -2158,6 +2159,29 @@ int main()
 
         check(hit0ok && hit1ok && missOut == -1 && missPlane == -1 && missStream == -1 && cachedOk && missOk,
               "CollisionVolumeInfo::FindSurfaceIndex strip hit/miss + GetBoundingSphere cache (@8B11E0/@854130)");
+    }
+
+    //  Direct mission selection table (--mission=NAME|INDEX, TOD_MISSION):
+    //  names match Missions.fragment, indices match database_Mission_ID, and
+    //  "openworld" aliases the first free-roam InterMission.
+    {
+        uint32_t index = 99;
+        const char* name = nullptr;
+        check(NativeMissionParse("openworld", &index, &name) && index == 2 &&
+              name && std::strcmp(name, "InterMission_AFTER_Tommy") == 0,
+              "MissionParse: openworld -> InterMission_AFTER_Tommy (2)");
+        check(NativeMissionParse("mm020_contactmarco", &index, &name) && index == 3,
+              "MissionParse: mission name is case-insensitive");
+        check(NativeMissionParse("24", &index, &name) && index == 24 &&
+              name && std::strcmp(name, "MM092_EscapeJungle") == 0,
+              "MissionParse: numeric index resolves name");
+        check(NativeMissionParse("64", &index, &name) && index == 64 &&
+              name && std::strcmp(name, "ARCADE_CHALLENGE_01") == 0,
+              "MissionParse: arcade index 64 resolves ARCADE_CHALLENGE_01");
+        check(!NativeMissionParse("NoSuchMission", &index, &name),
+              "MissionParse: unknown mission rejected");
+        check(!NativeMissionParse("", &index, &name),
+              "MissionParse: empty mission rejected");
     }
 
     //  StringType::PerformOperation (@87A380) + NotEqualTo (@879FD0)

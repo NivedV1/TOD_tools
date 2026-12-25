@@ -97,7 +97,11 @@ protected:
     int                 field_E0;
     int                 field_E4;
     int                 field_E8;
-    std::vector<int>    m_PivotHideList;
+    //  Native Model+0xEC is a native list(integer) object handle.
+    //  Keep the same 12-byte footprint as the old std::vector<int>
+    //  so the native offsets/sizeof(Model) stay intact.
+    uint32_t            m_PivotHideList;
+    uint32_t            m_PivotHideListPad[2];
     int                 field_F8[2];
 
 public:
@@ -163,6 +167,7 @@ private:
     const bool          GetBlocksStaticLight() const;   //  @883EA0
     void                SetPivotHideList(int* list);  //  @888DD0
     const int*          GetPivotHideList();    //  @67B890
+    void                EnsurePivotHideList();
     void                SetDepthSorted(const bool enabled); //  @883E40
     const bool          GetDepthSorted() const; //  @883E60
     void                GetMsep1() const;   //  @42F4F0

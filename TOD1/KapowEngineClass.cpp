@@ -1,4 +1,5 @@
 #include "KapowEngineClass.h"
+#include "MissionSelect.h"
 
 #include <cstdlib>
 #include <ctime>
@@ -964,6 +965,22 @@ bool KapowEngineClass::UpdateGame()
                     LogDump::LogA("[P0AUTOENTER] deferred LoadScene(%s)\n", p0OverdosePath);
                     g_KapowEngine->m_SceneName = p0OverdosePath;
                 }
+            }
+        }
+        else if (g_RequestedMission)
+        {
+            //  Direct mission launch (--mission=...): skip the intro/title
+            //  scene and load the frontend scene, where Scene::Update
+            //  auto-selects New Game for the requested mission.
+            static time_t missionStart = time(nullptr);
+            static bool missionStartFired = false;
+            if (!missionStartFired && (long)(time(nullptr) - missionStart) >= 2)
+            {
+                missionStartFired = true;
+                static char overdosePath[] = "/data/overdose_the_game/overdose.scene";
+                LogDump::LogA((char*)"[native] auto-loading frontend for mission %s\n",
+                              g_RequestedMissionName ? g_RequestedMissionName : "?");
+                g_KapowEngine->m_SceneName = overdosePath;
             }
         }
     }

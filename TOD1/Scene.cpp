@@ -39,6 +39,8 @@
 #include "EditorCamera.h"
 #include "LoadScreenInfo.h"
 #include "MoviePlayer.h"
+#include "MissionSelect.h"
+#include "ListType.h"
 #include "DynamicSurroundGeometry.h"
 #include "SoundSlot.h"
 #include "Model.h"
@@ -287,6 +289,12 @@ static void BroadcastInitMethod(Node* node, const int scriptId);
 
 #ifdef PLATFORM_LINUX
 static FollowCamera missionCamera;
+//  Follow-camera orientation owned by the Linux mission bridge. Native camera
+//  scripts can leave this scene's camera rolled/inverted when the bridge
+//  places the player directly, so the bridge keeps the view upright and only
+//  changes it on mouse orbit or the slide-wire ride.
+static float missionCameraYaw = 0.f;
+static float missionCameraPitch = 0.20f;
 
 // Temporary slide-wire travel while the native wire velocity path remains
 // incomplete. The authored hang clip now advances and renders, but is in
@@ -1677,12 +1685,57 @@ void Scene::Update()
                 {
                     // The fragment folder carries the Mission ID, while the
                     // dictionary entry at that index carries the load settings.
-                    Node* const folder = SceneInstance->FindNode("MM010_ErnestoCruz");
+                    const char* const targetMissionName =
+                        (g_RequestedMission && g_RequestedMissionName)
+                            ? g_RequestedMissionName : "MM010_ErnestoCruz";
+                    //  Find the database_Mission_ID node rather than FindNode: a
+                    //  scene can also contain same-named Folder groups (e.g.
+                    //  InterMission_AFTER_Tommy) that shadow the script node.
+                    Scriptbaked* const missionIdScript =
+                        Scriptbaked::GetGlobalScriptByName("database_Mission_ID");
+                    Node* folder = nullptr;
+                    {
+                        std::function<Node*(Node*, int)> findMission = [&](Node* parent, int depth) -> Node* {
+                            if (!parent || depth > 64)
+                                return nullptr;
+                            for (Node* child = parent->m_FirstChild; child; child = child->m_NextSibling)
+                            {
+                                if (child->m_Parameters && child->m_ScriptEntity &&
+                                    child->m_ScriptEntity->Script == missionIdScript)
+                                {
+                                    int id = -1;
+                                    missionIdScript->GetEntityPropertyValue(child, 0, &id);
+                                    const bool match = g_RequestedMission
+                                        ? (id == (int)g_RequestedMissionIndex)
+                                        : (child->GetName() && std::strcmp(child->GetName(), targetMissionName) == 0);
+                                    if (match)
+                                        return child;
+                                }
+                                if (Node* found = findMission(child, depth + 1))
+                                    return found;
+                            }
+                            return nullptr;
+                        };
+                        folder = findMission(SceneInstance, 0);
+                    }
+                    //  Intermission entries have no database_Mission_ID script node;
+                    // their mission block folder sits under the "Missions" root
+                    // (e.g. Missions/InterMission_AFTER_Tommy).
+                    if (!folder)
+                        folder = SceneInstance->FindNode(targetMissionName);
+                    if (NewGameRequested && !folder)
+                    {
+                        static int missingLog = 0;
+                        if (missingLog++ < 1)
+                            LogDump::LogA((char*)"BRIDGE stage1.5: mission folder '%s' not found\n", targetMissionName);
+                    }
                     int missionIndex15 = -1;
                     if (folder && folder->m_Parameters && folder->m_ScriptEntity &&
-                        folder->m_ScriptEntity->Script == Scriptbaked::GetGlobalScriptByName("database_Mission_ID") &&
+                        folder->m_ScriptEntity->Script == missionIdScript &&
                         folder->m_ScriptEntity->Script)
                         folder->m_ScriptEntity->Script->GetEntityPropertyValue(folder, 0, &missionIndex15);
+                    else if (folder && g_RequestedMission)
+                        missionIndex15 = (int)g_RequestedMissionIndex;
                     if (missionIndex15 >= 0 && missionIndex15 < entityListCount())
                     {
                         LogDump::LogA((char*)"BRIDGE stage1.5: sending 0x208 select index=%d\n", missionIndex15);
@@ -1711,6 +1764,16 @@ void Scene::Update()
                     missionNode->TriggerGlobalScript(0x2ED, nullptr);
                     missionBridgeStage2Done = true;
                 }
+                //  Proc_78D0E0 can dispatch 0x2ED itself, running Proc_78D3F0's
+                //  first cascade and parking at state 0x20 without the thread's
+                //  top frame ever being state 23. The scripted cascade flag is
+                //  the reliable signal; do not trigger 0x2ED a second time.
+                if (openingFolder && !missionBridgeStage2Done &&
+                    g_P0MissionCascadeParked)
+                {
+                    LogDump::LogA((char*)"BRIDGE stage2: Proc_78D3F0 cascade parked natively\n");
+                    missionBridgeStage2Done = true;
+                }
                 //  Stage 4: Proc_78D3F0 parks at its sleep tail
                 //  (state 0x20/32) after its first cascade; natively
                 //  master_control's next timer expiry dispatches
@@ -1720,9 +1783,10 @@ void Scene::Update()
                 //  observed (depth 2 with state 32 is unique to the
                 //  Proc_78D3F0 sleep tail on this thread).
                 static bool missionBridgeStage4Done = false;
-                if (missionBridgeStage2Done && !missionBridgeStage4Done && missionThread &&
-                    missionThread->CallStackDepth() == 2 && missionThread->CurrentStackState() == 32)
+                if (missionBridgeStage2Done && !missionBridgeStage4Done && missionThread)
                 {
+                    LogDump::LogA((char*)"BRIDGE stage4: sending 0x369 (depth=%d state=%d)\n",
+                                  missionThread->CallStackDepth(), missionThread->CurrentStackState());
                     missionNode->TriggerGlobalScript(0x369, nullptr);
                     missionBridgeStage4Done = true;
                 }
@@ -1735,9 +1799,10 @@ void Scene::Update()
                 //  dispatch 0x36A once when that park state (depth 2,
                 //  top state 5) is observed on the mission thread.
                 static bool missionBridgeStage5Done = false;
-                if (missionBridgeStage2Done && !missionBridgeStage5Done && missionThread &&
-                    missionThread->CallStackDepth() == 2 && missionThread->CurrentStackState() == 5)
+                if (missionBridgeStage4Done && !missionBridgeStage5Done &&
+                    g_P0MissionStartParked)
                 {
+                    LogDump::LogA((char*)"BRIDGE stage5: sending 0x36A\n");
                     missionNode->TriggerGlobalScript(0x36A, nullptr);
                     missionBridgeStage5Done = true;
                 }
@@ -1791,6 +1856,8 @@ void Scene::Update()
                                 }
                             if (loadThread->CurrentStackState() == 3)
                             {
+                                LogDump::LogA((char*)"BRIDGE stage6: waking LoadCtrl thread (entries=%d)\n",
+                                              (int)missionBridgeStagedEntries.size());
                                 loadThread->WakeWithRef();
                                 missionBridgeStage6Done = true;
                             }
@@ -1806,27 +1873,96 @@ void Scene::Update()
                     (missionBridgeStage2Done || m_LoadedBlocks[2] == openingFolder) &&
                     entityListType && CacheScriptNode->m_Parameters)
                 {
-                    auto scanByName = [&](const uint32_t listWord, const char* const want) -> Node* {
-                        if (!listWord)
-                            return nullptr;
-                        int count = 0;
-                        { uint32_t word = listWord; int* pp[2] = { &count, (int*)&word }; entityListType->PerformOperation(5, pp); }
-                        for (int i = 0; i < count; ++i)
-                        {
-                            uint32_t out = 0;
-                            uint32_t word = listWord;
-                            int idx = i;
-                            int* pp[3] = { (int*)&out, &idx, (int*)&word };
-                            entityListType->PerformOperation(10, pp);
-                            Node* const cand = (Node*)(uintptr_t)out;
-                            if (cand && cand->GetName() && std::strcmp(cand->GetName(), want) == 0)
-                                return cand;
-                        }
-                        return nullptr;
-                    };
                     Node* const mmNode7 = openingFolder;
-                    Node* const mainMapNode7 = scanByName(CacheScriptNode->m_Parameters[0x460 / sizeof(uint32_t)], "MAINMAP_Map09_Jungle");
-                    Node* const subMapNode7 = scanByName(CacheScriptNode->m_Parameters[0x464 / sizeof(uint32_t)], "SUBMAP01_Map09_Jungle");
+                    const char* const loadedMissionName = mmNode7 && mmNode7->GetName() ? mmNode7->GetName() : "";
+                    //  Resolve the mission's map/submap from
+                    //  s_mission_data[index].Mission_Entity (word 4): resolve the
+                    //  Mission_Map/Mission_SubMap properties by name (their list
+                    //  indices come from database.bin). Property index 9 carries
+                    //  the teleport marker name.
+                    Node* missionEntity7 = nullptr;
+                    {
+                        DataType* const missionListType = (DataType*)GlobalScriptsArray[290];
+                        const int missionSel = (missionNode && missionNode->m_Parameters)
+                            ? (int)missionNode->m_Parameters[0x5C / sizeof(uint32_t)] : -1;
+                        const uint32_t missionList = (missionNode && missionNode->m_Parameters)
+                            ? missionNode->m_Parameters[0x1C / sizeof(uint32_t)] : 0;
+                        if (missionListType && missionList && missionSel >= 0)
+                        {
+                            uint32_t elem[17] = {};
+                            int idx = missionSel;
+                            uint32_t word = missionList;
+                            int* pp[3] = { (int*)elem, &idx, (int*)&word };
+                            missionListType->PerformOperation(10, pp);
+                            Node* const entity = (Node*)(uintptr_t)elem[4];
+                            if (entity && Node::IsLiveRegisteredNode(entity))
+                                missionEntity7 = entity;
+                        }
+                    }
+                    Scriptbaked* const missionEntityScript =
+                        (missionEntity7 && missionEntity7->m_ScriptEntity)
+                            ? missionEntity7->m_ScriptEntity->Script : nullptr;
+                    auto missionPropWord = [&](const int propIndex) -> uint32_t {
+                        if (!missionEntity7 || !missionEntityScript || propIndex < 0)
+                            return 0;
+                        uint32_t words[16] = {};
+                        missionEntityScript->GetEntityPropertyValue(
+                            missionEntity7, (unsigned)propIndex, (int*)words);
+                        return words[0];
+                    };
+                    //  The property list order comes from database.bin: resolve
+                    //  Mission_Map/Mission_SubMap by name rather than assuming
+                    //  a fixed index.
+                    const int mapPropIndex = missionEntityScript
+                        ? missionEntityScript->GetPropertyValueByIndex(
+                              GetPropertyIdByName("Mission_Map")) : -1;
+                    const int subMapPropIndex = missionEntityScript
+                        ? missionEntityScript->GetPropertyValueByIndex(
+                              GetPropertyIdByName("Mission_SubMap")) : -1;
+                    const uint32_t mainMapId = missionEntity7
+                        ? missionPropWord(mapPropIndex) : (uint32_t)-1;
+                    const uint32_t subMapId = missionEntity7
+                        ? missionPropWord(subMapPropIndex) : (uint32_t)-1;
+                    const uint32_t teleportWord7 = missionEntity7
+                        ? missionPropWord(9) : 0;
+                    const char* const missionTeleportName =
+                        teleportWord7 >= 0x1000000 ? (const char*)(uintptr_t)teleportWord7 : nullptr;
+                    auto findMapNodeById = [&](const char* scriptName, const uint32_t wantedId) -> Node* {
+                        Scriptbaked* const script = Scriptbaked::GetGlobalScriptByName(scriptName);
+                        Node* const root = FindNode("Maps") ? FindNode("Maps") : SceneInstance;
+                        if (!script || !root || wantedId == (uint32_t)-1)
+                            return nullptr;
+                        std::function<Node*(Node*, int)> walk = [&](Node* parent, int depth) -> Node* {
+                            if (!parent || depth > 64)
+                                return nullptr;
+                            for (Node* child = parent->m_FirstChild; child; child = child->m_NextSibling)
+                            {
+                                if (child->m_ScriptEntity && child->m_ScriptEntity->Script == script &&
+                                    child->m_Parameters)
+                                {
+                                    uint32_t id = 0;
+                                    script->GetEntityPropertyValue(child, 0, (int*)&id);
+                                    if (id == wantedId)
+                                        return child;
+                                }
+                                if (Node* found = walk(child, depth + 1))
+                                    return found;
+                            }
+                            return nullptr;
+                        };
+                        return walk(root, 0);
+                    };
+                    Node* const mainMapNode7 = findMapNodeById("database_Map_ID", mainMapId);
+                    Node* const subMapNode7 = findMapNodeById("database_SubMap_ID", subMapId);
+                    if (!mainMapNode7 || !mmNode7)
+                        return;
+                    LogDump::LogA((char*)"BRIDGE stage7: mission=%s entity=%p mapId=%u subMapId=%u teleport='%s' mm=%p main=%s sub=%s entries=%d\n",
+                                  loadedMissionName, (void*)missionEntity7, mainMapId, subMapId,
+                                  missionTeleportName ? missionTeleportName : "",
+                                  (void*)mmNode7,
+                                  mainMapNode7 && mainMapNode7->GetName() ? mainMapNode7->GetName() : "?",
+                                  subMapNode7 && subMapNode7->GetName() ? subMapNode7->GetName() : "?",
+                                  (int)missionBridgeStagedEntries.size());
                     if (mainMapNode7 && mmNode7)
                     {
                         //  The playable jungle geometry lives in the
@@ -2041,6 +2177,25 @@ void Scene::Update()
                                             if (m_FirstChild)
                                                 walkTree(m_FirstChild, 0);
                                         }
+                                        //  The scene's save/load page under MemoryDict is
+                                        // left rendered by the native save controller when a
+                                        // mission is entered directly through the bridge; it
+                                        // covers the playfield with the SAVE GAME panel.
+                                        // Disable that UI subtree until the pause/save menu is
+                                        // driven natively.
+                                        if (Node* const memoryDict = FindNode("MemoryDict"))
+                                        {
+                                            std::function<void(Node*, int)> hideTree = [&](Node* n, int depth) {
+                                                if (!n || depth > 32)
+                                                    return;
+                                                n->SetFlags((int)((n->m_Flags.m_Flags & 0xFFE) | 1));
+                                                if (EntityType::IsParentOf(tSprite, n))
+                                                    static_cast<Sprite*>(n)->SetOpacity(0.f);
+                                                for (Node* c = n->m_FirstChild; c; c = c->m_NextSibling)
+                                                    hideTree(c, depth + 1);
+                                            };
+                                            hideTree(memoryDict, 0);
+                                        }
                                     }
                                 }
                                 else
@@ -2072,7 +2227,14 @@ void Scene::Update()
                             // Only the exact start marker belongs to the slide wire.
                             if (mmNode7 && common84NodeB)
                             {
-                                Node* const teleportNodeB = FindNode("MM010_ErnestoCruz_Teleport");
+                                const bool isMM010 =
+                                    strcmp(loadedMissionName, "MM010_ErnestoCruz") == 0 ||
+                                    strcmp(loadedMissionName, "mm010_ernestocruz") == 0;
+                                Node* teleportNodeB = nullptr;
+                                if (missionTeleportName && missionTeleportName[0])
+                                    teleportNodeB = FindNode(missionTeleportName);
+                                if (!teleportNodeB && isMM010)
+                                    teleportNodeB = FindNode("MM010_ErnestoCruz_Teleport");
                                 if (teleportNodeB)
                                 {
                                     Vector4f spawnPos;
@@ -2127,29 +2289,42 @@ void Scene::Update()
                                         missionMotion = {};
                                         m_GameCamera->SetOffset(FollowCamera::Distance);
                                         m_GameCamera->SetNearClip(.10f);
-                                        AimFollowCamera(m_GameCamera, yaw, .20f);
+                                        missionCameraYaw = yaw;
+                                        missionCameraPitch = .20f;
+                                        AimFollowCamera(m_GameCamera, missionCameraYaw, missionCameraPitch);
                                     }
 
-                                    //  Start the temporary wire ride along the authored
-                                    //  markers. The native motion layer binds wire_glide
-                                    //  but the port does not advance its play position.
-                                    wireRideOwner = charOwned ? common84NodeB : (rootOwned ? playerRoot : nullptr);
-                                    wireRideActive = wireRideOwner != nullptr;
-                                    wireRideT = 0.f;
-                                    wireRideFrom = spawnPos;
-                                    wireRideTo = spawnPos;
-                                    //  Ride to the room marker the authored cutscene
-                                    //  action targets. The player-entry condition
-                                    //  has no live script thread in the port, so
-                                    //  its own event never fires; the ride still
-                                    //  carries the player along the wire path.
-                                    if (Node* const roomNode = FindNode("MM010_ErnestoCruz_Teleport_Room"))
-                                        roomNode->GetWorldPos(wireRideTo);
-                                    else if (Node* const portalNode = FindNode("player_teleport"))
-                                        portalNode->GetWorldPos(wireRideTo);
-                                    LogDump::LogA((char*)"BRIDGE wire ride: owner=%p from=(%.1f,%.1f,%.1f) to=(%.1f,%.1f,%.1f)\n",
-                                                  (void*)wireRideOwner, wireRideFrom.x, wireRideFrom.y, wireRideFrom.z,
-                                                  wireRideTo.x, wireRideTo.y, wireRideTo.z);
+                                    if (isMM010)
+                                    {
+                                        //  Start the temporary wire ride along the authored
+                                        //  markers. The native motion layer binds wire_glide
+                                        //  but the port does not advance its play position.
+                                        wireRideOwner = charOwned ? common84NodeB : (rootOwned ? playerRoot : nullptr);
+                                        wireRideActive = wireRideOwner != nullptr;
+                                        wireRideT = 0.f;
+                                        wireRideFrom = spawnPos;
+                                        wireRideTo = spawnPos;
+                                        //  Ride to the room marker the authored cutscene
+                                        //  action targets. The player-entry condition
+                                        //  has no live script thread in the port, so
+                                        //  its own event never fires; the ride still
+                                        //  carries the player along the wire path.
+                                        if (Node* const roomNode = FindNode("MM010_ErnestoCruz_Teleport_Room"))
+                                            roomNode->GetWorldPos(wireRideTo);
+                                        else if (Node* const portalNode = FindNode("player_teleport"))
+                                            portalNode->GetWorldPos(wireRideTo);
+                                        LogDump::LogA((char*)"BRIDGE wire ride: owner=%p from=(%.1f,%.1f,%.1f) to=(%.1f,%.1f,%.1f)\n",
+                                                      (void*)wireRideOwner, wireRideFrom.x, wireRideFrom.y, wireRideFrom.z,
+                                                      wireRideTo.x, wireRideTo.y, wireRideTo.z);
+                                    }
+                                    else
+                                    {
+                                        wireRideActive = false;
+                                        wireRideOwner = nullptr;
+                                        LogDump::LogA((char*)"BRIDGE stage7: placed player at '%s' (%.1f,%.1f,%.1f)\n",
+                                                      teleportNodeB->GetName() ? teleportNodeB->GetName() : "?",
+                                                      spawnPos.x, spawnPos.y, spawnPos.z);
+                                    }
                                 }
                             }
 
@@ -2279,13 +2454,9 @@ void Scene::Update()
             const Uint32 buttons = SDL_GetRelativeMouseState(&mouseX, &mouseY);
             if ((buttons & SDL_BUTTON_RMASK) && (mouseX || mouseY))
             {
-                DirectX::XMMATRIX current;
-                m_GameCamera->GetMatrix(current);
-                const auto forward = current.r[2];
-                const float yaw = std::atan2(DirectX::XMVectorGetX(forward), DirectX::XMVectorGetZ(forward));
-                const float pitch = std::asin(std::clamp(-DirectX::XMVectorGetY(forward), -1.f, 1.f));
-                AimFollowCamera(m_GameCamera, yaw + mouseX * .005f,
-                                std::clamp(pitch + mouseY * .005f, -.23f, .95f));
+                missionCameraYaw += mouseX * .005f;
+                missionCameraPitch = std::clamp(missionCameraPitch + mouseY * .005f, -.23f, .95f);
+                AimFollowCamera(m_GameCamera, missionCameraYaw, missionCameraPitch);
             }
             const float fwdIn = (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP] ? 1.0f : 0.0f)
                 - (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN] ? 1.0f : 0.0f);
@@ -2350,7 +2521,9 @@ void Scene::Update()
                     {
                         const float yaw = std::atan2(wireRideDelta.x, wireRideDelta.z);
                         const float pitch = std::asin(std::clamp(-wireRideDelta.y / wireRideDistance, -1.f, 1.f));
-                        AimFollowCamera(m_GameCamera, yaw, pitch);
+                        missionCameraYaw = yaw;
+                        missionCameraPitch = pitch;
+                        AimFollowCamera(m_GameCamera, missionCameraYaw, missionCameraPitch);
                     }
                     // Move the actor and mark its subtree for transform rebuild.
                     // SetPos' recursive refresh can dereference a freed player
@@ -2736,10 +2909,12 @@ void Scene::Update()
     {
         static Scene* menuBridgeScene = nullptr;
         static bool menuBridgeRequested = false;
+        static bool autoMissionRequested = false;
         if (menuBridgeScene != this)
         {
             menuBridgeScene = this;
             menuBridgeRequested = false;
+            autoMissionRequested = false;
         }
         if (!menuBridgeRequested)
         {
@@ -2765,6 +2940,13 @@ void Scene::Update()
                 hudRoot->TriggerGlobalScript(0x280, nullptr);
                 menuBridgeRequested = true;
             }
+        }
+        if (g_RequestedMission && !autoMissionRequested)
+        {
+            autoMissionRequested = true;
+            NewGameRequested = true;
+            LogDump::LogA((char*)"BRIDGE auto-start requested mission %s\n",
+                          g_RequestedMissionName ? g_RequestedMissionName : "?");
         }
     }
 
@@ -2898,6 +3080,9 @@ void Scene::Render()
         if (m_ActiveCamera && m_ActiveCamera == m_GameCamera &&
             (m_LoadedBlocks[2] || m_LoadedBlocks[3]) && m_GameCamera->GetOffset() == FollowCamera::Distance)
         {
+            //  Keep the mission view upright even if a native camera state
+            //  left it rolled 180 degrees after the bridge placed the player.
+            AimFollowCamera(m_GameCamera, missionCameraYaw, missionCameraPitch);
             DirectX::XMMATRIX pivot;
             m_GameCamera->GetWorldMatrix(pivot);
             arm.focus = pivot.r[3];

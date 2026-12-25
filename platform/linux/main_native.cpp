@@ -16,10 +16,12 @@
 #include "KapowEngineClass.h"
 #include "Platform.h"
 #include "Platform_Linux.h"
+#include "MissionSelect.h"
 
 #include <SDL2/SDL.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -83,6 +85,7 @@ int main(int argc, char** argv)
     const char* assetToCheck = nullptr;
     bool runEngine = false;
     bool playIntro = false;
+    const char* missionArg = nullptr;
     for (int i = 1; i < argc; ++i)
     {
         if (std::strcmp(argv[i], "--engine") == 0)
@@ -95,6 +98,16 @@ int main(int argc, char** argv)
             playIntro = true;
             continue;
         }
+        if (std::strcmp(argv[i], "--mission") == 0 && i + 1 < argc)
+        {
+            missionArg = argv[++i];
+            continue;
+        }
+        if (std::strncmp(argv[i], "--mission=", 10) == 0)
+        {
+            missionArg = argv[i] + 10;
+            continue;
+        }
         const bool gameDirectoryOption = std::strcmp(argv[i], "--game-dir") == 0;
         if (!gameDirectoryOption && std::strcmp(argv[i], "--check-asset") != 0)
             continue;
@@ -104,6 +117,24 @@ int main(int argc, char** argv)
             return 2;
         }
         (gameDirectoryOption ? gameDirectory : assetToCheck) = argv[++i];
+    }
+
+    if (!missionArg)
+        missionArg = std::getenv("TOD_MISSION");
+    if (missionArg && *missionArg)
+    {
+        uint32_t missionIndex = 0;
+        const char* missionName = nullptr;
+        if (!NativeMissionParse(missionArg, &missionIndex, &missionName))
+        {
+            std::fprintf(stderr, "[native] unsupported mission '%s' (use a mission name, index, or openworld)\n", missionArg);
+            return 2;
+        }
+        g_RequestedMission = true;
+        g_RequestedMissionIndex = missionIndex;
+        g_RequestedMissionName = missionName;
+        std::fprintf(stderr, "[native] requested mission %s (index %u)\n",
+                     missionName ? missionName : "(custom)", missionIndex);
     }
 
     Timer::Init();

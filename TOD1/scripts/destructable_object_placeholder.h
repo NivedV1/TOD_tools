@@ -483,7 +483,7 @@ public:
 			pivotWord = (uint32_t)(uintptr_t)ModelGetPivotHideList(node);
 			idWord = (uint32_t)HavocGetComID(node);
 		}
-		uint32_t buf[2] = {pivotWord, idWord};
+		uint32_t buf[2] = {idWord, (uint32_t)(uintptr_t)&pivotWord};
 		if (type216)
 			type216->PerformOperation(9, buf);
 	}
@@ -1270,7 +1270,7 @@ public:
 					type216->PerformOperation(3, &pivotWord);
 				const int comId = HavocGetComID(node);
 				uint32_t pivotWord2 = (uint32_t)(uintptr_t)ModelGetPivotHideList(node);
-				uint32_t buf[2] = {pivotWord2, (uint32_t)comId};
+				uint32_t buf[2] = {(uint32_t)comId, (uint32_t)(uintptr_t)&pivotWord2};
 				if (type216)
 					type216->PerformOperation(9, buf);
 				HavocSetIsBroken(node, true);
@@ -1740,11 +1740,14 @@ public:
 			}
 		}
 		{
+			//  Model::FindPivot(@88A110) reads args[1] as the pivot name and
+			//  writes the pivot index to args[0]. GOG @0x67EC78/@0x67EC98
+			//  passes {"Replace_Model"} then {"CM"} in a two-word buffer.
 			Node* const elemAgain = cache444Elem();
-			int argWord = (int)FrameWord(thread, 0x00);
+			int trigBuf[2] = { 0, (int)(uintptr_t)"Replace_Model" };
 			if (elemAgain)
-				elemAgain->TriggerScript(0x44, 0x45, (const uint8_t*)&argWord);
-			HavocSetReplacePivotID(node, argWord);
+				elemAgain->TriggerScript(0x44, 0x45, (const uint8_t*)trigBuf);
+			HavocSetReplacePivotID(node, trigBuf[0]);
 		}
 		if (thread->HasCallStackRef())
 		{
@@ -1753,10 +1756,10 @@ public:
 		}
 		{
 			Node* const elemAgain = cache444Elem();
-			int argWord = (int)FrameWord(thread, 0x00);
+			int trigBuf[2] = { 0, (int)(uintptr_t)"CM" };
 			if (elemAgain)
-				elemAgain->TriggerScript(0x44, 0x45, (const uint8_t*)&argWord);
-			HavocSetComID(node, argWord);
+				elemAgain->TriggerScript(0x44, 0x45, (const uint8_t*)trigBuf);
+			HavocSetComID(node, trigBuf[0]);
 		}
 		if (thread->HasCallStackRef())
 		{

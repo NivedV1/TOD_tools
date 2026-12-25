@@ -4012,6 +4012,7 @@ public:
 			return;
 
 	L78E7EC: //  sleep tail: park at state 0x20 with no frame wait.
+		g_P0MissionCascadeParked = true;
 		t->SetCurrentStackState(0x20);
 		t->SetSleepTime(-1.0f, false);
 	}
@@ -4063,6 +4064,7 @@ public:
 			return result != 1;
 		};
 		auto sleepTail = [&]() {
+			g_P0MissionStartParked = true;
 			t->SetCurrentStackState(5);
 			t->SetSleepTime(-1.0f, false);
 		};

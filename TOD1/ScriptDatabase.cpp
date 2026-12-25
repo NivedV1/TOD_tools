@@ -56,6 +56,9 @@
 #include "Shadow.h"
 #include "SoundEmitter.h" // complete Shadow for database_mission_specific SetComplexity (@543B00) // complete CollisionProbe for character_physic_ctrl probe setters (@571A00/@571A20)
 
+bool g_P0MissionCascadeParked = false;
+bool g_P0MissionStartParked = false;
+
 //  NOTE: actual source path "/data_baked/tnt/production/_c++_/scriptresource.cpp".
 std::vector<GlobalProperty>  GlobalPropertiesList;
 std::map<String, unsigned int> GlobalPropertiesMap;

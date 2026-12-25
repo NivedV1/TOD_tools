@@ -357,8 +357,14 @@ public:
 			if (info)
 				info->_86B4B0(4);
 			const uint32_t infoList = info ? ParamWord(info, 0x1C) : 0;
-			const uint32_t checked = ListElemWord(infoList, type290, infoIndex);
-			if (checked == 0 || *(const int*)(uintptr_t)(checked + 8) != 2)
+			//  The Global[290] entry is an s_mission_data struct, not a pointer
+			//  to its first word: read the element's word 2 (Mission_type) in
+			//  place through ListType instead of dereferencing word 0 + 8.
+			const void* const checked =
+				(type290 && type290->TypeId == DataType::TYPE_LIST)
+					? static_cast<ListType*>(type290)->ReadElementAddress(infoList, infoIndex)
+					: nullptr;
+			if (!checked || *(const int*)((const char*)checked + 8) != 2)
 			{
 				*out = 1;
 				return;

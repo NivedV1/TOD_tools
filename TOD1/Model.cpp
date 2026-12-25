@@ -1,6 +1,8 @@
 #include "Model.h"
 #include <cstdlib>
 #include "Texture.h"
+#include "ListType.h"
+#include "ScriptDatabase.h"
 #ifdef PLATFORM_LINUX
 #include "FollowCamera.h"
 #endif
@@ -58,6 +60,9 @@ Model::Model() : Node(NODE_MASK_POSITION | NODE_MASK_QUADTREE | NODE_MASK_FRAGME
     field_E0 = 0;
     field_E4 = 1;
     field_E8 = -1;
+    m_PivotHideList = 0;
+    m_PivotHideListPad[0] = 0;
+    m_PivotHideListPad[1] = 0;
     field_F8[0] = 0;
     field_F8[1] = 0;
 
@@ -87,8 +92,13 @@ Model::~Model()
     if (field_5C & 1)
         MemoryManager::ReleaseMemory((void*)(field_5C & ~3u), false);
 
-    //  m_ModelRes, m_AttachedEffects, m_List_2..4 and m_PivotHideList are
-    //  released by their own destructors.
+    if (m_PivotHideList && GlobalScriptsArray[216])
+        static_cast<ListType*>((DataType*)GlobalScriptsArray[216])
+            ->Delete((char*)&m_PivotHideList);
+    m_PivotHideList = 0;
+
+    //  m_ModelRes, m_AttachedEffects and m_List_2..4 are released by
+    //  their own destructors.
 }
 
 //  Purpose: release this model's six framebuffer objects and shrink
@@ -365,13 +375,33 @@ void Model::Render()
     if (opacity < 0.99f)
         fb->SubmitSetOpacityCommand(opacity, nullptr);
 
+    ListType* hideType = nullptr;
+    int hideCount = 0;
+    if (m_PivotHideList && GlobalScriptsArray[216] &&
+        ((DataType*)GlobalScriptsArray[216])->TypeId == DataType::TYPE_LIST)
+    {
+        hideType = static_cast<ListType*>((DataType*)GlobalScriptsArray[216]);
+        uint32_t handle = m_PivotHideList;
+        int* pp[2] = { &hideCount, (int*)&handle };
+        hideType->PerformOperation(5, pp);
+    }
     for (unsigned int pivotIndex = 0; pivotIndex < modelAsset->m_PivotsList.size(); ++pivotIndex)
     {
         const ModelAsset::Mesh& pivot = modelAsset->m_PivotsList[pivotIndex];
         if (m_SoloPivot > 0 && (int)pivotIndex != m_SoloPivot - 1)
             continue;
-        if (std::find(m_PivotHideList.begin(), m_PivotHideList.end(), (int)pivotIndex) != m_PivotHideList.end())
-            continue;
+        if (hideType && hideCount > 0)
+        {
+            bool hidden = false;
+            for (int i = 0; i < hideCount; ++i)
+                if (hideType->ReadElementWord(m_PivotHideList, i) == (int)pivotIndex)
+                {
+                    hidden = true;
+                    break;
+                }
+            if (hidden)
+                continue;
+        }
 
         DirectX::XMMATRIX pivotMatrix;
         modelAsset->GetPivotMatrix(pivotMatrix, (int)pivotIndex);
@@ -719,20 +749,32 @@ const bool Model::GetBlocksStaticLight() const
     return m_ModelFlags.m_FlagBits.BlocksStaticLight;
 }
 
+void Model::EnsurePivotHideList()
+{
+    if (m_PivotHideList)
+        return;
+    DataType* const type = (DataType*)GlobalScriptsArray[216];
+    if (type && type->TypeId == DataType::TYPE_LIST)
+        static_cast<ListType*>(type)->ReturnNew(&m_PivotHideList);
+}
+
 void Model::SetPivotHideList(int* list)
 {
     m_Id._3 = true;
 
-    if (list)
-        m_PivotHideList = *reinterpret_cast<std::vector<int>*>(list);
-    else
-        m_PivotHideList.clear();
+    DataType* const type = (DataType*)GlobalScriptsArray[216];
+    if (m_PivotHideList && type && type->TypeId == DataType::TYPE_LIST)
+        static_cast<ListType*>(type)->Delete((char*)&m_PivotHideList);
+    m_PivotHideList = 0;
+    if (list && type && type->TypeId == DataType::TYPE_LIST)
+        static_cast<ListType*>(type)->Clone((const int*)list, (int*)&m_PivotHideList);
 }
 
 const int* Model::GetPivotHideList()
 {
     m_Id._3 = true;
-    return m_PivotHideList.data();
+    EnsurePivotHideList();
+    return (const int*)(uintptr_t)m_PivotHideList;
 }
 
 void Model::SetDepthSorted(const bool enabled)
