@@ -58,6 +58,7 @@
 
 bool g_P0MissionCascadeParked = false;
 bool g_P0MissionStartParked = false;
+bool g_LoadCtrlBlockLoadFinished = false;
 
 //  NOTE: actual source path "/data_baked/tnt/production/_c++_/scriptresource.cpp".
 std::vector<GlobalProperty>  GlobalPropertiesList;
@@ -2883,22 +2884,6 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
     ScriptThread* scriptThread = nullptr;
     if (node->m_ScriptData && node->m_ScriptData->m_ScriptThread)
         scriptThread = node->m_ScriptData->m_ScriptThread;
-
-    //  Dispatch probe (2026-12-13): why the HUD close-page 0x11F
-    //  send from the Scene bridge does not reach State_11F.
-    {
-        static bool dispatchProbed = false;
-        if (!dispatchProbed && scriptId == 0x11F)
-        {
-            dispatchProbed = true;
-            LogDump::LogA((char*)"DISPATCH 0x11F probe: thread=%p suspended=%d frames=%zu methods=%zu firstId=%d\n",
-                          (void*)scriptThread,
-                          scriptThread && scriptThread->m_ThreadFlags.Suspended ? 1 : 0,
-                          scriptThread ? scriptThread->m_CallStack.size() : (size_t)0,
-                          m_MethodsList.size(),
-                          m_MethodsList.empty() ? -1 : (int)m_MethodsList[0].m_Id);
-        }
-    }
 
     if (scriptThread && scriptThread->m_ThreadFlags.Suspended)
         return false;

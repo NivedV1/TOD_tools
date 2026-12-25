@@ -79,8 +79,10 @@ public:
 				if (cheat[0])
 					append(77, 14);
 				params[0x24C/4] = 0; // ZapMenuFocus
-				// Gameplay overlays share a separate parent from the realtime menu.
-				Show(scene->FindNode("HUDAuxCtrl"), false);
+				// Native disables SettingsMenu params+0x1C (YellowBG) when the
+				// authored narrow panel is shown; the gameplay HUD under
+				// HUDAuxCtrl stays live.
+				Show(hud->FindNode("YellowBG"), false);
 				Show(hud->FindNode("OptionMenu"), false);
 				Node* gfx = hud->FindNode("GfxFolder");
 				if (gfx)

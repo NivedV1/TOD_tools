@@ -252,6 +252,10 @@ extern void LoadScripts();
 //  state, because nested script sends can leave another frame current.
 extern bool g_P0MissionCascadeParked;
 extern bool g_P0MissionStartParked; // @7A1F60
+// Set when master_control_load_ctrl::Proc_74A8F0 finishes the block-load
+// pass (ClearPop) so the Linux mission bridge can re-enter gameplay HUD
+// after the load-screen thread's own HUD mode switch.
+extern bool g_LoadCtrlBlockLoadFinished;
 extern bool FindScript(const char* const scriptname, String& zipname);   //  @48C680
 
 namespace Script

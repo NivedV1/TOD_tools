@@ -3257,6 +3257,7 @@ public:
 		BlockListClear(l2word());
 		marker(0x10);
 		SetParamWord(node, 0x4c, 0);
+		g_LoadCtrlBlockLoadFinished = true;
 		popTail();
 		return;
 	Gate3Entry:

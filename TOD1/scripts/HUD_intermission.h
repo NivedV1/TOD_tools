@@ -8689,17 +8689,6 @@ public:
 	static void State_11F(ScriptThread* thread, void*)
 	{
 		Node* const hud = ScriptThread::CurrentScriptNode;
-		//  Entry probe (2026-12-13): menu_bg_ram hide path.
-		{
-			static bool probed11F = false;
-			if (!probed11F)
-			{
-				probed11F = true;
-				LogDump::LogA((char*)"STATE11F probe: hud=%p name=%s p174=%u\n",
-				              (void*)hud, hud && hud->GetName() ? hud->GetName() : "(null)",
-				              hud && hud->m_Parameters ? hud->m_Parameters[0x174 / 4] : 0);
-			}
-		}
 		if (!hud || !hud->m_Parameters)
 			return;
 		uint32_t* const p = hud->m_Parameters;
@@ -8729,17 +8718,15 @@ public:
 			}
 		}
 		uint32_t v25 = 0;
-		PollWord869E80(hud, 0x25, v25);
+		PollWord869E80(ParamNode(hud, 0x80), 0x25, v25);
 		if (p[0x174 / 4] == 1 && v25 == 0)
 		{
 			uint32_t v24 = 0;
-			PollWord869E80(hud, 0x24, v24);
+			PollWord869E80(ParamNode(hud, 0x80), 0x24, v24);
 			Node* const base = WordNode(v24);
 			Node* found = nullptr;
 			if (base)
 				found = base->FindNode("menu_bg_ram");
-			LogDump::LogA((char*)"STATE11F probe: v25=%u v24=%u base=%p found=%p\n",
-			              v25, v24, (void*)base, (void*)found);
 			const uint32_t foundWord = found ? (uint32_t)(uintptr_t)found : 0;
 			thread->CurrentLocalSlot(1) = (int)foundWord;
 			if (bailed())
