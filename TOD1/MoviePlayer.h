@@ -135,6 +135,15 @@ private:
     static int              PlayPressedCommand; //  @A11C34
 
 public:
+#ifdef PLATFORM_LINUX
+    //  Purpose: return the active movie player's render FrameBuffer (or null
+    //  when there is no active MoviePlayer). The Linux render executor replays
+    //  each layer's FrameBuffer chain in submission order (the reverse of the
+    //  native newest-first walk) to compensate for the port's reversed scene
+    //  child order, so it must explicitly draw the movie buffer last on layer
+    //  23 to keep the native movie-over-2D-sprites layering.
+    static FrameBuffer*    GetRenderFrameBuffer();
+#endif
     static MoviePlayer*     Create(AllocatorIndex); //  @88B880
     static void             Register(); //  @88B330
 };

@@ -10,6 +10,7 @@
 #include "Surface.h"
 #include "MutableTextureBuffer.h"
 #include "BuiltinType.h"
+#include "MoviePlayer.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -488,11 +489,26 @@ void GfxInternal::ExecuteRenderBuffer(int first, int last, int)
         for (FrameBuffer* buffer = layer._f10; buffer && chainGuard < 100000;
              buffer = buffer->field_58, ++chainGuard)
             buffers.push_back(buffer);
+        //  The active movie buffer is submitted before the scene node walk
+        //  (Scene::Render mirrors native order), so under this oldest-first
+        //  replay it would sit underneath every layer-23 2D sprite (e.g. the
+        //  intro scene's fullscreen Black.bmp BackGround) and the movie
+        //  would be hidden. Native newest-first replay draws that earliest
+        //  submission last; do the same explicitly.
+        FrameBuffer* movieBuffer = (i == 23) ? MoviePlayer::GetRenderFrameBuffer() : nullptr;
+        if (movieBuffer &&
+            std::find(buffers.begin(), buffers.end(), movieBuffer) == buffers.end())
+            movieBuffer = nullptr;
         while (!buffers.empty())
         {
-            buffers.back()->CmdCall();
+            FrameBuffer* cur = buffers.back();
             buffers.pop_back();
+            if (cur == movieBuffer)
+                continue;
+            cur->CmdCall();
         }
+        if (movieBuffer)
+            movieBuffer->CmdCall();
 
         if (layer.FrameBufferPtr)
             layer.FrameBufferPtr->ExecuteRenderCommand(layer.FrameBufferPtr->m_RenderBuffer[2]);

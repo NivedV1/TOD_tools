@@ -361,6 +361,13 @@ void MoviePlayer::Update()
     }
 }
 
+#ifdef PLATFORM_LINUX
+FrameBuffer* MoviePlayer::GetRenderFrameBuffer()
+{
+    return Instance ? Instance->m_FrameBuffer : nullptr;
+}
+#endif
+
 void MoviePlayer::Render()
 {
     if (m_FrameInfo.m_PlayingMovie && BinkHandle && m_FrameInfo.m_FrameTexture)
