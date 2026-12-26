@@ -279,6 +279,39 @@ CameraMatrix::CameraMatrix()
     SetupMatrix(BuiltinType::ZeroVector, BuiltinType::Orient, 70.f, 50.f, 1000.f);
 }
 
+//  Q499 (Fable): frustum-plane visibility/cull test -- native @0x4086A0.
+//  m_Vec[0..4] are the 5 frustum planes (normal.xyz at +0/+4/+8, plane-d at +0xC).
+//  pointRadius = {x, y, z, radius}. planeIndex is an in/out round-robin cache:
+//  resumeOnly != 0 tests only the cached plane, 0 tests all five. Returns false
+//  (culled) as soon as a plane's signed distance exceeds the radius.
+bool CameraMatrix::IsPointInFrustum(const float* pointRadius, int* planeIndex, char resumeOnly)
+{
+    const float* pl = (const float*)((const char*)this + (*planeIndex) * 0x10);
+    float d = pl[1] * pointRadius[1] + pl[2] * pointRadius[2] + pl[0] * pointRadius[0] + pl[3];
+    if (pointRadius[3] < d)
+        return false;
+
+    if (resumeOnly == '\0')
+    {
+        *planeIndex = 0;
+        do
+        {
+            pl = (const float*)((const char*)this + (*planeIndex) * 0x10);
+            d = pl[1] * pointRadius[1] + pl[2] * pointRadius[2] + pl[0] * pointRadius[0] + pl[3];
+            if (pointRadius[3] < d)
+                return false;
+        } while (++(*planeIndex) < 5);
+    }
+
+    if (*planeIndex < 4)
+    {
+        ++(*planeIndex);
+        return true;
+    }
+    *planeIndex = 0;
+    return true;
+}
+
 void CameraMatrix::SetupMatrix(const Vector4f& pos, const Orientation& orient, const float fov, const float nearclip, const float farclip)
 {
     //  @406E60: builds the five frustum planes in m_Vec[0..4] and stores the

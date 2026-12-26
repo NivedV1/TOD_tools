@@ -3,9 +3,12 @@
 #include "AnimLayer.h"
 #include "AssetManager.h"
 #include "BestFitAllocator.h"
+#include "Camera.h"
 #include "DataType.h"
 #include "DictType.h"
+#include "Entity.h"
 #include "EntityType.h"
+#include "MeshColorAsset.h"
 #include "IntegerType.h"
 #include "InputGameController.h"
 #include "InputMouse.h"
@@ -781,14 +784,106 @@ int main()
     DataType::CopyValue((int*)copyDst, (const int*)copySrc, 4);
     check(std::memcmp(copySrc, copyDst, sizeof(copySrc)) == 0, "DataType::CopyValue copies dwords");
 
+    // Upstream public repo Q491c: CopyNoAllocate copies Size dwords and must be
+    // overlap-safe (native @0x863760 is a memmove-style copy).
+    {
+        DataTypeProbe copyProbe;
+        copyProbe.Size = 4;
+        char overlap[32] = {};
+        std::memcpy(overlap, "ABCDEFGHIJKLMNOP", 16);
+        const int copied = copyProbe.CopyNoAllocate(overlap, overlap + 4);
+        check(copied == 4 && std::memcmp(overlap + 4, "ABCDEFGHIJKLMNOP", 16) == 0,
+              "DataType::CopyNoAllocate preserves overlapping source dwords");
+        copyProbe.Size = 0;
+    }
+
+    // Upstream public repo GI-4 A2: EntityId packs the 20-bit entity index in
+    // bits 8..27 and BlockId in bits 28..30 (native @0x86A1D0/@0x5A18B0).
+    {
+        Entity::EntityId id = {};
+        id.Id = 0x12345;
+        id.BlockId = 5;
+        uint32_t raw = 0;
+        std::memcpy(&raw, &id, sizeof(raw));
+        check(sizeof(Entity::EntityId) == 4 &&
+              ((raw >> 8) & 0xFFFFF) == 0x12345 &&
+              ((raw >> 28) & 7) == 5,
+              "EntityId packs Id in bits 8-27 and BlockId in bits 28-30");
+    }
+
+    // Upstream public repo Q499: CameraMatrix::IsPointInFrustum (@4086A0) tests
+    // spheres against the five stored planes and advances the plane cursor.
+    {
+        CameraMatrix cameraMatrix;
+        for (int i = 0; i < 5; ++i)
+            cameraMatrix.m_Vec[i] = { 1.f, 0.f, 0.f, -10.f };   // positive side is x > 10
+        cameraMatrix.m_Vec[5] = { 0.f, 0.f, 0.f, 0.f };
+        int planeIndex = 0;
+        const float visible[4] = { 5.f, 0.f, 0.f, 1.f };
+        const float culled[4] = { 15.f, 0.f, 0.f, 1.f };
+        check(cameraMatrix.IsPointInFrustum(visible, &planeIndex, 0) &&
+              !cameraMatrix.IsPointInFrustum(culled, &planeIndex, 0),
+              "CameraMatrix::IsPointInFrustum rejects points outside a frustum plane");
+        planeIndex = 2;
+        check(cameraMatrix.IsPointInFrustum(visible, &planeIndex, 1) && planeIndex == 3,
+              "CameraMatrix::IsPointInFrustum advances the cached plane index");
+    }
+
+    // Upstream public repo GI-2: MeshColorAsset uses the native raw layout and
+    // captures the dense RGBA blob from the block's instance data.
+    {
+        AssetManager assets(false);
+        uint32_t colors[2] = { 0x11223344u, 0x55667788u };
+        CompiledAssetInfo info(CompiledAssetInfo::THREE, nullptr, nullptr, 0, 0, -1);
+        info.DataSize = (int)sizeof(colors);
+        info.AssetInstanceDataPtr = (char*)colors;
+        MeshColorAsset* meshColor = MeshColorAsset::Create();
+        meshColor->ApplyAssetData(&info);
+        check(meshColor->GetColorCount() == 2 &&
+              meshColor->GetColorPacked(0) == 0x11223344u &&
+              meshColor->GetColorPacked(1) == 0x55667788u &&
+              meshColor->GetColorD3D(0) == 0x11443322u,
+              "MeshColorAsset captures packed vertex colors");
+        delete static_cast<Asset*>(meshColor);
+    }
+
     // REA ev_a6b34bcc...: native GetMemoryReserved is a void body leaving EAX untouched.
     SystemSubAllocator systemAllocator;
     check(systemAllocator.GetMemoryReserved() == 0, "SystemSubAllocator::GetMemoryReserved() == 0");
+
+    // Upstream public repo fix: aligned allocations must use _aligned_malloc in
+    // every configuration (the old Release branch passed the filename as an offset).
+    {
+        void* alignedSystem = systemAllocator.AllocateAligned(64, 32, __FILE__, __LINE__);
+        check(alignedSystem != nullptr && ((uintptr_t)alignedSystem % 32) == 0,
+              "SystemSubAllocator::AllocateAligned returns aligned memory");
+        systemAllocator.FreeAligned(alignedSystem);
+    }
 
     // REA ev_de5e87a0...: native stub9 only walks the Previous chain and returns void.
     StackBasedSubAllocator stackAllocator;
     stackAllocator.stub9();
     check(true, "StackBasedSubAllocator::stub9() runs cleanly on an empty stack");
+
+    // The SCRATCHPAD allocator is a StackBasedSubAllocator; QuadTree's ctor
+    // asks it for a 256-byte 16-aligned block and Scene allocates/frees blocks
+    // per frame. Verify the stack grows, aligns, and pops in LIFO order.
+    {
+        alignas(64) unsigned char stackStorage[1024] = {};
+        StackBasedSubAllocator stackAlloc;
+        stackAlloc.SetNameAndAllocatedSpaceParams(stackStorage, "step8_stack", (int)sizeof(stackStorage));
+        void* first = stackAlloc.AllocateAligned(256, 16, __FILE__, __LINE__);
+        void* second = stackAlloc.AllocateAligned(64, 8, __FILE__, __LINE__);
+        check(first && second &&
+              ((uintptr_t)first % 16) == 0 && ((uintptr_t)second % 8) == 0 &&
+              (uint8_t*)second >= (uint8_t*)first + 256 &&
+              stackAlloc.GetUsedBlocksTotal() == 2,
+              "StackBasedSubAllocator allocates aligned blocks from the scratch buffer");
+        stackAlloc.Free(second);
+        stackAlloc.Free(first);
+        check(stackAlloc.GetUsedBlocksTotal() == 0,
+              "StackBasedSubAllocator frees the top allocations");
+    }
 
     // Orbiting inside a room should keep the eye on the player's side
     // of walls, even when triangles are submitted in reverse depth order.

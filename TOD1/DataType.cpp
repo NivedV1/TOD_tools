@@ -112,8 +112,11 @@ int DataType::MakeCopy(char* a1)
 
 int DataType::CopyNoAllocate(const char* const from, char* to) const
 {
+    //  Q491c (Fable): faithful to the native @0x863760 -- an overlap-safe copy of
+    //  Size DWORDS from `from` into `to`, returning Size. memmove (not memcpy) is
+    //  required because property scratch buffers can overlap the source range.
     if (to != from && Size > 0)
-        memcpy(to, from, static_cast<size_t>(Size) * 4);
+        memmove(to, from, static_cast<size_t>(Size) * 4);
 
     return Size;
 }

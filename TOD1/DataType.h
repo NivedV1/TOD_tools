@@ -4,7 +4,19 @@
 #include <vector>
 #include <map>
 
+// Q490 (Fable): __single_inheritance is LOAD-BEARING on MSVC. Entity is only forward-declared
+// here, so MSVC gives every `Entity::*` member pointer the "unknown representation" (16 bytes,
+// with padding that differed between translation units: PropertyInfo was 80 bytes with Setter@+40
+// in EntityType.cpp but 72 bytes with Setter@+36 in Node.cpp). That ODR violation made
+// Node::CallPropertySetter read every Setter at the wrong offset. Pinning the representation
+// makes member pointers 4 bytes in every TU, which is also the native layout (PropertyInfo
+// stride 0x30, ScriptInfo 0x10). GCC/Clang have a fixed member-pointer ABI, so the attribute
+// is only meaningful for MSVC.
+#ifdef _MSC_VER
+class __single_inheritance Entity;
+#else
 class Entity;
+#endif
 class Node;
 
 typedef void (Entity::* EntityFunctionMember)(void*);

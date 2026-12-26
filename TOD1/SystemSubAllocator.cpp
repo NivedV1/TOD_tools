@@ -24,12 +24,11 @@ void* SystemSubAllocator::AllocateAligned(size_t size, size_t alignment, const c
     if (ProfilerEnabled)
         stub9();
 
+    //  Upstream public repo fix: the aligned branch used the debug CRT helper
+    //  with mismatched arguments in Release (and the plain aligned allocator in
+    //  Debug) -- use _aligned_malloc(size, alignment) in every config.
     if (alignment > 1)
-#ifdef _DEBUG
         return _aligned_malloc(size, alignment);
-#else
-        return _aligned_offset_malloc_dbg(size, alignment, fileName);
-#endif
     else
         return malloc(size);
 }

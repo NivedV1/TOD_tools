@@ -175,17 +175,16 @@ void FragmentAsset::ApplyFragmentResource(const int32_t entityId, bool)
     auto currentEntitiesIdsMap = g_AssetManager->m_EntityIdsMap;
     std::map<int, int> entitiesIdsMap;
     //  Owner-id contract (@85D990 consumer, @87F190 producer): entityId is
-    //  the raw EntityId word >> 8, i.e. Id in bits 0..14 and BlockId in
-    //  bits 15..17 (Entity.h EntityId layout). Convert it to the
+    //  the raw EntityId word >> 8. With the native EntityId layout (Entity.h:
+    //  Id in bits 8..27, BlockId in bits 28..30) that puts the 20-bit entity
+    //  index in bits 0..19 and BlockId in bits 20..22. Convert it to the
     //  AddEntity composite (index | BlockId<<20) that FindEntityById's
     //  map branch expects, instead of forcing BlockId 1 (list 0), which
     //  resolved owners outside list 0 to the wrong slot. A zero BlockId
     //  field falls back to 1: that is the legacy Id-only encoding still
     //  passed by Scene.cpp (not edited here), whose owner sits in list 0.
-    //  REA re-check of @87F190/@85D990 timed out on Ghidra startup in
-    //  this session, so no pseudocode is treated as source here.
-    const int ownerIndex = entityId & 0x7FFF;
-    int ownerBlock = (entityId >> 15) & 7;
+    const int ownerIndex = entityId & 0xFFFFF;
+    int ownerBlock = (entityId >> 20) & 7;
     if (ownerBlock == 0)
         ownerBlock = 1;
     entitiesIdsMap[0] = entityId > 0

@@ -4120,7 +4120,7 @@ void Scene::Reset()
     ScriptThread::ResetCallStack();
     m_SharedProbe->Reset_Impl();
     //  Same owner-id encoding as Fragment::ApplyFragment (@87F190): raw
-    //  EntityId word >> 8, preserving BlockId (see Fragment.cpp).
+    //  EntityId word >> 8 (20-bit Id + BlockId in bits 20..22; see Fragment.cpp).
     const uint32_t sceneOwnerIdShifted = *reinterpret_cast<const uint32_t*>(&m_Id) >> 8;
     m_Fragment->m_FragmentRes.GetAsset<FragmentAsset>()->ApplyFragmentResource((int32_t)sceneOwnerIdShifted, true);
     g_AssetManager->_8794B0(0);
@@ -4190,10 +4190,18 @@ void Scene::AnnotatePoint_Impl(const Vector4f& point, const int a2, const int a3
 
 void Scene::SetParticleSystemUsed(const int particleSystemIndex, const bool used)
 {
+    //  Q513: each entry of m_ParticleSystemsList is a TAGGED POINTER to the
+    //  ParticleSystem (bit0 = used/active, bit1 = alternate path), not a
+    //  boolean. Scene::AddNodeToRenderLists stores `entity | 1`, and the
+    //  particle loop recovers the object with `entry & ~3`. The old
+    //  assignment overwrote the stored pointer with 0/1; flip only bit0.
     if (particleSystemIndex == -1)
         return;
 
-    m_ParticleSystemsList[particleSystemIndex] = used;
+    if (used)
+        m_ParticleSystemsList[particleSystemIndex] |= 1;
+    else
+        m_ParticleSystemsList[particleSystemIndex] &= ~1;
 }
 
 void Scene::CreateQuadTrees()

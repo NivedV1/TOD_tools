@@ -8,6 +8,7 @@ struct CameraMatrix
     CameraMatrix(); // @4087C0
 
     void        SetupMatrix(const Vector4f& pos, const Orientation& orient, const float fov, const float nearclip, const float farclip); // @406E60
+    bool        IsPointInFrustum(const float* pointRadius, int* planeIndex, char resumeOnly);   //  @4086A0 -- particle visibility/cull test
 };
 
 // NOTE: actual path to header file "/Kernel/Scenegraph/Camera.h".
@@ -55,6 +56,11 @@ public:
     static void  Register(); // @87E1E0
     static Camera* Create(AllocatorIndex); // @87E560
 };
+
+//  Q510 layout proof: ParticleSystem::Render @008e9bd9 reaches the active
+//  camera's matrix as (Scene->m_ActiveCamera + 0x50).
+static_assert(offsetof(Camera, m_CameraMatrix) == 0x50,
+              "Camera::m_CameraMatrix must be at +0x50");
 
 extern EntityType* tCamera; // @A3D80C
 

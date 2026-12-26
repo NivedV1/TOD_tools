@@ -14,8 +14,13 @@ public:
         unsigned    HasQuadTree : 1;    //  1
         unsigned    HasFragment : 1;    //  2
         unsigned    _3 : 5;             //  3 - 7
-        unsigned    Id : 15;            //  8 - 22
-        unsigned    BlockId : 3;        //  23 - 25
+        //  GI-4 A2 FIX (Ghidra: Entity ctor @0x86A1D0 stores flags|(composite<<8); GetBlockId @0x5A18B0
+        //  reads (m_Id>>0x1c&7)-1 = bits 28-30). The runtime id DWORD is index@8-27, (block+1)@28-30.
+        //  The old Id:15@8-22 + BlockId:3@23-25 mis-described this -> raw-id readers (save/rewind,
+        //  fragment owner decode) extracted the wrong block bits. (Id value unchanged for indices
+        //  < 0x8000; max is ~11200.)
+        unsigned    Id : 20;            //  8 - 27  (entity index within block)
+        unsigned    BlockId : 3;        //  28 - 30 (blockListInd + 1)
     };
 
     EntityType     *m_ScriptEntity;
