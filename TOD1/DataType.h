@@ -23,6 +23,20 @@ typedef void (Entity::* EntityFunctionMember)(void*);
 typedef void* (Entity::* EntityGetterFunction)(void);
 typedef void (Entity::* EntitySetterFunction)(const void*);
 
+//  Public repo Q490 helper: type-punning cast for member-pointer conversion
+//  without triggering MSVC's C-style cast diagnostics.
+template <typename To, typename From>
+inline To force_cast(From from)
+{
+    union
+    {
+        From f;
+        To t;
+    } u;
+    u.f = from;
+    return u.t;
+}
+
 //  NOTE: original class path is '/kernel/database/datatype.h".
 class DataType
 {

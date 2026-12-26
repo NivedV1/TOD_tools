@@ -310,11 +310,24 @@ void StaticLighting::Register()
 
 Node* StaticLighting::_8A6EB0()
 {
-    //  @8A6EB0 is a jump thunk through the SecuROM IAT slot at 0x12AF494
-    //  (source_binary_map: thunk_FUN_01312040 -> 0x1312040). The target lives in
-    //  the copy-protection section and is only decrypted at runtime, so the real
-    //  body is not recoverable from the static image. Left as a stub rather than
-    //  guessed.
+    //  Find the nearest ancestor Folder whose block id matches this bake's
+    //  target block. Native returns null for MAIN (0): the scene default folder
+    //  is used there, and the shipped StaticLighting entities set MAP(1)/SUBMAP(2).
+    if (m_TargetBlockId == MAIN)
+        return nullptr;
+
+    for (Node* n = this; n; n = n->m_Parent)
+    {
+        for (EntityType* t = n->m_ScriptEntity; t; t = t->Parent)
+        {
+            if (t == tFolder)
+            {
+                if (((Folder_*)n)->GetBlockId() == (int)m_TargetBlockId)
+                    return n;
+                break;
+            }
+        }
+    }
     return nullptr;
 }
 

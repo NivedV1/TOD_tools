@@ -20,6 +20,10 @@ public:
     virtual ~Wind() override;    //  @8D29B0 for scalar, 8D22E0 for unused, but same.
     virtual void    Instantiate() override; //  @8D2310
 
+    //  Q510: the particle sim's wind/turbulence table (20 Vector4f entries).
+    //  ParticleSystem::Render @008e9be1-008e9c13 passes Wind::Instance+0x50.
+    const Vector4f* GetWindTable() const { return m_Pos; }
+
     static Wind*    Instance;   //  @A3DFF0
     static int      LastUpdateTime; //  @A0ADC4
     static int      CreationTime;   //  @A0ADC0
@@ -43,6 +47,18 @@ private:
 
     const float     GetVariationSpeed() const;  //  @8D21F0
     void            SetVariationSpeed(const float speed);   //  @8D21D0
+};
+
+//  Q509 layout proof: the particle sim indexes Wind::Instance+0x50 as a
+//  20-entry Vector4f wind table, so m_Pos must sit at +0x50.
+struct WindLayoutProof_Q509 : public Wind
+{
+    static void Check()
+    {
+        static_assert(offsetof(WindLayoutProof_Q509, m_Pos) == 0x50,
+                      "Wind::m_Pos must be at +0x50 -- ParticleSystem::Render passes "
+                      "Wind::Instance+0x50 as the 20-entry wind table");
+    }
 };
 
 extern EntityType* tWind;   //  @A3DFF4

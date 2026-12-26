@@ -141,6 +141,7 @@ public:
     ParticleSystem(); // @8EB650
     virtual ~ParticleSystem();  //  @8E9FD0
     virtual void    Instantiate();  //  @8E9E70
+    virtual Vector4f* GetBounds(Vector4f& outBounds) override;  //  Q532: native slot 0x44, radius 9984
     virtual void    Render();   //  @8E9BB0
 
     void* operator new (size_t size)

@@ -54,6 +54,18 @@ void ParticleSystem::Instantiate()
 {
 }
 
+//  Q532: the native ParticleSystem vtable slot 0x44 (GetBounds) points at
+//  HavocPlaceHolder::GetBounds @8CD1A0, which returns a fixed bounds with
+//  radius 0x461c4000 = 9984.0f. Node::GetBounds returns radius 0, and
+//  AuxQuadTree::Refresh only adds a node to the scene render list when its
+//  bounds radius is >= 30, so without this override an emitter is never
+//  added to the render list.
+Vector4f* ParticleSystem::GetBounds(Vector4f& outBounds)
+{
+    outBounds = { 0.0f, 0.0f, 0.0f, 9984.0f };   //  native HavocPlaceHolder::GetBounds @8CD1A0
+    return &outBounds;
+}
+
 void ParticleSystem::Render()
 {
 }
@@ -116,32 +128,31 @@ const float ParticleSystem::GetEmitterFadeThreshold() const
 
 void ParticleSystem::SetEmitterFadeThreshold(const float threshold)
 {
-    if (threshold < 0.12f && !m_Flags.LSR)
+    // Q491 (Fable): native @0x8E6DB0. The in-range store scales the ARG (the
+    // old port stored the constant 0.12*255); the <0.12 branch merges the flag
+    // word (m_Flags & 0xEFF | 0x100) and falls through to store the scaled arg.
+    if (threshold >= 0.12f || m_Flags.LSR)
     {
-        SetFlags(0x100);
-        m_Properties.m_EmitterFadeThreshold = (char)(0.12f * 255.f + 0.5f);
-        m_Properties.CalculateEmitterLength();
-
-        return;
-    }
-
-    if (threshold >= 0.f)
-    {
-        if (threshold <= 1.f)
+        if (threshold < 0.f)
         {
-            m_Properties.m_EmitterFadeThreshold = (char)(0.12f * 255.f + 0.5f);
+            m_Properties.m_EmitterFadeThreshold = 0;
             m_Properties.CalculateEmitterLength();
             return;
         }
-
-        m_Properties.m_EmitterFadeThreshold = -1;
-        m_Properties.CalculateEmitterLength();
+        if (threshold > 1.f)
+        {
+            m_Properties.m_EmitterFadeThreshold = -1;
+            m_Properties.CalculateEmitterLength();
+            return;
+        }
     }
     else
     {
-        m_Properties.m_EmitterFadeThreshold = 0;
-        m_Properties.CalculateEmitterLength();
+        SetFlags(m_Flags.m_Flags & 0xEFF | 0x100);
     }
+
+    m_Properties.m_EmitterFadeThreshold = (char)(threshold * 255.f + 0.5f);
+    m_Properties.CalculateEmitterLength();
 }
 
 const float ParticleSystem::GetEmitterRadius() const
@@ -151,19 +162,24 @@ const float ParticleSystem::GetEmitterRadius() const
 
 void ParticleSystem::SetEmitterRadius(const float radius)
 {
-    if (!m_Flags.ERR && radius == 20.f)
+    // Q491 (Fable): native @0x8E6E50. The ==20 sentinel maps to radius 1.0,
+    // merges the flag word (m_Flags & 0xBFF | 0x400), and falls through to the
+    // common scaled store instead of returning early.
+    float r = radius;
+    if (!m_Flags.ERR && r == 20.f)
     {
-        SetFlags(0x400);
-        m_Properties.m_EmitterRadius = FloatToChar(322.56f);
+        SetFlags(m_Flags.m_Flags & 0xBFF | 0x400);
+        r = 1.f;
+    }
+
+    if (r < 0.f)
+    {
+        m_Properties.m_EmitterRadius = 0;
         m_Properties.CalculateEmitterLength();
         return;
     }
 
-    if (radius >= 0.f)
-        m_Properties.m_EmitterRadius = FloatToChar(322.56f * (radius > 100.f ? 100.f : radius));
-    else
-        m_Properties.m_EmitterRadius = 0;
-
+    m_Properties.m_EmitterRadius = FloatToChar(322.56f * (r > 100.f ? 100.f : r));
     m_Properties.CalculateEmitterLength();
 }
 
@@ -208,13 +224,36 @@ void ParticleSystem::SetMaxParticles(int maxparticles)
     }
 }
 
+namespace { unsigned Pfx_Pack12u(float scaled); }
+
 const float ParticleSystem::GetEmitterLifeTime() const
 {
-    return ShortToFloatLimited(m_Properties.m_EmitterLifeTime, 60.f);
+    //  Q495 (Fable): native @0x793A80 reads the PACKED 12-bit sub-field: bits
+    //  20-31 of the dword at m_Properties+0x24 (m_BirthDistFade), decoded with
+    //  limit 60.0 -- not the char `m_EmitterLifeTime` at +0x16.
+    return ShortToFloatLimited((unsigned short)((*(const unsigned*)&m_Properties.m_BirthDistFade) >> 20), 60.f);
 }
 
 void ParticleSystem::SetEmitterLifeTime(const float emitterlifetime)
 {
+    //  Q495 (Fable): native @0x826180 (was an empty stub). Clamp to 60, pack
+    //  12 unsigned bits at dword@+0x24 bits 20-31, mirror into the live
+    //  ParticleA's m_BirthDistFade, set flag bit 12 and recompute emitter length.
+    unsigned encoded = 0;
+    if (emitterlifetime >= 0.f)
+    {
+        const float v = emitterlifetime > 60.f ? 60.f : emitterlifetime;
+        encoded = Pfx_Pack12u(v * 2232593.0f);
+    }
+
+    unsigned* d = (unsigned*)&m_Properties.m_BirthDistFade;
+    *d = (*d & 0xFFFFF) | (encoded << 20);
+
+    if (m_Properties.m_Particles)
+        ((Particle*)m_Properties.m_Particles)->m_BirthDistFade = emitterlifetime;
+
+    m_Properties.m_Flags._12 = 1;   //  native: dword@+0x34 |= 0x1000
+    m_Properties.CalculateEmitterLength();
 }
 
 const bool ParticleSystem::GetSep3() const
@@ -258,6 +297,20 @@ namespace
 
     //  ParticleGravity mini-float scale (DAT_009d26e4).
     const float kPfx_MF_Gravity = 7.47980e-07f;
+
+    //  12-bit unsigned compander (native FUN_00424d10), inverse of the
+    //  high 12 bits decoded by ShortToFloatLimited: mantissa 0xff0, 4-bit exponent.
+    inline unsigned Pfx_Pack12u(float scaled)
+    {
+        int i = (int)scaled;
+        unsigned e = 0;
+        for (int t = i; 0x1fff < t; t >>= 1)
+            e++;
+        unsigned m = (unsigned)((1 << (e + 3)) + i) >> e;
+        if (0xfff < m)
+            e++;
+        return (m & 0xff0) | e;
+    }
 }
 
 const float ParticleSystem::GetParticleGravity() const
@@ -451,12 +504,15 @@ float ParticleSystem::CharToFloatLimited(const unsigned char valueFrom, const fl
 
 float ParticleSystem::ShortToFloatLimited(const unsigned short valueFrom, const float limitValue)
 {
-    const unsigned char fac0 = valueFrom & 15;
-    const unsigned char fac1 = valueFrom & 4080 | (fac0 != 0 ? 4096 : 0);
+    //  Q494 (Fable): fac1 was `unsigned char` while the masks are 0xFF0 | 0x1000
+    //  (13 bits), truncating the whole mantissa. Native @0x424D60 is the same
+    //  shape as CharToFloatLimited with a 4-bit exponent and 0xFF0|0x1000 mantissa.
+    const unsigned fac0 = valueFrom & 0xF;
+    const unsigned fac1 = (valueFrom & 0xFF0) | (fac0 != 0 ? 0x1000 : 0);
     if (fac0 != 0)
-        return (float)((fac1 << (fac0 - 1)) * (limitValue * 0.0000000074651609f));
+        return (float)(int)(fac1 << (fac0 - 1)) * (limitValue * 0.0000000074651609f);
     else
-        return (float)(fac1 * (limitValue * 0.0000000074651609f));
+        return (float)(int)fac1 * (limitValue * 0.0000000074651609f);
 }
 
 char ParticleSystem::FloatToChar(float value)
@@ -541,15 +597,16 @@ void ParticleSystem::KillNewEffects(const float gameTime)
     }
 }
 
-//  NOTE: @425470 is a SecuROM trampoline (it jumps through the IAT to a
-//  protection stub), so the native body is not statically recoverable. The
-//  only other static copy is equally obfuscated, and the fields that are
-//  packed bitfields (BirthRateVariation, TumbleSpeed, EmitterRadius,
-//  EmitterLength) are written through protection-decoded constants. Keep the
-//  conservative reconstruction below instead of inventing encoded defaults.
+//  Q498 (Fable): native ctor @0x425470. The flags dword is initialized with
+//  two masked ANDs whose net effect on zeroed memory is m_Flags = 0x100
+//  (Is3D set, everything else clear), and m_Opacity is 0x80 (128/255).
+//  Leaving the flags dword uninitialized made Has2DEmitter/UseRealTime
+//  depend on stale heap contents.
 ParticleSystemInfo::ParticleSystemInfo()
 {
     MESSAGE_CLASS_CREATED(ParticleSystemInfo);
+
+    *(unsigned*)&m_Flags = 0x100;
 
     field_54 = 0;
     field_58 = 0;
@@ -557,7 +614,7 @@ ParticleSystemInfo::ParticleSystemInfo()
     field_5E = 0;
     m_GlobalWindFactor = 0;
     m_FadeOutTime = 0;
-    m_Opacity = -1;
+    m_Opacity = (char)0x80;     //  native `param_1[8] = 0x80` (128/255)
     m_FadeInTime = 0;
     m_BirthDistance = 0;
     m_OpacityVariation = 0;
@@ -586,27 +643,28 @@ ParticleSystemInfo::ParticleSystemInfo()
 
 void ParticleSystemInfo::CalculateEmitterLength()
 {
-    //  Native @4250C0 (objdump; entry is a SecuROM thunk jmp *[0x12AE8EC]
-    //  with the plaintext body at @4250CD): when the +0x10 char-field
-    //  dwords (bits 8..19) are all zero, the emitter is not 3D, or it
-    //  has a 2D emitter, the length is FLT_MAX (0x7F7FFFFF @0x9B3B78);
-    //  otherwise length = (radius / (fadeThreshold * (0.8/255)))^2 with
-    //  the scale constant bits 0x3B4D9A67 @0x9B3B7C.
-    uint32_t fieldWord = 0;
-    memcpy(&fieldWord, (const char*)this + 0x10, sizeof(fieldWord));
+    //  Native @4250C0 (Ghidra): the emitter length is computed only when the
+    //  packed EmitterLifeTime (dword@+0x24 bits 20-31) is zero, the packed
+    //  BirthRate (dword@+0x10 bits 8-19) is non-zero, Is3D is set and
+    //  Has2DEmitter is clear. Otherwise FLT_MAX (0x7F7FFFFF @0x9B3B78, no
+    //  distance cull). When computed, length = (radius / (fadeThreshold *
+    //  (0.8/255)))^2 using the scale constant bits 0x3B4D9A67 @0x9B3B7C.
+    const unsigned emitterLifeTimeBits = (*(const unsigned*)&m_BirthDistFade) & 0xfff00000;
+    const unsigned birthRateBits = (*(const unsigned*)&m_BirthRateVariation) & 0x000fff00;
 
-    if ((fieldWord & 0xFFF00) == 0 || !m_Flags.Is3D || m_Flags.Has2DEmitter)
+    if (emitterLifeTimeBits == 0 && birthRateBits != 0 && m_Flags.Is3D && !m_Flags.Has2DEmitter)
+    {
+        static const uint32_t fadeScaleBits = 0x3B4D9A67;
+        const float fadeScale = *reinterpret_cast<const float*>(&fadeScaleBits);
+        const float ratio = ParticleSystem::CharToFloatLimited(m_EmitterRadius, 100.f) /
+            ((float)m_EmitterFadeThreshold * fadeScale);
+        m_EmitterLength = ratio * ratio;
+    }
+    else
     {
         const uint32_t fltMaxBits = 0x7F7FFFFF;
         memcpy(&m_EmitterLength, &fltMaxBits, sizeof(m_EmitterLength));
-        return;
     }
-
-    static const uint32_t fadeScaleBits = 0x3B4D9A67;
-    const float fadeScale = *reinterpret_cast<const float*>(&fadeScaleBits);
-    const float ratio = ParticleSystem::CharToFloatLimited(m_EmitterRadius, 100.f) /
-        ((float)m_EmitterFadeThreshold * fadeScale);
-    m_EmitterLength = ratio * ratio;
 }
 
 ParticleA* ParticleSystemInfo::CreateNewParticle()

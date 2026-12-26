@@ -687,6 +687,33 @@ int main()
           close(ParticleSystem::CharToFloatLimited(255, 100.f), 100.f, 1e-3f),
           "ParticleSystem::FloatToChar saturates at max radius");
 
+    // Upstream public repo Q498/Q494/Q495/Q495/CalculateEmitterLength/Q532:
+    // ParticleSystemInfo initializes its flags and opacity, the short compander
+    // keeps its 13-bit mantissa, the emitter-length gates match native @4250C0,
+    // EmitterLifeTime uses the packed +0x24 field, and GetBounds has radius 9984.
+    {
+        ParticleSystemInfo info;
+        check(info.m_Flags.Is3D && !info.m_Flags.Has2DEmitter &&
+              (unsigned char)info.m_Opacity == 0x80,
+              "ParticleSystemInfo starts as a 3D emitter with 0x80 opacity");
+        check(close(ParticleSystem::ShortToFloatLimited(0xFFFF, 60.f), 60.f, 0.01f),
+              "ParticleSystem::ShortToFloatLimited keeps the 13-bit mantissa");
+
+        *(unsigned*)&info.m_BirthRateVariation = 1u << 8;   // non-zero BirthRate
+        *(unsigned*)&info.m_BirthDistFade = 0;              // EmitterLifeTime == 0
+        info.m_Flags.Is3D = 1;
+        info.m_Flags.Has2DEmitter = 0;
+        info.m_EmitterFadeThreshold = 31;
+        info.m_EmitterRadius = 65;
+        info.CalculateEmitterLength();
+        const float finiteLength = info.m_EmitterLength;
+        *(unsigned*)&info.m_BirthDistFade = 1u << 20;      // EmitterLifeTime != 0
+        info.CalculateEmitterLength();
+        check(finiteLength > 0.f && finiteLength < 1e30f &&
+              info.m_EmitterLength == std::numeric_limits<float>::max(),
+              "ParticleSystemInfo::CalculateEmitterLength honors EmitterLifeTime and BirthRate gates");
+    }
+
     // ConfigVariables brace scopes (@411A30): "section { ... }" stores
     // keys as "section.key" and records the scope name in field_40.
     {
@@ -2305,6 +2332,26 @@ int main()
     LightQuadTreeTests();
 
     StringTypeOperationTests();
+
+    //  Upstream public repo Q495/Q532: ParticleSystem::GetBounds and the packed
+    //  EmitterLifeTime property. Constructed after the AuxQuadTree pool tests
+    //  because Node(NODE_MASK_QUADTREE)'s AuxQuadTree ctor seeds those pools.
+    {
+        struct ParticleSystemProbe : public ParticleSystem
+        {
+            const ParticleSystemInfo& Properties() const { return m_Properties; }
+        };
+        AssetManager assets(false);
+        ParticleSystemProbe particleSystem;
+        Vector4f bounds;
+        particleSystem.GetBounds(bounds);
+        check(bounds.a == 9984.0f,
+              "ParticleSystem::GetBounds returns the native 9984 radius");
+        particleSystem.SetEmitterLifeTime(30.f);
+        check(particleSystem.Properties().m_Flags._12 == 1 &&
+              close(particleSystem.GetEmitterLifeTime(), 30.f, 0.1f),
+              "ParticleSystem::SetEmitterLifeTime packs the +0x24 field and sets the dirty flag");
+    }
 
     std::printf("step8_tests: %d failure(s)\n", failures);
     return failures ? 1 : 0;

@@ -294,14 +294,14 @@ void Light::Register()
     tLight->InheritFrom(tNode);
     tLight->SetCreator((CREATOR)Create);
 
-    tLight->RegisterProperty(tTRUTH, "dynamic_emission", (EntityGetterFunction)&HasDynamicEmission, (EntitySetterFunction)&SetHasDynamicEmission, "control=truth|name=|");
-    tLight->RegisterProperty(tTRUTH, "static_emission", (EntityGetterFunction)&HasStaticEmission, (EntitySetterFunction)&SetHasStaticEmission, "control=truth|name=|");
-    tLight->RegisterProperty(tINTEGER, "light_type", (EntityGetterFunction)&GetLightType, (EntitySetterFunction)&SetLightType, "control=dropdown|Ambient=1|Directional=2|Point=3");
-    tLight->RegisterProperty(tVECTOR, "light_color_rgb", (EntityGetterFunction)&GetLightColorRGB, (EntitySetterFunction)&SetLightColorRGB, "control=colorrgb");
-    tLight->RegisterProperty(tVECTOR, "static_color_rgb", (EntityGetterFunction)&GetStaticColorRGB, (EntitySetterFunction)&SetStaticColorRGB, "control=colorrgb");
-    tLight->RegisterProperty(tNUMBER, "brightness", (EntityGetterFunction)&GetBrightness, (EntitySetterFunction)&SetBrightness, "control=slider|min=0|max=10");
-    tLight->RegisterProperty(tNUMBER, "range", (EntityGetterFunction)&GetRange, (EntitySetterFunction)&SetRange, "control=slider|min=0|max=1000");
-    tLight->RegisterProperty(tTRUTH, "is_negative_light", (EntityGetterFunction)&IsNegativeLight, (EntitySetterFunction)&SetIsNegativeLight, "control=truth|name=|");
+    tLight->RegisterProperty(tTRUTH, "dynamic_emission", force_cast<EntityGetterFunction>(&Light::HasDynamicEmission), force_cast<EntitySetterFunction>(&Light::SetHasDynamicEmission), "control=truth|name=|");
+    tLight->RegisterProperty(tTRUTH, "static_emission", force_cast<EntityGetterFunction>(&Light::HasStaticEmission), force_cast<EntitySetterFunction>(&Light::SetHasStaticEmission), "control=truth|name=|");
+    tLight->RegisterProperty(tINTEGER, "light_type", force_cast<EntityGetterFunction>(&Light::GetLightType), force_cast<EntitySetterFunction>(&Light::SetLightType), "control=dropdown|Ambient=1|Directional=2|Point=3");
+    tLight->RegisterProperty(tVECTOR, "light_color_rgb", force_cast<EntityGetterFunction>(&Light::GetLightColorRGB), force_cast<EntitySetterFunction>(&Light::SetLightColorRGB), "control=colorrgb");
+    tLight->RegisterProperty(tVECTOR, "static_color_rgb", force_cast<EntityGetterFunction>(&Light::GetStaticColorRGB), force_cast<EntitySetterFunction>(&Light::SetStaticColorRGB), "control=colorrgb");
+    tLight->RegisterProperty(tNUMBER, "brightness", force_cast<EntityGetterFunction>(&Light::GetBrightness), force_cast<EntitySetterFunction>(&Light::SetBrightness), "control=slider|min=0|max=10");
+    tLight->RegisterProperty(tNUMBER, "range", force_cast<EntityGetterFunction>(&Light::GetRange), force_cast<EntitySetterFunction>(&Light::SetRange), "control=slider|min=0|max=1000");
+    tLight->RegisterProperty(tTRUTH, "is_negative_light", force_cast<EntityGetterFunction>(&Light::IsNegativeLight), force_cast<EntitySetterFunction>(&Light::SetIsNegativeLight), "control=truth|name=|");
 
     tLight->PropagateProperties();
 }
