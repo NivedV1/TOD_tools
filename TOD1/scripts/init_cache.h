@@ -2383,10 +2383,40 @@ public:
 		MegaProc71C230(thread, 0);
 	}
 
-	//  @716050 (objdump @716050-@71781F): large init_cache fill body.
-	//  Ported separately; see the definition below.
-	static void MegaProc716050(ScriptThread*, int)
+	//  Cache the authored idle and locomotion slots used by NormalMoveCtrl
+	//  during gait transitions. These lookups come from @716050-@716214
+	//  (idles) and @7164FD-@7167FE (moves) in the native animation fill.
+	static void MegaProc716050(ScriptThread* thread, int)
 	{
+		if (!CacheScriptNode || !CacheScriptNode->m_Parameters ||
+			!CommonScriptNode || !CommonScriptNode->m_Parameters)
+			return;
+
+		auto find = [](Node* root, const char* name) {
+			return root ? root->FindNode(name) : nullptr;
+		};
+		Node* const dictionary = (Node*)(uintptr_t)CommonScriptNode->m_Parameters[0x9C / 4];
+		Node* const normal = find(find(dictionary, "PlayerAnims"), "normal");
+		Node* const idles = find(normal, "idles");
+		Node* const moves = find(normal, "moves");
+		struct AnimationSlot { Node* folder; const char* name; };
+		const AnimationSlot slots[] = {
+			{ idles, "stand" }, { idles, "crouch" },
+			{ idles, "stand_weapon" }, { idles, "crouch_weapon" },
+			{ moves, "walk" }, { moves, "run" },
+			{ moves, "run_lean_left" }, { moves, "run_lean_right" },
+			{ moves, "run_land" }, { moves, "sprint" },
+			{ moves, "run_backwards" }, { moves, "strafe_left" },
+			{ moves, "strafe_right" },
+		};
+		for (size_t i = 0; i < sizeof(slots) / sizeof(slots[0]); ++i)
+		{
+			Node* const animation = find(slots[i].folder, slots[i].name);
+			CacheScriptNode->_86B4B0(0x197 + i);
+			CacheScriptNode->m_Parameters[0x6DC / 4 + i] = (uint32_t)(uintptr_t)animation;
+			if (thread->HasCallStackRef())
+				return;
+		}
 	}
 
 	//  Param-copy proc @0x720C80 (disasm-verified copy table): per entry,

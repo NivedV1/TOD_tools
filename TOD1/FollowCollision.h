@@ -67,11 +67,12 @@ struct FollowCollision
     }
 
     // Remove only the inward part of a step, preserving motion along walls.
-    static void Slide(Point& pos, const Point& before, const Triangle& t, float height)
+    static void Slide(Point& pos, const Point& before, const Triangle& t,
+                      float bottom, float top)
     {
         Point lower[4], polygon[5];
-        const int n = ClipHeight(t.p, 3, lower, pos.y + Step, true);
-        const int count = ClipHeight(lower, n, polygon, pos.y + height, false);
+        const int n = ClipHeight(t.p, 3, lower, bottom, true);
+        const int count = ClipHeight(lower, n, polygon, top, false);
         float best = Radius * Radius, nx = 0, nz = 0;
         for (int i = 0; i < count; ++i)
         {
@@ -140,13 +141,16 @@ struct FollowCollision
             const Point before = pos;
             pos.x += dx / steps;
             pos.z += dz / steps;
+            // Only grounded movement can step over an obstacle below Step.
+            const float bottom = pos.y + (snap ? Step : 0.f);
+            const float top = pos.y + height;
             for (const auto& t : surfaces)
             {
-                if (t.walkable || t.high.y <= pos.y + Step || t.low.y >= pos.y + height ||
+                if (t.walkable || t.high.y <= bottom || t.low.y >= top ||
                     pos.x < t.low.x - Radius || pos.x > t.high.x + Radius ||
                     pos.z < t.low.z - Radius || pos.z > t.high.z + Radius)
                     continue;
-                Slide(pos, before, t, height);
+                Slide(pos, before, t, bottom, top);
             }
             if (snap)
                 Ground(pos);

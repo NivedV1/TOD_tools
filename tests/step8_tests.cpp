@@ -5,6 +5,7 @@
 #include "BestFitAllocator.h"
 #include "DataType.h"
 #include "DictType.h"
+#include "EntityType.h"
 #include "IntegerType.h"
 #include "InputGameController.h"
 #include "InputMouse.h"
@@ -848,6 +849,13 @@ int main()
         wall(-1, 2.2f, 4);
         wall(-1, 0, .15f);
         check(close(level.Move({0, 0, 0}, 0, -2).z, -2), "Overhead beams and low curbs allow passage");
+        const auto airborne = level.Move({0, .05f, 0}, 0, -2,
+                                         FollowCollision::StandingHeight, false);
+        check(close(airborne.z, -1 + FollowCollision::Radius),
+              "Airborne movement collides with a curb above the feet");
+        const auto aboveCurb = level.Move({0, .2f, 0}, 0, -2,
+                                         FollowCollision::StandingHeight, false);
+        check(close(aboveCurb.z, -2), "Airborne movement clears a curb below the feet");
         level.surfaces.clear();
         level.Add(point(-3, -.6f, -3), point(3, -.6f, -3), point(0, .6f, 3), arm.focus, 4.4f);
         auto uphill = level.Move({0, 0, 0}, 0, 1);
@@ -989,6 +997,13 @@ int main()
 
     //  ListType / DictType: script container operations.
     DataType::InitScriptTypes();
+
+    {
+        EntityType setup("step8_ControlSetup");
+        EntityType control("step8_Control");
+        check(DataType::GetScriptEntityByName("step8_control") == &control,
+              "Entity type lookup distinguishes Control from ControlSetup");
+    }
 
 
     // HUD icon caches must retain complete records after their temporary

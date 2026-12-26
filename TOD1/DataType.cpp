@@ -484,12 +484,17 @@ DataType* DataType::LoadScript(const char* script)
 
 EntityType* DataType::GetScriptEntityByName(const char* name)
 {
-    if (!TypesList.size())
+    if (!name)
         return nullptr;
 
-    for (std::vector<DataType*>::iterator it = TypesList.begin(); it != TypesList.end(); ++it)
-        if (IsUsableTypeEntry(*it) && (*it)->TypeId == TYPE_ENTITY && strncmp((*it)->TypeName.m_Str, name, strlen(name)) == NULL)
-            return (EntityType*)(*it);
+    // Resolve the complete entity type name for node creation and script inheritance.
+    // Native @862C70 compares both terminators, so Control cannot select ControlSetup.
+    const size_t nameLength = strlen(name);
+    for (DataType* type : TypesList)
+        if (IsUsableTypeEntry(type) && type->TypeId == TYPE_ENTITY &&
+            type->TypeName.m_Length == nameLength &&
+            String::EqualIgnoreCase(type->TypeName.m_Str, name, nameLength))
+            return (EntityType*)type;
 
     return nullptr;
 }

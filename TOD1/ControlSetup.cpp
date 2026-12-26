@@ -19,12 +19,16 @@ void ControlSetup::GetControlId(int* args) const
 
 const int ControlSetup::GetControlId_Impl(const char* const controlname) const
 {
-    if (!m_ControlsList.size())
-        return -1;
-
-    for (unsigned int i = 0; i < m_ControlsList.size(); ++i)
-        if (strcmp(m_ControlsList[i].m_Name.m_Str, controlname) == NULL)
+    // Resolve authored binding names for registration and input queries.
+    // Native @9250E0 compares complete names without regard to case.
+    const size_t nameLength = strlen(controlname);
+    for (size_t i = 0; i < m_ControlsList.size(); ++i)
+    {
+        const String& name = m_ControlsList[i].m_Name;
+        if (name.m_Length == nameLength &&
+            String::EqualIgnoreCase(name.m_Str, controlname, nameLength))
             return i;
+    }
 
     // Start_Impl appends a new binding only for a missing name. Zero is a valid index.
     return -1;
@@ -45,7 +49,7 @@ const bool ControlSetup::IsControlDown_Impl(const float controlid) const
         float   m_RealPressure;
     } controlstate;
 
-    GetControlPressForce_Impl(controlid, &controlstate.m_Pressure, &controlstate.m_RealPressure, &controlstate.m_Released, &controlstate.m_Pressed);
+    GetControlPressForce_Impl(controlid, &controlstate.m_Pressure, &controlstate.m_RealPressure, &controlstate.m_Pressed, &controlstate.m_Released);
 
     return controlstate.m_Pressure > 0;
 }

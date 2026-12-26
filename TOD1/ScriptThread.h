@@ -140,7 +140,7 @@ public:
             return false;
         MethodStruct* const ref = m_CallStackRef;
         m_CallStackRef = nullptr;
-        if (CallStackIndex == 4)
+        if ((unsigned)CallStackIndex >= 5u)
             delete ref;
         else
             CallStack[CallStackIndex++] = ref;

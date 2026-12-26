@@ -77,7 +77,9 @@
 	{
 		auto& state = Startup(hud);
 		state.controls.clear();
-		StartupControls(static_cast<Node*>(hud->GetScene()), state.controls);
+		Node* const scene = static_cast<Node*>(hud->GetScene());
+		Node* const dictionary = scene ? scene->FindNode("ControlDict") : nullptr;
+		StartupControls(dictionary ? dictionary->FindNode("PC") : nullptr, state.controls);
 		std::ifstream file(StartupSettingsPath());
 		std::string kind;
 		while (file >> kind)
@@ -95,8 +97,17 @@
 			{
 				std::string name, key;
 				if (!(file >> std::quoted(name) >> std::quoted(key))) break;
-				for (Control* control : state.controls)
-					if (name == control->GetName()) control->SetKeyStr(key.c_str());
+				// Older files saved controller entries under the same action names.
+				// The startup page captures keyboard keys, so restore only those entries.
+				bool keyboardKey = false;
+				for (int i = 0; i < 255 && !keyboardKey; ++i)
+				{
+					const char* const label = Input::Keyboard::KeyboardButtonToStr(i);
+					keyboardKey = label && key == label;
+				}
+				if (keyboardKey)
+					for (Control* control : state.controls)
+						if (name == control->GetName()) control->SetKeyStr(key.c_str());
 			}
 			else { std::string ignored; std::getline(file, ignored); }
 		}

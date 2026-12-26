@@ -493,6 +493,8 @@ struct BridgeDriveCar
 
         if (!driving || !vehicle)
             return;
+        if (std::getenv("TOD_NO_BRIDGE_MOVE"))
+            return;
 
         const float throttle = (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP] ? 1.f : 0.f)
             - (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN] ? 1.f : 0.f);
@@ -2343,6 +2345,27 @@ void Scene::Update()
                                         AimFollowCamera(m_GameCamera, missionCameraYaw, missionCameraPitch);
                                     }
 
+                                    //  The character physics reset pass (method 0x63E ->
+                                    //  State_57E7E0 -> Helper_579EB0) snapshots the
+                                    //  character's position/rotation into the physic node
+                                    //  (params 0x2A4 -> 0xD0 -> 0xA4 and 0xB0/0xDC). It
+                                    //  ran during mission load, before the placement above,
+                                    //  so the physic node still held the character's
+                                    //  pre-placement position and pulled the character back
+                                    //  there on the next frame. Re-run it now that the
+                                    //  character is at the marker so model and physic agree.
+                                    if (common84NodeB->m_Parameters)
+                                    {
+                                        Node* const physicNode = (Node*)(uintptr_t)
+                                            common84NodeB->m_Parameters[0x68 / sizeof(uint32_t)];
+                                        if (Node::IsLiveRegisteredNode(physicNode))
+                                        {
+                                            physicNode->TriggerGlobalScript(0x63e, nullptr);
+                                            LogDump::LogA((char*)"BRIDGE stage7: physics 0x63E reset after placement physic=%p\n",
+                                                          (void*)physicNode);
+                                        }
+                                    }
+
                                     if (isMM010)
                                     {
                                         //  Start the temporary wire ride along the authored
@@ -2709,7 +2732,7 @@ void Scene::Update()
                         }
                     }
                 }
-                else
+                else if (!std::getenv("TOD_NO_BRIDGE_MOVE"))
                 {
                 float dx = 0, dz = 0;
                 if (fwdIn || strafeIn)
@@ -3009,6 +3032,12 @@ void Scene::Update()
         }
         else
         {
+#ifdef PLATFORM_LINUX
+            // The port maintains the registry as script threads attach. Refresh
+            // the native scheduler's count before dispatching native movement.
+            if (std::getenv("TOD_NO_BRIDGE_MOVE"))
+                m_NodesWithUpdateOrBlockingScripts = (int)Node::NodesWithUpdateOrBlockingScripts.size();
+#endif
             RunThreadTick896180(this);
         }
     }

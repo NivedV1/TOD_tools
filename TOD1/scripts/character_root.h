@@ -1170,6 +1170,13 @@ public:
 			if (ParamWord(node, off) == 0)
 				return true;
 			SendScript(ParamNode(node, off), scriptId, nullptr);
+			//  Port shim: the dispatcher leaves a synthetic ref behind after a
+			//  nested send that scheduled no continuation frame, whereas the
+			//  native 0x869E60 send leaves [thread+0x3C] clear. Consume it so
+			//  the linear cascade below (0xB4/0xB8 reset, GetPos -> 0xBC..0xC4
+			//  stamp, Handler_5C3DB0 install) runs as in native instead of
+			//  bailing to the Decrease tail after the first send.
+			t->ConsumeSyntheticCallRef();
 			return !t->HasSavedCallStack();
 		};
 		auto cascadeTrigger = [&](const int off) -> bool {
@@ -1177,6 +1184,12 @@ public:
 				return true;
 			if (Node* const target = ParamNode(node, off))
 				target->TriggerGlobalScript(0x11e, nullptr);
+			//  Port shim (same as cascadeSend above): a completed nested
+			//  trigger with no continuation frame leaves a synthetic ref
+			//  in the port, whereas native leaves [thread+0x3C] clear.
+			//  Consume it so the cascade continues as in native; a real
+			//  continuation ref is untouched and still bails.
+			t->ConsumeSyntheticCallRef();
 			return !t->HasSavedCallStack();
 		};
 		if (!cascadeSend(0x48, -6)) goto tail;
@@ -1209,16 +1222,25 @@ public:
 		}
 		if (node == (Node*)(uintptr_t)ParamWord(CommonScriptNode, 0x84))
 		{
+			//  Port shim (see cascadeSend above): each of these three nested
+			//  dispatches can leave a synthetic ref for a send that already
+			//  ran. Native 0x5C84F0 tests the raw [thread+0x3C] word, which
+			//  stays clear when the callee scheduled no continuation, so the
+			//  install below still runs. Consume first, then test.
+			auto continueIfNotScheduled = [&]() -> bool {
+				t->ConsumeSyntheticCallRef();
+				return !t->HasSavedCallStack();
+			};
 			uint32_t buf[1] = { 1 };
 			node->TriggerGlobalScript(0x2c7, buf);
-			if (t->HasSavedCallStack())
+			if (!continueIfNotScheduled())
 				goto tail;
 			uint32_t wordBuf[1] = { ParamWord(CommonScriptNode, 0x84) };
 			SendScript(ParamNode(CacheScriptNode, 0x27c), -4, wordBuf);
-			if (t->HasSavedCallStack())
+			if (!continueIfNotScheduled())
 				goto tail;
 			SendScript(ParamNode(CacheScriptNode, 0x26c), -6, wordBuf);
-			if (t->HasSavedCallStack())
+			if (!continueIfNotScheduled())
 				goto tail;
 		}
 		t->StoreMethodInformation(&Handler_5C3060, 0, &Handler_5C3DB0,
@@ -2521,11 +2543,15 @@ public:
 		};
 		if (ParamWord(node, 0xb8) == 0)
 		{
-			float moveF;
+			//  Native @0x5C1E84..@0x5C1E8F: the move speed is the C++
+			//  AnimLayer::SpeedMultiplier field at node+0x8C of the move
+			//  controller (the field SetSpeedMultiplier/@0x5010A0 writes),
+			//  not the script parameter at offset 0x8C (which is zero).
+			float moveF = 0.0f;
 			{
 				Node* const moveCtrl = ParamNode(node, 0x48);
-				const uint32_t bits = ParamWord(moveCtrl, 0x8c);
-				std::memcpy(&moveF, &bits, sizeof(moveF));
+				if (AnimLayer* const anim = moveCtrl ? dynamic_cast<AnimLayer*>(moveCtrl) : nullptr)
+					moveF = anim->GetSpeedMultiplier();
 			}
 			const float add = moveF * Scene::TimePassed;
 			node->_86B4B0(0x29);

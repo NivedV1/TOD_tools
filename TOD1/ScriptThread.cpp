@@ -61,7 +61,7 @@ void ScriptThread::PopFromCallstack()
         m_CurrentStackElement = nullptr;
         if (m_CallStackRef)
         {
-            if (CallStackIndex == 4)
+            if ((unsigned)CallStackIndex >= 5u)
             {
                 delete m_CallStackRef;
                 m_CallStackRef = nullptr;
@@ -146,6 +146,12 @@ void ScriptThread::StoreMethodInformation(void(*a1)(ScriptThread*), int a2, void
 {
     if (!m_CallStackRef)
     {
+        //  Native 0x48CD70 pops from the 5-entry pool only while
+        //  CallStackIndex is nonzero; the port additionally clamps a
+        //  drifted index so the pop can never read outside CallStack[5]
+        //  and make the index negative.
+        if (CallStackIndex < 0 || CallStackIndex > 5)
+            CallStackIndex = 0;
         if (CallStackIndex)
             m_CallStackRef = CallStack[--CallStackIndex];
         else
@@ -171,7 +177,7 @@ void ScriptThread::Reset()
 
     if (m_CallStackRef)
     {
-        if (CallStackIndex == 4)
+        if ((unsigned)CallStackIndex >= 5u)
             delete m_CallStackRef;
         else
             CallStack[CallStackIndex++] = m_CallStackRef;
@@ -350,7 +356,7 @@ int ScriptThread::EnqueueScriptMethod()
             m_WaitForFrame = -1;
             m_ThreadFlags.Sleeping = false;
 
-            if (CallStackIndex == 4)
+            if ((unsigned)CallStackIndex >= 5u)
                 delete m_CallStackRef;
             else
                 CallStack[CallStackIndex++] = m_CallStackRef;
@@ -360,7 +366,7 @@ int ScriptThread::EnqueueScriptMethod()
         }
         else
         {
-            if (CallStackIndex == 4)
+            if ((unsigned)CallStackIndex >= 5u)
                 delete m_CallStackRef;
             else
                 CallStack[CallStackIndex++] = m_CallStackRef;

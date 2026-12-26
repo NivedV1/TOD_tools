@@ -1919,8 +1919,9 @@ public:
 				tBuiltin->GetZeroVector(zeroVecTmp);
 			if (vecTmpX != zeroVecTmp.x || vecTmpY != zeroVecTmp.y || vecTmpZ != zeroVecTmp.z)
 			{
-				if (node30)
-					node30->TriggerGlobalScript(0x2ED, nullptr);
+				// @741AC5 wakes the active movement state when its velocity is nonzero.
+				if (Node* const movementState = ParamNode(node2c, 0x30))
+					movementState->TriggerGlobalScript(0x2ED, nullptr);
 			gate_2b:
 				if (!gate(43))
 					return;
