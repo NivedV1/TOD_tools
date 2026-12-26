@@ -10186,24 +10186,19 @@ LAB_595EE0:
 							attachment->SetPos(v);
 						}
 					}
-					bufD0[0] = v.x; bufD0[1] = v.y; bufD0[2] = v.z; bufD0[3] = 0.0f;
 					node->_86B4B0(0x1D);
 					paramF(0xD0) = paramF(0xA4);
 					paramF(0xD4) = paramF(0xA8);
 					paramF(0xD8) = paramF(0xAC);
+					// @59A8A3..@59A9E0 backsteps the physics position by its current velocity.
+					const float dt84 = paramF(0x84);
+					const float x = paramF(0xA4) - paramF(0x108) * dt84;
+					const float y = paramF(0xA8) - paramF(0x10C) * dt84;
+					const float z = paramF(0xAC) - paramF(0x110) * dt84;
 					node->_86B4B0(0x1A);
-					paramF(0x108) = bufD0[0];
-					paramF(0x10C) = bufD0[1];
-					paramF(0x110) = bufD0[2];
-					{
-						const float dt84 = paramF(0x84);
-						const float nx = bufD0[0] - bufD0[0] * dt84;
-						const float ny = bufD0[1] - bufD0[1] * dt84;
-						const float nz = bufD0[2] - bufD0[2] * dt84;
-						paramF(0xA4) = nx;
-						paramF(0xA8) = ny;
-						paramF(0xAC) = nz;
-					}
+					paramF(0xA4) = x;
+					paramF(0xA8) = y;
+					paramF(0xAC) = z;
 				}
 				bufD0[0] = 0.0f; bufD0[1] = 0.0f; bufD0[2] = 0.0f; bufD0[3] = 0.0f;
 				localF(0xA0) = 0.0f;
