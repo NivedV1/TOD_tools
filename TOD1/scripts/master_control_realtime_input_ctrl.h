@@ -104,6 +104,12 @@ public:
 	{
 		return (node && node->m_Parameters) ? node->m_Parameters[byteOffset / 4] : 0;
 	}
+	// Convert a cached integer binding ID for the numeric ControlSetup queries.
+	static float ControlIdAsNumber(Node* node, int byteOffset)
+	{
+		return static_cast<float>(static_cast<int32_t>(ParamWord(node, byteOffset)));
+	}
+
 	static float ParamFloat(Node* node, int byteOffset)
 	{
 		const uint32_t bits = ParamWord(node, byteOffset);
@@ -456,10 +462,10 @@ public:
 			return;
 		Node* const ctrl = ParamNode(node, 0x10);
 		auto down = [&](const int slot) -> bool {
-			return ctrl && ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlDown_Impl_925880(ParamFloat(node, slot));
+			return ctrl && ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlDown_Impl_925880(ControlIdAsNumber(node, slot));
 		};
 		auto pressure = [&](const int slot) -> float {
-			return ctrl ? ((master_control_realtime_input_ctrl*)(void*)ctrl)->GetControlPressure_Impl_925410(ParamFloat(node, slot)) : 0.0f;
+			return ctrl ? ((master_control_realtime_input_ctrl*)(void*)ctrl)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, slot)) : 0.0f;
 		};
 		auto saved = [&]() -> bool { return t && t->HasSavedCallStack(); };
 		const float pi = 3.1415927410125732f;
@@ -777,10 +783,10 @@ public:
 			bool pressed = false;
 			if (Node* const ctrl = ParamNode(node, 0x10))
 			{
-				const float ac = ParamFloat(node, 0xac);
+				const float ac = ControlIdAsNumber(node, 0xac);
 				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ac);
 				if (!pressed)
-					pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ParamFloat(node, 0xbc));
+					pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xbc));
 			}
 			if (pressed && ParamWord(ParamNode(CacheScriptNode, 0x254), 0x120) == 0)
 			{
@@ -887,9 +893,9 @@ public:
 			bool pressed = false;
 			if (Node* const ctrl = ParamNode(node, 0x10))
 			{
-				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ParamFloat(node, 0xb0));
+				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xb0));
 				if (!pressed)
-					pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ParamFloat(node, 0xbc));
+					pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xbc));
 			}
 			if (!pressed || ParamWord(node, 0xc8) == 0)
 			{
@@ -1109,9 +1115,9 @@ public:
 			bool fire = false;
 			if (Node* const ctrl = ctrlNode())
 			{
-				fire = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlDown_Impl_925880(ParamFloat(node, 0x70));
+				fire = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x70));
 				if (!fire)
-					fire = ((master_control_realtime_input_ctrl*)(void*)ctrl)->GetControlPressure_Impl_925410(ParamFloat(node, 0x80)) > 0.3f;
+					fire = ((master_control_realtime_input_ctrl*)(void*)ctrl)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x80)) > 0.3f;
 			}
 			if (fire)
 			{
@@ -1125,9 +1131,9 @@ public:
 			bool fire = false;
 			if (Node* const ctrl = ctrlNode())
 			{
-				fire = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlDown_Impl_925880(ParamFloat(node, 0x74));
+				fire = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x74));
 				if (!fire)
-					fire = ((master_control_realtime_input_ctrl*)(void*)ctrl)->GetControlPressure_Impl_925410(ParamFloat(node, 0x84)) > 0.3f;
+					fire = ((master_control_realtime_input_ctrl*)(void*)ctrl)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x84)) > 0.3f;
 			}
 			if (fire)
 			{
@@ -1140,7 +1146,7 @@ public:
 		{
 			bool pressed = false;
 			if (Node* const ctrl = ctrlNode())
-				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ParamFloat(node, 0x90));
+				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x90));
 			if (pressed)
 			{
 				fireTrigger(0x90);
@@ -1152,7 +1158,7 @@ public:
 		{
 			bool pressed = false;
 			if (Node* const ctrl = ctrlNode())
-				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ParamFloat(node, 0x94));
+				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x94));
 			if (pressed)
 			{
 				fireTrigger(0x94);
@@ -1164,7 +1170,7 @@ public:
 		{
 			bool pressed = false;
 			if (Node* const ctrl = ctrlNode())
-				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ParamFloat(node, 0x98));
+				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x98));
 			if (pressed)
 			{
 				fireTrigger(0x98);
@@ -1177,7 +1183,7 @@ public:
 		{
 			bool pressed = false;
 			if (Node* const ctrl = ctrlNode())
-				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ParamFloat(node, 0xa4));
+				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xa4));
 			if (pressed)
 			{
 				fireTrigger(0xa4);
@@ -1362,7 +1368,7 @@ public:
 		{
 			bool pressed = false;
 			if (Node* const ctrl = ParamNode(node, 0x10))
-				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ParamFloat(node, 0x60));
+				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x60));
 			if (!pressed)
 				goto blockCheck64;
 			SendScript(ParamNode(node, 0x30), -21, nullptr);
@@ -1374,7 +1380,7 @@ public:
 		{
 			bool pressed = false;
 			if (Node* const ctrl = ParamNode(node, 0x10))
-				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ParamFloat(node, 0x64));
+				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x64));
 			if (!pressed)
 				goto blockCheck6C;
 			SendScript(ParamNode(node, 0x30), -22, nullptr);
@@ -1386,7 +1392,7 @@ public:
 		{
 			bool released = false;
 			if (Node* const ctrl = ParamNode(node, 0x10))
-				released = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlReleased_Impl_9253C0(ParamFloat(node, 0x6c));
+				released = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlReleased_Impl_9253C0(ControlIdAsNumber(node, 0x6c));
 			if (!released)
 			{
 				framePark(15);
@@ -1546,7 +1552,7 @@ public:
 		{
 			bool pressed = false;
 			if (Node* const ctrl = ParamNode(node, 0x10))
-				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ParamFloat(node, 0xb4));
+				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xb4));
 			if (!pressed)
 				goto blockCheckDisabled;
 			Node* const c254_2c = ParamNode(ParamNode(CacheScriptNode, 0x254), 0x2c);
@@ -2341,7 +2347,7 @@ public:
 		};
 		auto pressure = [&](const int slot) -> float {
 			Node* const ctrl = ParamNode(node, 0x10);
-			return ctrl ? ((master_control_realtime_input_ctrl*)(void*)ctrl)->GetControlPressure_Impl_925410(ParamFloat(node, slot)) : 0.0f;
+			return ctrl ? ((master_control_realtime_input_ctrl*)(void*)ctrl)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, slot)) : 0.0f;
 		};
 		if (state < 0 || state > 46)
 		{
@@ -2628,7 +2634,7 @@ public:
 		{
 			bool pressed = false;
 			if (Node* const ctrl = ParamNode(node, 0x10))
-				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ParamFloat(node, 0xa0));
+				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xa0));
 			if (!pressed)
 				goto blockLAB249;
 			if (t->CurrentLocalSlot(2) != 0)
@@ -2700,8 +2706,8 @@ public:
 			bool pressed = false;
 			if (ctrl)
 			{
-				down = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlDown_Impl_925880(ParamFloat(node, 0xc0));
-				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ParamFloat(node, 0xb8));
+				down = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0xc0));
+				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xb8));
 			}
 			if (down && pressed)
 			{
@@ -4113,7 +4119,7 @@ public:
 		{
 			bool pressed = false;
 			if (Node* const ctrl = ParamNode(node, 0x10))
-				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ParamFloat(node, 0xb8));
+				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xb8));
 			if (pressed && ParamWord(ParamNode(CacheScriptNode, 0x254), 0x120) == 0)
 			{
 				Node* const node50 = ParamNode(ParamNode(CommonScriptNode, 0x84), 0x50);

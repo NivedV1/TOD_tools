@@ -412,6 +412,12 @@ public:
 	}
 
 	//  Purpose: read one parameter word as float by byte offset.
+	// Convert a cached integer binding ID for the numeric ControlSetup queries.
+	static float ControlIdAsNumber(Node* node, int byteOffset)
+	{
+		return static_cast<float>(static_cast<int32_t>(ParamWord(node, byteOffset)));
+	}
+
 	static float ParamFloat(Node* node, int byteOffset)
 	{
 		const uint32_t word = ParamWord(node, byteOffset);
@@ -677,25 +683,25 @@ public:
 		Node* const node28 = ParamNode(node, 0x28);
 		Node* const node34 = ParamNode(node, 0x34);
 		Node* const cache398 = ParamNode(CacheScriptNode, 0x398);
-		auto pressedRun = setup ? SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0x6C)) : false;
+		auto pressedRun = setup ? SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x6C)) : false;
 		if (thread->HasCallStackRef())
 			return;
-		const bool downRun = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x6C)) : false;
+		const bool downRun = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x6C)) : false;
 		if (thread->HasCallStackRef())
 			return;
-		const float pressureRun = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x6C)) : 0.0f;
+		const float pressureRun = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x6C)) : 0.0f;
 		if (thread->HasCallStackRef())
 			return;
-		const float pressureLookUp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x74)) : 0.0f;
+		const float pressureLookUp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x74)) : 0.0f;
 		if (thread->HasCallStackRef())
 			return;
-		const float pressureLookDown = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x78)) : 0.0f;
+		const float pressureLookDown = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x78)) : 0.0f;
 		if (thread->HasCallStackRef())
 			return;
-		const float pressureLookLeft = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x7C)) : 0.0f;
+		const float pressureLookLeft = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x7C)) : 0.0f;
 		if (thread->HasCallStackRef())
 			return;
-		const float pressureLookRight = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x80)) : 0.0f;
+		const float pressureLookRight = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x80)) : 0.0f;
 		if (thread->HasCallStackRef())
 			return;
 
@@ -783,20 +789,20 @@ public:
 		float aimX = zeroVec.x;
 		float aimY = zeroVec.y;
 		float aimZ = zeroVec.z;
-		const float realAimUp = setup ? SetupReceiver(setup)->GetControlRealPressure_Impl_925460(ParamFloat(node, 0x5C)) : 0.0f;
+		const float realAimUp = setup ? SetupReceiver(setup)->GetControlRealPressure_Impl_925460(ControlIdAsNumber(node, 0x5C)) : 0.0f;
 		if (thread->HasCallStackRef())
 			return;
 		aimZ = realAimUp + aimZ;
-		const float realAimDown = setup ? SetupReceiver(setup)->GetControlRealPressure_Impl_925460(ParamFloat(node, 0x60)) : 0.0f;
+		const float realAimDown = setup ? SetupReceiver(setup)->GetControlRealPressure_Impl_925460(ControlIdAsNumber(node, 0x60)) : 0.0f;
 		aimZ = -realAimDown + aimZ;
 		if (thread->HasCallStackRef())
 			return;
 		const float aimXBase = aimX;
-		const float realAimLeft = setup ? SetupReceiver(setup)->GetControlRealPressure_Impl_925460(ParamFloat(node, 0x64)) : 0.0f;
+		const float realAimLeft = setup ? SetupReceiver(setup)->GetControlRealPressure_Impl_925460(ControlIdAsNumber(node, 0x64)) : 0.0f;
 		if (thread->HasCallStackRef())
 			return;
 		aimX = -realAimLeft + aimXBase;
-		const float realAimRight = setup ? SetupReceiver(setup)->GetControlRealPressure_Impl_925460(ParamFloat(node, 0x68)) : 0.0f;
+		const float realAimRight = setup ? SetupReceiver(setup)->GetControlRealPressure_Impl_925460(ControlIdAsNumber(node, 0x68)) : 0.0f;
 		aimX = realAimRight + aimX;
 		if (thread->HasCallStackRef())
 			return;
@@ -978,10 +984,10 @@ public:
 			SetParamWord(node, 0x58, 0);
 			speed = 9.0f;
 		}
-		const bool downRun = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x6C)) : false;
+		const bool downRun = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x6C)) : false;
 		if (thread->HasCallStackRef())
 			return;
-		const bool pressedRun = setup ? SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0x6C)) : false;
+		const bool pressedRun = setup ? SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x6C)) : false;
 		if (!pressedRun && downRun)
 		{
 			if (ParamWord(node, 0x50) == 0)
@@ -1021,7 +1027,7 @@ public:
 				SetParamWord(node, 0x58, 1);
 			}
 		}
-		const bool downBackwards = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x70)) : false;
+		const bool downBackwards = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x70)) : false;
 		if (downBackwards && !downRun)
 			speed = -4.0f;
 		if (node2c)
@@ -1034,16 +1040,16 @@ public:
 		float aimX = 0.0f;
 		float aimY = 0.0f;
 		float aimZ = 0.0f;
-		const bool downAimUp = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x5C)) : false;
+		const bool downAimUp = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x5C)) : false;
 		if (downAimUp)
 			aimZ = aimZ + 1.0f;
 		else
 		{
-			const bool downAimDown = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x60)) : false;
+			const bool downAimDown = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x60)) : false;
 			if (downAimDown)
 				aimZ = aimZ - 1.0f;
 		}
-		const bool downAimLeft = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x64)) : false;
+		const bool downAimLeft = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x64)) : false;
 		if (downAimLeft)
 		{
 			aimX = aimX - 1.0f;
@@ -1054,7 +1060,7 @@ public:
 			node->_86B4B0(0xF);
 			SetParamWord(node, 0x54, 0);
 		}
-		const bool downAimRight = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x68)) : false;
+		const bool downAimRight = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x68)) : false;
 		if (downAimRight)
 		{
 			aimX = aimX + 1.0f;
@@ -1139,7 +1145,7 @@ public:
 		static const uint32_t selectValuesPressed[] = { 1, 2, 3 };
 		for (int i = 0; i < 3; ++i)
 		{
-			const bool pressed = setup ? SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, selectOffsetsPressed[i])) : false;
+			const bool pressed = setup ? SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, selectOffsetsPressed[i])) : false;
 			if (pressed)
 			{
 				uint32_t buf[1] = { selectValuesPressed[i] };
@@ -1432,14 +1438,14 @@ public:
 			gate_07:
 				if (!gate(7))
 					return;
-				pressureTmp = setup ? SetupReceiver(setup)->GetControlRealPressure_Impl_925460(ParamFloat(node, 0x64)) : 0.0f;
+				pressureTmp = setup ? SetupReceiver(setup)->GetControlRealPressure_Impl_925460(ControlIdAsNumber(node, 0x64)) : 0.0f;
 				if (pressureTmp > 0.65f)
 				{
 					thread->CurrentLocalSlot(20) = 1;
 				}
 				else
 				{
-					pressureTmp = setup ? SetupReceiver(setup)->GetControlRealPressure_Impl_925460(ParamFloat(node, 0x68)) : 0.0f;
+					pressureTmp = setup ? SetupReceiver(setup)->GetControlRealPressure_Impl_925460(ControlIdAsNumber(node, 0x68)) : 0.0f;
 					thread->CurrentLocalSlot(20) = pressureTmp > 0.65f ? 1 : 0;
 				}
 			gate_08:
@@ -1531,16 +1537,16 @@ public:
 					return;
 			}
 		}
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0x88)))
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x88)))
 		{
 			SendScript_869E60(node2c, -43, nullptr);
 		gate_0f:
 			if (!gate(15))
 				return;
 		}
-		if (setup && SetupReceiver(setup)->IsControlReleased_Impl_9253C0(ParamFloat(node, 0x88)))
+		if (setup && SetupReceiver(setup)->IsControlReleased_Impl_9253C0(ControlIdAsNumber(node, 0x88)))
 			thread->CurrentLocalSlot(19) = 0;
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0x98)))
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x98)))
 		{
 			if (ParamWord(node, 0x134) == 0)
 			{
@@ -1588,7 +1594,7 @@ public:
 				}
 			}
 		}
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0x84)))
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x84)))
 		{
 			if (ParamWord(node, 0x134) == 0 && thread->CurrentLocalSlot(11) == 0 &&
 			    thread->CurrentLocalSlot(12) == 0 && ParamWord(node, 0x138) == 0 &&
@@ -1605,7 +1611,7 @@ public:
 		if (node30)
 			node30->_86B4B0(0xF);
 		SetParamFloat(node30, 0x54, 0.0f);
-		downTmp = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x94)) : false;
+		downTmp = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x94)) : false;
 		if (downTmp && ParamWord(node, 0x140) != 0)
 		{
 			cache254_2cNode = cache254_2c;
@@ -1620,7 +1626,7 @@ public:
 				node30->_86B4B0(0xF);
 			SetParamFloat(node30, 0x54, 1.0f);
 		}
-		if (setup && SetupReceiver(setup)->IsControlReleased_Impl_9253C0(ParamFloat(node, 0x94)))
+		if (setup && SetupReceiver(setup)->IsControlReleased_Impl_9253C0(ControlIdAsNumber(node, 0x94)))
 		{
 			if (node)
 				node->_86B4B0(0x48);
@@ -1630,7 +1636,7 @@ public:
 			if (!gate(22))
 				return;
 		}
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0xAC)) &&
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xAC)) &&
 		    ParamWord(node, 0x134) == 0)
 		{
 			SendScript_869E60(node24, -29, nullptr);
@@ -1645,7 +1651,7 @@ public:
 					return;
 			}
 		}
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0xC0)))
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xC0)))
 		{
 			if (ParamWord(node, 0x134) == 0)
 			{
@@ -1691,7 +1697,7 @@ public:
 				}
 			}
 		}
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0xA8)) &&
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xA8)) &&
 		    localFloat(13) == 0.0f)
 		{
 			SendScript_869E60(node24, -31, nullptr);
@@ -1701,7 +1707,7 @@ public:
 			localFloat(13) = 0.1f;
 		}
 		{
-			pressedA4Tmp = setup ? SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0xA4)) : false;
+			pressedA4Tmp = setup ? SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xA4)) : false;
 			if (!pressedA4Tmp || localFloat(13) != 0.0f)
 			{
 				if (localFloat(13) > 0.0f)
@@ -1723,10 +1729,10 @@ public:
 				localFloat(13) = 0.1f;
 			}
 		}
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0xB0)))
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xB0)))
 		{
-			pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0xB0)) : 0.0f;
-			pressureTmp2 = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0xB8)) : 0.0f;
+			pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0xB0)) : 0.0f;
+			pressureTmp2 = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0xB8)) : 0.0f;
 			if (pressureTmp2 < pressureTmp)
 			{
 				SendScript_869E60(node38, -22, nullptr);
@@ -1735,10 +1741,10 @@ public:
 					return;
 			}
 		}
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0xB4)))
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xB4)))
 		{
-			pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0xB4)) : 0.0f;
-			pressureTmp2 = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0xB8)) : 0.0f;
+			pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0xB4)) : 0.0f;
+			pressureTmp2 = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0xB8)) : 0.0f;
 			if (pressureTmp2 < pressureTmp)
 			{
 				SendScript_869E60(node38, -21, nullptr);
@@ -1747,13 +1753,13 @@ public:
 					return;
 			}
 		}
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0xB8)) &&
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xB8)) &&
 		    ParamWord(cache254_38, 4) == 0)
 		{
-			pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0xB8)) : 0.0f;
-			pressureTmp2 = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0xB4)) : 0.0f;
-			pressureTmp3 = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0xB8)) : 0.0f;
-			pressureTmp4 = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0xB0)) : 0.0f;
+			pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0xB8)) : 0.0f;
+			pressureTmp2 = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0xB4)) : 0.0f;
+			pressureTmp3 = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0xB8)) : 0.0f;
+			pressureTmp4 = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0xB0)) : 0.0f;
 			if (pressureTmp2 < pressureTmp && pressureTmp4 < pressureTmp3)
 			{
 				SendScript_869E60(node38, -18, nullptr);
@@ -1762,7 +1768,7 @@ public:
 					return;
 			}
 		}
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0x90)))
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x90)))
 		{
 			if (ParamWord(node, 0x134) == 0)
 			{
@@ -1795,14 +1801,14 @@ public:
 				}
 			}
 		}
-		if (setup && SetupReceiver(setup)->IsControlReleased_Impl_9253C0(ParamFloat(node, 0x90)))
+		if (setup && SetupReceiver(setup)->IsControlReleased_Impl_9253C0(ControlIdAsNumber(node, 0x90)))
 		{
 			SendScript_869E60(node24, -36, nullptr);
 		gate_24:
 			if (!gate(36))
 				return;
 		}
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0x8C)))
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x8C)))
 		{
 			if (ParamWord(node, 0x134) == 0)
 			{
@@ -1848,7 +1854,7 @@ public:
 					return;
 			}
 		}
-		if (setup && SetupReceiver(setup)->IsControlReleased_Impl_9253C0(ParamFloat(node, 0x8C)))
+		if (setup && SetupReceiver(setup)->IsControlReleased_Impl_9253C0(ControlIdAsNumber(node, 0x8C)))
 		{
 			SendScript_869E60(node30, -17, nullptr);
 		gate_29:
@@ -1865,7 +1871,7 @@ public:
 		if (node2c)
 			node2c->_86B4B0(0x23);
 		SetParamWord(node2c, 0xDC, 0);
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0x88)))
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x88)))
 		{
 			if (thread->CurrentLocalSlot(17) == 0)
 			{
@@ -2222,7 +2228,7 @@ public:
 			if (!gate(7))
 				return;
 		}
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0x98)))
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x98)))
 		{
 			SendScript_869E60(node28, -15, nullptr);
 		gate_08:
@@ -2251,7 +2257,7 @@ public:
 				if ((int)buf[0] != 0)
 				{
 					PollWord_869E80(cache398, 5, pollWord);
-					pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x64)) : 0.0f;
+					pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x64)) : 0.0f;
 					trigBufFloat = pollWord == 0 ? -(pressureTmp * Scene::RealTimePassed * localFloat(0))
 					                             : (pressureTmp * Scene::RealTimePassed * localFloat(0));
 					if (node168)
@@ -2278,7 +2284,7 @@ public:
 			else
 			{
 				PollWord_869E80(cache398, 5, pollWord);
-				pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x7C)) : 0.0f;
+				pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x7C)) : 0.0f;
 				trigBufFloat = pollWord == 0 ? -(Scene::RealTimePassed * pressureTmp * localFloat(0))
 				                             : (Scene::RealTimePassed * pressureTmp * localFloat(0));
 				if (node168)
@@ -2298,7 +2304,7 @@ public:
 				localFloat(0) = ClampFloat(localFloat(6) * Scene::RealTimePassed + localFloat(0), localFloat(5), localFloat(4));
 			}
 			{
-				downAxisTmp = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x80)) : false;
+				downAxisTmp = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x80)) : false;
 				if (!downAxisTmp)
 				{
 					buf[0] = 0; buf[1] = ParamWord(node, 0x68);
@@ -2307,7 +2313,7 @@ public:
 					if ((int)buf[0] != 0)
 					{
 						PollWord_869E80(cache398, 5, pollWord);
-						pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x68)) : 0.0f;
+						pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x68)) : 0.0f;
 						trigBufFloat = pollWord == 0 ? (pressureTmp * Scene::RealTimePassed * localFloat(1))
 						                             : -(pressureTmp * Scene::RealTimePassed * localFloat(1));
 						if (node168)
@@ -2334,7 +2340,7 @@ public:
 				else
 				{
 					PollWord_869E80(cache398, 5, pollWord);
-					pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x80)) : 0.0f;
+					pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x80)) : 0.0f;
 					trigBufFloat = pollWord == 0 ? (pressureTmp * Scene::RealTimePassed * localFloat(1))
 					                             : -(pressureTmp * Scene::RealTimePassed * localFloat(1));
 					if (node168)
@@ -2355,7 +2361,7 @@ public:
 				}
 			}
 			{
-				downAxisTmp = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x78)) : false;
+				downAxisTmp = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x78)) : false;
 				if (!downAxisTmp)
 				{
 					buf[0] = 0; buf[1] = ParamWord(node, 0x70);
@@ -2364,7 +2370,7 @@ public:
 					if ((int)buf[0] != 0)
 					{
 						PollWord_869E80(cache398, 6, pollWord);
-						pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x70)) : 0.0f;
+						pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x70)) : 0.0f;
 						trigBufFloat = pollWord == 0 ? (pressureTmp * Scene::RealTimePassed * localFloat(3))
 						                             : -(pressureTmp * Scene::RealTimePassed * localFloat(3));
 						if (node168)
@@ -2391,7 +2397,7 @@ public:
 				else
 				{
 					PollWord_869E80(cache398, 6, pollWord);
-					pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x78)) : 0.0f;
+					pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x78)) : 0.0f;
 					trigBufFloat = pollWord == 0 ? (pressureTmp * Scene::RealTimePassed * localFloat(3))
 					                             : -(pressureTmp * Scene::RealTimePassed * localFloat(3));
 					if (node168)
@@ -2412,7 +2418,7 @@ public:
 				}
 			}
 			{
-				downAxisTmp = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x74)) : false;
+				downAxisTmp = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x74)) : false;
 				if (!downAxisTmp)
 				{
 					buf[0] = 0; buf[1] = ParamWord(node, 0x6C);
@@ -2424,7 +2430,7 @@ public:
 						goto lab42f8f;
 					}
 					PollWord_869E80(cache398, 6, pollWord);
-					pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x6C)) : 0.0f;
+					pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x6C)) : 0.0f;
 					trigBufFloat = pollWord == 0 ? -(pressureTmp * Scene::RealTimePassed * localFloat(2))
 					                             : (pressureTmp * Scene::RealTimePassed * localFloat(2));
 					if (node168)
@@ -2445,7 +2451,7 @@ public:
 				else
 				{
 					PollWord_869E80(cache398, 6, pollWord);
-					pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x74)) : 0.0f;
+					pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x74)) : 0.0f;
 					trigBufFloat = pollWord == 0 ? -(pressureTmp * Scene::RealTimePassed * localFloat(2))
 					                             : (pressureTmp * Scene::RealTimePassed * localFloat(2));
 					if (node168)
@@ -2534,7 +2540,7 @@ public:
 			}
 		}
 	lab42f8f:
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0x94)))
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x94)))
 		{
 			if (node168)
 				node168->TriggerGlobalScript(0x298, nullptr);
@@ -2546,7 +2552,7 @@ public:
 			if (!gate(31))
 				return;
 		}
-		if (setup && SetupReceiver(setup)->IsControlReleased_Impl_9253C0(ParamFloat(node, 0x94)))
+		if (setup && SetupReceiver(setup)->IsControlReleased_Impl_9253C0(ControlIdAsNumber(node, 0x94)))
 		{
 			if (node168)
 				node168->TriggerGlobalScript(0x267, nullptr);
@@ -2759,12 +2765,12 @@ public:
 			               ParamFloat(node, 0x130) * decay);
 		}
 		localFloat(4) = 0.0f;
-		localFloat(5) = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x74)) : 0.0f;
+		localFloat(5) = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x74)) : 0.0f;
 	gate7:
 		if (!gate(7))
 			return;
 		localFloat(4) = localFloat(5) * localFloat(5) * localFloat(5) * (0.0f - Scene::RealTimePassed * 3.0f) + localFloat(4);
-		localFloat(5) = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x78)) : 0.0f;
+		localFloat(5) = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x78)) : 0.0f;
 	gate8:
 		if (!gate(8))
 			return;
@@ -2780,12 +2786,12 @@ public:
 			node->_86B4B0(0x44);
 		SetParamFloat3(node, 0x128, ParamFloat(node, 0x128) + localFloat(4), ParamFloat(node, 0x12C), ParamFloat(node, 0x130));
 		localFloat(4) = 0.0f;
-		localFloat(5) = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x7C)) : 0.0f;
+		localFloat(5) = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x7C)) : 0.0f;
 	gate9:
 		if (!gate(9))
 			return;
 		localFloat(4) = localFloat(5) * localFloat(5) * localFloat(5) * (0.0f - Scene::RealTimePassed * 5.0f) + localFloat(4);
-		localFloat(5) = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0x80)) : 0.0f;
+		localFloat(5) = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0x80)) : 0.0f;
 	gate10:
 		if (!gate(10))
 			return;
@@ -2882,7 +2888,7 @@ public:
 			node30->_86B4B0(0xF);
 		SetParamFloat(node30, 0x54, 0.0f);
 		{
-			down94 = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x94)) : false;
+			down94 = setup ? SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x94)) : false;
 			if (down94 && ParamWord(cache264_258, 0x24) != 0)
 			{
 				thread->CurrentLocalSlot(3) = 0;
@@ -2947,7 +2953,7 @@ public:
 				}
 			}
 		}
-		if (setup && SetupReceiver(setup)->IsControlReleased_Impl_9253C0(ParamFloat(node, 0x94)))
+		if (setup && SetupReceiver(setup)->IsControlReleased_Impl_9253C0(ControlIdAsNumber(node, 0x94)))
 		{
 			SendScript_869E60(node28, -38, nullptr);
 		gate21:
@@ -2955,7 +2961,7 @@ public:
 				return;
 		}
 		{
-			pressedAC = setup ? SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0xAC)) : false;
+			pressedAC = setup ? SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xAC)) : false;
 			if (pressedAC)
 			{
 				if (thread->CurrentLocalSlot(1) == 0)
@@ -3008,14 +3014,14 @@ public:
 				}
 			}
 		}
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0xC0)))
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xC0)))
 		{
 			SendScript_869E60(node28, -18, nullptr);
 		gate26:
 			if (!gate(26))
 				return;
 		}
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0xA8)))
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xA8)))
 		{
 			SendScript_869E60(node24, -31, nullptr);
 		gate27:
@@ -3031,7 +3037,7 @@ public:
 					return;
 			}
 		}
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0xA4)))
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xA4)))
 		{
 			SendScript_869E60(node24, -33, nullptr);
 		gate29:
@@ -3047,7 +3053,7 @@ public:
 					return;
 			}
 		}
-		thread->CurrentLocalSlot(8) = (setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0xF0))) ? 1 : 0;
+		thread->CurrentLocalSlot(8) = (setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0xF0))) ? 1 : 0;
 	gate31:
 		if (!gate(31))
 			return;
@@ -3062,7 +3068,7 @@ public:
 			if (node40)
 				node40->_86B4B0(0x9F);
 			SetParamFloat(node40, 0x384, 1.0f);
-			pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0xF0)) : 0.0f;
+			pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0xF0)) : 0.0f;
 			if (node40)
 				node40->_86B4B0(0xA0);
 			SetParamFloat(node40, 0x388, pressureTmp);
@@ -3076,12 +3082,12 @@ public:
 				SetParamFloat(node40, 0x384, 0.0f);
 			}
 		}
-		if (setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0xF4)))
+		if (setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0xF4)))
 		{
 			if (node40)
 				node40->_86B4B0(0xA1);
 			SetParamFloat(node40, 0x38C, 1.0f);
-			pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0xF4)) : 0.0f;
+			pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0xF4)) : 0.0f;
 			if (node40)
 				node40->_86B4B0(0xA2);
 			SetParamFloat(node40, 0x390, pressureTmp);
@@ -3095,18 +3101,18 @@ public:
 				SetParamFloat(node40, 0x384, 0.0f);
 			}
 		}
-		if (!(setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0xF4))))
+		if (!(setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0xF4))))
 		{
 			if (node40)
 				node40->_86B4B0(0xA1);
 			SetParamFloat(node40, 0x38C, 0.0f);
 		}
-		if (setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0xF8)))
+		if (setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0xF8)))
 		{
 			if (node40)
 				node40->_86B4B0(0xA3);
 			SetParamFloat(node40, 0x394, 1.0f);
-			pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0xF8)) : 0.0f;
+			pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0xF8)) : 0.0f;
 			if (node40)
 				node40->_86B4B0(0xA4);
 			SetParamFloat(node40, 0x398, pressureTmp);
@@ -3114,18 +3120,18 @@ public:
 			if (!gate(34))
 				return;
 		}
-		if (!(setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0xF8))))
+		if (!(setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0xF8))))
 		{
 			if (node40)
 				node40->_86B4B0(0xA3);
 			SetParamFloat(node40, 0x394, 0.0f);
 		}
-		if (setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0xFC)))
+		if (setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0xFC)))
 		{
 			if (node40)
 				node40->_86B4B0(0xA5);
 			SetParamFloat(node40, 0x39C, 1.0f);
-			pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ParamFloat(node, 0xFC)) : 0.0f;
+			pressureTmp = setup ? SetupReceiver(setup)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, 0xFC)) : 0.0f;
 			if (node40)
 				node40->_86B4B0(0xA6);
 			SetParamFloat(node40, 0x3A0, pressureTmp);
@@ -3133,39 +3139,39 @@ public:
 			if (!gate(35))
 				return;
 		}
-		if (!(setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0xFC))))
+		if (!(setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0xFC))))
 		{
 			if (node40)
 				node40->_86B4B0(0xA5);
 			SetParamFloat(node40, 0x39C, 0.0f);
 		}
-		if (setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x100)))
+		if (setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x100)))
 			thread->CurrentLocalSlot(9) = 0;
-		if (!(setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x100))))
+		if (!(setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x100))))
 		{
 			if (node40)
 				node40->_86B4B0(0xA7);
 			SetParamFloat(node40, 0x3A4, 0.0f);
 		}
-		if (setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x104)))
+		if (setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x104)))
 		{
 			if (node40)
 				node40->_86B4B0(0xA8);
 			SetParamFloat(node40, 0x3A8, 1.0f);
 		}
-		if (!(setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x104))))
+		if (!(setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x104))))
 		{
 			if (node40)
 				node40->_86B4B0(0xA8);
 			SetParamFloat(node40, 0x3A8, 0.0f);
 		}
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0x108)))
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x108)))
 		{
 			if (node40)
 				node40->_86B4B0(0xCD);
 			SetParamFloat(node40, 0x488, 1.0f);
 		}
-		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ParamFloat(node, 0x114)))
+		if (setup && SetupReceiver(setup)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0x114)))
 		{
 			buf0Float = 0.0f;
 			SendScript_869E60(node40, -5, &buf0Float);
@@ -3173,19 +3179,19 @@ public:
 			if (!gate(36))
 				return;
 		}
-		if (setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x10C)))
+		if (setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x10C)))
 		{
 			if (node40)
 				node40->_86B4B0(0xCD);
 			SetParamFloat(node40, 0x488, -1.0f);
 		}
 		{
-			const bool down110 = setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x110));
+			const bool down110 = setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x110));
 			if (node40)
 				node40->_86B4B0(0x19);
 			SetParamFloat(node40, 0xA0, down110 ? -1.0f : 0.0f);
 		}
-		if (!(setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ParamFloat(node, 0x10C))))
+		if (!(setup && SetupReceiver(setup)->IsControlDown_Impl_925880(ControlIdAsNumber(node, 0x10C))))
 		{
 			uint32_t buf[2] = { 0, ParamWord(node, 0x108) };
 			if (setup)
