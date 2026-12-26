@@ -556,11 +556,13 @@ void CollisionProbe::UpdateForLine(int* args)
 
 void CollisionProbe::IsLineColliding(int* args)
 {
-    const int dummy = args[1];
-    const Vector4f vec1((float)args[2], (float)args[3], (float)args[4], 0);
-    const Vector4f vec2((float)args[5], (float)args[6], (float)args[7], 0);
+    // The script frame stores vector components as float words (@8BDB60).
+    float endpoints[6];
+    std::memcpy(endpoints, args + 2, sizeof(endpoints));
+    const Vector4f vec1(endpoints[0], endpoints[1], endpoints[2], 0);
+    const Vector4f vec2(endpoints[3], endpoints[4], endpoints[5], 0);
 
-    args[0] = IsLineColliding_Impl(dummy, vec1, vec2);
+    args[0] = IsLineColliding_Impl(args[1], vec1, vec2);
 }
 
 //  @8B7000 (6-byte thunk; body 0x8B7006-0x8B8711): the script/Navigator
@@ -858,11 +860,13 @@ bool CollisionProbe::IsLineColliding_Impl(const int, const Vector4f& vec1, const
 
 void CollisionProbe::sGetClosestNode(int* args)
 {
-    const int dummy = args[1];
-    const Vector4f vec1((float)args[2], (float)args[3], (float)args[4], 0);
-    const Vector4f vec2((float)args[5], (float)args[6], (float)args[7], 0);
+    // The script frame stores vector components as float words (@8BDBE0).
+    float endpoints[6];
+    std::memcpy(endpoints, args + 2, sizeof(endpoints));
+    const Vector4f vec1(endpoints[0], endpoints[1], endpoints[2], 0);
+    const Vector4f vec2(endpoints[3], endpoints[4], endpoints[5], 0);
 
-    args[0] = GetClosestNode_Impl(dummy, vec1, vec2);
+    args[0] = GetClosestNode_Impl(args[1], vec1, vec2);
 }
 
 struct ProbeSegmentHit
