@@ -542,24 +542,24 @@ void Node::FindNode_Impl(int* args)
 
 void Node::ConvertFromWorldSpace(Vector4f& outPos, const Vector4f& inPos)
 {
+    // Convert a world point to this node's local coordinates. Native @88BC90
+    // applies the inverse matrix, including translation, and preserves the input W.
     if (!m_Position)
+    {
+        outPos = inPos;
         return;
+    }
 
     if (m_Id.HasQuadTree)
         m_Position->ApplyMatrixFromQuadTree();
 
-    DirectX::XMMATRIX mat, matTransposed;
-    m_Position->GetMatrix(mat);
-
-    matTransposed = DirectX::XMMatrixTranspose(mat);
-
-    outPos =
-    {
-        (inPos.x * XMMatrixComp(matTransposed, 0, 0)) + (inPos.y * XMMatrixComp(matTransposed, 1, 0)) + (inPos.z * XMMatrixComp(matTransposed, 2, 0)) + XMMatrixComp(matTransposed, 3, 0),
-        (inPos.y * XMMatrixComp(matTransposed, 1, 1)) + (inPos.x * XMMatrixComp(matTransposed, 0, 1)) + (inPos.z * XMMatrixComp(matTransposed, 2, 1)) + XMMatrixComp(matTransposed, 3, 1),
-        (inPos.y * XMMatrixComp(matTransposed, 1, 2)) + (inPos.x * XMMatrixComp(matTransposed, 0, 2)) + (inPos.z * XMMatrixComp(matTransposed, 2, 2)) + XMMatrixComp(matTransposed, 3, 2),
-        (inPos.a)
-    };
+    DirectX::XMMATRIX world;
+    m_Position->GetMatrix(world);
+    const DirectX::XMVECTOR point = DirectX::XMVectorSet(inPos.x, inPos.y, inPos.z, 0.f);
+    const DirectX::XMVECTOR offset = DirectX::XMVectorSubtract(point, world.r[3]);
+    const DirectX::XMVECTOR local = DirectX::XMVector3TransformNormal(offset, DirectX::XMMatrixTranspose(world));
+    outPos = { DirectX::XMVectorGetX(local), DirectX::XMVectorGetY(local),
+               DirectX::XMVectorGetZ(local), inPos.a };
 }
 
 void Node::SetWorldOrient(const Orientation& orientation)

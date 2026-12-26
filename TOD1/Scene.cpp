@@ -493,8 +493,6 @@ struct BridgeDriveCar
 
         if (!driving || !vehicle)
             return;
-        if (std::getenv("TOD_NO_BRIDGE_MOVE"))
-            return;
 
         const float throttle = (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP] ? 1.f : 0.f)
             - (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN] ? 1.f : 0.f);
@@ -968,6 +966,7 @@ void Scene::Update()
         RealTimePassed = m_FixedFramerateVal;
 
 #ifdef PLATFORM_LINUX
+    const bool nativeMovement = std::getenv("TOD_NO_BRIDGE_MOVE") != nullptr;
     if (const char* map = std::getenv("TOD_VIEW_MAP"))
     {
         static MapViewer viewer;
@@ -2366,7 +2365,7 @@ void Scene::Update()
                                         }
                                     }
 
-                                    if (isMM010)
+                                    if (isMM010 && !nativeMovement)
                                     {
                                         //  Start the temporary wire ride along the authored
                                         //  markers. The native motion layer binds wire_glide
@@ -2574,7 +2573,8 @@ void Scene::Update()
             int mouseX = 0, mouseY = 0;
             const Uint32 buttons = SDL_GetRelativeMouseState(&mouseX, &mouseY);
             const bool mouseOrbit = (buttons & SDL_BUTTON_RMASK) && (mouseX || mouseY);
-            bridgeCar.Update(playerNode, keys, RealTimePassed, mouseX, mouseY, mouseOrbit);
+            if (!nativeMovement)
+                bridgeCar.Update(playerNode, keys, RealTimePassed, mouseX, mouseY, mouseOrbit);
             if (!bridgeCar.driving)
             {
             if (mouseOrbit)
@@ -2601,7 +2601,7 @@ void Scene::Update()
             if (charOwned || rootOwned)
             {
                 Node* owner = charOwned ? playerNode : playerRoot;
-                if (wireRideActive && wireRideOwner)
+                if (!nativeMovement && wireRideActive && wireRideOwner)
                 {
                     //  Experiment (`TOD_FORCE_WIRE_STATE`): enter the native
                     //  wire-travel state that the authored sequence never
@@ -2732,7 +2732,7 @@ void Scene::Update()
                         }
                     }
                 }
-                else if (!std::getenv("TOD_NO_BRIDGE_MOVE"))
+                else if (!nativeMovement)
                 {
                 float dx = 0, dz = 0;
                 if (fwdIn || strafeIn)
@@ -3035,7 +3035,7 @@ void Scene::Update()
 #ifdef PLATFORM_LINUX
             // The port maintains the registry as script threads attach. Refresh
             // the native scheduler's count before dispatching native movement.
-            if (std::getenv("TOD_NO_BRIDGE_MOVE"))
+            if (nativeMovement)
                 m_NodesWithUpdateOrBlockingScripts = (int)Node::NodesWithUpdateOrBlockingScripts.size();
 #endif
             RunThreadTick896180(this);

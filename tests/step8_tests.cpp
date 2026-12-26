@@ -90,6 +90,11 @@ namespace
         check(close(after.x, -515.8f) && close(after.y, -92.3f + 1.095839f) &&
               close(after.z, -2355.3f) && !close(after.z, before.z),
               "Moving a player root updates its cached body world transform during a wire ride");
+        Vector4f local;
+        root->ConvertFromWorldSpace(local, after);
+        check(close(local.x, 0.f, 0.001f) && close(local.y, 1.095839f, 0.001f) &&
+              close(local.z, 0.f, 0.001f) && local.a == after.a,
+              "World-to-local conversion removes the player root translation");
         root->m_FirstChild = nullptr;
         body->m_Parent = nullptr;
         body->Destroy();

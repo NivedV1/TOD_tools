@@ -10087,16 +10087,15 @@ LAB_595EE0:
 
 				if ((int)paramW(0x294) != 3)
 				{
-					Vector4f v;
+					Vector4f v{};
 					{
-						Node* parent50 = ParamNode(parent, 0x50);
-						if (parent50)
-							parent50->GetPos(v);
-						bufD0[0] = v.x; bufD0[1] = v.y; bufD0[2] = v.z; bufD0[3] = v.a;
-						localF(0xD8) = bufA0[0];
-						localF(0xDC) = bufA0[1];
-						localF(0xE0) = bufA0[2];
-						localF(0xB4) = localF(0xDC);
+						// @599FA5 uses the GamePivot's local position for the vertical offset.
+						if (Node* const gamePivot = ParamNode(parent, 0x7C))
+							gamePivot->GetPos(v);
+						localF(0xD8) = v.x;
+						localF(0xDC) = v.y;
+						localF(0xE0) = v.z;
+						localF(0xB4) = v.y;
 						localF(0xC8) = 0.0f;
 					}
 					{
@@ -10150,94 +10149,44 @@ LAB_595EE0:
 						node->_86B4B0(0x1D);
 						paramF(0xD0) = s0; paramF(0xD4) = s1; paramF(0xD8) = s2;
 					}
-					{
-						Node* moveNode = ParamNode(node, 0x20C);
-						if (moveNode)
-							moveNode->GetPos(v);
-						bufD0[0] = v.x; bufD0[1] = v.y; bufD0[2] = v.z; bufD0[3] = v.a;
-						buf64[0] = v.x; buf64[1] = v.y; buf64[2] = v.z; buf64[3] = v.a;
-						if (moveNode)
-							moveNode->GetPos(v);
-						bufD0[0] = v.x; bufD0[1] = v.y; bufD0[2] = v.z; bufD0[3] = v.a;
-						buf64[0] = v.x; buf64[1] = v.y; buf64[2] = v.z; buf64[3] = v.a;
-					}
-					{
-						const float ccy = bufB0[1] - localF(0xB4);
-						bufD0[0] = buf64[0];
-						bufD0[1] = ccy;
-						bufD0[2] = buf64[2];
-						bufD0[3] = 0.0f;
-						Node* moveNode = ParamNode(node, 0x20C);
-						if (moveNode)
-							moveNode->SetPos(Vector4f(bufD0[0], bufD0[1], bufD0[2], bufD0[3]));
-						paramF(0x218) = bufD0[0];
-						paramF(0x21C) = bufD0[1];
-						paramF(0x220) = bufD0[2];
-						paramF(0x224) = 0.0f;
-						paramF(0x21C) = ccy - localF(0xB4);
-						{
-							const float s0 = paramF(0x218), s1 = paramF(0x21C), s2 = paramF(0x220);
-							node->_86B4B0(0x45);
-							paramF(0x218) = s0; paramF(0x21C) = s1; paramF(0x220) = s2;
-						}
-					}
-					localF(0xE4) = paramF(0x2A4);
-					localF(0xE8) = paramF(0x2A8);
-					localF(0xEC) = paramF(0x2AC);
-					localF(0xE8) = bufD0[1] + localF(0xB4);
-					{
-						Vector4f convOut;
-						Node* node2A0 = ParamNode(node, 0x2A0);
-						if (node2A0)
-							node2A0->ConvertFromWorldSpace(convOut,
-								Vector4f(localF(0xE4), localF(0xE8), localF(0xEC), 0.0f));
-						localF(0xE4) = convOut.x;
-						localF(0xE8) = convOut.y;
-						localF(0xEC) = convOut.z;
-					}
-					bufD0[0] = localF(0xE4); bufD0[1] = localF(0xE8);
-					bufD0[2] = localF(0xEC); bufD0[3] = 0.0f;
-					{
-						Node* parent50 = ParamNode(parent, 0x50);
-						if (parent50)
-							parent50->SetPos(Vector4f(bufD0[0], bufD0[1], bufD0[2], bufD0[3]));
-					}
+					// @59A3B7..@59A519 shifts the collision sphere in local space.
+					if (Node* const moveNode = ParamNode(node, 0x20C))
+						moveNode->GetPos(v);
+					const float pivotHeight = localF(0xB4);
+					Vector4f probePosition(v.x, v.y - pivotHeight, v.z, 0.f);
+					if (Node* const moveNode = ParamNode(node, 0x20C))
+						moveNode->SetPos(probePosition);
+					node->_86B4B0(0x45);
+					paramF(0x218) = probePosition.x;
+					paramF(0x21C) = probePosition.y - pivotHeight;
+					paramF(0x220) = probePosition.z;
+
+					// @59A529 keeps the physics snapshot in world coordinates and
+					// applies the converted point to the character root.
+					const Vector4f worldPosition(paramF(0x2A4), v.y, paramF(0x2AC), 0.f);
+					Vector4f localPosition = worldPosition;
+					if (Node* const space = ParamNode(node, 0x2A0))
+						space->ConvertFromWorldSpace(localPosition, worldPosition);
+					if (parent)
+						parent->SetPos(localPosition);
 					if (thread->HasCallStackRef())
 						goto EPILOGUE;
 					node->_86B4B0(0x61);
-					paramW(0x2A4) = localW(0xE4);
-					paramW(0x2A8) = localW(0xE8);
-					paramW(0x2AC) = localW(0xEC);
+					paramF(0x2A4) = worldPosition.x;
+					paramF(0x2A8) = worldPosition.y;
+					paramF(0x2AC) = worldPosition.z;
+
+					// @59A675 restores the animation and pivot in their own local spaces.
+					for (int offset : {0x50, 0x7C})
 					{
-						Node* parent50 = ParamNode(parent, 0x50);
-						if (parent50)
-							parent50->GetPos(v);
-						buf64[0] = v.x; buf64[1] = v.y; buf64[2] = v.z; buf64[3] = v.a;
-						if (parent50)
-							parent50->GetPos(v);
-						buf64[0] = v.x; buf64[1] = v.y; buf64[2] = v.z; buf64[3] = v.a;
-						bufD0[0] = buf64[0];
-						bufD0[1] = bufB0[1] - localF(0xB4);
-						bufD0[2] = buf64[2];
-						bufD0[3] = 0.0f;
-						if (parent50)
-							parent50->SetPos(Vector4f(bufD0[0], bufD0[1], bufD0[2], bufD0[3]));
+						if (Node* const attachment = ParamNode(parent, offset))
+						{
+							attachment->GetPos(v);
+							v.y -= pivotHeight;
+							attachment->SetPos(v);
+						}
 					}
-					{
-						Node* parent7C = ParamNode(parent, 0x7C);
-						if (parent7C)
-							parent7C->GetPos(v);
-						buf64[0] = v.x; buf64[1] = v.y; buf64[2] = v.z; buf64[3] = v.a;
-						if (parent7C)
-							parent7C->GetPos(v);
-						buf64[0] = v.x; buf64[1] = v.y; buf64[2] = v.z; buf64[3] = v.a;
-						bufD0[0] = buf64[0];
-						bufD0[1] = bufB0[1] - localF(0xB4);
-						bufD0[2] = buf64[2];
-						bufD0[3] = 0.0f;
-						if (parent7C)
-							parent7C->SetPos(Vector4f(bufD0[0], bufD0[1], bufD0[2], bufD0[3]));
-					}
+					bufD0[0] = v.x; bufD0[1] = v.y; bufD0[2] = v.z; bufD0[3] = 0.0f;
 					node->_86B4B0(0x1D);
 					paramF(0xD0) = paramF(0xA4);
 					paramF(0xD4) = paramF(0xA8);
@@ -10246,10 +10195,6 @@ LAB_595EE0:
 					paramF(0x108) = bufD0[0];
 					paramF(0x10C) = bufD0[1];
 					paramF(0x110) = bufD0[2];
-					paramF(0x114) = 0.0f;
-					paramF(0xA4) = bufD0[0];
-					paramF(0xA8) = bufD0[1];
-					paramF(0xAC) = bufD0[2];
 					{
 						const float dt84 = paramF(0x84);
 						const float nx = bufD0[0] - bufD0[0] * dt84;
@@ -10261,9 +10206,9 @@ LAB_595EE0:
 					}
 				}
 				bufD0[0] = 0.0f; bufD0[1] = 0.0f; bufD0[2] = 0.0f; bufD0[3] = 0.0f;
-				localF(0xCC) = 0.0f;
-				localF(0xD0) = 0.0f;
-				localF(0xD4) = 0.0f;
+				localF(0xA0) = 0.0f;
+				localF(0xA4) = 0.0f;
+				localF(0xA8) = 0.0f;
 				bufB0[0] = localF(0xA0);
 				bufB0[1] = localF(0xA4);
 				bufB0[2] = localF(0xA8);
