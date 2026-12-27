@@ -5388,10 +5388,10 @@ public:
 								if (parent)
 									parent->GetContactNormal(normalBuf3);
 								const float* normal3 = reinterpret_cast<const float*>(normalBuf3);
-								if (step2[0] == zeroVec.x && step2[1] == zeroVec.y &&
-								    step2[2] == zeroVec.z)
+								// The final probe uses its contact normal to select the settling path.
+								if (normal3[0] == zeroVec.x && normal3[1] == zeroVec.y &&
+								    normal3[2] == zeroVec.z)
 								{
-									(void)normal3;
 									node->_86B4B0(0x82);
 									parameters[0x36C / sizeof(uint32_t)] = 1;
 									if (parameters[0x294 / sizeof(uint32_t)] == 0)

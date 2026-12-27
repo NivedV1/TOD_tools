@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <unordered_set>
 #ifdef PLATFORM_LINUX
-#include <dlfcn.h>
+#include <link.h>
 #endif
 #include "Fragment.h"
 #include "AssetManager.h"
@@ -47,9 +47,32 @@ static std::unordered_set<const Node*> g_LiveNodes;
 static std::unordered_set<const Node*> g_DestroyedNodes;
 
 #ifdef PLATFORM_LINUX
-//  Anchor for dladdr executable-range discovery in _88C310.
-static void ExecutableAnchor()
+// Validate render dispatch targets against the loaded engine's executable segments.
+// The loader supplies relocated addresses regardless of how the binary was invoked.
+static bool IsEngineCodeAddress(uintptr_t address)
 {
+    struct CodeRange { uintptr_t begin; uintptr_t end; };
+    static const auto ranges = [] {
+        std::vector<CodeRange> result;
+        dl_iterate_phdr([](dl_phdr_info* info, size_t, void* data) {
+            // The loader visits the main executable before its shared libraries.
+            auto& ranges = *static_cast<std::vector<CodeRange>*>(data);
+            for (size_t i = 0; i < info->dlpi_phnum; ++i)
+            {
+                const auto& header = info->dlpi_phdr[i];
+                if (header.p_type == PT_LOAD && (header.p_flags & PF_X))
+                {
+                    const uintptr_t begin = info->dlpi_addr + header.p_vaddr;
+                    ranges.push_back({ begin, begin + header.p_memsz });
+                }
+            }
+            return 1;
+        }, &result);
+        return result;
+    }();
+    return std::any_of(ranges.begin(), ranges.end(), [address](const CodeRange& range) {
+        return address >= range.begin && address < range.end;
+    });
 }
 #endif
 
@@ -718,22 +741,13 @@ void Node::RotateLocalZ(const float z)
 
 void Node::ConvertToWorldSpace(Vector4f& outPos, const Vector4f& inPos)
 {
-    if (m_Position)
-    {
-        if (m_Id.HasQuadTree)
-            m_Position->ApplyMatrixFromQuadTree();
-
-        DirectX::XMMATRIX mat;
-        m_Position->GetMatrix(mat);
-
-        outPos =
-        {
-            (((inPos.x * XMMatrixComp(mat, 0, 0)) + (inPos.y * XMMatrixComp(mat, 1, 0))) + (XMMatrixComp(mat, 2, 0))) + XMMatrixComp(mat, 3, 0),
-            (((inPos.y * XMMatrixComp(mat, 1, 1)) + (inPos.x * XMMatrixComp(mat, 0, 1))) + (XMMatrixComp(mat, 2, 1))) + XMMatrixComp(mat, 3, 1),
-            (((inPos.y * XMMatrixComp(mat, 1, 2)) + (inPos.x * XMMatrixComp(mat, 0, 2))) + (XMMatrixComp(mat, 2, 2))) + XMMatrixComp(mat, 3, 2),
-            inPos.a
-        };
-    }
+    // Transform a local point for movement and camera scripts using all three axes.
+    DirectX::XMMATRIX world;
+    GetWorldMatrix(world);
+    const auto point = DirectX::XMVectorSet(inPos.x, inPos.y, inPos.z, 1.f);
+    const auto result = DirectX::XMVector4Transform(point, world);
+    outPos = { DirectX::XMVectorGetX(result), DirectX::XMVectorGetY(result),
+               DirectX::XMVectorGetZ(result), inPos.a };
 }
 
 void Node::SetRotationX(const float x)
@@ -1559,7 +1573,10 @@ void Node::TouchPivot(const int dummy)
 
 void Node::FastSetPos(int* args)
 {
-    FastSetPos_Impl({ (float)args[0], (float)args[1], (float)args[2], 0.f });
+    // Script vectors carry float coordinates in integer-sized argument slots.
+    float coordinates[3];
+    std::memcpy(coordinates, args, sizeof(coordinates));
+    FastSetPos_Impl({ coordinates[0], coordinates[1], coordinates[2], 0.f });
 }
 
 void Node::RemoveIgnoreNode(int* args)
@@ -3757,35 +3774,8 @@ void Node::_88C310(CameraMatrix* cammat)
         //  Slots must point into the executable image (a reused
         //  chunk's free-list word is a heap pointer whose "slots"
         //  are heap data; observed dispatch into the heap).
-        static bool exeRangeLoaded = false;
-        static uintptr_t exeLo = 0, exeHi = 0;
-        if (!exeRangeLoaded)
-        {
-            exeRangeLoaded = true;
-            Dl_info info{};
-            if (dladdr(reinterpret_cast<void*>(&ExecutableAnchor), &info) && info.dli_fbase)
-            {
-                exeLo = (uintptr_t)info.dli_fbase;
-                exeHi = exeLo;
-                if (FILE* maps = std::fopen("/proc/self/maps", "r"))
-                {
-                    char line[512];
-                    while (std::fgets(line, sizeof(line), maps))
-                    {
-                        unsigned long s = 0, e = 0;
-                        char perms[8] = {};
-                        if (std::sscanf(line, "%lx-%lx %7s", &s, &e, perms) == 3 &&
-                            info.dli_fname && std::strstr(line, info.dli_fname))
-                            exeHi = std::max(exeHi, (uintptr_t)e);
-                    }
-                    std::fclose(maps);
-                }
-            }
-        }
-        auto inExecutable = [](uintptr_t fn) {
-            return exeLo && fn >= exeLo && fn < exeHi;
-        };
-        if (!inExecutable((uintptr_t)vtable[instantiateSlot]) || !inExecutable((uintptr_t)vtable[renderSlot]))
+        if (!IsEngineCodeAddress((uintptr_t)vtable[instantiateSlot]) ||
+            !IsEngineCodeAddress((uintptr_t)vtable[renderSlot]))
             return;
 #endif
         if ((n->m_Flags.m_Flags & 0x10001) == 0 && !n->m_Flags.Invisible)

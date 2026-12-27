@@ -98,6 +98,20 @@ namespace
         check(close(local.x, 0.f, 0.001f) && close(local.y, 1.095839f, 0.001f) &&
               close(local.z, 0.f, 0.001f) && local.a == after.a,
               "World-to-local conversion removes the player root translation");
+        Vector4f transformed;
+        root->ConvertToWorldSpace(transformed, {2.f, 3.f, -4.f, 0.f});
+        check(close(transformed.x, -513.8f) && close(transformed.y, -89.3f) &&
+              close(transformed.z, -2359.3f) && transformed.a == 0.f,
+              "Local-to-world conversion applies the full movement vector");
+        const float target[] = {52.04f, 0.05f, -337.18f};
+        int positionArguments[3];
+        std::memcpy(positionArguments, target, sizeof(target));
+        root->FastSetPos(positionArguments);
+        Vector4f scriptPosition;
+        root->GetPos(scriptPosition);
+        check(close(scriptPosition.x, target[0]) && close(scriptPosition.y, target[1]) &&
+              close(scriptPosition.z, target[2]),
+              "Fast position script preserves signed and fractional coordinates");
         root->m_FirstChild = nullptr;
         body->m_Parent = nullptr;
         body->Destroy();

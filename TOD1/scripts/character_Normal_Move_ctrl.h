@@ -4451,14 +4451,12 @@ public:
 		if (!gate(1))
 			return;
 		{
-			float conv[4] = { 0.0f, 0.0f, -1.0f, 0.0f };
+			const Vector4f localDirection(0.0f, 0.0f, -1.0f, 0.0f);
+			Vector4f worldDirection = localDirection;
 			if (parent)
-				parent->ConvertDirectionToWorldSpace(reinterpret_cast<int*>(conv));
-			uint32_t buf[5];
-			for (int i = 0; i < 3; ++i)
-				std::memcpy(&buf[i], &conv[i], sizeof(conv[i]));
-			buf[3] = 0;
-			buf[4] = 0;
+				parent->GetLocalSpaceDirection(worldDirection, localDirection);
+			uint32_t buf[5] = {};
+			std::memcpy(buf, &worldDirection, 3 * sizeof(float));
 			ScriptThread::CurrentScriptNode = node;
 			Helper_566190(thread, buf);
 		}
