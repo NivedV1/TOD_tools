@@ -4431,3 +4431,51 @@ registered methods lack them port-side. Note @6FD660/@6FDA20 walk
 **Common** params lists (+0xBC/+0xC8), not settings-node lists.
 Next: census @702010 (0x468) and the @6FD660 tail (@5422D0/@8F3AA0
 positioning), and resolve the dispatch target question.
+
+### Script send dispatch after frame-order fix (2027-01-02)
+
+`Scriptbaked::_48A7E0` now scans call-stack frames oldest-first
+(`@0x48A8C7`) and, under `TOD_NATIVE_DISPATCH`, skips a frame that holds
+none of the method's thread handlers (`@0x48A918`) instead of stopping
+at it. That single difference is what kept every send whose continuation
+frame sat above the method's own handler from ever running: with it, the
+vehicle chain now completes its attach for every parked vehicle in
+MM010:
+
+```
+INITHANDLED id=0x13A target=... (Vehicle01..05, vehicle_root(Model))
+INITHANDLED id=0x13B target=... (Vehicle01..05, vehicle_root(Model))
+VELTRACE enter13B node=... (AICtrl, vehicle_ai) parent=... (Vehicle0N, vehicle_root)
+  parent48=... (MoveCtrl, car_move_ctrl, live=1)
+```
+
+`vehicle_ai::State_803B10` runs (it is what prints `VELTRACE enter13B`)
+and fills the AICtrl's `params+0xFC` with the live `MoveCtrl` node, the
+receiver every vehicle velocity store resolves. The stores themselves
+(`VELTRACE pointvel off=0x1EC/0x1FC/...`) still never run: nothing sends
+the AICtrl a driving command (`0x123`/`0x124`/`0x17E`/`0x17F` ...), so
+the gap is no longer the attach or the dispatch, it is the traffic/
+mission ownership that would issue those commands.
+
+What the dispatch tallies mean (`TOD_SCRIPT_CENSUS` + `TOD_TRACE_INIT`):
+
+- `handled` = the target's own thread had a frame matching the command.
+- `started` = `_48A1B0` attached the thread for the first command of a
+  state machine (`DISPATCHSTART started=1`, 11008 per 600 s ASan run).
+- `methodPastEnd` / `noMethod` are *not* defects: they are the native
+  "this type has no such method" answer. They are dominated by data
+  scripts that have no methods at all (`Database_Particle_ID`,
+  `database_structure_type`, `database_goodie_ID`,
+  `database_unique_combo_sub_move`, `database_mission_condition_ID`
+  register only `AddMember`s), so the init broadcast (0x13A/0x13B/0x161)
+  legitimately finds nothing there and the ScriptsList fallback then
+  reports `noScriptInfo`.
+- `INITSTARTED` stays 0 because starting a script goes through
+  `_48A1B0`, not through the `EntityType::ScriptsList` path that line
+  logs.
+
+600 s ASan run with the fix (`TOD_NATIVE_DISPATCH=1`, `TOD_TRACE_INIT=1`,
+`TOD_TRACE_VEL=1`, `TOD_QUAD_TRACE=1`, `TOD_PROP_TRACE=1`): 0 ASan
+reports. The remaining `noFrameMatch` cases are 10 sends to `Shell`
+(`weapon_shell`) nodes whose frame holds `0x6287c3cf` while the method
+wants `0x6287c3f0`, i.e. a handler-identity mismatch, not an order one.
