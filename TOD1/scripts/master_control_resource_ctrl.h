@@ -118,7 +118,7 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first. Used throughout Helper_75E9E0/Helper_75E6B0.
 	//  Port guard: resource-list elements can hold stale/freed node words
 	//  (Helper_75E9E0 takes the first word of a [336] element). Membership is
@@ -133,7 +133,7 @@ public:
 		out = 0;
 		node = LiveNode(node);
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: read one script-entity property word (@0x86A6A0
@@ -1002,8 +1002,12 @@ public:
 			return;
 		if (ParamWord(ScriptThread::CurrentScriptNode, 0x4) == 0)
 		{
-			uint32_t slotWord = args ? *(const uint32_t*)args : 0;
-			Helper_75FC80(t, &slotWord);
+			//  Native pushes a ONE-word local holding args[0] at @0x7603CA and
+			//  Helper_75FC80 still reads args[1], i.e. the adjacent stack
+			//  slack. Model that deterministically with a zeroed second word
+			//  instead of letting ASan catch a stack over-read.
+			uint32_t slotWord[2] = { args ? *(const uint32_t*)args : 0, 0 };
+			Helper_75FC80(t, slotWord);
 		}
 		t->DecreaseStateMessageCount();
 	}
@@ -1477,6 +1481,12 @@ public:
 			return;
 		Node* const target = pair ? (Node*)(uintptr_t)(uint32_t)*pair : nullptr;
 		if (!target)
+			return;
+		//  Port guard: the pair word comes from a param slot, which the port
+		//  keeps as a raw pointer; the node may since have been destroyed and
+		//  its chunk recycled (native resolves the slot fresh). SetFlags is
+		//  virtual, so a stale vtable faults before the method's own guard.
+		if (!Node::IsIntactNode(target))
 			return;
 		target->SetFlags((int)(target->m_Flags.m_Flags & 0xffe));
 	}

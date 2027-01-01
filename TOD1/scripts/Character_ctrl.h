@@ -11,14 +11,14 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out). Out is zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out). Out is zeroed
 	//  first (AA_chain_gun PollWord_869E80 precedent). Null guards
 	//  are port-side.
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: find a named node below a context node

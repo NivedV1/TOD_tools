@@ -48,8 +48,9 @@ public:
 	//  Purpose: s_genericres slot ReturnNew (@0x87AE70 on
 	//  GlobalScriptsArray[131]): allocate a zeroed buffer for the
 	//  bouncer struct {textbox1, textbox2, duration, start, end,
-	//  flag} (6 words; repo StructType has no ReturnNew override,
-	//  camera_sound_ctrl GenericResReturnNew precedent widened).
+	//  flag} (6 words; StructType implements ReturnNew itself, but
+	//  this helper keeps the raw handle form of the
+	//  camera_sound_ctrl GenericResReturnNew precedent, widened).
 	static void GenericResReturnNew(int& slot)
 	{
 		slot = (int)(uintptr_t)new uint32_t[6]();

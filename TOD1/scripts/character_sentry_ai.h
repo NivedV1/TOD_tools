@@ -680,7 +680,7 @@ class character_sentry_ai : public Scriptbaked
             Node* const target = ParamNode(parent, 0x24);
             int v = 0;
             if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
-                target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 0x15, &v);
+                target->m_ScriptEntity->Script->PollPropertyWord_869E80(target, 0x15, &v);
             if (v == 0)
                 break;
             if (node)
@@ -2037,7 +2037,7 @@ class character_sentry_ai : public Scriptbaked
             Node* const target = slotNode(7);
             int v = 0;
             if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
-                target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 1, &v);
+                target->m_ScriptEntity->Script->PollPropertyWord_869E80(target, 1, &v);
             return v;
         };
         auto raw28Bit0 = [&](Node* target) -> uint32_t {
@@ -2754,7 +2754,7 @@ class character_sentry_ai : public Scriptbaked
             Node* const target = slotNode(4);
             int v = 0;
             if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
-                target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 1, &v);
+                target->m_ScriptEntity->Script->PollPropertyWord_869E80(target, 1, &v);
             return v;
         };
         auto raw28Bit0 = [&](Node* target) -> uint32_t {
@@ -5347,7 +5347,7 @@ class character_sentry_ai : public Scriptbaked
         auto poll869 = [&](Node* target, int prop) -> uint32_t {
             uint32_t v = 0;
             if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
-                target->m_ScriptEntity->Script->GetEntityPropertyValue(target, prop, &v);
+                target->m_ScriptEntity->Script->PollPropertyWord_869E80(target, prop, &v);
             return v;
         };
         auto poll86A = [&](Node* target, int prop) -> uint32_t {
@@ -6170,7 +6170,7 @@ class character_sentry_ai : public Scriptbaked
                 {
                     int prop0 = 0;
                     if (curNode && curNode->m_ScriptEntity && curNode->m_ScriptEntity->Script)
-                        curNode->m_ScriptEntity->Script->GetEntityPropertyValue(curNode, 0, &prop0);
+                        curNode->m_ScriptEntity->Script->PollPropertyWord_869E80(curNode, 0, &prop0);
                     if (prop0 == 0)
                         slot28 = cur;
                     else
@@ -6293,14 +6293,14 @@ class character_sentry_ai : public Scriptbaked
             {
                 int prop2 = 0;
                 if (src && src->m_ScriptEntity && src->m_ScriptEntity->Script)
-                    src->m_ScriptEntity->Script->GetEntityPropertyValue(src, 2, &prop2);
+                    src->m_ScriptEntity->Script->PollPropertyWord_869E80(src, 2, &prop2);
             }
             bool acValue = true;
             if (foundWord != 0)
             {
                 int prop2b = 0;
                 if (src && src->m_ScriptEntity && src->m_ScriptEntity->Script)
-                    src->m_ScriptEntity->Script->GetEntityPropertyValue(src, 2, &prop2b);
+                    src->m_ScriptEntity->Script->PollPropertyWord_869E80(src, 2, &prop2b);
                 const uint32_t field114 = *(const uint32_t*)((const char*)(uintptr_t)foundWord + 0x114);
                 acValue = ((field114 >> 3) & 0x1f) == 0xe;
             }
@@ -6377,7 +6377,7 @@ class character_sentry_ai : public Scriptbaked
         Node* const target278 = ParamNode(ParamNode(CacheScriptNode, 0x278), 0x20);
         int poll0 = 0;
         if (target278 && target278->m_ScriptEntity && target278->m_ScriptEntity->Script)
-            target278->m_ScriptEntity->Script->GetEntityPropertyValue(target278, 0, &poll0);
+            target278->m_ScriptEntity->Script->PollPropertyWord_869E80(target278, 0, &poll0);
         if (target278)
             target278->_86B4B0(0);
         int index = 0;
@@ -6874,7 +6874,7 @@ class character_sentry_ai : public Scriptbaked
         auto poll869 = [&](Node* target, int prop) -> uint32_t {
             uint32_t v = 0;
             if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
-                target->m_ScriptEntity->Script->GetEntityPropertyValue(target, prop, &v);
+                target->m_ScriptEntity->Script->PollPropertyWord_869E80(target, prop, &v);
             return v;
         };
         auto poll86A = [&](Node* target, int prop) -> uint32_t {
@@ -8254,7 +8254,7 @@ class character_sentry_ai : public Scriptbaked
         auto poll869 = [&](Node* target, int prop) -> uint32_t {
             uint32_t v = 0;
             if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
-                target->m_ScriptEntity->Script->GetEntityPropertyValue(target, prop, &v);
+                target->m_ScriptEntity->Script->PollPropertyWord_869E80(target, prop, &v);
             return v;
         };
         auto poll86A = [&](Node* target, int prop) -> uint32_t {
@@ -12306,7 +12306,7 @@ class character_sentry_ai : public Scriptbaked
             Node* const target278 = ParamNode(CacheScriptNode, 0x278);
             int poll0 = 0;
             if (target278 && target278->m_ScriptEntity && target278->m_ScriptEntity->Script)
-                target278->m_ScriptEntity->Script->GetEntityPropertyValue(target278, 0, &poll0);
+                target278->m_ScriptEntity->Script->PollPropertyWord_869E80(target278, 0, &poll0);
             Node* const target2 = (Node*)(uintptr_t)ParamWord(target278, 0x20);
             if (target2)
                 target2->_86B4B0(0);
@@ -12765,7 +12765,7 @@ class character_sentry_ai : public Scriptbaked
         auto pollEntityProp0 = [&](Node* target) -> int {
             int v = 0;
             if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
-                target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 0, &v);
+                target->m_ScriptEntity->Script->PollPropertyWord_869E80(target, 0, &v);
             return v;
         };
         auto block17E6 = [&]() {
@@ -12809,7 +12809,7 @@ class character_sentry_ai : public Scriptbaked
             int poll16 = 0;
             Node* const p1C0 = ParamNode(node, 0x1c0);
             if (p1C0 && p1C0->m_ScriptEntity && p1C0->m_ScriptEntity->Script)
-                p1C0->m_ScriptEntity->Script->GetEntityPropertyValue(p1C0, 0x10, &poll16);
+                p1C0->m_ScriptEntity->Script->PollPropertyWord_869E80(p1C0, 0x10, &poll16);
             float d[3];
             for (int i = 0; i < 3; ++i)
                 d[i] = *reinterpret_cast<float*>(&posA[i]) - *reinterpret_cast<float*>(&posB[i]);
@@ -13125,7 +13125,7 @@ class character_sentry_ai : public Scriptbaked
             int poll16 = 0;
             Node* const p1C0 = ParamNode(node, 0x1c0);
             if (p1C0 && p1C0->m_ScriptEntity && p1C0->m_ScriptEntity->Script)
-                p1C0->m_ScriptEntity->Script->GetEntityPropertyValue(p1C0, 0x10, &poll16);
+                p1C0->m_ScriptEntity->Script->PollPropertyWord_869E80(p1C0, 0x10, &poll16);
             float d[3];
             for (int i = 0; i < 3; ++i)
                 d[i] = *reinterpret_cast<float*>(&posA[i]) - *reinterpret_cast<float*>(&posB[i]);
@@ -15344,7 +15344,7 @@ class character_sentry_ai : public Scriptbaked
         auto readProp2 = [&]()
         {
             if (src && src->m_ScriptEntity && src->m_ScriptEntity->Script)
-                src->m_ScriptEntity->Script->GetEntityPropertyValue(src, 2, &prop2);
+                src->m_ScriptEntity->Script->PollPropertyWord_869E80(src, 2, &prop2);
         };
         readProp2();
         uint32_t acValue = 0;
@@ -15529,7 +15529,7 @@ class character_sentry_ai : public Scriptbaked
         {
             int prop0 = 0;
             if (slot25Node->m_ScriptEntity && slot25Node->m_ScriptEntity->Script)
-                slot25Node->m_ScriptEntity->Script->GetEntityPropertyValue(slot25Node, 0, &prop0);
+                slot25Node->m_ScriptEntity->Script->PollPropertyWord_869E80(slot25Node, 0, &prop0);
             if (prop0 != 1)
             {
                 t->CurrentLocalSlot(25) = 0;
@@ -15663,7 +15663,7 @@ class character_sentry_ai : public Scriptbaked
         Node* const elem4 = (Node*)(uintptr_t)listElem(ParamWord(p230, 0x28), 4);
         int prop4 = 0;
         if (elem4 && elem4->m_ScriptEntity && elem4->m_ScriptEntity->Script)
-            elem4->m_ScriptEntity->Script->GetEntityPropertyValue(elem4, 4, &prop4);
+            elem4->m_ScriptEntity->Script->PollPropertyWord_869E80(elem4, 4, &prop4);
         if ((uint32_t)(uintptr_t)slot25Node == (uint32_t)prop4)
         {
             t->DecreaseStateMessageCount();
@@ -15825,7 +15825,7 @@ class character_sentry_ai : public Scriptbaked
         auto poll869 = [&](Node* target, int prop) -> uint32_t {
             uint32_t v = 0;
             if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
-                target->m_ScriptEntity->Script->GetEntityPropertyValue(target, prop, &v);
+                target->m_ScriptEntity->Script->PollPropertyWord_869E80(target, prop, &v);
             return v;
         };
         auto poll86A = [&](Node* target, int prop) -> uint32_t {
@@ -17887,7 +17887,7 @@ class character_sentry_ai : public Scriptbaked
         int v = 0;
         Node* const src = ParamNode(node, 0x1c0);
         if (src && src->m_ScriptEntity && src->m_ScriptEntity->Script)
-            src->m_ScriptEntity->Script->GetEntityPropertyValue(src, 0, &v);
+            src->m_ScriptEntity->Script->PollPropertyWord_869E80(src, 0, &v);
         SendScript(ParamNode(node, 0x230), -5, nullptr);
         if (v != 0xe && !t->HasSavedCallStack())
         {
@@ -18987,7 +18987,7 @@ class character_sentry_ai : public Scriptbaked
             int v = 0;
             Node* const src = (Node*)(uintptr_t)(uint32_t)t->CurrentLocalSlot(0);
             if (src && src->m_ScriptEntity && src->m_ScriptEntity->Script)
-                src->m_ScriptEntity->Script->GetEntityPropertyValue(src, 5, &v);
+                src->m_ScriptEntity->Script->PollPropertyWord_869E80(src, 5, &v);
             return v;
         };
         t->CurrentLocalSlot(3) = -1;

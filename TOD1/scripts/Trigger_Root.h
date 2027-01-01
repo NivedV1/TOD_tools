@@ -867,14 +867,14 @@ public:
 	static uint32_t ArgWord(void* args) { return args ? *(const uint32_t*)args : 0; }
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (camera_basic_ai PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: TriggerGlobalScript (@0x86A340) on a node; the

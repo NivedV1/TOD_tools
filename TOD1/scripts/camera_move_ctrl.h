@@ -27,23 +27,23 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (Trigger_Activate_Color PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: poll one entity property into three words (@0x869E80
-	//  thunk, Script->GetEntityPropertyValue(node, id, out)); out
+	//  thunk, Script->PollPropertyWord_869E80(node, id, out)); out
 	//  zeroed first (native passes a reused stack slot).
 	static void PollVec3_869E80(Node* node, uint32_t propertyIndex, uint32_t out[3])
 	{
 		out[0] = out[1] = out[2] = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)out);
 	}
 
 	//  Purpose: test HasPropertyId (@0x86A130) for a property id
@@ -1140,8 +1140,8 @@ public:
 			int nodeB = 0;
 			if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
 			{
-				target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 0x1D, &nodeA);
-				target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 0x1D, &nodeB);
+				target->m_ScriptEntity->Script->PollPropertyWord_869E80(target, 0x1D, &nodeA);
+				target->m_ScriptEntity->Script->PollPropertyWord_869E80(target, 0x1D, &nodeB);
 			}
 
 			Node* A = (Node*)(uintptr_t)(uint32_t)nodeA;
@@ -1164,7 +1164,7 @@ public:
 			Node* target = ParamNode(node, 0x10);
 			int polled = 0;
 			if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
-				target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 0x1D, &polled);
+				target->m_ScriptEntity->Script->PollPropertyWord_869E80(target, 0x1D, &polled);
 			Node* polledNode = (Node*)(uintptr_t)(uint32_t)polled;
 			if (polledNode)
 			{

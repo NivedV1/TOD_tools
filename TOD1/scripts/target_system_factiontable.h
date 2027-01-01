@@ -20,13 +20,13 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (target_system_database PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: poll one script-entity property word

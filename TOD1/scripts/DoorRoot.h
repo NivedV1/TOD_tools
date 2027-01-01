@@ -38,7 +38,7 @@ public:
 	}
 
 	//  Purpose: poll entity property 0 of a node (@0x869E80 thunk:
-	//  Script->GetEntityPropertyValue(node, 0, &out)); out is
+	//  Script->PollPropertyWord_869E80(node, 0, &out)); out is
 	//  zeroed first (native passes a stack slot that previously
 	//  held the HasPropertyId id; missing properties leave zero
 	//  here, camera_system PollWord_869E80 precedent).
@@ -46,7 +46,7 @@ public:
 	{
 		int out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, 0, &out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, 0, &out);
 		return out;
 	}
 

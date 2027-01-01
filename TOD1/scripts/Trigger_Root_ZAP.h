@@ -105,7 +105,7 @@ public:
 	{
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->AddScriptProperty(propertyIndex, (const uint32_t*)&value);
+			node->AddScriptPropertyWord(propertyIndex, (const uint32_t)value);
 	}
 
 	//  Purpose: direct script send (@0x869E60 thunk): forwards to

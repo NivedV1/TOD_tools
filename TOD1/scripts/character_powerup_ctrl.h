@@ -37,7 +37,7 @@ public:
 	{
 		out = 0;
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: count of a list word for the given type through the
@@ -752,7 +752,7 @@ public:
 		auto convertCandidate = [&](const Vector4f& dir, const Vector4f& base) {
 			Vector4f buf = dir;
 			if (player)
-				player->ConvertDirectionToWorldSpace((int*)&buf);
+				player->ConvertDirectionToWorldSpaceV4((int*)&buf);
 			return Vector4f(buf.x + base.x, buf.y + base.y, buf.z + base.z, buf.a);
 		};
 		const float dx = wp2.x - wp1.x;

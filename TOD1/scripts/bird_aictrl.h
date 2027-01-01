@@ -30,13 +30,13 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (camera_system PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: poll a vec3 property (@0x869E80 with a 3-word
@@ -45,7 +45,7 @@ public:
 	{
 		out3[0] = out3[1] = out3[2] = 0.0f;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)out3);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)out3);
 	}
 
 	//  Purpose: bit-cast a float literal to its int word (for the

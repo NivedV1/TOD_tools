@@ -82,7 +82,7 @@ public:
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: element count of a list parameter word through
@@ -164,18 +164,19 @@ public:
 	//  StructType::ReturnNew @0x87AE70 for the
 	//  s_pendinglogiccondition local (GlobalScriptsArray[136];
 	//  fields logic_condition (integer), actor (Entity) --
-	//  both scalar words). The repo StructType has no ReturnNew
-	//  override (DataType::ReturnNew only memsets the slot
-	//  inline), so the native heap buffer is modelled with a
-	//  zeroed new uint32_t[Size] whose address is stored in the
-	//  slot, paired with StructBufferDelete below (the
-	//  master_control_load_ctrl BlockLoadNew precedent).
+	//  both scalar words). The value stays in the native
+	//  handle-in-slot form, so the record is allocated by
+	//  StructType::NewRecordHandle (StructType.h) and released by
+	//  PendingStructDelete.
 	static void PendingStructNew(int& slot)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[136];
-		const unsigned int size = type ? type->Size : 0;
-		uint32_t* const buf = new uint32_t[size]();
-		slot = (int)(uintptr_t)buf;
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			((StructType*)type)->NewRecordHandle(slot);
+			return;
+		}
+		slot = (int)(uintptr_t)new uint32_t[2]();
 	}
 
 	//  Purpose: paired delete for PendingStructNew (native
@@ -185,9 +186,14 @@ public:
 	//  caller, as native.
 	static void PendingStructDelete(int& slot)
 	{
-		uint32_t* const buf = (uint32_t*)(uintptr_t)(uint32_t)slot;
-		if (buf)
-			delete[] buf;
+		DataType* const type = (DataType*)GlobalScriptsArray[136];
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			((StructType*)type)->DeleteRecordHandle(slot);
+			return;
+		}
+		delete[] (uint32_t*)(uintptr_t)(uint32_t)slot;
+		slot = 0;
 	}
 
 	//  Purpose: native StructType::Clone @0x87AD80 self-assign
@@ -201,6 +207,11 @@ public:
 	static uint32_t* PendingStructCloneWords(const uint32_t* srcWords)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[136];
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			int slot = 0;
+			return ((StructType*)type)->CloneRecordHandle(slot, srcWords);
+		}
 		const unsigned int size = type ? type->Size : 0;
 		uint32_t* const buf = new uint32_t[size]();
 		if (srcWords && size)
@@ -211,35 +222,18 @@ public:
 	//  Purpose: script-local modelling of the native
 	//  list(s_pendinglogiccondition) op9 push (GlobalScriptsArray
 	//  [69], used by State_7863C0 @0x786417). Native ListType op9
-	//  appends a clone of the pointed-to struct; the repo ListType
-	//  op9 memcpy-Clones from the params array itself (DataType::
-	//  Clone; StructType has no Clone override), so a struct push
-	//  is modelled as: op9-push a placeholder element, then
-	//  op11-assign the deep clone into it (the
-	//  master_control_load_ctrl BlockLoadListPushClone precedent;
-	//  the fields are scalar, so the clone is a plain memcpy).
-	//  Native has no op11 site here; the fixup is repo-only.
+	//  appends a clone of the struct pointed to by params[0]; the port's
+	//  op9 uses the same struct shape (record pointer in p[0], handle
+	//  word in p[1]) and StructType::Clone per-field-clones, so the push
+	//  is a single operation.
 	static void PendingListPushClone(const uint32_t listWord, const uint32_t* srcWords)
 	{
 		DataType* const listType = (DataType*)GlobalScriptsArray[69];
 		if (!listType || !listWord || !srcWords)
 			return;
-		uint32_t* const clone = PendingStructCloneWords(srcWords);
 		uint32_t word = listWord;
-		const int elemSize = *(const int*)((const char*)listType + 0x24);
-		std::vector<int*> ppStorage(elemSize > 2 ? (size_t)elemSize : 2, nullptr);
-		ppStorage[0] = (int*)(uintptr_t)clone[0];
-		ppStorage[1] = (int*)&word;
-		listType->PerformOperation(9, ppStorage.data());
-		const int idx = ListCountOf(listType, listWord) - 1;
-		if (idx >= 0)
-		{
-			uint32_t listVar = listWord;
-			int idxVar = idx;
-			int* pp[3] = { &idxVar, (int*)clone, (int*)&listVar };
-			listType->PerformOperation(11, pp);
-		}
-		delete[] clone;
+		int* pp[2] = { (int*)(uintptr_t)srcWords, (int*)&word };
+		listType->PerformOperation(9, pp);
 	}
 
 	// Native 0x785AD0 (field_60; thread handler for methods

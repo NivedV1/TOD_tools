@@ -50,7 +50,7 @@ public:
 		out = 0;
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 	static void PollWord869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
@@ -86,7 +86,7 @@ public:
 	static void AddProp869EA0(Node* node, uint32_t propertyIndex, int value)
 	{
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0)
-			node->AddScriptProperty(propertyIndex, (const uint32_t*)&value);
+			node->AddScriptPropertyWord(propertyIndex, (const uint32_t)value);
 	}
 	//  Purpose: element of a params list chain: base = *(*(list+4)+4),
 	//  element = *(base + (typeSize*index)*4) (weapon_effects_ctrl copy).
@@ -627,7 +627,7 @@ public:
 			int conv[4] = {
 				(int)*(const uint32_t*)&dirX, (int)*(const uint32_t*)&dirY,
 				(int)*(const uint32_t*)&dirZ, 0 };
-			node->ConvertDirectionFromWorldSpace(conv);
+			node->ConvertDirectionFromWorldSpaceV4(conv);
 			dirX = *(const float*)&conv[0];
 			dirY = *(const float*)&conv[1];
 			dirZ = *(const float*)&conv[2];
@@ -1021,7 +1021,7 @@ public:
 		}
 		{
 			int conv[4] = { 0, 0x3F800000, 0, 0 };
-			node->ConvertDirectionToWorldSpace(conv);
+			node->ConvertDirectionToWorldSpaceV4(conv);
 			const float dirY = *(const float*)&conv[1];
 			if (0.5f > dirY)
 			{
@@ -1161,7 +1161,7 @@ public:
 		}
 		{
 			int conv[4] = { 0, 0x3F800000, 0, 0 };
-			node->ConvertDirectionToWorldSpace(conv);
+			node->ConvertDirectionToWorldSpaceV4(conv);
 			const float dirY = *(const float*)&conv[1];
 			if (0.5f > dirY)
 			{

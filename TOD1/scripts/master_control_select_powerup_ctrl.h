@@ -200,7 +200,7 @@ public:
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 	// Purpose: four-word property poll via @0x869E80 (zero-fill
 	// out4, then poll) -- the quaternion/vector property reads
@@ -209,7 +209,7 @@ public:
 	{
 		out4[0] = out4[1] = out4[2] = out4[3] = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)out4);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)out4);
 	}
 	// Purpose: the Cache254 params[0x3C] node's params[0x58]
 	// node and its current SoundEmitter sound slot

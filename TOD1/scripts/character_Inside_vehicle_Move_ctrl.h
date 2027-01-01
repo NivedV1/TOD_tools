@@ -49,12 +49,12 @@ public:
 	{
 		out = 0;
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 	static void PollWords_869E80(Node* node, uint32_t propertyIndex, uint32_t* out)
 	{
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)out);
 	}
 	static void PollWord_86A6A0(Node* node, int propertyId, uint32_t& out)
 	{
@@ -1455,7 +1455,7 @@ public:
 		{
 			float conv[4] = { slotF(1), slotF(2), slotF(3), 0.0f };
 			if (node20)
-				node20->ConvertDirectionToWorldSpace((int*)conv);
+				node20->ConvertDirectionToWorldSpaceV4((int*)conv);
 			slotF(8) += conv[0];
 			slotF(9) += conv[1];
 			slotF(10) += conv[2];
@@ -3429,7 +3429,7 @@ public:
 				tBuiltin->GetLeftVector(leftVec);
 			float buf[4] = { leftVec.x, leftVec.y, leftVec.z, leftVec.a };
 			if (node)
-				node->ConvertDirectionToWorldSpace((int*)buf);
+				node->ConvertDirectionToWorldSpaceV4((int*)buf);
 			slotF(7) = buf[1];
 		}
 		if (!gate(8))
@@ -3442,7 +3442,7 @@ public:
 				tBuiltin->GetUpVector(upVec);
 			float buf[4] = { upVec.x, upVec.y, upVec.z, upVec.a };
 			if (node)
-				node->ConvertDirectionToWorldSpace((int*)buf);
+				node->ConvertDirectionToWorldSpaceV4((int*)buf);
 			if (buf[1] < -0.5f)
 				thread->CurrentLocalSlot(8) = 1;
 		}
@@ -3483,7 +3483,7 @@ public:
 					tBuiltin->GetLeftVector(leftVec);
 				float buf[4] = { leftVec.x, leftVec.y, leftVec.z, leftVec.a };
 				if (node)
-					node->ConvertDirectionToWorldSpace((int*)buf);
+					node->ConvertDirectionToWorldSpaceV4((int*)buf);
 				slotF(17) = buf[0];
 				slotF(18) = buf[1];
 				slotF(19) = buf[2];
@@ -3497,7 +3497,7 @@ public:
 					tBuiltin->GetRightVector(rightVec);
 				float buf[4] = { rightVec.x, rightVec.y, rightVec.z, rightVec.a };
 				if (node)
-					node->ConvertDirectionToWorldSpace((int*)buf);
+					node->ConvertDirectionToWorldSpaceV4((int*)buf);
 				slotF(17) = buf[0];
 				slotF(18) = buf[1];
 				slotF(19) = buf[2];
@@ -3864,7 +3864,7 @@ public:
 				tBuiltin->GetInVector(inVec);
 			float conv[4] = { inVec.x, inVec.y, inVec.z, inVec.a };
 			if (node20)
-				node20->ConvertDirectionToWorldSpace((int*)conv);
+				node20->ConvertDirectionToWorldSpaceV4((int*)conv);
 			slotF(0x2b) = conv[0];
 			slotF(0x2c) = conv[1];
 			slotF(0x2d) = conv[2];
@@ -3902,7 +3902,7 @@ public:
 					tBuiltin->GetLeftVector(lv2);
 				float conv[4] = { lv2.x, lv2.y, lv2.z, lv2.a };
 				if (node)
-					node->ConvertDirectionToWorldSpace((int*)conv);
+					node->ConvertDirectionToWorldSpaceV4((int*)conv);
 			}
 		}
 		if (!gate(44))
@@ -3914,7 +3914,7 @@ public:
 				tBuiltin->GetUpVector(upVec);
 			float conv[4] = { upVec.x, upVec.y, upVec.z, upVec.a };
 			if (node)
-				node->ConvertDirectionToWorldSpace((int*)conv);
+				node->ConvertDirectionToWorldSpaceV4((int*)conv);
 		}
 		if (!gate(45))
 			return;
@@ -3925,7 +3925,7 @@ public:
 				tBuiltin->GetInVector(inVec);
 			float conv[4] = { inVec.x, inVec.y, inVec.z, inVec.a };
 			if (node)
-				node->ConvertDirectionToWorldSpace((int*)conv);
+				node->ConvertDirectionToWorldSpaceV4((int*)conv);
 			float f1[3] = { conv[0], conv[1], conv[2] };
 			basisQuat(f1, f1, f1, &slotF(0x24));
 		}
@@ -3938,7 +3938,7 @@ public:
 				tBuiltin->GetLeftVector(leftVec);
 			float conv[4] = { leftVec.x, leftVec.y, leftVec.z, leftVec.a };
 			if (node)
-				node->ConvertDirectionToWorldSpace((int*)conv);
+				node->ConvertDirectionToWorldSpaceV4((int*)conv);
 		}
 		if (!gate(47))
 			return;
@@ -4096,7 +4096,7 @@ public:
 				tBuiltin->GetInVector(inVec);
 			float conv[4] = { inVec.x, inVec.y, inVec.z, inVec.a };
 			if (node)
-				node->ConvertDirectionToWorldSpace((int*)conv);
+				node->ConvertDirectionToWorldSpaceV4((int*)conv);
 		}
 		if (!gate(107))
 			return;
@@ -4107,7 +4107,7 @@ public:
 				tBuiltin->GetUpVector(upVec);
 			float conv[4] = { upVec.x, upVec.y, upVec.z, upVec.a };
 			if (node)
-				node->ConvertDirectionToWorldSpace((int*)conv);
+				node->ConvertDirectionToWorldSpaceV4((int*)conv);
 			float f1[3] = { conv[0], conv[1], conv[2] };
 			basisQuat(f1, f1, f1, &slotF(0x24));
 			if (node)
@@ -4602,7 +4602,7 @@ public:
 				tBuiltin->GetInVector(inVecH);
 			convH[0] = inVecH.x; convH[1] = inVecH.y; convH[2] = inVecH.z; convH[3] = inVecH.a;
 			if (node)
-				node->ConvertDirectionToWorldSpace((int*)convH);
+				node->ConvertDirectionToWorldSpaceV4((int*)convH);
 			dotH = convH[0] * endPosH.x + convH[1] * endPosH.y + convH[2] * endPosH.z;
 			if (dotH >= -0.5f)
 			{
@@ -5015,7 +5015,7 @@ public:
 					tBuiltin->GetInVector(inVecH);
 				convH[0]=inVecH.x; convH[1]=inVecH.y; convH[2]=inVecH.z; convH[3]=inVecH.a;
 				if (node)
-					node->ConvertDirectionToWorldSpace((int*)convH);
+					node->ConvertDirectionToWorldSpaceV4((int*)convH);
 				dotH = endPosH.x * convH[0] + endPosH.z * convH[2] + endPosH.y * convH[1];
 				if (dotH >= -0.5f)
 				{
@@ -5756,7 +5756,7 @@ public:
 				tBuiltin->GetUpVector(upVec);
 			float buf[4] = { upVec.x, upVec.y, upVec.z, upVec.a };
 			if (node)
-				node->ConvertDirectionToWorldSpace((int*)buf);
+				node->ConvertDirectionToWorldSpaceV4((int*)buf);
 			slotF(1) = buf[0];
 			slotF(2) = buf[1];
 			slotF(3) = buf[2];
@@ -5844,7 +5844,7 @@ public:
 		{
 			float buf[4] = { 0.0f, 1.0f, 0.0f, 0.0f };
 			if (node14)
-				node14->ConvertDirectionToWorldSpace((int*)buf);
+				node14->ConvertDirectionToWorldSpaceV4((int*)buf);
 			slotF(1) = buf[0];
 			slotF(2) = buf[1];
 			slotF(3) = buf[2];
@@ -5910,7 +5910,7 @@ public:
 				tBuiltin->GetLeftVector(leftVec);
 			float conv[4] = { leftVec.x, leftVec.y, leftVec.z, leftVec.a };
 			if (node)
-				node->ConvertDirectionToWorldSpace((int*)conv);
+				node->ConvertDirectionToWorldSpaceV4((int*)conv);
 			Vector4f upVec;
 			if (tBuiltin)
 				tBuiltin->GetUpVector(upVec);
@@ -7487,7 +7487,7 @@ public:
 		{
 			float buf[4] = { 0.0f, 0.0f, 1.0f, 0.0f };
 			if (node20)
-				node20->ConvertDirectionToWorldSpace((int*)buf);
+				node20->ConvertDirectionToWorldSpaceV4((int*)buf);
 			slotF(7) = buf[0];
 			slotF(8) = buf[1];
 			slotF(9) = buf[2];
@@ -7571,7 +7571,7 @@ public:
 			}
 			float conv[4] = { rawVec.x, rawVec.y, rawVec.z, rawVec.a };
 			if (node20)
-				node20->ConvertDirectionToWorldSpace((int*)conv);
+				node20->ConvertDirectionToWorldSpaceV4((int*)conv);
 			slotF(10) = conv[0];
 			slotF(11) = conv[1];
 			slotF(12) = conv[2];
@@ -7582,7 +7582,7 @@ public:
 		{
 			float conv[4] = { -7.0f, 7.5f, 0.0f, 0.0f };
 			if (node20)
-				node20->ConvertDirectionToWorldSpace((int*)conv);
+				node20->ConvertDirectionToWorldSpaceV4((int*)conv);
 			slotF(13) = conv[0] + slotF(10) * 0.4f;
 			slotF(14) = conv[1] + slotF(11) * 0.4f;
 			slotF(15) = conv[2] + slotF(12) * 0.4f;

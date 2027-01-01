@@ -55,7 +55,7 @@ public:
 	{
 		out = 0;
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 	static void PollWord_86A6A0(Node* node, int propertyId, uint32_t& out)
 	{
@@ -3139,7 +3139,7 @@ public:
 	{
 		out = 0.0f;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Handler native @0x5A3100 (field_60; thread handler

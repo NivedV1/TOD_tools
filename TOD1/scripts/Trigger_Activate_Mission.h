@@ -46,23 +46,18 @@ public:
 	//  (words 15/16); Delete (@0x87AE10) frees them and the
 	//  buffer (the slot itself is not nulled, as native). Fields
 	//  (17 dwords, master_mission_ctrl census): word12 is the
-	//  owned string, words15/16 the nested lists. The repo
-	//  StructType has no such overrides, so they are modelled
-	//  here (master_mission_ctrl MissionDataNew/Delete
-	//  precedent).
+	//  owned string, words15/16 the nested lists. StructType now
+	//  owns the per-field walks (StructType.cpp ReturnNew/Delete/
+	//  Clone), so the record is allocated by
+	//  StructType::NewRecordHandle, which also ReturnNews the two
+	//  list fields (empty lists) and leaves the string null.
 	static uint32_t* MissionDataNew(int& slot)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[277];
-		const unsigned int size = type ? type->Size : 0;
-		uint32_t* const buf = new uint32_t[size]();
-		DataType* const listType = (DataType*)GlobalScriptsArray[65];
-		if (listType && size > 16)
-		{
-			listType->ReturnNew(&buf[15]);
-			listType->ReturnNew(&buf[16]);
-		}
-		slot = (int)(uintptr_t)buf;
-		return buf;
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+			return ((StructType*)type)->NewRecordHandle(slot);
+		slot = (int)(uintptr_t)new uint32_t[17]();
+		return (uint32_t*)(uintptr_t)(uint32_t)slot;
 	}
 	static void MissionDataDelete(int& slot)
 	{
@@ -71,49 +66,58 @@ public:
 			return;
 		DataType* const type = (DataType*)GlobalScriptsArray[277];
 		const unsigned int size = type ? type->Size : 0;
+		//  The word12 string is an owned new char[] copy that
+		//  StructType::Delete deliberately skips (borrowed-string
+		//  convention), so release it here, then let the type tear
+		//  down the nested list fields and the record itself.
+		if (size > 12 && buf[12])
+		{
+			delete[] (char*)(uintptr_t)buf[12];
+			buf[12] = 0;
+		}
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			((StructType*)type)->DeleteRecordHandle(slot);
+			return;
+		}
 		DataType* const listType = (DataType*)GlobalScriptsArray[65];
 		if (listType && size > 16)
 		{
 			listType->Delete((char*)&buf[15]);
 			listType->Delete((char*)&buf[16]);
 		}
-		if (size > 12 && buf[12])
-		{
-			delete[] (char*)(uintptr_t)buf[12];
-			buf[12] = 0;
-		}
 		delete[] buf;
+		slot = 0;
 	}
 
 	//  Purpose: deep clone of one s_mission_data word buffer,
 	//  modelling the native self-Clone at Local_7E8180's body
 	//  (@0x87AD80 StructType::Clone on &temp with temp preset to
-	//  the list element word): memcpy the words, deep-copy the
-	//  word12 string, and deep-clone/ReturnNew the word15/16
-	//  list(entity) fields through the repo ListType (master_
-	//  mission_ctrl MissionDataCloneWords precedent).
+	//  the list element word): StructType::CloneRecordHandle
+	//  per-field-clones the record (word15/16 list(entity) fields
+	//  included), then word12's string is replaced by an owned
+	//  PoolStrdup_488290 copy, because StructType copies string
+	//  fields as borrowed pointers.
 	static uint32_t* MissionDataCloneWords(const uint32_t* src)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[277];
-		const unsigned int size = type ? type->Size : 0;
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			int slot = 0;
+			uint32_t* const buf = ((StructType*)type)->CloneRecordHandle(slot, src);
+			if (buf && src && type->Size > 12 && src[12])
+			{
+				if (buf[12])
+					delete[] (char*)(uintptr_t)buf[12];
+				buf[12] = PoolStrdup_488290((const char*)(uintptr_t)src[12]);
+			}
+			return buf;
+		}
+		//  Non-struct type id fallback: copy the words verbatim.
+		const unsigned int size = type ? type->Size : 17;
 		uint32_t* const buf = new uint32_t[size]();
 		if (src && size)
 			std::memcpy(buf, src, size * sizeof(uint32_t));
-		if (src && size > 12 && src[12])
-			buf[12] = PoolStrdup_488290((const char*)(uintptr_t)src[12]);
-		DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
-		if (entityListType)
-		{
-			for (unsigned int field = 15; field <= 16; ++field)
-			{
-				if (size <= field)
-					break;
-				if (src && src[field])
-					entityListType->Clone((const int*)&src[field], (int*)&buf[field]);
-				else
-					entityListType->ReturnNew(&buf[field]);
-			}
-		}
 		return buf;
 	}
 

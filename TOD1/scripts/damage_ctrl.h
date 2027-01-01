@@ -630,9 +630,13 @@ public:
 			const uint32_t elem = ListElemWord(source, list65, i);
 			if (structSlot)
 				*(uint32_t*)(uintptr_t)structSlot = elem;
-			int appendBuf[2] = {(int)newList[0], structSlot};
+			//  op9 struct shape: record pointer in pp[0], handle word
+			//  (not the storage address) in pp[1].
+			uint32_t appendHandle = (uint32_t)newList[0];
+			int* appendBuf[2] = {(int*)(uintptr_t)structSlot, (int*)&appendHandle};
 			if (list28)
 				list28->PerformOperation(9, appendBuf);
+			newList[0] = (int)appendHandle;
 		}
 
 		int cloneSlot = 0;
@@ -805,9 +809,15 @@ public:
 				break;
 			}
 
-			int appendBuf[2] = {structSlot, (int)newList[0]};
-			if (list253)
-				list253->PerformOperation(9, appendBuf);
+			{
+				//  op9 struct shape: record pointer in pp[0], handle word
+				//  in pp[1].
+				uint32_t appendHandle = (uint32_t)newList[0];
+				int* appendBuf[2] = {(int*)(uintptr_t)structSlot, (int*)&appendHandle};
+				if (list253)
+					list253->PerformOperation(9, appendBuf);
+				newList[0] = (int)appendHandle;
+			}
 		}
 
 		int cloneSlot = 0;
@@ -1806,7 +1816,7 @@ DataType* const type28 = (DataType*)GlobalScriptsArray[28];
 				upBuf[2] = dirBuf[2];
 				upBuf[3] = dirBuf[3];
 				if (parent)
-					parent->ConvertDirectionToWorldSpace(upBuf);
+					parent->ConvertDirectionToWorldSpaceV4(upBuf);
 				slotF(0x17) = *(const float*)&upBuf[0];
 				slotF(0x18) = *(const float*)&upBuf[1];
 				slotF(0x19) = *(const float*)&upBuf[2];
@@ -1826,7 +1836,7 @@ DataType* const type28 = (DataType*)GlobalScriptsArray[28];
 					convBuf[2] = slot(0x1C);
 					convBuf[3] = 0;
 					if (parent)
-						parent->ConvertDirectionToWorldSpace(convBuf);
+						parent->ConvertDirectionToWorldSpaceV4(convBuf);
 					slotF(0x1A) = *(const float*)&convBuf[0];
 					slotF(0x1B) = *(const float*)&convBuf[1];
 					slotF(0x1C) = *(const float*)&convBuf[2];
@@ -1835,7 +1845,7 @@ DataType* const type28 = (DataType*)GlobalScriptsArray[28];
 					{
 						int convBuf2[4] = {slot(0x1D), slot(0x1E), slot(0x1F), 0};
 						if (parent)
-							parent->ConvertDirectionToWorldSpace(convBuf2);
+							parent->ConvertDirectionToWorldSpaceV4(convBuf2);
 						slotF(0x1D) = *(const float*)&convBuf2[0];
 						slotF(0x1E) = *(const float*)&convBuf2[1];
 						slotF(0x1F) = *(const float*)&convBuf2[2];
@@ -2069,9 +2079,13 @@ DataType* const type28 = (DataType*)GlobalScriptsArray[28];
 
 							if (!thread->HasCallStackRef())
 							{
-								int buf28[2] = {(int)entry, (int)params[0x18 / sizeof(uint32_t)]};
+								//  op9 struct shape: record pointer in pp[0],
+								//  handle word in pp[1].
+								uint32_t appendHandle = params[0x18 / sizeof(uint32_t)];
+								int* buf28[2] = {(int*)(uintptr_t)entry, (int*)&appendHandle};
 								if (type28)
 									type28->PerformOperation(9, buf28);
+								params[0x18 / sizeof(uint32_t)] = appendHandle;
 								slot(8) = 0;
 								node->_86B4B0(5);
 								const uint32_t damageEntry = ListElemWord(

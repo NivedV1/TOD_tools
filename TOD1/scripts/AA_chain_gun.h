@@ -719,7 +719,7 @@ public:
 		if (Node* jv = ParamNode(node, 0x34))
 		{
 			if (Node* parent = jv->m_Parent)
-				parent->ConvertDirectionFromWorldSpace((int*)ldir);
+				parent->ConvertDirectionFromWorldSpaceV4((int*)ldir);
 		}
 		if (thread && thread->HasCallStackRef())
 		{
@@ -1481,7 +1481,7 @@ public:
 			if (tBuiltin)
 				tBuiltin->GetInVector(dirVec);
 			if (Node* tn = ParamNode(node, 0x40))
-				tn->ConvertDirectionToWorldSpace((int*)&dirVec);
+				tn->ConvertDirectionToWorldSpaceV4((int*)&dirVec);
 			vec3(9, 0) = dirVec.x + vec3(6, 0) * 2.0f;
 			vec3(9, 1) = dirVec.y + vec3(6, 1) * 2.0f;
 			vec3(9, 2) = dirVec.z + vec3(6, 2) * 2.0f;
@@ -1534,7 +1534,7 @@ public:
 				if (tBuiltin)
 					tBuiltin->GetInVector(dirVec);
 				if (Node* tn = ParamNode(node, 0x44))
-					tn->ConvertDirectionToWorldSpace((int*)&dirVec);
+					tn->ConvertDirectionToWorldSpaceV4((int*)&dirVec);
 				vec3(9, 0) = vec3(12, 0) + dirVec.x * 2.0f;
 				vec3(9, 1) = vec3(12, 1) + dirVec.y * 2.0f;
 				vec3(9, 2) = vec3(12, 2) + dirVec.z * 2.0f;

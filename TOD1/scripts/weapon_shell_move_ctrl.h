@@ -834,7 +834,7 @@ public:
 				(int)bits(inVec.x), (int)bits(inVec.y),
 				(int)bits(inVec.z), 0
 			};
-			node->ConvertDirectionToWorldSpace(conv);
+			node->ConvertDirectionToWorldSpaceV4(conv);
 			slotF(22) = *reinterpret_cast<const float*>(&conv[0]);
 			slotF(23) = *reinterpret_cast<const float*>(&conv[1]);
 			slotF(24) = *reinterpret_cast<const float*>(&conv[2]);
@@ -1886,14 +1886,14 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (camera_basic_ai PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: direct script send (@0x869E60 thunk): forwards to
@@ -1919,7 +1919,7 @@ public:
 	{
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->AddScriptProperty(propertyIndex, (const uint32_t*)&value);
+			node->AddScriptPropertyWord(propertyIndex, (const uint32_t)value);
 	}
 
 	//  Purpose: indexed element of a params list chain (native

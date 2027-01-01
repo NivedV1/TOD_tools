@@ -41,13 +41,13 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (camera_system PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: raw list(entity) element reads for the
@@ -278,11 +278,15 @@ public:
 	//  Common (saved-ref gated), then 62E1B0 {node, Common
 	//  params+0xAC} (gated); journals 3/6/6 and zeroes params+0x10,
 	//  sets params+0x1C = 2 twice, then resolves the child nodes
-	//  "TrafficData" (journal 8, params+0x24) and
-	//  "TrafficCollisionProbe" (journal 7, params+0x20) via
+	//  "TrafficCollisionProbe" (journal 8, params+0x24) and
+	//  "TrafficData" (journal 7, params+0x20) via
 	//  FindNode_Impl, gated between steps.
 	static void VmCall_7C5350(ScriptThread* thread, int)
 	{
+		// Preserve the vehicle receiver while the Common helpers temporarily
+		// publish their own node. State_7C5560 resumes on this placeholder;
+		// leaving Common current writes its radius into another scene node.
+		const ScriptExecutionContext callerContext;
 		Node* node = ScriptThread::CurrentScriptNode;
 		if (!thread || !node || !node->m_Parameters)
 			return;
@@ -319,14 +323,24 @@ public:
 		if (thread->HasCallStackRef())
 			return;
 
-		int findArgs[2] = {0, (int)(uintptr_t)"TrafficData"};
+		//  Native @0x7C5485-@0x7C54D1 fills two parameter slots, in this
+		//  order: params+0x24 = FindNode("TrafficCollisionProbe") and
+		//  params+0x20 = FindNode("TrafficData"). The first is a real
+		//  CollisionProbe (State_7C55A0 writes its dynamic/collision mask
+		//  fields through the raw +0xC8/+0xE8 offsets), the second is the
+		//  trafficsystem_vehicledata node the journal-9/0xA copies read.
+		//  Keeping them in native order matters: the two slots have
+		//  different layouts and writing probe offsets into the data node
+		//  runs past its 80-byte NodeLogical allocation.
+		int findArgs[2] = {0, (int)(uintptr_t)"TrafficCollisionProbe"};
 		node->FindNode_Impl(findArgs);
 		node->_86B4B0(8);
 		params[0x24 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
 		if (thread->HasCallStackRef())
 			return;
 
-		findArgs[1] = (int)(uintptr_t)"TrafficCollisionProbe";
+		findArgs[0] = 0;
+		findArgs[1] = (int)(uintptr_t)"TrafficData";
 		node->FindNode_Impl(findArgs);
 		node->_86B4B0(7);
 		params[0x20 / sizeof(uint32_t)] = (uint32_t)findArgs[0];
@@ -1460,22 +1474,17 @@ public:
 		Node* node = ScriptThread::CurrentScriptNode;
 		if (node && node->m_Parameters && thread)
 		{
+			//  params+0x24 is the "TrafficCollisionProbe" child (VmCall_7C5350
+			//  stores it first, in native order), a real CollisionProbe with
+			//  m_DynamicMask at +0xC8 and the collision-mask word at +0xE8, so
+			//  both raw stores below are in-bounds native accesses.
 			Node* subNode = ParamNode(node, 0x24);
-			//  The native sub-node has real fields at +0xC8/+0xE8. When the
-			//  fragment resolves it to a bare Node (port fallback when the
-			//  entity type is not registered: an 80-byte allocation), those
-			//  raw stores run far past the object, so skip them and keep
-			//  only the property call.
-			const bool subNodeHasNativeLayout = subNode && subNode->m_ScriptEntity &&
-				subNode->m_ScriptEntity->TypeName.m_Str &&
-				std::strcmp(subNode->m_ScriptEntity->TypeName.m_Str, "Node") != 0;
 			if (subNode)
 			{
-				if (subNodeHasNativeLayout)
-					*(uint32_t*)((char*)subNode + 0xC8) = 1;
+				*(uint32_t*)((char*)subNode + 0xC8) = 1;
 				float setterValue = 15.0f;
 				subNode->CallPropertySetter(0xF3, &setterValue);
-				if (subNodeHasNativeLayout && CommonScriptNode && CommonScriptNode->m_Parameters)
+				if (CommonScriptNode && CommonScriptNode->m_Parameters)
 					*(uint32_t*)((char*)subNode + 0xE8) =
 						CommonScriptNode->m_Parameters[0xD4 / sizeof(uint32_t)];
 

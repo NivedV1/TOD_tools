@@ -106,7 +106,7 @@ public:
 	static void AddProp869EA0(Node* node, const uint32_t propertyIndex, const uint32_t value)
 	{
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->AddScriptProperty(propertyIndex, &value);
+			node->AddScriptPropertyWord(propertyIndex, (const uint32_t)value);
 	}
 
 	// Purpose: parent node of a node (native [node+0x40] word,

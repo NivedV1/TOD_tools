@@ -148,14 +148,14 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (native passes an uninitialized stack slot; missing
 	//  properties leave zero here, master_mission_ctrl precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: poll a vec3 property (@0x869E80 with a 3-word
@@ -164,7 +164,7 @@ public:
 	{
 		out3[0] = out3[1] = out3[2] = 0.0f;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)out3);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)out3);
 	}
 
 	//  Purpose: poll a Node*-valued property (@0x86A6A0
@@ -1759,7 +1759,7 @@ public:
 
 					int prop0 = 0;
 					if (ancestor->m_ScriptEntity && ancestor->m_ScriptEntity->Script)
-						ancestor->m_ScriptEntity->Script->GetEntityPropertyValue(ancestor, 0, &prop0);
+						ancestor->m_ScriptEntity->Script->PollPropertyWord_869E80(ancestor, 0, &prop0);
 					node->_86B4B0(0x19);
 					parameters[0xEC / sizeof(uint32_t)] = (uint32_t)prop0;
 

@@ -141,22 +141,22 @@ public:
 
 	// Script-local modelling of the native StructType ops on the
 	// s_blockload local (GlobalScriptsArray[95]; fields pBlock
-	// (Entity), sTeleportName (string), ScriptDatabase.cpp): the
-	// repo StructType has no ReturnNew/Delete/Clone override (see
-	// master_control's WaitingStruct* modelling), so ReturnNew is
-	// a zeroed buffer (entity no-op, string null per
-	// StringType::ReturnNew), Delete frees the string field then
-	// the buffer, and Clone memcpy's the struct with a deep copy
-	// of the string field (native per-field Clone). Buffers are
-	// new[]'d here (native uses the game allocator; not
-	// script-observable).
+	// (Entity), sTeleportName (string), ScriptDatabase.cpp).
+	// StructType owns the per-field walks now (StructType.cpp
+	// overrides ReturnNew/Delete/Clone): ReturnNew comes from
+	// StructType::NewRecordHandle (zeroed record, entity no-op,
+	// string null per StringType::ReturnNew), Clone from
+	// CloneRecordHandle plus an owned copy of the word1 string.
+	// StructType::Delete treats strings as borrowed (see its note),
+	// so BlockLoadDelete frees the word1 copy before releasing the
+	// record.
 	static uint32_t* BlockLoadNew(int& slot)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[95];
-		const unsigned int size = type ? type->Size : 0;
-		uint32_t* const buf = new uint32_t[size]();
-		slot = (int)(uintptr_t)buf;
-		return buf;
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+			return ((StructType*)type)->NewRecordHandle(slot);
+		slot = (int)(uintptr_t)new uint32_t[2]();
+		return (uint32_t*)(uintptr_t)(uint32_t)slot;
 	}
 	static void BlockLoadDelete(int& slot)
 	{
@@ -164,26 +164,48 @@ public:
 		if (!buf)
 			return;
 		DataType* const type = (DataType*)GlobalScriptsArray[95];
-		if (type && type->Size > 1 && buf[1])
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
 		{
-			delete[] (char*)(uintptr_t)buf[1];
+			//  word1 is an owned new char[] copy that StructType::Delete
+			//  leaves to the owner (borrowed-string convention).
+			if (buf[1])
+				delete[] (char*)(uintptr_t)buf[1];
 			buf[1] = 0;
+			((StructType*)type)->DeleteRecordHandle(slot);
+			return;
 		}
+		if (buf[1])
+			delete[] (char*)(uintptr_t)buf[1];
 		delete[] buf;
+		slot = 0;
 	}
 	static uint32_t* BlockLoadCloneWords(const uint32_t* src)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[95];
-		const unsigned int size = type ? type->Size : 0;
-		uint32_t* const buf = new uint32_t[size]();
-		if (src && size)
-			std::memcpy(buf, src, size * sizeof(uint32_t));
-		if (src && size > 1 && src[1])
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
 		{
-			const char* const s = (const char*)(uintptr_t)src[1];
-			char* const copy = new char[std::strlen(s) + 1];
-			std::strcpy(copy, s);
-			buf[1] = (uint32_t)(uintptr_t)copy;
+			int slot = 0;
+			uint32_t* const buf = ((StructType*)type)->CloneRecordHandle(slot, src);
+			if (buf && src && src[1])
+			{
+				const char* const s = (const char*)(uintptr_t)src[1];
+				char* const copy = new char[std::strlen(s) + 1];
+				std::strcpy(copy, s);
+				buf[1] = (uint32_t)(uintptr_t)copy;
+			}
+			return buf;
+		}
+		uint32_t* const buf = new uint32_t[2]();
+		if (src)
+		{
+			buf[0] = src[0];
+			if (src[1])
+			{
+				const char* const s = (const char*)(uintptr_t)src[1];
+				char* const copy = new char[std::strlen(s) + 1];
+				std::strcpy(copy, s);
+				buf[1] = (uint32_t)(uintptr_t)copy;
+			}
 		}
 		return buf;
 	}
@@ -430,7 +452,7 @@ public:
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	// Native 0x62E140 helper ((thread, targetSlot) cdecl; thread arg
@@ -2189,7 +2211,7 @@ public:
 		auto pollVec = [&](Node* const target, const uint32_t propertyId, uint32_t out[4]) {
 			out[0] = out[1] = out[2] = out[3] = 0;
 			if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
-				target->m_ScriptEntity->Script->GetEntityPropertyValue(target, propertyId, (int*)out);
+				target->m_ScriptEntity->Script->PollPropertyWord_869E80(target, propertyId, (int*)out);
 		};
 		auto frameWait = [&]() {
 			t->SetFrameWait((t->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);

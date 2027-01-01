@@ -115,7 +115,7 @@ public:
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	// Purpose: native 0x62E140 disable-flag helper (sets target
@@ -292,7 +292,7 @@ public:
 	{
 		out4[0] = out4[1] = out4[2] = out4[3] = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)out4);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)out4);
 	}
 	// Purpose: apply a polled colour buffer to the text-colour
 	// node (State_76C420/0x775280 colour branch): sprite RGB

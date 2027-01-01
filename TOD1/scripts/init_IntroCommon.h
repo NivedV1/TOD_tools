@@ -105,6 +105,11 @@ public:
 			return;
 
 		Node* introCommon = IntroCommonScriptNode;
+		//  Port guard: when the common-node lookup found nothing (see the
+		//  SCRIPTCENSUSCOMMON line in Scriptbaked::AssignCommonNodes) the
+		//  global is null and native's unchecked params store would fault.
+		if (!introCommon)
+			return;
 		float* icParams = (float*)introCommon->m_Parameters;
 
 		introCommon->_86B4B0(0);

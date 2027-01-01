@@ -998,14 +998,14 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (camera_basic_ai PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: direct script send (@0x869E60 thunk): forwards to
@@ -1025,11 +1025,8 @@ public:
 			node->TriggerGlobalScript(scriptId, args);
 	}
 
-	//  Purpose: indexed element of a params list chain (native
-	//  idiom shared by the Root helpers): base = *(*(listWord+4)+4),
-	//  element = *(base + (*(int32*)(listType+0x24) * index) * 4).
-	//  Null chain links return nullptr (port guard; native
-	//  dereferences directly).
+	// Resolve a cached entity by index through the port's list storage API.
+	// Native segmented-list offsets do not describe the C++ vector handle.
 	static Node* ElemAt(uint32_t listWord, int index, DataType* listType)
 	{
 		//  Port lists are ListType::ListStorage (std::vector<char>), not the
@@ -1077,6 +1074,12 @@ public:
 	{
 		Node* target = pair ? (Node*)(uintptr_t)(uint32_t)pair[0] : nullptr;
 		if (!target)
+			return;
+		//  Port guard: pair[0] comes from a param slot (raw pointer in the
+		//  port, resolved fresh in native), so it can name a node that was
+		//  destroyed since; SetFlags is virtual and a recycled chunk's vtable
+		//  faults before the callee's own liveness check.
+		if (!Node::IsIntactNode(target))
 			return;
 		target->SetFlags((int)((target->m_Flags.m_Flags & 0xfff) | (uint32_t)pair[1]));
 	}

@@ -50,12 +50,12 @@ public:
 	{
 		out = 0;
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 	static void PollWords_869E80(Node* node, uint32_t propertyIndex, uint32_t* out)
 	{
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)out);
 	}
 	static void PollWord_86A6A0(Node* node, int propertyId, uint32_t& out)
 	{
@@ -2895,6 +2895,22 @@ public:
 			return;
 		}
 	TriggerSeg5092:
+		if (std::getenv("TOD_WIRE_TRACE"))
+		{
+			//  Census of the native 0x313 sender in the action ctrl.
+			static int logged = 0;
+			if (logged < 3)
+			{
+				++logged;
+				ScriptThread* const targetThread = (node && node->m_ScriptData)
+					? node->m_ScriptData->m_ScriptThread : nullptr;
+				LogDump::LogA("WIRESEND action_ctrl Handler_5092D0 node=%s(%p) thread=%p depth=%d state=%d\n",
+				              node && node->GetName() ? node->GetName() : "?", (void*)node,
+				              (void*)targetThread,
+				              targetThread ? targetThread->CallStackDepth() : -1,
+				              targetThread ? targetThread->CurrentStackState() : -1);
+			}
+		}
 		if (node)
 			node->TriggerGlobalScript(0x313, nullptr);
 		if (!gate(8))

@@ -14,13 +14,13 @@ class AirVent_AICtrl : public Scriptbaked
 {
 public:
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out). Out is zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out). Out is zeroed
 	//  first (HUD_mission PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, const uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: native @0x62B2D0 angle-smoothing helper (objdump):

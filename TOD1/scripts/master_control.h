@@ -310,55 +310,50 @@ public:
 	// ListType::Clone precedent @8717D0 -> VM block @75E69B ->
 	// continuation @8717E1, whose register setup at @87AD80-90
 	// (eax=[this+0x40]=Size, ecx=*src, also saved for the field
-	// loop) is consumed verbatim by @87AD96). The repo StructType
-	// has no ReturnNew/Delete/Clone override (DataType base:
-	// ReturnNew returns nullptr without storing, Delete no-op,
-	// Clone shallow CopyValue), so the native bodies are modelled
-	// here for these two plain-field structs (ScriptDatabase.cpp
-	// definitions: s_waiting_decal = vector,vector,integer (7
-	// dwords); s_waiting_particle = entity,entity,vector,
-	// quaternion (9 dwords) -- DataType::Size now carries those
-	// totals). Per-field ReturnNew on a zeroed buffer is a no-op
-	// for vector/integer/entity fields and the quaternion
-	// identity for the particle orient field; per-field
-	// Clone/Delete are shallow/no-op for every field type here,
-	// so zero-init + memcpy (Clone) is exact for these types.
+	// loop) is consumed verbatim by @87AD96).
+	// StructType now carries those bodies itself (TOD1/StructType.cpp
+	// overrides ReturnNew/Delete/Clone/CopyAndAllocate/
+	// CopyNoAllocate), so these helpers only own the allocation and
+	// forward to the type's overrides: ReturnNew zeroes the record
+	// and default-initializes every field, Delete runs the per-field
+	// deletes, Clone copies field by field. Both structs here have
+	// plain vector/integer/entity/quaternion fields (s_waiting_decal =
+	// vector,vector,integer (7 dwords); s_waiting_particle = entity,
+	// entity,vector,quaternion (9 dwords); DataType::Size carries
+	// those totals), so the type ops reduce to zero-init plus a
+	// per-field copy and the builtin ReturnNew calls.
 	// Buffers are new[]'d here and delete[]'d in Delete (native
 	// uses the game allocator; not script-observable).
-	static uint32_t* WaitingStructNew(const int globalIndex, int& slot)
+	static StructType* WaitingStructType(const int globalIndex)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[globalIndex];
-		const unsigned int size = type ? type->Size : 0;
-		uint32_t* const buf = new uint32_t[size]();
-		if (globalIndex == 56)
-		{
-			if (tVECTOR)
-			{
-				((DataType*)tVECTOR)->ReturnNew(&buf[0]);
-				((DataType*)tVECTOR)->ReturnNew(&buf[3]);
-			}
-		}
-		else if (globalIndex == 68 && size >= 9 && tQUATERNION)
-		{
-			((DataType*)tQUATERNION)->ReturnNew(&buf[5]);
-		}
-		slot = (int)(uintptr_t)buf;
-		return buf;
+		return (type && type->TypeId == DataType::TYPE_STRUCT) ? (StructType*)type : nullptr;
+	}
+	static uint32_t* WaitingStructNew(const int globalIndex, int& slot)
+	{
+		if (StructType* const type = WaitingStructType(globalIndex))
+			return type->NewRecordHandle(slot);
+		slot = 0;
+		return nullptr;
 	}
 	static void WaitingStructDelete(const int globalIndex, int& slot)
 	{
-		(void)globalIndex;
-		uint32_t* const buf = (uint32_t*)(uintptr_t)(uint32_t)slot;
-		delete[] buf;
+		if (StructType* const type = WaitingStructType(globalIndex))
+		{
+			type->DeleteRecordHandle(slot);
+			return;
+		}
+		delete[] (uint32_t*)(uintptr_t)(uint32_t)slot;
+		slot = 0;
 	}
 	static uint32_t* WaitingStructClone(const int globalIndex, const uint32_t* src)
 	{
-		DataType* const type = (DataType*)GlobalScriptsArray[globalIndex];
-		const unsigned int size = type ? type->Size : 0;
-		uint32_t* const buf = new uint32_t[size]();
-		if (src && size)
-			std::memcpy(buf, src, size * sizeof(uint32_t));
-		return buf;
+		if (StructType* const type = WaitingStructType(globalIndex))
+		{
+			int slot = 0;
+			return type->CloneRecordHandle(slot, src);
+		}
+		return nullptr;
 	}
 
 	// Native inline list reads (count via [list+8] / element size,
@@ -613,11 +608,11 @@ public:
 	//  - Helper 0x72A870 ported above as Helper_72A870.
 	//  - Struct locals: native StructType carries its own
 	//    ReturnNew @87AE70 / Delete @87AE10 / Clone @87AD80
-	//    (continuation @87AD96 behind the .securom jmp) bodies,
-	//    but the repo StructType has no such overrides, so they
-	//    are modelled script-locally in WaitingStructNew/Delete/
-	//    Clone above (see their comment for the exactness
-	//    argument for these two plain-field structs). List ops
+	//    (continuation @87AD96 behind the .securom jmp) bodies;
+	//    the repo StructType overrides the same three (StructType
+	//    .cpp), and WaitingStructNew/Delete/Clone above now go
+	//    through its NewRecordHandle/DeleteRecordHandle/
+	//    CloneRecordHandle handle-form wrappers. List ops
 	//    on [146]/[242]/[65]/[83] use the repo PerformOperation
 	//    pointer-array adaptation (see WaitingList* helpers);
 	//    the element reads ([[list+4]+4]) and counts ([list+8] /
@@ -918,7 +913,7 @@ public:
 					Node* const n4c = ParamNode(node, 0x4c);
 					uint32_t word = 0;
 					if (n4c && n4c->m_ScriptEntity && n4c->m_ScriptEntity->Script)
-						n4c->m_ScriptEntity->Script->GetEntityPropertyValue(n4c, 0, (int*)&word);
+						n4c->m_ScriptEntity->Script->PollPropertyWord_869E80(n4c, 0, (int*)&word);
 					if (n4c)
 						n4c->_86B4B0(0);
 					slot3 = WaitingListCount(word, 83) > 0 ? 1 : 0;
@@ -1064,7 +1059,7 @@ public:
 			Node* const n4c = ParamNode(node, 0x4c);
 			uint32_t word = 0;
 			if (n4c && n4c->m_ScriptEntity && n4c->m_ScriptEntity->Script)
-				n4c->m_ScriptEntity->Script->GetEntityPropertyValue(n4c, 0, (int*)&word);
+				n4c->m_ScriptEntity->Script->PollPropertyWord_869E80(n4c, 0, (int*)&word);
 			uint32_t elemNodeWord = 0;
 			WaitingListIndex(word, 65, (int)cloned[6], &elemNodeWord);
 			if (elemNodeWord != 0)
@@ -1855,7 +1850,7 @@ public:
 		Node* const target = ParamNode(n2c, 0x168);
 		uint32_t propWord = ParamWord(n2c, 0x168);
 		if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
-			target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 0xa, (int*)&propWord);
+			target->m_ScriptEntity->Script->PollPropertyWord_869E80(target, 0xa, (int*)&propWord);
 		Vector4f worldPos(0.0f, 0.0f, 0.0f, 0.0f);
 		Node* const propNode = (Node*)(uintptr_t)propWord;
 		if (IsRegisteredNode(propNode))
@@ -2962,7 +2957,7 @@ public:
 		out = 0;
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	// ---- s_blockload helpers for Helper_72E0A0 (cutscene_load_ctrl
@@ -2977,47 +2972,75 @@ public:
 	}
 
 	//  Purpose: s_blockload ReturnNew @87AE70 model on Global[95]
-	//  ("s_blockload"): allocate a zeroed Size-word buffer
-	//  (pBlock, sTeleportName) and store its pointer in the slot.
+	//  ("s_blockload": pBlock entity + sTeleportName string): the
+	//  record stays in the native handle-in-slot form, so the
+	//  allocation goes through StructType::NewRecordHandle
+	//  (StructType.h), which zeroes the words and ReturnNews each
+	//  field (entity no-op, string null).
 	static void BlockLoadReturnNew(int& slot)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[95];
-		unsigned int size = type ? type->Size : 0;
-		if (size == 0)
-			size = 2;
-		uint32_t* const buf = new uint32_t[size]();
-		slot = (int)(uintptr_t)buf;
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			((StructType*)type)->NewRecordHandle(slot);
+			return;
+		}
+		slot = (int)(uintptr_t)new uint32_t[2]();
 	}
 
-	//  Purpose: s_blockload Delete @87AE10 model: free the string
-	//  field (word 1) then the buffer; the slot is left dangling
-	//  as native (callers pop immediately).
+	//  Purpose: s_blockload Delete @87AE10 model: the record's word1
+	//  string is an owned new char[] copy (StructType::Delete treats
+	//  strings as borrowed), so free it first, then let the type
+	//  tear down the record; the slot itself is left dangling as
+	//  native (callers pop immediately).
 	static void BlockLoadDelete(int& slot)
 	{
 		uint32_t* const buf = (uint32_t*)(uintptr_t)(uint32_t)slot;
 		if (!buf)
 			return;
 		DataType* const type = (DataType*)GlobalScriptsArray[95];
-		const unsigned int size = type ? type->Size : 0;
-		if (size > 1 && buf[1])
-			delete[] (char*)(uintptr_t)buf[1];
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			if (buf[1])
+				delete[] (char*)(uintptr_t)buf[1];
+			buf[1] = 0;
+			int word = slot;
+			((StructType*)type)->DeleteRecordHandle(word);
+			//  Native leaves the (now freed) pointer in the caller's
+			//  slot; the port clears it so a later pop cannot be
+			//  mistaken for a live record.
+			slot = 0;
+			return;
+		}
 		delete[] buf;
+		slot = 0;
 	}
 
 	//  Purpose: deep-copy an s_blockload word pair with an owned
-	//  string copy.
+	//  string copy: StructType::CloneRecordHandle per-field-clones
+	//  the record (copies the string pointer, borrowed), then word1
+	//  is replaced by its own copy so both records can be freed.
 	static uint32_t* BlockLoadCloneWords(const uint32_t* src)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[95];
-		unsigned int size = type ? type->Size : 0;
-		if (size == 0)
-			size = 2;
-		uint32_t* const buf = new uint32_t[size]();
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			int slot = 0;
+			uint32_t* const buf = ((StructType*)type)->CloneRecordHandle(slot, src);
+			if (buf && src && src[1])
+			{
+				const char* const str = (const char*)(uintptr_t)src[1];
+				char* const copy = new char[std::strlen(str) + 1];
+				std::strcpy(copy, str);
+				buf[1] = (uint32_t)(uintptr_t)copy;
+			}
+			return buf;
+		}
+		uint32_t* const buf = new uint32_t[2]();
 		if (src)
 		{
-			for (unsigned int i = 0; i < size; ++i)
-				buf[i] = src[i];
-			if (size > 1 && src[1])
+			buf[0] = src[0];
+			if (src[1])
 			{
 				const char* const str = (const char*)(uintptr_t)src[1];
 				char* const copy = new char[std::strlen(str) + 1];

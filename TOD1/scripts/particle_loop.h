@@ -7,7 +7,7 @@ public:
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: poll a Node*-valued script property (@0x86A6A0
@@ -221,7 +221,7 @@ public:
 			PollWord_869E80(prop, 2, b);
 			uint32_t c = 0;
 			if (selected->m_ScriptEntity && selected->m_ScriptEntity->Script)
-				selected->m_ScriptEntity->Script->GetEntityPropertyValue(selected, 0x8c4, (int*)&c);
+				selected->m_ScriptEntity->Script->PollPropertyWord_869E80(selected, 0x8c4, (int*)&c);
 			node->_86B4B0(6);
 			node->_86B4B0(7);
 			node->_86B4B0(9);

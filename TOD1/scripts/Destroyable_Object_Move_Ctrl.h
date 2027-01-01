@@ -111,7 +111,7 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out), out zeroed first.
+	//  Script->PollPropertyWord_869E80(node, id, &out), out zeroed first.
 	static void PollWord_869E80(Node* node, const int propertyId, uint32_t& out)
 	{
 		out = 0;

@@ -49,12 +49,12 @@ public:
 	{
 		out = 0;
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 	static void PollWords_869E80(Node* node, uint32_t propertyIndex, uint32_t* out)
 	{
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)out);
 	}
 	static void PollWord_86A6A0(Node* node, int propertyId, uint32_t& out)
 	{
@@ -2180,7 +2180,7 @@ public:
 		}
 		float convDir[4] = { dirX, 0.0f, dirZ, 0.0f };
 		if (node20)
-			node20->ConvertDirectionToWorldSpace((int*)convDir);
+			node20->ConvertDirectionToWorldSpaceV4((int*)convDir);
 		const float dot = convDir[0] * dirX + convDir[2] * dirZ;
 		if (thread->HasSavedCallStack())
 			return;
@@ -2305,7 +2305,7 @@ public:
 		}
 		float convDir[4] = { dirX, 0.0f, dirZ, 0.0f };
 		if (node20)
-			node20->ConvertDirectionToWorldSpace((int*)convDir);
+			node20->ConvertDirectionToWorldSpaceV4((int*)convDir);
 		//  Native dot: local_4 = dirX*convX + 0*convY + dirZ*convZ
 		//  (buffer reshuffle in pseudocode); modelled direct.
 		const float dot = dirX * convDir[0] + dirZ * convDir[2];
@@ -3566,7 +3566,7 @@ public:
 				tBuiltin->GetInVector(inVec);
 			float convDir[4] = { pollDir[0], pollDir[1], pollDir[2], pollDir[3] };
 			if (node20)
-				node20->ConvertDirectionToWorldSpace((int*)convDir);
+				node20->ConvertDirectionToWorldSpaceV4((int*)convDir);
 			slotF(12) = convDir[0] * dx + convDir[1] * dy + convDir[2] * dz;
 		}
 		if (!gate(9))

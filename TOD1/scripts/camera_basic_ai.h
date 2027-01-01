@@ -106,13 +106,13 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (camera_system PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (IsRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: poll a Node*-valued property (@0x86A6A0
@@ -141,7 +141,7 @@ public:
 	static void AddProp869EA0(Node* node, int propertyIndex, uint32_t value)
 	{
 		if (node && node->m_ScriptEntity)
-			node->AddScriptProperty(propertyIndex, &value);
+			node->AddScriptPropertyWord(propertyIndex, (const uint32_t)value);
 	}
 
 	//  Purpose: quat normalize in place (x87 length + 1/len scale

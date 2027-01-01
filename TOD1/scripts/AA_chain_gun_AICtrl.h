@@ -2,7 +2,7 @@ class AA_chain_gun_AICtrl : public Scriptbaked
 {
 public:
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out). Used by
+	//  Script->PollPropertyWord_869E80(node, id, &out). Used by
 	//  State_493AB0 to read the parent node's properties 3 and 4.
 	//  Out is zeroed first (native passes an uninitialized stack
 	//  slot; a missing property leaves zero here, camera_system
@@ -11,7 +11,7 @@ public:
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: park thread handler for the AA chain gun AI control

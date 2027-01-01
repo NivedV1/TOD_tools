@@ -36,16 +36,21 @@
 	}
 
 	// Capture keyboard Control nodes so rebinding updates the actual bindings.
-	static void StartupControls(Node* node, std::vector<Control*>& out)
+	// The walk covers the whole scene tree, which the port can link into a
+	// cycle (a node's child chain reaching an ancestor); native's tree is
+	// always acyclic. Cap the depth so a cycle cannot recurse until the
+	// stack runs out (observed stack-overflow SIGSEGV inside
+	// IsLiveRegisteredNode on the MM010 menu bridge).
+	static void StartupControls(Node* node, std::vector<Control*>& out, int depth = 0)
 	{
-		if (!Node::IsLiveRegisteredNode(node)) return;
+		if (!Node::IsLiveRegisteredNode(node) || depth > 64) return;
 		if (EntityType::IsParentOf(tControl, node))
 		{
 			auto* control = static_cast<Control*>(node);
 			if (control->GetName() && control->GetKeyStr()) out.push_back(control);
 		}
 		for (Node* child = node->m_FirstChild; child; child = child->m_NextSibling)
-			StartupControls(child, out);
+			StartupControls(child, out, depth + 1);
 	}
 
 	// Preserve chosen volumes and keyboard bindings between sessions.

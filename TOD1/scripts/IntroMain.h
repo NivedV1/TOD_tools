@@ -628,6 +628,45 @@ public:
 			if (thread->HasCallStackRef())
 				return;
 
+			//  Native reads the lookup result's +0x44 without a null check
+			//  (objdump @723F81), so reaching here with no "Textboxes" node
+			//  means the scene in view is not the one this menu builder was
+			//  written for -- report which scene/owner the thread carries and
+			//  which node names the tree actually has, then skip the walk
+			//  instead of faulting (a native run cannot reach this state, so
+			//  the fault would be a port artefact, not original behaviour).
+			if (!textboxesArgs[0])
+			{
+				Node* const scene = static_cast<Node*>(scriptNode->GetScene());
+				LogDump::LogA((char*)"INTROMAINNOTEXTBOXES scriptNode=%p name=%s type=%s scene=%p instance=%p inputctrl=%p sameScene=%d\n",
+				              (void*)scriptNode,
+				              scriptNode->m_Name ? scriptNode->m_Name : "(null)",
+				              (scriptNode->m_ScriptEntity && scriptNode->m_ScriptEntity->TypeName.m_Str) ? scriptNode->m_ScriptEntity->TypeName.m_Str : "(null)",
+				              (void*)scene, (void*)Scene::SceneInstance,
+				              (void*)findArgs[0],
+				              (scene && (Node*)Scene::SceneInstance == scene) ? 1 : 0);
+				int visited = 0, hits = 0;
+				for (Node* walk = scene ? scene->m_FirstChild : nullptr; walk; walk = walk->m_NextSibling)
+				{
+					//  Direct children only: Textboxes is a child of the menu
+					//  root in the frontend, so its absence there is the answer.
+					++visited;
+					if (walk->m_Name && hits < 10 &&
+					    (strstr(walk->m_Name, "TextBox") || strstr(walk->m_Name, "Textbox") ||
+					     strstr(walk->m_Name, "Input") || strstr(walk->m_Name, "Ctrl")))
+					{
+						++hits;
+						LogDump::LogA((char*)"INTROMAINNOTEXTBOXESCHILD name=%s type=%s node=%p\n",
+						              walk->m_Name,
+						              (walk->m_ScriptEntity && walk->m_ScriptEntity->TypeName.m_Str) ? walk->m_ScriptEntity->TypeName.m_Str : "(null)",
+						              (void*)walk);
+					}
+				}
+				LogDump::LogA((char*)"INTROMAINNOTEXTBOXESSCAN sceneChildren=%d hits=%d\n", visited, hits);
+				*outResult = 0;
+				return;
+			}
+
 			for (Node* child = ((Node*)textboxesArgs[0])->m_FirstChild; child; child = child->m_NextSibling)
 			{
 				Node* savedVmCallerNode = ScriptThread::CurrentScriptNode;
@@ -1408,7 +1447,7 @@ public:
 		if (!db || !db->m_ScriptEntity || !db->m_ScriptEntity->Script)
 			return;
 		int index = 0;
-		db->m_ScriptEntity->Script->GetEntityPropertyValue(db, property, &index);
+		db->m_ScriptEntity->Script->PollPropertyWord_869E80(db, property, &index);
 		int slot = params[0x9C/4];
 		auto* text = static_cast<TextBox*>(target);
 		// Title and loading labels use top-left screen coordinates. A flipped

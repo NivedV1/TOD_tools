@@ -132,11 +132,10 @@ public:
 	//  StructType::ReturnNew @0x87AE70 for an s_delayedmessage
 	//  local (GlobalScriptsArray[165]; fields pCallBack (Entity),
 	//  eMessage (integer), nTimer (number), bRealTime (truth) --
-	//  all scalar words). The repo StructType has no ReturnNew
-	//  override (DataType::ReturnNew only memsets the slot
-	//  inline), so the native heap buffer is modelled with a
-	//  zeroed new uint32_t[Size] whose address is stored in the
-	//  slot, paired with DelayedStructDelete below (the
+	//  all scalar words). StructType implements ReturnNew itself
+	//  (StructType.h); this helper keeps the native heap-handle
+	//  form, a zeroed new uint32_t[Size] whose address is stored in
+	//  the slot, paired with DelayedStructDelete below (the
 	//  master_control_load_ctrl BlockLoadNew precedent).
 	static void DelayedStructNew(int& slot)
 	{

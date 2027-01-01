@@ -102,7 +102,7 @@ public:
 				{
 					int value = 0;
 					if (cursor->m_ScriptEntity && cursor->m_ScriptEntity->Script)
-						cursor->m_ScriptEntity->Script->GetEntityPropertyValue(cursor, 0, &value);
+						cursor->m_ScriptEntity->Script->PollPropertyWord_869E80(cursor, 0, &value);
 					if (value == pass)
 					{
 						cursor->TriggerGlobalScript(0x53C, nullptr);

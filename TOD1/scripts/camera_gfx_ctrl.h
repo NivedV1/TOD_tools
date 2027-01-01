@@ -312,14 +312,14 @@ public:
 	}
 
 	//  Purpose: poll one entity property word as a float (@0x869E80
-	//  thunk): forwards to Script->GetEntityPropertyValue(node, id,
+	//  thunk): forwards to Script->PollPropertyWord_869E80(node, id,
 	//  &out); out zeroed first (camera_system PollWord_869E80
 	//  precedent; native passes an uninitialized stack slot).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, float& out)
 	{
 		out = 0.0f;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: direct script send (@0x869E60 thunk): forwards to

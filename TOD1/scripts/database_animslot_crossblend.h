@@ -63,11 +63,11 @@ public:
 
 	//  Purpose: script-local modelling of the native
 	//  StructType::ReturnNew @87AE70 for the Global[1] struct
-	//  (two scalar words {float, word}; the repo StructType
-	//  has no ReturnNew override, so the heap buffer is a
-	//  zeroed new uint32_t[Size] whose address is stored in
-	//  the slot -- master_control_trigger_ctrl
-	//  PendingStructNew precedent). Size falls back to the
+	//  (two scalar words {float, word}). StructType implements
+	//  ReturnNew itself (StructType.h); this helper keeps the raw
+	//  zeroed new uint32_t[Size] handle form the surrounding
+	//  script code expects -- master_control_trigger_ctrl
+	//  PendingStructNew precedent. Size falls back to the
 	//  two words the native bodies access.
 	static void Struct1New(uint32_t& slot)
 	{
@@ -86,14 +86,11 @@ public:
 			delete[] buf;
 	}
 
-	//  Purpose: native Global[138] op9 struct push_back
-	//  modelled for the repo ListType (master_control_
-	//  trigger_ctrl PendingListPushClone precedent): the repo
-	//  op9 memcpy-Clones from the params array itself, so the
-	//  push goes in as a placeholder (op9 with clone[0]) and
-	//  the deep clone is then op11-assigned into the last
-	//  element. Native has no op11 site here; the fixup is
-	//  repo-only.
+	//  Purpose: native Global[138] op9 struct push_back. The port's op9 now
+	//  clones a struct element from the record pointer in p[0] (same
+	//  convention as every other struct op9 site), so the placeholder push
+	//  plus op11 fixup this used to need is gone: one op9 with the record
+	//  pointer performs the deep clone natively.
 	static void StructListPushClone(const uint32_t listWord, const uint32_t* srcWords)
 	{
 		DataType* const listType = (DataType*)GlobalScriptsArray[138];
@@ -101,26 +98,12 @@ public:
 		if (!listType || !listWord || !srcWords)
 			return;
 		const unsigned int size = (elemType && elemType->Size) ? elemType->Size : 2;
-		uint32_t* const clone = new uint32_t[size]();
-		for (unsigned int i = 0; i < size; ++i)
+		std::vector<uint32_t> clone((size > 1) ? size : 1, 0);
+		for (unsigned int i = 0; i < size && i < clone.size(); ++i)
 			clone[i] = srcWords[i];
 		uint32_t word = listWord;
-		//  Port convention: {element words..., &handleWord at [1]}; case 9
-		//  reads the handle pointer at p[1]. Size the buffer to the element
-		//  so the Clone cannot over-read.
-		std::vector<uint32_t*> ppStorage((size_t)size > 2 ? (size_t)size : 2, nullptr);
-		ppStorage[0] = (uint32_t*)(uintptr_t)clone[0];
-		ppStorage[1] = &word;
-		listType->PerformOperation(9, ppStorage.data());
-		const int idx = ListCountOf(listType, listWord) - 1;
-		if (idx >= 0)
-		{
-			uint32_t listVar = listWord;
-			int idxVar = idx;
-			int* pp[3] = {&idxVar, (int*)clone, (int*)&listVar};
-			listType->PerformOperation(11, pp);
-		}
-		delete[] clone;
+		uint32_t* pp[2] = { clone.data(), &word };
+		listType->PerformOperation(9, pp);
 	}
 
 	//  Purpose: native @0x630590 name resolver (pair = {out, name1,

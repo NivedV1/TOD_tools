@@ -43,13 +43,13 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out), out zeroed first.
+	//  Script->PollPropertyWord_869E80(node, id, &out), out zeroed first.
 	static void PollWord_869E80(Node* node, const int propertyId, int& out)
 	{
 		out = 0;
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyId, &out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyId, &out);
 	}
 
 	//  Purpose: direct script send (@0x869E60 thunk): forwards to the
@@ -120,14 +120,20 @@ public:
 	//  Purpose: s_traffic_section buffer allocation (native
 	//  StructType::ReturnNew @0x87AE70 on GlobalScriptsArray[152]):
 	//  eight words (dist, FromPoint, ToPoint, OneOverLength, Status,
-	//  EndStatus, Type, Queue per ScriptDatabase.cpp) zeroed, the
-	//  heap pointer stored in the caller's slot word.
+	//  EndStatus, Type, Queue per ScriptDatabase.cpp) default-initialized,
+	//  the heap pointer stored in the caller's slot word. The record is a
+	//  native handle-in-slot value, so this goes through
+	//  StructType::NewRecordHandle (StructType.h) rather than re-deriving
+	//  the width from DataType::Size here.
 	static void TrafficSectionReturnNew(int& slot)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[152];
-		const unsigned int size = type && type->Size ? type->Size : 8;
-		uint32_t* const buf = new uint32_t[size]();
-		slot = (int)(uintptr_t)buf;
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			((StructType*)type)->NewRecordHandle(slot);
+			return;
+		}
+		slot = (int)(uintptr_t)new uint32_t[8]();
 	}
 
 	//  Purpose: paired delete for TrafficSectionReturnNew (native
@@ -135,6 +141,12 @@ public:
 	//  the slot's buffer; the slot word is zeroed port-side).
 	static void TrafficSectionDelete(int& slot)
 	{
+		DataType* const type = (DataType*)GlobalScriptsArray[152];
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			((StructType*)type)->DeleteRecordHandle(slot);
+			return;
+		}
 		delete[] (uint32_t*)(uintptr_t)(uint32_t)slot;
 		slot = 0;
 	}

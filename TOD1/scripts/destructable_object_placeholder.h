@@ -163,7 +163,7 @@ public:
 		out = 0;
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyId, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyId, (int*)&out);
 	}
 
 	//  Purpose: read one script-entity property word via

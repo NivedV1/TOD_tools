@@ -99,46 +99,70 @@ public:
 	//  GlobalScriptsArray[95] ("s_blockload", @0xA3B920;
 	//  master_control_load_ctrl BlockLoadNew precedent): allocate
 	//  a zeroed Size-word buffer (pBlock, sTeleportName) and
-	//  store its pointer in the slot.
+	//  store its pointer in the slot. The record stays in the
+	//  native handle-in-slot form, so the allocation goes through
+	//  StructType::NewRecordHandle (StructType.h); the string field
+	//  it leaves null is filled in by the callers' PoolStrdup copy.
 	static void BlockLoadReturnNew(int& slot)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[95];
-		unsigned int size = type ? type->Size : 0;
-		if (size == 0)
-			size = 2;
-		uint32_t* const buf = new uint32_t[size]();
-		slot = (int)(uintptr_t)buf;
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			((StructType*)type)->NewRecordHandle(slot);
+			return;
+		}
+		slot = (int)(uintptr_t)new uint32_t[2]();
 	}
 
-	//  Purpose: s_blockload Delete @87AE10 model: free the
-	//  string field (word 1) then the buffer; the slot is left
-	//  dangling as native (callers pop immediately).
+	//  Purpose: s_blockload Delete @87AE10 model: the word1 string is
+	//  an owned new char[] copy (StructType::Delete treats strings as
+	//  borrowed), so free it first and let the type release the
+	//  record; the slot is cleared port-side (native leaves the freed
+	//  pointer, callers pop immediately).
 	static void BlockLoadDelete(int& slot)
 	{
 		uint32_t* const buf = (uint32_t*)(uintptr_t)(uint32_t)slot;
 		if (!buf)
 			return;
 		DataType* const type = (DataType*)GlobalScriptsArray[95];
-		const unsigned int size = type ? type->Size : 0;
-		if (size > 1 && buf[1])
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			if (buf[1])
+				delete[] (char*)(uintptr_t)buf[1];
+			buf[1] = 0;
+			((StructType*)type)->DeleteRecordHandle(slot);
+			return;
+		}
+		if (buf[1])
 			delete[] (char*)(uintptr_t)buf[1];
 		delete[] buf;
+		slot = 0;
 	}
 
 	//  Purpose: deep-copy helper for BlockLoadListPushClone:
-	//  memcpy the s_blockload words with an owned string copy.
+	//  StructType::CloneRecordHandle per-field-clones the s_blockload
+	//  record, then word1 is replaced by an owned PoolStrdup copy
+	//  (StructType copies string fields as borrowed pointers).
 	static uint32_t* BlockLoadCloneWords(const uint32_t* src)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[95];
-		unsigned int size = type ? type->Size : 0;
-		if (size == 0)
-			size = 2;
-		uint32_t* const buf = new uint32_t[size]();
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			int slot = 0;
+			uint32_t* const buf = ((StructType*)type)->CloneRecordHandle(slot, src);
+			if (buf && src && src[1])
+			{
+				if (buf[1])
+					delete[] (char*)(uintptr_t)buf[1];
+				buf[1] = PoolStrdup_488290((const char*)(uintptr_t)src[1]);
+			}
+			return buf;
+		}
+		uint32_t* const buf = new uint32_t[2]();
 		if (src)
 		{
-			for (unsigned int i = 0; i < size; ++i)
-				buf[i] = src[i];
-			if (size > 1 && src[1])
+			buf[0] = src[0];
+			if (src[1])
 				buf[1] = PoolStrdup_488290((const char*)(uintptr_t)src[1]);
 		}
 		return buf;

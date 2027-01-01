@@ -288,9 +288,10 @@ public:
 		DataType* const list365 = (DataType*)GlobalScriptsArray[365];
 		DataType* const type92 = (DataType*)GlobalScriptsArray[92];
 
-		//  Repo convention for StructType::ReturnNew (see
-		//  database_traffic_point.h): the port type has no struct
-		//  override, so allocate Size zeroed words directly.
+		//  The struct record is inline in the port (StructType::StructType),
+		//  so allocate its full width and let the type default-initialize it:
+		//  ReturnNew zeroes the record and constructs the +4 `Tutorials`
+		//  list field, which is what native @87AE70 does for each field.
 		const unsigned int tutSize = (type92 && type92->Size) ? type92->Size : 2;
 		uint32_t* const tut = new uint32_t[tutSize]();
 		const uint32_t tutWord = (uint32_t)(uintptr_t)tut;
@@ -302,9 +303,9 @@ public:
 
 		if (tut)
 		{
+			if (type92)
+				type92->ReturnNew(tut);   //  zeroes record, constructs Tutorials
 			tut[0] = 0;
-			if (list65)
-				list65->ReturnNew(&tut[1]);
 			for (int i = 0; i <= (int)ParamWord(CommonScriptNode, 0x2B8) - 1; ++i)
 			{
 				if (list65)
@@ -327,11 +328,11 @@ public:
 		}
 		if (flagPtr)
 			*flagPtr = 1;
-		//  The struct stored into list365 is a shallow clone (port
-		//  StructType has no deep Clone), so its +4 list handle is the
-		//  one created above: keep it alive instead of leaving the
-		//  stored element dangling (native deep-clones and frees the
-		//  original).
+		//  The op9 push above deep-cloned the record (StructType::Clone), so
+		//  the stored element owns its own Tutorials list and the temporary's
+		//  list can be released here (native deletes the original too).
+		if (type92)
+			type92->Delete((char*)tut);
 		delete[] tut;
 	}
 
@@ -609,14 +610,14 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (camera_basic_ai PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: direct script send (@0x869E60 thunk): forwards to
@@ -642,7 +643,7 @@ public:
 	{
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->AddScriptProperty(propertyIndex, (const uint32_t*)&value);
+			node->AddScriptPropertyWord(propertyIndex, (const uint32_t)value);
 	}
 
 	//  Purpose: indexed element of a params list chain (native

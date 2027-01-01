@@ -197,14 +197,14 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out). Out is
+	//  Script->PollPropertyWord_869E80(node, id, &out). Out is
 	//  zeroed first (HUD_SettingsMenu PollWord_869E80 precedent).
 	//  Used by Helper_6D89C0's Cache params+0x264 chain.
 	static void PollWord_869E80(Node* node, const uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	// Anchor the countdown beside the first power-up icon. The polled

@@ -40,13 +40,13 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out
+	//  Script->PollPropertyWord_869E80(node, id, &out); out
 	//  zeroed first (HUD_mission PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: native @0x62E140 disable helper (HUD_mission
@@ -67,15 +67,6 @@ public:
 		if (!target)
 			return;
 		target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFE) | 1));
-	}
-
-	//  Purpose: element-size word of the list(entity) type
-	//  ([GlobalScriptsArray[65] @A3B8A8 + 0x24]); 1 when the
-	//  type is missing (port guard; native dereferences).
-	static int32_t List65ElemSize()
-	{
-		DataType* const listType = (DataType*)GlobalScriptsArray[65];
-		return listType ? *(const int32_t*)((const char*)listType + 0x24) : 1;
 	}
 
 	//  Purpose: count of a list(entity) word. Native reads the list header
@@ -377,14 +368,13 @@ public:
 	//  Cache params+0x440 list; a null element writes
 	//  *out = 1 and returns. Else fires TriggerGlobalScript
 	//  (@0x86A340, id 0x46, args {elem}) on the entry
-	//  CurrentScriptNode; when the elem node's thread
-	//  callstack ref ([elem+0x3C] in native register terms:
-	//  the elem word's +0x3C field) is set, returns without
+	//  CurrentScriptNode; when the calling thread's saved
+	//  callstack ref is set, returns without
 	//  writing *out; otherwise writes *out = 1. The %ecx
 	//  out-pointer is the second cdecl argument; native
 	//  wrapper @0x664960 (thread-only) forwards with a stack
 	//  out slot and discards it.
-	static void Local_6648E0(ScriptThread*, int* out)
+	static void Local_6648E0(ScriptThread* thread, int* out)
 	{
 		Node* node = ScriptThread::CurrentScriptNode;
 		if (!node || !node->m_Parameters)
@@ -413,10 +403,9 @@ public:
 		int elemSlot = (int)elem;
 		node->TriggerGlobalScript(0x46, &elemSlot);
 
-		//  Native tests [elemWord+0x3C] (the fired node's
-		//  saved-callstack word offset) after the trigger.
-		const uint32_t savedRef = *(const uint32_t*)(uintptr_t)(elem + 0x3c);
-		if (savedRef != 0)
+		// @66493A reloads the first cdecl argument after the two ret-8
+		// pushes: this is the caller thread, not the entity-list element.
+		if (thread && thread->HasCallStackRef())
 			return;
 		if (out)
 			*out = 1;

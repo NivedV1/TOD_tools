@@ -3168,7 +3168,7 @@ public:
 				(int)bits(inVec.x), (int)bits(inVec.y),
 				(int)bits(inVec.z), 0
 			};
-			node->ConvertDirectionToWorldSpace(conv);
+			node->ConvertDirectionToWorldSpaceV4(conv);
 			slotF(26) = *reinterpret_cast<const float*>(&conv[0]) - posA.x;
 			slotF(27) = *reinterpret_cast<const float*>(&conv[1]) - posA.y;
 			slotF(28) = *reinterpret_cast<const float*>(&conv[2]) - posA.z;
@@ -3925,14 +3925,14 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (camera_basic_ai PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: direct script send (@0x869E60 thunk): forwards to
@@ -3958,7 +3958,7 @@ public:
 	{
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->AddScriptProperty(propertyIndex, (const uint32_t*)&value);
+			node->AddScriptPropertyWord(propertyIndex, (const uint32_t)value);
 	}
 
 	//  Purpose: indexed element of a params list chain (native
@@ -3990,12 +3990,23 @@ public:
 	//  s_aipassenger slots.
 	static void GenericResReturnNewPH(int& slot, DataType* type)
 	{
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			((StructType*)type)->NewRecordHandle(slot);
+			return;
+		}
 		const unsigned int size = type && type->Size ? type->Size : 2;
 		slot = (int)(uintptr_t)new uint32_t[size]();
 	}
 
 	static void GenericResDeletePH(int& slot)
 	{
+		//  The buffer may have been allocated for either s_genericres
+		//  (GlobalScriptsArray[255], two entity words) or s_aipassenger
+		//  ([251], four), and the deleters do not always know which; both are
+		//  scalar-only records, so the type's per-field Delete would be a
+		//  no-op anyway and applying the wrong field list could touch the
+		//  neighbour's words. Free the buffer directly and clear the slot.
 		delete[] (uint32_t*)(uintptr_t)(uint32_t)slot;
 		slot = 0;
 	}
@@ -4076,25 +4087,30 @@ public:
 	//  ReturnNew (@0x87AE70) modelling: the native type allocates
 	//  its field-total buffer, stores the handle in the slot and
 	//  ReturnNews each field (entity/vector fields only zero). The
-	//  port StructType has no ReturnNew override, so allocate a
-	//  zeroed Size-word buffer and store it in the slot
-	//  (database_traffic_point.h precedent).
+	//  record stays in the native handle-in-slot form, so the
+	//  allocation goes through StructType::NewRecordHandle
+	//  (StructType.h) and is released by AIPassengerDelete.
 	static uint32_t* AIPassengerNew(int& slot)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[251];
-		const unsigned int size = type && type->Size ? type->Size : 4;
-		uint32_t* const buf = new uint32_t[size]();
-		slot = (int)(uintptr_t)buf;
-		return buf;
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+			return ((StructType*)type)->NewRecordHandle(slot);
+		slot = (int)(uintptr_t)new uint32_t[4]();
+		return (uint32_t*)(uintptr_t)(uint32_t)slot;
 	}
 
 	//  Purpose: s_aipassenger Delete (@0x87AE10) modelling: free the
-	//  slot's buffer (entity fields own nothing).
+	//  slot's buffer (entity fields own nothing, so the per-field Delete is
+	//  a no-op) and clear the slot.
 	static void AIPassengerDelete(int& slot)
 	{
-		uint32_t* const buf = (uint32_t*)(uintptr_t)(uint32_t)slot;
-		if (buf)
-			delete[] buf;
+		DataType* const type = (DataType*)GlobalScriptsArray[251];
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			((StructType*)type)->DeleteRecordHandle(slot);
+			return;
+		}
+		delete[] (uint32_t*)(uintptr_t)(uint32_t)slot;
 		slot = 0;
 	}
 
@@ -4102,34 +4118,18 @@ public:
 	//  push of a deep clone of srcWords. Native op9 (ListType::
 	//  PerformOperation @0x8712F0) appends a clone of the struct
 	//  pointed to by params[0], reading the list handle at
-	//  params[m_ListElementSize]; the repo PerformOperation reads the
-	//  handle at p[1] and clones from the params array itself, so push
-	//  a placeholder then op11-assign the clone
-	//  (master_control_decal_ctrl WaitingBloodListPushClone
-	//  precedent).
+	//  params[m_ListElementSize]. The port reads the handle at p[1]
+	//  and, for a struct element type, clones from the record pointer
+	//  in p[0] (see ListType::PerformOperation case 9), which is what
+	//  srcWords already is.
 	static void List372PushClone(const uint32_t listWord, const uint32_t* srcWords)
 	{
 		DataType* const listType = (DataType*)GlobalScriptsArray[372];
 		if (!listType || !listWord || !srcWords)
 			return;
 		uint32_t word = listWord;
-		const int elemSize = *(const int*)((const char*)listType + 0x24);
-		std::vector<int*> ppStorage(elemSize > 2 ? (size_t)elemSize : 2, nullptr);
-		ppStorage[0] = (int*)(uintptr_t)srcWords[0];
-		ppStorage[1] = (int*)&word;
-		listType->PerformOperation(9, ppStorage.data());
-		int count = 0;
-		{
-			int* pp[2] = { &count, (int*)&word };
-			listType->PerformOperation(5, pp);
-		}
-		const int idx = count - 1;
-		if (idx >= 0)
-		{
-			int idxVar = idx;
-			int* pp[3] = { &idxVar, (int*)srcWords, (int*)&word };
-			listType->PerformOperation(11, pp);
-		}
+		int* pp[2] = { (int*)(uintptr_t)srcWords, (int*)&word };
+		listType->PerformOperation(9, pp);
 	}
 
 	//  Purpose: child-chain collector @0x816310 (cdecl

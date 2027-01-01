@@ -229,7 +229,7 @@ public:
 		//  character_sentry_ai.h property polls.
 		propOut[0] = propOut[1] = propOut[2] = propOut[3] = 0;
 		if (element->m_ScriptEntity && element->m_ScriptEntity->Script)
-			element->m_ScriptEntity->Script->GetEntityPropertyValue(element, 8, propOut);
+			element->m_ScriptEntity->Script->PollPropertyWord_869E80(element, 8, propOut);
 
 		//  Native ebp becomes the slot-0 index re-read after the poll.
 		index = thread->CurrentLocalSlot(0);

@@ -34,7 +34,7 @@ public:
 	{
 		int value = 0;
 		if (node && node->m_Parameters && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, id, &value);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, id, &value);
 		return value;
 	}
 
@@ -368,14 +368,14 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out). Out is
+	//  Script->PollPropertyWord_869E80(node, id, &out). Out is
 	//  zeroed first (Character_ctrl PollWord_869E80 precedent).
 	//  Used by the 0x46D/0x46F teardown helpers below.
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: run the @62E140 disable helper on one settings

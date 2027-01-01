@@ -208,7 +208,7 @@ public:
 			int dirBuf[4] = { 0, 0, (int)bits(1.0f), 0 };
 			Node* const cache2A0 = ParamNode(CacheScriptNode, 0x2A0);
 			if (cache2A0)
-				cache2A0->ConvertDirectionToWorldSpace(dirBuf);
+				cache2A0->ConvertDirectionToWorldSpaceV4(dirBuf);
 			slotF(6) = *reinterpret_cast<const float*>(&dirBuf[0]);
 			slotF(7) = *reinterpret_cast<const float*>(&dirBuf[1]);
 			slotF(8) = *reinterpret_cast<const float*>(&dirBuf[2]);
@@ -244,7 +244,7 @@ public:
 		{
 			int dirBuf[4] = { (int)bits(1.0f), 0, 0, 0 };
 			if (nodeC)
-				nodeC->ConvertDirectionToWorldSpace(dirBuf);
+				nodeC->ConvertDirectionToWorldSpaceV4(dirBuf);
 			const float convX = *reinterpret_cast<const float*>(&dirBuf[0]);
 			const float convY = *reinterpret_cast<const float*>(&dirBuf[1]);
 			const float convZ = *reinterpret_cast<const float*>(&dirBuf[2]);
@@ -418,7 +418,7 @@ public:
 
 		int dir[4] = { (int)0x3F800000u, 0, 0, 0 };
 		if (nodeC)
-			nodeC->ConvertDirectionToWorldSpace(dir);
+			nodeC->ConvertDirectionToWorldSpaceV4(dir);
 
 		const float* const vec = (const float*)args;
 		const float d0 = *reinterpret_cast<const float*>(&dir[0]);
@@ -457,14 +457,14 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (camera_basic_ai PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: direct script send (@0x869E60 thunk): forwards to
@@ -490,7 +490,7 @@ public:
 	{
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->AddScriptProperty(propertyIndex, (const uint32_t*)&value);
+			node->AddScriptPropertyWord(propertyIndex, (const uint32_t)value);
 	}
 
 	//  Purpose: indexed element of a params list chain (native

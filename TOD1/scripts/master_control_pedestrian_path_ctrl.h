@@ -135,7 +135,7 @@ public:
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 	// Purpose: native 0x86A6A0 GetScriptEntityPropertyValue poll
 	// (node method; out zeroed first).
@@ -264,10 +264,10 @@ public:
 
 	// Purpose: s_pedestrian_points (Global[43]; PathPoint,
 	// Neighborhood entity words) struct buffer modelling, after
-	// master_control_delayed_message_ctrl's DelayedStruct* (repo
-	// StructType has no ReturnNew/Delete/Clone override -- the
-	// base DataType::Clone only CopyValue's slot-to-slot and
-	// would not allocate; native StructType::Clone @0x87AD80
+	// master_control_delayed_message_ctrl's DelayedStruct* (the
+	// port keeps these slots in handle form; StructType's own
+	// Clone writes into a record address rather than into a slot
+	// word). Native StructType::Clone @0x87AD80
 	// allocates Size<<2 via the pool allocator, stores the new
 	// buffer in *dstSlot and per-field-clones from *srcSlot.
 	// Native ReturnNew @0x87AE70 allocates a zeroed Size buffer,
@@ -277,19 +277,32 @@ public:
 	static void PedPointsNew(int& slot)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[43];
-		const unsigned int size = type ? type->Size : 0;
-		uint32_t* const buf = new uint32_t[size]();
-		slot = (int)(uintptr_t)buf;
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			((StructType*)type)->NewRecordHandle(slot);
+			return;
+		}
+		slot = (int)(uintptr_t)new uint32_t[2]();
 	}
 	static void PedPointsDelete(int& slot)
 	{
-		uint32_t* const buf = (uint32_t*)(uintptr_t)(uint32_t)slot;
-		if (buf)
-			delete[] buf;
+		DataType* const type = (DataType*)GlobalScriptsArray[43];
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			((StructType*)type)->DeleteRecordHandle(slot);
+			return;
+		}
+		delete[] (uint32_t*)(uintptr_t)(uint32_t)slot;
+		slot = 0;
 	}
 	static uint32_t* PedPointsCloneWords(const uint32_t* srcWords)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[43];
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			int slot = 0;
+			return ((StructType*)type)->CloneRecordHandle(slot, srcWords);
+		}
 		const unsigned int size = type ? type->Size : 0;
 		uint32_t* const buf = new uint32_t[size]();
 		if (srcWords && size)
@@ -298,31 +311,17 @@ public:
 	}
 	// Purpose: native list(s_pedestrian_points) op9 push of a
 	// struct (State_753D70 @0x753E16; native ListType op9 appends a
-	// per-field clone of the pointed-to struct). Modelled as
-	// op9-push a placeholder, then op11-assign the clone words
-	// (DelayedListPushClone / BlockLoadListPushClone precedent;
-	// fields are scalar entity words, so the clone is a memcpy).
+	// per-field clone of the pointed-to struct). The port's op9 uses the
+	// same struct shape (record pointer in p[0], handle word in p[1]) and
+	// StructType::Clone per-field-clones, so the push is one operation.
 	static void PedPointsListPushClone(const uint32_t listWord, const uint32_t* srcWords)
 	{
 		DataType* const listType = (DataType*)GlobalScriptsArray[243];
 		if (!listType || !listWord || !srcWords)
 			return;
-		uint32_t* const clone = PedPointsCloneWords(srcWords);
 		uint32_t word = listWord;
-		const int elemSize = *(const int*)((const char*)listType + 0x24);
-		std::vector<int*> ppStorage(elemSize > 2 ? (size_t)elemSize : 2, nullptr);
-		ppStorage[0] = (int*)(uintptr_t)clone[0];
-		ppStorage[1] = (int*)&word;
-		listType->PerformOperation(9, ppStorage.data());
-		const int idx = ListCountWord(listWord, 243) - 1;
-		if (idx >= 0)
-		{
-			uint32_t listVar = listWord;
-			int idxVar = idx;
-			int* pp[3] = { &idxVar, (int*)clone, (int*)&listVar };
-			listType->PerformOperation(11, pp);
-		}
-		delete[] clone;
+		int* pp[2] = { (int*)(uintptr_t)srcWords, (int*)&word };
+		listType->PerformOperation(9, pp);
 	}
 
 	// Purpose: native 0x62E140 disable-flag helper (sets target

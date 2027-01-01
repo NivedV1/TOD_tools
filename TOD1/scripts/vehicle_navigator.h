@@ -842,7 +842,7 @@ public:
 				(int)bits(upVec.x), (int)bits(upVec.y),
 				(int)bits(upVec.z), (int)bits(((const float*)&upVec)[3])
 			};
-			node->ConvertDirectionToWorldSpace(conv);
+			node->ConvertDirectionToWorldSpaceV4(conv);
 			const float angle = slotF(slotOffset + 6) * factor * -0.5f;
 			const float sinV = Helper_465AA0(angle);
 			const float cosV = Helper_4659A0(angle);
@@ -901,7 +901,7 @@ public:
 				(int)bits(inVec.y * slotF(slotOffset + 0)),
 				(int)bits(inVec.z * slotF(slotOffset + 0)), 0
 			};
-			node->ConvertDirectionToWorldSpace(convA);
+			node->ConvertDirectionToWorldSpaceV4(convA);
 			Vector4f upVec;
 			if (tBuiltin)
 				tBuiltin->GetUpVector(upVec);
@@ -911,7 +911,7 @@ public:
 				(int)bits(upVec.z * slotF(slotOffset + 0)), 0
 			};
 			if (n40)
-				n40->ConvertDirectionToWorldSpace(convB);
+				n40->ConvertDirectionToWorldSpaceV4(convB);
 			node->_86B4B0(5);
 			slotF(slotOffset + 8) = *reinterpret_cast<const float*>(&convB[0]) -
 				*reinterpret_cast<const float*>(&convA[0]);
@@ -941,7 +941,7 @@ public:
 				(int)bits(upVec.z * slotF(slotOffset + 0)), 0
 			};
 			if (n40)
-				n40->ConvertDirectionToWorldSpace(convA);
+				n40->ConvertDirectionToWorldSpaceV4(convA);
 			Vector4f inVec;
 			if (tBuiltin)
 				tBuiltin->GetInVector(inVec);
@@ -950,7 +950,7 @@ public:
 				(int)bits(inVec.y * slotF(slotOffset + 0)),
 				(int)bits(inVec.z * slotF(slotOffset + 0)), 0
 			};
-			node->ConvertDirectionToWorldSpace(convB);
+			node->ConvertDirectionToWorldSpaceV4(convB);
 			node->_86B4B0(6);
 			float dst[3];
 			const float src[3] = {
@@ -1005,7 +1005,7 @@ public:
 				(int)bits(dst2[0]), (int)bits(dst2[1]),
 				(int)bits(dst2[2]), 0
 			};
-			node->ConvertDirectionToWorldSpace(conv);
+			node->ConvertDirectionToWorldSpaceV4(conv);
 			slotF(slotOffset + 14) = *reinterpret_cast<const float*>(&conv[0]);
 			slotF(slotOffset + 15) = *reinterpret_cast<const float*>(&conv[1]);
 			slotF(slotOffset + 16) = *reinterpret_cast<const float*>(&conv[2]);
@@ -2091,14 +2091,14 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (camera_basic_ai PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: direct script send (@0x869E60 thunk): forwards to

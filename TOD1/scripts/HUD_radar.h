@@ -64,7 +64,7 @@ public:
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, (unsigned int)propertyId, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, (unsigned int)propertyId, (int*)&out);
 	}
 
 	//  Purpose: frame-wait tail (native @0x6F3BE9-style blocks):
@@ -1374,7 +1374,7 @@ public:
 				Vector4f inVec;
 				tBuiltin->GetInVector(inVec);
 				Vector4f outVec;
-				common84->ConvertDirectionToWorldSpace((int*)&inVec);
+				common84->ConvertDirectionToWorldSpaceV4((int*)&inVec);
 				outVec = inVec;
 				node->_86B4B0(0x1A);
 				SetParamFloat(node, 0x78, outVec.x);

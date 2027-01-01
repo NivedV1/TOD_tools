@@ -127,7 +127,7 @@ public:
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 	// Purpose: repo-convention list count by global index
 	// (PerformOperation op5, args are pointers to words) for
@@ -258,10 +258,10 @@ public:
 
 	// Purpose: Global[147] struct ReturnNew modelling for the
 	// trailing local59 (native StructType::ReturnNew @0x87AE70;
-	// the repo StructType has no ReturnNew override, so a zeroed
-	// buffer of the type's word size is allocated and its
-	// pointer stored in the slot, per master_control_load_ctrl's
-	// BlockLoadNew precedent).
+	// StructType implements that override itself, but this helper
+	// keeps the raw handle form, allocating a zeroed buffer of the
+	// type's word size and storing its pointer in the slot, per
+	// master_control_load_ctrl's BlockLoadNew precedent).
 	static void Struct147New(int& slot)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[147];

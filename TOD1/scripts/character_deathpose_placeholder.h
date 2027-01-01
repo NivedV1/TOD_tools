@@ -20,11 +20,17 @@ public:
 	}
 	static uint32_t ParamWord(Node* node, int byteOffset)
 	{
-		return (node && node->m_Parameters) ? node->m_Parameters[byteOffset / 4] : 0;
+		//  Registry check (pointer comparisons only), same rationale as
+		//  character_placeholder::ParamWord: a stale script-held node pointer
+		//  points at freed memory whose m_Parameters can alias another
+		//  allocation.
+		if (!Node::IsLiveRegisteredNode(node) || !node->m_Parameters)
+			return 0;
+		return node->m_Parameters[byteOffset / 4];
 	}
 	static void SetParamWord(Node* node, int byteOffset, const uint32_t value)
 	{
-		if (node && node->m_Parameters)
+		if (Node::IsLiveRegisteredNode(node) && node->m_Parameters)
 			node->m_Parameters[byteOffset / 4] = value;
 	}
 	static uint32_t ArgWord(void* args) { return args ? *reinterpret_cast<const uint32_t*>(args) : 0; }
@@ -37,7 +43,7 @@ public:
 	{
 		out = 0;
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: VM pair helper @0x62E110 (character_player_ai
@@ -77,22 +83,30 @@ public:
 	//  Purpose: VM pair helper @0x62E180 (character_deathpose
 	//  copy): SetFlags((flags & 0xFFF) | pair[1]) on pair[0]'s
 	//  node; a null target is a no-op.
+	//  Port guard: pair[0] is read from a hard-coded parameter slot, and a
+	//  slot past the type's property block can hold a neighbouring object's
+	//  header instead of a node (ASan: pair[0] == 0x56e7c010, the Character
+	//  vtable, crashed SetFlags). Only dispatch to a registered node.
 	static void Helper_62E180(uint32_t pair[2])
 	{
+		if (!pair)
+			return;
 		Node* target = (Node*)(uintptr_t)pair[0];
-		if (target)
+		if (target && IsRegisteredNode(target))
 			target->SetFlags((int)((target->m_Flags.m_Flags & 0xFFF) | pair[1]));
 	}
 
 	//  Purpose: VM pair helper @0x62E1B0 (traffic_vehicle_
 	//  placeholder copy): when pair[0] is non-null, node
 	//  SetFlags((flags & ~mask) & 0xFFF) via @0x500BE0.
+	//  Port guard: see Helper_62E180 - validate the node pointer before the
+	//  virtual call, because the pair word came from a parameter slot.
 	static void Helper_62E1B0(ScriptThread*, uint32_t pair[2])
 	{
 		if (!pair)
 			return;
 		Node* target = (Node*)(uintptr_t)pair[0];
-		if (!target)
+		if (!target || !IsRegisteredNode(target))
 			return;
 		const uint32_t mask = pair[1];
 		target->SetFlags((int)((target->m_Flags.m_Flags & ~mask) & 0xFFF));

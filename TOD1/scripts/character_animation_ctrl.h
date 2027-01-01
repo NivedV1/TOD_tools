@@ -37,7 +37,7 @@ public:
 	{
 		out = 0;
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 	//  Purpose: read a params word as float bits.
 	static float ParamFloat(Node* node, int byteOffset)
@@ -3120,7 +3120,7 @@ public:
 					if (tBuiltin)
 						tBuiltin->GetInVector(dirVec);
 					if (sourceNode && IsRegisteredNode(sourceNode))
-						sourceNode->ConvertDirectionToWorldSpace((int*)&dirVec);
+						sourceNode->ConvertDirectionToWorldSpaceV4((int*)&dirVec);
 					std::memcpy(&thread->CurrentLocalSlot(32), &dirVec.x, sizeof(float));
 					std::memcpy(&thread->CurrentLocalSlot(33), &dirVec.y, sizeof(float));
 					std::memcpy(&thread->CurrentLocalSlot(34), &dirVec.z, sizeof(float));
@@ -3335,7 +3335,7 @@ public:
 					if (tBuiltin)
 						tBuiltin->GetOutVector(outVec);
 					if (slot2Node && IsRegisteredNode(slot2Node))
-						slot2Node->ConvertDirectionToWorldSpace((int*)&outVec);
+						slot2Node->ConvertDirectionToWorldSpaceV4((int*)&outVec);
 					const float half = 0.5f;
 					{
 						float vx = outVec.x * half;
@@ -3698,7 +3698,26 @@ public:
 	static void State_50FE60(ScriptThread* thread, void*)
 	{
 		Node* const node = ScriptThread::CurrentScriptNode;
-		if (Node* const target30 = ParamNode(node, 0x30))
+		Node* const target30 = ParamNode(node, 0x30);
+		if (std::getenv("TOD_WIRE_TRACE"))
+		{
+			//  Census of the native 0x313 sender that should enter the wire
+			//  travel state on the special-move ctrl.
+			static int logged = 0;
+			if (logged < 3)
+			{
+				++logged;
+				ScriptThread* const targetThread = (target30 && target30->m_ScriptData)
+					? target30->m_ScriptData->m_ScriptThread : nullptr;
+				LogDump::LogA("WIRESEND anim_ctrl State_50FE60 node=%s(%p) target=%s(%p) thread=%p depth=%d state=%d\n",
+				              node && node->GetName() ? node->GetName() : "?", (void*)node,
+				              target30 && target30->GetName() ? target30->GetName() : "?", (void*)target30,
+				              (void*)targetThread,
+				              targetThread ? targetThread->CallStackDepth() : -1,
+				              targetThread ? targetThread->CurrentStackState() : -1);
+			}
+		}
+		if (target30)
 			target30->TriggerGlobalScript(0x313, nullptr);
 		thread->DecreaseStateMessageCount();
 	}

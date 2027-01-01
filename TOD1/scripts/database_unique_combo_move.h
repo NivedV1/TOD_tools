@@ -61,7 +61,7 @@ public:
 		{
 			int value = 0;
 			if (child->m_ScriptEntity && child->m_ScriptEntity->Script)
-				child->m_ScriptEntity->Script->GetEntityPropertyValue(child, 0, &value);
+				child->m_ScriptEntity->Script->PollPropertyWord_869E80(child, 0, &value);
 			node->_86B4B0(3);
 			parameters[0x10 / sizeof(uint32_t)] |= (uint32_t)value;
 			child = child->m_NextSibling;

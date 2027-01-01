@@ -50,7 +50,7 @@ public:
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, (unsigned int)propertyId, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, (unsigned int)propertyId, (int*)&out);
 	}
 
 	//  Purpose: frame-wait tail (native @0x6E7A16 block): wait on

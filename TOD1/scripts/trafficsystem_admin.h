@@ -37,13 +37,13 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (native passes a stack slot it then tests).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (PlausibleNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: poll one script-entity property word
@@ -1274,8 +1274,15 @@ public:
 					//  direction and the node world position.
 					f120 = 0.0f; f11c = 0.0f; fc4 = 0.0f; f118 = 1.0f; w114 = 0;
 					fc0 = 0.0f; fbc = 1.0f;
-					bufNode->ConvertDirectionToWorldSpace((int*)&fd0);
-					f9c = fd0; f98 = fcc; f94 = fc8;
+					//  Native passes the pool vector {0,0,1,0} at frame
+					//  0x7c..0x84 as the input words and reads the result
+					//  back from 0x70..0x78, so this needs a real 6-word
+					//  buffer instead of the fd0 local.
+					int convArgs[6] = {0, 0, 0, 0, 0, (int)0x3F800000u};
+					bufNode->ConvertDirectionToWorldSpace(convArgs);
+					f9c = *(const float*)&convArgs[0];
+					f98 = *(const float*)&convArgs[1];
+					f94 = *(const float*)&convArgs[2];
 					if (thread->HasCallStackRef())
 						return;
 					bufNode->GetWorldPos(*(Vector4f*)&f108);
@@ -4503,7 +4510,7 @@ cleanup:
 						if (tBuiltin)
 							tBuiltin->GetInVector(*(Vector4f*)inVec);
 						float dir[4] = {0, 0, 0, 0};
-						elemNode->ConvertDirectionToWorldSpace((int*)dir);
+						elemNode->ConvertDirectionToWorldSpaceV4((int*)dir);
 						if (gate())
 							return;
 						const float dot = nx * dir[0] + ny * dir[1] + nz * dir[2];

@@ -66,7 +66,7 @@ public:
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, (unsigned int)propertyId, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, (unsigned int)propertyId, (int*)&out);
 	}
 
 	//  Purpose: direct script send (@0x869E60 thunk): forwards to

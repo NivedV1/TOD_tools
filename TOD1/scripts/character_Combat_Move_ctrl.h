@@ -49,12 +49,12 @@ public:
 	{
 		out = 0;
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 	static void PollWords_869E80(Node* node, uint32_t propertyIndex, uint32_t* out)
 	{
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)out);
 	}
 	static void PollWord_86A6A0(Node* node, int propertyId, uint32_t& out)
 	{
@@ -1280,7 +1280,7 @@ public:
 				if (tBuiltin)
 					tBuiltin->GetInVector(conv);
 				if (node34)
-					node34->ConvertDirectionToWorldSpace((int*)&conv);
+					node34->ConvertDirectionToWorldSpaceV4((int*)&conv);
 				const float dot = conv.x * ndx + conv.y * ndy + conv.z * ndz;
 				Vector4f w34;
 				if (node34)
@@ -2439,7 +2439,7 @@ public:
 			if (tBuiltin)
 				tBuiltin->GetLeftVector(conv);
 			if (node34)
-				node34->ConvertDirectionToWorldSpace((int*)&conv);
+				node34->ConvertDirectionToWorldSpaceV4((int*)&conv);
 			slotF(9) = (conv.x * dx + conv.y * dy + conv.z * dz) * ParamFloat(CommonScriptNode, 0x4c);
 		}
 		if (thread->HasSavedCallStack())
@@ -2458,7 +2458,7 @@ public:
 		{
 			float dirBuf[4] = { slotF(6), slotF(7), slotF(8), 0.0f };
 			if (node34)
-				node34->ConvertDirectionToWorldSpace((int*)dirBuf);
+				node34->ConvertDirectionToWorldSpaceV4((int*)dirBuf);
 			conv2.x = dirBuf[0] * poll191a;
 			conv2.y = dirBuf[1] * poll191a;
 			conv2.z = dirBuf[2] * poll191a;
@@ -4346,7 +4346,7 @@ public:
 			float convBuf[4] = { slotF(29), slotF(30), slotF(31), 0.0f };
 			Node* const node1cN = ParamNode(node, 0x1c);
 			if (node1cN)
-				node1cN->ConvertDirectionToWorldSpace((int*)convBuf);
+				node1cN->ConvertDirectionToWorldSpaceV4((int*)convBuf);
 			slotF(29) = convBuf[0];
 			slotF(30) = convBuf[1];
 			slotF(31) = convBuf[2];
@@ -5469,7 +5469,7 @@ public:
 				}
 				float convBuf[4] = { slotF(14), slotF(15), slotF(16), 0.0f };
 				if (node1c)
-					node1c->ConvertDirectionToWorldSpace((int*)convBuf);
+					node1c->ConvertDirectionToWorldSpaceV4((int*)convBuf);
 				slotF(14) = convBuf[0];
 				slotF(15) = convBuf[1];
 				slotF(16) = convBuf[2];
@@ -6503,7 +6503,7 @@ public:
 			Node* const node94 = ParamNode(parent, 0x94);
 			float convBuf[4] = { 0.0f, 0.0f, 1.0f, 0.0f };
 			if (node94)
-				node94->ConvertDirectionToWorldSpace((int*)convBuf);
+				node94->ConvertDirectionToWorldSpaceV4((int*)convBuf);
 			slotF(3) = convBuf[0];
 			slotF(4) = convBuf[1];
 			slotF(5) = convBuf[2];
@@ -6827,7 +6827,7 @@ public:
 			slotF(2) = dirVec.z;
 			float convBuf[4] = { slotF(0), slotF(1), slotF(2), 0.0f };
 			if (node1c)
-				node1c->ConvertDirectionToWorldSpace((int*)convBuf);
+				node1c->ConvertDirectionToWorldSpaceV4((int*)convBuf);
 			slotF(0) = convBuf[0];
 			slotF(1) = convBuf[1];
 			slotF(2) = convBuf[2];
@@ -7249,7 +7249,7 @@ public:
 				float convBuf[4] = { slotF(29), slotF(30), slotF(31), 0.0f };
 				Node* const node1cN = ParamNode(node, 0x1c);
 				if (node1cN)
-					node1cN->ConvertDirectionToWorldSpace((int*)convBuf);
+					node1cN->ConvertDirectionToWorldSpaceV4((int*)convBuf);
 				slotF(29) = convBuf[0];
 				slotF(30) = convBuf[1];
 				slotF(31) = convBuf[2];
@@ -8807,7 +8807,7 @@ public:
 					tBuiltin->GetInVector(inVec);
 				float convBuf[4] = { inVec.x, inVec.y, inVec.z, 0.0f };
 				if (node1c)
-					node1c->ConvertDirectionToWorldSpace((int*)convBuf);
+					node1c->ConvertDirectionToWorldSpaceV4((int*)convBuf);
 				slotF(40) = convBuf[0];
 				slotF(41) = convBuf[1];
 				slotF(42) = convBuf[2];
@@ -9626,7 +9626,7 @@ public:
 		float convBuf[4] = { dvx, dvy, dvz, 0.0f };
 		Node* const node34 = ParamNode(node, 0x34);
 		if (node34)
-			node34->ConvertDirectionToWorldSpace((int*)convBuf);
+			node34->ConvertDirectionToWorldSpaceV4((int*)convBuf);
 		const float dirX = convBuf[0], dirY = convBuf[1], dirZ = convBuf[2];
 		if (thread->HasSavedCallStack())
 			return;
@@ -10355,7 +10355,7 @@ public:
 					tBuiltin->GetRightVector(hDirVec53);
 				hConvBuf53[0] = hDirVec53.x; hConvBuf53[1] = hDirVec53.y; hConvBuf53[2] = hDirVec53.z; hConvBuf53[3] = 0.0f;
 				if (node1c)
-					node1c->ConvertDirectionToWorldSpace((int*)hConvBuf53);
+					node1c->ConvertDirectionToWorldSpaceV4((int*)hConvBuf53);
 								if (tBuiltin)
 					tBuiltin->GetUpVector(hUpVec53);
 				slotF(16) = hConvBuf53[0] * 2.0f + ParamFloat(node, 0x4c) - hUpVec53.x * 0.5f;
@@ -10372,7 +10372,7 @@ public:
 					tBuiltin->GetLeftVector(hDirVec53);
 				hConvBuf53[0] = hDirVec53.x; hConvBuf53[1] = hDirVec53.y; hConvBuf53[2] = hDirVec53.z; hConvBuf53[3] = 0.0f;
 				if (node1c)
-					node1c->ConvertDirectionToWorldSpace((int*)hConvBuf53);
+					node1c->ConvertDirectionToWorldSpaceV4((int*)hConvBuf53);
 								if (tBuiltin)
 					tBuiltin->GetUpVector(hUpVec53);
 				slotF(16) = hConvBuf53[0] * 2.0f + ParamFloat(node, 0x4c) - hUpVec53.x * 0.5f;
@@ -10389,7 +10389,7 @@ public:
 					tBuiltin->GetOutVector(hDirVec53);
 				hConvBuf53[0] = hDirVec53.x; hConvBuf53[1] = hDirVec53.y; hConvBuf53[2] = hDirVec53.z; hConvBuf53[3] = 0.0f;
 				if (node1c)
-					node1c->ConvertDirectionToWorldSpace((int*)hConvBuf53);
+					node1c->ConvertDirectionToWorldSpaceV4((int*)hConvBuf53);
 								if (tBuiltin)
 					tBuiltin->GetUpVector(hUpVec53);
 				slotF(16) = hConvBuf53[0] * 2.0f + ParamFloat(node, 0x4c) - hUpVec53.x * 0.5f;
@@ -10908,7 +10908,7 @@ public:
 				convBuf[2] += 1.0f;
 				Node* const node34 = ParamNode(node, 0x34);
 				if (node34)
-					node34->ConvertDirectionToWorldSpace((int*)convBuf);
+					node34->ConvertDirectionToWorldSpaceV4((int*)convBuf);
 				convBuf[0] *= 11.0f;
 				convBuf[1] *= 11.0f;
 				convBuf[2] *= 11.0f;

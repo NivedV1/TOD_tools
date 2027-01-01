@@ -76,7 +76,7 @@ public:
 		{
 			int value = 0;
 			if (parent->m_ScriptEntity && parent->m_ScriptEntity->Script)
-				parent->m_ScriptEntity->Script->GetEntityPropertyValue(parent, 0, &value);
+				parent->m_ScriptEntity->Script->PollPropertyWord_869E80(parent, 0, &value);
 			return value;
 		};
 		auto paramF = [&](int byteOffset) -> float&

@@ -72,7 +72,7 @@ public:
 		auto pollWord = [&](Node* n, const uint32_t prop) -> uint32_t {
 			uint32_t word = 0;
 			if (n && IsRegisteredNode(n) && n->m_ScriptEntity && n->m_ScriptEntity->Script)
-				n->m_ScriptEntity->Script->GetEntityPropertyValue(n, prop, (int*)&word);
+				n->m_ScriptEntity->Script->PollPropertyWord_869E80(n, prop, (int*)&word);
 			return word;
 		};
 		auto pollScriptWord = [&](Node* n, const uint32_t prop) -> uint32_t {
@@ -291,7 +291,7 @@ public:
 		auto pollWord = [&](Node* n, const uint32_t prop) -> uint32_t {
 			uint32_t word = 0;
 			if (n && IsRegisteredNode(n) && n->m_ScriptEntity && n->m_ScriptEntity->Script)
-				n->m_ScriptEntity->Script->GetEntityPropertyValue(n, prop, (int*)&word);
+				n->m_ScriptEntity->Script->PollPropertyWord_869E80(n, prop, (int*)&word);
 			return word;
 		};
 		auto pollScriptWord = [&](Node* n, const uint32_t prop) -> uint32_t {
@@ -699,7 +699,7 @@ public:
 			const float* pb = reinterpret_cast<const float*>(&posB);
 			float conv[4] = { pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2], 0.0f };
 			if (node)
-				node->ConvertDirectionFromWorldSpace(reinterpret_cast<int*>(conv));
+				node->ConvertDirectionFromWorldSpaceV4(reinterpret_cast<int*>(conv));
 			slotF(2) = conv[0];
 			slotF(3) = conv[1];
 			slotF(4) = conv[2];
@@ -1874,7 +1874,7 @@ public:
 		auto pollWord = [&](Node* n, const uint32_t prop) -> uint32_t {
 			uint32_t word = 0;
 			if (n && n->m_ScriptEntity && n->m_ScriptEntity->Script)
-				n->m_ScriptEntity->Script->GetEntityPropertyValue(n, prop, (int*)&word);
+				n->m_ScriptEntity->Script->PollPropertyWord_869E80(n, prop, (int*)&word);
 			return word;
 		};
 		if (state < 0 || state > 7)
@@ -2126,7 +2126,7 @@ public:
 			const bool elemLive = elemNode && IsRegisteredNode(elemNode);
 			uint32_t prop8 = 0;
 			if (elemLive && elemNode->m_ScriptEntity && elemNode->m_ScriptEntity->Script)
-				elemNode->m_ScriptEntity->Script->GetEntityPropertyValue(elemNode, 8, (int*)&prop8);
+				elemNode->m_ScriptEntity->Script->PollPropertyWord_869E80(elemNode, 8, (int*)&prop8);
 			if (elemLive && prop8 == 0)
 			{
 				Node* const target28 = ParamNode(node, 0x28);
@@ -2190,7 +2190,7 @@ public:
 		auto pollWord = [&](Node* n, const uint32_t prop) -> uint32_t {
 			uint32_t word = 0;
 			if (n && IsRegisteredNode(n) && n->m_ScriptEntity && n->m_ScriptEntity->Script)
-				n->m_ScriptEntity->Script->GetEntityPropertyValue(n, prop, (int*)&word);
+				n->m_ScriptEntity->Script->PollPropertyWord_869E80(n, prop, (int*)&word);
 			return word;
 		};
 		auto poll30 = [&]() -> uint32_t {
@@ -4342,7 +4342,7 @@ public:
 			const bool elemLive = elemNode && IsRegisteredNode(elemNode);
 			uint32_t prop8 = 0;
 			if (elemLive && elemNode->m_ScriptEntity && elemNode->m_ScriptEntity->Script)
-				elemNode->m_ScriptEntity->Script->GetEntityPropertyValue(elemNode, 8, (int*)&prop8);
+				elemNode->m_ScriptEntity->Script->PollPropertyWord_869E80(elemNode, 8, (int*)&prop8);
 			if (!elemLive || prop8 != 0)
 				goto Tail10;
 			Node* const target28 = ParamNode(node, 0x28);
@@ -4821,7 +4821,7 @@ public:
 			auto pollSlot2 = [&](const uint32_t prop) -> uint32_t {
 				uint32_t word = 0;
 				if (slot2Live && slot2Node->m_ScriptEntity && slot2Node->m_ScriptEntity->Script)
-					slot2Node->m_ScriptEntity->Script->GetEntityPropertyValue(slot2Node, prop, (int*)&word);
+					slot2Node->m_ScriptEntity->Script->PollPropertyWord_869E80(slot2Node, prop, (int*)&word);
 				return word;
 			};
 			auto setSlot2 = [&](const uint32_t prop) {
@@ -5496,7 +5496,7 @@ public:
 				uint32_t pollWord = 0;
 				Node* const pollNode = ParamNode(parent, 0x24);
 				if (pollNode && pollNode->m_ScriptEntity && pollNode->m_ScriptEntity->Script)
-					pollNode->m_ScriptEntity->Script->GetEntityPropertyValue(pollNode, 0xd, (int*)&pollWord);
+					pollNode->m_ScriptEntity->Script->PollPropertyWord_869E80(pollNode, 0xd, (int*)&pollWord);
 				thread->CurrentLocalSlot(11) = (int)pollWord;
 				if (CacheScriptNode)
 					CacheScriptNode->_86B4B0(0x12e);
@@ -6068,7 +6068,7 @@ public:
 				if (Node* const pollNode = ParamNode(parent, 0x24))
 				{
 					if (pollNode->m_ScriptEntity && pollNode->m_ScriptEntity->Script)
-						pollNode->m_ScriptEntity->Script->GetEntityPropertyValue(pollNode, 0xd, (int*)&pollWord);
+						pollNode->m_ScriptEntity->Script->PollPropertyWord_869E80(pollNode, 0xd, (int*)&pollWord);
 				}
 				thread->CurrentLocalSlot(6) = (int)pollWord;
 				if (CacheScriptNode)
@@ -6482,7 +6482,7 @@ public:
 		auto pollWord = [&](Node* n, const uint32_t prop) -> uint32_t {
 			uint32_t word = 0;
 			if (n && IsRegisteredNode(n) && n->m_ScriptEntity && n->m_ScriptEntity->Script)
-				n->m_ScriptEntity->Script->GetEntityPropertyValue(n, prop, (int*)&word);
+				n->m_ScriptEntity->Script->PollPropertyWord_869E80(n, prop, (int*)&word);
 			return word;
 		};
 		auto pollScriptWord = [&](Node* n, const uint32_t prop) -> uint32_t {
@@ -8241,7 +8241,7 @@ public:
 		auto pollWord = [&](Node* n, const uint32_t prop) -> uint32_t {
 			uint32_t word = 0;
 			if (n && IsRegisteredNode(n) && n->m_ScriptEntity && n->m_ScriptEntity->Script)
-				n->m_ScriptEntity->Script->GetEntityPropertyValue(n, prop, (int*)&word);
+				n->m_ScriptEntity->Script->PollPropertyWord_869E80(n, prop, (int*)&word);
 			return word;
 		};
 		auto bailDecrease = [&]() -> bool {
@@ -9285,7 +9285,7 @@ public:
 		auto pollWord = [&](Node* n, const uint32_t prop) -> uint32_t {
 			uint32_t word = 0;
 			if (n && IsRegisteredNode(n) && n->m_ScriptEntity && n->m_ScriptEntity->Script)
-				n->m_ScriptEntity->Script->GetEntityPropertyValue(n, prop, (int*)&word);
+				n->m_ScriptEntity->Script->PollPropertyWord_869E80(n, prop, (int*)&word);
 			return word;
 		};
 		auto nodeFromWord = [&](const uint32_t word) -> Node* {
@@ -10044,7 +10044,7 @@ public:
 		auto pollWord = [&](Node* n, const uint32_t prop) -> uint32_t {
 			uint32_t word = 0;
 			if (n && IsRegisteredNode(n) && n->m_ScriptEntity && n->m_ScriptEntity->Script)
-				n->m_ScriptEntity->Script->GetEntityPropertyValue(n, prop, (int*)&word);
+				n->m_ScriptEntity->Script->PollPropertyWord_869E80(n, prop, (int*)&word);
 			return word;
 		};
 		auto nodeFromWord = [&](const uint32_t word) -> Node* {
@@ -10245,7 +10245,7 @@ public:
 		auto pollWord = [&](Node* n, const uint32_t prop) -> uint32_t {
 			uint32_t word = 0;
 			if (n && IsRegisteredNode(n) && n->m_ScriptEntity && n->m_ScriptEntity->Script)
-				n->m_ScriptEntity->Script->GetEntityPropertyValue(n, prop, (int*)&word);
+				n->m_ScriptEntity->Script->PollPropertyWord_869E80(n, prop, (int*)&word);
 			return word;
 		};
 		auto nodeFromWord = [&](const uint32_t word) -> Node* {

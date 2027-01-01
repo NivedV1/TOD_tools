@@ -20,13 +20,13 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (target_ctrl PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: poll a vec3 property (@0x869E80 into a zeroed
@@ -36,7 +36,7 @@ public:
 	{
 		out3[0] = out3[1] = out3[2] = 0.0f;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)out3);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)out3);
 	}
 
 	//  Purpose: test HasPropertyId (@0x86A130) for a property
@@ -193,9 +193,10 @@ public:
 	//  store the buffer pointer into the slot) and
 	//  Delete (@0x87AE10, free the buffer; the slot is
 	//  NOT nulled, master_control_object_fade_ctrl
-	//  FadeStructNew/Delete precedent). The repo
-	//  StructType has no ReturnNew, so buffers are
-	//  modelled with new uint32_t[] (not observable).
+	//  FadeStructNew/Delete precedent). StructType
+	//  implements ReturnNew itself; the buffers here are
+	//  modelled with new uint32_t[] in handle form (not
+	//  observable).
 	static uint32_t* PairNew(int& slot)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[296];

@@ -430,7 +430,7 @@ public:
 	{
 		float buf[4] = {0.0f, 1.0f, 0.0f, 0.0f};
 		if (Node* const node = ScriptThread::CurrentScriptNode)
-			node->ConvertDirectionToWorldSpace((int*)buf);
+			node->ConvertDirectionToWorldSpaceV4((int*)buf);
 		*(uint32_t*)out = (buf[1] < 0.0f) ? 1u : 0u;
 	}
 
@@ -550,7 +550,7 @@ public:
 		if (!node)
 			return;
 		float buf[4] = {0.0f, 1.0f, 0.0f, 0.0f};
-		node->ConvertDirectionFromWorldSpace((int*)buf);
+		node->ConvertDirectionFromWorldSpaceV4((int*)buf);
 		if (thread->HasCallStackRef())
 			return;
 		float nx = buf[0], ny = 0.0f, nz = buf[1];
@@ -629,7 +629,7 @@ public:
 			}
 			else
 			{
-				node->ConvertDirectionToWorldSpace((int*)scaled);
+				node->ConvertDirectionToWorldSpaceV4((int*)scaled);
 				if (thread->HasCallStackRef())
 					return;
 			}
@@ -1039,7 +1039,7 @@ public:
 			Vector4f inVec;
 			tBuiltin->GetInVector(inVec);
 			float inBuf[4] = {inVec.x, inVec.y, inVec.z, inVec.a};
-			node->ConvertDirectionToWorldSpace((int*)inBuf);
+			node->ConvertDirectionToWorldSpaceV4((int*)inBuf);
 			if (thread->HasCallStackRef())
 				return;
 			convBuf[0] = inBuf[0];
@@ -1051,7 +1051,7 @@ public:
 				Vector4f rightVec;
 				tBuiltin->GetRightVector(rightVec);
 				float rightBuf[4] = {rightVec.x, rightVec.y, rightVec.z, rightVec.a};
-				node->ConvertDirectionToWorldSpace((int*)rightBuf);
+				node->ConvertDirectionToWorldSpaceV4((int*)rightBuf);
 				//  Cross of up-converted and right-converted forms
 				//  the matrix input to Helper_46BB10 natively.
 				float mat[11] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
@@ -1319,7 +1319,7 @@ public:
 		Vector4f rightVec;
 		tBuiltin->GetRightVector(rightVec);
 		float dirBuf[4] = {rightVec.x, rightVec.y, rightVec.z, rightVec.a};
-		node->ConvertDirectionToWorldSpace((int*)dirBuf);
+		node->ConvertDirectionToWorldSpaceV4((int*)dirBuf);
 		float target[3] = {worldPos.x + dirBuf[0] * 5.0f, worldPos.y + dirBuf[1] * 5.0f,
 		                   worldPos.z * 0.0f + dirBuf[2] * 5.0f};
 		float flatTarget[3] = {target[0], target[1], worldPos.z + dirBuf[2] * 5.0f};
@@ -1994,7 +1994,7 @@ public:
 		}
 
 		float dirBuf[4] = {0.0f, 1.0f, 0.0f, 0.0f};
-		node->ConvertDirectionFromWorldSpace((int*)dirBuf);
+		node->ConvertDirectionFromWorldSpaceV4((int*)dirBuf);
 		DataType* const type18 = (DataType*)GlobalScriptsArray[18];
 		const int scale18 = ListElemScale(type18);
 		const uint32_t base338 = NodeWordVal(node, 0x338);
@@ -2122,7 +2122,7 @@ public:
 			float pivotA[4] = {NodeFloatVal(node, 0x2A8), NodeFloatVal(node, 0x2AC),
 			                   NodeFloatVal(node, 0x2B0), NodeFloatVal(node, 0x2B4)};
 			float convA[4] = {pivotA[0], pivotA[1], pivotA[2], pivotA[3]};
-			node->ConvertDirectionToWorldSpace((int*)convA);
+			node->ConvertDirectionToWorldSpaceV4((int*)convA);
 			Vector4f front(pivotA[0] + convA[0] * dt, pivotA[1] + convA[1] * dt,
 			               pivotA[2] + convA[2] * dt, 0.0f);
 			VehicleOf(node)->SetFrontPointT_4CF4A0(front);
@@ -2132,7 +2132,7 @@ public:
 			float pivotB[4] = {NodeFloatVal(node, 0x2B8), NodeFloatVal(node, 0x2BC),
 			                   NodeFloatVal(node, 0x2C0), NodeFloatVal(node, 0x2C4)};
 			float convB[4] = {pivotB[0], pivotB[1], pivotB[2], pivotB[3]};
-			node->ConvertDirectionToWorldSpace((int*)convB);
+			node->ConvertDirectionToWorldSpaceV4((int*)convB);
 			Vector4f rear(pivotB[0] + convB[0] * dt, pivotB[1] + convB[1] * dt,
 			              pivotB[2] + convB[2] * dt, 0.0f);
 			VehicleOf(node)->SetRearPointT_4CF510(rear);
@@ -2989,9 +2989,9 @@ public:
 			return;
 
 		float convUp[4] = {0.0f, 1.0f, 0.0f, 0.0f};
-		node->ConvertDirectionToWorldSpace((int*)convUp);
+		node->ConvertDirectionToWorldSpaceV4((int*)convUp);
 		float convRight[4] = {1.0f, 0.0f, 0.0f, 0.0f};
-		node->ConvertDirectionToWorldSpace((int*)convRight);
+		node->ConvertDirectionToWorldSpaceV4((int*)convRight);
 
 		if (pf(0x488) != 0.0f)
 		{
@@ -3476,7 +3476,7 @@ public:
 		auto pf = [&](int off) -> float& { return *(float*)&params[off / sizeof(uint32_t)]; };
 
 		float dirBuf[4] = {0.0f, 1.0f, 0.0f, 0.0f};
-		node->ConvertDirectionToWorldSpace((int*)dirBuf);
+		node->ConvertDirectionToWorldSpaceV4((int*)dirBuf);
 		if (thread->HasCallStackRef())
 			return;
 		Vector4f linVel = VehicleOf(node)->GetLinearVelocity_4CEEF0();
@@ -3600,7 +3600,7 @@ public:
 			drive[1] = *(const float*)&cparams[0x40 / sizeof(uint32_t)] * f94 * cm48;
 			drive[2] = *(const float*)&cparams[0x44 / sizeof(uint32_t)] * f94 * cm48;
 		}
-		node->ConvertDirectionFromWorldSpace((int*)drive);
+		node->ConvertDirectionFromWorldSpaceV4((int*)drive);
 		if (thread->HasCallStackRef())
 		{
 			if (outFlag)
@@ -4093,7 +4093,7 @@ public:
 			{
 				Vector4f linVel = VehicleOf(node)->GetLinearVelocity_4CEEF0();
 				float conv[4] = {linVel.x, linVel.y, linVel.z, linVel.a};
-				node->ConvertDirectionFromWorldSpace((int*)conv);
+				node->ConvertDirectionFromWorldSpaceV4((int*)conv);
 				NodeF(node, 0x264) = conv[0];
 				NodeF(node, 0x268) = conv[1];
 				NodeF(node, 0x26C) = conv[2];
@@ -4174,7 +4174,7 @@ public:
 		else
 		{
 			float dirBuf[4] = {buf[0], buf[1], buf[2], 0.0f};
-			node->ConvertDirectionToWorldSpace((int*)dirBuf);
+			node->ConvertDirectionToWorldSpaceV4((int*)dirBuf);
 			if (thread->HasCallStackRef())
 				return;
 			result[0] = dirBuf[0];
@@ -4188,7 +4188,7 @@ public:
 					Vector4f upVec;
 					tBuiltin->GetUpVector(upVec);
 					float up819[4] = {upVec.x, upVec.y, upVec.z, upVec.a};
-					node->ConvertDirectionToWorldSpace((int*)up819);
+					node->ConvertDirectionToWorldSpaceV4((int*)up819);
 					const float s = pf(0x3A0);
 					result[0] = up819[0] * 0.1f * s;
 					result[1] = up819[1] * 0.1f * s;
@@ -4272,7 +4272,7 @@ public:
 		float vel[3] = {pf(0x4F8), pf(0x4FC), pf(0x500)};
 		Vector4f linVel = VehicleOf(node)->GetLinearVelocity_4CEEF0();
 		float dirBuf[4] = {0.0f, 1.0f, 0.0f, 0.0f};
-		node->ConvertDirectionToWorldSpace((int*)dirBuf);
+		node->ConvertDirectionToWorldSpaceV4((int*)dirBuf);
 		float diff[3] = {vel[0] - linVel.x, vel[1] - linVel.y, vel[2] - linVel.z};
 		bool useDir = true;
 		if (diff[0] * diff[0] + diff[1] * diff[1] + diff[2] * diff[2] <= 100.0f)
@@ -4327,7 +4327,7 @@ public:
 			Vector4f downVec;
 			tBuiltin->GetDownVector(downVec);
 			float downBuf[4] = {downVec.x, downVec.y, downVec.z, downVec.a};
-			node->ConvertDirectionToWorldSpace((int*)downBuf);
+			node->ConvertDirectionToWorldSpaceV4((int*)downBuf);
 			float hitPos[3] = {diff[0] + linVel.x, diff[1] + linVel.y, diff[2] + linVel.z};
 			Vector4f hitVec;
 			node->GetPos(hitVec);
@@ -6244,7 +6244,7 @@ public:
 		pf(0x4B4) = pf(0x4C0);
 		{
 			float convBuf[4] = {0.0f, 1.0f, 0.0f, 0.0f};
-			node->ConvertDirectionToWorldSpace((int*)convBuf);
+			node->ConvertDirectionToWorldSpaceV4((int*)convBuf);
 			thread->CurrentLocalSlot(2) = *(int*)&convBuf[0];
 			thread->CurrentLocalSlot(3) = *(int*)&convBuf[1];
 			thread->CurrentLocalSlot(4) = *(int*)&convBuf[2];
@@ -6331,7 +6331,7 @@ public:
 				      parent->m_Parameters[0x10 / sizeof(uint32_t)] == 0xE))
 				{
 					float conv[4] = {vec[0], vec[1], vec[2], 0.0f};
-					node->ConvertDirectionToWorldSpace((int*)conv);
+					node->ConvertDirectionToWorldSpaceV4((int*)conv);
 					vec[0] += conv[0];
 					vec[1] += conv[1];
 					vec[2] += conv[2];
@@ -7607,7 +7607,7 @@ public:
 			Vector4f pos;
 			node->GetPos(pos);
 			float conv[4] = {dirIn[0], dirIn[1], dirIn[2], dirIn[3]};
-			node->ConvertDirectionToWorldSpace((int*)conv);
+			node->ConvertDirectionToWorldSpaceV4((int*)conv);
 			Vector4f newPos(pos.x + sign * conv[0] * 0.1f, pos.y + sign * conv[1] * 0.1f,
 			                pos.z + sign * conv[2] * 0.1f, 0.0f);
 			node->SetPos(newPos);
@@ -9130,7 +9130,7 @@ public:
 				Vector4f upVec;
 				tBuiltin->GetUpVector(upVec);
 				float conv[4] = {upVec.x, upVec.y, upVec.z, upVec.a};
-				node->ConvertDirectionToWorldSpace((int*)conv);
+				node->ConvertDirectionToWorldSpaceV4((int*)conv);
 				if (conv[1] < 0.0f)
 				{
 					const float powVal = Helper_465E90(2.0f, -Scene::RealTimePassed * 0.5f);
@@ -9425,7 +9425,7 @@ public:
 							Vector4f rightVec;
 							tBuiltin->GetRightVector(rightVec);
 							float conv[4] = {rightVec.x, rightVec.y, rightVec.z, rightVec.a};
-							node->ConvertDirectionToWorldSpace((int*)conv);
+							node->ConvertDirectionToWorldSpaceV4((int*)conv);
 							Vector4f result(angVel2.x + conv[0] * 0.35f,
 							                angVel2.y + conv[1] * 0.35f,
 							                angVel2.z + conv[2] * 0.35f, 0.0f);
@@ -9513,7 +9513,7 @@ public:
 						Vector4f upVec;
 						tBuiltin->GetUpVector(upVec);
 						float conv[4] = {upVec.x, upVec.y, upVec.z, upVec.a};
-						node->ConvertDirectionToWorldSpace((int*)conv);
+						node->ConvertDirectionToWorldSpaceV4((int*)conv);
 						const float dot = conv[0] * angVel3.x + conv[1] * angVel3.y +
 						                  conv[2] * angVel3.z;
 						Vector4f proj(conv[0] * dot, conv[1] * dot, conv[2] * dot, 0.0f);

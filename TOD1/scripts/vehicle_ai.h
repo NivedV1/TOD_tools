@@ -539,8 +539,8 @@ public:
 			//  seed stores at +0x1EC/+0x1FC via the
 			//  point-velocity store helper.
 			const Vector4f zeroVec(0.0f, 0.0f, 0.0f, 0.0f);
-			SetVehiclePointVelocityAI(node40, 0x1EC, zeroVec);
-			SetVehiclePointVelocityAI(node40, 0x1FC, zeroVec);
+			SetVehiclePointVelocityAI(VelTargetFromParams(params), 0x1EC, zeroVec);
+			SetVehiclePointVelocityAI(VelTargetFromParams(params), 0x1FC, zeroVec);
 			HelperStub803170(thread);
 		}
 
@@ -1281,9 +1281,9 @@ public:
 			uint32_t prop78 = 0;
 			node->GetScriptEntityPropertyValue(0x78, (uint8_t*)&prop78);
 			const Vector4f zeroVec(0.0f, 0.0f, 0.0f, 0.0f);
-			SetVehiclePointVelocityAI(node40, 0x298, zeroVec);
-			SetVehiclePointVelocityAI(node40, 0x288, zeroVec);
-			SetVehiclePointVelocityAI(node40, 0x1EC, zeroVec);
+			SetVehiclePointVelocityAI(VelTargetFromParams(params), 0x298, zeroVec);
+			SetVehiclePointVelocityAI(VelTargetFromParams(params), 0x288, zeroVec);
+			SetVehiclePointVelocityAI(VelTargetFromParams(params), 0x1EC, zeroVec);
 		}
 
 	GATE8:
@@ -1854,9 +1854,9 @@ public:
 			Vector4f zeroVec;
 			if (tBuiltin)
 				tBuiltin->GetZeroVector(zeroVec);
-			SetVehiclePointVelocityAI(node40, 0x298, zeroVec);
-			SetVehiclePointVelocityAI(node40, 0x288, zeroVec);
-			SetVehiclePointVelocityAI(node40, 0x1FC, zeroVec);
+			SetVehiclePointVelocityAI(VelTargetFromParams(params), 0x298, zeroVec);
+			SetVehiclePointVelocityAI(VelTargetFromParams(params), 0x288, zeroVec);
+			SetVehiclePointVelocityAI(VelTargetFromParams(params), 0x1FC, zeroVec);
 		}
 		SendScript869E60(node40, -0x10, nullptr);
 
@@ -2425,11 +2425,11 @@ public:
 		{
 			//  Zero-velocity stores (documented
 			//  reconstruction; native GetZeroVector
-			//  buffers via @0x4CF430/@0x4CF3C0).
+			//  buffers via @0x4CF430/@0x4CF3C0 on the
+			//  params+0xFC receiver, @0x80C125/@0x80C174).
 			const Vector4f zeroVec(0.0f, 0.0f, 0.0f, 0.0f);
-			Node* const vehicle = NavVehicleNodeAI(node);
-			SetVehiclePointVelocityAI(vehicle, 0x298, zeroVec);
-			SetVehiclePointVelocityAI(vehicle, 0x288, zeroVec);
+			SetVehiclePointVelocityAI(VelTargetFromParams(params), 0x298, zeroVec);
+			SetVehiclePointVelocityAI(VelTargetFromParams(params), 0x288, zeroVec);
 			node->_86B4B0(0x2F);
 			node->_86B4B0(0x2F);
 			node->_86B4B0(0x2F);
@@ -2677,9 +2677,13 @@ public:
 			if (r == 1) return;
 		}
 		{
+			//  @0x80578C: the shared probe's line thickness (+0xF0) is set to
+			//  the constant 0.4f unconditionally; the loop counter in slot 0
+			//  plays no part (the 1.5f at @9B74F4 belongs to the other probe
+			//  helpers, not this handler).
 			Node* const probe = probeNode();
 			if (probe)
-				*reinterpret_cast<float*>((char*)probe + 0xF0) = slotAt(slotOffset + 0) != 0 ? 1.5f : 0.0f;
+				*reinterpret_cast<float*>((char*)probe + 0xF0) = 0.4f;
 		}
 
 	GATE5:
@@ -2689,13 +2693,17 @@ public:
 			if (r == 1) return;
 		}
 		{
+			//  @0x8057D1: property 0xF3 (probe radius, @9BBEC8 = 5.0f) then the
+			//  collision mask copied from the common script node's param 0xBC
+			//  into probe+0xE8 (@0x8057FD).  Native does NOT touch
+			//  probe+0xC8/TrafficStyle here — that store belongs to
+			//  Helper_5C2DD0/@824760 only.
 			Node* const probe = probeNode();
-			float fbuf = 3.0f;
+			float fbuf = 5.0f;
 			if (probe)
 				probe->CallPropertySetter(0xF3, &fbuf);
 			if (probe)
 			{
-				*reinterpret_cast<uint32_t*>((char*)probe + 0xC8) = 1;
 				*reinterpret_cast<uint32_t*>((char*)probe + 0xE8) =
 					ParamWord(CommonScriptNode, 0xBC);
 			}
@@ -3232,6 +3240,24 @@ public:
 		node->_86B4B0(0x34);
 		params[0x104 / sizeof(uint32_t)] = node40 ? ParamWord(node40, 0x50) : 0;
 
+		//  Diagnostic (TOD_TRACE_VEL): the vehicle sub-controllers resolve
+		//  their receiver from the running node's word 0xFC, which this state
+		//  fills from the parent's 0x48 ("MoveCtrl"). Print the chain so a
+		//  nil receiver can be traced to a missing/other parent or a failed
+		//  0x13A attach rather than guessed at.
+		if (std::getenv("TOD_TRACE_VEL"))
+		{
+			Node* const fcNode = (Node*)(uintptr_t)params[0xFC / sizeof(uint32_t)];
+			LogDump::LogA("VELTRACE enter13B node=%p(%s,%s) parent=%p(%s,%s) "
+			              "parent48=%p(%s,%s,live=%d) nav54=%p snd50=%p\n",
+			              (void*)node, TraceNodeName(node), TraceNodeType(node),
+			              (void*)node40, TraceNodeName(node40), TraceNodeType(node40),
+			              (void*)fcNode, TraceNodeName(fcNode), TraceNodeType(fcNode),
+			              (int)Node::IsLiveRegisteredNode(fcNode),
+			              (void*)(uintptr_t)params[0x100 / sizeof(uint32_t)],
+			              (void*)(uintptr_t)params[0x104 / sizeof(uint32_t)]);
+		}
+
 		int findArgs[2] = {0, (int)(uintptr_t)"UseVehicleTrigger"};
 		if (node40)
 			node40->FindNode_Impl(findArgs);
@@ -3517,7 +3543,7 @@ public:
 			Vector4f zeroVec;
 			if (tBuiltin)
 				tBuiltin->GetZeroVector(zeroVec);
-			SetVehiclePointVelocityAI(node40, 0x1EC, zeroVec);
+			SetVehiclePointVelocityAI(VelTargetFromParams(params), 0x1EC, zeroVec);
 			GenericResDelete(thread->CurrentLocalSlot(1));
 			Vector4f wpos;
 			node->GetWorldPos(wpos);
@@ -4366,14 +4392,14 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (camera_basic_ai PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: read one entity property word (@0x86A6A0
@@ -4890,6 +4916,12 @@ public:
 	//  port-side (native dereferences unchecked).
 	static void Helper_8086B0(ScriptThread* thread, uint32_t* buf)
 	{
+		// Preserve the vehicle_ai receiver across the Common AI-helper calls
+		// below: they publish CommonScriptNode and yield via HasCallStackRef().
+		// Without this RAII restore, an early yield-return leaves Common current,
+		// so later probe/ResolveObject/resume writes target the non-dynamic Common
+		// node (same receiver-leak fix as traffic VmCall_7C5350 callerContext).
+		const ScriptExecutionContext callerContext;
 		Node* const node = ScriptThread::CurrentScriptNode;
 		if (!node || !node->m_Parameters || !thread || !buf)
 			return;
@@ -5470,14 +5502,79 @@ public:
 		Trig86A340(target, 0x15B, nullptr);
 	}
 
+	//  Purpose: name/type text for diagnostics only (never dereferences a
+	//  pointer that is not a registered live node).
+	static const char* TraceNodeName(Node* n)
+	{
+		if (!n || !Node::IsLiveRegisteredNode(n))
+			return "-";
+		const char* name = n->GetName();
+		return name ? name : "";
+	}
+
+	static const char* TraceNodeType(Node* n)
+	{
+		if (!n || !Node::IsLiveRegisteredNode(n) || !n->m_ScriptEntity)
+			return "-";
+		const char* type = n->GetTypename();
+		return type ? type : "";
+	}
+
+	//  Purpose: diagnostic (TOD_TRACE_VEL) for the point-velocity stores. The
+	//  native bodies read the receiver from the running node's parameter word
+	//  0xFC (`mov 0xfc(%edi),%ecx`, e.g. @0x80B6B2/0x80B6FB/0x80B75D in
+	//  Handler_80AC80), while the port hands them the node's +0x40 word
+	//  (m_Parent). This prints both candidates with liveness and script type
+	//  so the correct receiver can be settled from a real run.
+	static void TraceVelReceiver(const char* what, Node* receiver, int byteOffset)
+	{
+		if (!std::getenv("TOD_TRACE_VEL"))
+			return;
+		Node* const cur = ScriptThread::CurrentScriptNode;
+		const uint32_t atFC = (cur && cur->m_Parameters)
+			? cur->m_Parameters[0xFC / sizeof(uint32_t)] : 0;
+		Node* const fcNode = (Node*)(uintptr_t)atFC;
+		LogDump::LogA("VELTRACE %s off=0x%X recv=%p(%s,%s,live=%d) atFC=%p(%s,%s,live=%d) cur=%p(%s,%s)\n",
+		              what, byteOffset, (void*)receiver,
+		              TraceNodeName(receiver), TraceNodeType(receiver),
+		              (int)Node::IsLiveRegisteredNode(receiver),
+		              (void*)fcNode, TraceNodeName(fcNode), TraceNodeType(fcNode),
+		              (int)Node::IsLiveRegisteredNode(fcNode),
+		              (void*)cur, TraceNodeName(cur), TraceNodeType(cur));
+	}
+
+	//  Purpose: resolves the receiver of the vehicle point/angular velocity
+	//  setters the way the native bodies do: they all load the receiver from
+	//  the running node's parameter word 0xFC (`mov 0xfc(%edi),%ecx`, e.g.
+	//  Handler_80AC80 @0x80B6B2/0x80B6FB/0x80B75D, Handler_809910
+	//  @0x80A6C0, Handler_80BE30 @0x80C100/0x80C162, Handler_80C710
+	//  @0x80CA26/0x80CAA7/0x80E518). State_803B10 fills that word from the
+	//  parent node's parameter 0x48, which the 0x13A attach stored as the
+	//  vehicle's "MoveCtrl" node - the OverdoseVehicle/RigidBody object those
+	//  setters belong to (@0x4CF3C0/@0x4CF430/@0x932560 write fields up to
+	//  +0x298). The port previously substituted the parent node itself
+	//  (node+0x40, a 256-byte Model), which wrote far outside that class.
+	//  Returns null when the 0x13A/0x13B attach never ran, so the stores are
+	//  skipped instead of corrupting an unrelated allocation.
+	static Node* VelTargetFromParams(const uint32_t* params)
+	{
+		if (!params)
+			return nullptr;
+		return (Node*)(uintptr_t)params[0xFC / sizeof(uint32_t)];
+	}
+
 	//  Purpose: vehicle point-velocity vec4 store at a
 	//  raw byte offset (linear seed +0x1EC, angular seed
 	//  +0x1FC; navigator SetVehiclePointVelocity
 	//  precedent for the @0x500C20/@0x932560 setters).
+	//  The receiver comes from VelTargetFromParams above; it can still hold a
+	//  released pointer while the thread finishes its state, so the port only
+	//  stores into a node that is still in g_LiveNodes.
 	static void SetVehiclePointVelocityAI(Node* vehicle, int byteOffset,
 	                                    const Vector4f& velocity)
 	{
-		if (!vehicle)
+		TraceVelReceiver("pointvel", vehicle, byteOffset);
+		if (!Node::IsLiveRegisteredNode(vehicle))
 			return;
 		float* dst = reinterpret_cast<float*>((char*)vehicle + byteOffset);
 		dst[0] = velocity.x;

@@ -107,28 +107,16 @@ public:
 
 	//  Purpose: append one s_neighborhood_config to a params+0x68
 	//  list(52) word (native list op9 push of the temp struct at
-	//  @0x792168). ListType op9 shallow-copies from the params
-	//  array itself with the handle at p[1], so this pushes a
-	//  placeholder then op11-assigns the real struct
-	//  (master_control_decal_ctrl WaitingBloodListPushClone
-	//  precedent).
+	//  @0x792168). The port's op9 for a struct element type deep-clones
+	//  from the record pointer in p[0] with the handle at p[1], so the
+	//  push is a single operation with the temp record's address.
 	static void ConfigListPush(int& config, uint32_t& listWord)
 	{
 		DataType* const listType = (DataType*)GlobalScriptsArray[52];
 		if (!listType || !listWord)
 			return;
-		const int elemSize = ListElemSizeDwords(52);
-		std::vector<int*> ppStorage(elemSize > 2 ? (size_t)elemSize : 2, nullptr);
-		ppStorage[0] = (int*)(uintptr_t)ConfigField(config, 0);
-		ppStorage[1] = (int*)&listWord;
-		listType->PerformOperation(9, ppStorage.data());
-		const int lastIndex = ListCount(listWord, 52) - 1;
-		if (lastIndex >= 0)
-		{
-			int idx = lastIndex;
-			int* pp[3] = {&idx, (int*)(uintptr_t)(uint32_t)config, (int*)&listWord};
-			listType->PerformOperation(11, pp);
-		}
+		int* pp[2] = {(int*)(uintptr_t)(uint32_t)config, (int*)&listWord};
+		listType->PerformOperation(9, pp);
 	}
 
 	//  Purpose: thread handler @0x791AD0 (field_60; 11 locals:

@@ -37,7 +37,7 @@ public:
 	{
 		out = 0;
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	// Native 0x5ACB80 (helper called from State_5B8960-family
@@ -6657,7 +6657,7 @@ public:
 							0,
 						};
 						if (node)
-							node->ConvertDirectionFromWorldSpace(dirBuf);
+							node->ConvertDirectionFromWorldSpaceV4(dirBuf);
 						thread->CurrentLocalSlot(13) = dirBuf[0];
 						thread->CurrentLocalSlot(14) = dirBuf[1];
 						thread->CurrentLocalSlot(15) = dirBuf[2];
@@ -7481,7 +7481,7 @@ public:
 		int dirBuf[4] = { 0, 0, (int)*reinterpret_cast<const uint32_t*>(&one), 0 };
 		Node* const cache260 = ParamNode(CacheScriptNode, 0x260);
 		if (cache260)
-			cache260->ConvertDirectionToWorldSpace(dirBuf);
+			cache260->ConvertDirectionToWorldSpaceV4(dirBuf);
 		thread->CurrentLocalSlot(16) = dirBuf[0];
 		thread->CurrentLocalSlot(17) = dirBuf[1];
 		thread->CurrentLocalSlot(18) = dirBuf[2];
@@ -7751,7 +7751,7 @@ public:
 		int dirBuf[4] = { 0, 0, (int)*reinterpret_cast<const uint32_t*>(&one), 0 };
 		Node* const cache260 = ParamNode(CacheScriptNode, 0x260);
 		if (cache260)
-			cache260->ConvertDirectionToWorldSpace(dirBuf);
+			cache260->ConvertDirectionToWorldSpaceV4(dirBuf);
 		thread->CurrentLocalSlot(16) = dirBuf[0];
 		thread->CurrentLocalSlot(17) = dirBuf[1];
 		thread->CurrentLocalSlot(18) = dirBuf[2];

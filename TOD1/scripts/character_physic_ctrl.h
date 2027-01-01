@@ -38,14 +38,14 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out); out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out); out zeroed
 	//  first (native passes an uninitialized stack slot; missing
 	//  properties leave zero here, master_mission_ctrl precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: VM pair helper @0x62E110 (the @0x44F946 thunk body at
@@ -512,7 +512,10 @@ public:
 
 		Orientation parentOrient;
 		parent->GetOrient(parentOrient);
-		const float* pof = (const float*)&parentOrient;
+		// Physics quaternion operations consume native XYZW, whereas the
+		// Node getter returns semantic WXYZ. In particular, an upright actor
+		// must stay upright when State_595F90 tests its rotated up vector.
+		const float pof[4] = {parentOrient.x, parentOrient.y, parentOrient.z, parentOrient.w};
 		node->_86B4B0(0x1E);
 		for (int i = 0; i < 4; ++i)
 			paramW(0xDC + i * 4) = *(uint32_t*)&pof[i];
@@ -9961,15 +9964,19 @@ LAB_595EE0:
 						{
 							float dcQ2[4] = {paramF(0xDC), paramF(0xE0), paramF(0xE4), paramF(0xE8)};
 							if (parent)
-								parent->SetOrient(*reinterpret_cast<Orientation*>(dcQ2));
+								// The physics buffer is XYZW; the Node API is WXYZ.
+								// Reinterpreting it turns the wire alignment into a roll.
+								parent->SetOrient({dcQ2[3], dcQ2[0], dcQ2[1], dcQ2[2]});
 							float parentQ[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 							if (parent)
 								parent->GetOrient(*reinterpret_cast<Orientation*>(parentQ));
+							// MotionLayer stores native XYZW buffers, unlike GetOrient.
+							const Orientation motionOrient{parentQ[1], parentQ[2], parentQ[3], parentQ[0]};
 							Node* n29c = ParamNode(node, 0x29C);
 							if (n29c)
 							{
 								auto* motion = static_cast<MotionLayer*>(n29c);
-								motion->SetWorldStartOrient(*reinterpret_cast<Orientation*>(parentQ));
+								motion->SetWorldStartOrient(motionOrient);
 								float wsQ[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 								motion->GetWorldStartOrient(*reinterpret_cast<Orientation*>(wsQ));
 								motion->SetWorldEndOrient(*reinterpret_cast<Orientation*>(wsQ));

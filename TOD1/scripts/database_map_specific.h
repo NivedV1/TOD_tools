@@ -213,8 +213,10 @@ public:
 	//  fields {pResource, pPlaceholder}) operations: ReturnNew
 	//  (@87AE70) allocates a zeroed 2-word buffer into the slot,
 	//  Delete (@87AE10) frees the buffer, Clone (@87AD80) copies
-	//  2 words (database_mission_specific / camera_sound_ctrl
-	//  precedent; base StructType has no-op overrides).
+	//  2 words. Both fields are entity words and this call site
+	//  only ever handles the 2-word form, so the record is
+	//  allocated inline here rather than through
+	//  StructType::NewRecordHandle; the layout is identical.
 	static void GenericResDelete(int& slot)
 	{
 		uint32_t* buf = (uint32_t*)(uintptr_t)(uint32_t)slot;
@@ -246,7 +248,7 @@ public:
 
 	//  Purpose: entity property poll (@0x869E80 thunk;
 	//  target_system_database PollWord_869E80 precedent:
-	//  Script->GetEntityPropertyValue(node, id, &out), out zeroed
+	//  Script->PollPropertyWord_869E80(node, id, &out), out zeroed
 	//  first).
 	static void GetEntityPropWord_869E80(Node* node, uint32_t propertyId, uint32_t out[4])
 	{

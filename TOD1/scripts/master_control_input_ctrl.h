@@ -83,13 +83,13 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out). Out is
+	//  Script->PollPropertyWord_869E80(node, id, &out). Out is
 	//  zeroed first (repo PollWord precedent).
 	static void PollWord_869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	// ControlSetup queries on the params+0x18 setup node (thiscall
@@ -520,7 +520,7 @@ public:
 			{
 				uint32_t propWord = 0;
 				if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
-					target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 0xF5, (int*)&propWord);
+					target->m_ScriptEntity->Script->PollPropertyWord_869E80(target, 0xF5, (int*)&propWord);
 				if (Node* const propNode = (Node*)(uintptr_t)propWord)
 					propNode->TriggerGlobalScript(0x409, nullptr);
 				if (thread->HasCallStackRef())
@@ -530,7 +530,7 @@ public:
 				}
 				propWord = 0;
 				if (target && target->m_ScriptEntity && target->m_ScriptEntity->Script)
-					target->m_ScriptEntity->Script->GetEntityPropertyValue(target, 0xF5, (int*)&propWord);
+					target->m_ScriptEntity->Script->PollPropertyWord_869E80(target, 0xF5, (int*)&propWord);
 				uint32_t poll28 = 0;
 				PollWord_869E80((Node*)(uintptr_t)propWord, 0x28, poll28);
 				thread->CurrentLocalSlot(16) = (int)poll28;

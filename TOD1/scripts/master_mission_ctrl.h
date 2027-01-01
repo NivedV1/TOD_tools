@@ -145,22 +145,20 @@ public:
 	// buffer and per-field ReturnNew's (null string; empty lists
 	// for the two list fields); Delete (0x87AE10) per-field
 	// Deletes then frees (the slot itself is not nulled, as
-	// native). The repo StructType has no such overrides, so
-	// they are modelled here (master_control's WaitingStruct*
-	// precedent; ListType::ReturnNew/Delete exist in-repo).
+	// native). StructType now owns those per-field walks
+	// (StructType.cpp overrides ReturnNew/Delete/Clone), but this
+	// record's string field holds a PoolStrdup_488290 `new char[]`
+	// copy that StructType::Delete deliberately leaves to the owner
+	// (borrowed-string convention), so the teardown stays explicit
+	// here: list fields through ListType::Delete, then the string,
+	// then the record.
 	static uint32_t* MissionDataNew(int& slot)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[277];
-		const unsigned int size = type ? type->Size : 0;
-		uint32_t* const buf = new uint32_t[size]();
-		DataType* const listType = (DataType*)GlobalScriptsArray[65];
-		if (listType && size > 16)
-		{
-			listType->ReturnNew(&buf[15]);
-			listType->ReturnNew(&buf[16]);
-		}
-		slot = (int)(uintptr_t)buf;
-		return buf;
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+			return ((StructType*)type)->NewRecordHandle(slot);
+		slot = (int)(uintptr_t)new uint32_t[17]();
+		return (uint32_t*)(uintptr_t)(uint32_t)slot;
 	}
 	static void MissionDataDelete(int& slot)
 	{
@@ -169,18 +167,28 @@ public:
 			return;
 		DataType* const type = (DataType*)GlobalScriptsArray[277];
 		const unsigned int size = type ? type->Size : 0;
+		//  The word12 string is an owned new char[] copy that
+		//  StructType::Delete skips (borrowed-string convention), so
+		//  release it here; the type then tears down the nested list
+		//  fields and the record.
+		if (size > 12 && buf[12])
+		{
+			delete[] (char*)(uintptr_t)buf[12];
+			buf[12] = 0;
+		}
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			((StructType*)type)->DeleteRecordHandle(slot);
+			return;
+		}
 		DataType* const listType = (DataType*)GlobalScriptsArray[65];
 		if (listType && size > 16)
 		{
 			listType->Delete((char*)&buf[15]);
 			listType->Delete((char*)&buf[16]);
 		}
-		if (size > 12 && buf[12])
-		{
-			delete[] (char*)(uintptr_t)buf[12];
-			buf[12] = 0;
-		}
 		delete[] buf;
+		slot = 0;
 	}
 
 	// list(s_mission_data) (GlobalScriptsArray[290]) element read
@@ -309,43 +317,33 @@ public:
 	static uint32_t* MissionDataCloneWords(const uint32_t* src)
 	{
 		DataType* const type = (DataType*)GlobalScriptsArray[277];
-		const unsigned int size = type ? type->Size : 0;
+		if (type && type->TypeId == DataType::TYPE_STRUCT)
+		{
+			int slot = 0;
+			uint32_t* const buf = ((StructType*)type)->CloneRecordHandle(slot, src);
+			if (buf && src && type->Size > 12 && src[12])
+			{
+				if (buf[12])
+					delete[] (char*)(uintptr_t)buf[12];
+				buf[12] = PoolStrdup_488290((const char*)(uintptr_t)src[12]);
+			}
+			return buf;
+		}
+		//  Non-struct type id fallback: copy the words verbatim.
+		const unsigned int size = type ? type->Size : 17;
 		uint32_t* const buf = new uint32_t[size]();
 		if (src && size)
 			std::memcpy(buf, src, size * sizeof(uint32_t));
-		if (src && size > 12 && src[12])
-			buf[12] = PoolStrdup_488290((const char*)(uintptr_t)src[12]);
-		DataType* const entityListType = (DataType*)GlobalScriptsArray[65];
-		if (entityListType)
-		{
-			for (unsigned int field = 15; field <= 16; ++field)
-			{
-				if (size <= field)
-					break;
-				if (src && src[field])
-					entityListType->Clone((const int*)&src[field], (int*)&buf[field]);
-				else
-					entityListType->ReturnNew(&buf[field]);
-			}
-		}
 		return buf;
 	}
 
 	// Script-local modelling of the native list(s_mission_data)
 	// op9 push in Helper_78C720 Loop A (@0x78C8E6; params buf =
-	// {p struct word, list290 word}). Native ListType op9
-	// appends a deep clone of the pointed-to struct (element
-	// StructType::Clone per-field-clones *params[0]). The repo
-	// op9 shallow-Clones from the params array itself
-	// (DataType::Clone memcpy over Size words -- for this
-	// 17-word struct the params array is over-sized to 17
-	// slots here so the placeholder copy stays in bounds), so
-	// the push is modelled as in load_ctrl's
-	// BlockLoadListPushClone: op9-push a placeholder element,
-	// then op11-assign the MissionDataCloneWords deep clone
-	// into it (the clone buffer array is freed afterwards; the
-	// element owns the cloned string and lists). Native
-	// Helper_78C720 has no op11 site; the fixup is repo-only.
+	// {p struct word, list290 word}). Native ListType op9 appends a
+	// deep clone of the struct pointed to by params[0]
+	// (StructType::Clone per-field-clones). The port's op9 has the same
+	// shape for struct element types (record pointer at p[0], handle
+	// word at p[1]), so one operation reproduces native here.
 	static void MissionListPushClone(const uint32_t listWord, const uint32_t* srcWords)
 	{
 		if (!listWord || !srcWords)
@@ -353,14 +351,9 @@ public:
 		DataType* const listType = (DataType*)GlobalScriptsArray[290];
 		if (!listType)
 			return;
-		uint32_t* const clone = MissionDataCloneWords(srcWords);
 		uint32_t word = listWord;
-		int* pp[17] = {};
-		pp[0] = (int*)(uintptr_t)clone[0];
-		pp[1] = (int*)&word;
+		int* pp[2] = { (int*)(uintptr_t)srcWords, (int*)&word };
 		listType->PerformOperation(9, pp);
-		MissionListAssignWords(listWord, MissionListCount(listWord) - 1, clone);
-		delete[] clone;
 	}
 
 	// list(entity) (GlobalScriptsArray[65]) ops in repo
@@ -467,7 +460,7 @@ public:
 		//  of null (observed SIGSEGV at node=0xbe5d2f1b on the
 		//  New Game loader path). TriggerGlobalScript precedent.
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	// Node-returning variants of the native polls used by
@@ -2638,11 +2631,12 @@ public:
 	// handler @0x7886A0 (Ghidra pseudocode this session; the
 	// ~0x1260-byte census range covers the following helpers
 	// Helper_788740/Helper_789030, already ported). State 0
-	// fires TriggerGlobalScript(0x282, {node}) on this node and
+	// starts the selected cutscene player (params+0x7C) with this
+	// mission controller as its completion target, then
 	// falls into gate 1; states 2/3 gate(3); the shared tail
 	// parks at state 2 with SetSleepTime(-1,false); default pops
-	// the frame. Purpose: notify the mission node that the
-	// 0x285 install chain reached this waiter frame.
+	// the frame. Purpose: wait for the opening movie's 0x285
+	// completion before advancing the mission.
 	static void Proc_7886A0(ScriptThread* t)
 	{
 		Trace("[master_mission_ctrl] thread 0x7886A0\n");
@@ -2670,7 +2664,8 @@ public:
 			if (node)
 			{
 				uint32_t argWord = (uint32_t)(uintptr_t)node;
-				node->TriggerGlobalScript(0x282, &argWord);
+				if (Node* const player = ParamNode(node, 0x7C))
+					player->TriggerGlobalScript(0x282, &argWord);
 			}
 			[[fallthrough]];
 		case 1:
@@ -2979,7 +2974,7 @@ public:
 	// StringCloneSelf_5145F0, ReleaseStringWord replace).
 	// The VM tail stub at [0x12AE984] (0x12F8DC0) then
 	// resumes inline at the state-1 FindNode chain:
-	// FindNode(scene, slot0) -> slot1, "%s_movie" under it
+	// FindNode(scene, "GameplayEssentials") -> slot1, "%s_movie" under it
 	// -> slot1, gate(1), "%s_player" under slot1 ->
 	// params[0x7C]. Each later state gates then sends scene
 	// triggers / Cache-node sends (-7/-8/-9/-10/-14/-15),
@@ -3152,7 +3147,7 @@ public:
 	L78A94B: // State-0 inline resume: FindNode chain.
 		{
 			Node* const scene = SceneNode(node);
-			slot(1) = (uint32_t)(uintptr_t)findOn(scene, (const char*)(uintptr_t)slot(0));
+			slot(1) = (uint32_t)(uintptr_t)findOn(scene, "GameplayEssentials");
 			char movieBuf[256];
 			std::snprintf(movieBuf, sizeof(movieBuf), "%s_movie",
 			              (const char*)(uintptr_t)slot(0));

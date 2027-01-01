@@ -122,12 +122,12 @@ public:
 	{
 		out = 0;
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 	static void PollWords_869E80(Node* node, uint32_t propertyIndex, uint32_t* out)
 	{
 		if (node && Node::IsLiveRegisteredNode(node) && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)out);
 	}
 	static void PollWord_86A6A0(Node* node, int propertyId, uint32_t& out)
 	{
@@ -1409,6 +1409,11 @@ public:
 	//  Handler_5F8FB0); Decrease.
 	static void State_5FA340(ScriptThread* thread, void*)
 	{
+		if (std::getenv("TOD_WIRE_TRACE"))
+		{
+			static bool loggedEntry = false;
+			if (!loggedEntry) { loggedEntry = true; LogDump::LogA("WIREHANDLER State_5FA340 entered (installs 5F0680 -> 5F8FB0)\n"); }
+		}
 		Node* const node = ScriptThread::CurrentScriptNode;
 		thread->CurrentLocalSlot(0) = (int)ParamWord(CacheScriptNode, 0x78c);
 		Node* const slot0Node = (Node*)(uintptr_t)(uint32_t)thread->CurrentLocalSlot(0);
@@ -1765,6 +1770,16 @@ public:
 	//  pop (@0x48E470, no stack decrement).
 	static void Handler_5EF680(ScriptThread* thread)
 	{
+		if (std::getenv("TOD_WIRE_TRACE"))
+		{
+			static int lastState = -2;
+			const int traceState = thread->CurrentStackState();
+			if (traceState != lastState)
+			{
+				lastState = traceState;
+				LogDump::LogA("WIREHANDLER 5EF680 state=%d\n", traceState);
+			}
+		}
 		Node* const node = thread->CurrentCallStackNode();
 		const int state = thread->CurrentStackState();
 		auto popTail = [&]() {
@@ -1888,6 +1903,11 @@ public:
 	//  Pop tail: stack -= 8, pop.
 	static void Handler_5F0680(ScriptThread* thread)
 	{
+		if (std::getenv("TOD_WIRE_TRACE"))
+		{
+			static bool loggedEntry = false;
+			if (!loggedEntry) { loggedEntry = true; LogDump::LogA("WIREHANDLER 5F0680 entered\n"); }
+		}
 		Node* const node = thread->CurrentCallStackNode();
 		const int state = thread->CurrentStackState();
 		auto popTail = [&]() {
@@ -2307,6 +2327,16 @@ public:
 			if (!thread->HasSavedCallStack())
 				return true;
 			const int result = thread->PopFromStackAndSetCurrent(gateIndex);
+			if (std::getenv("TOD_WIRE_TRACE") && result != 0)
+			{
+				//  Wire state census: where the native wire handler parks.
+				static int lastState = -2, lastGate = -1, lastResult = 0;
+				if (state != lastState || gateIndex != lastGate || result != lastResult)
+				{
+					lastState = state; lastGate = gateIndex; lastResult = result;
+					LogDump::LogA("WIREGATE 5F8880 state=%d gate=%d result=%d\n", state, gateIndex, result);
+				}
+			}
 			if (result == -1)
 			{
 				popTail();
@@ -2535,6 +2565,11 @@ public:
 	//  Pop tail: stack -= 8, pop.
 	static void Handler_5F4300(ScriptThread* thread)
 	{
+		if (std::getenv("TOD_WIRE_TRACE"))
+		{
+			static bool loggedEntry = false;
+			if (!loggedEntry) { loggedEntry = true; LogDump::LogA("WIREHANDLER 5F4300 entered\n"); }
+		}
 		Node* const node = thread->CurrentCallStackNode();
 		const int state = thread->CurrentStackState();
 		auto popTail = [&]() {
@@ -2551,6 +2586,16 @@ public:
 			if (!thread->HasSavedCallStack())
 				return true;
 			const int result = thread->PopFromStackAndSetCurrent(gateIndex);
+			if (std::getenv("TOD_WIRE_TRACE") && result != 0)
+			{
+				//  Wire state census: where Handler_5F4300 parks.
+				static int lastState = -2, lastGate = -1, lastResult = 0;
+				if (state != lastState || gateIndex != lastGate || result != lastResult)
+				{
+					lastState = state; lastGate = gateIndex; lastResult = result;
+					LogDump::LogA("WIREGATE 5F4300 state=%d gate=%d result=%d\n", state, gateIndex, result);
+				}
+			}
 			if (result == -1)
 			{
 				popTail();
@@ -2701,7 +2746,7 @@ public:
 			float buf[4] = { 0.0f, 0.0f, 1.0f, 0.0f };
 			Node* const target94 = ParamNode(ParentNode(node), 0x94);
 			if (target94)
-				target94->ConvertDirectionToWorldSpace((int*)buf);
+				target94->ConvertDirectionToWorldSpaceV4((int*)buf);
 			Node* const node14 = ParamNode(node, 0x14);
 			if (node14)
 				node14->_86B4B0(0x39);
@@ -2814,6 +2859,11 @@ public:
 	//  stack -= 20, pop.
 	static void Handler_5FA3E0(ScriptThread* thread)
 	{
+		if (std::getenv("TOD_WIRE_TRACE"))
+		{
+			static bool loggedEntry = false;
+			if (!loggedEntry) { loggedEntry = true; LogDump::LogA("WIREHANDLER 5FA3E0 entered\n"); }
+		}
 		Node* const node = thread->CurrentCallStackNode();
 		const int state = thread->CurrentStackState();
 		auto popTail = [&]() {
@@ -3135,6 +3185,16 @@ public:
 	//  Pop tail: stack -= 6, pop.
 	static void Handler_5F6940(ScriptThread* thread)
 	{
+		if (std::getenv("TOD_WIRE_TRACE"))
+		{
+			static int lastState = -2;
+			const int traceState = thread->CurrentStackState();
+			if (traceState != lastState)
+			{
+				lastState = traceState;
+				LogDump::LogA("WIREHANDLER 5F6940 state=%d\n", traceState);
+			}
+		}
 		Node* const node = thread->CurrentCallStackNode();
 		const int state = thread->CurrentStackState();
 		auto popTail = [&]() {
@@ -3346,7 +3406,7 @@ public:
 					//  the stored {0,0,-1,0} vector.
 					float conv[4] = { 0.0f, 0.0f, -1.0f, 0.0f };
 					if (node)
-						node->ConvertDirectionToWorldSpace((int*)conv);
+						node->ConvertDirectionToWorldSpaceV4((int*)conv);
 					const float velx = ParamFloat(node14, 0x108);
 					const float vely = ParamFloat(node14, 0x10c);
 					const float velz = ParamFloat(node14, 0x110);
@@ -3439,6 +3499,16 @@ public:
 			if (!thread->HasSavedCallStack())
 				return true;
 			const int result = thread->PopFromStackAndSetCurrent(gateIndex);
+			if (std::getenv("TOD_WIRE_TRACE") && result != 0)
+			{
+				//  Wire state census: where the native wire handler parks.
+				static int lastState = -2, lastGate = -1, lastResult = 0;
+				if (state != lastState || gateIndex != lastGate || result != lastResult)
+				{
+					lastState = state; lastGate = gateIndex; lastResult = result;
+					LogDump::LogA("WIREGATE 5F7660 state=%d gate=%d result=%d\n", state, gateIndex, result);
+				}
+			}
 			if (result == -1)
 			{
 				popTail();
@@ -3598,7 +3668,7 @@ public:
 				tBuiltin->GetInVector(inVec);
 			float buf[4] = { inVec.x, inVec.y, inVec.z, inVec.a };
 			if (node)
-				node->ConvertDirectionToWorldSpace((int*)buf);
+				node->ConvertDirectionToWorldSpaceV4((int*)buf);
 			slotF(7) = buf[0];
 			slotF(8) = buf[1];
 			slotF(9) = buf[2];
@@ -3683,6 +3753,9 @@ public:
 				//  hang animation on the port's controller. Bind the authored
 				//  wire_glide slot so the motion layer can advance the ride.
 				BindWireGlideFallback(parent);
+				//  Expose the ctrl node so Scene can dispatch the native
+				//  travel state (0x313) outside this handler's call stack.
+				Scene::WireTravelCtrlNode = node;
 			}
 			if (!gate(5))
 				return;
@@ -3863,6 +3936,28 @@ public:
 			thread->SetFrameWait((thread->IsSceneTimeSynced() ? Scene::TotalFrames : Scene::NewFrameNumber) + 1);
 		};
 		Node* const node20 = ParamNode(node, 0x20);
+		if (std::getenv("TOD_WIRE_TRACE"))
+		{
+			//  Wire-follow state census: which entity carries the wire attach
+			//  point and where it is over time. The native travel blends the
+			//  attach node's world position into the player target, so a
+			//  static attach node means no travel regardless of the animation.
+			static int lastLoggedSecond = -1;
+			const int second = (int)(Scene::TotalFrames / 30);
+			if (second != lastLoggedSecond)
+			{
+				lastLoggedSecond = second;
+				Node* const attach = ParamNode(node20, 0x50);
+				Vector4f np{}, ap{};
+				if (node20) node20->GetWorldPos(np);
+				if (attach) attach->GetWorldPos(ap);
+				LogDump::LogA("WIRE5F8FB0 state=%d node20=%s(%p) attach=%s(%p) nodePos=(%.1f,%.1f,%.1f) attachPos=(%.1f,%.1f,%.1f)\n",
+				              state,
+				              node20 && node20->GetName() ? node20->GetName() : "?", (void*)node20,
+				              attach && attach->GetName() ? attach->GetName() : "?", (void*)attach,
+				              np.x, np.y, np.z, ap.x, ap.y, ap.z);
+			}
+		}
 		Node* n1f0h = nullptr;
 		uint32_t w80h = 0;
 		Node* pollNodeH = nullptr;
@@ -4118,7 +4213,7 @@ public:
 				conv1H[2] = slotF(14);
 				conv1H[3] = 0.0f;
 				if (node)
-					node->ConvertDirectionToWorldSpace((int*)conv1H);
+					node->ConvertDirectionToWorldSpaceV4((int*)conv1H);
 				if (tBuiltin)
 					tBuiltin->GetLeftVector(leftVecH);
 				conv2H[0] = leftVecH.x;
@@ -4126,7 +4221,7 @@ public:
 				conv2H[2] = leftVecH.z;
 				conv2H[3] = leftVecH.a;
 				if (node)
-					node->ConvertDirectionToWorldSpace((int*)conv2H);
+					node->ConvertDirectionToWorldSpaceV4((int*)conv2H);
 				randFH = 0.0f;
 				if (tBuiltin)
 					tBuiltin->Rand_number(&randFH);
@@ -4399,7 +4494,7 @@ public:
 					tBuiltin->GetInVector(inVec);
 				float buf[4] = { inVec.x, inVec.y, inVec.z, inVec.a };
 				if (node)
-					node->ConvertDirectionToWorldSpace((int*)buf);
+					node->ConvertDirectionToWorldSpaceV4((int*)buf);
 				slotF(0) = buf[0];
 				slotF(1) = buf[1];
 				slotF(2) = buf[2];
@@ -4544,7 +4639,7 @@ public:
 		{
 			float buf[4] = { slotF(0), slotF(1), slotF(2), 0.0f };
 			if (node)
-				node->ConvertDirectionFromWorldSpace((int*)buf);
+				node->ConvertDirectionFromWorldSpaceV4((int*)buf);
 			slotF(3) = buf[0];
 			slotF(4) = buf[1];
 			slotF(5) = buf[2];
@@ -5381,7 +5476,7 @@ public:
 			std::memcpy(buf, p9, sizeof(p9));
 			buf[3] = 0.0f;
 			if (node)
-				node->ConvertDirectionToWorldSpace((int*)buf);
+				node->ConvertDirectionToWorldSpaceV4((int*)buf);
 			slotF(3) = buf[0];
 			slotF(4) = buf[1];
 			slotF(5) = buf[2];
@@ -5396,7 +5491,7 @@ public:
 			std::memcpy(buf, p10, sizeof(p10));
 			buf[3] = 0.0f;
 			if (node)
-				node->ConvertDirectionToWorldSpace((int*)buf);
+				node->ConvertDirectionToWorldSpaceV4((int*)buf);
 			slotF(6) = buf[0];
 			slotF(7) = buf[1];
 			slotF(8) = buf[2];

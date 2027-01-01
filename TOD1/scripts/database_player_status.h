@@ -50,13 +50,13 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out). Out is
+	//  Script->PollPropertyWord_869E80(node, id, &out). Out is
 	//  zeroed first (HUD_mission PollWord_869E80 precedent).
 	static void PollWord_869E80(Node* node, const uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: poll one script-entity property word (@86A6A0):
@@ -103,39 +103,38 @@ public:
 		return count;
 	}
 
-	//  Purpose: first word of a list element via repo op10
-	//  ([] integer). A 16-word buffer receives the element so
-	//  multi-word struct elements (list(s_overall_award),
-	//  list(s_scorenotification)) do not overflow; only word0
-	//  is returned (master_control_cheat_ctrl ListIndexWord
-	//  precedent, widened buffer).
+	//  Purpose: first word of a list element. Struct elements keep their
+	//  field words inline (StructType::StructType explains the port's inline
+	//  representation), so the element address is the record itself.
 	static uint32_t ListElemWordOf(DataType* type, const uint32_t listWord, const int index)
 	{
-		uint32_t out[16] = {};
-		if (type && listWord)
-		{
-			uint32_t list = listWord;
-			int idx = index;
-			int* pp[3] = {(int*)out, &idx, (int*)&list};
-			type->PerformOperation(10, pp);
-		}
-		return out[0];
+		return ListElemWordAt(type, listWord, index, 0);
 	}
 
-	//  Purpose: element word at wordIndex within a struct list
-	//  element via repo op10 into a 16-word buffer
-	//  (master_control_cheat_ctrl ListIndexWords precedent).
+	//  Purpose: element word at wordIndex within a list element, without
+	//  cloning the element. Used to pull individual struct field words
+	//  (e.g. the award record's four words) out of a script list.
 	static uint32_t ListElemWordAt(DataType* type, const uint32_t listWord, const int index, const int wordIndex)
 	{
-		uint32_t out[16] = {};
-		if (type && listWord && wordIndex >= 0 && wordIndex < 16)
+		if (!type || !listWord || index < 0 || wordIndex < 0)
+			return 0;
+
+		if (type->TypeId == DataType::TYPE_LIST)
 		{
-			uint32_t list = listWord;
-			int idx = index;
-			int* pp[3] = {(int*)out, &idx, (int*)&list};
-			type->PerformOperation(10, pp);
+			ListType* const listType = static_cast<ListType*>(type);
+			const uint32_t* const words = static_cast<const uint32_t*>(
+				listType->ReadElementAddress(listWord, index));
+			if (!words || wordIndex >= (int)listType->ElementWords())
+				return 0;
+			return words[wordIndex];
 		}
-		return out[wordIndex];
+
+		uint32_t out[16] = {};
+		uint32_t list = listWord;
+		int idx = index;
+		int* pp[3] = {(int*)out, &idx, (int*)&list};
+		type->PerformOperation(10, pp);
+		return out[0];
 	}
 
 	//  Purpose: repo ListType op9 (push_back) with the repo
@@ -840,15 +839,31 @@ public:
 		DataType* const type368 = (DataType*)GlobalScriptsArray[368];
 		DataType* const type72 = (DataType*)GlobalScriptsArray[72];
 
-		uint32_t awardWord = 0;
-		uint32_t* award = nullptr;
+		//  The award record is a 4-field s_overall_award struct
+		//  (TargetScore, OverallAwardType, AwardString, TutAwardString)
+		//  and the port stores struct records inline, so the storage has to
+		//  be a full-width record rather than a single word: passing one
+		//  uint32_t here is what made ReturnNew memset/construct past the
+		//  stack slot (ASan stack-buffer-overflow, 16-byte write).
+		uint32_t awardBlock[8] = {};
+		uint32_t* award = awardBlock;
 		if (type72)
 		{
-			type72->ReturnNew(&awardWord);
-			award = (uint32_t*)(uintptr_t)awardWord;
+			const unsigned int words = (type72->TypeId == DataType::TYPE_STRUCT)
+				? static_cast<StructType*>(type72)->GetRecordWords()
+				: (unsigned int)type72->Size;
+			if (words > (sizeof(awardBlock) / sizeof(awardBlock[0])))
+			{
+				//  Unexpectedly wide struct definition: fall back to heap
+				//  storage so the field construction stays in bounds.
+				award = new uint32_t[words]();
+				type72->ReturnNew(award);
+			}
+			else
+			{
+				type72->ReturnNew(awardBlock);
+			}
 		}
-		if (!award)
-			award = new uint32_t[4]();
 
 		node->_86B4B0(4);
 		parameters[0x30 / sizeof(uint32_t)] = 0;
@@ -953,9 +968,9 @@ public:
 			parameters[0x200 / sizeof(uint32_t)] = 0x6f;
 		}
 
-		if (type72 && awardWord)
-			type72->Delete((char*)&awardWord);
-		else
+		if (type72)
+			type72->Delete((char*)award);
+		if (award != awardBlock)
 			delete[] award;
 	}
 

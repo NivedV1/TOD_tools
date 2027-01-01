@@ -437,13 +437,13 @@ public:
 	static uint32_t ListElem50(uint32_t listWord, int index) { return ListElem(50, listWord, index); }
 
 	// Purpose: poll one entity property word (@0x869E80 thunk):
-	// Script->GetEntityPropertyValue(node, id, &out), out zeroed first.
+	// Script->PollPropertyWord_869E80(node, id, &out), out zeroed first.
 	static void PollWord869E80(Node* node, uint32_t propertyIndex, uint32_t& out)
 	{
 		out = 0;
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	// Purpose: poll one script-entity property (@0x86A6A0):
@@ -461,7 +461,7 @@ public:
 	{
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->AddScriptProperty(propertyIndex, &value);
+			node->AddScriptPropertyWord(propertyIndex, (const uint32_t)value);
 	}
 
 	// Purpose: direct script send (@0x869E60 thunk): forwards to the
@@ -3602,7 +3602,7 @@ public:
 			out = Vector4f();
 			if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 			    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-				node->m_ScriptEntity->Script->GetEntityPropertyValue(node, property, (int*)&out);
+				node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, property, (int*)&out);
 		};
 		auto hasTextColor = [&](Node* node) -> bool {
 			uint32_t args[2] = { 0, (uint32_t)(uintptr_t)"text_color" };

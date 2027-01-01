@@ -65,7 +65,7 @@ public:
 
 	//  Mega-proc @0x719070 first procedure (REA + objdump decomposition):
 	//  cache-node parameter fill. Phases 4-6 below are generated from the
-	//  @719070 disassembly (GetPropertyId/GetCommand/FindNode triplets with
+	//  @719070 disassembly (GetPropertyId/GetMessageId/FindNode triplets with
 	//  notify ids and Cache parameter offsets, verified against raw objdump;
 	//  stage-1 two-stage find names resolved via the callee-saved %ebx string
 	//  pointer). Phases 1-3 and 7-8 are hand-ported from the same evidence.
@@ -410,123 +410,125 @@ public:
 		  CacheScriptNode->_86B4B0(86);
 		  CacheScriptNode->m_Parameters[118] = (uint32_t)ga[0]; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("command_walk", false);
+		// Resolve existing command IDs (@488040); registering new IDs here
+		// disconnects sound/movie callbacks from their baked handlers.
+		{ const int32_t cmdId = GetCommandByName("command_walk");
 		  CacheScriptNode->_86B4B0(87);
 		  CacheScriptNode->m_Parameters[119] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("command_run", false);
+		{ const int32_t cmdId = GetCommandByName("command_run");
 		  CacheScriptNode->_86B4B0(88);
 		  CacheScriptNode->m_Parameters[120] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("command_sprint", false);
+		{ const int32_t cmdId = GetCommandByName("command_sprint");
 		  CacheScriptNode->_86B4B0(89);
 		  CacheScriptNode->m_Parameters[121] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("path_ended", false);
+		{ const int32_t cmdId = GetCommandByName("path_ended");
 		  CacheScriptNode->_86B4B0(90);
 		  CacheScriptNode->m_Parameters[122] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("path_end", false);
+		{ const int32_t cmdId = GetCommandByName("path_end");
 		  CacheScriptNode->_86B4B0(91);
 		  CacheScriptNode->m_Parameters[123] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("at_last_point", false);
+		{ const int32_t cmdId = GetCommandByName("at_last_point");
 		  CacheScriptNode->_86B4B0(92);
 		  CacheScriptNode->m_Parameters[124] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("at_first_point", false);
+		{ const int32_t cmdId = GetCommandByName("at_first_point");
 		  CacheScriptNode->_86B4B0(93);
 		  CacheScriptNode->m_Parameters[125] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("at_point", false);
+		{ const int32_t cmdId = GetCommandByName("at_point");
 		  CacheScriptNode->_86B4B0(94);
 		  CacheScriptNode->m_Parameters[126] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("fin", false);
+		{ const int32_t cmdId = GetCommandByName("fin");
 		  CacheScriptNode->_86B4B0(95);
 		  CacheScriptNode->m_Parameters[127] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("half_fin", false);
+		{ const int32_t cmdId = GetCommandByName("half_fin");
 		  CacheScriptNode->_86B4B0(96);
 		  CacheScriptNode->m_Parameters[128] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("fin_look", false);
+		{ const int32_t cmdId = GetCommandByName("fin_look");
 		  CacheScriptNode->_86B4B0(97);
 		  CacheScriptNode->m_Parameters[129] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("bl_fin", false);
+		{ const int32_t cmdId = GetCommandByName("bl_fin");
 		  CacheScriptNode->_86B4B0(98);
 		  CacheScriptNode->m_Parameters[130] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("al_fin", false);
+		{ const int32_t cmdId = GetCommandByName("al_fin");
 		  CacheScriptNode->_86B4B0(99);
 		  CacheScriptNode->m_Parameters[131] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("wire_end_into", false);
+		{ const int32_t cmdId = GetCommandByName("wire_end_into");
 		  CacheScriptNode->_86B4B0(100);
 		  CacheScriptNode->m_Parameters[132] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("wire_end_outof", false);
+		{ const int32_t cmdId = GetCommandByName("wire_end_outof");
 		  CacheScriptNode->_86B4B0(101);
 		  CacheScriptNode->m_Parameters[133] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("Cutscene_sound_played", false);
+		{ const int32_t cmdId = GetCommandByName("Cutscene_sound_played");
 		  CacheScriptNode->_86B4B0(102);
 		  CacheScriptNode->m_Parameters[134] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("Mission_sound_played", false);
+		{ const int32_t cmdId = GetCommandByName("Mission_sound_played");
 		  CacheScriptNode->_86B4B0(103);
 		  CacheScriptNode->m_Parameters[135] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("Finish_event", false);
+		{ const int32_t cmdId = GetCommandByName("Finish_event");
 		  CacheScriptNode->_86B4B0(104);
 		  CacheScriptNode->m_Parameters[136] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("skidding_finished", false);
+		{ const int32_t cmdId = GetCommandByName("skidding_finished");
 		  CacheScriptNode->_86B4B0(105);
 		  CacheScriptNode->m_Parameters[137] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("VehicleSoundStopped", false);
+		{ const int32_t cmdId = GetCommandByName("VehicleSoundStopped");
 		  CacheScriptNode->_86B4B0(106);
 		  CacheScriptNode->m_Parameters[138] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("combo_all_done", false);
+		{ const int32_t cmdId = GetCommandByName("combo_all_done");
 		  CacheScriptNode->_86B4B0(107);
 		  CacheScriptNode->m_Parameters[139] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("Track_finished", false);
+		{ const int32_t cmdId = GetCommandByName("Track_finished");
 		  CacheScriptNode->_86B4B0(108);
 		  CacheScriptNode->m_Parameters[140] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("Combo1Finished", false);
+		{ const int32_t cmdId = GetCommandByName("Combo1Finished");
 		  CacheScriptNode->_86B4B0(109);
 		  CacheScriptNode->m_Parameters[141] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("Combo2Finished", false);
+		{ const int32_t cmdId = GetCommandByName("Combo2Finished");
 		  CacheScriptNode->_86B4B0(110);
 		  CacheScriptNode->m_Parameters[142] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("Combo4Finished", false);
+		{ const int32_t cmdId = GetCommandByName("Combo4Finished");
 		  CacheScriptNode->_86B4B0(111);
 		  CacheScriptNode->m_Parameters[143] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("finish_area", false);
+		{ const int32_t cmdId = GetCommandByName("finish_area");
 		  CacheScriptNode->_86B4B0(112);
 		  CacheScriptNode->m_Parameters[144] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("Speak_Played", false);
+		{ const int32_t cmdId = GetCommandByName("Speak_Played");
 		  CacheScriptNode->_86B4B0(113);
 		  CacheScriptNode->m_Parameters[145] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("Player_Speak_played", false);
+		{ const int32_t cmdId = GetCommandByName("Player_Speak_played");
 		  CacheScriptNode->_86B4B0(114);
 		  CacheScriptNode->m_Parameters[146] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("cutscene_finished", false);
+		{ const int32_t cmdId = GetCommandByName("cutscene_finished");
 		  CacheScriptNode->_86B4B0(115);
 		  CacheScriptNode->m_Parameters[147] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
-		{ const int32_t cmdId = GetCommand("video_allocate_finished", false);
+		{ const int32_t cmdId = GetCommandByName("video_allocate_finished");
 		  CacheScriptNode->_86B4B0(116);
 		  CacheScriptNode->m_Parameters[148] = (uint32_t)cmdId; }
 		if (thread->HasCallStackRef()) return;
@@ -1170,7 +1172,7 @@ public:
 				{
 					uint32_t index = 0;
 					if (child->m_ScriptEntity && child->m_ScriptEntity->Script)
-						child->m_ScriptEntity->Script->GetEntityPropertyValue(child, 1, (int*)&index);
+						child->m_ScriptEntity->Script->PollPropertyWord_869E80(child, 1, (int*)&index);
 
 					int value = 0;
 					child->GetScriptEntityPropertyValue(0xA9F, (uint8_t*)&value);
@@ -1854,7 +1856,7 @@ public:
 		{
 			out = 0;
 			if (n && n->m_ScriptEntity && n->m_ScriptEntity->Script)
-				n->m_ScriptEntity->Script->GetEntityPropertyValue(n, propId, (int*)&out);
+				n->m_ScriptEntity->Script->PollPropertyWord_869E80(n, propId, (int*)&out);
 		};
 
 		ListType* const entityListType = (ListType*)ListEntityTypeForCache();
@@ -1913,9 +1915,9 @@ public:
 
 			cacheNode->_86B4B0(0xE5);
 			void* const list414b = cacheList(0x414);
-			Node* const subNode = (lastSedan && lastSedan->m_Parameters)
-				? (Node*)(uintptr_t)lastSedan->m_Parameters[0x40 / sizeof(uint32_t)]
-				: nullptr;
+            // @71C44E reads the Node object's +0x40 parent link, not a
+            // script parameter. Walk sibling vehicle definitions from it.
+            Node* const subNode = lastSedan ? lastSedan->m_Parent : nullptr;
 			Fill713FA0(thread, list414b, subNode);
 			if (thread->HasCallStackRef())
 				return;
@@ -1962,9 +1964,8 @@ public:
 				entityListType->PerformOperation(11, pp);
 			}
 
-			Node* const modRoot = (defaultDamageMod && defaultDamageMod->m_Parameters)
-				? (Node*)(uintptr_t)defaultDamageMod->m_Parameters[0x40 / sizeof(uint32_t)]
-				: nullptr;
+            // @71C864 likewise reads the object's parent link.
+            Node* const modRoot = defaultDamageMod ? defaultDamageMod->m_Parent : nullptr;
 			struct { const char* name; int index; } const damageRows[] = {
 				{"CharacterDamageMod", 0}, {"VehicleDamageMod", 1},
 				{"VehicleDamageMod", 2}, {"MeleeWeaponDamageMod", 3},
@@ -2048,7 +2049,7 @@ public:
 		{
 			out = 0;
 			if (n && n->m_ScriptEntity && n->m_ScriptEntity->Script)
-				n->m_ScriptEntity->Script->GetEntityPropertyValue(n, propId, (int*)&out);
+				n->m_ScriptEntity->Script->PollPropertyWord_869E80(n, propId, (int*)&out);
 		};
 		auto op11Entity = [&](const uint32_t listOff, const int index, Node* value)
 		{
@@ -3471,7 +3472,7 @@ public:
 				auto pollWord = [&](Node* n, uint32_t index) -> uint32_t {
 					uint32_t out = 0;
 					if (plausible(n) && n->m_ScriptEntity && n->m_ScriptEntity->Script)
-						n->m_ScriptEntity->Script->GetEntityPropertyValue(n, index, (int*)&out);
+						n->m_ScriptEntity->Script->PollPropertyWord_869E80(n, index, (int*)&out);
 					return out;
 				};
 				Node* const chainNode = paramNode(paramNode(CacheScriptNode, 0x254), 0x4C);
@@ -3510,7 +3511,7 @@ public:
 				auto pollWord = [&](Node* n, uint32_t index) -> uint32_t {
 					uint32_t out = 0;
 					if (plausible(n) && n->m_ScriptEntity && n->m_ScriptEntity->Script)
-						n->m_ScriptEntity->Script->GetEntityPropertyValue(n, index, (int*)&out);
+						n->m_ScriptEntity->Script->PollPropertyWord_869E80(n, index, (int*)&out);
 					return out;
 				};
 				Node* const idx6Node = paramNode(CacheScriptNode, 0x390);

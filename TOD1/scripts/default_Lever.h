@@ -79,13 +79,13 @@ public:
 	}
 
 	//  Purpose: poll one entity property word (@0x869E80 thunk):
-	//  Script->GetEntityPropertyValue(node, id, &out), out zeroed first.
+	//  Script->PollPropertyWord_869E80(node, id, &out), out zeroed first.
 	static void PollWord_869E80(Node* node, const int propertyId, int& out)
 	{
 		out = 0;
 		if (node && (uintptr_t)node >= 0x1000000 && ((uintptr_t)node & 3) == 0 &&
 		    node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyId, &out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyId, &out);
 	}
 
 	//  Purpose: element word of a list handle through the checked ListType

@@ -11,14 +11,14 @@ public:
 	}
 
 	//  Purpose: poll one entity property word as a float via the
-	//  @0x869E80 thunk (Script->GetEntityPropertyValue(node, id,
+	//  @0x869E80 thunk (Script->PollPropertyWord_869E80(node, id,
 	//  &out)); out zeroed first (camera_system PollWord precedent;
 	//  native passes an uninitialized stack slot).
 	static void PollFloat_869E80(Node* node, uint32_t propertyIndex, float& out)
 	{
 		out = 0.0f;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: poll one entity property word via @0x869E80 (see
@@ -27,7 +27,7 @@ public:
 	{
 		out = 0;
 		if (node && node->m_ScriptEntity && node->m_ScriptEntity->Script)
-			node->m_ScriptEntity->Script->GetEntityPropertyValue(node, propertyIndex, (int*)&out);
+			node->m_ScriptEntity->Script->PollPropertyWord_869E80(node, propertyIndex, (int*)&out);
 	}
 
 	//  Purpose: poll a Node*-valued property (@0x86A6A0
@@ -200,9 +200,10 @@ public:
 	//  operations used throughout this script: ReturnNew
 	//  (@0x87AE70) allocates a zeroed 2-word buffer into the slot,
 	//  Delete (@0x87AE10) frees the buffer without nulling the
-	//  slot (native), Clone (@0x87AD80) copies the 2 words. The
-	//  repo StructType has no ReturnNew/Delete overrides (base
-	//  no-ops), so the buffer is modelled here following
+	//  slot (native), Clone (@0x87AD80) copies the 2 words.
+	//  StructType implements those three overrides itself
+	//  (StructType.h); this helper keeps the older raw-buffer form
+	//  for code that stores the handle itself, following the
 	//  master_mission_ctrl MissionDataNew/Delete precedent.
 	static void GenericResDelete(uint32_t& slot)
 	{
@@ -7487,7 +7488,7 @@ public:
 	//  TriggerScript (0x4A,0xE8) on params+0x48/+0x4C
 	//  gated, TriggerScript (0x4D,0xDE,{word1,1}) on
 	//  word0 node). Ends with DecreaseStateMessageCount.
-	static void State_4BB8F0(ScriptThread* thread, void*)
+	static void State_4BB8F0(ScriptThread* thread, void* args)
 	{
 		Node* node = ScriptThread::CurrentScriptNode;
 		uint32_t* parameters = node->m_Parameters;
@@ -7719,9 +7720,11 @@ public:
 			(void)flags;
 		}
 
+		// The caller supplies {sound slot, allocation callback node}; local
+		// slot 1 belongs to the resource scan and is not this request.
 		if (slots[0x24 / sizeof(uint32_t)] != 0)
 		{
-			uint32_t* structBuf = (uint32_t*)(uintptr_t)slots[1];
+			uint32_t* const structBuf = (uint32_t*)args;
 			node->_86B4B0(0x31);
 			parameters[0xD8 / sizeof(uint32_t)] = structBuf ? structBuf[1] : 0;
 			node->_86B4B0(0x32);
@@ -7734,7 +7737,7 @@ public:
 			goto DECREASE;
 		}
 		{
-			uint32_t* structBuf = (uint32_t*)(uintptr_t)slots[1];
+			uint32_t* const structBuf = (uint32_t*)args;
 			Node* slotNode = structBuf ? (Node*)(uintptr_t)structBuf[0] : nullptr;
 			if (!slotNode)
 				goto DECREASE;

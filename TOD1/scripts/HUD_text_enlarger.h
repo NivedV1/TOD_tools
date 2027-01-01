@@ -91,7 +91,7 @@ public:
 			Node* const argNode = (Node*)(uintptr_t)argWords[0];
 			uint32_t angleBits = 0;
 			if (argNode && argNode->m_ScriptEntity && argNode->m_ScriptEntity->Script)
-				argNode->m_ScriptEntity->Script->GetEntityPropertyValue(
+				argNode->m_ScriptEntity->Script->PollPropertyWord_869E80(
 					argNode, 0x10e, (int*)&angleBits);
 			((Sprite*)node)->SetAngle(*(const float*)&angleBits);
 
