@@ -617,6 +617,17 @@ item with the runtime receiver/caller/state when dumped; log newly found callees
   `PLACEHOLDER_SCRIPTS_PLAN.md:561` gate-skeleton steering/sound blocks and ~47 states /
   12 gates remain; 8 stubs done (`VmCall_62BF90`, `Helper_62E1B0/803570/808480/8091F0`).
   Dump gated steering/sound/exit behavior and resolve dynamic-exit targets.
+- [ ] Which send reaches the AICtrl's driving states and through which receiver. Port state
+  (2027-01-02): with the `_48A7E0` frame-order fix the attach completes for `Vehicle01..05`
+  — `INITHANDLED` 0x13A/0x13B on every `vehicle_root`, then
+  `vehicle_ai::State_803B10` runs and fills the AICtrl's `params+0xFC` with the live
+  `MoveCtrl` node (`VELTRACE enter13B ... parent48=...car_move_ctrl,live=1`). What never
+  happens is the point/angular velocity store: `VELTRACE pointvel off=0x1EC/0x1FC/0x298`
+  prints nothing, i.e. no state that calls @0x4CF3C0/@0x4CF430/@0x932560 ever runs because
+  nothing sends the AICtrl `0x123`/`0x124`/`0x17E`/`0x17F`/`0x16B`/`0x16D`. Dump, in the GOG
+  closure, the sender of those command ids to a `vehicle_ai` node (mission/traffic director,
+  `traffic_vehicle_placeholder::VmCall_7C5350`, or `vehicle_root` state @0x824B80) and the
+  `ecx` receiver at each `call [reg+0x..]` into the velocity setters.
 - [ ] `Vehicle_sound_ctrl` class `@0x831260`, thunk `@0x8265A0` (70 members / 48 methods /
   76 states; 24 markers); `VehicleSoundStopped` command id; remaining VmCall /
   `_86B4B0(0x31/0x32)` sound-buffer receivers (the WIP `camera_sound_ctrl.h` `State_4BB8F0`
