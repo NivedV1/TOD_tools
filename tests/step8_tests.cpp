@@ -1499,14 +1499,16 @@ int main()
 
         VectorType vec(DataType::ScriptTypeId::TYPE_VECTOR, "step8_vec", DataType::ScriptTypeSize::TYPE_VECTOR_SIZE);
         float vvals[3] = {};
-        //  Native contract: a separator is required after the 3rd component
-        //  too (VectorType.cpp check before return), but it is not counted
-        //  in the consumed length.
         const char* vtext = "1.5  -2.25 3.0 ";
         const int vconsumed = vec.MakeFromString(vtext, (char*)vvals);
         check(vconsumed == (int)std::strlen(vtext) - 1 && close(vvals[0], 1.5f) &&
                   close(vvals[1], -2.25f) && close(vvals[2], 3.f),
               "VectorType::MakeFromString parses 3 floats (multi-space)");
+        const char* gravity = "0.000000 -10.000000 0.000000";
+        const int gravityConsumed = vec.MakeFromString(gravity, reinterpret_cast<char*>(vvals));
+        check(gravityConsumed == (int)std::strlen(gravity) &&
+                  close(vvals[0], 0.f) && close(vvals[1], -10.f) && close(vvals[2], 0.f),
+              "VectorType accepts the authored gravity default without trailing whitespace");
     }
 
     //  Property-list checksum format (@873445, observed): each entry is

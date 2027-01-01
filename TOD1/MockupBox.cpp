@@ -143,6 +143,10 @@ MockupBox::~MockupBox()
 //  equivalent, so only the base call is reproduced here.
 void MockupBox::Instantiate()
 {
+    // Authored extents are applied after construction. Refresh the bound
+    // before Node::Instantiate updates the spatial tree; the MM010 cable
+    // otherwise keeps the default three-unit cube's culling sphere.
+    CalculateDimensions();
     Node::Instantiate();
 }
 
@@ -249,16 +253,19 @@ void MockupBox::Render()
 
     Light::GetGlobalList()->_880E70(&m_RenderLights, m_FrameBuffer);
 
-    if (m_Collision && m_Collision->m_Owner == this)
     {
-        //  @8CEB2C..@8CF612: when this node owns its collision volume the native
-        //  code rebuilds an oriented matrix from the world matrix and the
-        //  m_Left/m_Right/m_Front/m_Back/m_Height extents (the unit cube is
-        //  scaled to the configured box) and submits it. The inlined matrix
-        //  assembly is not reproduced here; the world matrix is submitted.
+        // Scale the shared [-1,1] cube to the authored box extents, then
+        // place it in the scene. A static cable has no CollisionInfo owner
+        // but still needs its own matrix; inheriting a previous draw's
+        // matrix rendered neither its thickness nor its 198-unit length.
+        using namespace DirectX;
         DirectX::XMMATRIX world;
         GetWorldMatrix(world);
-        m_FrameBuffer->SubmitSetModelMatrixCommand(world);
+        XMMATRIX box = XMMatrixScaling((m_Right - m_Left) * .5f, m_Height * .5f,
+                                      (m_Back - m_Front) * .5f) *
+                       XMMatrixTranslation((m_Left + m_Right) * .5f, m_Height * .5f,
+                                           (m_Front + m_Back) * .5f) * world;
+        m_FrameBuffer->SubmitSetModelMatrixCommand(box);
     }
 
     //  @8CF617: bind the texture and opacity for the shared mesh.
@@ -271,6 +278,9 @@ void MockupBox::Render()
     //  continuation flushes the light list (@880EE0), commits the frame buffer
     //  and selects the final layer; the shared mesh is submitted before it.
     m_FrameBuffer->SubmitRenderMeshBufferCommand(MeshBufferPtr, m_Opacity);
+    // Balance the lighting setup just like the metric-texture branch;
+    // otherwise later models and the player inherit this box's light state.
+    Light::GetGlobalList()->_880EE0(&m_RenderLights, m_FrameBuffer);
     m_FrameBuffer->_436BF0();
     m_Id._3 &= ~1u;
     m_FrameBuffer->_436040(2, 0.f);

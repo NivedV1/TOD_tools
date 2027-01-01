@@ -44,7 +44,15 @@ int StreamedWAV::OggSeekCallback(void* datasource, INT64 pos, int seektype)
 
 int StreamedWAV::OggCloseCallback(void* datasource)
 {
-    delete datasource;
+    //  Vorbisfile hands back the pointer handed to ov_open_callbacks, typed
+    //  void*, so `delete datasource` resolves to the GLOBAL operator delete.
+    //  The datasource is a FileBuffer, which allocates through
+    //  FileBuffer::operator new (MemoryManager/SystemSubAllocator -> malloc)
+    //  and must therefore be released through FileBuffer::operator delete
+    //  (MemoryManager::ReleaseMemory). Deleting the void* skipped the class
+    //  delete and freed an engine allocation with the CRT operator
+    //  (AddressSanitizer: alloc-dealloc-mismatch malloc vs operator delete).
+    delete static_cast<FileBuffer*>(datasource);
     return 0;
 }
 

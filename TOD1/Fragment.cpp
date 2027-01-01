@@ -16,6 +16,12 @@ void Fragment::SetFragmentName(const char* fragmentname)
     if (m_Name)
         delete[] m_Name;
 
+    if (!fragmentname)
+    {
+        m_Name = nullptr;
+        return;
+    }
+
     m_Name = new char[strlen(fragmentname) + 1];
     strcpy(m_Name, fragmentname);
 }

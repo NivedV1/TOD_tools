@@ -239,6 +239,13 @@ AuxQuadTree::AuxQuadTree(Node* owner)
     field_4D = (uint8_t)((field_4D & 0x88) | 0x08);
     field_30 = 0;
     field_18 = 0;
+    //  Port deviation: a fresh quad is linked into no cell, so its four bucket
+    //  slots start at the -1 "unlinked" sentinel. QuadTree::InsertEntry resets
+    //  them the same way before its first insert; seeding them here keeps an
+    //  unlink/refresh that runs before any insert (SetParent -> _88D230 ->
+    //  AuxQuadTree::_8A3320 on a quad that was never placed) from reading
+    //  indeterminate cell indices out of the pool.
+    field_10[0] = field_10[1] = field_10[2] = field_10[3] = -1;
     field_20 = nullptr;
     field_24 = nullptr;
     field_28 = nullptr;
@@ -366,6 +373,11 @@ void AuxQuadTree::_8A6000(AuxQuadTree* qdtree)
 // spatial quad tree (main or aux, selected by field_4D bit 6) holds it.
 // Clears the membership bit 0x10 only after an actual unlink; repeated calls
 // are no-ops so cell pool release cannot happen twice.
+bool AuxQuadTree::IsLiveTree(const AuxQuadTree* tree)
+{
+    return IsLiveQuad(tree);
+}
+
 void AuxQuadTree::UnlinkSpatialTree()
 {
     if ((field_4D & 0x10) == 0)
@@ -387,6 +399,20 @@ void AuxQuadTree::Refresh()
     if (!refreshVisited.insert(this).second)
         return;
     ++refreshDepth;
+
+    //  Port guard: the owner of this aux-tree node can already be gone
+    //  (AuxQuadTree::GetForNode walks an owner without a collision volume
+    //  up through its parents, so Node::SetFlags from a script can land
+    //  here with an owner that no longer exists). Everything below reads
+    //  m_Owner's bounds, flags and scene-list index, so refresh the
+    //  siblings only and leave this entry's stale state untouched.
+    if (!Node::IsIntactNode(m_Owner))
+    {
+        for (AuxQuadTree* child = m_FirstSibling; child; child = child->m_NextSibling)
+            child->Refresh();
+        --refreshDepth;
+        return;
+    }
 
     //  @8A2EE0 -- refresh one aux-tree node (and, recursively, its sibling
     //  list): re-register the owner's collision volume, recompute the world
@@ -633,6 +659,19 @@ const uint8_t AuxQuadTree::_8A1310(const CameraMatrix* cammat, const int factor)
 
 void AuxQuadTree::CopyOwnerBounds()
 {
+    //  Native @89F4D0 reads the aux-tree bounds straight from its owner's
+    //  geometry. The port can reach here through Node::SetFlags
+    //  (_88E6A0) on an owner whose own m_QuadTree is still this one but
+    //  whose spatial registration is gone: AuxQuadTree::GetForNode
+    //  legitimately walks an owner without a collision volume up to an
+    //  ancestor that has none either, so a script SetFlags on a plain
+    //  traffic node ended in a null-owner deref here. Keep the previous
+    //  bounds when the owner is no longer registered: the refresh below
+    //  reads them for the render-list quantization and a stale value is
+    //  what the native object would still hold.
+    if (!Node::IsIntactNode(m_Owner))
+        return;
+
     Vector4f bounds;
     Vector4f worldPos;
     m_Owner->GetBounds(bounds);
@@ -667,7 +706,7 @@ void AuxQuadTree::_8A3320()
     //  Port-side guard: during teardown the owner may already be gone
     //  while its aux-tree node remains (observed SIGSEGV in
     //  Scene::Destroy via SetParent refresh).
-    if (!IsLiveQuad(this) || !m_Owner)
+    if (!IsLiveQuad(this) || !Node::IsIntactNode(m_Owner))
         return;
     m_Owner->m_Id._3 |= 8;
 
@@ -1027,7 +1066,8 @@ Node* AuxQuadTree::GetRealNode(const int index) const
 Node* AuxQuadTree::GetContactNode(const int index) const
 {
     Node* node = GetRealNode(index);
-    return AuxQuadTree::GetForNode(node)->m_Owner;
+    AuxQuadTree* const tree = AuxQuadTree::GetForNode(node);
+    return tree ? tree->m_Owner : nullptr;
 }
 
 Vector4f* AuxQuadTree::GetPeerContactPoint(const int index) const

@@ -106,6 +106,8 @@ protected:
 
 public:
     Model();    //  @884BA0
+    // Asset backing this model's geometry and optional collision tree.
+    ModelAsset*         GetModelAsset() const { return m_ModelRes.GetAsset<ModelAsset>(); }
     virtual ~Model();   //  @884D70
     virtual Vector4f*   GetBounds(Vector4f& outBounds); //  @884450
     virtual void        stub19();   //  @8CB190

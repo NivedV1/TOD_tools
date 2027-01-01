@@ -17,7 +17,11 @@ public:
     {
         MESSAGE_CLASS_DESTROYED(Fragment);
 
+        //  m_Name is only ever written by SetFragmentName / Folder_'s
+        //  UnloadBlocks, both with new char[] (see the FREED-BY note there),
+        //  so delete[] is the matching release.
         delete[] m_Name;
+        m_Name = nullptr;
     };
 
     void   SetFragmentName(const char* fragmentname); // @87F090

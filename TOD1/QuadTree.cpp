@@ -1,6 +1,7 @@
 #include "QuadTree.h"
 #include "Scene.h"
 #include "AuxQuadTree.h"
+#include <cstdlib>
 
 QuadTreeInfo* QuadTreeInfo::Instance;
 static AuxQuadTreeInfo _auxQuadTreeInfoStorage;
@@ -431,10 +432,51 @@ namespace
     }
 }
 
+namespace
+{
+    //  Purpose: diagnostic for the static quad-tree pool (TOD_QUAD_TRACE).
+    //  The pool (Scene::MainQuadTreeNodes), the tree object (Scene::MainQuadTree)
+    //  and the cell count are process-wide, while every Scene instance releases
+    //  them from its own destructor/release path. A teardown that still walks
+    //  nodes after another Scene freed the pool indexes memory that has since
+    //  been handed to other allocations (observed: heap-buffer-overflow reading
+    //  QuadTreeNode::field_18 in GetCellCenter during Scene::Destroy). Print
+    //  the pool state once per hit so the owning transition can be identified.
+    void TraceQuadPool(const char* where, const int cellIndex)
+    {
+        if (!std::getenv("TOD_QUAD_TRACE"))
+            return;
+        LogDump::LogA("QUADPOOL %s cell=%d pool=%p count=%u tree=%p created=%u\n",
+                      where, cellIndex, (void*)Scene::MainQuadTreeNodes,
+                      (unsigned)Scene::QuadTreeNodesAllocated,
+                      (void*)Scene::MainQuadTree, (unsigned)QuadTree::TreesCreated);
+    }
+
+    //  Purpose: true when a cached cell index can be dereferenced in the pool.
+    bool IsPoolCellUsable(const int cellIndex)
+    {
+        return Scene::MainQuadTreeNodes && Scene::QuadTreeNodesAllocated &&
+               cellIndex >= 0 && (uint32_t)cellIndex < Scene::QuadTreeNodesAllocated;
+    }
+}
+
 void QuadTree::GetCellCenter(const int16_t cellIndex, float* centerXY) const
 {
     //  @8A6500 (observed): walk the parent chain accumulating quadrant
     //  bits, then map cell-space origin to world center.
+    //  Port guard: a cell index cached by a released tree (or a pool that a
+    //  sibling Scene already freed) must not be dereferenced; callers treat the
+    //  zeroed center as "not placed" and re-insert, which is a no-op once the
+    //  pool is gone.
+    if (!centerXY)
+        return;
+    if (!IsPoolCellUsable(cellIndex))
+    {
+        TraceQuadPool("GetCellCenter", cellIndex);
+        centerXY[0] = 0.0f;
+        centerXY[1] = 0.0f;
+        return;
+    }
     const Scene::QuadTreeNode* cell = &Scene::MainQuadTreeNodes[cellIndex];
     const Scene::QuadTreeNode* topCell = cell;
     uint32_t originX = 0;
@@ -452,6 +494,8 @@ void QuadTree::GetCellCenter(const int16_t cellIndex, float* centerXY) const
             originY |= ((bits >> 1) & 1) << (shift & 0x1F);
             originX |= (bits & 1) << (shift & 0x1F);
             topCell = cell;
+            if (!IsPoolCellUsable(parent))
+                break;
             cell = &Scene::MainQuadTreeNodes[parent];
             parent = cell->field_18;
         } while (parent != -1 && ++steps < 64);
@@ -546,6 +590,11 @@ void QuadTree::InsertEntry(AuxQuadTree* entry, const Vector4f& minBounds, const 
     //  descend-insert.
     entry->field_10[0] = entry->field_10[1] = entry->field_10[2] = entry->field_10[3] = -1;
 
+    //  Port guard: with the pool released there is no cell to link into; the
+    //  entry simply stays unlinked (the next CreateQuadTrees re-inserts it).
+    if (!Scene::MainQuadTreeNodes || !Scene::QuadTreeNodesAllocated)
+        return;
+
     QuadTreeInfo* info = QuadTreeInfo::Instance;
     const float halfTree = (float)(LeafsTotal >> 1);
     info->field_3C = (int)(halfTree + minBounds.x) >> field_C;
@@ -582,11 +631,43 @@ void QuadTree::UnlinkEntry(AuxQuadTree* entry)
         if (cellIndex == -1)
             continue;
 
+        //  Port guard: a slot recorded against a pool that has since been
+        //  released (or never placed at all) cannot locate its bucket chain.
+        //  Dropping the stale index leaves the entry for the re-insert that
+        //  InsertEntryChecked always performs after UnlinkEntry.
+        if (!IsPoolCellUsable(cellIndex))
+        {
+            TraceQuadPool("UnlinkEntry", cellIndex);
+            entry->field_10[slot] = -1;
+            continue;
+        }
+
         Scene::QuadTreeNode* cell = &Scene::MainQuadTreeNodes[cellIndex];
 
+        //  Purpose: splice `entry` out of the cell's bucket chain for `slot`.
+        //  The chain stores raw AuxQuadTree* neighbours, and an entry leaves it
+        //  only through this walk, which the scene's teardown reaches via
+        //  Scene::_895F50 while the node tree is still intact. A node destroyed
+        //  by any other path (SetFragment unloading a fragment during
+        //  Scene::Destroy, a script returning a node to its pool) frees its
+        //  quad-tree entry while the spatial pool keeps a chain link to it, so
+        //  following that link dereferences freed memory -- the ASan fault was
+        //  a heap-use-after-free read of the freed entry's field_20 here.
+        //  A dead neighbour cannot be spliced (its link word is gone), so the
+        //  chain is truncated at that point; the entries below it keep stale
+        //  field_10 indices, which InsertEntryChecked already treats as
+        //  unlinked and re-inserts.
         AuxQuadTree** link = reinterpret_cast<AuxQuadTree**>(&cell->field_8[slot]);
         while (*link && *link != entry)
+        {
+            if (!AuxQuadTree::IsLiveTree(*link))
+            {
+                TraceQuadPool("UnlinkEntry", cellIndex);
+                *link = nullptr;
+                break;
+            }
             link = &bucketLink(*link, slot);
+        }
         if (*link == entry)
             *link = bucketLink(entry, slot);
 
@@ -597,6 +678,11 @@ void QuadTree::UnlinkEntry(AuxQuadTree* entry)
         {
             const int16_t parentIndex = cell->field_18;
             if (parentIndex == -1)
+                break;
+
+            //  Port guard: cells inherited from a previous tree's pool must not
+            //  lead the collapse walk outside the live pool.
+            if (!IsPoolCellUsable(parentIndex))
                 break;
 
             bool empty = cell->field_0[0] == -1 && cell->field_0[1] == -1 &&
@@ -647,8 +733,13 @@ void QuadTree::InsertEntryChecked(AuxQuadTree* entry, const Vector4f& minBounds,
     for (int slot = 0; slot < 4; ++slot)
     {
         const int16_t cellIndex = entry->field_10[slot];
-        if (cellIndex == -1)
+        //  Port guard: a cached index from a released pool cannot be mapped
+        //  back to a center; treat the slot as unlinked so the entry is
+        //  re-inserted (InsertEntry no-ops while the pool is gone).
+        if (cellIndex == -1 || !IsPoolCellUsable(cellIndex))
         {
+            if (cellIndex != -1)
+                TraceQuadPool("InsertEntryChecked", cellIndex);
             halfs[slot] = -1.0f; //  native sentinel float @9B3364
             continue;
         }

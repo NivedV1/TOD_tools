@@ -217,6 +217,10 @@ add_executable(gfx_smoke
     gfx/Texture_OGL.cpp
     gfx/MeshBuffer_OGL.cpp
 )
+# The smoke binary links only SDL/GL, so it builds the shared GL backend
+# without the engine's HUD and loading-screen state (VirtualHud,
+# LoadScreenInfo). Those references are compiled out for this target alone.
+target_compile_definitions(gfx_smoke PRIVATE TOD_GFX_SMOKE)
 target_include_directories(gfx_smoke PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/TOD1
     ${CMAKE_CURRENT_SOURCE_DIR}/gfx

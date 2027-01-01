@@ -543,5 +543,109 @@ settles each item. Tick an item once its receivers are recorded here.
 
 ### `@8086B0` (`vehicle_ai.h`)
 
-- [ ] `0x808878` `GetWorldPos` receiver — resolves to `[[arg[1]+4] + elemSize*8]`; record the element index and whether `arg[1]` is a `list(entity)`.
-- [ ] `0x808959`/`0x808B00` vtable `+0x14` call and `params[0x38]`/`params[0x39]` field writes (`piVar2[0x16]`) — confirm the object type.
+- [x] `0x808878` `GetWorldPos` receiver — STATICALLY CONFIRMED from `TOD-GOG.exe` (`.text` VMA `0x401000`, SecuROM-stripped, real body at VA). Disasm `0x80886f-0x808878`: `mov edx,[ecx+4]; mov ecx,[edx+4]; mov ecx,[ecx+eax*8]; call 0x88CA80` = segmented `list(entity)` walk `[[listWord+4]+4 + elem*8]` then `GetWorldPos` (`@0x88CA80`, per port comments). Receiver is the `list(entity)` element `Node*`; port = `Helper_8086B0` `TOD1/scripts/vehicle_ai.h:4891-5037` (`ListStorageElemWord(listWord, 8/3, elemSize65)` -> `firstElem`/`elem3` -> `GetWorldPos`, `:4944-5012`).
+- [x] `0x808959`/`0x808B00` vtable `+0x14` call and `params[0x38]`/`params[0x39]` field writes (`piVar2[0x16]`) — object type CONFIRMED = the same `list(entity)` vehicle placement/steer `Node*` targets `p38`/`p39` (`params[0xE0]`/`params[0xE4]`; `vehicle_ai.h:4951-4952`). Disasm: `mov ecx,[esi+0xe0/e4]; mov edx,[ecx]; movss [ecx+0x58],xmm0; call [edx+0x14]` (`0x80894c-0x808959`, `0x808af3-0x808b00`); the `+0x58` float write matches the port's `*(float*)((char*)p39+0x58)=1.25f` (`:5030`), and the vector-arg virtual is the placement/orient/attach family the port models via `SetWorldPos`/`Move`/`GetOrient`/`SetOrient`/`Instantiate`/`CallPropertySetter(0xF3,1.5)` (`:4955-5043`). Residual naming only: exact `Node` vtable slot `+0x14` symbol not resolved from stripped `.rdata` (indirect call); no ecx/dynamic-exit/SecuROM closure needed for the receiver/object type.
+
+---
+
+## Vehicle drivability: replace the Linux bridge car with the original enter→drive→exit flow
+
+Live source (`linux-port` @ `5bbebe1` + uncommitted WIP). The only working drivable car is a
+developer kinematic hack, `BridgeDriveCar` in `TOD1/Scene.cpp` (struct ~365–531, static
+`bridgeCar` 533; reveal/spawn near player 2377–2390; per-frame `Update` 2554; F-toggle
+enter/exit + W/S throttle + A/D steer inside `Update` 486–530; HUD enter-after-load 2500–2536).
+Its own comment (`Scene.cpp:360`) states the native `car_move_ctrl`/`vehicle_ai` pipeline is
+not driven by the Linux startup/mission bridge. The dev bridge bypasses the normal
+frontend→load→mission-director flow: `BRIDGE census ... missionNamed=0 missionThreads=0
+lists=0 depth=-1 state=-1`, and ENTER/interact trigger folders do not fire for the
+teleported bridge player (`PROGRESS.md:389`). The real script classes are already ported
+(thousands of lines); the gap is live director/trigger/input ownership, traffic activation,
+a set of remaining stubs, and runtime confirmation of the enter/exit chain.
+
+The following need the GOG/Windows closure (GDB/Frida/REA-GOG) or an interactive real-display
+playtest. Static disassembly plus the headless Xvfb/llvmpipe run cannot settle them: blind
+XTest input does not reliably reach a focused player during the slow intro/menu, and the
+Release PIE lacks the gdb type info for the documented `BinkHandle->Frames` skip. Tick each
+item with the runtime receiver/caller/state when dumped; log newly found callees back here.
+
+### Enter / interact / exit chain (`character_Inside_vehicle_Move_ctrl.h`, `vehicle_root.h`)
+
+- [ ] `Trigger_Condition_Vehicle` class `@0x7FAEA0`, park/thunk `@0x7FA680` (Node; 16 members /
+  12 methods / 8 states; `PLACEHOLDER_SCRIPTS_PLAN.md:206`). Callers of `0x7FA680`/`0x7FAEA0`
+  in the GOG closure; exact condition + control/message that fires ENTER for a nearby
+  `vehicle_root`; why it never fires for the stage-7/START-folder teleported bridge player
+  (player Node ownership / trigger-folder registration / mission list state).
+- [ ] `vehicle_root` ctor `@0x825CC0` (Model, 37 AddMember); field_60/park handler
+  `@0x824A70`; thread handlers `@0x8246C0` / `@0x824650`. Map methods `0xC0 @0x8255F0`,
+  `0xC1 @0x825610`, `0xCA @0x825C40`, `0xD7 @0x825840`, `0x13A @0x824B80`, `0x13B @0x824F90`,
+  `0x13C @0x824AF0`, `0x15F @0x825790`, `0x161 @0x8250D0`, `0x162 @0x825210`,
+  `0x163 @0x825650`, `0x164 @0x825750`, `0x165 @0x8257B0`, `0x166 @0x8257D0`,
+  `0x167 @0x825BE0`, `0x168 @0x825C80`, `0x169 @0x8246C0`. For each: ENTER-vehicle vs EXIT
+  vs park/drive role; the direct-send message ids (-2/-3/-0x14/-0x20 in port comments) and
+  target nodes; thunk/slot and callers in the live director.
+- [ ] `character_Inside_vehicle_Move_ctrl`: exit setup `Helper_543D90` (state `0x544960`,
+  method `0x322`; sends -4, `TriggerScript`, `Helper_543B00(0)`, `CallPropertySetter(0x28,1.0)`);
+  park/field_60 `Handler_544670`; install states `0x658` (`Handler_54A780`/`Handler_544A40`,
+  `GlobalScriptsArray[199]` via `@0x48CDF0`), `0x65B` (`Handler_54A720`/`Handler_54C5D0`),
+  `0x194` (`0x557E50`/`Handler_544A40`/`Handler_54D080`), `0x313 @0x548090`,
+  `0x622 @0x548C50` / `0x548C80`, `0x623`, `0x218 @0x54AFD0` (marker 0x2C), `0x254 @0x557E00`.
+  Record the full enter→inside→drive→exit state machine, the control IDs/inputs, what
+  `GlobalScriptsArray[199]` is, and vehicle/character attachment (prop 7 parent ref →
+  nodeId `0x10062C`; `Missions` nodeId `0x10003B` prop 9; see `MENU_DUMP_CHECKLIST.md:151`).
+- [ ] `car_move_ctrl` (9920 ln; `Helper_4F93E0_Modelled`, `Helper_4F2040_Modelled`,
+  `Helper_4FDD70` op11 raw-value fix; one open item `PROGRESS.md:3193`). Confirm the live
+  throttle/steer/brake/handbrake/wheel/collision input path and what `car_collide.h`
+  (13 ln) still lacks; ecx/receiver at any `call [reg+0x..]` dynamic exit.
+
+### Traffic activation / spawn (why pool roots start Disabled/Invisible)
+
+- [ ] `traffic_vehicle_placeholder` `VmCall_7C5350` (init a traffic vehicle; WIP adds a
+  `ScriptExecutionContext` receiver guard), `VmCall_62BF90` + the 4 completed stubs;
+  `HANDLER_BACKLOG.md:189` lists 17 remaining. Dump what activates `Vehicle01..05` pool
+  roots and spawns traffic from `database_traffic_point` /
+  `database_trafficPlaceholderResources` / `database_vehicle_*` (.naz) — the real
+  replacement for the `BridgeDriveCar::reveal` flag-clear workaround (`Scene.cpp:416-425`).
+- [ ] `trafficsystem_admin` (6416 ln, 3 stubs; 4 done), `trafficsystem_vehicledata` (117),
+  `vehicle_placeholder` (4823 ln, 25 markers), `vehicle_navigator` (2231),
+  `vehicle_teleport_safe_point` (`@0x832640`, thunk `@0x8321A0`): spawn/activation, traffic
+  director ownership, safe-point/teleport, and remaining VmCall receivers.
+
+### Driving AI / sound / camera gates
+
+- [ ] `vehicle_ai` `@8086B0` (open receiver item above) and class `@0x80FCD0`, thunk
+  `@0x803A50` (55 members / 47 methods / 75 states); `HANDLER_BACKLOG.md:34` 43 backlog;
+  `PLACEHOLDER_SCRIPTS_PLAN.md:561` gate-skeleton steering/sound blocks and ~47 states /
+  12 gates remain; 8 stubs done (`VmCall_62BF90`, `Helper_62E1B0/803570/808480/8091F0`).
+  Dump gated steering/sound/exit behavior and resolve dynamic-exit targets.
+- [ ] `Vehicle_sound_ctrl` class `@0x831260`, thunk `@0x8265A0` (70 members / 48 methods /
+  76 states; 24 markers); `VehicleSoundStopped` command id; remaining VmCall /
+  `_86B4B0(0x31/0x32)` sound-buffer receivers (the WIP `camera_sound_ctrl.h` `State_4BB8F0`
+  args/slot fix is the same callback-buffer class of bug).
+- [ ] Follow-camera + HUD + exit-to-on-foot: what the native inside-vehicle camera/HUD
+  (`HUD_root` 0x161/0x280/0x284 enter-game path, `Scene.cpp:2500-2536`) and
+  `Vehicle_sound_ctrl` expect on enter/exit; how `character_Inside_vehicle_Move_ctrl`
+  hands control back to `character_Normal_Move_ctrl` / `vehicle_root` park on exit.
+
+### Director / startup bypass (root cause)
+
+- [ ] GOG closure: what mission/thread/list/depth/state the normal frontend→load→mission
+  flow establishes that the Linux startup bridge bypasses (`Scene.cpp:360-364,1940,2062,
+  2469-2536`; census `missionNamed=0 missionThreads=0 lists=0 depth=-1 state=-1`). Resolve
+  the 44 dynamic exits (`MENU_DUMP_CHECKLIST.md:487-500`) and the title→menu Enter flow
+  (`MENU_DUMP_CHECKLIST.md:519-521`); record why `Trigger_Condition_Vehicle` /
+  ENTER-interact and weapon-enable folders do not fire for the stage-7 teleported player
+  (`PROGRESS.md:389-390`). This director/trigger ownership is the main thing that must be
+  live before `BridgeDriveCar` can be retired without losing the only working car.
+
+### Source-side work that does NOT need the Windows dump (continue here)
+
+- Finish named vehicle stubs from `HANDLER_BACKLOG.md` / `PLACEHOLDER_SCRIPTS_PLAN.md`
+  (`traffic_vehicle_placeholder`, `trafficsystem_admin`, `vehicle_ai` gates,
+  `Vehicle_sound_ctrl` VmCalls) using the existing port comments + RE decompilation.
+- Keep the WIP correctness fixes (command/message IDs via `GetCommandByName`, XYZW/WXYZ
+  orientation, `GameplayEssentials` movie/player chain, traffic receiver context guard,
+  list/sound args); keep `build-ammo/tod_native` green after each.
+- Once enter/drive/exit is wired to the real pipeline and verified (real-display playtest,
+  or an instrumented run logging player position / vehicle / control IDs), gate/remove
+  `BridgeDriveCar` (`Scene.cpp:360-533,2377-2390,2508-2555`) and the MM010/stage7 dev
+  teleport/wire-ride scaffolding without regressing the restored menu/load/HUD flow.

@@ -927,6 +927,12 @@ void AssetManager::DestroySceneNodesFrameBuffers(const int)
     {
         for (Node* child = Scene::SceneInstance->m_FirstChild; child; child = child->m_NextSibling)
         {
+            if (!Node::IsIntactNode(child))
+            {
+                if (std::getenv("TOD_NODE_TRACE"))
+                    LogDump::LogA((char*)"FRAMEBUFFERS dead child=%p\n", (const void*)child);
+                continue;
+            }
             child->DestroyFrameBuffers();
             child->DestroyChildren();
         }

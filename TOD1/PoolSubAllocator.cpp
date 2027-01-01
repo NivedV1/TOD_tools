@@ -7,6 +7,7 @@ PoolSubAllocator::PoolSubAllocator(int objectsize, int alignment)
     ObjectSize = objectsize;
     SizeAlignment = ALIGN_8BYTESUP(alignment);
     ObjectSpace = nullptr;
+    OccupiedSpaceSize = ObjectsCount = BlocksCount = ObjectSizeAligned = 0;
 }
 
 PoolSubAllocator::~PoolSubAllocator()
@@ -18,7 +19,7 @@ void* PoolSubAllocator::Allocate_A(size_t size, const char* const fileName, cons
 {
     stub9();
 
-    if (!ObjectSpace)
+    if (!ObjectSpace || size > ObjectSizeAligned)
         return nullptr;
 
     void* spacePtr = ObjectSpace;
@@ -84,37 +85,26 @@ void PoolSubAllocator::SetNameAndAllocatedSpaceParams(void* bufferptr, const cha
 {
     Allocator::SetNameAndAllocatedSpaceParams(bufferptr, name, size);
 
-    uint8_t* bufferBeginPtrAligned = (uint8_t*)(~(SizeAlignment - 1) & (uint32_t)((uint8_t*)bufferptr + (SizeAlignment - 1)));
-    const uint8_t* bufferEndPtr = ((uint8_t*)bufferptr + AllocatedSpaceSize);
-
-    ObjectSpace = bufferBeginPtrAligned;
-    BlocksCount = NULL;
-    ObjectSizeAligned = ~(SizeAlignment - 1) & ObjectSize + SizeAlignment - 1;
-
-    if (!bufferBeginPtrAligned)
-    {
-        stub9();
+    const uintptr_t start = (reinterpret_cast<uintptr_t>(bufferptr) + SizeAlignment - 1) & ~(uintptr_t)(SizeAlignment - 1);
+    const uintptr_t end = reinterpret_cast<uintptr_t>(bufferptr) + AllocatedSpaceSize;
+    ObjectSizeAligned = (ObjectSize + SizeAlignment - 1) & ~(SizeAlignment - 1);
+    OccupiedSpaceSize = ObjectsCount = BlocksCount = 0;
+    ObjectSpace = nullptr;
+    if (!bufferptr || !ObjectSizeAligned || start > end)
         return;
-    }
 
-    do
+    // Link only complete slots and terminate the last one. Allocate_A must
+    // consume this pointer-sized link, rather than its first byte.
+    BlocksCount = (end - start) / ObjectSizeAligned;
+    if (BlocksCount)
+        ObjectSpace = reinterpret_cast<uint8_t*>(start);
+    for (uint32_t index = 0; index < BlocksCount; ++index)
     {
-        if (&bufferBeginPtrAligned[ObjectSizeAligned]  >= bufferEndPtr)
-            break;
-
-        BlocksCount++;
-
-        //  NOTE: set the first element of each buffer 'entry' to point to the next 'entry'.
-        const uint32_t nextAlignedAddress = (uint32_t)&bufferBeginPtrAligned[ObjectSizeAligned * 2];
-        const bool nextAddressOutOfBounds = (nextAlignedAddress - (uint32_t)bufferEndPtr) < 0;
-        *(uint32_t*)bufferBeginPtrAligned = (uint32_t)&bufferBeginPtrAligned[ObjectSizeAligned] & (nextAddressOutOfBounds ? 0 : -1);
-
-        //  NOTE: if profiler is enabled, then fill the rest of the buffer with dummy data.
+        uint8_t* const slot = reinterpret_cast<uint8_t*>(start + index * ObjectSizeAligned);
+        *reinterpret_cast<uint8_t**>(slot) = index + 1 < BlocksCount ? slot + ObjectSizeAligned : nullptr;
         if (ProfilerEnabled)
-            memset(bufferBeginPtrAligned + 4, 0xAB, ObjectSizeAligned - 4);
-
-            bufferBeginPtrAligned = (uint8_t*)(*(uint32_t*)bufferBeginPtrAligned);
-    } while (bufferBeginPtrAligned);
+            memset(slot + sizeof(void*), 0xAB, ObjectSizeAligned - sizeof(void*));
+    }
 
     stub9();
 }

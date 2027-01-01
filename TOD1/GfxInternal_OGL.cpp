@@ -462,10 +462,12 @@ bool GfxInternal_OGL::SetScreenResolution(unsigned int width, unsigned int heigh
     m_ViewportResolution.x = width;
     m_ViewportResolution.y = height;
     SetViewport(0, 0, static_cast<int>(width), static_cast<int>(height));
+#ifndef TOD_GFX_SMOKE
     // Preserve the script-selected logical HUD canvas across a physical
     // resize. Resetting it to pixels moves gameplay widgets off their edges.
     VirtualHud::VirtualHudInstance.SetHudProperties(
         Vector2f((float)width, (float)height), (float)width / height, 1.f);
+#endif
     return true;
 }
 
@@ -527,10 +529,12 @@ bool GfxInternal_OGL::BeginScene()
 void GfxInternal_OGL::Present()
 {
 #ifdef PLATFORM_LINUX
+#ifndef TOD_GFX_SMOKE
     // Keep the loading image on the front buffer until startup menu setup
     // enables its artwork. Rendering must continue to advance script frames.
     if (LoadScreenInfo::WaitingForStartupMenu)
         return;
+#endif
 #endif
     if (MapViewerHud::visible)
     {

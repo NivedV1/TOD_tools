@@ -1,5 +1,6 @@
 #include "CollisionProbe.h"
 #include <algorithm>
+#include <cstddef>
 #include "EntityType.h"
 #include "BuiltinType.h"
 #include "NumberType.h"
@@ -14,6 +15,50 @@
 EntityType* tCollisionProbe;
 std::vector<CollisionProbe*> CollisionProbe::ProbesList;
 unsigned int CollisionProbe::CachedProbes;
+
+void CollisionProbe::AssertNativeLayout()
+{
+    //  Compile-time pin of the CollisionProbe layout to the native offsets. Script
+    //  code all over TOD1/scripts reaches into probes with raw
+    //  `(char*)probe + 0xNN` stores (collision mask 0xE8, line thickness 0xF0,
+    //  the 0x118/0x11C/0x120 hint triple, ...), so a shifted member silently
+    //  corrupts a neighbouring field instead of failing to compile. Any change to
+    //  the members must keep these assertions true.  (CollisionProbe is not
+    //  standard-layout because Node is polymorphic, hence the diagnostic guard.)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+    static_assert(sizeof(CollisionProbe) == 0x124, "CollisionProbe must stay 292 bytes (native 0x124)");
+    static_assert(offsetof(CollisionProbe, m_ResolvedPos) == 0x50, "native +0x50");
+    static_assert(offsetof(CollisionProbe, m_ContactPos) == 0x60, "native +0x60");
+    static_assert(offsetof(CollisionProbe, m_ClosestNormal) == 0x70, "native +0x70");
+    static_assert(offsetof(CollisionProbe, m_ClosestNode) == 0x80, "native +0x80");
+    static_assert(offsetof(CollisionProbe, m_RealNode) == 0x84, "native +0x84");
+    static_assert(offsetof(CollisionProbe, m_ClosestCollisionVolume) == 0x88, "native +0x88");
+    static_assert(offsetof(CollisionProbe, m_MinDistance) == 0x8C, "native +0x8C");
+    static_assert(offsetof(CollisionProbe, m_TouchingNodes) == 0x90, "native +0x90");
+    static_assert(offsetof(CollisionProbe, m_SurfaceID) == 0xA4, "native +0xA4");
+    static_assert(offsetof(CollisionProbe, m_MaterialID) == 0xA8, "native +0xA8");
+    static_assert(offsetof(CollisionProbe, field_AC) == 0xAC, "native +0xAC");
+    static_assert(offsetof(CollisionProbe, m_Angle) == 0xB0, "native +0xB0");
+    static_assert(offsetof(CollisionProbe, m_Radius) == 0xB4, "native +0xB4");
+    static_assert(offsetof(CollisionProbe, m_IgnoredNodes) == 0xB8, "native +0xB8");
+    static_assert(offsetof(CollisionProbe, m_DynamicMask) == 0xC8, "native +0xC8");
+    static_assert(offsetof(CollisionProbe, m_UserMask) == 0xCC, "native +0xCC");
+    static_assert(offsetof(CollisionProbe, m_CachedProbes) == 0xD0, "native +0xD0");
+    static_assert(offsetof(CollisionProbe, m_Nodes) == 0xD4, "native +0xD4");
+    static_assert(offsetof(CollisionProbe, m_CollisionMask) == 0xE8, "native +0xE8");
+    static_assert(offsetof(CollisionProbe, m_LineMode) == 0xEC, "native +0xEC");
+    static_assert(offsetof(CollisionProbe, m_LineThickness) == 0xF0, "native +0xF0");
+    static_assert(offsetof(CollisionProbe, m_LineWidth) == 0xF4, "native +0xF4");
+    static_assert(offsetof(CollisionProbe, m_LineHeight) == 0xF8, "native +0xF8");
+    static_assert(offsetof(CollisionProbe, m_Updated) == 0xFC, "native +0xFC");
+    static_assert(offsetof(CollisionProbe, m_LocalDirection) == 0x100, "native +0x100");
+    static_assert(offsetof(CollisionProbe, m_HintNode) == 0x118, "native +0x118");
+    static_assert(offsetof(CollisionProbe, m_HintCollisionVolume) == 0x11C, "native +0x11C");
+    static_assert(offsetof(CollisionProbe, m_OptimisticMode) == 0x120, "native +0x120");
+#pragma GCC diagnostic pop
+}
+
 
 namespace
 {
@@ -88,6 +133,17 @@ void TransposeBasisMatrix34(BasisMatrix34& matrix)
 CollisionProbe::CollisionProbe(int, float) : Node(NODE_MASK_POSITION)
 {
     MESSAGE_CLASS_CREATED(CollisionProbe);
+
+    //  The four node containers are std::vector in the port but 20/16-byte
+    //  descriptors natively; the spare words that pad them out to the native
+    //  spans start zeroed so nothing reads an indeterminate value.
+    field_A0 = 0;
+    field_A4 = 0;
+    field_C4 = 0;
+    field_E4 = 0;
+    field_E8 = 0;
+    field_110 = 0;
+    field_114 = 0;
 
     field_AC = 0x2007C00;
     m_CachedProbes = nullptr;

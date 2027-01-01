@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <string>
 
 #ifdef PLATFORM_LINUX
 #include "LocomotionClip.h"
@@ -62,6 +63,62 @@ namespace
                                      float(std::max<size_t>(1, frames.size() - 1)));
         const size_t index = static_cast<size_t>(time);
         return {frames[index], frames[(index + 1) % frames.size()], time - index};
+    }
+
+    // Submit the pose sampled by the character's scripted animation layers.
+    // The attachment locals contain ForceAnimationUpdate_Impl's results;
+    // convert them from the model's bind pose to the skinning palette before
+    // drawing. Authored actions such as wire_glide must supersede locomotion.
+    bool SubmitLayerPose(Character* actor, const ModelAsset& model,
+                         const std::vector<Node*>& attachments, FrameBuffer& fb)
+    {
+        using namespace DirectX;
+        const auto& pivots = model.m_PivotsList;
+        if (attachments.size() != pivots.size() || pivots.empty())
+            return false;
+        bool bound = false;
+        for (Node* child = actor->m_FirstChild; child; child = child->m_NextSibling)
+        {
+            if (!Node::IsLiveRegisteredNode(child))
+                return false;
+            if (child->m_ScriptEntity && EntityType::IsParentOf(tAnimLayer, child))
+            {
+                const auto* layer = static_cast<AnimLayer*>(child);
+                bound |= layer->GetWeight() > 0.f && layer->GetTargetAnimNode();
+            }
+        }
+        if (!bound)
+            return false;
+
+        std::vector<XMMATRIX> bind(pivots.size()), pose(pivots.size());
+        for (size_t i = 0; i < pivots.size(); ++i)
+        {
+            const auto& pivot = pivots[i];
+            if (!Node::IsLiveRegisteredNode(attachments[i]) ||
+                !attachments[i]->m_Position || pivot.m_ParentIndex >= int(i))
+                return false;
+            const auto& q = pivot.m_Orientation;
+            const auto& p = pivot.m_Position;
+            bind[i] = XMMatrixTranspose(XMMatrixRotationQuaternion(XMVectorSet(q.w, q.x, q.y, q.z)));
+            bind[i].r[3] = XMVectorSet(p.x, p.y, p.z, 1.f);
+            const NodeMatrix& local = *attachments[i]->m_Position;
+            const auto& rotation = local.m_Orientation;
+            pose[i] = XMMatrixTranspose(XMMatrixRotationQuaternion(
+                XMVectorSet(rotation.w, rotation.x, rotation.y, rotation.z)));
+            pose[i].r[3] = XMVectorSet(local.m_Position.x, local.m_Position.y, local.m_Position.z, 1.f);
+            if (pivot.m_ParentIndex >= 0)
+            {
+                bind[i] *= bind[pivot.m_ParentIndex];
+                pose[i] *= pose[pivot.m_ParentIndex];
+            }
+        }
+        fb.SubmitStartCharacterRenderCommand();
+        for (size_t i = 0; i < pivots.size(); ++i)
+        {
+            XMMATRIX delta = XMMatrixInverse(nullptr, bind[i]) * pose[i];
+            fb.SubmitSetBoneMatrixCommand(i, delta);
+        }
+        return true;
     }
 
     // Drive compatible bipeds until the script animation layers produce a
@@ -588,25 +645,41 @@ void Character::Render()
     //  (player thread never assigned it) vs unparsed pivots /
     //  null mesh buffers vs healthy counts (then placement).
     {
-        static std::vector<const Node*> probed;
-        if (std::find(probed.begin(), probed.end(), this) == probed.end())
+        //  Key the one-time probe on the node identity *text* rather than the
+        //  raw pointer: pool reuse hands a freed character's address to a new
+        //  node, and a pointer-keyed cache then silently skips the new body
+        //  (observed for the player's Animation node, which looked unrendered
+        //  even though the render walk dispatched Character::Render to it).
+        static std::vector<std::string> probed;
+        const std::string probeKey =
+            std::string(GetName() ? GetName() : "(null)") + "|" +
+            (m_ModelRes ? GetModelRes() : "(null)");
+        if (std::find(probed.begin(), probed.end(), probeKey) == probed.end())
         {
-            probed.push_back(this);
+            probed.push_back(probeKey);
             ModelAsset* const probeAsset = m_ModelRes ? (ModelAsset*)m_ModelRes.m_AssetPtr : nullptr;
             const bool pivotsValid = probeAsset && ModelPivotListValid(probeAsset->m_PivotsList);
-            int meshesWithBuffers = 0;
+            int meshesWithBuffers = 0, meshesWithMesh = 0, meshesNonNull = 0, meshesTotal = 0;
             if (pivotsValid)
             {
                 for (const ModelAsset::Mesh& probePivot : probeAsset->m_PivotsList)
                     for (const SkinnedMeshBuffer* probeMesh : probePivot.m_SkinnedMeshesList)
-                        if (probeMesh && probeMesh->m_MeshBuffer)
+                    {
+                        ++meshesTotal;
+                        if (!probeMesh)
+                            continue;
+                        ++meshesNonNull;
+                        if (probeMesh->m_Mesh)
+                            ++meshesWithMesh;
+                        if (probeMesh->m_MeshBuffer)
                             ++meshesWithBuffers;
+                    }
             }
-            LogDump::LogA((char*)"Character::Render probe: node=%s modelres=%s pivots=%zu meshesWithBuffers=%d\n",
+            LogDump::LogA((char*)"Character::Render probe: node=%s modelres=%s pivots=%zu meshes=%d nonNull=%d withMesh=%d meshesWithBuffers=%d\n",
                           GetName() ? GetName() : "(null)",
                           m_ModelRes ? GetModelRes() : "(null)",
                           probeAsset ? probeAsset->m_PivotsList.size() : (size_t)0,
-                          meshesWithBuffers);
+                          meshesTotal, meshesNonNull, meshesWithMesh, meshesWithBuffers);
         }
     }
     if (!m_ModelRes)
@@ -636,7 +709,8 @@ void Character::Render()
     GetWorldMatrix(world);
 
 #ifdef PLATFORM_LINUX
-    const bool animated = SubmitLocomotion(this, *modelAsset, world, *fb);
+    const bool animated = SubmitLayerPose(this, *modelAsset, m_PhysAttachments, *fb) ||
+                          SubmitLocomotion(this, *modelAsset, world, *fb);
 #endif
     const float opacity = GetOpacity();
     if (opacity < 0.99f)

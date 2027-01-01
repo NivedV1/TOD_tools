@@ -436,7 +436,11 @@ void Light::LightsList::_880E70(RenderLightsList* lights, FrameBuffer* frameBuff
             (int*)(uintptr_t)((uint32_t*)lights->m_Lights2)[i], true);
     if (lights->m_ExtraLight)
         frameBuffer->SubmitEnableLightCommand(lights->m_ExtraLight, true);
-    frameBuffer->SubmitEnableLightingCommand(true);
+    // Empty lists have no light to illuminate the material. Keep the
+    // textured pass unlit instead of turning it black (the Linux mockup
+    // path currently has no gathered native lights).
+    frameBuffer->SubmitEnableLightingCommand(
+        lights->m_LightsCount > 0 || lights->m_Lights2Count > 0 || lights->m_ExtraLight);
 }
 
 void Light::LightsList::_880EE0(RenderLightsList* lights, FrameBuffer* frameBuffer)

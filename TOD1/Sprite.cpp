@@ -107,7 +107,10 @@ void Sprite::SetSpriteSize(const Vector4f& size)
     m_SpriteSize_X = size.x;
     m_SpriteSize_Y = size.y;
 
-    m_QuadTree->Refresh();
+    // HUD initialization can size a sprite before spatial instantiation.
+    // Its cached dimensions still apply when a quad tree is created later.
+    if (m_QuadTree)
+        m_QuadTree->Refresh();
     m_Id._3 = 1;
 }
 

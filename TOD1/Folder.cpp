@@ -172,7 +172,13 @@ void Folder_::UnloadBlocks()
         if (m_BlockId < 0)
             g_AssetManager->m_BlocksUnloaded = 1;
 
-        delete m_Fragment->m_Name;
+        //  Folder_::UnloadBlocks replaces the fragment name with the asset's
+        //  resource path below, so release the old one. It was allocated by
+        //  Fragment::SetFragmentName with new char[], hence delete[] (a scalar
+        //  delete here was an alloc-dealloc mismatch); the slot is cleared so
+        //  ~Fragment cannot free it a second time.
+        delete[] m_Fragment->m_Name;
+        m_Fragment->m_Name = nullptr;
         if (m_Fragment->m_FragmentRes.GetAsset<FragmentAsset>()->m_ResourcePath)
         {
             const char* fragmentPath = m_Fragment->m_FragmentRes.GetAsset<FragmentAsset>()->m_ResourcePath;
@@ -368,7 +374,12 @@ void Folder_::LoadFragment()
         m_Fragment->LoadResourceFile(m_Fragment->m_Name);
 
         g_AssetManager->m_LoadedAssetsNames.pop_back();
+        //  The name has been consumed by LoadResourceFile; release it and
+        //  clear the slot, otherwise ~Fragment frees it again at teardown
+        //  (the freed chunk gets reused by the game allocator and the second
+        //  delete[] then hits a malloc'd buffer).
         delete[] m_Fragment->m_Name;
+        m_Fragment->m_Name = nullptr;
 
         m_Fragment->ApplyFragment();
 

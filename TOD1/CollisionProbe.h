@@ -86,45 +86,74 @@ class CollisionProbe : public Node
     };
 
 protected:
-    Vector4f                m_ResolvedPos;
-    Vector4f                m_ContactPos;
-    Vector4f                m_ClosestNormal;
-    Node                   *m_ClosestNode;
-    Node                   *m_RealNode;
-    int                     m_ClosestCollisionVolume;
-    float                   m_MinDistance;
-    std::vector<Node*>      m_TouchingNodes;
-    int                     field_A0;
-    int                     m_SurfaceID;
-    int                     m_MaterialID;
-    int                     field_AC;
-    float                   m_Angle;
-    float                   m_Radius;
-    std::vector<Node*>      m_IgnoredNodes;
-    int                     m_DynamicMask;
-    int                     m_UserMask;
-    CachedProbe            *m_CachedProbes;
-    std::vector<Node*>      m_Nodes;
-    int                     field_E4;
-    int                     m_CollisionMask;
-    int                     m_LineMode;
-    float                   m_LineThickness;
-    float                   m_LineWidth;
-    float                   m_LineHeight;
-    bool                    m_Updated;
-    Vector4f                m_LocalDirection;
-    int                     field_110;
-    int                     field_114;
-    Node                   *m_HintNode;
-    int                     m_HintCollisionVolume;
-    char                    m_OptimisticMode;
-    //  Native tail fields (+0x118/+0x11C/+0x120) the character physics
-    //  controller caches its last probe query into (character_physic_ctrl
-    //  Helper_580FD0 writes them through these offsets). They were missing
-    //  from the port, so those writes went past the 280-byte allocation.
-    int                     m_QueryCacheWordA;  //  +0x118
-    int                     m_QueryCacheWordB;  //  +0x11C
-    char                    m_QueryCacheFlag;   //  +0x120
+    //  NATIVE LAYOUT.  Every member offset below is pinned to the address the
+    //  native code uses (resolved from the accessor bodies, list below), so
+    //  script-side raw `(char*)probe + 0xNN` reads/writes land on the field
+    //  native means.  Native stores its four node containers as 20-byte
+    //  {buffer,count,capacity,flags,owner} descriptors while the port uses
+    //  std::vector (12 bytes), hence the explicit padding words.
+    //
+    //  Native accessors pinning this layout:
+    //    +0x50/+0x60/+0x70  GetResolvedPos @91CC90 / GetContactPos @91CD80 /
+    //                       GetClosestNormal @496C60 (three vec4 copies)
+    //    +0x80/+0x84/+0x88  GetClosestNode @4A0C70 / GetRealNode @4A66A0 /
+    //                       GetClosestCollisionVolume @89AA70
+    //    +0x8C              GetMinDistance @501090
+    //    +0x90              GetTouchingNodes @8B5A70 (lea 0x90)
+    //    +0xA4/+0xA8/+0xAC  GetSurfaceID @917860 / GetMaterialID @4A66B0 /
+    //                       GetFieldOnFace_Impl @8B5B40
+    //    +0xB0/+0xB4        GetAngle @91CE60 / SetRadius @571A00
+    //    +0xBC              ResetIgnoreList @8BC630 (count word of container)
+    //    +0xC8/+0xCC        Get/SetDynamicMask @8B5AA0 / Get/SetUserMask @8B5AB0
+    //    +0xD0              ClearCache_Impl @8B6130 (cached-probe head)
+    //    +0xD4              GetNodes @8B5A60 (lea 0xd4)
+    //    +0xE8/+0xEC        SetCollisionMask @4A0C90 / SetLineMode @571A60
+    //    +0xF0/+0xF4/+0xF8  SetLineThickness @4A0C80 / SetLineWidthHeight @810A30
+    //    +0x100             SetLocalDirection @4A66C0 (probe local direction)
+    //    +0x118/+0x11C/+0x120 Get/SetHintNode @8B5AD0 + @4CF0B0 / hint volume /
+    //                       optimistic-mode byte @8B5AF0 + @571A50 (also the
+    //                       words ScriptFieldsOp / Helper_580FD0 mirror params
+    //                       0x300/0x304 into)
+    Vector4f                m_ResolvedPos;          //  +0x050
+    Vector4f                m_ContactPos;           //  +0x060
+    Vector4f                m_ClosestNormal;        //  +0x070
+    Node                   *m_ClosestNode;          //  +0x080
+    Node                   *m_RealNode;             //  +0x084
+    int                     m_ClosestCollisionVolume;   //  +0x088
+    float                   m_MinDistance;          //  +0x08C
+    std::vector<Node*>      m_TouchingNodes;        //  +0x090 (native 0x90..0xA3)
+    int                     field_A0;               //  +0x09C (native container tail)
+    int                     field_A4;               //  +0x0A0 (native container owner)
+    int                     m_SurfaceID;            //  +0x0A4
+    int                     m_MaterialID;           //  +0x0A8
+    int                     field_AC;               //  +0x0AC GetFieldOnFace word
+    float                   m_Angle;                //  +0x0B0
+    float                   m_Radius;               //  +0x0B4
+    std::vector<Node*>      m_IgnoredNodes;         //  +0x0B8 (native 0xB8..0xC7)
+    int                     field_C4;               //  +0x0C4 (native container tail)
+    int                     m_DynamicMask;          //  +0x0C8
+    int                     m_UserMask;             //  +0x0CC
+    CachedProbe            *m_CachedProbes;         //  +0x0D0
+    std::vector<Node*>      m_Nodes;                //  +0x0D4 (native 0xD4..0xE7)
+    int                     field_E4;               //  +0x0E0 (native container tail)
+    int                     field_E8;               //  +0x0E4 (native container owner)
+    int                     m_CollisionMask;        //  +0x0E8
+    int                     m_LineMode;             //  +0x0EC
+    float                   m_LineThickness;        //  +0x0F0
+    float                   m_LineWidth;            //  +0x0F4
+    float                   m_LineHeight;           //  +0x0F8
+    bool                    m_Updated;              //  +0x0FC (reset to 1 by the ctor)
+    Vector4f                m_LocalDirection;       //  +0x100 .. +0x10F
+    int                     field_110;              //  +0x110
+    int                     field_114;              //  +0x114
+    Node                   *m_HintNode;              //  +0x118
+    int                     m_HintCollisionVolume;  //  +0x11C
+    char                    m_OptimisticMode;       //  +0x120
+
+    //  Compile-time layout guard, defined in CollisionProbe.cpp: static_asserts
+    //  pin every member to the native offset so the raw `(char*)probe + 0xNN`
+    //  stores in TOD1/scripts cannot silently hit the wrong field. Never called.
+    static void             AssertNativeLayout();
 
 public:
     CollisionProbe(int, float); // @8BA600

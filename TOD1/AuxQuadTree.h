@@ -165,6 +165,12 @@ public:
     void        _8A6000(AuxQuadTree* qdtree); // @8A6000
     void        Refresh(); // @8A2EE0;
     void        UnlinkSpatialTree(); // teardown helper: unlink from Main/Aux spatial tree
+    //  Purpose: tell a live aux quad-tree entry from one that was already
+    //  destroyed, for callers holding a raw pointer they must not dereference
+    //  first -- the spatial tree's bucket chains keep AuxQuadTree* links after
+    //  an entry is freed, so QuadTree::UnlinkEntry has to test a link before
+    //  following it. Registry lookup only: never reads through `tree`.
+    static bool IsLiveTree(const AuxQuadTree* tree);
     void        SetLodLevel(const Vector4f& pos);   //  @8A0B80
     const uint8_t _8A1310(const CameraMatrix* cammat, const int factor); //  @8A1310 (body @8A131C)
     void        CopyOwnerBounds(); //  @89F4D0
