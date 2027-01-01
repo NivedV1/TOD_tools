@@ -103,6 +103,11 @@ public:
 
     void            GetReturnTypeString(String& outStr); // @871A90
 
+    //  Full command signature (name plus parenthesised argument types) as
+    //  registered in the command list. Used by diagnostics that report a
+    //  numeric script command id back as the name the game data uses.
+    const char*     GetFullName() const { return m_ArgumentsString; }
+
     static void     ClearGlobalCommands();  //  @8724E0
 };
 
@@ -172,6 +177,12 @@ public:
     //  the original binary.
     void                        SetField60(void (*handler)(ScriptThread*)) { field_60 = handler; }
 
+    //  Port-side accessor for the flag word at +0x5C. Bit 1 mirrors the
+    //  ctor's second bool (@48A5D7..@48A5E7) and is what the scene's script
+    //  registry rebuild reads as "this script wants the blocking
+    //  (priority) thread path" (@0x8941E7).
+    bool                        IsBlockingScript() const { return m_Flags._1 != 0; }
+
     void                        AddMember(const int fieldId, char* defaultValue, const int); // @48AF10
     void                        AddMethod(short id, void (*methodHandler)(ScriptThread*), void (*stateHandler)(ScriptThread*, void*)); // @48A690
     void                        AddLocal(void (*procPtr)(ScriptThread*), DataType* localType);  //  @48A700 //  NOTE: upon entering the 'procPtr' the stack must be adjusted accordingly to the number of 'localtype' variables 'added'.
@@ -195,6 +206,14 @@ public:
     EntityType*                 GetAttachedScript() const;  //  @489AE0
     const int                   GetPropertiesListSize() const;  //  @489A20
     void                        GetEntityPropertyValue(Entity* ent, const unsigned int propertyindex, int* outPropValue);   //  @489E50
+    //  Purpose: single-word property poll, the port's stand-in for the
+    //  @0x869E80 thunk the scripts call. Native hands @0x489E50 the
+    //  caller's own 4-byte stack word, so a property whose declared size
+    //  is more than one word (vector-typed ids >= 0x10) overruns that slot
+    //  in place; the script only ever reads word 0 afterwards. Copy through
+    //  a script-owned scratch block and return word 0 instead, keeping the
+    //  native result without the caller's stack smash.
+    void                        PollPropertyWord_869E80(Entity* ent, const unsigned int propertyindex, int* outWord);
     bool                        HasPropertyId(const unsigned int propertyid) const; //  @489A30
     void                        CopyScriptParameters(Entity* entity);    //  @489BE0
     void                        GetMethodParams(void (*methodPtr)(ScriptThread*), std::vector<DataType*>& outParams) const;   //  @48A750

@@ -176,6 +176,10 @@ public:
     //  unresolved param-slot words (serialized ids, garbage) before
     //  treating them as Node* (see TriggerGlobalScript guard).
     static bool         IsLiveRegisteredNode(const Node* node);
+    //  Purpose: IsLiveRegisteredNode plus a vtable-word check, so a caller
+    //  about to dispatch a virtual on the node cannot land on a destroyed
+    //  (pool-retained) one. See Node.cpp.
+    static bool         IsIntactNode(const Node* node);
     void                _88C310(struct CameraMatrix* cammat);  //  @88C310
     void                InstantiateAllChildren();   //  @88C2B0
     void                DestroyChildren();  //  @8752A0
@@ -184,6 +188,7 @@ public:
     void                ClearFromSceneList();   //  @88E980
     void                SetFragment(const char* const fragmentpath);    //  @88F8A0
     void                TryInstantiate(); //   @88C2D0
+    void                _88C2F0(); //  @88C2F0 // clears the pending-instantiate bit set by TryInstantiate
     void                FindNode_Impl(int* args);  //  @88EB60
     void                ConvertFromWorldSpace(Vector4f& outPos, const Vector4f& inPos); //  @88BC90
     void                SetWorldOrient(const Orientation& orientation);   //  @87F240
@@ -297,6 +302,12 @@ public:
     void                GetWorldOrient(int* args) const;    //  @88CAE0
     void                ConvertDirectionFromWorldSpace(int* args) const;    //  @88CA20
     void                ConvertDirectionToWorldSpace(int* args) const;  //  @88C9C0
+    //  Compact 4-word forms used by the script-side reconstructions, where
+    //  the buffer is a plain vec4 and the direction sits in words 0-2
+    //  (the native bodies read the input at words 3-5, so calling the
+    //  @88C9C0/@88CA20 forms with a vec4 overruns it).
+    void                ConvertDirectionFromWorldSpaceV4(int* words) const;
+    void                ConvertDirectionToWorldSpaceV4(int* words) const;
     void                CallPropertySetter(const unsigned short propertyId, const void* data);  //  @86A6C0
     void                _86B560(const uint32_t propertyIndex, const uint32_t* param) const; //  @86B560
     Node*               FindNodeSlowRecursive(const char* const nodeName); //  @88DFF0
@@ -336,8 +347,18 @@ public:
     void                SaveScriptData() const;  //  @86AED0
     void                SaveScriptPropertyData(const uint32_t propertyIndex, const uint32_t* param) const; //  @86ABD0
     void                _86BB80(const uint32_t propertyIndex, const uint32_t* param) const; //  @86BB80
+    void                AddScriptPropertyWord(const uint32_t propertyIndex, const uint32_t value);
     inline void         AddScriptProperty(const uint32_t propertyIndex, const uint32_t* value) //  @869EA0
     {
+        //  Port guard: native @869EA0 dereferences m_ScriptEntity(+4) and its
+        //  Script(+0x28) unchecked, which is safe only because native never
+        //  keeps a destroyed node in a param slot. The port does: script
+        //  handlers pass nodes that were destroyed since the slot was written
+        //  (observed: master_control_resource_ctrl forwarding args[1] whose
+        //  memory had been reclaimed, leaving Script = 0x10c483ff and
+        //  crashing inside Scriptbaked::AddProperty). Drop the write instead.
+        if (!IsIntactNode(this) || !m_ScriptEntity || !m_ScriptEntity->Script)
+            return;
         m_ScriptEntity->Script->AddProperty(this, propertyIndex, (const int*)value);
     }
 

@@ -1,5 +1,9 @@
 #include "Node.h"
 #include <algorithm>
+#include <map>
+#include <cstring>
+#include <string>
+#include <cstdlib>
 #include <unordered_set>
 #ifdef PLATFORM_LINUX
 #include <link.h>
@@ -33,6 +37,22 @@ EntityType* tNode;
 std::vector<Node::NodeInfo> Node::NodesWithUpdateOrBlockingScripts;
 std::vector<Node::PackedBoundsInfo> Node::NodesList;
 String Node::IgnoredCollisionNodes;
+
+//  Port-only send census (TOD_SCRIPT_CENSUS), filled by
+//  Node::TriggerGlobalScript. It answers "why do scripts never fire?" for the
+//  whole game in one place: every script command in the game data is delivered
+//  through that function, so the split between commands that reached a state
+//  machine and commands that were dropped is the complete picture.
+unsigned int g_SendTotal = 0;
+unsigned int g_SendHandled = 0;
+unsigned int g_SendStarted = 0;
+unsigned int g_SendDropped = 0;
+unsigned int g_SendDroppedScripted = 0;
+unsigned int g_SendDroppedPlain = 0;
+unsigned int g_SendBadTarget = 0;
+std::map<short, unsigned int> g_DroppedById;
+std::map<std::string, unsigned int> g_DroppedByType;
+std::map<std::string, unsigned int> g_DropCauseById;
 
 //  Purpose: authoritative live-node registry (inserted by the Node
 //  ctor, erased by Destroy/~Node). The asset-manager pools retain
@@ -73,6 +93,48 @@ static bool IsEngineCodeAddress(uintptr_t address)
     return std::any_of(ranges.begin(), ranges.end(), [address](const CodeRange& range) {
         return address >= range.begin && address < range.end;
     });
+}
+
+//  Port predicate: is this word a plausible vtable of a node class? Every node
+//  class in this port is compiled into the executable image, so a live node's
+//  vtable word must point at one of the image's loaded segments and its first
+//  two slots (destructor, Destroy) must be executable. A recycled chunk keeps
+//  whatever the previous owner wrote there, which is how the native-dispatch
+//  runs reached `target->SetFlags(...)` with a heap/scratch word as the vtable
+//  (observed jump to 0x8bffffe3 from master_control_resource_ctrl's
+//  Helper_62E110).
+static bool IsPlausibleNodeVtable(uintptr_t vtable)
+{
+    if (!vtable || (vtable & 3) != 0)
+        return false;
+    struct ImageRange { uintptr_t begin; uintptr_t end; };
+    static const auto ranges = [] {
+        std::vector<ImageRange> result;
+        dl_iterate_phdr([](dl_phdr_info* info, size_t, void* data) {
+            auto& ranges = *static_cast<std::vector<ImageRange>*>(data);
+            // Only the main executable: the game's class vtables live there.
+            // Any loadable segment counts: the port is built as a PIE, so its
+            // vtables land in the writable-after-relocation data segment, not
+            // in the read-only one.
+            for (size_t i = 0; i < info->dlpi_phnum; ++i)
+            {
+                const auto& header = info->dlpi_phdr[i];
+                if (header.p_type == PT_LOAD)
+                {
+                    const uintptr_t begin = info->dlpi_addr + header.p_vaddr;
+                    ranges.push_back({ begin, begin + header.p_memsz });
+                }
+            }
+            return 1;
+        }, &result);
+        return result;
+    }();
+    if (!std::any_of(ranges.begin(), ranges.end(), [vtable](const ImageRange& range) {
+            return vtable >= range.begin && vtable + 8 <= range.end; }))
+        return false;
+    const uintptr_t dtor = *(const uintptr_t*)vtable;
+    const uintptr_t destroy = *((const uintptr_t*)vtable + 1);
+    return IsEngineCodeAddress(dtor) && IsEngineCodeAddress(destroy);
 }
 #endif
 
@@ -159,6 +221,10 @@ void Node::Destroy()
 {
     if (g_DestroyedNodes.count(this) != 0)
         return;
+    if (std::getenv("TOD_NODE_TRACE"))
+        LogDump::LogA((char*)"NODEDESTROY addr=%p parent=%p next=%p firstchild=%p name=%s\n",
+                      (const void*)this, (const void*)m_Parent, (const void*)m_NextSibling,
+                      (const void*)m_FirstChild, m_Name ? m_Name : "?");
     g_DestroyedNodes.insert(this);
     g_LiveNodes.erase(this);
 
@@ -181,6 +247,10 @@ void Node::Destroy()
     m_FirstChild = nullptr;
 
     delete m_Fragment;
+    //  Null the slot: a later Destroy/SetFragment must not free the same
+    //  Fragment twice (the second ~Fragment then frees whatever the reused
+    //  chunk now holds).
+    m_Fragment = nullptr;
 
     if (m_Position && m_Position->m_Owner == this)
         delete m_Position;
@@ -189,8 +259,19 @@ void Node::Destroy()
     //  share the parent's quad-tree pointer into this node (native
     //  @88D6C0 blend path), so an unconditional delete double-frees
     //  it at teardown (observed tcache double-free).
+    //
+    //  Unlink before the free: the spatial quad tree's bucket chains (and the
+    //  node's own field_10 cell indices) still reference this entry, and the
+    //  scene-wide unlink pass in Scene::_895F50 only runs when the whole scene
+    //  goes. A fragment unload during Scene::Destroy, or any other Destroy
+    //  outside that pass, otherwise left a freed entry in a bucket chain that
+    //  the next refresh walked (heap-use-after-free in QuadTree::UnlinkEntry).
     if (m_QuadTree && m_QuadTree->m_Owner == this)
+    {
+        m_QuadTree->UnlinkSpatialTree();
         delete m_QuadTree;
+    }
+    m_QuadTree = nullptr;
     delete m_Collision;
     delete[] m_Name;
     m_Name = nullptr;
@@ -286,6 +367,16 @@ Node* Node::FindNode(const char* nodeName)
             if (!node)
                 continue;
 
+            //  Port guard: the name index is append-only here (entries are
+            //  added per scene load and never pruned, while native drops them
+            //  with the node), so it still lists nodes that have since been
+            //  destroyed. Handing one back gives the caller a pointer whose
+            //  vtable word is already cleared: vehicle_root's init states
+            //  take the result straight into SetFlags and crash on the null
+            //  vtable (observed on the InterestPoint lookups). Skip them.
+            if (!IsIntactNode(node))
+                continue;
+
             //  Only nodes below (or equal to) this node are considered.
             Node* ancestor = node;
             while (ancestor && ancestor != this)
@@ -352,6 +443,12 @@ Node* Node::FindNodeSlowRecursive(const char* const nodeName)
     //  nodeName, then recurses into the child before moving to its sibling.
     for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
     {
+        //  Port guard: a destroyed node can still sit in the child chain
+        //  (destroyed without going through the parent's Destroy); reading
+        //  its name walks freed memory. See FindNode's fast-path guard.
+        if (!IsIntactNode(child))
+            continue;
+
         if (child->m_Name)
         {
             if (NodeNameEqualIgnoreCase(child->m_Name, nodeName))
@@ -485,6 +582,22 @@ void Node::TriggerScript(const uint16_t scriptId, const uint16_t scriptIdA, cons
     else
         scriptInfo->ScriptPtr((void*)(this + (int)scriptInfo->_f4), scriptParams);
 #endif
+}
+
+//  Purpose: AddScriptProperty (@869EA0) for the port helpers that keep the value
+//  in a single stack word and hand its address to the script's property write.
+//  Native passes that address straight to Scriptbaked::AddProperty, which copies
+//  the property type's whole value out of it, so a multi-word property reads the
+//  words that happen to follow the caller's local (its own frame's slack) --
+//  deterministic only because the caller's frame layout is. A port local is a
+//  real 4-byte object, so the same read is a stack overflow (ASan caught it on
+//  the camera orientation property: QuaternionType::NotEqualTo reading word 1 of
+//  a 1-word `value`). Supply the intended leading word with zeroed slack
+//  instead, the same modelling choice as PollPropertyWord_869E80.
+void Node::AddScriptPropertyWord(const uint32_t propertyIndex, const uint32_t value)
+{
+    uint32_t padded[8] = { value, 0, 0, 0, 0, 0, 0, 0 };
+    AddScriptProperty(propertyIndex, padded);
 }
 
 void Node::SaveScriptData() const
@@ -1755,9 +1868,16 @@ void Node::GetWorldOrient(int* args) const
     DirectX::XMStoreFloat4((DirectX::XMFLOAT4*)args, quat);
 }
 
+//  Purpose: world-to-local direction conversion, the script-side body at
+//  @88CA20 (@88C060 does the transform). CONTRACT: `args` is a SIX-word
+//  script buffer - the caller writes the direction to convert into words
+//  3..5 (float bit patterns) and reads the converted vector back from
+//  words 0..2; word 3 of the result is left untouched. Passing a plain
+//  vec4/float[4] therefore overruns the caller's stack slot, which is why
+//  the compact script-side call sites use ConvertDirectionFromWorldSpaceV4.
 void Node::ConvertDirectionFromWorldSpace(int* args) const
 {
-    Vector4f offset((float)args[3], (float)args[4], (float)args[5], 0.f);
+    Vector4f offset(*(float*)&args[3], *(float*)&args[4], *(float*)&args[5], 0.f);
     Vector4f dir;
 
     GetWorldSpaceDirection(dir, offset);
@@ -1765,17 +1885,48 @@ void Node::ConvertDirectionFromWorldSpace(int* args) const
     *(Vector3f*)args = { dir.x, dir.y, dir.z };
 }
 
+//  Purpose: local-to-world direction conversion, the script-side body at
+//  @88C9C0 (@88BF10 does the transform). Same six-word contract as
+//  ConvertDirectionFromWorldSpace: input at words 3..5, output at 0..2.
+//  Callers pass float bit patterns in int words (script vector
+//  marshaling; same convention as SetWorldPos above), so reinterpret
+//  bits instead of numerically converting the integer values.
 void Node::ConvertDirectionToWorldSpace(int* args) const
 {
-    //  Callers pass float bit patterns in int words (script vector
-    //  marshaling; same convention as SetWorldPos below), so reinterpret
-    //  bits instead of numerically converting the integer values.
     Vector4f offset(*(float*)&args[3], *(float*)&args[4], *(float*)&args[5], 0.f);
     Vector4f dir;
 
     GetLocalSpaceDirection(dir, offset);
 
     *(Vector3f*)args = { dir.x, dir.y, dir.z };
+}
+
+//  Purpose: local-to-world direction conversion for the script-side
+//  reconstructions that keep the vector in a plain vec4 (words 0-2 in,
+//  words 0-2 out) instead of the native six-word script buffer. Same
+//  transform as ConvertDirectionToWorldSpace/@88C9C0, only the buffer
+//  layout differs; it exists so those call sites do not read and write
+//  three words past the end of their stack vector.
+void Node::ConvertDirectionToWorldSpaceV4(int* words) const
+{
+    Vector4f offset(*(float*)&words[0], *(float*)&words[1], *(float*)&words[2], 0.f);
+    Vector4f dir;
+
+    GetLocalSpaceDirection(dir, offset);
+
+    *(Vector3f*)words = { dir.x, dir.y, dir.z };
+}
+
+//  Purpose: vec4 counterpart of the native @88CA20 world-to-local
+//  direction conversion (see ConvertDirectionToWorldSpaceV4).
+void Node::ConvertDirectionFromWorldSpaceV4(int* words) const
+{
+    Vector4f offset(*(float*)&words[0], *(float*)&words[1], *(float*)&words[2], 0.f);
+    Vector4f dir;
+
+    GetWorldSpaceDirection(dir, offset);
+
+    *(Vector3f*)words = { dir.x, dir.y, dir.z };
 }
 
 //  Purpose: apply one saved property value by raw property index
@@ -2712,6 +2863,25 @@ void Node::GetAllUniqueIds(std::vector<Utils::UniqueId>& outList) const
 
 void Node::SetFlags(int flags)
 {
+    //  Port guard: script param slots can still hold a node pointer whose
+    //  object is already gone (observed on vehicle_root's InterestPoint
+    //  lookups: the slot keeps the address after the node is destroyed).
+    //  SetFlags is the common landing point for those sends, and everything
+    //  below - _88E6A0's aux-quadtree refresh, the collision-info fixup -
+    //  dereferences the object. Native nulls a node's references on destroy,
+    //  so a live game never reaches this with a dead target. Reject it here
+    //  instead of crashing, and keep the drop visible under TOD_SCRIPT_CENSUS.
+    if (!IsIntactNode(this))
+    {
+        if (std::getenv("TOD_SCRIPT_CENSUS"))
+        {
+            static int logged = 0;
+            if (logged++ < 20)
+                LogDump::LogA((char*)"SETFLAGS stale node=%p flags=%x\n", (const void*)this, flags);
+        }
+        return;
+    }
+
     if (!m_Flags.Volatile && (flags & 0x20) == 0 && flags != (*(int*)&m_Flags & 0xFFF))
     {
         unsigned int _flags = *(int*)&m_Flags & 0xFFF;
@@ -2784,6 +2954,16 @@ void Node::Instantiate()
 void Node::Update()
 {
     return;
+}
+
+void Node::_88C2F0()
+{
+    //  @88C2F0: `andb $0xFE, 0x14(ecx)` -- clear m_Id.HasPosition. Pairs
+    //  with TryInstantiate (@88C2D0), which sets the bit when the node has
+    //  no registry entry yet; the registry rebuild (@0x894160) calls the
+    //  virtual Instantiate() (vtable +0x14) and then this to acknowledge
+    //  the request.
+    m_Id.HasPosition = false;
 }
 
 //  Purpose: realtime recursive subtree update (@0x88E1E0,
@@ -2996,6 +3176,12 @@ Node::Node(unsigned char allocationBitmask)
 
 Node::~Node()
 {
+    //  Port diagnostic (TOD_NODE_TRACE): Destroy() detaches the node before
+    //  freeing it, so a non-null m_Parent here means the object was released
+    //  without Destroy and is still reachable from its parent's child chain.
+    if (m_Parent && std::getenv("TOD_NODE_TRACE"))
+        LogDump::LogA((char*)"NODEDTOR still linked addr=%p parent=%p name=%s\n",
+                      (const void*)this, (const void*)m_Parent, m_Name ? m_Name : "?");
     g_DestroyedNodes.insert(this);
     g_LiveNodes.erase(this);
     MESSAGE_CLASS_DESTROYED(Node);
@@ -3176,6 +3362,12 @@ void Node::SetOrient(const Orientation& orient)
 
     for (Node* sibling = m_FirstChild; sibling; sibling = sibling->m_NextSibling)
     {
+        //  Port guard: the child chain can still hold a destroyed node (its
+        //  vtable word cleared); both calls below are virtual, so they jump
+        //  through that word. Observed while BridgeDriveCar::ApplyTransform
+        //  re-orients the spawned vehicle on the MM010 start frame.
+        if (!IsIntactNode(sibling))
+            continue;
         sibling->_484CC0(0);
         sibling->_88D230(0);
     }
@@ -3573,7 +3765,13 @@ void Node::_88E6A0(Node* node)
         node->m_QuadTree->Refresh();
 
     for (Node* child = node->m_FirstChild; child; child = child->m_NextSibling)
+    {
+        //  Port guard: a stale child entry (destroyed node still linked)
+        //  cannot survive the body above. See SetFlags.
+        if (!IsIntactNode(child))
+            continue;
         _88E6A0(child);
+    }
 }
 
 AuxQuadTree* Node::GetEntityQuadTreeOrParentQuadTree() const
@@ -3654,8 +3852,78 @@ bool Node::IsLiveRegisteredNode(const Node* node)
     return false;
 }
 
+//  Purpose: tell a usable node from a reclaimed one before a virtual call.
+//  IsLiveRegisteredNode answers "is this address one of ours" and keeps the
+//  asset-pool fallback for creation paths that bypass the ctor; that fallback
+//  also accepts pooled addresses whose node was already destroyed, which is
+//  fine for a pointer comparison but not for dispatch. This predicate adds the
+//  one check that distinguishes the two: Node::Destroy ends with ~Node, which
+//  clears the vtable word, and the memory is not reused by a new Node until
+//  the ctor runs. Used by the walks reached through containers (the aux
+//  quad-tree owner refresh and the SetFlags subtree refresh), where a
+//  destroyed-but-still-linked node previously reached
+//  AuxQuadTree::CopyOwnerBounds and crashed on the null vptr.
+bool Node::IsIntactNode(const Node* node)
+{
+    if (!IsLiveRegisteredNode(node))
+        return false;
+    const uintptr_t vtable = *reinterpret_cast<const uintptr_t*>(node);
+#ifdef PLATFORM_LINUX
+    //  A recycled chunk keeps the previous owner's words, so a stale pointer can
+    //  look like a node with a "live" vtable word. Require an actual node-class
+    //  vtable (image data whose first slots are executable) before dispatching.
+    if (IsPlausibleNodeVtable(vtable))
+        return true;
+#else
+    if (vtable != 0 && (vtable & 3) == 0)
+        return true;
+#endif
+    //  Port diagnostic (TOD_NODE_TRACE): the address is one the port knows,
+    //  but its vtable word is gone, i.e. it was destroyed and its memory
+    //  reclaimed while still reachable through a chain. Report the dead node
+    //  and the parent it believed it had so the stale link can be traced back
+    //  to the destroy that failed to unlink it.
+    if (std::getenv("TOD_NODE_TRACE"))
+    {
+        static int deadLinksLogged = 0;
+        if (deadLinksLogged < 60)
+        {
+            ++deadLinksLogged;
+            LogDump::LogA((char*)"DEADLINK node=%p vptr=%p deadParent=%p inDestroyed=%d\n",
+                          (const void*)node, (const void*)vtable,
+                          (const void*)((const Node*)node)->m_Parent,
+                          (int)g_DestroyedNodes.count(node));
+        }
+    }
+    return false;
+}
+
 void Node::TriggerGlobalScript(int scriptId, void* args)
 {
+    //  Port-only send census (TOD_SCRIPT_CENSUS). Every script command in the
+    //  game arrives here, so this is the one place that can say what fraction
+    //  of sends actually reach a state machine. The three outcomes are:
+    //    handled  - the node's own script thread had a matching frame and ran
+    //               the state handler
+    //    started  - the entity type's ScriptsList had the command and invoked
+    //               it (this is how a script that is not running begins)
+    //    dropped  - neither: the send is lost with no diagnostic
+    //  A large dropped share is the "the scripts never fire" symptom; the
+    //  per-command tally names which sends are being lost.
+    const bool census = std::getenv("TOD_SCRIPT_CENSUS") != nullptr;
+    if (census)
+        ++g_SendTotal;
+    //  Purpose: diagnostic (TOD_TRACE_INIT) for the scene/block init methods
+    //  (0x13A/0x13B/0x161/0x1DA broadcast by Scene::Start and the block-load
+    //  walk, plus that walk's 0x1D7/0x2BE). Those sends are what wires a
+    //  node's controller chain at creation: for example vehicle_ai's 0x13B
+    //  state copies the vehicle root's param 0x48 ("MoveCtrl") into the
+    //  AICtrl node's param 0xFC, and every vehicle velocity store resolves its
+    //  receiver from that word. A node that never receives the init send keeps
+    //  a null receiver, so print the target, its script type and the outcome.
+    const bool traceInit = std::getenv("TOD_TRACE_INIT") != nullptr &&
+        (scriptId == 0x13A || scriptId == 0x13B || scriptId == 0x161 ||
+         scriptId == 0x1DA || scriptId == 0x1D7 || scriptId == 0x2BE);
     //  REA: 0x86A340 (Node::TriggerGlobalScript). Observed: if baked-script lookup
     //  @48A7E0 handles it, return; otherwise resolve the ScriptInfo from the base
     //  or own ScriptsList and invoke it on this+_f4 (or the vtable path via
@@ -3667,7 +3935,10 @@ void Node::TriggerGlobalScript(int scriptId, void* args)
     //  live in the process heap far above 16MB and 4-aligned;
     //  native holds resolved pointers in these slots.
     if ((uintptr_t)this < 0x1000000 || ((uintptr_t)this & 3) != 0)
+    {
+        if (census) ++g_SendBadTarget;
         return;
+    }
     //  Port-side registered-node guard (pointer comparisons only,
     //  no dereference): pool-reused garbage targets (unresolved
     //  param-slot ids/strings that happen to look like heap
@@ -3675,17 +3946,81 @@ void Node::TriggerGlobalScript(int scriptId, void* args)
     //  deref below or deep inside the ScriptsList map. Native
     //  targets are always live registered nodes (or the scene root).
     if (!IsLiveRegisteredNode(this))
+    {
+        if (census) ++g_SendBadTarget;
         return;
+    }
     if (!m_ScriptEntity)
+    {
+        if (census) ++g_SendBadTarget;
         return;
-    if (!m_ScriptEntity->Script || !m_ScriptEntity->Script->_48A7E0(this, scriptId, args))
+    }
+    //  Port-only drop classifier: a send ends here only when it started nothing.
+    //  What matters for "the scripts never fire" is whether the target was a
+    //  scripted node that should have reacted (it already owns a ScriptThread,
+    //  so the command belongs to that thread's state machine and the dispatch
+    //  failed to match its call stack) or a plain node that simply has no such
+    //  command (native drops those too, and they are not a defect).
+    const auto noteDrop = [&](const char* cause) {
+        if (traceInit)
+            LogDump::LogA((char*)"INITDROP id=0x%X target=%p(%s,%s) cause=%s\n",
+                          (unsigned)scriptId, (const void*)this,
+                          m_Name ? m_Name : "",
+                          (m_ScriptEntity && m_ScriptEntity->TypeName.m_Str)
+                              ? m_ScriptEntity->TypeName.m_Str : "",
+                          cause);
+        if (!census)
+            return;
+        ++g_SendDropped;
+        const bool scripted = m_ScriptData && m_ScriptData->m_ScriptThread;
+        if (scripted)
+            ++g_SendDroppedScripted;
+        else
+            ++g_SendDroppedPlain;
+        ++g_DropCauseById[std::string(cause) + ":" + (scripted ? "scripted" : "plain")];
+        const char* const typeName = (m_ScriptEntity && m_ScriptEntity->TypeName.m_Str)
+                                         ? m_ScriptEntity->TypeName.m_Str : "?";
+        //  Resolve the numeric command id back to the name the game data uses,
+        //  so a lost send reads "Bone.update_curves" instead of "Bone.0x314".
+        char commandName[96] = {};
+        {
+            const unsigned short commandIndex = (unsigned short)scriptId;
+            const char* const signature = commandIndex < GlobalCommandsList.size()
+                                              ? GlobalCommandsList[commandIndex].GetFullName() : nullptr;
+            if (signature)
+            {
+                const char* const parenthesis = std::strchr(signature, '(');
+                const size_t length = parenthesis ? (size_t)(parenthesis - signature) : std::strlen(signature);
+                std::snprintf(commandName, sizeof(commandName), "%.*s", (int)length, signature);
+            }
+            else
+            {
+                std::snprintf(commandName, sizeof(commandName), "0x%x", (unsigned)commandIndex);
+            }
+        }
+        ++g_DroppedByType[std::string(typeName) + "." + commandName];
+        ++g_DroppedById[(short)scriptId];
+    };
+    if (m_ScriptEntity->Script && m_ScriptEntity->Script->_48A7E0(this, scriptId, args))
+    {
+        if (census) ++g_SendHandled;
+        if (traceInit)
+            LogDump::LogA((char*)"INITHANDLED id=0x%X target=%p(%s,%s)\n",
+                          (unsigned)scriptId, (const void*)this,
+                          m_Name ? m_Name : "",
+                          m_ScriptEntity->TypeName.m_Str ? m_ScriptEntity->TypeName.m_Str : "");
+        return;
+    }
     {
         //  Port-side guard: base-entity types whose Parent was never
         //  set (observed null Parent -> ScriptsList map at 0x2C,
         //  SIGSEGV in the start walk via prop_root 0x11E sends).
         EntityType* const entityType = m_ScriptEntity->IsBaseEntity ? m_ScriptEntity->Parent : m_ScriptEntity;
         if (!entityType)
+        {
+            noteDrop("noParent");
             return;
+        }
         //  Port guard: a stale/reused EntityType (observed after the
         //  MM092 teardown) has a corrupted ScriptsList tree; only
         //  dereference types still in the live DataType registry.
@@ -3699,23 +4034,39 @@ void Node::TriggerGlobalScript(int scriptId, void* args)
             }
         }
         if (!entityTypeKnown)
+        {
+            noteDrop("staleType");
             return;
+        }
         //  Registered-but-not-an-EntityType objects (plain DataTypes
         //  sharing the registry) have no ScriptsList at this offset;
         //  require the entity type id before touching the map.
         if (entityType->TypeId != DataType::TYPE_ENTITY)
+        {
+            noteDrop("notEntityType");
             return;
+        }
         const auto scriptIt = entityType->ScriptsList.find((unsigned short)scriptId);
         EntityType::ScriptInfo* scriptinfo = scriptIt != entityType->ScriptsList.end() ? scriptIt->second : nullptr;
-        if (scriptinfo)
+        if (!scriptinfo)
+        {
+            noteDrop("noScriptInfo");
+            return;
+        }
+        if (census) ++g_SendStarted;
 #ifdef INCLUDE_FIXES
-            ((Entity*)(this + (int)scriptinfo->_f4)->*(scriptinfo->ScriptPtr))(args);
+        ((Entity*)(this + (int)scriptinfo->_f4)->*(scriptinfo->ScriptPtr))(args);
 #else
-            if (scriptinfo->VirtualFunctionOffset)
-                scriptinfo->ScriptPtr((void*)(this + (int)scriptinfo->_f4 + (int)scriptinfo->_f8), args);
-            else
-                scriptinfo->ScriptPtr((void*)(this + (int)scriptinfo->_f4), args);
+        if (scriptinfo->VirtualFunctionOffset)
+            scriptinfo->ScriptPtr((void*)(this + (int)scriptinfo->_f4 + (int)scriptinfo->_f8), args);
+        else
+            scriptinfo->ScriptPtr((void*)(this + (int)scriptinfo->_f4), args);
 #endif
+        if (traceInit)
+            LogDump::LogA((char*)"INITSTARTED id=0x%X target=%p(%s,%s)\n",
+                          (unsigned)scriptId, (const void*)this,
+                          m_Name ? m_Name : "",
+                          entityType->TypeName.m_Str ? entityType->TypeName.m_Str : "");
     }
 }
 
@@ -3815,10 +4166,16 @@ void Node::_88C310(CameraMatrix* cammat)
             continue;
         }
         fr.child = child->m_NextSibling;
+        //  Port guard: a destroyed node can still sit in the sibling chain
+        //  while its memory is already reclaimed. The dynamic_cast below
+        //  reads the vtable's typeinfo pointer and faults (observed in
+        //  __dynamic_cast on the MM010 start frame). Skip it entirely.
+        if (!IsIntactNode(child))
+            continue;
 #ifdef PLATFORM_LINUX
         // A detached model and its effects otherwise draw at the actor's
         // feet. Leave bones and independently positioned child nodes alone.
-        if (auto* character = dynamic_cast<Character*>(fr.node))
+        if (auto* character = IsIntactNode(fr.node) ? dynamic_cast<Character*>(fr.node) : nullptr)
         {
             if (dynamic_cast<Model*>(child) && !character->IsAttached(child))
             {
@@ -3838,7 +4195,7 @@ void Node::_88C310(CameraMatrix* cammat)
         }
 #endif
         processNode(child);
-        if (IsLiveRegisteredNode(child))
+        if (IsIntactNode(child))
             stack.push_back({ child, child->m_FirstChild, 4096 });
     }
     return;
@@ -3856,6 +4213,15 @@ void Node::DestroyChildren()
 {
     for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
     {
+        //  Port guard: the child chain can already contain a destroyed node
+        //  (its vtable word is cleared), and both calls below are virtual.
+        //  See Node::_88C310 / Helper_62E180.
+        if (!IsIntactNode(child))
+        {
+            if (std::getenv("TOD_NODE_TRACE"))
+                LogDump::LogA((char*)"DESTROYCHILDREN dead child=%p parent=%p\n", (const void*)child, (const void*)this);
+            continue;
+        }
         child->DestroyFrameBuffers();
         child->DestroyChildren();
     }

@@ -1,8 +1,11 @@
 #include "Scene.h"
 #include "AuxQuadTree.h"
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <map>
+#include <string>
 #include <unordered_set>
 #ifdef PLATFORM_LINUX
 #include <SDL2/SDL.h>
@@ -27,6 +30,10 @@
 #include "FrameBasedSubAllocator.h"
 #include "ModelAsset.h"
 #include "CollisionList.h"
+#include "Group.h"
+#include "Shadow.h"
+#include "CollisionSphere.h"
+#include "NodeSpatial.h"
 #include "NumberType.h"
 #include "VectorType.h"
 #include "QuaternionType.h"
@@ -72,6 +79,12 @@ Scene::QuadTreeNode* Scene::MainQuadTreeNodes;
 Scene::QuadTreeNode* Scene::AuxQuadTreeNodes;
 short Scene::_A120E8 = -1;
 int Scene::_A3DD40;
+
+//  Purpose: which Scene instance created the process-wide quad-tree pool and
+//  tree objects, so Scene::_895F50 only frees them from their owner. Native has
+//  a single live Scene, while the port keeps the frontend and the mission scene
+//  as separate objects that each release on their own path.
+static Scene* g_QuadTreePoolOwner;
 
 int Scene::RealTimeMs;
 int Scene::GameTimeMs;
@@ -315,7 +328,7 @@ static Node* wireRideEndMarker = nullptr;
 static Node* wireRideCable = nullptr;
 //  Optional experiment hook used by the TOD_FORCE_WIRE_STATE block below;
 //  no scene lookup populates it yet, so the experiment stays inert.
-static Node* WireTravelCtrlNode = nullptr;
+Node* Scene::WireTravelCtrlNode = nullptr;
 
 //  Mark a node subtree for transform refresh without walking a freed sibling.
 //  Node::_88D230 trusts the live registry, which can still contain a chunk
@@ -849,6 +862,275 @@ static void SetForgedSceneCallback(const bool enable)
 //  pumps with the category driver (@893BC0). Closes by forging the
 //  input-callback pair at [0xA35E04]+0x38/0x3C (see Update's
 //  time-scaling tail for the reverse reset).
+//  Port-only diagnostic (TOD_SCRIPT_CENSUS). Answers "why do loaded scripted
+//  nodes never fire?" by tallying, every 300 frames: the tree's script threads
+//  and their idle reason (never invoked / empty callstack / sleeping with the
+//  never-wake sentinel / suspended / frame wait), plus the per-frame outcome of
+//  the registry guard in the tick below. Native has no equivalent pass; this
+//  reads state only and never changes dispatch.
+extern unsigned int g_ScriptHandlerInvocations;
+extern unsigned int g_DispatchSends, g_DispatchNoThread, g_DispatchEmptyStack,
+                    g_DispatchHandled, g_DispatchUnmatched;
+extern unsigned int g_SendTotal, g_SendHandled, g_SendStarted, g_SendDropped,
+                    g_SendDroppedScripted, g_SendDroppedPlain, g_SendBadTarget;
+extern std::map<short, unsigned int> g_DroppedById;
+extern std::map<std::string, unsigned int> g_DroppedByType, g_DropCauseById;
+static int g_RegistryNoThread, g_RegistryCleared, g_RegistryFiltered,
+           g_RegistryRanThread, g_RegistryRanUpdate;
+
+static void ScriptCensusTick()
+{
+    if (!std::getenv("TOD_SCRIPT_CENSUS"))
+        return;
+    //  Interval override (TOD_CENSUS_EVERY): the default 120 is tuned for a
+    //  full-length run, but software rendering can need minutes for that many
+    //  frames while a native-dispatch experiment crashes long before. A small
+    //  interval gets the same tallies out of those short runs.
+    static const int censusEvery = [] {
+        const char* env = std::getenv("TOD_CENSUS_EVERY");
+        const int value = env ? atoi(env) : 0;
+        return value > 0 ? value : 120;
+    }();
+    static int censusTicks = 0;
+    if ((++censusTicks % censusEvery) != 0)
+        return;
+
+    int nodes = 0, scriptData = 0, threads = 0, neverRan = 0, emptyStack = 0,
+        liveStack = 0, sleeping = 0, parkedNoWake = 0, suspended = 0,
+        waitFrame = 0, priority = 0;
+    std::unordered_set<Node*> seen;
+    std::vector<Node*> pending;
+    if (Scene::SceneInstance)
+        pending.push_back(Scene::SceneInstance);
+    while (!pending.empty())
+    {
+        Node* const node = pending.back();
+        pending.pop_back();
+        if (!node || !seen.insert(node).second)
+            continue;
+        ++nodes;
+        for (Node* child = node->m_FirstChild; child; child = child->m_NextSibling)
+            pending.push_back(child);
+
+        if (!node->m_ScriptData)
+            continue;
+        ++scriptData;
+        ScriptThread* const thread = node->m_ScriptData->m_ScriptThread;
+        if (!thread)
+            continue;
+        ++threads;
+        if (thread->HandlerRunCount() == 0)
+            ++neverRan;
+        if (thread->CallStackSize() <= 0)
+            ++emptyStack;
+        else
+            ++liveStack;
+        if (thread->IsSleeping())
+            ++sleeping;
+        //  SleepUntil(-1) with no frame wait is RunActiveThreadFunction's
+        //  handler-spin sentinel: the thread is parked for the rest of the run.
+        if (thread->IsSleeping() && thread->SleepUntil() == -1 && thread->WaitForFrame() == -1)
+            ++parkedNoWake;
+        if (thread->IsSuspended())
+            ++suspended;
+        if (thread->WaitForFrame() >= 0)
+            ++waitFrame;
+        if (thread->IsPriority())
+            ++priority;
+    }
+
+    LogDump::LogA((char*)"SCRIPTCENSUS nodes=%d scriptData=%d threads=%d neverRan=%d "
+                  "emptyStack=%d liveStack=%d sleeping=%d parkedNoWake=%d suspended=%d "
+                  "waitFrame=%d priority=%d registry=%zu runThread=%d runUpdate=%d "
+                  "skipNoThread=%d skipCleared=%d skipFiltered=%d invocations=%u\n",
+                  nodes, scriptData, threads, neverRan, emptyStack, liveStack, sleeping,
+                  parkedNoWake, suspended, waitFrame, priority,
+                  Node::NodesWithUpdateOrBlockingScripts.size(),
+                  g_RegistryRanThread, g_RegistryRanUpdate, g_RegistryNoThread,
+                  g_RegistryCleared, g_RegistryFiltered, g_ScriptHandlerInvocations);
+    LogDump::LogA((char*)"SCRIPTCENSUSDISPATCH sends=%u noThread=%u emptyStack=%u "
+                  "handled=%u unmatched=%u\n",
+                  g_DispatchSends, g_DispatchNoThread, g_DispatchEmptyStack,
+                  g_DispatchHandled, g_DispatchUnmatched);
+    //  Whole-game send outcome (see Node::TriggerGlobalScript). "dropped" is
+    //  the number of script commands that reached nothing at all: no running
+    //  thread frame and no entity ScriptsList entry to start. Those are the
+    //  scripts that "never fire".
+    LogDump::LogA((char*)"SCRIPTCENSUSSENDS total=%u handled=%u started=%u dropped=%u "
+                  "(scripted=%u plain=%u) badTarget=%u\n",
+                  g_SendTotal, g_SendHandled, g_SendStarted, g_SendDropped,
+                  g_SendDroppedScripted, g_SendDroppedPlain, g_SendBadTarget);
+    //  Where the drops happened: which guard rejected the send, split by whether
+    //  the target owned a ScriptThread. "noScriptInfo.scripted" is the one that
+    //  matters - a scripted node whose command belongs to its own state machine
+    //  never received it.
+    if (!g_DropCauseById.empty())
+    {
+        std::vector<std::pair<unsigned int, std::string>> ordered;
+        ordered.reserve(g_DropCauseById.size());
+        for (const auto& entry : g_DropCauseById)
+            ordered.emplace_back(entry.second, entry.first);
+        std::sort(ordered.begin(), ordered.end(),
+                  [](const std::pair<unsigned int, std::string>& a,
+                     const std::pair<unsigned int, std::string>& b) { return a.first > b.first; });
+        char line[900];
+        int length = snprintf(line, sizeof(line), "SCRIPTCENSUSDROPCAUSE");
+        for (const auto& entry : ordered)
+        {
+            length += snprintf(line + length, sizeof(line) - length, " %s=%u",
+                               entry.second.c_str(), entry.first);
+            if (length >= (int)sizeof(line) - 60)
+            {
+                LogDump::LogA((char*)"%s\n", line);
+                length = snprintf(line, sizeof(line), "SCRIPTCENSUSDROPCAUSE(cont)");
+            }
+        }
+        LogDump::LogA((char*)"%s\n", line);
+    }
+    //  Which (entity type, command) pairs lose their sends. A scripted type in
+    //  this list is a script that should be running and is not.
+    if (!g_DroppedByType.empty())
+    {
+        std::vector<std::pair<unsigned int, std::string>> ordered;
+        ordered.reserve(g_DroppedByType.size());
+        for (const auto& entry : g_DroppedByType)
+            ordered.emplace_back(entry.second, entry.first);
+        std::sort(ordered.begin(), ordered.end(),
+                  [](const std::pair<unsigned int, std::string>& a,
+                     const std::pair<unsigned int, std::string>& b) { return a.first > b.first; });
+        char line[900];
+        int length = snprintf(line, sizeof(line), "SCRIPTCENSUSLOSTBYTYPE pairs=%zu:", ordered.size());
+        for (size_t i = 0; i < ordered.size() && i < 20; ++i)
+        {
+            length += snprintf(line + length, sizeof(line) - length, " %s=%u",
+                               ordered[i].second.c_str(), ordered[i].first);
+            if (length >= (int)sizeof(line) - 100)
+            {
+                LogDump::LogA((char*)"%s\n", line);
+                length = snprintf(line, sizeof(line), "SCRIPTCENSUSLOSTBYTYPE(cont):");
+            }
+        }
+        LogDump::LogA((char*)"%s\n", line);
+    }
+    if (!g_DroppedById.empty())
+    {
+        std::vector<std::pair<unsigned int, short>> ordered;
+        ordered.reserve(g_DroppedById.size());
+        for (const auto& entry : g_DroppedById)
+            ordered.emplace_back(entry.second, entry.first);
+        std::sort(ordered.begin(), ordered.end(),
+                  [](const std::pair<unsigned int, short>& a,
+                     const std::pair<unsigned int, short>& b) { return a.first > b.first; });
+        char line[900];
+        int length = snprintf(line, sizeof(line), "SCRIPTCENSUSDROPPED ids=%zu:", ordered.size());
+        for (size_t i = 0; i < ordered.size() && i < 24; ++i)
+        {
+            const unsigned short id = (unsigned short)ordered[i].second;
+            const char* const name = id < GlobalCommandsList.size()
+                                         ? GlobalCommandsList[id].GetFullName() : nullptr;
+            length += snprintf(line + length, sizeof(line) - length, " 0x%x(%s)=%u",
+                               (unsigned)id, name ? name : "?", ordered[i].first);
+            if (length >= (int)sizeof(line) - 80)
+            {
+                LogDump::LogA((char*)"%s\n", line);
+                length = snprintf(line, sizeof(line), "SCRIPTCENSUSDROPPED(cont):");
+            }
+        }
+        LogDump::LogA((char*)"%s\n", line);
+    }
+
+    //  Per-class breakdown of the parked threads. "Parked" means Sleeping with
+    //  SleepUntil(-1): RunActiveThreadFunction's unsigned comparison can never
+    //  satisfy it, so only an external trigger can resume the thread. Grouping
+    //  by node name shows whether the parked population is idle scenery scripts
+    //  (expected) or the mission/director/trigger machinery (a defect).
+    std::map<std::string, int> parkedByClass;
+    std::map<std::string, int> liveByClass;
+    //  Progress census: how many handler invocations each class gained since
+    //  the previous census. A class with no gain is frozen: it ran at startup
+    //  and then never advanced again, which is exactly the symptom reported as
+    //  "the scripts never fire". This distinguishes real work per frame from
+    //  threads that are awake but stuck on one state.
+    //
+    //  The baseline is per scene instance: a mission load replaces the whole
+    //  node tree, so a class present in both scenes restarts at zero and would
+    //  otherwise be miscounted as frozen. Clearing on instance change also
+    //  stops the first post-load census from labelling every brand-new class
+    //  "active" simply because it has no baseline entry yet.
+    static std::map<std::string, unsigned int> previousInvocations;
+    static const Scene* previousScene = nullptr;
+    static bool haveBaseline = false;
+    if (Scene::SceneInstance != previousScene)
+    {
+        previousInvocations.clear();
+        previousScene = Scene::SceneInstance;
+        haveBaseline = false;
+    }
+    std::map<std::string, unsigned int> currentInvocations;
+    std::map<std::string, int> activeByClass;
+    std::map<std::string, int> frozenByClass;
+    for (Node* const node : seen)
+    {
+        ScriptThread* const thread =
+            (node && node->m_ScriptData) ? node->m_ScriptData->m_ScriptThread : nullptr;
+        if (!thread)
+            continue;
+        const char* const name = node->GetName();
+        const std::string key = name ? name : "?";
+        const unsigned int count = thread->HandlerRunCount();
+        //  Before the baseline exists every class is unmeasured, not active.
+        auto previous = previousInvocations.find(key);
+        if (haveBaseline)
+        {
+            if (previous == previousInvocations.end() || count > previous->second)
+                ++activeByClass[key];
+            else
+                ++frozenByClass[key];
+        }
+        unsigned int& slot = currentInvocations[key];
+        slot += count;
+        if (thread->IsSleeping() && thread->SleepUntil() == -1 && thread->WaitForFrame() == -1)
+            ++parkedByClass[key];
+        else
+            ++liveByClass[key];
+    }
+    previousInvocations.swap(currentInvocations);
+    haveBaseline = true;
+    //  LogDump's line buffer is 1024 bytes, so emit the class tallies as a
+    //  series of lines, biggest population first: the parked set is what
+    //  matters and it must never be cut off by a truncating single line.
+    auto emitTallies = [](const char* tag, std::map<std::string, int>& tallies) {
+        std::vector<std::pair<int, std::string>> ordered;
+        ordered.reserve(tallies.size());
+        for (const auto& entry : tallies)
+            ordered.emplace_back(entry.second, entry.first);
+        std::sort(ordered.begin(), ordered.end(),
+                  [](const std::pair<int, std::string>& a, const std::pair<int, std::string>& b) {
+                      return a.first != b.first ? a.first > b.first : a.second < b.second;
+                  });
+        char line[900];
+        int length = snprintf(line, sizeof(line), "%s total=%zu:", tag, ordered.size());
+        for (const auto& entry : ordered)
+        {
+            const int needed = (int)entry.second.size() + 24;
+            if (length + needed >= (int)sizeof(line))
+            {
+                LogDump::LogA((char*)"%s\n", line);
+                length = snprintf(line, sizeof(line), "%s:", tag);
+            }
+            length += snprintf(line + length, sizeof(line) - length, " %s=%d",
+                               entry.second.c_str(), entry.first);        }
+        if (length > 0)
+            LogDump::LogA((char*)"%s\n", line);
+    };
+    emitTallies("SCRIPTCENSUSPARK", parkedByClass);
+    emitTallies("SCRIPTCENSUSLIVE", liveByClass);
+    emitTallies("SCRIPTCENSUSACTIVE", activeByClass);
+    emitTallies("SCRIPTCENSUSFROZEN", frozenByClass);
+    g_RegistryNoThread = g_RegistryCleared = g_RegistryFiltered = 0;
+    g_RegistryRanThread = g_RegistryRanUpdate = 0;
+}
+
 static void RunThreadTick896180(Scene* scene)
 {
     if (Node::NodesWithUpdateOrBlockingScripts.empty())
@@ -882,43 +1164,59 @@ static void RunThreadTick896180(Scene* scene)
         Node::NodeInfo& info = Node::NodesWithUpdateOrBlockingScripts[index];
         Node* const node = info.m_Node;
         if (!node || !node->m_ScriptData || !node->m_ScriptData->m_ScriptThread)
+        {
+            ++g_RegistryNoThread;
             continue;
+        }
 
         const uint32_t raw = *reinterpret_cast<uint32_t*>(&info.m_Flags);
         if (raw & 1)
+        {
+            ++g_RegistryCleared;
             continue;
+        }
         const bool category1 = (raw & 0x20000) && (raw & 0xC00000) == 0x400000;
         if (!(raw & 0x10000) && !category1)
+        {
+            ++g_RegistryFiltered;
             continue;
+        }
 
         const int priorityBit = (raw >> 0x15) & 1;
         bool runThread = false;
-        if (!(raw & 0x1000000))
+
+        //  Native @8961F2..#89629A. Bit 24 bypasses the round-robin slice;
+        //  otherwise the entry is only considered on its slice index with
+        //  bit 20 set. Both of those short-circuit into @89628F, which
+        //  services the thread when the priority bit (21) is set, and the
+        //  LOD branch on a real quad tree can also veto the run.
+        const bool sliced = (index & 0xF) == bucket && (raw & 0x100000);
+        if ((raw & 0x1000000) || !sliced)
         {
-            if ((index & 0xF) == bucket && (raw & 0x100000))
+            runThread = priorityBit != 0;
+        }
+        else if (node->m_QuadTree)
+        {
+            //  @896248..#896275: near when traverse^2 >= lod, or when the
+            //  quad tree's cutscene/hidden bit (+0x50 bit 5) is set; far
+            //  otherwise.
+            const uint32_t traverse = (uint32_t)node->m_QuadTree->m_TraverseDistance;
+            const uint32_t lod = (uint32_t)node->m_QuadTree->m_LodDistance;
+            const bool far = traverse * traverse < lod &&
+                             (node->m_QuadTree->field_4D & 0x20) == 0;
+            if (far)
             {
-                if (node->m_QuadTree)
-                {
-                    const int traverse = node->m_QuadTree->m_TraverseDistance;
-                    const int lod = node->m_QuadTree->m_LodDistance;
-                    const bool far = (uint32_t)(traverse * traverse) < (uint32_t)lod &&
-                                     !(node->m_QuadTree->field_4D & 0x20);
-                    if (far)
-                    {
-                        if (priorityBit)
-                            *reinterpret_cast<uint32_t*>(&info.m_Flags) &= ~0x200000u;
-                    }
-                    else
-                    {
-                        if (!priorityBit)
-                            *reinterpret_cast<uint32_t*>(&info.m_Flags) |= 0x200000u;
-                        runThread = true;
-                    }
-                }
-                else
-                {
-                    runThread = priorityBit != 0;
-                }
+                //  @896275: far entries only lose their priority bit; they
+                //  never run on this slice.
+                if (priorityBit)
+                    *reinterpret_cast<uint32_t*>(&info.m_Flags) &= ~0x200000u;
+            }
+            else
+            {
+                //  @896262: near entries gain the priority bit and run.
+                if (!priorityBit)
+                    *reinterpret_cast<uint32_t*>(&info.m_Flags) |= 0x200000u;
+                runThread = true;
             }
         }
         else
@@ -929,14 +1227,21 @@ static void RunThreadTick896180(Scene* scene)
         if (!runThread)
             continue;
         if (category1)
+        {
+            ++g_RegistryRanThread;
             RunRegistryThread(node);
+        }
         //  Native @896324 calls the node Update whenever entry flag bit
         //  16 is set, both for category-1 entries (after their thread)
         //  and for the plain registry entries.
         if (raw & 0x10000)
+        {
+            ++g_RegistryRanUpdate;
             node->Update();
+        }
     }
 
+    ScriptCensusTick();
     SetForgedSceneCallback(true);
 }
 
@@ -945,6 +1250,22 @@ void Scene::Update()
     //  @897450. Frame timing, time scaling, the save/load state machine,
     //  the rewind recording walk and the thread tick driver below are all
     //  ported from the TOD-GOG.exe plaintext bodies.
+
+    //  Port-only diagnostic (TOD_SCRIPT_CENSUS): record the gate values that
+    //  decide whether the frame ever reaches the thread pump, so a census that
+    //  stops printing can be attributed to the exact early-out (init mode,
+    //  paused, or the Ticks() gating in KapowEngineClass) instead of guessed.
+    if (std::getenv("TOD_SCRIPT_CENSUS"))
+    {
+        static int gateTicks = 0;
+        if ((++gateTicks % 300) == 0)
+            LogDump::LogA((char*)"SCRIPTCENSUSGATE frame=%d playMode=%d initMode=%d timePassed=%.4f "
+                          "saveLoad=%d realMs=%d registry=%zu sceneCount=%d\n",
+                          gateTicks, (int)m_PlayMode, (int)m_InitMode, (double)TimePassed,
+                          (int)m_SaveLoadState, (int)RealTimeMs,
+                          Node::NodesWithUpdateOrBlockingScripts.size(),
+                          m_NodesWithUpdateOrBlockingScripts);
+    }
 
     //  ---- frame timing (@897459..@8974D2) ----
     const int64_t nowMs = (int32_t)Timer::GetMilliseconds();
@@ -1881,7 +2202,7 @@ void Scene::Update()
                                     child->m_ScriptEntity->Script == missionIdScript)
                                 {
                                     int id = -1;
-                                    missionIdScript->GetEntityPropertyValue(child, 0, &id);
+                                    missionIdScript->PollPropertyWord_869E80(child, 0, &id);
                                     const bool match = g_RequestedMission
                                         ? (id == (int)g_RequestedMissionIndex)
                                         : (child->GetName() && std::strcmp(child->GetName(), targetMissionName) == 0);
@@ -1910,7 +2231,7 @@ void Scene::Update()
                     if (folder && folder->m_Parameters && folder->m_ScriptEntity &&
                         folder->m_ScriptEntity->Script == missionIdScript &&
                         folder->m_ScriptEntity->Script)
-                        folder->m_ScriptEntity->Script->GetEntityPropertyValue(folder, 0, &missionIndex15);
+                        folder->m_ScriptEntity->Script->PollPropertyWord_869E80(folder, 0, &missionIndex15);
                     else if (folder && g_RequestedMission)
                         missionIndex15 = (int)g_RequestedMissionIndex;
                     if (missionIndex15 >= 0 && missionIndex15 < entityListCount())
@@ -3436,14 +3757,222 @@ void Scene::ClearNodesLists()
     NodesList.clear();
 }
 
+//  ---------------------------------------------------------------------
+//  Script registry rebuild: @895480 -> @894160
+//  ---------------------------------------------------------------------
+//  The native frame tick (@896180) only services script threads through
+//  the registry array @A11CC0 when the scene's entry count @+0x10C is
+//  non-zero, and that count is written by @895480 alone. @895480 runs two
+//  passes of @894160 (pass 0, count, pass 1) over the scene tree; every
+//  eligible node is inserted into the registry and gets its flag word
+//  (bits 16..26) rewritten. The port used to leave this empty, so a scene
+//  loaded with pre-registered nodes kept @+0x10C == 0 and the tick never
+//  ran a single thread -- the "scripts never fire" symptom.
+
+//  Purpose: report whether `wanted` appears in `type`'s inheritance chain
+//  (native walks the EntityType::Parent link at +0x24). The registry pass
+//  uses it to recognise scene roots (@0x8941B8, which skip the per-frame
+//  update probe) and to classify the node against the serviced classes
+//  (@0x894248..@0x894360).
+static bool TypeChainMatches(const EntityType* type, const EntityType* wanted)
+{
+    if (!wanted)
+        return false;
+
+    for (; type; type = type->Parent)
+        if (type == wanted)
+            return true;
+
+    return false;
+}
+
+//  Purpose: the node classes whose script threads the frame tick services.
+//  Native tests Model and Folder with its own chain walks (@0x894248,
+//  @0x894265) and the other eleven through EntityType::IsParentOf
+//  (@0x89427F..@0x894360); a node outside the list loses its script slots
+//  and is only serviced through the two "needs servicing" signals.
+static bool IsRegistryNodeType(const Node* node)
+{
+    if (!node->m_ScriptEntity)
+        return false;
+
+    EntityType* const types[] =
+    {
+        tModel, tFolder, tScene, tCharacter, tGroup, tCamera, tSprite,
+        tShadow, tBone, tSoundEmitter, tMotionLayer, tCollisionSphere,
+        tNodeSpatial
+    };
+
+    for (EntityType* const type : types)
+        if (TypeChainMatches(node->m_ScriptEntity, type))
+            return true;
+
+    return false;
+}
+
+//  Purpose: return the node's registry entry, inserting one when the node
+//  is not registered yet (native @894487/@8945BC calls @88F640, which
+//  grows @A11CC0 and stores the node pointer plus the low id word). The
+//  port's Node::AddToBlockingList does the same insert eagerly, so this
+//  normally just returns the existing entry.
+static Node::NodeInfo& RegistryEntryFor(Node* node)
+{
+    if (node->m_GlobalIdInBlockigList < 0)
+    {
+        Node::NodeInfo info = {};
+        info.m_Node = node;
+        //  @88F640: low word = node flags bits 0..11 | node flag bit 16.
+        info.m_Flags.m_Id = (short)((node->m_Flags.m_Flags & 0xFFF) |
+                                    ((node->m_Flags.m_Flags >> 16) & 1));
+        node->m_GlobalIdInBlockigList = (int)Node::NodesWithUpdateOrBlockingScripts.size();
+        Node::NodesWithUpdateOrBlockingScripts.push_back(info);
+    }
+
+    return Node::NodesWithUpdateOrBlockingScripts[node->m_GlobalIdInBlockigList];
+}
+
+//  Port-only counters (read by ScriptCensusTick, TOD_SCRIPT_CENSUS).
+static unsigned int g_RegistryRebuilt = 0;
+static unsigned int g_RegistryInstantiated = 0;
+static unsigned int g_RegistryEveryFrame = 0;
+static unsigned int g_RegistryBlockingScript = 0;
+static unsigned int g_RegistryNear = 0;
+
+//  Purpose: one node's share of the registry rebuild. Children are walked
+//  first (post-order, @0x89416E..@0x894186); the node itself then
+//    - acknowledges a TryInstantiate request (@0x89418F),
+//    - bails out when node flag bit 29 opts it out (@0x8941A9),
+//    - probes the per-frame-update convention by calling the virtual
+//      _88C300 (vtable +0x1C) and reading the scene-global it may set
+//      (@0x894188/@0x8941D6) -- this becomes entry bit 16, the
+//      "call node->Update() every frame" gate,
+//    - classifies the node's baked script (@0x8941E7): bit 18 = the type
+//      carries a script, bit 17 = that script opted into the blocking
+//      (priority) path through its ctor's second bool (@0x5C bit 1),
+//    - writes bits 16..26 of the registry entry (@0x8945A4..@0x894615).
+//  `pass` mirrors the native argument: pass 0 takes the nodes that asked
+//  for per-frame servicing, pass 1 the remaining tree nodes.
+static void RebuildRegistryNode(Node* node, const int pass)
+{
+    for (Node* child = node->m_FirstChild; child; child = child->m_NextSibling)
+        RebuildRegistryNode(child, pass);
+
+    if (node->m_Id.HasPosition)
+    {
+        node->Instantiate();
+        node->_88C2F0();
+        ++g_RegistryInstantiated;
+    }
+
+    if (node->m_Flags._29)
+        return;
+
+    //  @8941B8: scene roots keep the previous "every frame" verdict, every
+    //  other node re-probes it through its _88C300 override.
+    bool everyFrame = false;
+    if (!TypeChainMatches(node->m_ScriptEntity, tScene))
+    {
+        Scene::_A3D890 = false;
+        node->_88C300();
+        everyFrame = !Scene::_A3D890;
+    }
+
+    const EntityType* const type = node->m_ScriptEntity;
+    const Scriptbaked* const script = type ? type->Script : nullptr;
+    bool hasScript = false;
+    bool blockingScript = false;
+    if (script)
+    {
+        hasScript = true;
+        //  Native @0x5C bit 1: Scriptbaked's ctor stores its two bool
+        //  arguments in bits 0/1 of the flags word (@48A5D7..@48A5E7).
+        blockingScript = script->IsBlockingScript();
+    }
+    else if (type)
+    {
+        //  @86A150: a type without a baked script cannot be attached to,
+        //  so every script parameter slot is marked used.
+        for (int i = 0; i < (int)sizeof(node->m_ScriptSlots); ++i)
+            node->m_ScriptSlots[i] = (char)0xFF;
+    }
+
+    const bool hasQuadTree = node->m_QuadTree != nullptr;
+
+    //  @89436B..@89439B: membership of the serviced classes.
+    const bool registryType = IsRegistryNodeType(node);
+
+    //  @894549: pass 0 only takes the nodes that asked for per-frame
+    //  servicing; pass 1 takes the rest of the tree (excluding those two,
+    //  which pass 0 already handled).
+    const bool eligible = (pass == 0)
+        ? (everyFrame || blockingScript)
+        : (!everyFrame && !blockingScript &&
+           (registryType || hasQuadTree || hasScript));
+    if (!eligible)
+        return;
+
+    Node::NodeInfo& entry = RegistryEntryFor(node);
+    uint32_t raw = *reinterpret_cast<uint32_t*>(&entry.m_Flags);
+
+    //  @8945C5..@894615: bits 16..21 = every-frame | blocking | hasScript |
+    //  serviced class | has quad tree | constant 1 (bit 21 doubles as the
+    //  thread-priority gate in the tick).
+    raw &= ~0x003F0000u;
+    raw |= ((uint32_t)everyFrame << 16) |
+           ((uint32_t)blockingScript << 17) |
+           ((uint32_t)hasScript << 18) |
+           ((uint32_t)registryType << 19) |
+           ((uint32_t)hasQuadTree << 20) |
+           0x00200000u;
+
+    //  @894613..@89466F: nodes with an aux quad tree bypass the 16-frame
+    //  round-robin slice while their bounds radius stays within 30 units
+    //  (bit 24); the mask also drops the two bits the native code clears.
+    raw &= ~0x01C00000u;
+    if (hasQuadTree)
+    {
+        const AuxQuadTree* const qdtree = node->m_QuadTree;
+        if (qdtree->m_Bounds.a <= 30.0f)
+            raw |= 0x01000000u;
+    }
+
+    //  @894672..@89469A: bits 22..23 = the thread's priority class, which
+    //  the tick compares against its per-category cursor.
+    const ScriptThread* const thread =
+        node->m_ScriptData ? node->m_ScriptData->m_ScriptThread : nullptr;
+    if (thread)
+    {
+        raw &= ~0x00C00000u;
+        raw |= (uint32_t)(thread->PriorityClass() & 3) << 22;
+    }
+
+    *reinterpret_cast<uint32_t*>(&entry.m_Flags) = raw;
+
+    if (everyFrame)
+        ++g_RegistryEveryFrame;
+    if (blockingScript)
+        ++g_RegistryBlockingScript;
+    if (raw & 0x01000000u)
+        ++g_RegistryNear;
+}
+
 void Scene::CountBlockingScriptNodes()
 {
-    //  REA: @895480 is a secured entry (push esi; mov esi,ecx; jmp 0x12F0C7B).
-    //  FUN_012F0C7B is the SecuROM dispatcher stub (lock/unlock pair into
-    //  FUN_CB86D0); the bytes after the jump at @895488 are VM bytecode, not a
-    //  plaintext body, so the counting pass cannot be recovered from the dump.
-    //  Deliberately empty: the caller saves UpdateOrBlockingListSize via
-    //  ClearNodesLists before invoking this, and no port state depends on it.
+    //  @895480: pass 0 rewrites the flags of the nodes that asked for
+    //  per-frame servicing and registers them, the registry size is
+    //  published as the scene's entry count (@+0x10C, read from @A11CC4),
+    //  then pass 1 services the rest of the tree.
+    ++g_RegistryRebuilt;
+
+    RebuildRegistryNode(this, 0);
+    m_NodesWithUpdateOrBlockingScripts = (int)Node::NodesWithUpdateOrBlockingScripts.size();
+    RebuildRegistryNode(this, 1);
+
+    //  Native tail: log "Nodes with update or blocking scripts: %d" with the
+    //  published count and the registry vector size (@0x9CE6AC).
+    LogDump::LogA((char*)"Nodes with update or blocking scripts: %d/%d\n",
+                  m_NodesWithUpdateOrBlockingScripts,
+                  (int)Node::NodesWithUpdateOrBlockingScripts.size());
 }
 
 void Scene::_895F50()
@@ -3490,31 +4019,44 @@ void Scene::_895F50()
     for (Node* child = m_FirstChild; child; child = child->m_NextSibling)
         ReleaseQuadTrees::Run(child, seenNodes, seenQuads);
 
+    //  The reference chooses between aligned/unaligned deallocation based on
+    //  runtime flags; the port always allocates the pools with new[].
+    //
+    //  Ownership note: both pools are process-wide statics (Scene.h) while
+    //  every Scene instance reaches this release from its own destructor or
+    //  unload path, so a second scene used to free the pool the first still
+    //  needed -- later node work (SetParent -> AuxQuadTree::_8A3320 ->
+    //  InsertEntryChecked -> GetCellCenter) then indexed a block that had been
+    //  handed to other allocations (observed heap-buffer-overflow during
+    //  Scene::Destroy). Only the scene that created the current trees frees
+    //  them; any other scene leaves the pool for the next CreateQuadTrees.
     if (MainQuadTree)
     {
         QuadTree::TreesCreated--;
         delete MainQuadTree;
+        MainQuadTree = nullptr;
     }
-    MainQuadTree = nullptr;
 
     if (AuxQuadTree)
     {
         QuadTree::TreesCreated--;
         delete AuxQuadTree;
+        AuxQuadTree = nullptr;
     }
-    AuxQuadTree = nullptr;
 
-    //  The reference chooses between aligned/unaligned deallocation based on
-    //  runtime flags; the port always allocates the pools with new[].
-    delete[] AuxQuadTreeNodes;
-    AuxQuadTreeNodes = nullptr;
+    if (g_QuadTreePoolOwner == this || g_QuadTreePoolOwner == nullptr)
+    {
+        delete[] AuxQuadTreeNodes;
+        AuxQuadTreeNodes = nullptr;
 
-    delete[] MainQuadTreeNodes;
-    MainQuadTreeNodes = nullptr;
+        delete[] MainQuadTreeNodes;
+        MainQuadTreeNodes = nullptr;
 
-    //  @A11064 (a QuadTree pool cursor) has no port equivalent.
-    _A120E8 = -1;
-    QuadTreeNodesAllocated = 0;
+        //  @A11064 (a QuadTree pool cursor) has no port equivalent.
+        _A120E8 = -1;
+        QuadTreeNodesAllocated = 0;
+        g_QuadTreePoolOwner = nullptr;
+    }
     m_QuadTreesAllocated = false;
 }
 
@@ -4211,6 +4753,8 @@ void Scene::CreateQuadTrees()
 
     MainQuadTree    = new QuadTree(0x4000, 4);
     AuxQuadTree     = new QuadTree(0x4000, 8);
+    //  This scene now owns the process-wide pool/tree pair (see _895F50).
+    g_QuadTreePoolOwner = this;
 
     if (m_QuadTree)
         m_QuadTree->Refresh();
@@ -4236,8 +4780,20 @@ void Scene::CreateQuadTrees()
 //  native 0x13A -> 0x13B -> 0x161 order.
 static void BroadcastInitMethod(Node* node, const int scriptId)
 {
+    //  Port-only trace (TOD_TRACE_INIT): name every replay send that lands on a
+    //  node owning a script thread. Comparing these against the INITHANDLED
+    //  lines for the same target and id says whether a node received its init
+    //  state once or twice, i.e. whether this replay duplicates the native
+    //  caller's own walk (init_cache CacheWalk / load_ctrl Helper_745DA0).
+    static const bool traceReplay = std::getenv("TOD_TRACE_INIT") != nullptr;
     for (; node; node = node->m_NextSibling)
     {
+        if (traceReplay && node->m_ScriptData && node->m_ScriptData->m_ScriptThread)
+            LogDump::LogA((char*)"INITREPLAY id=0x%X target=%p(%s,%s)\n",
+                          (unsigned)scriptId, (const void*)node,
+                          node->m_Name ? node->m_Name : "",
+                          (node->m_ScriptEntity && node->m_ScriptEntity->TypeName.m_Str)
+                              ? node->m_ScriptEntity->TypeName.m_Str : "");
         node->TriggerGlobalScript(scriptId, nullptr);
         BroadcastInitMethod(node->m_FirstChild, scriptId);
     }
@@ -4279,11 +4835,53 @@ void Scene::Start()
     //  against this scene's tree: the Load-time AssignCommonNodes ran
     //  before nested fragments (e.g. Database's cache node) existed
     //  and with a stale fast-find vector, leaving them null.
+    if (std::getenv("TOD_SCRIPT_CENSUS"))
+    {
+        //  AssignCommonNodes resolves nodes through the Scene::SceneInstance
+        //  global (native @A3DCBC), not through the scene being started. Scene's
+        //  ctor makes every new Scene the instance, so report both objects plus
+        //  their liveness so a mismatch (which makes every common-node lookup
+        //  return null) is visible.
+        int directChildren = 0;
+        for (Node* c = m_FirstChild; c; c = c->m_NextSibling)
+            ++directChildren;
+        const Node* const inst = Scene::SceneInstance;
+        LogDump::LogA((char*)"SCRIPTCENSUSSCENE start this=%p instance=%p thisLive=%d thisVt=%p children=%d instLive=%d instVt=%p\n",
+                      (void*)this, (void*)inst,
+                      Node::IsIntactNode(this) ? 1 : 0, (void*)*(uintptr_t*)this, directChildren,
+                      inst ? (Node::IsIntactNode(inst) ? 1 : 0) : -1,
+                      inst ? (void*)*(uintptr_t*)inst : nullptr);
+        //  Root child names tell which scene layout was loaded (frontend menu
+        //  vs mission city) -- the common-node lookups above depend on it.
+        {
+            int listed = 0;
+            for (Node* c = m_FirstChild; c && listed < 40; c = c->m_NextSibling, ++listed)
+                LogDump::LogA((char*)"SCRIPTCENSUSSCENECHILD %d name=%s type=%s script=%p\n", listed,
+                              c->m_Name ? c->m_Name : "(null)",
+                              (c->m_ScriptEntity && c->m_ScriptEntity->TypeName.m_Str) ? c->m_ScriptEntity->TypeName.m_Str : "(null)",
+                              c->m_ScriptEntity ? (void*)c->m_ScriptEntity->Script : nullptr);
+        }
+        //  The "start" command broadcast (0x161) runs IntroMain's menu builder
+        //  on every node carrying that script; the builder walks "Textboxes".
+        //  Report whether those frontend HUD nodes exist in the scene being
+        //  started, so a menu script firing in a scene that cannot have them
+        //  is visible before it faults.
+        {
+            const char* const probes[] = { "Textboxes", "InputCtrl", "StartScreen", "MainCtrl", "IntroMain" };
+            for (int i = 0; i < 5; ++i)
+                LogDump::LogA((char*)"SCRIPTCENSUSSCENEPROBE name=%s node=%p\n",
+                              probes[i], (void*)FindNode(probes[i]));
+        }
+    }
     Scriptbaked::AssignCommonNodes();
 
     const int startCommandId = GetCommandByName("start");
     if (startCommandId >= 0)
         TriggerScriptForAllChildren(startCommandId, this, nullptr);
+
+    if (std::getenv("TOD_SCRIPT_CENSUS"))
+        LogDump::LogA((char*)"SCRIPTCENSUSSTART cmd=%d (0x%X) startScreen=%p\n",
+                      startCommandId, startCommandId, (void*)FindNode("StartScreen"));
 
     //  Scene-init broadcast (native IntroMain init @7221F0 /
     //  load_ctrl Helper_745A30): natively the init walks the whole

@@ -15,6 +15,10 @@ public:
     void            AppendElementWords(uint32_t handle, const int* words);
     const void*     ReadElementAddress(uint32_t handle, int index) const;
     uint32_t        ReadElementWord(uint32_t handle, int index) const;
+    //  Purpose: dword width of one element (the element type's Size). For a
+    //  struct element type this is the inline record width, which is what
+    //  script-side word readers index into.
+    unsigned int    ElementWords() const { return m_ListElementSize; }
     //  Port-side checked equivalents of the native inline list-header
     //  reads ([handle+8] byte size and [handle+8]/elemSize count): the
     //  port stores lists as ListStorage (std::vector<char>*), so the

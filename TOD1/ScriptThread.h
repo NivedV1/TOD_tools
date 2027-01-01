@@ -79,6 +79,9 @@ protected:
 
     int                         m_SleepUntil;
     int                         m_WaitForFrame;
+    //  Port-only diagnostic (not in the native layout, appended for the
+    //  Scene script census): handler bodies this thread has invoked.
+    unsigned int                m_HandlerRunCount = 0;
 #ifdef INCLUDE_FIXES
     //  NOTE: this way it looks better & clear, but original code access these from 'threadflags' member.
     unsigned short              m_StackSize;
@@ -220,6 +223,15 @@ public:
     bool                        HasScriptNodeFlag() const { return m_ThreadFlags.HasScriptNode; }
     void                        ClearHasScriptNodeFlag() { m_ThreadFlags.HasScriptNode = 0; }
     int                         CallStackSize() const { return (int)m_CallStack.size(); }
+    //  Port-only diagnostics for the Scene script census: whether this
+    //  thread ever invoked a handler, and why it is idle right now.
+    unsigned int                HandlerRunCount() const { return m_HandlerRunCount; }
+    bool                        IsPriority() const { return m_ThreadFlags.Priority != 0; }
+    int                         PriorityClass() const { return (int)m_ThreadFlags.Priority; }
+    bool                        IsSleeping() const { return m_ThreadFlags.Sleeping != 0; }
+    bool                        IsSuspended() const { return m_ThreadFlags.Suspended != 0; }
+    int                         SleepUntil() const { return m_SleepUntil; }
+    int                         WaitForFrame() const { return m_WaitForFrame; }
     //  Port-side accessor: node pointer of callstack element
     //  index (native handlers read frame links directly, e.g.
     //  Trigger_Root_Menu's start helper sender chain).

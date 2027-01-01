@@ -193,6 +193,10 @@ public:
     static int      NewFrameNumber; // @A3DCE0
     static bool     IsRewindBufferInUse; // @A1207C
     static bool     NewGameRequested; // Set by the start menu, consumed by the Linux mission bridge.
+    //  Port-only experiment: the special-move ctrl node observed in the wire
+    //  hang state. TOD_FORCE_WIRE_STATE dispatches its native travel method
+    //  (0x313) from the scene update instead of from inside the handler.
+    static Node*    WireTravelCtrlNode;
     static bool     LoadingAssetBlock; // @A3CE60
     static const unsigned int RewindBufferSize_1 = 204800; // @A12088
     static const unsigned int RewindBufferSize_2 = 309248; // @A1208C

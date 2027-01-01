@@ -5,6 +5,7 @@
 #include "TruthType.h"
 
 #include <cstring>
+#include <unordered_set>
 
 //  NOTE: list values are stored as a single pointer to a std::vector<char>.
 //  Every element occupies m_ListElementSize dwords, mirroring the native
@@ -14,31 +15,46 @@ namespace
 {
     typedef std::vector<char> ListStorage;
 
-    //  Port-side plausibility check for a ListStorage (std::vector<char>)
-    //  pointer: unresolved VM param words and stale/reused heap pointers
-    //  must not reach vector::size()/data(). A genuine vector is either
-    //  empty (all internal pointers null) or has monotonic
-    //  start <= finish <= end-of-capacity heap pointers with a sane span.
+    //  Port-side live-object registry for list handles. Script parameter
+    //  words can hold anything (serialized ids, stale or reused heap
+    //  pointers) and native dereferences them blindly; the port must not.
+    //  Probing the header of an unknown pointer used to read all three
+    //  vector words, which overruns short allocations (ASan: heap-buffer-
+    //  overflow at IsPlausibleListStorage from a bogus handle in
+    //  HUD_power_up_rewind_icon_ctrl Helper_6EF360). Instead every storage
+    //  this file allocates is registered here, so the check is a pointer
+    //  membership test and never touches foreign memory.
+    inline std::unordered_set<const void*>& LiveListStorages()
+    {
+        static std::unordered_set<const void*> s_LiveListStorages;
+        return s_LiveListStorages;
+    }
+
+    inline ListStorage* NewListStorage()
+    {
+        ListStorage* const list = new ListStorage();
+        LiveListStorages().insert(list);
+        return list;
+    }
+
+    inline void FreeListStorage(ListStorage* list)
+    {
+        if (!list)
+            return;
+        LiveListStorages().erase(list);
+        delete list;
+    }
+
     inline bool IsPlausibleListStorage(const ListStorage* list)
     {
-        if (!list || list < reinterpret_cast<const ListStorage*>(0x1000000))
-            return false;
-        uintptr_t start = 0, finish = 0, endOfStorage = 0;
-        std::memcpy(&start, list, sizeof(start));
-        std::memcpy(&finish, reinterpret_cast<const char*>(list) + sizeof(uintptr_t), sizeof(finish));
-        std::memcpy(&endOfStorage, reinterpret_cast<const char*>(list) + 2 * sizeof(uintptr_t), sizeof(endOfStorage));
-        if (start == 0 && finish == 0 && endOfStorage == 0)
-            return true;
-        return start >= 0x1000000 && finish >= start && endOfStorage >= finish &&
-               (finish - start) < 0x4000000 && (endOfStorage - start) < 0x8000000;
+        return list && LiveListStorages().count(list) != 0;
     }
 
     inline unsigned int StorageElementCount(const ListStorage* list, const unsigned int stride)
     {
-        //  Port-side plausibility guard (same 16MB heap threshold as
-        //  Node::TriggerGlobalScript): unresolved param words (small
-        //  ints/ids reinterpreted as list pointers, e.g. 0x2 from a
-        //  bogus nested-list read) must not reach vector::size().
+        //  Port-side plausibility guard: unresolved param words (small ints
+        //  or ids reinterpreted as list handles, e.g. 0x2 from a bogus
+        //  nested-list read) must not reach vector::size().
         if (!IsPlausibleListStorage(list))
             return 0;
         return stride ? static_cast<unsigned int>(list->size() / stride) : 0;
@@ -49,12 +65,16 @@ namespace
         return list->data() + static_cast<size_t>(index) * stride;
     }
 
-    //  Appends one element to the list, deep-copying it through the element type.
+    //  Appends one element to the list, deep-copying it through the element
+    //  type. Clone is used rather than CopyAndAllocate because the latter is
+    //  the serialized ("flattened") form: for a list or struct element it
+    //  reads the source as a count-prefixed word stream, while a live element
+    //  holds a handle (list) or inline field words (struct).
     void AppendElement(DataType* elemType, const unsigned int stride, const char* element, ListStorage* list)
     {
         const size_t offset = list->size();
         list->resize(offset + stride);
-        elemType->CopyAndAllocate(element, list->data() + offset);
+        elemType->Clone((const int*)element, (int*)(list->data() + offset));
     }
 
     //  Appends a clone of every element of 'from' to 'to'.
@@ -63,12 +83,18 @@ namespace
         if (!stride)
             return;
 
-        std::vector<char> tmp(stride);
+        //  The element type's Clone writes its own value into the
+        //  destination slot: a scalar word, a fresh list handle, or (for
+        //  struct types, @87AD80) a fresh block handle. Cloning straight
+        //  into the new element used to be done through a byte-for-byte
+        //  CopyAndAllocate of a temporary, which duplicated the struct
+        //  block handle into the copy and left it dangling once the
+        //  temporary was deleted.
         for (size_t i = 0; i < from->size(); i += stride)
         {
-            elemType->Clone((const int*)(from->data() + i), (int*)tmp.data());
-            AppendElement(elemType, stride, tmp.data(), to);
-            elemType->Delete(tmp.data());
+            const size_t offset = to->size();
+            to->resize(offset + stride);
+            elemType->Clone((const int*)(from->data() + i), (int*)(to->data() + offset));
         }
     }
 }
@@ -92,7 +118,10 @@ ListType::~ListType()
     MESSAGE_CLASS_DESTROYED(ListType);
 }
 
-// Append a complete inline resource record, preserving its field values.
+// Append a complete resource record, preserving its field values. Struct
+// element types store a block handle (@87AE70) rather than inline field
+// words, so the caller's record is treated as the source block and the
+// element receives a deep clone of it.
 void ListType::AppendElementWords(uint32_t handle, const int* words)
 {
     auto* list = reinterpret_cast<ListStorage*>(static_cast<uintptr_t>(handle));
@@ -103,10 +132,16 @@ void ListType::AppendElementWords(uint32_t handle, const int* words)
     if (offset > 0x4000000)
         return;
     list->resize(offset + stride);
+
+    //  Struct elements hold their field words inline (StructType keeps
+    //  Size = accumulated field total, see StructType::StructType), so the
+    //  caller's record pointer is the source record itself.
     m_ListElementsType->Clone(words, (int*)(list->data() + offset));
 }
 
-// Locate an inline VM record for resource-controller copies.
+// Locate an inline VM record for resource-controller copies. Struct
+// elements keep their field words inline, so the returned address is
+// directly readable as the element's word array.
 const void* ListType::ReadElementAddress(uint32_t handle, int index) const
 {
     const auto* list = reinterpret_cast<const ListStorage*>(static_cast<uintptr_t>(handle));
@@ -177,7 +212,7 @@ int ListType::GetSize(int* a1, int* a2) const
 
 void* ListType::ReturnNew(void* outdataptr) const
 {
-    *(ListStorage**)outdataptr = new ListStorage();
+    *(ListStorage**)outdataptr = NewListStorage();
     return outdataptr;
 }
 
@@ -185,9 +220,9 @@ void ListType::Delete(char* data)
 {
     ListStorage* list = *(ListStorage**)data;
     //  Plausibility guard (Clone/op3-clear precedent in this file):
-    //  unfilled script slots can hold small ints or stale words
-    //  that are not ListStorage pointers.
-    if (!list || list < (ListStorage*)0x1000000)
+    //  unfilled script slots can hold small ints or stale words that are
+    //  not ListStorage pointers, so only registered storages are freed.
+    if (!IsPlausibleListStorage(list))
     {
         *(ListStorage**)data = nullptr;
         return;
@@ -198,14 +233,14 @@ void ListType::Delete(char* data)
         for (size_t i = 0; i < list->size(); i += stride)
             m_ListElementsType->Delete(list->data() + i);
 
-    delete list;
+    FreeListStorage(list);
     *(ListStorage**)data = nullptr;
 }
 
 void ListType::Clone(const int* from, int* to)
 {
     const ListStorage* src = *(const ListStorage* const*)from;
-    ListStorage* dst = new ListStorage();
+    ListStorage* dst = NewListStorage();
     *(ListStorage**)to = dst;
 
     if (!src || !IsPlausibleListStorage(src))
@@ -306,7 +341,7 @@ int ListType::CopyAndAllocate(const char* const from, char* to)
     const unsigned int count = words[0];
     const unsigned int stride = m_ListElementSize * 4;
 
-    ListStorage* list = new ListStorage();
+    ListStorage* list = NewListStorage();
     *(ListStorage**)to = list;
 
     if (!count || !stride)
@@ -516,7 +551,7 @@ void ListType::PerformOperation(int operationId, void* params) const
     {
         ListStorage* list1 = *(ListStorage**)p[1];
         ListStorage* list2 = *(ListStorage**)p[2];
-        ListStorage* result = new ListStorage();
+        ListStorage* result = NewListStorage();
 
         result->reserve(list1->size() + list2->size());
         AppendClones(m_ListElementsType, stride, list1, result);
@@ -638,9 +673,21 @@ void ListType::PerformOperation(int operationId, void* params) const
 
         //  Native passes the params array pointer itself as the Clone
         //  source (params[0] holds the element value inline), not
-        //  params[0]'s value dereferenced as an address.
+        //  params[0]'s value dereferenced as an address. Struct element
+        //  types differ in the port: every ported op9 site puts a pointer
+        //  to the source *record* in p[0] (Local_64F160's award block,
+        //  tutorial_ctrl's tut block, target_system_database's structBuf),
+        //  so a struct element clones from that record.
         if (m_ComplexType)
-            m_ListElementsType->Clone((void*)p, (int*)(list->data() + offset));
+        {
+            if (m_ListElementsType->TypeId == TYPE_STRUCT)
+            {
+                if (p[0])
+                    m_ListElementsType->Clone((const int*)(intptr_t)p[0], (int*)(list->data() + offset));
+            }
+            else
+                m_ListElementsType->Clone((void*)p, (int*)(list->data() + offset));
+        }
         else
             m_ListElementsType->CopyAndAllocate((const char*)p, list->data() + offset);
         break;
@@ -675,7 +722,17 @@ void ListType::PerformOperation(int operationId, void* params) const
             if (m_ComplexType)
             {
                 m_ListElementsType->Delete(element);
-                m_ListElementsType->Clone(p[1], (int*)element);
+                //  Same op9 convention: a struct element's replacement value
+                //  is given as a pointer to the source record in p[1], while
+                //  every other complex element type is handed the word slot
+                //  itself.
+                if (m_ListElementsType->TypeId == TYPE_STRUCT)
+                {
+                    if (p[1])
+                        m_ListElementsType->Clone((const int*)p[1], (int*)element);
+                }
+                else
+                    m_ListElementsType->Clone(p[1], (int*)element);
             }
             else
                 m_ListElementsType->CopyAndAllocate((const char*)p[1], element);

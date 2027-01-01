@@ -70,9 +70,8 @@ int VectorType::MakeFromString(const char* const input, char* const outdata) con
     if (digitsread_3 < 0)
         return -1;
 
-    if (!isspace(input[digitsread + digitsread_2 + digitsread_3]))
-        return -1;
-
+    // Only the first two components need a separator. Standalone defaults
+    // such as the Common gravity vector end immediately after the third.
     return digitsread + digitsread_2 + digitsread_3;
 }
 

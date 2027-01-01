@@ -204,6 +204,11 @@ void ScriptThread::Reset()
         m_ThreadFlags.HasScriptNode = true;
 }
 
+//  Port-only diagnostic: number of handler bodies this thread has invoked,
+//  read by the Scene script census (TOD_SCRIPT_CENSUS) to tell "never ran"
+//  apart from "ran and parked". Native has no equivalent field.
+unsigned int g_ScriptHandlerInvocations = 0;
+
 void ScriptThread::RunActiveThreadFunction()
 {
     const ScriptExecutionContext callerContext;
@@ -227,6 +232,8 @@ void ScriptThread::RunActiveThreadFunction()
             CurrentParameterOffset = m_CurrentStackElement->m_ParameterOffset;
             CurrentScriptNode = m_CurrentStackElement->m_NodePtr;
         }
+        ++m_HandlerRunCount;
+        ++g_ScriptHandlerInvocations;
         m_CurrentStackElement->m_FuncPtr(this);
     };
 

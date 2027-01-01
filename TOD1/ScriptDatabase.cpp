@@ -17,6 +17,7 @@
 #include <unordered_set>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include "LogDump.h"
 #include "Timer.h"
 #include "Globals.h"
@@ -2864,6 +2865,19 @@ bool Scriptbaked::GetMappedPropertyValue(const uint32_t* const nodeParameters, c
     return true;
 }
 
+//  Port-only dispatch tallies (TOD_SCRIPT_CENSUS). Node::TriggerGlobalScript
+//  calls Scriptbaked::_48A7E0 first; if that returns false the send is handed
+//  to the entity's ScriptsList, which is what starts a script that was not
+//  already running. These counters record which of those paths a send took, so
+//  a silently swallowed send ("the script never fires") is visible as a count
+//  instead of requiring a breakpoint per message.
+unsigned int g_DispatchSends = 0;
+unsigned int g_DispatchNoThread = 0;
+unsigned int g_DispatchEmptyStack = 0;
+unsigned int g_DispatchHandled = 0;
+unsigned int g_DispatchUnmatched = 0;
+std::map<short, unsigned int> g_UnmatchedById;
+
 bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
 {
     const ScriptExecutionContext callerContext;
@@ -2888,6 +2902,36 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
     if (scriptThread && scriptThread->m_ThreadFlags.Suspended)
         return false;
 
+    //  Original command id, kept for the port-only dispatch tally below: the
+    //  search loop rewrites scriptId into a MethodsList index.
+    const short commandId = (short)scriptId;
+
+    //  Purpose: diagnostic (TOD_TRACE_INIT, shared with Node::TriggerGlobalScript)
+    //  that names why a send did not run its state. A false return here makes the
+    //  caller fall back to the entity type's ScriptsList, which has no entry for
+    //  most command ids, so the send disappears ("noScriptInfo"). Printing the
+    //  reason and the thread state separates "the target never had a thread"
+    //  (start path failed) from "the thread exists but its call stack no longer
+    //  holds the method's thread handler" -- the two very different fixes.
+    static const bool traceDispatch = std::getenv("TOD_TRACE_INIT") != nullptr;
+    const bool traceThis = traceDispatch &&
+        ((commandId == 0x13A) || (commandId == 0x13B) || (commandId == 0x161) ||
+         (commandId == 0x1DA) || (commandId == 0x1D7) || (commandId == 0x2BE));
+    const auto debugDispatch = [&](const char* reason) {
+        if (!traceThis)
+            return;
+        LogDump::LogA((char*)"DISPATCHFAIL id=0x%X node=%p(%s,%s) reason=%s frame=%zu "
+                            "susp=%d sleep=%d\n",
+                      (unsigned)(commandId & 0xFFFF), (const void*)node,
+                      (node && node->GetName()) ? node->GetName() : "",
+                      (node && node->m_ScriptEntity && node->m_ScriptEntity->TypeName.m_Str)
+                          ? node->m_ScriptEntity->TypeName.m_Str : "",
+                      reason,
+                      scriptThread ? scriptThread->m_CallStack.size() : (size_t)0,
+                      scriptThread ? (int)scriptThread->m_ThreadFlags.Suspended : -1,
+                      scriptThread ? (int)scriptThread->m_ThreadFlags.Sleeping : -1);
+    };
+
     if (scriptId < 0)
     {
         scriptId = -2 - scriptId;
@@ -2901,13 +2945,19 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
                 break;
 
             if (m_MethodsList[i].m_Id > scriptId)
+            {
+                debugDispatch("noMethod");
                 return false;
+            }
 
             i += m_MethodsList[i].m_PropertyBlockId;
         }
 
         if (i >= (int)m_MethodsList.size())
+        {
+            debugDispatch("methodPastEnd");
             return false;
+        }
 
         scriptId = i;
     }
@@ -2918,13 +2968,29 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
     //  operator[] assertion abort after the 0x208 select cascade)
     //  must no-op like a missing method, not read out of bounds.
     if (scriptId < 0 || scriptId >= (int)m_MethodsList.size())
+    {
+        debugDispatch("indexRange");
         return false;
+    }
 
     if (!scriptThread)
-        return _48A1B0(node, scriptId, (uint8_t*)args);
+    {
+        const bool started = _48A1B0(node, scriptId, (uint8_t*)args);
+        if (traceThis)
+            LogDump::LogA((char*)"DISPATCHSTART id=0x%X node=%p(%s,%s) started=%d\n",
+                          (unsigned)(commandId & 0xFFFF), (const void*)node,
+                          (node && node->GetName()) ? node->GetName() : "",
+                          (node && node->m_ScriptEntity && node->m_ScriptEntity->TypeName.m_Str)
+                              ? node->m_ScriptEntity->TypeName.m_Str : "",
+                          (int)started);
+        return started;
+    }
 
     if (!scriptThread->m_CallStack.size())
+    {
+        debugDispatch("emptyCallStack");
         return false;
+    }
 
     const short propertyBlockId = m_MethodsList[scriptId].m_PropertyBlockId;
     bool scriptDataStored = false;
@@ -2933,12 +2999,26 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
     //  until the TriggerGlobalScript fallback handles every send.
     static const bool nativeDispatch = std::getenv("TOD_NATIVE_DISPATCH") != nullptr;
 
-    //  Native @48A7E0 walks the call stack from its top (index 0 is the
-    //  currently executing frame, higher indices are its callers - it resumes
-    //  scanning at the matched index + 1). The port's vector stores the oldest
-    //  frame first, so iterate it in reverse to keep the same order.
-    for (size_t i = scriptThread->m_CallStack.size(); i-- > 0;)
+    //  Native @48A7E0 frame scan, read from TOD-GOG.exe:
+    //    @0x48A8C7  the frame index starts at 0 and advances by
+    //               sizeof(CallStackElement) (0x14) while below the thread's
+    //               stack count (+0x20), so the scan runs oldest frame first
+    //               (ScriptThread::PushToCallStack appends; the newest frame is
+    //               the last one, which is also m_CurrentStackElement);
+    //    @0x48A918  a frame that holds none of the method's thread handlers
+    //               falls through to 0x48A91C and the scan moves on to the NEXT
+    //               frame; only a matching frame goes to the invoke at
+    //               0x48A937 (then continues at matched+1 for the chain).
+    //  The port used to scan in reverse (newest first) and, with
+    //  TOD_NATIVE_DISPATCH, stop at the first non-matching frame. Both differ
+    //  from the reference, and the second one loses a send whenever a
+    //  continuation handler (pushed by StoreMethodInformation) sits above the
+    //  method's own handler. That is what left the vehicle AICtrl without its
+    //  0x13B init send. The order is gated on the same switch so the two
+    //  effects stay measurable separately.
+    for (size_t n = 0; n < scriptThread->m_CallStack.size(); ++n)
     {
+        const size_t i = nativeDispatch ? n : scriptThread->m_CallStack.size() - 1 - n;
         Scriptbaked::Method::ScriptMethodType foundMethodPtr = nullptr;
         uint32_t parameterOffset = 0;
         uint32_t localOffset = 0;
@@ -2956,10 +3036,7 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
 
         if (!foundMethodPtr)
         {
-            //  Native stops at the first frame whose handler is not one of
-            //  this method's thread handlers.
-            if (nativeDispatch)
-                break;
+            //  Native moves on to the next frame (0x48A91C).
             continue;
         }
 
@@ -3010,6 +3087,19 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
     //  frame, dump the frames the thread does hold and the handlers the method
     //  expects. A missing continuation frame shows up here as an expected
     //  handler with no frame.
+    if (traceThis && !invoked)
+    {
+        debugDispatch("noFrameMatch");
+        LogDump::LogA((char*)"DISPATCHFRAMES id=0x%X want=",
+                      (unsigned)(commandId & 0xFFFF));
+        for (short j = 0; j < propertyBlockId; ++j)
+            LogDump::LogA((char*)"%p/", (void*)m_MethodsList[scriptId + j].m_ThreadHandler);
+        LogDump::LogA((char*)" have=");
+        for (const auto& frame : scriptThread->m_CallStack)
+            LogDump::LogA((char*)"%p(cur=%u)/", (void*)frame.m_FuncPtr, (unsigned)frame.m_Current);
+        LogDump::LogA((char*)"\n");
+    }
+
     if (nativeDispatch && !invoked && scriptThread)
     {
         static int loggedStacks = 0;
@@ -3036,6 +3126,33 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
     //  stopped the mission-entry chain: the port's fallback path is not ready
     //  for every send. The default keeps reporting the send handled until the
     //  fallback is fixed.
+    //
+    //  Port-only tally (TOD_SCRIPT_CENSUS) of what a send actually did. The
+    //  distinction matters for "why do loaded scripts never fire?": a send that
+    //  matches no frame on the target's call stack is dropped here, so the
+    //  target neither runs nor reports the miss. If unhandled dominates the
+    //  counts, the missing piece is the ScriptsList/`_48A1B0` start path, not
+    //  the thread pump.
+    if (std::getenv("TOD_SCRIPT_CENSUS"))
+    {
+        ++g_DispatchSends;
+        if (!scriptThread)
+            ++g_DispatchNoThread;
+        else if (!scriptThread->m_CallStack.size())
+            ++g_DispatchEmptyStack;
+        else if (invoked)
+            ++g_DispatchHandled;
+        else
+        {
+            ++g_DispatchUnmatched;
+            //  Which command ids are dropped. A send that matches no frame
+            //  on the target's call stack is only recoverable through the
+            //  ScriptsList start path, so the ids that dominate this tally
+            //  are exactly the state machines that never begin.
+            ++g_UnmatchedById[commandId];
+        }
+    }
+
     if (invoked && !ScriptThread::IsThreadExists(scriptThread) &&
         (scriptThread->m_CallStackRef || scriptThread->m_ThreadFlags.MarkedForSuspend || scriptThread->m_CallStack.size() <= 1))
         scriptThread->RunRestAndReset();
@@ -3043,10 +3160,38 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
     return nativeDispatch ? invoked : true;
 }
 
+//  Purpose: ownership registry for entity parameter blocks allocated by
+//  CopyScriptParameters. Teardown needs it because a node can be destroyed
+//  twice (fragment apply + scene destroy), and the second pass would
+//  otherwise walk a block the game allocator has already handed on. Only
+//  pointers are stored, never dereferenced while their entity is gone.
+static std::unordered_set<uint32_t*> g_OwnedParameterBlocks;
+
+//  Purpose: the struct records CopyScriptParameters allocates for struct-typed
+//  property slots (native handle-in-slot form). Same reason as the block
+//  registry: a slot word can be overwritten by a script or hold a pointer the
+//  game allocator reused, and only a record this file allocated may be freed.
+static std::unordered_set<const uint32_t*> g_StructParamRecords;
+
 void Scriptbaked::ClearEntityProperties(Entity* ent)
 {
     if (m_PropertiesList.size())
     {
+        //  Port-side ownership record: only a block allocated by
+        //  CopyScriptParameters belongs to this entity. A second Destroy on
+        //  the same entity (observed: nodes given to a fragment's
+        //  ApplyFragmentResource and then destroyed again by Scene::Destroy)
+        //  reaches here with the already-freed block, whose slots now hold
+        //  whatever the game allocator handed out afterwards (freed nodes
+        //  above all), and freeing those corrupts the heap.
+        if (!ent || !ent->m_Parameters ||
+            g_OwnedParameterBlocks.erase(ent->m_Parameters) == 0)
+        {
+            if (std::getenv("TOD_TEARDOWN_TRACE") && ent)
+                LogDump::LogA("CLEARPROPS skip ent=%p params=%p (block not owned)\n",
+                              (void*)ent, (void*)ent->m_Parameters);
+            return;
+        }
         //  Port-side alias guard: a string property slot (the "name"
         //  slot) can share a node's m_Name buffer (shallow copies in
         //  script-data storage; the slot may live on an ancestor
@@ -3075,6 +3220,27 @@ void Scriptbaked::ClearEntityProperties(Entity* ent)
         for (unsigned int i = 0; i < m_PropertiesList.size(); ++i)
         {
             char** const slot = (char**)&ent->m_Parameters[m_PropertiesList[i].m_Offset];
+            DataType* const propType = m_PropertiesList[i].m_Info->m_PropertyType;
+
+            //  Struct parameter slots hold a heap record (see the
+            //  CopyScriptParameters representation note): Delete the fields
+            //  through the type, then release the record block itself. Only
+            //  a record this file allocated is owned; any other word in the
+            //  slot came from elsewhere and is left alone.
+            if (propType && propType->TypeId == DataType::TYPE_STRUCT)
+            {
+                const uint32_t* const record = (const uint32_t*)*slot;
+                if (record && g_StructParamRecords.erase(record))
+                {
+                    if (!liveNodeNames.count((const char*)record))
+                    {
+                        propType->Delete((char*)record);
+                        delete[] record;
+                    }
+                }
+                *slot = nullptr;
+                continue;
+            }
 
             if (liveNodeNames.count(*slot))
             {
@@ -3082,7 +3248,7 @@ void Scriptbaked::ClearEntityProperties(Entity* ent)
                 continue;
             }
 
-            m_PropertiesList[i].m_Info->m_PropertyType->Delete((char*)slot);
+            propType->Delete((char*)slot);
         }
 
         //  m_Parameters is allocated with new uint32_t[m_ScriptSize]
@@ -3127,6 +3293,35 @@ void Scriptbaked::GetEntityPropertyValue(Entity* ent, const unsigned int propert
             *outPropValue++ = *entpropertyvalue++;
 }
 
+//  Purpose: single-word property poll backend for the scripts' @0x869E80
+//  stand-ins. See the declaration in ScriptDatabase.h: route the copy
+//  through a scratch block whenever the property is wider than one word so
+//  the caller's own slot is never overrun, then report word 0.
+void Scriptbaked::PollPropertyWord_869E80(Entity* ent, const unsigned int propertyindex, int* outWord)
+{
+    if (!outWord)
+        return;
+    *outWord = 0;
+
+    int words = 0;
+    if (propertyindex < m_PropertiesList.size())
+    {
+        const GlobalProperty* const info = m_PropertiesList[propertyindex].m_Info;
+        if (info && info->m_PropertyType)
+            words = info->m_PropertyType->Size;
+    }
+    if (words > 1)
+    {
+        static std::vector<int> scratch;
+        if ((int)scratch.size() < words)
+            scratch.resize(words, 0);
+        GetEntityPropertyValue(ent, propertyindex, &scratch[0]);
+        *outWord = scratch[0];
+        return;
+    }
+    GetEntityPropertyValue(ent, propertyindex, outWord);
+}
+
 bool Scriptbaked::HasPropertyId(const unsigned int propertyid) const
 {
     return m_PropertiesValues.find(propertyid) != m_PropertiesValues.end();
@@ -3134,16 +3329,50 @@ bool Scriptbaked::HasPropertyId(const unsigned int propertyid) const
 
 void Scriptbaked::CopyScriptParameters(Entity* entity)
 {
-    uint32_t* parameters = new uint32_t[m_ScriptSize];
+    //  Native @48AA60 sizes this block to m_ScriptSize words exactly, but the
+    //  baked scripts also poke parameter words by hard-coded byte offset taken
+    //  from the authoring VM, and some of those offsets land past the end of
+    //  the type's own property list (observed: character_placeholder state
+    //  0x5AA910 reads params+0x68 on a 25-word/100-byte block, 4 bytes past
+    //  the allocation). Native then simply reads whatever the heap chunk's
+    //  slack holds; here the neighbouring bytes are another allocation's object
+    //  header (ASan: heap-buffer-overflow in ParamWord) and writes there
+    //  corrupt that object, which is what put a vtable pointer into a script
+    //  parameter slot and crashed the 0x62E1B0 flag helpers.
+    //  Model the same slack deterministically: zero-filled words right after
+    //  the property block, so an out-of-layout access reads 0 (the guards in
+    //  the script ports treat that as "no value") instead of foreign memory.
+    static const unsigned int parameterSlackWords = 32;
+    uint32_t* parameters = new uint32_t[m_ScriptSize + parameterSlackWords]();
 
     for (unsigned int i = 0; i < m_PropertiesList.size(); ++i)
     {
         DataType* const propType = m_PropertiesList[i].m_Info->m_PropertyType;
         char* const slotPtr = (char*)&parameters[m_PropertiesList[i].m_Offset];
+
+        //  Struct properties keep the NATIVE slot representation: the slot
+        //  word holds a pointer to a separately allocated record block, not
+        //  the inline record (native StructType::ReturnNew @0x87AE70
+        //  allocates the block and stores the handle in *outdataptr). The
+        //  script ports index those records through the pointer
+        //  (StructWord(params[0x14], 4) and friends), so an inline record
+        //  here would make params[0x14] hold its first field instead of a
+        //  record address. List elements are the opposite case and stay
+        //  inline -- see the StructType class comment.
+        if (propType && propType->TypeId == DataType::TYPE_STRUCT)
+        {
+            const unsigned int recordWords = propType->Size ? propType->Size : 1;
+            uint32_t* const record = new uint32_t[recordWords]();
+            propType->ReturnNew(record);   //  zeroes the record, builds fields
+            *(uint32_t**)slotPtr = record;
+            g_StructParamRecords.insert(record);
+            continue;
+        }
+
         if (m_PropertiesList[i].m_DefaultValue)
         {
-            //  Types without a MakeFromString override (struct/
-            //  color/entity) return -1 writing nothing; fall back
+            //  Types without a MakeFromString override (color/entity/
+            //  vector) return -1 writing nothing; fall back
             //  to ReturnNew so the slot is initialized instead of
             //  stale heap words (later delete[]'d by AddProperty).
             if (propType->MakeFromString(m_PropertiesList[i].m_DefaultValue, slotPtr) < 0)
@@ -3156,6 +3385,7 @@ void Scriptbaked::CopyScriptParameters(Entity* entity)
     if (m_PropertiesBlocksTotal)
         memset(parameters, NULL, m_PropertiesBlocksTotal * sizeof(*parameters));
 
+    g_OwnedParameterBlocks.insert(parameters);
     entity->m_Parameters = parameters;
 }
 
@@ -3219,6 +3449,23 @@ void Scriptbaked::AddProperty(Node* scriptNode, const unsigned int propertyIndex
 
     DataType* propertyType = m_PropertiesList[propertyIndex].m_Info->m_PropertyType;
     uint32_t* nodePropertyPtr = &scriptNode->m_Parameters[m_PropertiesList[propertyIndex].m_Offset];
+    //  Diagnostic (TOD_PROP_TRACE): name the property and its data type before a
+    //  multi-word write reaches it. AddScriptProperty callers that hold the value
+    //  in one stack word (the AddProp869EA0 helpers) write a property whose type
+    //  is wider than the word they pass; this prints which property and type that
+    //  is, so a widened type that comes from the port's global-property table
+    //  shows up as a wrong name/type pair instead of only as a stack overflow.
+    if (propertyType->Size > 1 && std::getenv("TOD_PROP_TRACE"))
+        LogDump::LogA((char*)"PROPWRITE node=%p(%s,%s) index=%u name=%s type=%s words=%u\n",
+                      (const void*)scriptNode,
+                      (scriptNode && scriptNode->GetName()) ? scriptNode->GetName() : "",
+                      (scriptNode && scriptNode->m_ScriptEntity && scriptNode->m_ScriptEntity->TypeName.m_Str)
+                          ? scriptNode->m_ScriptEntity->TypeName.m_Str : "",
+                      propertyIndex,
+                      m_PropertiesList[propertyIndex].m_Info->m_PropertyName
+                          ? m_PropertiesList[propertyIndex].m_Info->m_PropertyName : "",
+                      propertyType->TypeName.m_Str ? propertyType->TypeName.m_Str : "",
+                      (unsigned)propertyType->Size);
     const uint32_t slot = scriptNode->m_Parameters[propertyIndex / 16];
     const uint32_t index = 1 << (2 * (propertyIndex & 15));
 
@@ -3492,6 +3739,69 @@ void Scriptbaked::AssignCommonNodes()
 
         Node* scriptnode = (Node*)Scene::SceneInstance->FindNode(sc->GetAttachedScript()->TypeName.m_Str);
         SceneScriptEntitiesList[i] = scriptnode;
+
+        //  Port diagnostic (TOD_SCRIPT_CENSUS): the common-node globals are
+        //  looked up by node name, so a lookup that fails leaves a global null
+        //  and the first script state that uses it (e.g. IntroCommonParamInit)
+        //  dereferences null. Report every common name and what the lookup
+        //  found, so a null global can be traced to the name/tree mismatch.
+        if (std::getenv("TOD_SCRIPT_CENSUS"))
+        {
+            const char* const nm = sc->m_Name.m_Str;
+            if (_stricmp(nm, "cache") == 0 || _stricmp(nm, "common") == 0 ||
+                _stricmp(nm, "common_animslot") == 0 || _stricmp(nm, "common_trigger") == 0 ||
+                _stricmp(nm, "IntroCommon") == 0)
+            {
+                const char* const typeName = sc->GetAttachedScript()->TypeName.m_Str;
+                LogDump::LogA((char*)"SCRIPTCENSUSCOMMON name=%s type=%s node=%p\n",
+                              nm, typeName, (void*)scriptnode);
+                //  A null result means no node in the tree answers to the
+                //  attached script's type name, so the script that needs the
+                //  node (e.g. IntroCommonParamInit) faults on it later. Walk
+                //  the scene tree directly -- FindNode's fast path filters on
+                //  an append-only name index -- and report the first few names
+                //  that do contain the requested text, plus the child count, so
+                //  a missing/misnamed node is distinguishable from a broken
+                //  lookup. Print each name once (ScriptsList is scanned twice
+                //  per Start).
+                static std::unordered_set<std::string> reported;
+                if (!scriptnode && reported.insert(std::string(nm)).second)
+                {
+                    Node* const root = Scene::SceneInstance;
+                    int visited = 0, hits = 0;
+                    std::vector<Node*> stack;
+                    if (root)
+                        stack.push_back(root);
+                    while (!stack.empty() && visited < 200000)
+                    {
+                        Node* const node = stack.back();
+                        stack.pop_back();
+                        if (!node || !Node::IsIntactNode(node))
+                            continue;
+                        ++visited;
+                        if (node->m_Name && hits < 6 &&
+                            String::EqualIgnoreCase(node->m_Name, typeName, strlen(typeName)))
+                        {
+                            ++hits;
+                            LogDump::LogA((char*)"SCRIPTCENSUSCOMMONFOUND want=%s name=%s node=%p\n",
+                                          typeName, node->m_Name, (void*)node);
+                        }
+                        for (Node* child = node->m_FirstChild; child; child = child->m_NextSibling)
+                            stack.push_back(child);
+                    }
+                    LogDump::LogA((char*)"SCRIPTCENSUSCOMMONSCAN want=%s root=%p rootLive=%d visited=%d prefixHits=%d rootChildren=%d\n",
+                                  typeName, (void*)root,
+                                  root ? (Node::IsIntactNode(root) ? 1 : 0) : -1,
+                                  visited, hits,
+                                  (root && Node::IsIntactNode(root)) ? ([root] {
+                                      int count = 0;
+                                      for (Node* child = root->m_FirstChild; child; child = child->m_NextSibling)
+                                          ++count;
+                                      return count;
+                                  }()) : -1);
+                }
+            }
+        }
 
         if (_stricmp(sc->m_Name.m_Str, "cache") == NULL)
             CacheScriptNode = scriptnode;
