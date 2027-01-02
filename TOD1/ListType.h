@@ -25,6 +25,13 @@ public:
     //  native header words do not exist at those offsets.
     int             ElementCount(uint32_t handle) const;
     uint32_t        ElementByteSize(uint32_t handle) const;
+    //  Purpose: tell whether a script param word is one of this port's live
+    //  list storages. Native handles are raw list headers, so a port that
+    //  holds a handle from an unresolved slot (serialized id, stale or
+    //  reused heap block) cannot recover the native header check; every
+    //  storage this file allocates is registered, so the answer is a
+    //  membership test that never touches foreign memory.
+    static bool     IsLiveStorage(uint32_t handle);
     virtual int     GetSize(int*, int*) const; // @870CD0
     virtual void*   ReturnNew(void*) const; // @4C8A50
     virtual void    Delete(char*); // @8718D0

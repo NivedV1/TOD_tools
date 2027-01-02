@@ -5,6 +5,7 @@
 #include <string>
 #include <cstdlib>
 #include <unordered_set>
+#include <chrono>
 #ifdef PLATFORM_LINUX
 #include <link.h>
 #endif
@@ -338,6 +339,19 @@ Node* Node::FindNode(const char* nodeName)
         //  whenever the vector changed; the previous linear scan was quadratic
         //  and stalled the scene-init walk for minutes.
         std::vector<AssetManager::FastFindInfo>& fastFindNodes = g_AssetManager->m_FastFindNodeVector;
+        //  Diagnostic (TOD_FINDNODE_TIME): how often the CRC index has to be
+        //  re-sorted and how much of a frame's name lookups that costs. The
+        //  index is invalidated by every append, so a per-frame node creation
+        //  turns each find into a fresh O(n log n) sort.
+        static const bool findTime = std::getenv("TOD_FINDNODE_TIME") != nullptr;
+        static long long findCalls = 0, findSorts = 0, findEntries = 0;
+        static double findMs = 0.0, sortMs = 0.0;
+        const auto findStart = findTime ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
+        if (findTime)
+        {
+            ++findCalls;
+            findEntries += (long long)fastFindNodes.size();
+        }
         if (!g_AssetManager->m_FastFindNodeVectorSorted)
         {
             //  Stable: among entries with equal CRCs the insertion (tree) order
@@ -347,6 +361,11 @@ Node* Node::FindNode(const char* nodeName)
                 [](const AssetManager::FastFindInfo& lhs, const AssetManager::FastFindInfo& rhs)
                 { return lhs.m_NodeNameCRC < rhs.m_NodeNameCRC; });
             g_AssetManager->m_FastFindNodeVectorSorted = true;
+            if (findTime)
+            {
+                ++findSorts;
+                sortMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - findStart).count();
+            }
         }
         struct FastFindCrcLess
         {
@@ -411,6 +430,21 @@ Node* Node::FindNode(const char* nodeName)
             }
         }
 
+        if (findTime)
+        {
+            findMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - findStart).count();
+            static long long findReport = 0;
+            if ((++findReport % 500) == 0)
+            {
+                LogDump::LogA((char*)"FINDNODE calls=%lld sorts=%lld avgEntries=%.0f total=%.1fms sort=%.1fms\n",
+                              findCalls, findSorts,
+                              findCalls ? (double)findEntries / (double)findCalls : 0.0,
+                              findMs, sortMs);
+                findCalls = findSorts = 0;
+                findEntries = 0;
+                findMs = sortMs = 0.0;
+            }
+        }
         return foundNode;
     }
     else
@@ -552,7 +586,6 @@ void Node::TriggerScript(const uint16_t scriptId, const uint16_t scriptIdA, cons
 
     if (scriptId >= scriptsListSize)
         return;
-
     //  Native @86A2B0 walks the merged ScriptsList's sorted key/value
     //  arrays: scriptId is the INDEX into the sorted-by-command-id
     //  entries and scriptIdA is the expected key at that index. (The
@@ -561,9 +594,31 @@ void Node::TriggerScript(const uint16_t scriptId, const uint16_t scriptIdA, cons
     auto it = entity->ScriptsList.begin();
     std::advance(it, scriptId);
     if (it->first != scriptIdA)
+    {
+        //  Port-only diagnostic (TOD_SCRIPT_CENSUS): the index/key pair that
+        //  scene-wide commands are addressed by (e.g. 0x46/0x4B setpausemode)
+        //  silently no-ops when the port's Scene command table drifted.
+        if (std::getenv("TOD_SCRIPT_CENSUS") && scriptIdA == 0x4B)
+            LogDump::LogA((char*)"SCRIPTCENSUSSCENETRIGGERMISS idx=%d key=%d actual=%d\n",
+                          (int)scriptId, (int)scriptIdA, (int)it->first);
         return;
+    }
 
     const EntityType::ScriptInfo* scriptInfo = it->second;
+    //  Port-only diagnostic (TOD_SCRIPT_CENSUS): names the caller of the
+    //  scene-wide commands keyed 0x4A..0x50 (setpausemode and neighbours), so a
+    //  scene left paused can be traced to the exact script that paused it.
+    if (std::getenv("TOD_SCRIPT_CENSUS") && it->first >= 0x4A && it->first <= 0x50)
+    {
+        Node* const cur = ScriptThread::CurrentScriptNode;
+        const uint32_t arg0 = scriptParams ? *(const uint32_t*)scriptParams : 0u;
+        LogDump::LogA((char*)"SCRIPTCENSUSSCENETRIGGER idx=%d key=%d arg0=%u "
+                      "from=%p(%s,%s)\n",
+                      (int)scriptId, (int)it->first, arg0, (void*)cur,
+                      (cur && cur->m_Name) ? cur->m_Name : "",
+                      (cur && cur->m_ScriptEntity && cur->m_ScriptEntity->TypeName.m_Str)
+                          ? cur->m_ScriptEntity->TypeName.m_Str : "");
+    }
 #ifdef INCLUDE_FIXES
     //  Native @86A2B0 tail (@86A2FD-@86A32F) manually expands the MSVC
     //  member-function pointer stored in the 16-byte script entry:

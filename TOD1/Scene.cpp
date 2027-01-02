@@ -1,6 +1,7 @@
 #include "Scene.h"
 #include "AuxQuadTree.h"
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -1257,15 +1258,43 @@ void Scene::Update()
     //  paused, or the Ticks() gating in KapowEngineClass) instead of guessed.
     if (std::getenv("TOD_SCRIPT_CENSUS"))
     {
+        //  Same interval as the census itself (TOD_CENSUS_EVERY, default 300),
+        //  so a short software-rendered run prints the gate before it exits.
+        static const int gateEvery = [] {
+            const char* env = std::getenv("TOD_CENSUS_EVERY");
+            const int value = env ? atoi(env) : 0;
+            return value > 0 ? value : 300;
+        }();
         static int gateTicks = 0;
-        if ((++gateTicks % 300) == 0)
+        if ((++gateTicks % gateEvery) == 0)
             LogDump::LogA((char*)"SCRIPTCENSUSGATE frame=%d playMode=%d initMode=%d timePassed=%.4f "
-                          "saveLoad=%d realMs=%d registry=%zu sceneCount=%d\n",
+                          "saveLoad=%d realMs=%d mult=%.3f scale=%.3f resumeFlag=%d "
+                          "registry=%zu sceneCount=%d\n",
                           gateTicks, (int)m_PlayMode, (int)m_InitMode, (double)TimePassed,
                           (int)m_SaveLoadState, (int)RealTimeMs,
+                          (double)m_TimeMultiplier, (double)field_118, field_128,
                           Node::NodesWithUpdateOrBlockingScripts.size(),
                           m_NodesWithUpdateOrBlockingScripts);
     }
+
+    //  Port-only diagnostic (TOD_FRAME_TIME): per-section wall time of the
+    //  scene update. A software-rendered mission frame costs hundreds of
+    //  milliseconds, and since a cutscene movie advances one movie frame per
+    //  rendered frame, that cost is what stretches a 30-second cutscene into
+    //  minutes. The marks below attribute the cost to a section instead of
+    //  guessing; nothing is enabled unless the variable is set.
+    static const bool updatePhaseTime = std::getenv("TOD_FRAME_TIME") != nullptr;
+    using UpdatePhaseClock = std::chrono::steady_clock;
+    UpdatePhaseClock::time_point updatePhaseMark = UpdatePhaseClock::now();
+    double updatePhaseMs[16] = {};
+    const auto updatePhase = [&](const int slot) {
+        if (!updatePhaseTime)
+            return;
+        const UpdatePhaseClock::time_point now = UpdatePhaseClock::now();
+        updatePhaseMs[slot] +=
+            std::chrono::duration_cast<std::chrono::microseconds>(now - updatePhaseMark).count() / 1000.0;
+        updatePhaseMark = now;
+    };
 
     //  ---- frame timing (@897459..@8974D2) ----
     const int64_t nowMs = (int32_t)Timer::GetMilliseconds();
@@ -1348,6 +1377,7 @@ void Scene::Update()
     //  (+0x3C callback = 0, +0x38 gain = 0) -- the reverse of the
     //  tick driver's tail store. The tick re-forges it each frame.
     SetForgedSceneCallback(false);
+    updatePhase(0);   //  frame timing / init mode / time scaling
 
     //  ---- time scaling (@8975E8..@89764A) ----
     if (m_PlayMode == MODE_REWIND || m_RewindResumeTimeMs > 0)
@@ -1578,6 +1608,7 @@ void Scene::Update()
     //  only a SecuROM thunk in the old dump): clears ModelsList
     //  tag bits, running Model::_884960 on tag-1 entries.
     _893B30();
+    updatePhase(1);   //  save/load state machine, wind flags, sprite callbacks, _893B30
 
     //  ---- rewind recording/seek walk (@897B1A..@897E2E) ----
     //  Purpose: advance or rewind the recorded history while the
@@ -1755,6 +1786,7 @@ void Scene::Update()
     }
 
     //  ---- game clock (@897E30..@897E6C) ----
+    updatePhase(2);   //  rewind recording/seek walk
     GameTimeMs += (int)(TimePassed * 1000.f);
     NextUpdateTime = GameTimeMs;
     StoreGameCamera();
@@ -1800,6 +1832,8 @@ void Scene::Update()
         }
     }
 
+    updatePhase(3);   //  game clock, character animate walk, sound emitters
+
     //  @897F41..@89805D: periodic rewind collection. Once the resume delay
     //  has elapsed (@A12080) the recorded segment of rewind buffer 1 is
     //  sealed through TransactionBuffer::_8AAE20; when the collect interval
@@ -1838,6 +1872,7 @@ void Scene::Update()
         field_BC = GameTimeMs;
         field_B4 = GameTimeMs + RewindResumeDelay;
     }
+    updatePhase(4);   //  rewind collection seal
 
 #ifdef PLATFORM_LINUX
     // Native per-frame tick: walks the scene graph and dispatches each node's
@@ -1945,6 +1980,7 @@ void Scene::Update()
             fadeNode->m_ScriptEntity && fadeNode->m_ScriptEntity->Script)
             fadeNode->TriggerGlobalScript(0x3fc, nullptr);
     }
+    updatePhase(5);   //  fade-update bridge (0x3FC dispatch)
 
     //  Menu-text bridge (run13 capture, dbg_tod6 2026-12-11): natively VM
     //  scriptlets call TextBox::SetTextSlot/SetTextSlotIndex at menu
@@ -2021,21 +2057,44 @@ void Scene::Update()
             {"Tutorial_TB", "Tutorial_PC_TextSlot", 0},
             {"Tutorial_TB_Outline", "Tutorial_PC_TextSlot", 0},
         };
-        static std::vector<Node*> appliedTextBoxes;
+        //  Per-row resolution cache. Resolving a row costs two
+        //  Scene::FindNode walks over the CRC name index, and the index is
+        //  append-only (it keeps entries for nodes of every earlier scene), so
+        //  each row paid ~9 ms per frame just to be told it was already
+        //  applied: 106 lookups * ~9 ms was the single largest cost in
+        //  Scene::Update (TOD_MENUTEXT_TIME). Rows are resolved once and only
+        //  re-resolved when the cached nodes stop being live, which keeps the
+        //  bridge working across scene switches (frontend -> mission -> menu).
+        struct MenuTextTarget { Node* slotNode; Node* tbNode; bool applied; };
+        static std::vector<MenuTextTarget> menuTextTargets;
+        const int rowCount = (int)(sizeof(kMenuTextRows) / sizeof(kMenuTextRows[0]));
+        if ((int)menuTextTargets.size() != rowCount)
+            menuTextTargets.assign((size_t)rowCount, MenuTextTarget{nullptr, nullptr, false});
+        static const bool menuTextTime = std::getenv("TOD_MENUTEXT_TIME") != nullptr;
+        const auto menuTextStart = std::chrono::steady_clock::now();
+        int appliedRows = 0, alreadyRows = 0;
         if (SceneInstance)
         {
-            for (const MenuTextRow& row : kMenuTextRows)
+            for (int rowIndex = 0; rowIndex < rowCount; ++rowIndex)
             {
+                const MenuTextRow& row = kMenuTextRows[rowIndex];
+                MenuTextTarget& target = menuTextTargets[(size_t)rowIndex];
+                //  Already applied in this scene: both endpoints must still be
+                //  the same live objects, otherwise the scene was swapped and
+                //  the row has to be resolved again.
+                if (target.applied && Node::IsIntactNode(target.slotNode) &&
+                    Node::IsIntactNode(target.tbNode))
+                {
+                    ++alreadyRows;
+                    continue;
+                }
+                target = MenuTextTarget{nullptr, nullptr, false};
+
                 Node* const slotNode = SceneInstance->FindNode(row.slotName);
                 if (!slotNode)
                     continue;
                 Node* const tbNode = SceneInstance->FindNode(row.nodeName);
                 if (!tbNode)
-                    continue;
-                bool already = false;
-                for (Node* applied : appliedTextBoxes)
-                    if (applied == tbNode) { already = true; break; }
-                if (already)
                     continue;
                 //  SetTextSlot dereferences the slot candidate's
                 //  m_ScriptEntity before null-checking it, so only hand
@@ -2052,15 +2111,27 @@ void Scene::Update()
                 TextBox* const textBox = (TextBox*)tbNode;
                 int slotArg = (int)(uintptr_t)slotNode;
                 textBox->SetTextSlot(&slotArg);
-                if (textBox->GetTextSlot())
-                {
-                    textBox->SetTextSlotIndex(row.index);
-                    appliedTextBoxes.push_back(tbNode);
-                }
+                if (!textBox->GetTextSlot())
+                    continue;
+                textBox->SetTextSlotIndex(row.index);
+                target.slotNode = slotNode;
+                target.tbNode = tbNode;
+                target.applied = true;
+                ++appliedRows;
             }
+        }
+        if (menuTextTime)
+        {
+            static int menuTextFrames = 0;
+            if ((++menuTextFrames % 20) == 0)
+                LogDump::LogA((char*)"MENUTEXT frame=%d applied=%d cached=%d elapsed=%.2fms\n",
+                              menuTextFrames, appliedRows, alreadyRows,
+                              std::chrono::duration<double, std::milli>(
+                                  std::chrono::steady_clock::now() - menuTextStart).count());
         }
     }
 
+    updatePhase(6);   //  menu-text bridge
     // Populate the mission and map lists before the menu needs them.
     // Database readiness is not a mission selection. Only a script
     // transition out of MissionCtrl's waiter can start loading a mission.
@@ -2840,6 +2911,7 @@ void Scene::Update()
         }
     }
 
+    updatePhase(7);   //  mission block-load stages
 #ifdef PLATFORM_LINUX
     {
         //  The bridge's synchronous map load can complete before the native
@@ -2878,6 +2950,7 @@ void Scene::Update()
             }
         }
     }
+    updatePhase(8);   //  HUD gameplay enter after block load
     // The Linux mission bridge drives camera-relative movement and right-drag
     // orbit only while its follow camera is active.
     if ((m_LoadedBlocks[2] || m_LoadedBlocks[3]) && m_GameCamera && m_ActiveCamera == m_GameCamera &&
@@ -3085,6 +3158,7 @@ void Scene::Update()
             }
             }
 
+            updatePhase(9);   //  input, MissionMotion::Advance, SetPos
             //  Drive the player character's native animation pass directly.
             //  The character-list walk LOD-culls it (stale quad bounds), so
             //  no AnimLayer ever advanced. The animation child is the
@@ -3337,6 +3411,7 @@ void Scene::Update()
             m_GameCamera->SetPos(focus);
         }
     }
+    updatePhase(10);   //  animation drive, camera placement
 #endif
 
     //  Script-thread tick (@897E7D..@897EA7): native drives the
@@ -3344,6 +3419,7 @@ void Scene::Update()
     //  positive (and the realtime walk @88E1E0 when stopped). The
     //  per-node Update walk below remains the Linux bridge's scene
     //  traversal; the registry pump itself is the tick driver.
+    updatePhase(11);  //  after the Linux bridge, before the script-thread gate
     if (TimePassed > 0.f)
     {
         if (m_PlayMode == MODE_STOP)
@@ -3362,6 +3438,7 @@ void Scene::Update()
             RunThreadTick896180(this);
         }
     }
+    updatePhase(12);  //  registry thread pump + StoreGameCamera
     StoreGameCamera();
 
     //  Port bridge: the frontend .main VM script requests the startup menu
@@ -3445,6 +3522,26 @@ void Scene::Update()
             ClearCollisionProbeCaches(child);
 
         m_Id._3 &= ~4u;
+    }
+
+    updatePhase(13);  //  port bridge tail (menu forwarding, NodeTick scene walk)
+    updatePhase(14);  //  scene-id flag, end of update
+    if (updatePhaseTime)
+    {
+        static const char* const kPhaseNames[16] = {
+            "early", "save", "rewindrec", "clock", "rewindseal", "fade",
+            "menuText", "stages", "hudenter", "inputprep", "anim", "pump",
+            "scenetick", "tail"};
+        char line[512];
+        int off = 0;
+        double updateTotal = 0.0;
+        for (int i = 0; i < 15 && kPhaseNames[i]; ++i)
+        {
+            updateTotal += updatePhaseMs[i];
+            off += std::snprintf(line + off, sizeof(line) - (size_t)off,
+                                 (i ? " %s=%.1f" : "%s=%.1f"), kPhaseNames[i], updatePhaseMs[i]);
+        }
+        LogDump::LogA((char*)"UPDATETIME %s total=%.1f (ms)\n", line, updateTotal);
     }
 }
 
@@ -4495,16 +4592,38 @@ void Scene::SetWindPause(const int* args)
 
 void Scene::SetPauseMode(const int* args)
 {
+    //  Port-only trace (TOD_SCRIPT_CENSUS): a scene left in MODE_PAUSED freezes
+    //  TimePassed, which stops the whole per-frame script pump, so record who
+    //  flips the mode and from where. Read-only.
+    const bool trace = std::getenv("TOD_SCRIPT_CENSUS") != nullptr;
+    const int before = (int)m_PlayMode;
     if (*args)
     {
         m_PlayMode = MODE_PAUSED;
-        StoreGameCamera();
     }
     else
     {
         if (m_PlayMode == MODE_PAUSED)
             m_PlayMode = MODE_INGAME;
-        StoreGameCamera();
+    }
+    if (trace)
+    {
+        Node* const cur = ScriptThread::CurrentScriptNode;
+        LogDump::LogA((char*)"SCRIPTCENSUSPAUSE setpausemode(%d) mode %d -> %d this=%p "
+                      "instance=%p scriptNode=%p(%s,%s) cmd=%d\n",
+                      *args, before, (int)m_PlayMode, (void*)this, (void*)SceneInstance,
+                      (void*)cur,
+                      (cur && cur->m_Name) ? cur->m_Name : "",
+                      (cur && cur->m_ScriptEntity && cur->m_ScriptEntity->TypeName.m_Str)
+                          ? cur->m_ScriptEntity->TypeName.m_Str : "",
+                      (int)GetCommand("setpausemode(truth)", true));
+        if (ScriptThread::CurrentThread > 0 && ScriptThread::CurrentThread <= 100)
+        {
+            if (ScriptThread* const th = ScriptThread::Threads[ScriptThread::CurrentThread - 1])
+                th->TraceCallStackOffsets((const void*)&ScriptThread::ResetCallStack, 12);
+        }
+        LogDump::LogA((char*)"SCRIPTCENSUSPAUSEOFF offset=%d\n",
+                      (int)((const char*)&m_PlayMode - (const char*)this));
     }
 }
 

@@ -139,6 +139,15 @@ void ListType::AppendElementWords(uint32_t handle, const int* words)
     m_ListElementsType->Clone(words, (int*)(list->data() + offset));
 }
 
+//  Purpose: membership test for a script param word that is supposed to be
+//  a port list handle. See the declaration note: the check is a registry
+//  lookup, so an unresolved id, a freed storage address or a pointer into
+//  another object answers 0 instead of being read as a list.
+bool ListType::IsLiveStorage(uint32_t handle)
+{
+    return IsPlausibleListStorage(reinterpret_cast<const ListStorage*>(static_cast<uintptr_t>(handle)));
+}
+
 // Locate an inline VM record for resource-controller copies. Struct
 // elements keep their field words inline, so the returned address is
 // directly readable as the element's word array.

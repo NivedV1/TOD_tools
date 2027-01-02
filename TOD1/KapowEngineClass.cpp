@@ -1,6 +1,8 @@
 #include "KapowEngineClass.h"
 #include "MissionSelect.h"
 
+#include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 
@@ -985,6 +987,17 @@ bool KapowEngineClass::UpdateGame()
         }
     }
 
+    //  Port-only diagnostic (TOD_FRAME_TIME): split the frame's wall time into
+    //  the scene update, the render-list build and the GPU submission. A
+    //  software-GL run renders a cutscene movie one movie-frame per rendered
+    //  frame, so a multi-second frame turns a 30-second cutscene into minutes
+    //  of wall time; this pinpoints which phase pays it.
+    static const bool frameTimePrint = std::getenv("TOD_FRAME_TIME") != nullptr;
+    using FrameClock = std::chrono::steady_clock;
+    const FrameClock::time_point frameTimeStart = FrameClock::now();
+    FrameClock::time_point frameTimeUpdateDone = frameTimeStart;
+    FrameClock::time_point frameTimeSceneRenderDone = frameTimeStart;
+
     Scene::SceneInstance->m_FrameBuffer_1->Reset();
     Scene::SceneInstance->m_FrameBuffer_2->Reset();
 
@@ -992,6 +1005,8 @@ bool KapowEngineClass::UpdateGame()
 
     DWORD64 timeBeforeRender = __rdtsc();
     Scene::SceneInstance->Update();
+    if (frameTimePrint)
+        frameTimeUpdateDone = FrameClock::now();
     g_GfxInternal->SetClearFlagsForBufferIndex(3, 0);
 
     bool notLoadingNow = false;
@@ -1000,6 +1015,8 @@ bool KapowEngineClass::UpdateGame()
         Scene::SceneInstance->Render();
         notLoadingNow = true;
     }
+    if (frameTimePrint)
+        frameTimeSceneRenderDone = FrameClock::now();
 
     Scene::TotalFrames++;
     Scene::SceneInstance->m_FrameTime = (unsigned int)(__rdtsc() - timeBeforeRender);
@@ -1044,6 +1061,29 @@ bool KapowEngineClass::UpdateGame()
             g_AssetManager->DestroySceneNodesFrameBuffers(1);
         else
             g_GfxInternal->Render(nullptr, true, -1, -1);
+    }
+
+    if (frameTimePrint)
+    {
+        static int frameTimeTick = 0;
+        const int frameTimeEvery = [] {
+            const char* env = std::getenv("TOD_FRAME_TIME");
+            const int value = env ? std::atoi(env) : 0;
+            return value > 0 ? value : 1;
+        }();
+        if ((++frameTimeTick % frameTimeEvery) == 0)
+        {
+            const FrameClock::time_point frameTimeEnd = FrameClock::now();
+            const auto toMs = [](FrameClock::duration d) {
+                return std::chrono::duration_cast<std::chrono::microseconds>(d).count() / 1000.0;
+            };
+            LogDump::LogA((char*)"FRAMETIME frame=%d update=%.1fms sceneRender=%.1fms submit=%.1fms total=%.1fms\n",
+                          frameTimeTick,
+                          toMs(frameTimeUpdateDone - frameTimeStart),
+                          toMs(frameTimeSceneRenderDone - frameTimeUpdateDone),
+                          toMs(frameTimeEnd - frameTimeSceneRenderDone),
+                          toMs(frameTimeEnd - frameTimeStart));
+        }
     }
 
     if (g_KapowEngine->m_SceneName.Empty())

@@ -215,7 +215,12 @@ public:
 	}
 	static std::vector<char>* RawListByType(const uint32_t listWord)
 	{
-		if (!listWord || listWord < 0x1000000)
+		//  Port guard: only a storage this port allocated is a list. Native
+		//  handles are raw list headers, so a word from an unresolved slot
+		//  (serialized id, stale or reused heap block) used to be read as a
+		//  std::vector and its header dereferenced (observed SIGSEGV in
+		//  Helper_613C00 with a reused block address).
+		if (!listWord || listWord < 0x1000000 || !ListType::IsLiveStorage(listWord))
 			return nullptr;
 		return (std::vector<char>*)(uintptr_t)listWord;
 	}
@@ -247,6 +252,22 @@ public:
 		//  Port guard: a serialized scalar in the struct-pointer word
 		//  must not be dereferenced.
 		return structPtr >= 0x1000000 ? *(const uint32_t*)(uintptr_t)(structPtr + byteOffset) : 0;
+	}
+
+	//  Purpose: element word of a list held at a struct-record field. Native
+	//  reads that field word, hops the two native list-header links
+	//  ([field+4] header and [+4] data base) and indexes the result by
+	//  element size * index (@0x613E6D / @0x613F28 / @0x614155). A port
+	//  record stores a ListType storage handle in a list-typed field, so
+	//  the header hops have no equivalent; the checked accessor performs
+	//  the same index and yields 0 for a word that is not a live list
+	//  (native would follow it into foreign memory).
+	static uint32_t StructFieldListElem(const uint32_t structPtr, const int byteOffset,
+	                                   DataType* const listType, const int index)
+	{
+		if (!listType || listType->TypeId != DataType::TYPE_LIST)
+			return 0;
+		return static_cast<ListType*>(listType)->ReadElementWord(StructWord(structPtr, byteOffset), index);
 	}
 
 	//  Purpose: native @0x62E110 flag helper (barrel_
@@ -1154,7 +1175,6 @@ public:
 					return;
 			}
 			DataType* const type216 = (DataType*)GlobalScriptsArray[216];
-			const int elemSize216 = type216 ? *(const int*)((const char*)type216 + 0x24) : 0;
 			if (idx14 >= 0)
 			{
 				if (node)
@@ -1192,8 +1212,7 @@ public:
 			if (node)
 				node->_86B4B0(2);
 			{
-				const uint32_t listBase = StructWord(StructWord(StructWord(ParamWord(node, 0x14), 0x10), 4), 4);
-				const uint32_t elemW = listBase ? *(const uint32_t*)(uintptr_t)(listBase + (size_t)elemSize216 * (int32_t)word38 * 4) : 0;
+				const uint32_t elemW = StructFieldListElem(ParamWord(node, 0x14), 0x10, type216, (int)word38);
 				if (node)
 					node->_86B4B0(0x13);
 				SetParamWord(node20, 0x64, elemW);
@@ -1221,9 +1240,7 @@ public:
 				uint32_t poll4 = 0;
 				PollWord_869E80(poll4Node, 4, poll4);
 				DataType* const type334 = (DataType*)GlobalScriptsArray[334];
-				const int elemSize334 = type334 ? *(const int*)((const char*)type334 + 0x24) : 0;
-				const uint32_t listBase334 = StructWord(StructWord(StructWord(ParamWord(node, 0x14), 4), 4), 4);
-				const uint32_t elem334 = listBase334 ? *(const uint32_t*)(uintptr_t)(listBase334 + (size_t)elemSize334 * (size_t)poll1f0 * 4) : 0;
+				const uint32_t elem334 = StructFieldListElem(ParamWord(node, 0x14), 4, type334, (int)poll1f0);
 				if (word50 == 0 || elem334 == 0 || poll4 != 0)
 				{
 					if (node)
@@ -1259,8 +1276,7 @@ public:
 						return;
 					if (node)
 						node->_86B4B0(2);
-					const uint32_t listBase24 = StructWord(StructWord(StructWord(ParamWord(node, 0x14), 0x14), 4), 4);
-					const uint32_t elemW24 = listBase24 ? *(const uint32_t*)(uintptr_t)(listBase24 + (size_t)elemSize216 * (int32_t)word38 * 4) : 0;
+					const uint32_t elemW24 = StructFieldListElem(ParamWord(node, 0x14), 0x14, type216, (int)word38);
 					if (node)
 						node->_86B4B0(0x13);
 					SetParamWord(node24, 0x64, elemW24);
@@ -1297,9 +1313,7 @@ public:
 				if (node)
 					node->_86B4B0(2);
 				DataType* const type334 = (DataType*)GlobalScriptsArray[334];
-				const int elemSize334 = type334 ? *(const int*)((const char*)type334 + 0x24) : 0;
-				const uint32_t listBase334 = StructWord(StructWord(StructWord(ParamWord(node, 0x14), 4), 4), 4);
-				const uint32_t elem334 = listBase334 ? *(const uint32_t*)(uintptr_t)(listBase334 + (size_t)elemSize334 * (size_t)poll1f0 * 4) : 0;
+				const uint32_t elem334 = StructFieldListElem(ParamWord(node, 0x14), 4, type334, (int)poll1f0);
 				if (word50r != 0 && elem334 != 0)
 				{
 					uint32_t poll69f = 0;
@@ -1460,9 +1474,12 @@ public:
 		const int word1c30 = (int)ParamWord(node30, 0x1c);
 		DataType* const type216 = (DataType*)GlobalScriptsArray[216];
 		auto chainElem = [&](const uint32_t listPtr, const int typeIdx, const int idx) -> int {
-			const uint32_t base = StructWord(StructWord(listPtr, 4), 4);
-			const int es = ListElemSizeByType(typeIdx);
-			return base ? (int)*(const uint32_t*)(uintptr_t)(base + (size_t)es * idx * 4) : 0;
+			//  `listPtr` is the list handle stored in the struct field; native
+			//  follows its list header ([listPtr+4] -> [+4]) here, which the
+			//  port does not reproduce (see StructFieldListElem). The checked
+			//  accessor indexes the same element and answers 0 for a word that
+			//  is not a live list (native reads foreign memory on those).
+			return (int)ListElemByType(typeIdx, listPtr, idx);
 		};
 		auto lst = [&](const int off, const int typeIdx, const int idx) -> int {
 			return chainElem(StructWord(ParamWord(node, 0x14), off), typeIdx, idx);
@@ -1809,9 +1826,12 @@ public:
 		Node* const parent = ParentNode(node);
 		DataType* const type216 = (DataType*)GlobalScriptsArray[216];
 		auto chainElem = [&](const uint32_t listPtr, const int typeIdx, const int idx) -> int {
-			const uint32_t base = StructWord(StructWord(listPtr, 4), 4);
-			const int es = ListElemSizeByType(typeIdx);
-			return base ? (int)*(const uint32_t*)(uintptr_t)(base + (size_t)es * idx * 4) : 0;
+			//  `listPtr` is the list handle stored in the struct field; native
+			//  follows its list header ([listPtr+4] -> [+4]) here, which the
+			//  port does not reproduce (see StructFieldListElem). The checked
+			//  accessor indexes the same element and answers 0 for a word that
+			//  is not a live list (native reads foreign memory on those).
+			return (int)ListElemByType(typeIdx, listPtr, idx);
 		};
 		auto lst = [&](const int off, const int typeIdx, const int idx) -> int {
 			return chainElem(StructWord(ParamWord(node, 0x14), off), typeIdx, idx);
@@ -1841,9 +1861,10 @@ public:
 			const uint32_t w50 = ParamWord(cache2b0, 0x50);
 			if (node)
 				node->_86B4B0(0xc);
-			const uint32_t chain334 = StructWord(StructWord(w50 + 4, 4), 4);
-			const int es334 = ListElemSizeByType(334);
-			const int elem334 = chain334 ? (int)*(const uint32_t*)(uintptr_t)(chain334 + (size_t)es334 * idx * 4) : 0;
+			//  Native @0x612807 reads the record at w50, its field word at +4
+			//  and two list-header hops; the port stores the list handle in
+			//  the field, so the checked accessor performs the index.
+			const int elem334 = (int)ListElemByType(334, StructWord(w50, 4), idx);
 			Node* const cache254 = ParamNode(CacheScriptNode, 0x254);
 			Node* const cache28 = ParamNode(cache254, 0x28);
 			const int w24 = (int)ParamWord(cache28, 0x24);
@@ -1928,9 +1949,12 @@ public:
 		Node* const parent = ParentNode(node);
 		DataType* const type216 = (DataType*)GlobalScriptsArray[216];
 		auto chainElem = [&](const uint32_t listPtr, const int typeIdx, const int idx) -> int {
-			const uint32_t base = StructWord(StructWord(listPtr, 4), 4);
-			const int es = ListElemSizeByType(typeIdx);
-			return base ? (int)*(const uint32_t*)(uintptr_t)(base + (size_t)es * idx * 4) : 0;
+			//  `listPtr` is the list handle stored in the struct field; native
+			//  follows its list header ([listPtr+4] -> [+4]) here, which the
+			//  port does not reproduce (see StructFieldListElem). The checked
+			//  accessor indexes the same element and answers 0 for a word that
+			//  is not a live list (native reads foreign memory on those).
+			return (int)ListElemByType(typeIdx, listPtr, idx);
 		};
 		auto lst = [&](const int off, const int typeIdx, const int idx) -> int {
 			return chainElem(StructWord(ParamWord(node, 0x14), off), typeIdx, idx);
@@ -1952,9 +1976,10 @@ public:
 			const uint32_t w50 = ParamWord(cache2b0, 0x50);
 			if (node)
 				node->_86B4B0(0xc);
-			const uint32_t chain334 = StructWord(StructWord(w50 + 4, 4), 4);
-			const int es334 = ListElemSizeByType(334);
-			const int elem334 = chain334 ? (int)*(const uint32_t*)(uintptr_t)(chain334 + (size_t)es334 * idx * 4) : 0;
+			//  Native @0x612807 reads the record at w50, its field word at +4
+			//  and two list-header hops; the port stores the list handle in
+			//  the field, so the checked accessor performs the index.
+			const int elem334 = (int)ListElemByType(334, StructWord(w50, 4), idx);
 			Node* const cache254 = ParamNode(CacheScriptNode, 0x254);
 			Node* const cache28 = ParamNode(cache254, 0x28);
 			if (elem334 == 0 && ParamWord(cache28, 0x24) == 0)
@@ -2277,9 +2302,12 @@ public:
 		DataType* const type216 = (DataType*)GlobalScriptsArray[216];
 		DataType* const type334 = (DataType*)GlobalScriptsArray[334];
 		auto chainElem = [&](const uint32_t listPtr, const int typeIdx, const int idx) -> int {
-			const uint32_t base = StructWord(StructWord(listPtr, 4), 4);
-			const int es = ListElemSizeByType(typeIdx);
-			return base ? (int)*(const uint32_t*)(uintptr_t)(base + (size_t)es * idx * 4) : 0;
+			//  `listPtr` is the list handle stored in the struct field; native
+			//  follows its list header ([listPtr+4] -> [+4]) here, which the
+			//  port does not reproduce (see StructFieldListElem). The checked
+			//  accessor indexes the same element and answers 0 for a word that
+			//  is not a live list (native reads foreign memory on those).
+			return (int)ListElemByType(typeIdx, listPtr, idx);
 		};
 		if (node)
 			node->_86B4B0(0xcf);
@@ -2411,9 +2439,12 @@ public:
 		(void)arg;
 		Node* const node = ScriptThread::CurrentScriptNode;
 		auto chainElem = [&](const uint32_t listPtr, const int typeIdx, const int idx) -> int {
-			const uint32_t base = StructWord(StructWord(listPtr, 4), 4);
-			const int es = ListElemSizeByType(typeIdx);
-			return base ? (int)*(const uint32_t*)(uintptr_t)(base + (size_t)es * idx * 4) : 0;
+			//  `listPtr` is the list handle stored in the struct field; native
+			//  follows its list header ([listPtr+4] -> [+4]) here, which the
+			//  port does not reproduce (see StructFieldListElem). The checked
+			//  accessor indexes the same element and answers 0 for a word that
+			//  is not a live list (native reads foreign memory on those).
+			return (int)ListElemByType(typeIdx, listPtr, idx);
 		};
 		auto lst = [&](const int off, const int typeIdx, const int idx) -> int {
 			return chainElem(StructWord(ParamWord(node, 0x14), off), typeIdx, idx);
@@ -2576,9 +2607,12 @@ public:
 		if (maxIdx < 0)
 			return;
 		auto chainElem = [&](const uint32_t listPtr, const int typeIdx, const int idx) -> int {
-			const uint32_t base = StructWord(StructWord(listPtr, 4), 4);
-			const int es = ListElemSizeByType(typeIdx);
-			return base ? (int)*(const uint32_t*)(uintptr_t)(base + (size_t)es * idx * 4) : 0;
+			//  `listPtr` is the list handle stored in the struct field; native
+			//  follows its list header ([listPtr+4] -> [+4]) here, which the
+			//  port does not reproduce (see StructFieldListElem). The checked
+			//  accessor indexes the same element and answers 0 for a word that
+			//  is not a live list (native reads foreign memory on those).
+			return (int)ListElemByType(typeIdx, listPtr, idx);
 		};
 		for (int i = 0; i <= maxIdx; ++i)
 		{
@@ -2620,9 +2654,12 @@ public:
 			return;
 		Node* const node = ScriptThread::CurrentScriptNode;
 		auto chainElem = [&](const uint32_t listPtr, const int typeIdx, const int idx) -> int {
-			const uint32_t base = StructWord(StructWord(listPtr, 4), 4);
-			const int es = ListElemSizeByType(typeIdx);
-			return base ? (int)*(const uint32_t*)(uintptr_t)(base + (size_t)es * idx * 4) : 0;
+			//  `listPtr` is the list handle stored in the struct field; native
+			//  follows its list header ([listPtr+4] -> [+4]) here, which the
+			//  port does not reproduce (see StructFieldListElem). The checked
+			//  accessor indexes the same element and answers 0 for a word that
+			//  is not a live list (native reads foreign memory on those).
+			return (int)ListElemByType(typeIdx, listPtr, idx);
 		};
 		auto lst = [&](const int off, const int typeIdx, const int idx) -> int {
 			return chainElem(StructWord(ParamWord(node, 0x14), off), typeIdx, idx);
@@ -2818,9 +2855,12 @@ public:
 			return;
 		Node* const node = ScriptThread::CurrentScriptNode;
 		auto chainElem = [&](const uint32_t listPtr, const int typeIdx, const int idx) -> int {
-			const uint32_t base = StructWord(StructWord(listPtr, 4), 4);
-			const int es = ListElemSizeByType(typeIdx);
-			return base ? (int)*(const uint32_t*)(uintptr_t)(base + (size_t)es * idx * 4) : 0;
+			//  `listPtr` is the list handle stored in the struct field; native
+			//  follows its list header ([listPtr+4] -> [+4]) here, which the
+			//  port does not reproduce (see StructFieldListElem). The checked
+			//  accessor indexes the same element and answers 0 for a word that
+			//  is not a live list (native reads foreign memory on those).
+			return (int)ListElemByType(typeIdx, listPtr, idx);
 		};
 		auto lst = [&](const int off, const int typeIdx, const int idx) -> int {
 			return chainElem(StructWord(ParamWord(node, 0x14), off), typeIdx, idx);
@@ -2923,9 +2963,12 @@ public:
 		DataType* const type216 = (DataType*)GlobalScriptsArray[216];
 		DataType* const type334 = (DataType*)GlobalScriptsArray[334];
 		auto chainElem = [&](const uint32_t listPtr, const int typeIdx, const int idx) -> int {
-			const uint32_t base = StructWord(StructWord(listPtr, 4), 4);
-			const int es = ListElemSizeByType(typeIdx);
-			return base ? (int)*(const uint32_t*)(uintptr_t)(base + (size_t)es * idx * 4) : 0;
+			//  `listPtr` is the list handle stored in the struct field; native
+			//  follows its list header ([listPtr+4] -> [+4]) here, which the
+			//  port does not reproduce (see StructFieldListElem). The checked
+			//  accessor indexes the same element and answers 0 for a word that
+			//  is not a live list (native reads foreign memory on those).
+			return (int)ListElemByType(typeIdx, listPtr, idx);
 		};
 		auto lst = [&](const int off, const int typeIdx, const int idx) -> int {
 			return chainElem(StructWord(ParamWord(node, 0x14), off), typeIdx, idx);
@@ -3156,9 +3199,12 @@ public:
 		(void)arg;
 		Node* const node = ScriptThread::CurrentScriptNode;
 		auto chainElem = [&](const uint32_t listPtr, const int typeIdx, const int idx) -> int {
-			const uint32_t base = StructWord(StructWord(listPtr, 4), 4);
-			const int es = ListElemSizeByType(typeIdx);
-			return base ? (int)*(const uint32_t*)(uintptr_t)(base + (size_t)es * idx * 4) : 0;
+			//  `listPtr` is the list handle stored in the struct field; native
+			//  follows its list header ([listPtr+4] -> [+4]) here, which the
+			//  port does not reproduce (see StructFieldListElem). The checked
+			//  accessor indexes the same element and answers 0 for a word that
+			//  is not a live list (native reads foreign memory on those).
+			return (int)ListElemByType(typeIdx, listPtr, idx);
 		};
 		auto lst = [&](const int off, const int typeIdx, const int idx) -> int {
 			return chainElem(StructWord(ParamWord(node, 0x14), off), typeIdx, idx);
@@ -3275,9 +3321,12 @@ public:
 		(void)arg;
 		Node* const node = ScriptThread::CurrentScriptNode;
 		auto chainElem = [&](const uint32_t listPtr, const int typeIdx, const int idx) -> int {
-			const uint32_t base = StructWord(StructWord(listPtr, 4), 4);
-			const int es = ListElemSizeByType(typeIdx);
-			return base ? (int)*(const uint32_t*)(uintptr_t)(base + (size_t)es * idx * 4) : 0;
+			//  `listPtr` is the list handle stored in the struct field; native
+			//  follows its list header ([listPtr+4] -> [+4]) here, which the
+			//  port does not reproduce (see StructFieldListElem). The checked
+			//  accessor indexes the same element and answers 0 for a word that
+			//  is not a live list (native reads foreign memory on those).
+			return (int)ListElemByType(typeIdx, listPtr, idx);
 		};
 		auto lst = [&](const int off, const int typeIdx, const int idx) -> int {
 			return chainElem(StructWord(ParamWord(node, 0x14), off), typeIdx, idx);
@@ -3372,9 +3421,12 @@ public:
 		Node* const node = ScriptThread::CurrentScriptNode;
 		DataType* const type334 = (DataType*)GlobalScriptsArray[334];
 		auto chainElem = [&](const uint32_t listPtr, const int typeIdx, const int idx) -> int {
-			const uint32_t base = StructWord(StructWord(listPtr, 4), 4);
-			const int es = ListElemSizeByType(typeIdx);
-			return base ? (int)*(const uint32_t*)(uintptr_t)(base + (size_t)es * idx * 4) : 0;
+			//  `listPtr` is the list handle stored in the struct field; native
+			//  follows its list header ([listPtr+4] -> [+4]) here, which the
+			//  port does not reproduce (see StructFieldListElem). The checked
+			//  accessor indexes the same element and answers 0 for a word that
+			//  is not a live list (native reads foreign memory on those).
+			return (int)ListElemByType(typeIdx, listPtr, idx);
 		};
 		if (CacheScriptNode)
 			CacheScriptNode->_86B4B0(0xcf);
@@ -3533,9 +3585,12 @@ public:
 			return *(const int*)(lst->data() + off);
 		};
 		auto chainElem = [&](const uint32_t listPtr, const int typeIdx, const int idx) -> int {
-			const uint32_t base = StructWord(StructWord(listPtr, 4), 4);
-			const int es = ListElemSizeByType(typeIdx);
-			return base ? (int)*(const uint32_t*)(uintptr_t)(base + (size_t)es * idx * 4) : 0;
+			//  `listPtr` is the list handle stored in the struct field; native
+			//  follows its list header ([listPtr+4] -> [+4]) here, which the
+			//  port does not reproduce (see StructFieldListElem). The checked
+			//  accessor indexes the same element and answers 0 for a word that
+			//  is not a live list (native reads foreign memory on those).
+			return (int)ListElemByType(typeIdx, listPtr, idx);
 		};
 		auto lst = [&](const int off, const int typeIdx, const int idx) -> int {
 			return chainElem(StructWord(ParamWord(node, 0x14), off), typeIdx, idx);
@@ -3728,9 +3783,12 @@ public:
 		DataType* const type216 = (DataType*)GlobalScriptsArray[216];
 		DataType* const type334 = (DataType*)GlobalScriptsArray[334];
 		auto chainElem = [&](const uint32_t listPtr, const int typeIdx, const int idx) -> int {
-			const uint32_t base = StructWord(StructWord(listPtr, 4), 4);
-			const int es = ListElemSizeByType(typeIdx);
-			return base ? (int)*(const uint32_t*)(uintptr_t)(base + (size_t)es * idx * 4) : 0;
+			//  `listPtr` is the list handle stored in the struct field; native
+			//  follows its list header ([listPtr+4] -> [+4]) here, which the
+			//  port does not reproduce (see StructFieldListElem). The checked
+			//  accessor indexes the same element and answers 0 for a word that
+			//  is not a live list (native reads foreign memory on those).
+			return (int)ListElemByType(typeIdx, listPtr, idx);
 		};
 		auto lst = [&](const int off, const int typeIdx, const int idx) -> int {
 			return chainElem(StructWord(ParamWord(node, 0x14), off), typeIdx, idx);
@@ -3932,9 +3990,12 @@ public:
 		DataType* const type216 = (DataType*)GlobalScriptsArray[216];
 		DataType* const type334 = (DataType*)GlobalScriptsArray[334];
 		auto chainElem = [&](const uint32_t listPtr, const int typeIdx, const int idx) -> int {
-			const uint32_t base = StructWord(StructWord(listPtr, 4), 4);
-			const int es = ListElemSizeByType(typeIdx);
-			return base ? (int)*(const uint32_t*)(uintptr_t)(base + (size_t)es * idx * 4) : 0;
+			//  `listPtr` is the list handle stored in the struct field; native
+			//  follows its list header ([listPtr+4] -> [+4]) here, which the
+			//  port does not reproduce (see StructFieldListElem). The checked
+			//  accessor indexes the same element and answers 0 for a word that
+			//  is not a live list (native reads foreign memory on those).
+			return (int)ListElemByType(typeIdx, listPtr, idx);
 		};
 		auto lst = [&](const int off, const int typeIdx, const int idx) -> int {
 			return chainElem(StructWord(ParamWord(node, 0x14), off), typeIdx, idx);
@@ -5873,9 +5934,10 @@ public:
 		Node* const poll3node = ParamNode(node20, 0x40);
 		uint32_t poll3 = 0;
 		PollWord_869E80(poll3node, 3, poll3);
-		const uint32_t list3f0 = ParamWord(CacheScriptNode, 0x3f0);
-		const uint32_t base3f0 = StructWord(StructWord(list3f0, 4), 4);
-		const uint32_t elemWord49 = base3f0 ? *(const uint32_t*)(uintptr_t)(base3f0 + (uint32_t)ListElemSizeByType(65) * 0x128u) : 0;
+		//  Native reads the enabled-entries list at Cache params+0x3F0 and
+		//  indexes element 0x128 through its list header; the port word is
+		//  the ListType storage handle, so the checked accessor indexes it.
+		const uint32_t elemWord49 = ListElemByType(65, ParamWord(CacheScriptNode, 0x3f0), 0x128);
 		Node* const trig49node = (Node*)(uintptr_t)elemWord49;
 		if (trig49node)
 			trig49node->TriggerScript(0x49, 0xfb, (const uint8_t*)&poll3);
@@ -6753,9 +6815,12 @@ public:
 		Node* const node24 = ParamNode(node, 0x24);
 		DataType* const type216 = (DataType*)GlobalScriptsArray[216];
 		auto chainElem = [&](const uint32_t listPtr, const int typeIdx, const int idx) -> int {
-			const uint32_t base = StructWord(StructWord(listPtr, 4), 4);
-			const int es = ListElemSizeByType(typeIdx);
-			return base ? (int)*(const uint32_t*)(uintptr_t)(base + (size_t)es * idx * 4) : 0;
+			//  `listPtr` is the list handle stored in the struct field; native
+			//  follows its list header ([listPtr+4] -> [+4]) here, which the
+			//  port does not reproduce (see StructFieldListElem). The checked
+			//  accessor indexes the same element and answers 0 for a word that
+			//  is not a live list (native reads foreign memory on those).
+			return (int)ListElemByType(typeIdx, listPtr, idx);
 		};
 		auto lst216 = [&](const int off, const int idx) -> int {
 			return chainElem(StructWord(ParamWord(node, 0x14), off), 216, idx);
@@ -8239,9 +8304,7 @@ public:
 			node5c->_86B4B0(6);
 		{
 			const uint32_t list28 = ParamWord(node5c, 0x28);
-			const uint32_t base = StructWord(StructWord(list28, 4), 4);
-			const int es65 = ListElemSizeByType(65);
-			Node* const elemNode = base ? (Node*)(uintptr_t)*(const uint32_t*)(uintptr_t)(base + (size_t)es65 * 2 * 4) : nullptr;
+			Node* const elemNode = (Node*)(uintptr_t)ListElemByType(65, list28, 2);
 			uint32_t poll13 = 0;
 			PollWord_869E80(elemNode, 0x13, poll13);
 			if (poll13 == 8 && thread->CurrentLocalSlot(0) == 0)

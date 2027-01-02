@@ -370,6 +370,19 @@ FrameBuffer* MoviePlayer::GetRenderFrameBuffer()
 
 void MoviePlayer::Render()
 {
+#ifdef PLATFORM_LINUX
+    //  Port-only diagnostic (TOD_FRAME_TIME): report the decoder's progress.
+    //  The cutscene thread is frozen while a movie plays and only resumes when
+    //  the player fires m_StopEventScriptId, which requires the decoder to
+    //  reach its last frame -- one movie frame per rendered frame. Printing the
+    //  counter distinguishes "the movie is simply slow" from "the decoder
+    //  stalled and the stop event will never fire".
+    if (std::getenv("TOD_FRAME_TIME"))
+        std::fprintf(stderr, "[MoviePlayer] render frame=%u/%u playing=%d stopped=%d\n",
+                     BinkHandle ? BinkHandle->FrameNum : 0u,
+                     BinkHandle ? BinkHandle->Frames : 0u,
+                     (int)m_FrameInfo.m_PlayingMovie, (int)m_FrameInfo.m_MovieStopped);
+#endif
     if (m_FrameInfo.m_PlayingMovie && BinkHandle && m_FrameInfo.m_FrameTexture)
     {
         if (!m_FrameBuffer)

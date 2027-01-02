@@ -234,6 +234,28 @@ void ScriptThread::RunActiveThreadFunction()
         }
         ++m_HandlerRunCount;
         ++g_ScriptHandlerInvocations;
+
+        //  Port-only diagnostic (TOD_THREAD_RUN): while the scene sits in
+        //  MODE_PAUSED Scene::Update zeroes TimePassed, which skips the whole
+        //  script pump (@896180) -- so the only handlers that can still run
+        //  are the ones reached through the realtime folder walk (@892B10 ->
+        //  @88E1E0). Listing every invocation made during a pause shows which
+        //  scripts stay live and whether the setpausemode(0) senders
+        //  (LoadCtrl, RealTimeInputCtrl, cutscene_ctrl) are among them, which
+        //  is what decides if the pause can ever be released. Read-only.
+        static const char* const threadRunTrace = std::getenv("TOD_THREAD_RUN");
+        if (threadRunTrace && Scene::SceneInstance &&
+            Scene::SceneInstance->GetPlaymode() == 2)
+        {
+            Node* const frameNode = m_CurrentStackElement ? m_CurrentStackElement->m_NodePtr : nullptr;
+            LogDump::LogA((char*)"THREADRUN paused node=%s type=%s state=%d depth=%d handler=%p\n",
+                          m_ScriptNode && m_ScriptNode->GetName() ? m_ScriptNode->GetName() : "?",
+                          frameNode && frameNode->GetTypename() ? frameNode->GetTypename() : "?",
+                          m_CurrentStackElement ? (int)m_CurrentStackElement->m_Current : -1,
+                          (int)m_CallStack.size(),
+                          m_CurrentStackElement ? (const void*)m_CurrentStackElement->m_FuncPtr : nullptr);
+        }
+
         m_CurrentStackElement->m_FuncPtr(this);
     };
 
@@ -732,6 +754,28 @@ const bool ScriptThread::IsReferenced(const bool fixDangling) const
     }
 
     return referenceFound;
+}
+
+//  Port-only diagnostic (TOD_SCRIPT_CENSUS): print this thread's call stack,
+//  top frame first. `ref` is any code address in the same binary; printing the
+//  delta lets the log be symbolised afterwards (base = logged ref address minus
+//  its nm address). Read-only.
+void ScriptThread::TraceCallStackOffsets(const void* ref, const int maxFrames) const
+{
+    LogDump::LogA((char*)"SCRIPTCENSUSSTACK depth=%d state=%d ref=%p\n",
+                  (int)m_CallStack.size(), CurrentStackState(), ref);
+    int printed = 0;
+    for (int i = (int)m_CallStack.size() - 1; i >= 0 && printed < maxFrames; --i, ++printed)
+    {
+        const CallStackElement& e = m_CallStack[i];
+        Node* const n = e.m_NodePtr;
+        LogDump::LogA((char*)"SCRIPTCENSUSSTACK frame=%d proc=%p delta=%+d state=%u "
+                      "node=%p(%s) local=%u param=%u\n",
+                      i, (void*)e.m_FuncPtr,
+                      (int)((const char*)e.m_FuncPtr - (const char*)ref),
+                      e.m_Current, (void*)n, (n && n->m_Name) ? n->m_Name : "",
+                      (unsigned)e.m_LocalOffset, (unsigned)e.m_ParameterOffset);
+    }
 }
 
 bool ScriptThread::IsThreadExists(const ScriptThread* scriptthread)

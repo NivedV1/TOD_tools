@@ -226,6 +226,12 @@ public:
     //  Port-only diagnostics for the Scene script census: whether this
     //  thread ever invoked a handler, and why it is idle right now.
     unsigned int                HandlerRunCount() const { return m_HandlerRunCount; }
+    //  Port-only diagnostic (TOD_SCRIPT_CENSUS): dump the live call stack of
+    //  this thread, top frame first, with each frame's proc pointer expressed
+    //  both raw and relative to `ref` (any symbol in the same binary). Used to
+    //  attribute a scripted engine-state flip (e.g. setpausemode) to the exact
+    //  proc frame that issued it, without a debugger.
+    void                        TraceCallStackOffsets(const void* ref, int maxFrames) const;
     bool                        IsPriority() const { return m_ThreadFlags.Priority != 0; }
     int                         PriorityClass() const { return (int)m_ThreadFlags.Priority; }
     bool                        IsSleeping() const { return m_ThreadFlags.Sleeping != 0; }
