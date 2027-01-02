@@ -417,6 +417,22 @@ public:
 			node->_86B4B0(1);
 			FadeListPushStruct(parameters[0x08 / sizeof(uint32_t)], temp);
 
+			//  Port-only diagnostic (TOD_RT_TRACE): name every fade-in
+			//  registration so a missing push explains a fade that never runs.
+			if (std::getenv("TOD_RT_TRACE"))
+			{
+				static int regs = 0;
+				if (regs < 40)
+				{
+					++regs;
+					LogDump::LogA((char*)"FADEREGIN entity=%s(%p) from=%s opacity=%.4f rate=%.4f uber=%d\n",
+					              (entity->m_Name ? entity->m_Name : "?"), (const void*)entity,
+					              (node->m_Name ? node->m_Name : "?"),
+					              PollPropFloat(entity, 0x28), *(const float*)&buf[1],
+					              (temp[0] == (CacheScriptNode ? ParamWord(CacheScriptNode, 0x314) : 0)) ? 1 : 0);
+				}
+			}
+
 			const uint32_t uberWord = CacheScriptNode ? ParamWord(CacheScriptNode, 0x314) : 0;
 			if (temp[0] == uberWord && CacheScriptNode && CacheScriptNode->m_Parameters)
 			{
@@ -490,6 +506,23 @@ public:
 			}
 			node->_86B4B0(2);
 			FadeListPushStruct(parameters[0x0c / sizeof(uint32_t)], temp);
+
+			//  Port-only diagnostic (TOD_RT_TRACE): fade-out registrations
+			//  carry the delay that decides when the opacity starts dropping.
+			if (std::getenv("TOD_RT_TRACE"))
+			{
+				static int regs = 0;
+				if (regs < 40)
+				{
+					++regs;
+					LogDump::LogA((char*)"FADEREGOUT entity=%s(%p) from=%s opacity=%.4f sec=%.4f delay=%.4f uber=%d\n",
+					              (entity->m_Name ? entity->m_Name : "?"), (const void*)entity,
+					              (node->m_Name ? node->m_Name : "?"),
+					              PollPropFloat(entity, 0x28), *(const float*)&buf[1],
+					              *(const float*)&buf[2],
+					              (temp[0] == (CacheScriptNode ? ParamWord(CacheScriptNode, 0x314) : 0)) ? 1 : 0);
+				}
+			}
 
 			const uint32_t uberWord = CacheScriptNode ? ParamWord(CacheScriptNode, 0x314) : 0;
 			if (temp[0] == uberWord && CacheScriptNode && CacheScriptNode->m_Parameters)
@@ -790,6 +823,23 @@ public:
 		const float dt = Scene::RealTimePassed;
 		int idx = 0;
 
+		//  Port-only diagnostic (TOD_RT_TRACE): the animator tick itself. A
+		//  paused scene still walks the realtime folder, so this proves the
+		//  fade lists are pumped at all while the menu mode is open, and the
+		//  counts show whether a registration ever landed on either list.
+		if (std::getenv("TOD_RT_TRACE"))
+		{
+			static int ticks = 0;
+			if (ticks < 40)
+			{
+				++ticks;
+				LogDump::LogA((char*)"FADETICK node=%s fadeIn=%d fadeOut=%d dt=%.5f\n",
+				              (node->m_Name ? node->m_Name : "?"),
+				              FadeListCount(parameters[0x08 / sizeof(uint32_t)]),
+				              FadeListCount(parameters[0x0c / sizeof(uint32_t)]), dt);
+			}
+		}
+
 		node->_86B4B0(1);
 		//  Phase 1: step fade-in entries toward StartOpacity.
 		while (idx <= FadeListCount(parameters[0x08 / sizeof(uint32_t)]) - 1)
@@ -820,6 +870,12 @@ public:
 			node->_86B4B0(1);
 		}
 		//  Phase 1b: erase entries that reached StartOpacity.
+		//  Native resets the entry cursor at every phase head (0x74e387,
+		//  0x74e526, 0x74e6bb all store 0 into the index slot), so each pass
+		//  walks its own list from element 0. The port used to carry the
+		//  index over from the previous phase, which left phase 1b and phase
+		//  3 with a start index >= list count and made both passes dead code.
+		idx = 0;
 		node->_86B4B0(1);
 		while (idx < FadeListCount(parameters[0x08 / sizeof(uint32_t)]))
 		{
@@ -827,7 +883,14 @@ public:
 			assignClone(parameters[0x08 / sizeof(uint32_t)], idx);
 			Node* const entity = entityOf();
 			const float cur = PollPropFloat(entity, 0x28);
-			if (cur == tempF()[1] || !(cur == cur) || !(tempF()[1] == tempF()[1]))
+			//  Native @0x74e413-0x74e421 compares the polled opacity with the
+			//  entry's StartOpacity through ucomiss/lahf/test $0x44,%ah/jp.
+			//  That parity branch is taken when the operands DIFFER (or are
+			//  unordered), and it lands on the `incl idx` skip at 0x74e4fc, so
+			//  the erase path only runs for an entry whose fade-in actually
+			//  reached its target. The port tested the opposite, so finished
+			//  fade-ins were skipped forever and the list never drained.
+			if (!(cur == tempF()[1]))
 			{
 				idx += 1;
 				node->_86B4B0(1);
@@ -862,6 +925,7 @@ public:
 			node->_86B4B0(1);
 		}
 		//  Phase 2: delay countdown, then step fade-out entries.
+		idx = 0;
 		node->_86B4B0(2);
 		while (idx <= FadeListCount(parameters[0x0c / sizeof(uint32_t)]) - 1)
 		{
@@ -904,6 +968,7 @@ public:
 			node->_86B4B0(2);
 		}
 		//  Phase 3: erase entries whose opacity reached 0.
+		idx = 0;
 		node->_86B4B0(2);
 		while (idx < FadeListCount(parameters[0x0c / sizeof(uint32_t)]))
 		{
@@ -911,7 +976,30 @@ public:
 			assignClone(parameters[0x0c / sizeof(uint32_t)], idx);
 			Node* const entity = entityOf();
 			const float cur = PollPropFloat(entity, 0x28);
-			if (cur == 0.0f || !(cur == cur))
+			//  Port-only diagnostic (TOD_RT_TRACE): phase 3 is the only place
+			//  that sets an entity's Disable bit after a fade-out, so log the
+			//  polled opacity of each entry and whether it is skipped. A fade
+			//  that finished (opacity 0) but never got here leaves the menu
+			//  mode parked forever at Proc_758D60 state 15.
+			if (std::getenv("TOD_RT_TRACE"))
+			{
+				static int seen = 0;
+				if (seen < 60)
+				{
+					++seen;
+					LogDump::LogA((char*)"FADEP3 idx=%d entity=%s(%p) cur=%.5f skip=%d\n",
+					              idx, (entity->m_Name ? entity->m_Name : "?"), (const void*)entity,
+					              cur, !(cur == 0.0f) ? 1 : 0);
+				}
+			}
+			//  Native @0x74e742-0x74e753 compares the polled opacity with 0.0f
+			//  through ucomiss/lahf/test $0x44,%ah/jp, which is set after that
+			//  mask only when ZF != PF: equal gives 0x40 (odd parity, no jump),
+			//  while greater, unordered and less all give an even parity. The
+			//  parity branch is therefore "opacity is not exactly 0", landing
+			//  on the `incl idx` skip at 0x74e840, so only a fully faded-out
+			//  entry reaches the Disable-bit path below.
+			if (!(cur == 0.0f))
 			{
 				idx += 1;
 				node->_86B4B0(2);
@@ -1002,6 +1090,24 @@ public:
 			return;
 		}
 		const uint32_t* const argWords = (const uint32_t*)args;
+		//  Port-only diagnostic (TOD_RT_TRACE): the -7 fade call from
+		//  init_cache Case16 is what registers the UberBlackScreen fade-out
+		//  whose completion sets the node's Disable bit. Log the target and
+		//  the timings so a missing or odd call is visible.
+		if (std::getenv("TOD_RT_TRACE"))
+		{
+			static int calls = 0;
+			if (calls < 40)
+			{
+				++calls;
+				const uint32_t w0 = argWords[0];
+				const Node* const target = IsPlausibleNode(w0) ? (const Node*)(uintptr_t)w0 : nullptr;
+				LogDump::LogA((char*)"FADECALL 3FD node=%s target=%p(%s) sec=%.4f delay=%.4f arg3=0x%X\n",
+				              (node->m_Name ? node->m_Name : "?"), (const void*)target,
+				              (target && target->m_Name) ? target->m_Name : "?",
+				              *(const float*)&argWords[1], *(const float*)&argWords[2], argWords[3]);
+			}
+		}
 		//  The init_cache Case16 fade-in target (dispatch -7):
 		//  first list params+0x08 (marker 1, erase on found),
 		//  then params+0x0C (marker 2, found clears

@@ -54,6 +54,12 @@ unsigned int g_SendBadTarget = 0;
 std::map<short, unsigned int> g_DroppedById;
 std::map<std::string, unsigned int> g_DroppedByType;
 std::map<std::string, unsigned int> g_DropCauseById;
+//  Port-only split of g_DroppedByType that keeps only targets which already own
+//  a ScriptThread. A scripted node that loses a send should have consumed it in
+//  its own state machine, so this map is the shortlist of real dispatch
+//  failures; the plain-target drops in g_DroppedByType are commands their type
+//  simply does not implement (native drops those too).
+std::map<std::string, unsigned int> g_DroppedScriptedByType;
 
 //  Purpose: authoritative live-node registry (inserted by the Node
 //  ctor, erased by Destroy/~Node). The asset-manager pools retain
@@ -4010,6 +4016,38 @@ void Node::TriggerGlobalScript(int scriptId, void* args)
         if (census) ++g_SendBadTarget;
         return;
     }
+    //  Port-only diagnostic (TOD_RT_TRACE). The realtime input controller owns
+    //  the scene pause: its menu/rewind thread @758D60 fires scene
+    //  TriggerScript(0x46,0x4B,{1}) on entry, then parks at state 15 until the
+    //  Cache pp.0x314 menu node reports disabled. A pause that never gets a
+    //  matching {0} freezes the whole scene script pump, so log every command
+    //  this script receives with the sender and the thread frame that will
+    //  consume it; the mode installers (0x3A1/0x3A4/0x3F1) and the 0x3EF
+    //  teardown then name whoever opened and closed the mode. Runs after the
+    //  target guards, so the entity type and the sender are safe to read.
+    if (std::getenv("TOD_RT_TRACE") && m_ScriptEntity->TypeName.m_Str &&
+        std::strncmp(m_ScriptEntity->TypeName.m_Str, "master_control_realtime_input_ctrl",
+                     sizeof("master_control_realtime_input_ctrl") - 1) == 0)
+    {
+        static int logged = 0;
+        if (logged < 4000)
+        {
+            ++logged;
+            Node* const sender = ScriptThread::CurrentScriptNode;
+            const bool senderLive = sender != nullptr && IsLiveRegisteredNode(sender);
+            ScriptThread* const thread = (m_ScriptData ? m_ScriptData->m_ScriptThread : nullptr);
+            LogDump::LogA((char*)"RTSEND id=0x%X target=%p(%s) sender=%p(%s) stack=%d state=%d "
+                          "sleep=%d susp=%d saved=%d\n",
+                          (unsigned)scriptId, (const void*)this, m_Name ? m_Name : "",
+                          (const void*)sender,
+                          (senderLive && sender->m_Name) ? sender->m_Name : "",
+                          thread ? thread->CallStackSize() : -1,
+                          thread ? thread->CurrentStackState() : -1,
+                          thread ? (int)thread->IsSleeping() : -1,
+                          thread ? (int)thread->IsSuspended() : -1,
+                          thread ? (int)thread->HasSavedCallStack() : -1);
+        }
+    }
     //  Port-only drop classifier: a send ends here only when it started nothing.
     //  What matters for "the scripts never fire" is whether the target was a
     //  scripted node that should have reacted (it already owns a ScriptThread,
@@ -4054,6 +4092,8 @@ void Node::TriggerGlobalScript(int scriptId, void* args)
             }
         }
         ++g_DroppedByType[std::string(typeName) + "." + commandName];
+        if (scripted)
+            ++g_DroppedScriptedByType[std::string(typeName) + "." + commandName];
         ++g_DroppedById[(short)scriptId];
     };
     if (m_ScriptEntity->Script && m_ScriptEntity->Script->_48A7E0(this, scriptId, args))

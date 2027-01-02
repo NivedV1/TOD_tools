@@ -875,7 +875,8 @@ extern unsigned int g_DispatchSends, g_DispatchNoThread, g_DispatchEmptyStack,
 extern unsigned int g_SendTotal, g_SendHandled, g_SendStarted, g_SendDropped,
                     g_SendDroppedScripted, g_SendDroppedPlain, g_SendBadTarget;
 extern std::map<short, unsigned int> g_DroppedById;
-extern std::map<std::string, unsigned int> g_DroppedByType, g_DropCauseById;
+extern std::map<std::string, unsigned int> g_DroppedByType, g_DropCauseById,
+                                           g_DroppedScriptedByType;
 static int g_RegistryNoThread, g_RegistryCleared, g_RegistryFiltered,
            g_RegistryRanThread, g_RegistryRanUpdate;
 
@@ -1009,6 +1010,33 @@ static void ScriptCensusTick()
             {
                 LogDump::LogA((char*)"%s\n", line);
                 length = snprintf(line, sizeof(line), "SCRIPTCENSUSLOSTBYTYPE(cont):");
+            }
+        }
+        LogDump::LogA((char*)"%s\n", line);
+    }
+    //  Drops whose target already owned a ScriptThread: the command belonged to
+    //  that thread's state machine and the dispatch did not match any frame of
+    //  its call stack. This is the shortlist of genuinely lost script commands
+    //  (everything else here is a command the entity type does not implement).
+    if (!g_DroppedScriptedByType.empty())
+    {
+        std::vector<std::pair<unsigned int, std::string>> ordered;
+        ordered.reserve(g_DroppedScriptedByType.size());
+        for (const auto& entry : g_DroppedScriptedByType)
+            ordered.emplace_back(entry.second, entry.first);
+        std::sort(ordered.begin(), ordered.end(),
+                  [](const std::pair<unsigned int, std::string>& a,
+                     const std::pair<unsigned int, std::string>& b) { return a.first > b.first; });
+        char line[900];
+        int length = snprintf(line, sizeof(line), "SCRIPTCENSUSSCRIPTRECEIVERS pairs=%zu:", ordered.size());
+        for (size_t i = 0; i < ordered.size() && i < 20; ++i)
+        {
+            length += snprintf(line + length, sizeof(line) - (size_t)length, " %s=%u",
+                               ordered[i].second.c_str(), ordered[i].first);
+            if (length >= (int)sizeof(line) - 100)
+            {
+                LogDump::LogA((char*)"%s\n", line);
+                length = snprintf(line, sizeof(line), "SCRIPTCENSUSSCRIPTRECEIVERS(cont):");
             }
         }
         LogDump::LogA((char*)"%s\n", line);
@@ -4624,6 +4652,25 @@ void Scene::SetPauseMode(const int* args)
         }
         LogDump::LogA((char*)"SCRIPTCENSUSPAUSEOFF offset=%d\n",
                       (int)((const char*)&m_PlayMode - (const char*)this));
+        //  Parent chain of the pausing script's node: the resume can only come
+        //  from a script that the realtime folder walk (@892B10 -> @88E1E0)
+        //  still reaches while TimePassed is frozen. Printing the chain shows
+        //  whether the sender lives under a realtime child (MainCtrl,
+        //  MasterControl, Cutscenes, HUD, ...) or under the ordinary scene
+        //  tree, where the paused pump can never service it again. Read-only.
+        {
+            char chain[512];
+            int length = 0;
+            const Node* walk = cur;
+            for (int depth = 0; walk && depth < 10 && length < (int)sizeof(chain) - 32; ++depth)
+            {
+                length += snprintf(chain + length, sizeof(chain) - (size_t)length, "%s%s",
+                                   depth ? " <- " : "",
+                                   walk->m_Name ? walk->m_Name : "?");
+                walk = walk->GetParent();
+            }
+            LogDump::LogA((char*)"SCRIPTCENSUSPAUSECHAIN %s\n", length ? chain : "(none)");
+        }
     }
 }
 

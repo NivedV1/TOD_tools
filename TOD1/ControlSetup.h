@@ -73,6 +73,7 @@ private:
     void                    SetCurrentController(const int* args);  //  @924EC0
     void                    Start(const int* args); //  @926280
     void                    Start_Impl(Node* node); //  @925A60
+    void                    DumpBindingTable_ForDiagnostics() const;
 
     static const char* const    GetKeyPressedString_Impl();  //  @924ED0
     static bool             AnyControllerStickMoved_Impl(const int controllerindex); //  @925040

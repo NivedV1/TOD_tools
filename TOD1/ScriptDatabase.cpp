@@ -2744,6 +2744,26 @@ bool Scriptbaked::_48A1B0(Node* a2, const int32_t scriptId, uint8_t* args)
         return false;
 
     //v10 = a2;
+    //  Port-only diagnostic (TOD_RT_TRACE): name the command that starts a
+    //  script thread on the realtime input controller. Its @758D60 thread pauses
+    //  the scene the moment its state 0 runs, so an unexpected starter here is
+    //  what parks the whole game.
+    //  Script entity type names carry the base node type in parentheses
+    //  ("master_control_realtime_input_ctrl(NodeLogical)", see
+    //  Scriptbaked::GetAttachedScript), so match on the name prefix.
+    if (a2 && a2->m_ScriptEntity && a2->m_ScriptEntity->TypeName.m_Str &&
+        std::strncmp(a2->m_ScriptEntity->TypeName.m_Str,
+                     "master_control_realtime_input_ctrl",
+                     sizeof("master_control_realtime_input_ctrl") - 1) == 0 &&
+        std::getenv("TOD_RT_TRACE"))
+    {
+        Node* const sender = ScriptThread::CurrentScriptNode;
+        LogDump::LogA((char*)"RTSTART id=0x%X node=%p(%s) sender=%p(%s)\n",
+                      (unsigned)(m_MethodsList[scriptId].m_Id & 0xFFFF), (const void*)a2,
+                      a2->GetName() ? a2->GetName() : "",
+                      (const void*)sender,
+                      (sender && sender->GetName()) ? sender->GetName() : "");
+    }
     a2->StoreScriptData();  //  Make node properties available to this script thread (copy).
 
     Defragmentator* defragAllocatorPtr = (Defragmentator*)MemoryManager::GetDefragmentator(AllocatorIndex::DEFRAGMENTING);
@@ -2905,6 +2925,39 @@ bool Scriptbaked::_48A7E0(Node* node, int scriptId, void* args)
     //  Original command id, kept for the port-only dispatch tally below: the
     //  search loop rewrites scriptId into a MethodsList index.
     const short commandId = (short)scriptId;
+
+    //  Port-only diagnostic (TOD_RT_TRACE). The realtime input controller owns
+    //  the scene pause: its menu/rewind thread @758D60 pauses the scene on entry
+    //  and then walks gates to its interactive input section, so whatever starts
+    //  that thread decides whether the game ever leaves the pause. Scripts send
+    //  to it through both Node::TriggerGlobalScript and direct _48A7E0 calls
+    //  (master_control::SendScript), so the send trace has to sit here, at the
+    //  one dispatcher both paths funnel through, to name the mode installer and
+    //  the sender. Read-only, capped.
+    if (node && node->m_ScriptEntity && node->m_ScriptEntity->TypeName.m_Str &&
+        std::strncmp(node->m_ScriptEntity->TypeName.m_Str,
+                     "master_control_realtime_input_ctrl",
+                     sizeof("master_control_realtime_input_ctrl") - 1) == 0 &&
+        std::getenv("TOD_RT_TRACE"))
+    {
+        static int logged = 0;
+        if (logged < 4000)
+        {
+            ++logged;
+            Node* const sender = ScriptThread::CurrentScriptNode;
+            LogDump::LogA((char*)"RTDISP id=0x%X target=%p(%s) sender=%p(%s) stack=%d state=%d "
+                          "sleep=%d susp=%d saved=%d\n",
+                          (unsigned)(commandId & 0xFFFF), (const void*)node,
+                          node->GetName() ? node->GetName() : "",
+                          (const void*)sender,
+                          (sender && sender->GetName()) ? sender->GetName() : "",
+                          scriptThread ? scriptThread->CallStackSize() : -1,
+                          scriptThread ? scriptThread->CurrentStackState() : -1,
+                          scriptThread ? (int)scriptThread->IsSleeping() : -1,
+                          scriptThread ? (int)scriptThread->IsSuspended() : -1,
+                          scriptThread ? (int)scriptThread->HasSavedCallStack() : -1);
+        }
+    }
 
     //  Purpose: diagnostic (TOD_TRACE_INIT, shared with Node::TriggerGlobalScript)
     //  that names why a send did not run its state. A false return here makes the

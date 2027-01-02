@@ -2316,7 +2316,24 @@ public:
 		auto fire3C2 = [&](const uint32_t index) {
 			t->CurrentLocalSlot(2) = 1;
 			uint32_t buf[1] = { index };
-			if (Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x30))
+			Node* const target = ParamNode(ParamNode(CacheScriptNode, 0x264), 0x30);
+			if (std::getenv("TOD_RT_TRACE"))
+			{
+				//  Port-only diagnostic (TOD_RT_TRACE), capped: records each
+				//  menu/rewind command the interactive section emits, so a
+				//  press that is seen on the binding but produces no game
+				//  reaction can be told apart from a press that never polls.
+				static int logged = 0;
+				if (logged < 60)
+				{
+					++logged;
+					LogDump::LogA((char*)"RTFIRE index=%u target=%p(%s) local1=%.3f\n",
+					              index, (void*)target,
+					              (target && target->m_Name) ? target->m_Name : "",
+					              *reinterpret_cast<float*>(&t->CurrentLocalSlot(1)));
+				}
+			}
+			if (target)
 				target->TriggerGlobalScript(0x3c2, buf);
 		};
 		auto setter314Send60 = [&]() {
@@ -2348,6 +2365,25 @@ public:
 		auto pressure = [&](const int slot) -> float {
 			Node* const ctrl = ParamNode(node, 0x10);
 			return ctrl ? ((master_control_realtime_input_ctrl*)(void*)ctrl)->GetControlPressure_Impl_925410(ControlIdAsNumber(node, slot)) : 0.0f;
+		};
+		//  Port-only diagnostic (TOD_RT_TRACE): why the menu/rewind mode stays
+		//  parked. Park 8 means the Cache pp.0x314 menu node is missing or its
+		//  property 0x28 still polls 0; park 15 means the node exists but never
+		//  reports disabled. Either park freezes the scene's whole script pump
+		//  (the pause stays latched), so print the handle, the resolved node and
+		//  the two answers that decide the branch. Capped, read-only.
+		auto trace314 = [&](const char* where, const Node* cache314, const uint32_t disabled, const float poll28) {
+			if (!std::getenv("TOD_RT_TRACE"))
+				return;
+			static int logged = 0;
+			if (logged >= 200)
+				return;
+			++logged;
+			LogDump::LogA((char*)"RT314 %s handle=%p node=%p(%s) disabled=%u poll28=%.3f\n",
+			              where, (const void*)(uintptr_t)ParamWord(CacheScriptNode, 0x314),
+			              (const void*)cache314,
+			              (cache314 && cache314->m_Name) ? cache314->m_Name : "",
+			              disabled, poll28);
 		};
 		if (state < 0 || state > 46)
 		{
@@ -2408,6 +2444,22 @@ public:
 		t->AdjustStackSize(3);
 		if (node)
 			node->_86B4B0(0x32);
+		{
+			//  Port-only diagnostic (TOD_RT_TRACE), capped: the menu/rewind
+			//  mode is entered fresh from here, so the timestamp of this line
+			//  names when (and therefore which game event) opened the pause.
+			if (std::getenv("TOD_RT_TRACE"))
+			{
+				static int logged = 0;
+				if (logged < 20)
+				{
+					++logged;
+					LogDump::LogA((char*)"RTMODEINIT node=%p(%s) frame=%d\n",
+					              (void*)node, (node && node->m_Name) ? node->m_Name : "",
+					              (int)Scene::TotalFrames);
+				}
+			}
+		}
 		SetParamWord(node, 0xd8, 1);
 		if (Node* const target = ParamNode(CacheScriptNode, 0x2f8))
 			target->TriggerGlobalScript(0x293, nullptr);
@@ -2431,6 +2483,7 @@ public:
 			Node* const cache314 = ParamNode(CacheScriptNode, 0x314);
 			if (!cache314)
 			{
+				trace314("park8-null", nullptr, 0, 0.0f);
 				framePark(8);
 				return;
 			}
@@ -2440,8 +2493,15 @@ public:
 			{
 				float poll28 = 0.0f;
 				PollWord_86A6A0(cache314, 0x28, *reinterpret_cast<uint32_t*>(&poll28));
-				if (!(poll28 != 0.0f))
+				//  Native @0x758ea5-0x758ec2 polls property 0x28 and compares it
+				//  with 0.0f through ucomiss/lahf/test $0x44,%ah/jp, whose
+				//  parity branch is taken when the two operands differ. It lands
+				//  on the park-8 store at 0x758fe4, so the mode waits while the
+				//  black screen still has any opacity and only continues once
+				//  the registered fade-out has driven it to exactly 0.0f.
+				if (poll28 != 0.0f)
 				{
+					trace314("park8-prop28", cache314, disabled, poll28);
 					framePark(8);
 					return;
 				}
@@ -2495,8 +2555,13 @@ public:
 	blockIsDisabled:
 		{
 			uint32_t disabled = 0;
-			if (Node* const cache314 = ParamNode(CacheScriptNode, 0x314))
+			Node* const cache314 = ParamNode(CacheScriptNode, 0x314);
+			if (cache314)
 				cache314->IsDisabled(reinterpret_cast<bool*>(&disabled));
+			//  Only report a park when the mode really parks here; the
+			//  interactive section loops back through this check every frame,
+			//  so a "park15" label on a passing check reads as a stall.
+			trace314(disabled != 0 ? "pass15" : "park15", cache314, disabled, 0.0f);
 			if (disabled != 0)
 				goto blockChecksInit;
 		}
@@ -2504,6 +2569,26 @@ public:
 		return;
 	blockChecksInit:
 		t->CurrentLocalSlot(2) = 0;
+	{
+		//  Port-only diagnostic (TOD_RT_TRACE), capped: the ids the input
+		//  section polls come from the control-binding table that
+		//  Helper_7559B0 fills, so a -1/0 id here means the section runs
+		//  with unbound controls and no key press can ever be seen.
+		if (std::getenv("TOD_RT_TRACE"))
+		{
+			static int logged = 0;
+			if (logged < 6)
+			{
+				++logged;
+				LogDump::LogA((char*)"RTINPUTIDS 70=%u 74=%u 78=%u 7c=%u 80=%u 84=%u 88=%u 8c=%u 90=%u\n",
+				              ParamWord(node, 0x70), ParamWord(node, 0x74),
+				              ParamWord(node, 0x78), ParamWord(node, 0x7c),
+				              ParamWord(node, 0x80), ParamWord(node, 0x84),
+				              ParamWord(node, 0x88), ParamWord(node, 0x8c),
+				              ParamWord(node, 0x90));
+			}
+		}
+	}
 	blockCheck70:
 		{
 			bool fire = press610(0x70);
@@ -2520,6 +2605,24 @@ public:
 	blockGate17:
 		if (!gate(0x11))
 			return;
+	{
+		//  Port-only diagnostic (TOD_RT_TRACE), capped: proves the mode left
+		//  the park-15/Disable wait and now polls the interactive inputs
+		//  every frame. It stays silent before the first dispatch into the
+		//  section, so a missing line means the mode never got past the
+		//  black-screen gate rather than that the presses went unheard.
+		if (std::getenv("TOD_RT_TRACE"))
+		{
+			static int logged = 0;
+			if (logged < 40)
+			{
+				++logged;
+				LogDump::LogA((char*)"RTINPUTREADY local1=%.3f local2=%d\n",
+				              *reinterpret_cast<float*>(&t->CurrentLocalSlot(1)),
+				              t->CurrentLocalSlot(2));
+			}
+		}
+	}
 	blockCheck74:
 		{
 			bool fire = press610(0x74);
@@ -2635,6 +2738,25 @@ public:
 			bool pressed = false;
 			if (Node* const ctrl = ParamNode(node, 0x10))
 				pressed = ((master_control_realtime_input_ctrl*)(void*)ctrl)->IsControlPressed_Impl_925370(ControlIdAsNumber(node, 0xa0));
+			if (std::getenv("TOD_RT_TRACE"))
+			{
+				//  Port-only diagnostic (TOD_RT_TRACE), capped: the confirm
+				//  branch is the only exit from the interactive park, and each
+				//  of its four conditions is a separate game-state gate, so
+				//  print them together to see which one keeps the mode parked.
+				static int logged = 0;
+				if (logged < 40)
+				{
+					++logged;
+					Node* const c264 = ParamNode(CacheScriptNode, 0x264);
+					uint32_t poll12 = 0;
+					PollEntityProp(ParamNode(ParamNode(c264, 0x254), 0x4c), 0x12, poll12);
+					LogDump::LogA((char*)"RTCONFIRM press0xa0=%d local2=%d local1=%.3f c264_50=%d poll12=%u\n",
+					              pressed ? 1 : 0, t->CurrentLocalSlot(2),
+					              *reinterpret_cast<float*>(&t->CurrentLocalSlot(1)),
+					              (int)ParamWord(c264, 0x50), poll12);
+				}
+			}
 			if (!pressed)
 				goto blockLAB249;
 			if (t->CurrentLocalSlot(2) != 0)
@@ -2722,7 +2844,11 @@ public:
 		if (t->CurrentLocalSlot(2) == 0)
 		{
 			float& local1 = *reinterpret_cast<float*>(&t->CurrentLocalSlot(1));
-			const float f = local1 + Scene::TimePassed;
+			//  Native @0x759abf adds RealTimePassed (0xA3DCC0), not
+			//  Scene::TimePassed: this mode runs while the scene is paused, so
+			//  a TimePassed-based accumulator would stay frozen at zero and the
+			//  idle timeout that ends the park could never expire.
+			const float f = local1 + Scene::RealTimePassed;
 			local1 = f;
 			if (!(f <= 100.0f) && f == f)
 				local1 = 10.0f;

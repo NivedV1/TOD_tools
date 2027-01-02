@@ -5,6 +5,8 @@
 #include "Control.h"
 #include "TextSlot.h"
 #include "TextAsset.h"
+#include "LogDump.h"
+#include <cstdlib>
 
 EntityType* tControlSetup;
 
@@ -19,6 +21,7 @@ void ControlSetup::GetControlId(int* args) const
 
 const int ControlSetup::GetControlId_Impl(const char* const controlname) const
 {
+    DumpBindingTable_ForDiagnostics();
     // Resolve authored binding names for registration and input queries.
     // Native @9250E0 compares complete names without regard to case.
     const size_t nameLength = strlen(controlname);
@@ -32,6 +35,43 @@ const int ControlSetup::GetControlId_Impl(const char* const controlname) const
 
     // Start_Impl appends a new binding only for a missing name. Zero is a valid index.
     return -1;
+}
+
+void ControlSetup::DumpBindingTable_ForDiagnostics() const
+{
+    //  Port-only diagnostic (TOD_RT_TRACE), once per process: script input
+    //  polls bindings by table index, so printing index -> name -> key shows
+    //  which physical key the scripted "menu up/down/..." checks expect. A
+    //  missing or -1 key means the authored binding data never reached the
+    //  keyboard/mouse/gamepad node, and no press can satisfy that index.
+    if (!std::getenv("TOD_RT_TRACE"))
+        return;
+    static size_t lastSize = (size_t)-1;
+    if (m_ControlsList.empty() || m_ControlsList.size() == lastSize)
+        return;
+    static int dumps = 0;
+    if (dumps >= 40)
+        return;
+    ++dumps;
+    lastSize = m_ControlsList.size();
+    LogDump::LogA((char*)"CTRLBINDINGS count=%d\n", (int)m_ControlsList.size());
+    for (size_t i = 0; i < m_ControlsList.size(); ++i)
+    {
+        const ControlInfo& info = m_ControlsList[i];
+        if (info.m_NodesList.empty())
+        {
+            LogDump::LogA((char*)"CTRLBINDING id=%d name=%.*s nodes=0\n",
+                          (int)i, (int)info.m_Name.m_Length, info.m_Name.m_Str);
+            continue;
+        }
+        for (size_t j = 0; j < info.m_NodesList.size(); ++j)
+        {
+            const Control* const c = info.m_NodesList[j];
+            LogDump::LogA((char*)"CTRLBINDING id=%d name=%.*s node=%d type=%d key=%d\n",
+                          (int)i, (int)info.m_Name.m_Length, info.m_Name.m_Str,
+                          (int)j, (int)c->m_ControlType, c->m_Key);
+        }
+    }
 }
 
 void ControlSetup::IsControlDown(int* args) const
@@ -80,6 +120,20 @@ void ControlSetup::GetControlPressForce_Impl(const float controlid, float* press
 
         *pressed |= controlPressed;
         *released |= controlReleased;
+    }
+    //  Port-only diagnostic (TOD_RT_TRACE), capped: proves whether a real key
+    //  press reaches the binding the script is polling. Checks run every frame
+    //  for every control, so only non-zero states are printed.
+    if ((*pressure > 0.f || *pressed || *released) && std::getenv("TOD_RT_TRACE"))
+    {
+        static int logged = 0;
+        if (logged < 30)
+        {
+            ++logged;
+            LogDump::LogA((char*)"CTRLSTATE id=%d pressure=%.2f real=%.2f pressed=%d released=%d\n",
+                          (int)controlid, *pressure, *realpressure,
+                          *pressed ? 1 : 0, *released ? 1 : 0);
+        }
     }
 }
 
